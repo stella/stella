@@ -80,9 +80,9 @@ import {
 } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
+  readCheckedDocumentBytes,
   readPageResponseText,
   readPublisher,
-  readPublisherBytes,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
@@ -142,6 +142,7 @@ import {
   type CzIsirDecisionMetadata,
 } from "@stll/legal-ast/cz-isir-decision";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { Temporal } from "@stll/time";
 
 import {
@@ -765,17 +766,29 @@ export const readCzIsirDecision = async ({
 }: ReadDecisionOptions): Promise<
   Result<CzIsirDecisionRead, AdapterFetchError>
 > => {
-  const read = await readPublisherBytes(
-    `${ORIGIN}/isir_public_ws/doc/Document?idDokument=${czIsirDocumentIdOrPanic(documentId)}`,
+  const read = await readCheckedDocumentBytes(
+    await readPublisher(
+      `${ORIGIN}/isir_public_ws/doc/Document?idDokument=${czIsirDocumentIdOrPanic(documentId)}`,
+      {
+        adapterKey: KEY,
+        fetchStage: "document",
+        expectedContentType: "pdf",
+        headers: DOCUMENT_HEADERS,
+        redirect: "error",
+        refusalScope: "document",
+        timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+        ...(signal === undefined ? {} : { signal }),
+      },
+    ),
     {
       adapterKey: KEY,
-      fetchStage: "document",
-      expectedContentType: "pdf",
-      headers: DOCUMENT_HEADERS,
-      redirect: "error",
+      signal,
       refusalScope: "document",
-      timeoutMs: ADAPTER_TIMEOUT.REQUEST,
-      ...(signal === undefined ? {} : { signal }),
+      cursor,
+      inspect: (body) =>
+        decodeUtf8(body.subarray(0, 1024)).includes("%PDF-")
+          ? Result.ok(body)
+          : Result.err({ type: "expected-content-missing" }),
     },
   );
   switch (read.type) {
@@ -1228,6 +1241,7 @@ export const czIsirAdapter = defineSourceAdapter({
   // The register states how many actions it holds, not how many decisions.
   getTotalCount: async () => await Promise.resolve(NO_COUNT),
   reconciliation: {
+    heldRequiresDetail: false,
     revisionOf: (payload) =>
       isStoredAction(payload)
         ? { documentId: payload.documentId, eventType: payload.eventType }

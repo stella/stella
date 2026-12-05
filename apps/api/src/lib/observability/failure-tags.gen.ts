@@ -48,7 +48,6 @@ export const FAILURE_TAGS = [
   "BodyByteLimitError",
   "BodyLengthMismatchError",
   "BrTstParseError",
-  "BrTstResponseError",
   "BufferIntentOwnershipError",
   "BufferIntentWorkspaceUnavailableError",
   "CalendarGraphError",

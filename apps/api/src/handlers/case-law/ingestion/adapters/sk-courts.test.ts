@@ -30,6 +30,7 @@ import {
   toPlainTextIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { rehydrateMetadataUrls } from "@stll/case-law-ingestion-core/metadata-urls";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import {
   assembleSkCourtsDecision,
@@ -51,6 +52,7 @@ import {
   UNAVAILABLE_CYCLES_BEFORE_MARKING,
 } from "@/api/lib/errors/read-outcome";
 import { readGzipJson } from "@/api/lib/gzip-json";
+import { withPublisherGateFixture } from "@/api/lib/rate-limit/publisher-request-gate";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { deferredSkDocumentRawFixture } from "@/api/tests/helpers/sk-document-raw-storage";
@@ -1080,4 +1082,148 @@ describe("Slovak detail refusals preserve listing-only decisions", () => {
     const page = await skCourtsAdapter.fetchPage(null, {});
     expect(page.isErr()).toBe(true);
   });
+});
+
+describe("Slovak detail prefetch dispatch", () => {
+  const listing = Array.from({ length: 13 }, (_, index) => ({
+    guid: `prefetch-detail-${index + 1}`,
+    spisovaZnacka: `1C/${index + 1}/2020`,
+    sud: { nazov: "Okresný súd Bratislava I" },
+    datumVydania: "14.05.2020",
+  }));
+  const listingResponse = () =>
+    Response.json({ rozhodnutieList: listing, numFound: listing.length });
+  const detailResponse = (url: URL) =>
+    Response.json({
+      ecli: `ECLI:SK:OSBA1:2020:1.C.${url.pathname.split("-").at(-1)}.2020`,
+    });
+
+  test("prefetches ten at once and sends one detail request per listing row", async () => {
+    const firstWave = Promise.withResolvers<undefined>();
+    const details: string[] = [];
+    let active = 0;
+    let peak = 0;
+    let lists = 0;
+    testFetchState.set(
+      asFetchMock(async (input) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        if (url.searchParams.has("page")) {
+          lists += 1;
+          return listingResponse();
+        }
+        details.push(url.pathname);
+        active += 1;
+        peak = Math.max(peak, active);
+        if (active === 10) {
+          firstWave.resolve(undefined);
+        }
+        await firstWave.promise;
+        active -= 1;
+        return detailResponse(url);
+      }),
+    );
+
+    const page = (await skCourtsAdapter.fetchPage("backfill:0", {})).unwrap();
+    expect(peak).toBe(10);
+    expect(lists).toBe(1);
+    expect(details).toHaveLength(13);
+    expect(new Set(details).size).toBe(13);
+    expect(page.decisions).toHaveLength(13);
+  });
+
+  test.each(["HTTP 429", "checked refusal"] as const)(
+    "%s stops detail sends waiting at the gate and lets already dispatched reads settle",
+    async (kind) => {
+      const gateWaiting = Promise.withResolvers<undefined>();
+      const gateStopped = Promise.withResolvers<undefined>();
+      const firstWaveDispatched = Promise.withResolvers<undefined>();
+      const finishDispatched = Promise.withResolvers<undefined>();
+      const details: string[] = [];
+      let reservations = 0;
+      let completed = 0;
+      let lists = 0;
+      testFetchState.set(
+        asFetchMock(async (input, init) => {
+          const url = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          if (url.searchParams.has("page")) {
+            lists += 1;
+            return listingResponse();
+          }
+          details.push(url.pathname);
+          const detail = details.length;
+          if (detail === 9) {
+            firstWaveDispatched.resolve(undefined);
+          }
+          if (detail === 1) {
+            await Promise.all([
+              gateWaiting.promise,
+              firstWaveDispatched.promise,
+            ]);
+            return kind === "HTTP 429"
+              ? new Response("", { status: 429 })
+              : new Response(null, {
+                  headers: { "cf-mitigated": "challenge" },
+                });
+          }
+          await finishDispatched.promise;
+          expect(init?.signal?.aborted).toBe(false);
+          completed += 1;
+          return detail === 2
+            ? new Response("", { status: 503 })
+            : detailResponse(url);
+        }),
+      );
+
+      const pending = withPublisherGateFixture(
+        {
+          redis: () => ({
+            send: (_command, args) => {
+              // Non-reservation commands operate on the cooldown key only.
+              if (args.at(1) === "1") {
+                return 0;
+              }
+              reservations += 1;
+              return reservations === 11 ? 1 : 0;
+            },
+          }),
+          sleep: async (duration, signal) => {
+            if (duration === 0) {
+              return;
+            }
+            if (signal === undefined) {
+              panic("the queued detail reservation needs a stop signal");
+            }
+            const queued = Promise.withResolvers<never>();
+            signal.addEventListener(
+              "abort",
+              () => {
+                gateStopped.resolve(undefined);
+                queued.reject(signal.reason);
+              },
+              { once: true },
+            );
+            gateWaiting.resolve(undefined);
+            return await queued.promise;
+          },
+        },
+        async () => await skCourtsAdapter.fetchPage("backfill:0", {}),
+      );
+      await gateStopped.promise;
+      finishDispatched.resolve(undefined);
+      const page = await pending;
+
+      expect(page.isErr() ? page.error.stopKind : null).toBe(
+        INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      );
+      expect(reservations).toBe(11);
+      expect(lists).toBe(1);
+      expect(details).toHaveLength(9);
+      expect(new Set(details).size).toBe(9);
+      expect(completed).toBe(8);
+    },
+  );
 });

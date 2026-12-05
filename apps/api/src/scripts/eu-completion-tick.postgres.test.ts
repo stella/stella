@@ -218,7 +218,7 @@ if (!databaseUrl || !enabled) {
       sourceId: SafeId<"caseLawSource">,
       options: {
         offloaded?: { textS3Key?: string; astS3Key?: string };
-        pendingFormex?: boolean;
+        pendingPart?: "notice" | "formex";
       } = {},
     ) => {
       const store = createEuCompletionStore({
@@ -228,21 +228,24 @@ if (!databaseUrl || !enabled) {
       const pendingRead = {
         type: "unavailable",
         scope: "part",
-        cause: { kind: "status", status: 503 },
+        cause: {
+          kind: "status",
+          status: options.pendingPart === "notice" ? 500 : 503,
+        },
         consecutiveCycles: 1,
       };
-      const pendingParts =
-        options.pendingFormex === true
-          ? {
-              notice: await (
-                await successfulPublisher(
-                  "https://publications.europa.eu/resource/celex/62021CJ0128",
-                )
-              ).text(),
-              "formex-state": "formex:pending",
-              "formex-pending-cause": JSON.stringify(pendingRead),
-            }
-          : {};
+      const pendingParts: Record<string, string> = {};
+      if (options.pendingPart !== undefined) {
+        const part = options.pendingPart;
+        if (part === "formex") {
+          const notice = await successfulPublisher(
+            "https://publications.europa.eu/resource/celex/62021CJ0128",
+          );
+          pendingParts["notice"] = await notice.text();
+        }
+        pendingParts[`${part}-state`] = `${part}:pending`;
+        pendingParts[`${part}-pending-cause`] = JSON.stringify(pendingRead);
+      }
       const payload = encodeSourceRawEnvelope({
         ...pendingParts,
         document: await Bun.file(
@@ -295,7 +298,7 @@ if (!databaseUrl || !enabled) {
           documentUrl: candidate.documentUrl,
           metadata,
           ...options.offloaded,
-          ...(options.pendingFormex === true
+          ...(options.pendingPart !== undefined
             ? {
                 sourceRaw: payload,
                 sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -326,7 +329,7 @@ if (!databaseUrl || !enabled) {
       options: {
         offloaded?: { textS3Key?: string; astS3Key?: string };
         receiptStage?: "fetched" | "pending";
-        pendingFormex?: boolean;
+        pendingPart?: "notice" | "formex";
       } = {},
     ) => {
       const { store, row, candidate, payload } =
@@ -430,12 +433,15 @@ if (!databaseUrl || !enabled) {
               if (args.at(0)?.includes("return untilAt > now")) {
                 return cooldownUntil > clock ? cooldownUntil : 0;
               }
-              return Math.max(0, cooldownUntil - clock);
+              return cooldownUntil > clock ? cooldownUntil : 0;
             }
             const slot = Math.max(clock, nextSendAt, cooldownUntil);
+            if (slot > clock) {
+              return slot - clock;
+            }
             reservations.push(slot);
             nextSendAt = slot + Number(args.at(-1));
-            return slot - clock;
+            return 0;
           },
         }),
         sleep: options.sleep ?? abortableSleep,
@@ -770,7 +776,6 @@ if (!databaseUrl || !enabled) {
       { surface: "formex", status: 403, evidence: "status" },
       { surface: "formex", status: 200, evidence: "challenge" },
       { surface: "formex", status: 200, evidence: "retry-after" },
-      { surface: "formex", status: 503, evidence: "status" },
     ] as const)(
       "HTTP $status $evidence at the final $surface response stops before the adjacent document",
       async ({ surface, status, evidence }) => {
@@ -1234,13 +1239,164 @@ if (!databaseUrl || !enabled) {
       });
     }, 30_000);
 
+    // timeout: Applies a supervised completion cycle through PostgreSQL.
+    test("a pending notice with a new read failure remains retryable", async () => {
+      await withSource(async (sourceId) => {
+        const storage = startCompletionFixtureStorage();
+        try {
+          const { row, receipt, store } = await fetchedApprovedFixture(
+            sourceId,
+            { pendingPart: "notice", receiptStage: "pending" },
+          );
+          const gate = fixtureGate();
+          await withPublisher({
+            respond: async (url, init) =>
+              url.includes("/resource/celex/")
+                ? new Response("<NOTICE/>", {
+                    headers: { "Content-Type": "application/xml" },
+                  })
+                : await successfulPublisher(url, init),
+            run: async (sent) => {
+              const report = await withPublisherGateFixture(
+                gate.dependencies,
+                async () =>
+                  await runEuCompletionTickFixture(
+                    AbortSignal.timeout(20_000),
+                    healthyCompletionFixture,
+                  ),
+              );
+              expect(report).toMatchObject({
+                attempted: 1,
+                applied: 0,
+                reviewRequired: 0,
+                failed: 0,
+                retries: 1,
+                requests: 3,
+              });
+              expect(sent.at(-1)?.url).toContain("/resource/celex/");
+              const saved = await store.getReceipt(receipt.id);
+              expect(saved).toMatchObject({
+                status: "failed-backoff",
+                completedAt: null,
+                detail: "publisher-part",
+                payload: null,
+                writtenSourceHash: null,
+              });
+              expect(saved.retryAt).toBeInstanceOf(Date);
+              expect(
+                (await store.loadSourceGateState(sourceId)).holdUntil,
+              ).toBeNull();
+              const current = (
+                await db
+                  .select()
+                  .from(caseLawDecisions)
+                  .where(eq(caseLawDecisions.id, row.id))
+              ).at(0);
+              expect(current).toEqual(row);
+            },
+          });
+        } finally {
+          storage.stop();
+        }
+      });
+    }, 30_000);
+
+    // timeout: Runs both an approved partial write and the later part completion through PostgreSQL and the corpus mirror.
+    test("the scheduled full completion writes the notice while Formex is pending", async () => {
+      await withSource(async (sourceId) => {
+        const storage = startCompletionFixtureStorage();
+        try {
+          const { row, receipt, store } = await fetchedApprovedFixture(
+            sourceId,
+            { pendingPart: "notice", receiptStage: "pending" },
+          );
+          const gate = fixtureGate();
+          let partAvailable = false;
+          await withPublisher({
+            respond: async (url, init) =>
+              !partAvailable && url.endsWith("/DOC_1")
+                ? new Response(null, { status: 503 })
+                : await successfulPublisher(url, init),
+            run: async (sent) => {
+              const tick = async () =>
+                await withPublisherGateFixture(
+                  gate.dependencies,
+                  async () =>
+                    await runEuCompletionTickFixture(
+                      AbortSignal.timeout(20_000),
+                      healthyCompletionFixture,
+                    ),
+                );
+              const selectDecision = async () =>
+                (
+                  await db
+                    .select()
+                    .from(caseLawDecisions)
+                    .where(eq(caseLawDecisions.id, row.id))
+                ).at(0);
+              const first = await tick();
+              expect(first).toMatchObject({
+                status: "completed",
+                attempted: 1,
+                applied: 1,
+                requests: 4,
+              });
+              const pending = await selectDecision();
+              expect(pending?.fulltext).toBe(row.fulltext);
+              expect(pending?.metadata).toMatchObject({
+                _stellaPartialObservation: { detail: "secondary-pending" },
+                readOutcome: {
+                  type: "unavailable",
+                  scope: "part",
+                  cause: { kind: "status", status: 503 },
+                },
+              });
+              expect(pending?.metadata?.["noticeCelex"]).toBeDefined();
+              expect(pending?.metadata?.["formexCelex"]).toBeUndefined();
+              expect(await store.getReceipt(receipt.id)).toMatchObject({
+                status: "applied",
+                target: "full",
+                completionSourceHash: null,
+              });
+              expect(
+                (await store.loadSourceGateState(sourceId)).holdUntil,
+              ).toBeNull();
+
+              const firstRequests = sent.length;
+              partAvailable = true;
+              expect(await tick()).toMatchObject({
+                status: "completed",
+                attempted: 1,
+                applied: 1,
+                requests: 1,
+              });
+              expect(
+                sent
+                  .slice(firstRequests)
+                  .map(({ url }) => new URL(url).pathname),
+              ).toEqual([expect.stringMatching(/\/DOC_1$/u)]);
+              const completed = await selectDecision();
+              expect(completed?.fulltext).toBe(row.fulltext);
+              expect(completed?.metadata?.["formexCelex"]).toBeDefined();
+              expect(completed?.metadata?.["readOutcome"]).toBeUndefined();
+              expect(
+                completed?.metadata?.["_stellaPartialObservation"],
+              ).toBeUndefined();
+            },
+          });
+        } finally {
+          storage.stop();
+        }
+      });
+    }, 60_000);
+
     // timeout: Creates a supervised approval and applies the completion through PostgreSQL and the corpus mirror.
     test("the scheduled runner enrols and completes a stored pending Formex part", async () => {
       await withSource(async (sourceId) => {
         const storage = startCompletionFixtureStorage();
         try {
           const { row, receipt } = await fetchedApprovedFixture(sourceId, {
-            pendingFormex: true,
+            pendingPart: "formex",
             receiptStage: "pending",
           });
           // The supervised dry-run supplies approval. The scheduler itself

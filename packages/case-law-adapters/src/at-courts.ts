@@ -1623,6 +1623,7 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
 
     reconciliation: {
       // Decision metadata and document references describe the item, without search result coordinates.
+      heldRequiresDetail: false,
       revisionOf: (payload) =>
         isRecord(payload)
           ? {

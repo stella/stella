@@ -612,6 +612,29 @@ const inspectedFailureReason = (
     : failure.type;
 };
 
+const publisherPageRefusal = (
+  context: PublisherPageContext,
+  challenge: BotChallengeVendor | null,
+): PublisherPageError =>
+  pageFailure({
+    ...context,
+    reason: "interstitial",
+    message:
+      challenge === null
+        ? undefined
+        : `${context.adapterKey}: publisher answered a bot challenge (${challenge})`,
+  });
+
+/** Explicit refusal headers can reject before an archive or compressed body is read. */
+export const checkPublisherPageRefusalHeader = (
+  context: PublisherPageContext,
+): Result<void, PublisherPageError> => {
+  const challenge = readBotChallengeHeader(context.headers);
+  return challenge === null
+    ? Result.ok(undefined)
+    : Result.err(publisherPageRefusal(context, challenge));
+};
+
 const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
   {
     body,
@@ -621,21 +644,12 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
   }: PublisherPageReaderOptions<TBody, TValue, PageInspectionFailure>,
   challengeText: string,
 ): Result<TValue, PublisherPageError> => {
-  const refusal = (challenge: BotChallengeVendor | null) =>
-    Result.err(
-      pageFailure({
-        ...context,
-        reason: "interstitial",
-        message:
-          challenge === null
-            ? undefined
-            : `${context.adapterKey}: publisher answered a bot challenge (${challenge})`,
-      }),
-    );
-  const headerChallenge = readBotChallengeHeader(context.headers);
-  if (headerChallenge !== null) {
-    return refusal(headerChallenge);
+  const header = checkPublisherPageRefusalHeader(context);
+  if (header.isErr()) {
+    return Result.err(header.error);
   }
+  const refusal = (challenge: BotChallengeVendor | null) =>
+    Result.err(publisherPageRefusal(context, challenge));
   const hasRetryAfter = context.headers?.has("Retry-After") === true;
   const inspected: Result<TValue, PageInspectionFailure> =
     body.length === 0 && context.emptyBody !== "inspect"

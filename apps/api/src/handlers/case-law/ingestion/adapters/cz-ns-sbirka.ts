@@ -69,9 +69,9 @@ import {
 import type { PublisherPageEvidence } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
+  readCheckedDocumentText,
   readPageResponseText,
   readPublisher,
-  readPublisherText,
   unreadPublisherError,
   type UnreadPublisherOutcome,
 } from "@stll/case-law-adapters/publisher-read";
@@ -807,14 +807,27 @@ export const readCzNsSbirkaEntry = async (
   cursor: string | null,
   signal: AbortSignal | undefined,
 ): Promise<Result<CzNsSbirkaEntryRead, AdapterFetchError>> => {
-  const read = await readPublisherText(`${ORIGIN}/sbirka/${postId}/`, {
-    fetchStage: "document",
-    adapterKey: KEY,
-    signal,
-    headers: COMMON_HEADERS,
-    timeoutMs: ADAPTER_TIMEOUT.REQUEST,
-    refusalScope: "document",
-  });
+  const read = await readCheckedDocumentText(
+    await readPublisher(`${ORIGIN}/sbirka/${postId}/`, {
+      fetchStage: "document",
+      adapterKey: KEY,
+      signal,
+      headers: COMMON_HEADERS,
+      timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+      refusalScope: "document",
+    }),
+    {
+      adapterKey: KEY,
+      signal,
+      refusalScope: "document",
+      cursor,
+      inspect: (body) =>
+        load(body)("table.content-table").length > 0 &&
+        readCzNsSbirkaPage(body).title !== undefined
+          ? Result.ok(body)
+          : Result.err({ type: "expected-content-missing" }),
+    },
+  );
   switch (read.type) {
     case "present": {
       const attempted = await buildPlainTextItem({
@@ -1565,6 +1578,7 @@ export const czNsSbirkaAdapter = defineSourceAdapter({
   reconciliation: {
     // The post id is the whole listing payload: an archive page states
     // nothing else the stored entry is read from.
+    heldRequiresDetail: false,
     revisionOf: (payload) =>
       isListingRow(payload) ? { postId: payload.postId } : null,
     firstSlice: CZ_NS_SBIRKA_VAZNY_SLICE,

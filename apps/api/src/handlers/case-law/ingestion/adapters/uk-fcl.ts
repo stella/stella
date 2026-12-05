@@ -137,17 +137,31 @@ const requestBody = async (url: string, signal?: AbortSignal) =>
           );
     return Result.ok({
       body: bytes === null ? "" : new TextDecoder().decode(bytes),
-      hasBody: bytes !== null,
       headers: response.headers,
       httpStatus: response.status,
     });
   });
-const request = async (url: string, signal?: AbortSignal) =>
-  (await requestBody(url, signal)).andThen((received) =>
-    received.hasBody
-      ? Result.ok(received.body)
-      : Result.err(fail("Unreadable publisher response")),
+const request = async (url: string, signal?: AbortSignal) => {
+  const received = await requestBody(url, signal);
+  if (received.isErr()) {
+    return received;
+  }
+  const context = { adapterKey: KEY, cursor: null };
+  return await settleCheckedPublisherPage(
+    readPublisherTextPage({
+      ...context,
+      ...received.value,
+      refusalScope: "document",
+      inspect: (body) =>
+        /<(?:[\w.-]+:)?akomaNtoso\b/u.test(body)
+          ? Result.ok(body)
+          : Result.err({ type: "expected-content-missing" }),
+      isEmpty: () => false,
+    }),
+    context,
+    signal,
   );
+};
 
 const requestAtom = async <TValue>(
   url: string,
@@ -698,6 +712,7 @@ export const ukFclAdapter = defineSourceAdapter({
       });
       return previous < slice({ year: FIRST_YEAR, court: 0 }) ? null : previous;
     },
+    heldRequiresDetail: false,
     revisionOf: (payload) => {
       const parsed = v.safeParse(payloadSchema, payload);
       if (!parsed.success) {

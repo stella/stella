@@ -2137,6 +2137,7 @@ export const czNsAdapter = defineSourceAdapter({
    */
   reconciliation: {
     // Publisher identity and content fields exclude listing position, query decoration, and repair aliases.
+    heldRequiresDetail: true,
     revisionOf: (payload) =>
       isRecord(payload)
         ? {

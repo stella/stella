@@ -101,6 +101,7 @@ local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local reserved = tonumber(redis.call("GET", KEYS[1])) or now
 local cooldown = KEYS[2] and tonumber(redis.call("GET", KEYS[2])) or now
 local slot = math.max(now, reserved, cooldown or now)
+if KEYS[2] and slot > now then return slot - now end
 local next = slot + tonumber(ARGV[1])
 redis.call("PSETEX", KEYS[1], next - now + tonumber(ARGV[1]), tostring(next))
 return slot - now
@@ -110,14 +111,11 @@ return slot - now
 const COOLDOWN_SCRIPT = `
 local clock = redis.call("TIME")
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
-local untilAt = tonumber(redis.call("GET", KEYS[1])) or now
-if ARGV[1] then
-  untilAt = math.max(untilAt, now + tonumber(ARGV[1]))
-  if untilAt > now then
-    redis.call("PSETEX", KEYS[1], untilAt - now, tostring(untilAt))
-  end
+local untilAt = math.max(tonumber(redis.call("GET", KEYS[1])) or now, now + tonumber(ARGV[1]))
+if untilAt > now then
+  redis.call("PSETEX", KEYS[1], untilAt - now, tostring(untilAt))
 end
-return ARGV[1] and untilAt or math.max(0, untilAt - now)
+return untilAt
 `;
 
 // Deadline and expiry are evaluated on the same Redis TIME clock as reservations.
@@ -193,23 +191,24 @@ const defaultDependencies = (
   let generation = publisherGateFixtureGeneration();
   let localNextRequestAt = 0;
   let localCooldownUntil = 0;
+  let localClockFloor = 0;
   const localRedis: PublisherGateClient = {
     send: (_command, args) => {
       if (generation !== publisherGateFixtureGeneration()) {
         generation = publisherGateFixtureGeneration();
         localNextRequestAt = 0;
         localCooldownUntil = 0;
+        localClockFloor = 0;
       }
-      const now = Temporal.Now.instant().epochMilliseconds;
+      const now = Math.max(
+        Temporal.Now.instant().epochMilliseconds,
+        localClockFloor,
+      );
       if (args[0] === READ_COOLDOWN_SCRIPT) {
         return localCooldownUntil > now ? localCooldownUntil : 0;
       }
       if (args[0] === COOLDOWN_SCRIPT) {
-        const duration = args.at(3);
-        if (duration === undefined) {
-          return Math.max(0, localCooldownUntil - now);
-        }
-        const durationMs = parseDecimalToken(duration, { min: 0 });
+        const durationMs = parseDecimalToken(args.at(3) ?? "", { min: 0 });
         if (durationMs.isErr()) {
           return panic("Invalid local publisher cooldown duration");
         }
@@ -228,6 +227,9 @@ const defaultDependencies = (
         return 1;
       }
       const slot = Math.max(now, localNextRequestAt, cooldownUntil);
+      if (cooldown === "shared" && slot > now) {
+        return slot - now;
+      }
       localNextRequestAt = slot + intervalMs;
       return slot - now;
     },
@@ -241,7 +243,23 @@ const defaultDependencies = (
       }
       return await deployedPublisherGateClient();
     },
-    sleep: abortableSleep,
+    sleep: async (durationMs, signal) => {
+      if (durationMs > 0 && isLocalTestRun()) {
+        // A test may replace the timer while keeping the local Redis fixture.
+        // A completed wait advances that fixture's clock by at least its delay.
+        const startedAt = Math.max(
+          Temporal.Now.instant().epochMilliseconds,
+          localClockFloor,
+        );
+        const fixture = publisherGateFixtureGeneration();
+        await abortableSleep(durationMs, signal);
+        if (fixture === publisherGateFixtureGeneration()) {
+          localClockFloor = Math.max(localClockFloor, startedAt + durationMs);
+        }
+        return;
+      }
+      await abortableSleep(durationMs, signal);
+    },
   };
 };
 
@@ -369,8 +387,8 @@ export const createPublisherRequestSlot = (
     return result.value;
   };
   const reserve = async (signal?: AbortSignal) => {
+    const keys = cooldown === "shared" ? [key, cooldownKey] : [key];
     while (true) {
-      const keys = cooldown === "shared" ? [key, cooldownKey] : [key];
       const waitMs = await commandWait(
         [RESERVE_SLOT_SCRIPT, String(keys.length), ...keys, String(intervalMs)],
         { signal },
@@ -379,21 +397,11 @@ export const createPublisherRequestSlot = (
         waitMs,
         signal,
       );
-      if (cooldown !== "shared") {
+      if (cooldown !== "shared" || waitMs === 0) {
         return;
       }
-      // Recheck reservations already sleeping when another worker backs off.
-      // Re-reserving after the cooldown preserves spacing between those workers.
-      const remaining = await commandWait([COOLDOWN_SCRIPT, "1", cooldownKey], {
-        signal,
-      });
-      if (remaining === 0) {
-        return;
-      }
-      await (fixtureDependencies.getStore() ?? dependencies).sleep(
-        remaining,
-        signal,
-      );
+      // A shared gate only grants ready slots. Check the current cooldown and
+      // reserve atomically after waking, since another worker may have deferred it.
     }
   };
   const tryReserve = async ({

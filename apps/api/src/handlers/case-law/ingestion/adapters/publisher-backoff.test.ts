@@ -53,8 +53,10 @@ const createGateClock = () => {
   const values = new Map<string, number>();
   const waiting: { until: number; resolve: () => void }[] = [];
   const sleeps: number[] = [];
+  const commands: string[][] = [];
   const redis = {
     send: (_command: string, args: string[]) => {
+      commands.push(args);
       const keyCount = Number(args.at(1));
       const key = args.at(2);
       if (key === undefined) {
@@ -87,6 +89,9 @@ const createGateClock = () => {
         values.set(key, now + Number(args.at(2 + keyCount)));
         return 1;
       }
+      if (cooldownKey !== undefined && slot > now) {
+        return slot - now;
+      }
       values.set(key, slot + Number(args.at(2 + keyCount)));
       return slot - now;
     },
@@ -106,6 +111,7 @@ const createGateClock = () => {
   return {
     dependencies,
     sleeps,
+    commands,
     advanceTo: (time: number) => {
       now = time;
       for (const sleeper of waiting.splice(0)) {
@@ -236,6 +242,7 @@ describe("a publisher cooldown shared across workers", () => {
       sleep: async () => {},
     });
     await gate();
+    expect(commands).toHaveLength(1);
     expect(commands.at(0)?.slice(2, 4)).toEqual([
       "case-law:publisher-gate:cellar-eu",
       "{case-law:publisher-gate:cellar-eu}:cooldown",
@@ -283,7 +290,7 @@ describe("a publisher cooldown shared across workers", () => {
     expect(requested).toBe(true);
   });
 
-  test("an already reserved request rechecks a cooldown announced while it sleeps", async () => {
+  test("a waiting request checks a cooldown announced before it claims a slot", async () => {
     const clock = createGateClock();
     const firstWorker = createPublisherRequestSlot(CONFIG, clock.dependencies);
     const secondWorker = createPublisherRequestSlot(CONFIG, clock.dependencies);
@@ -295,14 +302,41 @@ describe("a publisher cooldown shared across workers", () => {
     });
     await settleMicrotasks();
     expect(clock.sleeps).toEqual([0, 500]);
+    expect(clock.commands).toHaveLength(2);
     await firstWorker.defer(2000);
     clock.advanceTo(500);
     await settleMicrotasks();
     expect(requested).toBe(false);
     expect(clock.sleeps).toEqual([0, 500, 1500]);
+    expect(clock.commands).toHaveLength(4);
     clock.advanceTo(2000);
     await queuedRequest;
     expect(requested).toBe(true);
+    expect(clock.commands).toHaveLength(5);
+  });
+
+  test("a waiting request without a cooldown uses one additional atomic reservation", async () => {
+    const clock = createGateClock();
+    const first = createPublisherRequestSlot(CONFIG, clock.dependencies);
+    const second = createPublisherRequestSlot(CONFIG, clock.dependencies);
+    await first();
+    const queued = second();
+    await settleMicrotasks();
+    expect(clock.commands).toHaveLength(2);
+    expect(clock.sleeps).toEqual([0, 500]);
+    clock.advanceTo(500);
+    await queued;
+    expect(clock.commands).toHaveLength(3);
+  });
+
+  test("a publisher cooldown leaves another publisher's gate open", async () => {
+    const clock = createGateClock();
+    const first = createPublisherGateSlot("cellar-eu", clock.dependencies);
+    const second = createPublisherGateSlot("nsoud-cz", clock.dependencies);
+    expect(await first.defer(2000)).toBe(2000);
+    expect(await first.tryReserve()).toBe(false);
+    expect(await second.readCooldown()).toBeNull();
+    expect(await second.tryReserve()).toBe(true);
   });
 
   test("a shorter backoff cannot shorten an existing shared cooldown", async () => {

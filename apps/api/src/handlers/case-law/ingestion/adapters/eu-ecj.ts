@@ -51,6 +51,7 @@ import {
   parkPublisherReadRefusal,
   PublisherRateLimitRefusalError,
   relayPublisherRateLimitRefusal,
+  requireCheckedPublisherPage,
 } from "@stll/case-law-adapters/retry";
 import { adapterCatch, stripHtml } from "@stll/case-law-adapters/utils";
 import { relayAdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
@@ -705,10 +706,7 @@ const queryDecisions = async ({
     context,
     signal,
   );
-  if (checked.isErr()) {
-    throw checked.error;
-  }
-  const bindings = checked.value;
+  const bindings = requireCheckedPublisherPage(checked);
 
   if (bindings.length === SPARQL_LIMIT) {
     if (truncation === SPARQL_TRUNCATION.REFUSE) {
@@ -2575,15 +2573,14 @@ export const fetchNotice = async ({
         status: outcome.evidence === "http-410" ? 410 : 404,
       });
     case "refused":
-      getIngestionDiagnosticsSink().warn(
-        "case_law.ingestion.notice_unavailable",
-        {
-          adapterKey: ADAPTER_KEYS.EU_ECJ,
-          httpStatus: outcome.status,
-          celex,
-        },
+      return Result.err(
+        await parkPublisherReadRefusal(
+          "cellar-eu",
+          outcome,
+          { adapterKey: ADAPTER_KEYS.EU_ECJ, cursor: null },
+          signal,
+        ),
       );
-      return Result.ok({ type: "refused", status: outcome.status });
     case "unavailable":
       if (
         outcome.cause.kind === "status" &&
@@ -2998,8 +2995,8 @@ export const buildDecision = async (
       const noticeResult = noticeAttempt.andThen((result) => result);
       if (
         noticeResult.isErr() &&
-        noticeResult.error instanceof AdapterFetchError &&
-        noticeResult.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+        (!(noticeResult.error instanceof PublisherPageError) ||
+          noticeResult.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL)
       ) {
         return Result.err(noticeResult.error);
       }

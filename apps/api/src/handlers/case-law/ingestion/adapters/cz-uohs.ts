@@ -27,9 +27,9 @@ import {
 } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
+  readCheckedDocumentBytes,
   readPageResponseText,
   readPublisher,
-  readPublisherBytes,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
@@ -109,6 +109,7 @@ import {
   printedDateOf,
   printedDatePattern,
 } from "@stll/legal-atlas/printed-date";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { sha256Hex } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
 
@@ -1018,10 +1019,24 @@ const readCzUohsDocument = async ({
   }
   switch (input.type) {
     case "publisher":
-      return await readPublisherBytes(target, {
-        ...publisherReadOptions("document", input.signal),
-        redirect: "error",
-      });
+      return await readCheckedDocumentBytes(
+        await readPublisher(target, {
+          ...publisherReadOptions("document", input.signal),
+          redirect: "error",
+        }),
+        {
+          adapterKey: ADAPTER_KEYS.CZ_UOHS,
+          signal: input.signal,
+          refusalScope: "document",
+          inspect: (body) =>
+            czUohsDocumentFormatOf(body) !== CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN ||
+            !/<(?:!doctype\s+html|html|form)\b/iu.test(
+              decodeUtf8(body.subarray(0, 1024)),
+            )
+              ? Result.ok(body)
+              : Result.err({ type: "expected-content-missing" }),
+        },
+      );
     case "stored":
       return {
         type: "present",

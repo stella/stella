@@ -74,11 +74,13 @@ type ClassifyObservationOptions = {
   result: IngestionResult;
   /** The stored row, as far as its shape decides: what its metadata says. */
   existing: Pick<ExistingDecision, "metadata"> | undefined;
+  refresh?: DecisionRefresh | undefined;
 };
 
 export const classifyObservation = ({
   result,
   existing,
+  refresh,
 }: ClassifyObservationOptions): ObservationShape => {
   const storedPartialObservation = existing
     ? partialObservationFromMetadata(existing.metadata)
@@ -95,12 +97,17 @@ export const classifyObservation = ({
     OBSERVATION_DETAIL_RANK[observationDetailOf(result)];
   const storedDetailRank =
     OBSERVATION_DETAIL_RANK[storedPartialObservation.detail];
+  const protectedSecondaryCompletion =
+    refresh === DECISION_REFRESH.PROTECTED_SECONDARY_COMPLETION &&
+    result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING &&
+    incomingCarriesDocument;
   const preservesExistingDetail =
     existing !== undefined &&
-    (result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING ||
-      (result.caseNumberIsPlaceholder === true &&
-        !storedPartialObservation.caseNumberIsPlaceholder) ||
-      incomingDetailRank < storedDetailRank);
+    ((result.caseNumberIsPlaceholder === true &&
+      !storedPartialObservation.caseNumberIsPlaceholder) ||
+      (!protectedSecondaryCompletion &&
+        (result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING ||
+          incomingDetailRank < storedDetailRank)));
   return {
     storedPartialObservation,
     incomingCarriesDocument,

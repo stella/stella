@@ -30,6 +30,7 @@ import {
   settleCheckedPublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import {
+  type PublisherReadInit,
   readPageResponseText,
   readPublisher,
   unreadPublisherError,
@@ -460,6 +461,8 @@ const parseSkDate = (raw: string | null | undefined): string | undefined => {
   return result;
 };
 
+type DetailDispatchFence = NonNullable<PublisherReadInit["dispatchFence"]>;
+
 /**
  * Fetch full detail for a single decision (includes ECLI,
  * document URL, and referenced legislation).
@@ -467,6 +470,7 @@ const parseSkDate = (raw: string | null | undefined): string | undefined => {
 const fetchDetail = async (
   guid: string,
   signal?: AbortSignal,
+  dispatchFence?: DetailDispatchFence,
 ): Promise<ReadOutcome<SkDetailItem>> => {
   const url = `${BASE_URL}/${encodeURIComponent(guid)}`;
   const response = await readPublisher(url, {
@@ -474,6 +478,7 @@ const fetchDetail = async (
     refusalScope: "document",
     adapterKey: ADAPTER_KEYS.SK_COURTS,
     signal,
+    dispatchFence,
     timeoutMs: ADAPTER_TIMEOUT.REQUEST,
     headers: { Accept: "application/json" },
   });
@@ -506,6 +511,9 @@ const fetchDetail = async (
       }),
     isEmpty: (value) => value === "absent",
   });
+  if (page.isErr() && page.error.classification === "refusal") {
+    dispatchFence?.stopSending();
+  }
   const settled = await settleCheckedPublisherPage(page, context, signal);
   if (settled.isErr()) {
     return readUnavailable({ kind: "thrown", error: settled.error });
@@ -706,12 +714,13 @@ const isSkCourtsDetailOutcome = (
 const fetchDetailForItem = async (
   item: SkApiItem,
   signal?: AbortSignal,
+  dispatchFence?: DetailDispatchFence,
 ): Promise<SkCourtsDetailFetch> => {
   const guid = toOptionalValue(item.guid);
   if (guid === undefined || guid.length === 0) {
     return { type: "listing-only" };
   }
-  const read = await fetchDetail(guid, signal);
+  const read = await fetchDetail(guid, signal, dispatchFence);
   switch (read.type) {
     case "present":
       return { type: "detail", detail: read.value };
@@ -734,6 +743,7 @@ const fetchDetailForItem = async (
 export type SkCourtsDetailReader = (
   item: SkApiItem,
   signal?: AbortSignal,
+  dispatchFence?: DetailDispatchFence,
 ) => Promise<SkCourtsDetailFetch>;
 
 /** Page-owned promise cache: bounded by the page, discarded on completion. */
@@ -741,13 +751,17 @@ export const createSkCourtsDetailReader = (
   signal?: AbortSignal,
 ): SkCourtsDetailReader => {
   const reads = new Map<string, Promise<SkCourtsDetailFetch>>();
-  return async (item, requestSignal) => {
+  return async (item, requestSignal, dispatchFence) => {
     const guid = toOptionalValue(item.guid) ?? "";
     const cached = reads.get(guid);
     if (cached !== undefined) {
       return await cached;
     }
-    const pending = fetchDetailForItem(item, requestSignal ?? signal);
+    const pending = fetchDetailForItem(
+      item,
+      requestSignal ?? signal,
+      dispatchFence,
+    );
     reads.set(guid, pending);
     return await pending;
   };
@@ -769,18 +783,46 @@ const readPageDetails = async ({
   items,
   readDetail,
 }: ReadPageDetailsOptions): Promise<void> => {
-  for (const item of items) {
-    if (!isSkApiItem(item) || skCourtsIdentityFields(item) === null) {
-      continue;
-    }
-    const fetched = await readDetail(item);
-    const error =
-      fetched.type === "unavailable"
-        ? checkedSkDetailError(fetched.cause)
-        : undefined;
-    if (error?.classification === "refusal") {
-      throw error;
-    }
+  const dispatch = new AbortController();
+  const dispatchFence = {
+    signal: dispatch.signal,
+    stopSending: () => dispatch.abort(),
+  };
+  let stopped: Error | undefined;
+  const stop = (error: unknown) => {
+    stopped ??= thrownReadError(error);
+    dispatchFence.stopSending();
+  };
+  // Workers drain dispatched reads while the fence closes queued sends.
+  await mapWithConcurrency({
+    items: items.filter(
+      (item): item is SkApiItem =>
+        isSkApiItem(item) && skCourtsIdentityFields(item) !== null,
+    ),
+    limit: ITEM_CONCURRENCY,
+    operation: async (item) => {
+      if (dispatch.signal.aborted) {
+        return;
+      }
+      const fetched = await Result.tryPromise({
+        try: async () => await readDetail(item, undefined, dispatchFence),
+        catch: (error) => error,
+      });
+      if (fetched.isErr()) {
+        stop(fetched.error);
+        return;
+      }
+      const error =
+        fetched.value.type === "unavailable"
+          ? checkedSkDetailError(fetched.value.cause)
+          : undefined;
+      if (error?.classification === "refusal") {
+        stop(error);
+      }
+    },
+  });
+  if (stopped !== undefined) {
+    throw stopped;
   }
 };
 

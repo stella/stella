@@ -5,6 +5,7 @@ import {
   beforeAll,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
@@ -29,10 +30,17 @@ import {
   orderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { ZipArchive } from "@stll/docx-core/zip";
+import { createTestClock } from "@stll/test-kit";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources, relations } from "@/api/db/schema";
+import {
+  atFindokAdapter,
+  createAtFindokAdapter,
+  parseFindokManifest,
+} from "@/api/handlers/case-law/ingestion/adapters/at-findok";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
 import { readPlKioListing } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
 import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
@@ -40,12 +48,14 @@ import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import { selectDocumentCanary } from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
+import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { loadDocxArchive } from "@/api/lib/docx-archive";
 import {
   isReadRefusal,
   READ_OUTCOME_METADATA_KEY,
@@ -54,7 +64,9 @@ import {
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
+import { AT_FINDOK_MANIFEST } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -106,7 +118,7 @@ const corpus: CaseLawCorpusDependencies = {
 /** A fresh source under the registered adapter key the tests drive. */
 const crawlSource = async (
   adapterKey: AdapterKey = ADAPTER_KEYS.CZ_NS,
-  cursor = "page-1",
+  cursor: string | null = "page-1",
 ): Promise<SafeId<"caseLawSource">> => {
   await db
     .update(caseLawSources)
@@ -196,6 +208,7 @@ const runSourceCycle = async (
   sourceId: SafeId<"caseLawSource">,
   maxDecisions?: number,
   dbSlot?: Parameters<typeof runIngestionPipeline>[0]["dbSlot"],
+  caseLawCorpus: CaseLawCorpusDependencies = corpus,
 ) => {
   const sourceLease =
     (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
@@ -209,7 +222,7 @@ const runSourceCycle = async (
       maxPages: 1,
       ...(maxDecisions === undefined ? {} : { maxDecisions }),
       ...(dbSlot === undefined ? {} : { dbSlot }),
-      corpus,
+      corpus: caseLawCorpus,
     });
   } finally {
     await sourceLease.release();
@@ -414,6 +427,453 @@ describe("a listed item whose read stays unavailable", () => {
     expect(page.haltReason).toContain("no servable canary");
     expect(await decisionRow(sourceId, "first")).toBeUndefined();
   });
+
+  const findokArchiveFaults = [
+    {
+      name: "HTML replacing the archive",
+      body: "<html><script></script></html>",
+    },
+    { name: "empty JSON replacing the archive", body: "{}" },
+    { name: "wrong JSON replacing the archive", body: '{"data":[]}' },
+    { name: "truncated ZIP", body: new Uint8Array([0x50, 0x4b, 3, 4]) },
+    {
+      name: "HTML replacing the decision XML",
+      body: "<html><form></form></html>",
+      inArchive: true,
+    },
+  ];
+  test.each(
+    findokArchiveFaults.flatMap(
+      (fault) =>
+        [
+          { ...fault, canary: "healthy" },
+          { ...fault, canary: "unhealthy" },
+        ] as const,
+    ),
+  )(
+    "Findok $name holds the ordered row with a $canary canary",
+    async ({ body, canary, inArchive }) => {
+      const base = parseFindokManifest("bfg", AT_FINDOK_MANIFEST).items.at(0);
+      if (base?.type !== "document") {
+        return panic("Expected the fixture manifest document");
+      }
+      const rows = [0, 1, 2].map((index) => {
+        const stammNr = base.stammNr + index;
+        return {
+          ...base.raw,
+          stammNr,
+          pathZip: `152/${stammNr}/${stammNr}.zip`,
+          pathPdf: `152/${stammNr}/${stammNr}.1.pdf`,
+          dokumentId: `ffa6f670-dc36-42cc-ae37-52683327a04${index}`,
+        };
+      });
+      const [prefix, blocked, suffix] = rows;
+      if (
+        prefix === undefined ||
+        blocked === undefined ||
+        suffix === undefined
+      ) {
+        return panic("Expected a prefix, a blocked row and a suffix");
+      }
+      const archive = await Bun.file(
+        new URL("parsers/__fixtures__/at-findok-152649.zip", import.meta.url),
+      ).bytes();
+      const recorded = await loadDocxArchive(archive);
+      const document = await recorded.readEntryString(
+        `Gesamt/${prefix.stammNr}.Entscheidungstext.xml`,
+      );
+      if (document === null) {
+        return panic("Expected the recorded original Findok document");
+      }
+      const zipBody = async (id: number, entry: string) => {
+        const zip = new ZipArchive();
+        zip.set(`Gesamt/${id}.Entscheidungstext.xml`, entry);
+        return await zip.generate({ compression: "store" });
+      };
+      const blockedBody =
+        inArchive && typeof body === "string"
+          ? await zipBody(blocked.stammNr, body)
+          : body;
+      const recoveredBody = await zipBody(blocked.stammNr, document);
+      const suffixBody = await zipBody(suffix.stammNr, document);
+      const manifest = Bun.gzipSync(
+        JSON.stringify({ generierungsdatum: "18.09.2026 06:17", data: rows }),
+      );
+      const requested: string[] = [];
+      let prefixReads = 0;
+      let recoverBlocked = false;
+      const adapter = createAtFindokAdapter({
+        now: () => new Date("2026-09-18T08:00:00Z"),
+        request: async (target) => {
+          const url = new URL(target);
+          requested.push(url.pathname);
+          if (url.pathname.endsWith(`/${prefix.pathZip}`)) {
+            prefixReads += 1;
+            return readOfResponse(
+              new Response(
+                prefixReads === 1 || canary === "healthy"
+                  ? archive
+                  : "Unavailable",
+              ),
+            );
+          }
+          if (url.pathname.endsWith(`/${blocked.pathZip}`)) {
+            return readOfResponse(
+              new Response(recoverBlocked ? recoveredBody : blockedBody),
+            );
+          }
+          if (url.pathname.endsWith(`/${suffix.pathZip}`)) {
+            return readOfResponse(new Response(suffixBody));
+          }
+          if (url.pathname.endsWith("/bestandsliste-bfg.gz")) {
+            return readOfResponse(new Response(manifest));
+          }
+          return panic(`Unexpected Findok fixture request ${url.pathname}`);
+        },
+        sleep: async () => {},
+      });
+      const pageSpy = spyOn(atFindokAdapter, "fetchPage").mockImplementation(
+        adapter.fetchPage,
+      );
+      const buildSpy = spyOn(
+        atFindokAdapter.reconciliation,
+        "buildDecision",
+      ).mockImplementation(adapter.reconciliation.buildDecision);
+      try {
+        const sourceId = await crawlSource(ADAPTER_KEYS.AT_FINDOK, null);
+        // The shared canary selects stored rows with inline decision text.
+        const run = async () =>
+          await runSourceCycle(sourceId, undefined, undefined, {
+            ...corpus,
+            mode: "off",
+          });
+        const first = await run();
+        expect(first).toMatchObject({
+          outcome: "failed",
+          stopKind: "source_unreachable",
+        });
+        const holdCursor =
+          first.nextCursor ?? panic("Expected an ordered Findok cursor");
+        expect(JSON.parse(holdCursor)).toMatchObject({
+          phase: "collect",
+          offset: 1,
+          collected: 1,
+        });
+        expect((await sourceState(sourceId)).cursor).toBe(holdCursor);
+        expect(
+          (await decisionRow(sourceId, prefix.dokumentId))?.fulltext,
+        ).toBeTruthy();
+        expect(await decisionRow(sourceId, blocked.dokumentId)).toBeUndefined();
+        expect(await decisionRow(sourceId, suffix.dokumentId)).toBeUndefined();
+        for (
+          let attempt = 1;
+          attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING - 1;
+          attempt++
+        ) {
+          expect(await run()).toMatchObject({
+            outcome: "failed",
+            nextCursor: holdCursor,
+          });
+        }
+        expect(prefixReads).toBe(1);
+        expect(buildSpy).not.toHaveBeenCalled();
+        const threshold = await run();
+        expect(buildSpy).toHaveBeenCalledTimes(1);
+        expect(prefixReads).toBe(2);
+        expect(
+          requested.filter((path) => path.endsWith(`/${blocked.pathZip}`)),
+        ).toHaveLength(UNAVAILABLE_CYCLES_BEFORE_MARKING);
+        expect(
+          requested.some((path) => path.endsWith(`/${suffix.pathZip}`)),
+        ).toBe(false);
+        expect(await decisionRow(sourceId, suffix.dokumentId)).toBeUndefined();
+        if (canary === "healthy") {
+          expect(threshold).toMatchObject({
+            outcome: "completed",
+            escalatedListingStopKind: "source_unreachable",
+          });
+          const resume =
+            threshold.nextCursor ?? panic("Expected a Findok resume cursor");
+          expect(JSON.parse(resume)).toMatchObject({
+            phase: "collect",
+            offset: 2,
+            collected: 2,
+          });
+          expect((await sourceState(sourceId)).cursor).toBe(resume);
+          expect(await decisionRow(sourceId, blocked.dokumentId)).toMatchObject(
+            {
+              fulltext: null,
+              metadata: {
+                [READ_OUTCOME_METADATA_KEY]: {
+                  type: "document-held",
+                  stopKind: "source_unreachable",
+                },
+              },
+            },
+          );
+        } else {
+          expect(threshold).toMatchObject({
+            outcome: "failed",
+            stopKind: "source_unreachable",
+            nextCursor: holdCursor,
+          });
+          expect((await sourceState(sourceId)).cursor).toBe(holdCursor);
+          expect(
+            await decisionRow(sourceId, blocked.dokumentId),
+          ).toBeUndefined();
+          expect(
+            orderedDocumentHoldState((await sourceState(sourceId)).config),
+          ).toMatchObject({
+            documentId: blocked.dokumentId,
+            canaryAttempted: true,
+          });
+          recoverBlocked = true;
+        }
+        const continued = await run();
+        expect(continued.outcome).toBe("completed");
+        expect(JSON.parse(continued.nextCursor ?? "null")).toMatchObject({
+          phase: "verify",
+          collected: 3,
+        });
+        expect(
+          (await decisionRow(sourceId, suffix.dokumentId))?.fulltext,
+        ).toBeTruthy();
+        expect(prefixReads).toBe(2);
+        expect(
+          orderedDocumentHoldState((await sourceState(sourceId)).config),
+        ).toBeUndefined();
+        if (recoverBlocked) {
+          expect(
+            (await decisionRow(sourceId, blocked.dokumentId))?.fulltext,
+          ).toBeTruthy();
+        }
+        const verified = await run();
+        expect(verified.outcome).toBe("completed");
+        expect(JSON.parse(verified.nextCursor ?? "null")).toMatchObject({
+          phase: "collect",
+          collected: 0,
+        });
+      } finally {
+        pageSpy.mockRestore();
+        buildSpy.mockRestore();
+      }
+    },
+  );
+
+  test.each(["served", "refused"] as const)(
+    "CZ NS holds the document cursor when the stored canary is %s",
+    async (canary) => {
+      resetPublisherGateFixtures();
+      const prefix = {
+        unid: "0123456789ABCDEF0123456789ABCDE1",
+        caseNumber: "22 Cdo 1001/2026",
+      };
+      const blocked = {
+        unid: "D4CD5035BC65D179C1257A4E0066A9A2",
+        caseNumber: "29 Odo 231/2002",
+      };
+      const suffix = {
+        unid: "0123456789ABCDEF0123456789ABCDE3",
+        caseNumber: "22 Cdo 1003/2026",
+      };
+      const rows = [prefix, blocked, suffix];
+      const dayListing = await fixtureText(
+        "cz-ns-docket-29-odo-231-2002.html.gz",
+      );
+      const detail = await fixtureText("cz-ns-29-odo-231-2002.web.html.gz");
+      const print = await fixtureText(
+        "cz-ns-29-odo-231-2002.print.html.gz",
+        "parsers",
+      );
+      const paragraph =
+        "Nejvyšší soud rozhodl o podaném dovolání. Soud prvního stupně rozsudkem zamítl žalobu a odvolací soud jeho rozsudek potvrdil.";
+      const webDocument = `<html><body><font face="Times New Roman">${paragraph}</font></body></html>`;
+      const printDocument = `<html><body><table id="box-table-a"><tr><td>Soud:</td><td>Nejvyšší soud</td></tr></table><p align="center">USNESENÍ</p><p>${paragraph}</p></body></html>`;
+      const requests: string[] = [];
+      let prefixDetails = 0;
+      let recovered = false;
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          if (url.searchParams.has("ReadViewEntries")) {
+            const start = Number(url.searchParams.get("Start"));
+            expect(start).toBeGreaterThanOrEqual(1);
+            requests.push(`start:${start}`);
+            return Response.json({
+              "@toplevelentries": "3",
+              viewentry: rows.slice(start - 1).map(({ unid, caseNumber }) => ({
+                "@unid": unid,
+                entrydata: [{ "@name": "znacka", text: { "0": caseNumber } }],
+              })),
+            });
+          }
+          if (url.searchParams.has("SearchView")) {
+            expect(url.searchParams.get("Query")).toContain(
+              "datum_predani_na_web",
+            );
+            requests.push("day");
+            return new Response(dayListing);
+          }
+          const [, part, unid] =
+            /\/(WebSearch|WebPrint)\/([A-Fa-f0-9]+)$/u.exec(url.pathname) ?? [];
+          if (part === undefined || unid === undefined) {
+            return panic(`Unexpected CZ NS fixture request ${url.pathname}`);
+          }
+          requests.push(`${part}:${unid}`);
+          if (
+            part === "WebSearch" &&
+            unid === prefix.unid &&
+            ++prefixDetails > 1 &&
+            canary === "refused"
+          ) {
+            return new Response(null, {
+              headers: { "cf-mitigated": "challenge" },
+            });
+          }
+          if (unid === blocked.unid) {
+            if (!recovered) {
+              expect(part).toBe("WebSearch");
+              return new Response("<html><body>Dočasná odstávka</body></html>");
+            }
+            return new Response(part === "WebSearch" ? detail : print);
+          }
+          expect([prefix.unid, suffix.unid]).toContain(unid);
+          return new Response(
+            part === "WebSearch" ? webDocument : printDocument,
+          );
+        }),
+      );
+      const sourceId = await crawlSource(ADAPTER_KEYS.CZ_NS, "1");
+      const run = async () =>
+        await runSourceCycle(sourceId, undefined, undefined, {
+          ...corpus,
+          mode: "off",
+        });
+      const detailOf = ({ unid }: { unid: string }) => `WebSearch:${unid}`;
+      const printOf = ({ unid }: { unid: string }) => `WebPrint:${unid}`;
+      const trace = () => requests.splice(0);
+      try {
+        expect(await run()).toMatchObject({
+          outcome: "failed",
+          stopKind: "source_unreachable",
+          nextCursor: "2",
+        });
+        expect(trace()).toEqual([
+          "start:1",
+          detailOf(prefix),
+          printOf(prefix),
+          detailOf(blocked),
+        ]);
+        const storedPrefix = await decisionRow(sourceId, prefix.unid);
+        expect(storedPrefix?.fulltext).toBeTruthy();
+        expect(await decisionRow(sourceId, blocked.unid)).toBeUndefined();
+        expect(await decisionRow(sourceId, suffix.unid)).toBeUndefined();
+        for (
+          let attempt = 1;
+          attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING - 1;
+          attempt++
+        ) {
+          expect(await run()).toMatchObject({
+            outcome: "failed",
+            stopKind: "source_unreachable",
+            nextCursor: "2",
+          });
+          expect(trace()).toEqual(["start:2", detailOf(blocked)]);
+        }
+        const threshold = await run();
+        expect(trace()).toEqual([
+          "start:2",
+          detailOf(blocked),
+          detailOf(prefix),
+          ...(canary === "served" ? [printOf(prefix)] : []),
+        ]);
+        expect(await decisionRow(sourceId, prefix.unid)).toEqual(storedPrefix);
+        expect(await decisionRow(sourceId, suffix.unid)).toBeUndefined();
+        recovered = true;
+        if (canary === "refused") {
+          expect(threshold).toMatchObject({
+            outcome: "failed",
+            stopKind: "publisher_refusal",
+            nextCursor: "2",
+          });
+          expect((await sourceState(sourceId)).cursor).toBe("2");
+          expect(await decisionRow(sourceId, blocked.unid)).toBeUndefined();
+          expect(
+            orderedDocumentHoldState((await sourceState(sourceId)).config),
+          ).toMatchObject({ documentId: blocked.unid, canaryAttempted: true });
+          resetPublisherGateFixtures();
+          expect(await run()).toMatchObject({
+            outcome: "completed",
+            nextCursor: "4",
+          });
+          expect(trace()).toEqual([
+            "start:2",
+            detailOf(blocked),
+            printOf(blocked),
+            detailOf(suffix),
+            printOf(suffix),
+          ]);
+          expect(
+            (await decisionRow(sourceId, blocked.unid))?.fulltext,
+          ).toBeTruthy();
+          return;
+        }
+        expect(threshold).toMatchObject({
+          outcome: "completed",
+          nextCursor: "3",
+          escalatedListingStopKind: "source_unreachable",
+        });
+        const held = await decisionRow(sourceId, blocked.unid);
+        expect(held).toMatchObject({
+          fulltext: null,
+          metadata: {
+            [READ_OUTCOME_METADATA_KEY]: {
+              type: "document-held",
+              stopKind: "source_unreachable",
+            },
+          },
+        });
+        expect(partialObservationFromMetadata(held?.metadata).detail).toBe(
+          OBSERVATION_DETAIL.LISTING_ONLY,
+        );
+        expect(await run()).toMatchObject({
+          outcome: "completed",
+          nextCursor: "4",
+        });
+        expect(trace()).toEqual(["start:3", detailOf(suffix), printOf(suffix)]);
+
+        const reconciliationClock = createTestClock();
+        const reconciled = await runReconciliationWorkUnit({
+          adapterKey: ADAPTER_KEYS.CZ_NS,
+          sourceId,
+          reconciliation: czNsAdapter.reconciliation,
+          reparseStoredRaw: czNsAdapter.reparseStoredRaw,
+          scopedDb,
+          now: () => new Date(reconciliationClock.now()),
+          fetchDelayMs: 0,
+          sleep: async () => {},
+          sliceRetries: new Map(),
+        });
+        expect(reconciled).toMatchObject({
+          type: "worked",
+          summary: { unit: "slice", keyable: 1, heldBefore: 0 },
+        });
+        expect(trace()).toEqual([
+          "day",
+          "day",
+          detailOf(blocked),
+          printOf(blocked),
+        ]);
+        const repaired = await decisionRow(sourceId, blocked.unid);
+        expect(repaired?.id).toBe(held?.id);
+        expect(partialObservationFromMetadata(repaired?.metadata).detail).toBe(
+          OBSERVATION_DETAIL.COMPLETE,
+        );
+      } finally {
+        resetPublisherGateFixtures();
+      }
+    },
+  );
 
   test("real KIO cycles skip removed and mismatched candidates before reading a newly stored canary", async () => {
     resetPublisherGateFixtures();

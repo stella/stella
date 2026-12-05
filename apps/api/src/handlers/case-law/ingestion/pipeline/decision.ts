@@ -522,7 +522,7 @@ const prepareAttemptObservation = (
     supplements: composedSupplements,
     metadataUrlSchema,
   });
-  const shape = classifyObservation({ result, existing });
+  const shape = classifyObservation({ result, existing, refresh });
   return {
     observation,
     composedSupplements,

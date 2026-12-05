@@ -65,7 +65,6 @@ export const TAGGED_FAILURE_REASON = {
   BodyByteLimitError: "tagged_failure",
   BodyLengthMismatchError: "tagged_failure",
   BrTstParseError: "tagged_failure",
-  BrTstResponseError: "tagged_failure",
   BufferIntentOwnershipError: "tagged_failure",
   BufferIntentWorkspaceUnavailableError: "tagged_failure",
   CanaryRateLimitError: "tagged_failure",

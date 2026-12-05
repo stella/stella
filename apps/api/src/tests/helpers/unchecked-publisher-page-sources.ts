@@ -4,7 +4,31 @@ const OWNER_READERS = new Set([
   "readPublisherTextPage",
   "readPublisherBytesPage",
   "validatePublisherPage",
+  "readCheckedDocumentText",
+  "readCheckedDocumentBytes",
 ]);
+
+const RAW_READERS = new Set([
+  "readBodyText",
+  "readBodyBytes",
+  "readCappedBytes",
+  "readGatedResponseText",
+  "readPageResponseText",
+  "readPageResponseBytes",
+  "readStreamBounded",
+  "readPublisherText",
+  "readPublisherBytes",
+]);
+
+type PublisherCall = {
+  scope: string;
+  functionScope: string;
+  callee: string;
+  start: number;
+  end: number;
+  directlyReturned: boolean;
+  branches: readonly { condition: number; consequent: boolean }[];
+};
 
 export type SourceReader = {
   file: string;
@@ -14,8 +38,38 @@ export type SourceReader = {
 };
 
 export type PublisherModule = {
-  calls: readonly { scope: string; callee: string }[];
+  calls: readonly PublisherCall[];
   ownerScopes: readonly string[];
+  ownerFunctions: readonly string[];
+  ownerCalls: readonly PublisherCall[];
+  rawReads: readonly PublisherCall[];
+  emptyBodyExits: readonly {
+    functionScope: string;
+    start: number;
+    bodyWasNull: boolean;
+  }[];
+};
+
+const hasReturn = (node: ts.Node): boolean =>
+  ts.isReturnStatement(node) || node.getChildren().some(hasReturn);
+
+const controlContext = (node: ts.Node) => {
+  let directlyReturned = false;
+  const branches: { condition: number; consequent: boolean }[] = [];
+  for (let child = node; !ts.isSourceFile(child); child = child.parent) {
+    const { parent } = child;
+    if (ts.isFunctionLike(parent)) {
+      break;
+    }
+    directlyReturned ||= ts.isReturnStatement(parent);
+    if (ts.isIfStatement(parent) && child !== parent.expression) {
+      branches.push({
+        condition: parent.getStart(),
+        consequent: child === parent.thenStatement,
+      });
+    }
+  }
+  return { directlyReturned, branches };
 };
 
 /** A named, syntactic call site, independent of source lines and formatting. */
@@ -25,9 +79,18 @@ export const inspectPublisherModule = (
 ): PublisherModule => {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const readerNames = new Set(OWNER_READERS);
+  const rawNames = new Set(RAW_READERS);
   const namespaces = new Set<string>();
-  const calls: { scope: string; callee: string }[] = [];
+  const calls: PublisherCall[] = [];
   const ownerScopes: string[] = [];
+  const ownerFunctions = new Set<string>();
+  const ownerCalls: PublisherCall[] = [];
+  const rawReads: PublisherCall[] = [];
+  const emptyBodyExits: {
+    functionScope: string;
+    start: number;
+    bodyWasNull: boolean;
+  }[] = [];
 
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement)) {
@@ -42,6 +105,9 @@ export const inspectPublisherModule = (
         if (OWNER_READERS.has((binding.propertyName ?? binding.name).text)) {
           readerNames.add(binding.name.text);
         }
+        if (RAW_READERS.has((binding.propertyName ?? binding.name).text)) {
+          rawNames.add(binding.name.text);
+        }
       }
     } else if (
       ts.isStringLiteral(statement.moduleSpecifier) &&
@@ -51,8 +117,13 @@ export const inspectPublisherModule = (
     }
   }
 
-  const visit = (node: ts.Node, parentScope: string): void => {
+  const visit = (
+    node: ts.Node,
+    parentScope: string,
+    enclosingFunction: string,
+  ): void => {
     let scope = parentScope;
+    let functionScope = enclosingFunction;
     if (
       (ts.isVariableDeclaration(node) ||
         ts.isMethodDeclaration(node) ||
@@ -62,10 +133,56 @@ export const inspectPublisherModule = (
       ts.isIdentifier(node.name)
     ) {
       scope = scope === "" ? node.name.text : `${scope}/${node.name.text}`;
+      if (
+        ts.isFunctionDeclaration(node) ||
+        ts.isMethodDeclaration(node) ||
+        (ts.isVariableDeclaration(node) &&
+          node.initializer !== undefined &&
+          (ts.isArrowFunction(node.initializer) ||
+            ts.isFunctionExpression(node.initializer)))
+      ) {
+        functionScope = scope;
+      }
+    }
+    if (ts.isIfStatement(node)) {
+      const predicate = node.expression.getText(source);
+      const bodyWasNull = /\bbody\s*===\s*null\b/u.test(predicate);
+      const bodyWasEmpty = /\.(?:length|byteLength)\s*===\s*0\b/u.test(
+        predicate,
+      );
+      if ((bodyWasNull || bodyWasEmpty) && hasReturn(node.thenStatement)) {
+        emptyBodyExits.push({
+          functionScope,
+          start: node.getStart(source),
+          bodyWasNull,
+        });
+      }
     }
     if (ts.isCallExpression(node)) {
-      const callee = node.expression.getText(source);
-      calls.push({ scope, callee });
+      const { expression } = node;
+      const callee = expression.getText(source);
+      const call = {
+        scope,
+        functionScope,
+        callee,
+        start: node.getStart(source),
+        end: node.getEnd(),
+        ...controlContext(node),
+      };
+      calls.push(call);
+      if (
+        rawNames.has(callee) ||
+        (ts.isPropertyAccessExpression(expression) &&
+          (RAW_READERS.has(expression.name.text) ||
+            (/^(?:arrayBuffer|blob|bytes|formData|json|text)$/u.test(
+              expression.name.text,
+            ) &&
+              /(?:^|\W)(?:response|reply|res|fetch)(?:$|\W)/iu.test(
+                expression.expression.getText(source),
+              ))))
+      ) {
+        rawReads.push(call);
+      }
       if (
         readerNames.has(callee) ||
         (ts.isPropertyAccessExpression(node.expression) &&
@@ -73,12 +190,87 @@ export const inspectPublisherModule = (
           OWNER_READERS.has(node.expression.name.text))
       ) {
         ownerScopes.push(scope);
+        ownerFunctions.add(functionScope);
+        ownerCalls.push(call);
       }
     }
-    ts.forEachChild(node, (child) => visit(child, scope));
+    ts.forEachChild(node, (child) => visit(child, scope, functionScope));
   };
-  visit(source, "");
-  return { calls, ownerScopes: ownerScopes.toSorted() };
+  visit(source, "", "");
+  return {
+    calls,
+    ownerScopes: ownerScopes.toSorted(),
+    ownerFunctions: [...ownerFunctions],
+    ownerCalls,
+    rawReads,
+    emptyBodyExits,
+  };
+};
+
+const areSiblingBranches = (a: PublisherCall, b: PublisherCall): boolean =>
+  a.branches.some((left) =>
+    b.branches.some(
+      (right) =>
+        left.condition === right.condition &&
+        left.consequent !== right.consequent,
+    ),
+  );
+
+/** A checked branch cannot license an unchecked exit or a read in its sibling. */
+export const isPublisherBodyReadChecked = (
+  module: PublisherModule,
+  read: PublisherCall,
+): boolean => {
+  const direct = module.ownerCalls.filter(
+    (owner) => owner.functionScope === read.functionScope,
+  );
+  if (direct.length === 0) {
+    return isRawReadChecked(module, read.functionScope);
+  }
+  const firstOwnerAfterRead = direct.find(
+    (owner) => owner.end >= read.end && !areSiblingBranches(owner, read),
+  );
+  if (firstOwnerAfterRead === undefined) {
+    return false;
+  }
+  if (read.directlyReturned && firstOwnerAfterRead.start > read.start) {
+    return false;
+  }
+  return !module.emptyBodyExits.some(
+    (exit) =>
+      exit.functionScope === read.functionScope &&
+      (exit.bodyWasNull || exit.start > read.end) &&
+      exit.start < firstOwnerAfterRead.start,
+  );
+};
+
+/** Every caller of a transport-only helper must run the checked owner. */
+export const isRawReadChecked = (
+  module: PublisherModule,
+  functionScope: string,
+  via: ReadonlySet<string> = new Set(),
+): boolean => {
+  if (module.ownerFunctions.includes(functionScope)) {
+    return true;
+  }
+  if (functionScope === "" || via.has(functionScope)) {
+    return false;
+  }
+  const next = new Set([...via, functionScope]);
+  const delegates = module.calls.filter(
+    (call) =>
+      call.functionScope === functionScope &&
+      module.ownerFunctions.includes(call.callee),
+  );
+  if (delegates.length > 0) {
+    return true;
+  }
+  const name = functionScope.split("/").at(-1);
+  const callers = module.calls.filter((call) => call.callee === name);
+  return (
+    callers.length > 0 &&
+    callers.every((call) => isRawReadChecked(module, call.functionScope, next))
+  );
 };
 
 export const matchesSourceReader = (

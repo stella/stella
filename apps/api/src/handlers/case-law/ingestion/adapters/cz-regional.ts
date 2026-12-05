@@ -30,9 +30,9 @@ import {
 } from "@stll/case-law-adapters/publisher-page";
 import {
   publisherReadStatusError,
+  readCheckedDocumentText,
   readPageResponseText,
   readPublisher,
-  readPublisherText,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import {
@@ -902,20 +902,29 @@ export const fetchCzRegionalAffectingDocs = async (
   sourceDocumentId: string,
   signal?: AbortSignal,
 ): Promise<ReadOutcome<CzRegionalChainPayload>> => {
-  const read = await readPublisherText(
-    `${BASE_URL}/finalDocChain/affectingDocs/${encodeURIComponent(sourceDocumentId)}`,
+  const read = await readCheckedDocumentText(
+    await readPublisher(
+      `${BASE_URL}/finalDocChain/affectingDocs/${encodeURIComponent(sourceDocumentId)}`,
+      {
+        fetchStage: "document",
+        adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+        signal,
+        headers: {
+          Accept: "application/json",
+          "User-Agent": INGESTION_USER_AGENT,
+        },
+        timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+        refusalScope: "part",
+      },
+    ),
     {
-      fetchStage: "document",
       adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
       signal,
-      headers: {
-        Accept: "application/json",
-        "User-Agent": INGESTION_USER_AGENT,
-      },
-      timeoutMs: ADAPTER_TIMEOUT.REQUEST,
-      // The chain is a part of a decision already held; a refusal withholds
-      // it, not the decision.
       refusalScope: "part",
+      inspect: (body) =>
+        readCzRegionalChain(body) === null
+          ? Result.err({ type: "expected-content-missing" })
+          : Result.ok(body),
     },
   );
   if (read.type !== "present") {

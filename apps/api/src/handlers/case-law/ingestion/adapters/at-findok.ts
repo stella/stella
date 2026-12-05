@@ -18,12 +18,14 @@ import { panic, Result, TaggedError } from "better-result";
 
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
+  checkPublisherPageRefusalHeader,
   PublisherPageError,
   readPublisherBytesPage,
   settleCheckedPublisherPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
+import { requireCheckedPublisherPage } from "@stll/case-law-adapters/retry";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
@@ -55,6 +57,13 @@ import type {
   SourceSurfaceDisposition,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  isHeldRefusalDueForCanary,
+  orderedDocumentFailure,
+  type OrderedDocumentHold,
+  type OrderedDocumentHoldState,
+  orderedDocumentHoldState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   listFindokDocumentFields,
@@ -184,6 +193,7 @@ type CrawlCursor =
   | (CrawlCursorBase & {
       expectedDigest: null;
       phase: typeof CURSOR_PHASE.COLLECT;
+      offset?: number;
     })
   | (CrawlCursorBase & {
       expectedDigest: string;
@@ -477,11 +487,54 @@ const createManifestLoader = (
       );
     }
     const response = outcome.value;
+    const context = {
+      adapterKey: ADAPTER_KEYS.AT_FINDOK,
+      cursor: null,
+      httpStatus: response.status,
+      refusalScope: "source",
+    } as const;
+    const headerCheck = checkPublisherPageRefusalHeader({
+      ...context,
+      headers: response.headers,
+    });
+    if (headerCheck.isErr()) {
+      const refused = await settleCheckedPublisherPage(
+        headerCheck,
+        context,
+        signal,
+      );
+      if (refused.isErr()) {
+        return await Promise.reject(refused.error);
+      }
+      return panic("Findok refusal became a manifest");
+    }
     const responseBytes =
       response.body === null
         ? new Uint8Array()
         : await readStreamBounded(response.body, MAX_MANIFEST_BYTES);
-    const bytes = await decompressGzipIfNeeded(responseBytes);
+    const decoded = await Result.tryPromise({
+      try: async () => await decompressGzipIfNeeded(responseBytes),
+      catch: (cause) => cause,
+    });
+    if (decoded.isErr()) {
+      signal?.throwIfAborted();
+      const { error } = decoded;
+      const checked = readPublisherBytesPage<never>({
+        ...context,
+        headers: response.headers,
+        body: responseBytes,
+        inspect: () =>
+          Result.err({
+            type: "expected-content-missing",
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        isEmpty: () => false,
+      });
+      return requireCheckedPublisherPage(
+        await settleCheckedPublisherPage(checked, context, signal),
+      );
+    }
+    const bytes = decoded.value;
     const text = new TextDecoder().decode(bytes);
     const pageHeaders = new Headers(response.headers);
     // Compression describes the transport, not the decoded page contract.
@@ -497,10 +550,7 @@ const createManifestLoader = (
     const checked = validatePublisherPage({
       body: text,
       headers: pageHeaders,
-      adapterKey: ADAPTER_KEYS.AT_FINDOK,
-      cursor: null,
-      httpStatus: response.status,
-      refusalScope: "source",
+      ...context,
       isEmpty: (value) =>
         isRecord(value) &&
         Array.isArray(value["data"]) &&
@@ -516,7 +566,7 @@ const createManifestLoader = (
     });
     const validatedPage = await settleCheckedPublisherPage(
       checked,
-      { adapterKey: ADAPTER_KEYS.AT_FINDOK, cursor: null },
+      context,
       signal,
     );
     if (validatedPage.isErr()) {
@@ -611,6 +661,9 @@ const cursorForSlice = (slice: string): CrawlCursor => ({
 
 const encodeCursor = (cursor: CrawlCursor): string => JSON.stringify(cursor);
 
+const isCursorPosition = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
 const decodeCursor = (
   value: string | null,
   now: Date,
@@ -635,37 +688,38 @@ const decodeCursor = (
   const total = parsed["total"];
   const snapshotId = parsed["snapshotId"];
   const expectedDigest = parsed["expectedDigest"];
+  const offset = parsed["offset"] === undefined ? 0 : parsed["offset"];
   if (
     slice === undefined ||
     sliceParts(slice) === undefined ||
     slice > tipSlice(now) ||
-    (phase !== CURSOR_PHASE.COLLECT && phase !== CURSOR_PHASE.VERIFY) ||
-    typeof page !== "number" ||
-    !Number.isSafeInteger(page) ||
-    page < 0 ||
+    !isCursorPosition(page) ||
+    !isCursorPosition(offset) ||
+    offset > CRAWL_PAGE_SIZE ||
     digest === undefined ||
-    typeof collected !== "number" ||
-    !Number.isSafeInteger(collected) ||
-    collected < 0 ||
-    (total !== null &&
-      (typeof total !== "number" ||
-        !Number.isSafeInteger(total) ||
-        total < 0)) ||
-    (snapshotId !== null && typeof snapshotId !== "string") ||
-    (expectedDigest !== null && typeof expectedDigest !== "string") ||
-    (phase === CURSOR_PHASE.COLLECT && expectedDigest !== null) ||
-    (phase === CURSOR_PHASE.VERIFY && expectedDigest === null)
+    !isCursorPosition(collected) ||
+    (total !== null && !isCursorPosition(total)) ||
+    (snapshotId !== null && typeof snapshotId !== "string")
   ) {
     return undefined;
   }
   const base = { collected, digest, page, slice, snapshotId, total };
-  if (phase === CURSOR_PHASE.COLLECT) {
-    return { ...base, expectedDigest: null, phase };
+  if (phase === CURSOR_PHASE.COLLECT && expectedDigest === null) {
+    return {
+      ...base,
+      expectedDigest,
+      phase,
+      ...(offset === 0 ? {} : { offset }),
+    };
   }
-  if (typeof expectedDigest !== "string") {
-    return undefined;
+  if (
+    phase === CURSOR_PHASE.VERIFY &&
+    offset === 0 &&
+    typeof expectedDigest === "string"
+  ) {
+    return { ...base, expectedDigest, phase };
   }
-  return { ...base, expectedDigest, phase };
+  return undefined;
 };
 
 const listingDigest = (
@@ -899,11 +953,12 @@ const buildDecision = async ({
       httpStatus: response.status,
       adapterKey: ADAPTER_KEYS.AT_FINDOK,
       cursor,
+      refusalScope: "document",
       isEmpty: () => false,
       inspect: () => Result.err({ type: "expected-content-invalid" }),
     });
     if (invalidArchive.isErr()) {
-      throw invalidArchive.error;
+      return await Promise.reject(invalidArchive.error);
     }
     return panic("Findok archive validation accepted an absent decision entry");
   }
@@ -911,6 +966,8 @@ const buildDecision = async ({
     body: xml,
     adapterKey: ADAPTER_KEYS.AT_FINDOK,
     cursor,
+    httpStatus: response.status,
+    refusalScope: "document",
     isEmpty: () => false,
     expectation: {
       kind: "xml",
@@ -1079,6 +1136,29 @@ const listReconciliationPage = async (
   };
 };
 
+// The canary gets the verbatim stored manifest row, not reconciliation's
+// in-memory wrapper. Only an active record with the publisher's UUID qualifies.
+const payloadOfStoredListing = (
+  raw: unknown,
+): FindokListingPayload | undefined => {
+  const item = manifestItem(raw);
+  if (
+    item === undefined ||
+    !item.gueltig ||
+    item.sourceDocumentIdRepairAliases === undefined
+  ) {
+    return undefined;
+  }
+  switch (item.behoerde) {
+    case "BFG":
+      return { collection: "bfg", item };
+    case "UFS":
+      return { collection: "ufs", item };
+    default:
+      return undefined;
+  }
+};
+
 const parseListingPayload = (
   value: unknown,
 ): FindokListingPayload | undefined => {
@@ -1087,7 +1167,7 @@ const parseListingPayload = (
   }
   const collection = value["collection"];
   if (collection !== "bfg" && collection !== "ufs") {
-    return undefined;
+    return payloadOfStoredListing(value);
   }
   const candidate = value["item"];
   if (isRecord(candidate) && candidate["type"] === "quarantine") {
@@ -1454,7 +1534,14 @@ type BuildFindokPageItemsOptions = {
   cursor: string | null;
   dependencies: AtFindokDependencies;
   pageItems: readonly FindokManifestItem[];
+  prior: OrderedDocumentHoldState | undefined;
   signal?: AbortSignal | undefined;
+};
+
+type FindokDocumentWalk = {
+  decisions: IngestionResult[];
+  failed: number;
+  hold?: OrderedDocumentHold;
 };
 
 const buildFindokPageItems = async ({
@@ -1462,18 +1549,36 @@ const buildFindokPageItems = async ({
   cursor,
   dependencies,
   pageItems,
+  prior,
   signal,
-}: BuildFindokPageItemsOptions) => {
-  const decisions: IngestionResult[] = [];
-  let refused = 0;
+}: BuildFindokPageItemsOptions): Promise<FindokDocumentWalk> => {
+  const out: FindokDocumentWalk = { decisions: [], failed: 0 };
   for (const item of pageItems) {
     const payload = { collection, item };
+    const listing = () => buildListingOnly(payload, "detail-not-fetched");
+    if (prior?.documentId === item.dokumentId) {
+      const heldListing = listing();
+      if (
+        isHeldRefusalDueForCanary(
+          prior,
+          heldListing,
+          dependencies.now().getTime(),
+        )
+      ) {
+        return { ...out, hold: { listing: heldListing, state: prior } };
+      }
+    }
     const outcome = await buildPlainTextItem({
       adapterKey: ADAPTER_KEYS.AT_FINDOK,
-
       rawListing: JSON.stringify(item.raw ?? null),
-      decisionOf: ({ decision }) => decision,
-      build: async () => {
+      decisionOf: (result) =>
+        result.isOk() ? result.value.decision : undefined,
+      build: async (): Promise<
+        Result<
+          { decision: IngestionResult; failed: boolean },
+          AdapterFetchError
+        >
+      > => {
         const attempt = await Result.tryPromise({
           try: async () =>
             await buildDecision({ cursor, dependencies, payload, signal }),
@@ -1481,21 +1586,25 @@ const buildFindokPageItems = async ({
         });
         signal?.throwIfAborted();
         if (attempt.isErr()) {
+          const error = attempt.error;
           if (
-            attempt.error instanceof PublisherPageError &&
-            attempt.error.classification !== "unusable"
+            error instanceof AdapterFetchError &&
+            !(
+              error instanceof PublisherPageError &&
+              error.classification === "unusable"
+            )
           ) {
-            throw attempt.error;
+            return Result.err(error);
           }
           if (
-            !(attempt.error instanceof PublisherPageError) &&
-            !(attempt.error instanceof DocxArchiveError) &&
-            !(attempt.error instanceof FindokResponseError)
+            !(error instanceof PublisherPageError) &&
+            !(error instanceof DocxArchiveError) &&
+            !(error instanceof FindokResponseError)
           ) {
-            throw attempt.error;
+            throw error;
           }
           getIngestionDiagnosticsSink().observeFailure(
-            classifyFailure(attempt.error, "upstream_unavailable"),
+            classifyFailure(error, "upstream_unavailable"),
             {
               event: "case_law.ingestion.item_build_failed",
               ctx: {
@@ -1504,41 +1613,40 @@ const buildFindokPageItems = async ({
               },
             },
           );
-          return {
+          return Result.ok({
             decision: buildListingOnly(payload, "item_build_failed"),
             failed: true,
-          };
+          });
         }
         const decision = attempt.value;
-        return {
+        return Result.ok({
           decision,
           failed:
             decision.metadata["detailStatus"] === "detail-xml-unparseable" ||
             item.type === "quarantine",
-        };
+        });
       },
     });
-    switch (outcome.type) {
-      case "item_build_failed":
-        refused += 1;
-        decisions.push(outcome.decision);
-        break;
-      case "built":
-        if (outcome.value.failed) {
-          refused += 1;
-        }
-        decisions.push(outcome.value.decision);
-        break;
-      default:
-        outcome satisfies never;
-        panic(`Unhandled Findok item outcome: ${String(outcome)}`);
+    if (outcome.type === "item_build_failed") {
+      out.failed += 1;
+      out.decisions.push(outcome.decision);
+      continue;
+    }
+    if (outcome.value.isErr()) {
+      const error = outcome.value.error;
+      const hold = orderedDocumentFailure({ prior, listing: listing(), error });
+      if (hold === undefined) {
+        throw error;
+      }
+      return { ...out, hold };
+    }
+    const { decision, failed } = outcome.value.value;
+    out.decisions.push(decision);
+    if (failed) {
+      out.failed += 1;
     }
   }
-  const itemBuildFailures = {
-    type: "item_build_failed",
-    count: refused,
-  } as const;
-  return { decisions, itemBuildFailures };
+  return out;
 };
 
 // Manifest row content excludes snapshot generation, traversal coordinates, and repair aliases.
@@ -1573,7 +1681,7 @@ const createFindokPageFetcher =
     dependencies: AtFindokDependencies,
     loadManifest: ManifestLoader,
   ): SourceAdapter["fetchPage"] =>
-  async (cursor, _config, signal) => {
+  async (cursor, config, signal) => {
     let publisherRequest: SyncPage["publisherRequest"] = PUBLISHER_REQUEST.NONE;
     return (
       await Result.tryPromise({
@@ -1638,16 +1746,18 @@ const createFindokPageFetcher =
             };
           }
           const totalPages = Math.ceil(allItems.length / CRAWL_PAGE_SIZE);
-          if (state.page >= totalPages) {
-            throw findokCursorError(
-              "Findok cursor points past the manifest's last page",
-              cursor,
-            );
-          }
           const pageItems = allItems.slice(
             state.page * CRAWL_PAGE_SIZE,
             (state.page + 1) * CRAWL_PAGE_SIZE,
           );
+          const offset =
+            state.phase === CURSOR_PHASE.COLLECT ? (state.offset ?? 0) : 0;
+          if (state.page >= totalPages || offset > pageItems.length) {
+            throw findokCursorError(
+              "Findok cursor points past the manifest page",
+              cursor,
+            );
+          }
           const digest = listingDigest(state.digest, pageItems);
           if (state.phase === CURSOR_PHASE.VERIFY) {
             if (state.page + 1 < totalPages) {
@@ -1677,41 +1787,76 @@ const createFindokPageFetcher =
             };
           }
 
-          const { decisions, itemBuildFailures } = await buildFindokPageItems({
+          const { decisions, failed, hold } = await buildFindokPageItems({
             collection: parts.collection,
             cursor,
             dependencies: pageDependencies,
-            pageItems,
+            pageItems: pageItems.slice(offset),
+            prior: orderedDocumentHoldState(config),
             signal,
           });
           const collected = state.collected + decisions.length;
-          if (state.page + 1 < totalPages) {
+          const itemBuildFailures = {
+            type: "item_build_failed",
+            count: failed,
+          } as const;
+          const nextPageCursor = (stored: number) =>
+            state.page + 1 < totalPages
+              ? encodeCursor({
+                  collected: stored,
+                  digest,
+                  expectedDigest: null,
+                  page: state.page + 1,
+                  phase: CURSOR_PHASE.COLLECT,
+                  slice: state.slice,
+                  snapshotId: manifest.snapshotId,
+                  total: expectedTotal,
+                })
+              : encodeCursor({
+                  collected: stored,
+                  digest: START_DIGEST,
+                  expectedDigest: digest,
+                  page: 0,
+                  phase: CURSOR_PHASE.VERIFY,
+                  slice: state.slice,
+                  snapshotId: manifest.snapshotId,
+                  total: expectedTotal,
+                });
+          if (hold !== undefined) {
+            // Hash the whole manifest page only when it is settled. An offset
+            // preserves its committed prefix without refetching those archives.
+            const position = (row: number, stored: number) =>
+              encodeCursor({
+                slice: state.slice,
+                page: state.page,
+                digest: state.digest,
+                collected: stored,
+                expectedDigest: null,
+                phase: CURSOR_PHASE.COLLECT,
+                snapshotId: manifest.snapshotId,
+                total: expectedTotal,
+                offset: row,
+              });
+            const heldOffset = offset + decisions.length;
+            const holdCursor = position(heldOffset, collected);
             return {
               decisions,
               itemBuildFailures,
-              nextCursor: encodeCursor({
-                ...state,
-                collected,
-                digest,
-                page: state.page + 1,
-                snapshotId: manifest.snapshotId,
-                total: expectedTotal,
-              }),
+              unreadItemsHoldCursor: holdCursor,
+              orderedDocumentHold: {
+                ...hold,
+                resumeCursor:
+                  heldOffset + 1 === pageItems.length
+                    ? nextPageCursor(collected + 1)
+                    : position(heldOffset + 1, collected + 1),
+              },
+              nextCursor: holdCursor,
             };
           }
           return {
             decisions,
             itemBuildFailures,
-            nextCursor: encodeCursor({
-              collected,
-              digest: START_DIGEST,
-              expectedDigest: digest,
-              page: 0,
-              phase: CURSOR_PHASE.VERIFY,
-              slice: state.slice,
-              snapshotId: manifest.snapshotId,
-              total: expectedTotal,
-            }),
+            nextCursor: nextPageCursor(collected),
           };
         },
         catch: adapterCatch(ADAPTER_KEYS.AT_FINDOK, cursor),
@@ -1741,6 +1886,9 @@ export const createAtFindokAdapter = (
 
     reconciliation: {
       revisionOf: findokListingRevision,
+      heldRequiresDetail: true,
+      identityOfStoredListing: (raw) =>
+        payloadOfStoredListing(raw)?.item.dokumentId,
       firstSlice: `${COLLECTIONS.ufs.firstYear}-ufs`,
       sliceOf: tipSlice,
       nextSlice: (slice) => atFindokNextSlice(slice, dependencies.now()),

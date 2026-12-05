@@ -1,3 +1,4 @@
+// parser-output-unchanged: Checked directory reads retain the same record fields for a valid matching response.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
@@ -8,7 +9,17 @@ import {
   SK_COURT_REGISTRY_TIERS,
   SK_COURT_TIERS,
 } from "@stll/api-contract/sk-court-tiers";
-import { readPublisher } from "@stll/case-law-adapters/publisher-read";
+import {
+  checkPublisherPageRefusalHeader,
+  inspectPublisherJson,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
+import {
+  readPublisher,
+  releaseRejectedPublisherBody,
+} from "@stll/case-law-adapters/publisher-read";
+import { parkPublisherReadRefusal } from "@stll/case-law-adapters/retry";
 import { isNullishString } from "@stll/case-law-adapters/utils";
 import {
   ADAPTER_KEYS,
@@ -304,6 +315,24 @@ export const createSkCourtRegistryReader = (
           return panic(`Unhandled registry read: ${String(read)}`);
       }
       const response = read.value;
+      const context = {
+        adapterKey: ADAPTER_KEYS.SK_COURTS,
+        cursor: null,
+        headers: response.headers,
+        httpStatus: response.status,
+        refusalScope: "part",
+      } as const;
+      const header = checkPublisherPageRefusalHeader(context);
+      if (header.isErr()) {
+        await releaseRejectedPublisherBody(response);
+        const refusal = await parkPublisherReadRefusal(
+          "justice-sk",
+          header.error,
+          context,
+          requestSignal ?? signal,
+        );
+        return Result.err(registryError(refusal));
+      }
       const body = await Result.tryPromise({
         try: async () =>
           response.body === null
@@ -315,27 +344,48 @@ export const createSkCourtRegistryReader = (
         return body;
       }
       const bytes = body.value;
-      if (bytes === null) {
-        return unavailable(response.status, "response-too-large");
-      }
-      if (bytes.length === 0) {
-        return temporarilyUnavailable(response.status);
-      }
-      const parsed = Result.try({
-        try: (): unknown => JSON.parse(new TextDecoder().decode(bytes)),
-        catch: registryError,
+      const checked = readPublisherTextPage({
+        ...context,
+        body: bytes === null ? "" : new TextDecoder().decode(bytes),
+        inspect: (text) =>
+          inspectPublisherJson(text, (json) =>
+            isSkCourtRegistryRecord(json) && json.registreGuid === registreGuid
+              ? json
+              : undefined,
+          ),
+        isEmpty: () => false,
       });
-      if (parsed.isErr()) {
+      if (checked.isOk()) {
+        return Result.ok({
+          status: "available",
+          record: checked.value,
+        } as const);
+      }
+      if (checked.error.classification === "unavailable") {
+        if (bytes === null) {
+          return unavailable(response.status, "response-too-large");
+        }
+        if (bytes.length === 0) {
+          return temporarilyUnavailable(response.status);
+        }
         return unavailable(response.status, "invalid-json");
       }
-      const json = parsed.value;
-      if (
-        !isSkCourtRegistryRecord(json) ||
-        json.registreGuid !== registreGuid
-      ) {
-        return unavailable(response.status, "invalid-shape");
+      if (checked.error.classification === "unusable") {
+        return unavailable(
+          response.status,
+          checked.error.reason === "invalid-syntax"
+            ? "invalid-json"
+            : "invalid-shape",
+        );
       }
-      return Result.ok({ status: "available", record: json } as const);
+      const settled = await settleCheckedPublisherPage(
+        checked,
+        context,
+        requestSignal ?? signal,
+      );
+      return settled.isErr()
+        ? Result.err(registryError(settled.error))
+        : temporarilyUnavailable(response.status);
     })().then((result) => {
       if (result.isErr()) {
         records.delete(registreGuid);

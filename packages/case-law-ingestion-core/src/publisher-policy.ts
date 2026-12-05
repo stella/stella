@@ -96,6 +96,14 @@ export const ADAPTER_PUBLISHER_GATES = {
   [ADAPTER_KEYS.CZ_ISIR]: "isir-justice-cz",
 } as const satisfies Record<AdapterKey, PublisherGateId>;
 
+const CHECKED_CASE_LAW_GATES = new Set<PublisherGateId>([
+  "nsud-sk",
+  "nssud-sk",
+  ...Object.values(ADAPTER_PUBLISHER_GATES).filter(
+    (gateId) => gateId !== ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.CZ_US],
+  ),
+]);
+
 /** The hosts an adapter's publisher serves from. */
 export const publisherHosts = (adapterKey: AdapterKey): readonly string[] =>
   PUBLISHER_GATES[ADAPTER_PUBLISHER_GATES[adapterKey]].hosts;
@@ -152,7 +160,7 @@ const createPublisherGateSlotAtInterval = ({
       key: gateId,
       publisherCode: gateId,
       publisher,
-      cooldown: "shared",
+      ...(CHECKED_CASE_LAW_GATES.has(gateId) ? { cooldown: "shared" } : {}),
     },
     dependencies,
   );

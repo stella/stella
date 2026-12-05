@@ -1,9 +1,19 @@
 import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import { courtAbbreviation } from "@stll/api-contract/case-law-court-abbreviations";
+import {
+  ADAPTER_PUBLISHER_GATES,
+  readPublisherCooldown,
+} from "@stll/case-law-adapters/publisher-policy";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { createTestClock } from "@stll/test-kit";
 
+import {
+  publisherGateKeys,
+  withPublisherGateFixture,
+} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import {
   joinSkCollectionRecords,
   parseSkCollectionPages,
@@ -20,6 +30,8 @@ import {
   type SkCollectionIssueCache,
   SkCollectionIssueError,
 } from "@/api/lib/legal-search/sk-collection-enrichment";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 import samples from "./__fixtures__/sk-collection-headnotes.json";
 
@@ -45,6 +57,11 @@ const NSS_ISSUE = {
   year: 2026,
   url: "https://www.nssud.sk/wp-content/uploads/Zbierka_2026_1-sprist.pdf",
 } as const;
+
+const testFetchState = createTestFetch();
+afterEach(() => {
+  testFetchState.restore();
+});
 
 describe("publisher collection enrichment", () => {
   test("keeps Czech court-name matching unchanged", () => {
@@ -335,6 +352,121 @@ describe("publisher collection enrichment", () => {
     expect(JSON.stringify(outcome)).not.toContain("%PDF-transient");
     expect(JSON.stringify(outcome)).not.toContain('"lines"');
   });
+
+  test.each(
+    (
+      [
+        {
+          surface: "robots",
+          issue: NS_ISSUE,
+          gate: "nsud-sk",
+          otherIssue: NSS_ISSUE,
+          otherGate: "nssud-sk",
+        },
+        {
+          surface: "PDF",
+          issue: NSS_ISSUE,
+          gate: "nssud-sk",
+          otherIssue: NS_ISSUE,
+          otherGate: "nsud-sk",
+        },
+      ] as const
+    ).flatMap((series) =>
+      (
+        [
+          ["cf-mitigated", "challenge"],
+          ["Retry-After", "30"],
+        ] as const
+      ).map(([header, value]) => ({ ...series, header, value })),
+    ),
+  )(
+    "a null-body $surface refusal with $header parks $gate only",
+    async ({ surface, issue, gate, otherIssue, otherGate, header, value }) => {
+      const now = createTestClock().now();
+      const cooldowns = new Map<string, number>();
+      const requested: string[] = [];
+      const robotsUrl = (url: string) => new URL("/robots.txt", url).toString();
+      const refusalUrl =
+        surface === "robots" ? robotsUrl(issue.url) : issue.url;
+      testFetchState.set(
+        asFetchMock(async (input) => {
+          const url = input instanceof Request ? input.url : String(input);
+          requested.push(url);
+          if (url === refusalUrl) {
+            return new Response(null, {
+              headers: new Headers([[header, value]]),
+            });
+          }
+          if (url.endsWith("/robots.txt")) {
+            return new Response("User-agent: *\nAllow: /");
+          }
+          return new Response("%PDF-fixture");
+        }),
+      );
+      const connector = createSkCollectionConnector({
+        status: "enabled",
+        extract: async () =>
+          Result.ok(samplePages(otherIssue === NS_ISSUE ? 0 : 1)),
+      });
+      await withPublisherGateFixture(
+        {
+          redis: () => ({
+            send: (_command, args) => {
+              const key = args.at(2);
+              if (key === undefined || !key.endsWith(":cooldown")) {
+                return 0;
+              }
+              if (args.at(0)?.includes("return untilAt > now")) {
+                return cooldowns.get(key) ?? 0;
+              }
+              const duration = Number(args.at(3) ?? 0);
+              const deadline = now + duration;
+              cooldowns.set(key, deadline);
+              return deadline;
+            },
+          }),
+          sleep: async () => undefined,
+        },
+        async () => {
+          const refused = await connector.readIssue({ issue, cache: null });
+          const until = await readPublisherCooldown(gate);
+          expect(until).toBeGreaterThan(now);
+          if (until === null) {
+            return expect.unreachable();
+          }
+          expect(refused.isErr() ? refused.error : null).toMatchObject({
+            issueUrl: issue.url,
+            cause: {
+              stopKind: "publisher_refusal",
+              refusalScope: "part",
+              responseStatus: 200,
+              cooldownUntil: new Date(until).toISOString(),
+            },
+          });
+          expect([...cooldowns.keys()]).toEqual([
+            publisherGateKeys(gate).cooldownKey,
+          ]);
+          expect(await readPublisherCooldown(otherGate)).toBeNull();
+          expect(
+            await readPublisherCooldown(
+              ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.SK_COURTS],
+            ),
+          ).toBeNull();
+          expect(
+            (
+              await connector.readIssue({ issue: otherIssue, cache: null })
+            ).unwrap().status,
+          ).toBe("read");
+        },
+      );
+      expect(requested).toEqual([
+        robotsUrl(issue.url),
+        ...(surface === "PDF" ? [issue.url] : []),
+        robotsUrl(otherIssue.url),
+        otherIssue.url,
+      ]);
+    },
+  );
 
   test("rejects off-origin URLs and cache identity mismatches before a request", async () => {
     const connector = createSkCollectionConnector({

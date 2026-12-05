@@ -8,6 +8,7 @@ import {
   decodeSourceRawEnvelopeObjects,
   type IngestionResult,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  type SourceRawParts,
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
@@ -201,7 +202,7 @@ type CompletionPublisherState = {
   publisherSuccess: boolean;
   bytes: number;
   refused: boolean;
-  publisherFailure: { error: unknown } | null;
+  publisherFailure: { error: unknown; kind: "transport" | "guard" } | null;
 };
 type CompletionContext = CompletionRunnerOptions &
   EuCompletionRowOptions & {
@@ -214,6 +215,20 @@ type CompletionCandidate =
   | { type: "candidate"; candidate: IngestionResult; target: "formex" | "full" }
   | { type: "unchanged" };
 type RowResult = Result<EuCompletionRowOutcome, unknown>;
+
+const hasPendingSecondaryPart = (candidate: IngestionResult): boolean =>
+  candidate.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING;
+
+const hasFullCompletionSurfaces = (
+  parts: SourceRawParts,
+  candidate: IngestionResult,
+): boolean =>
+  parts["listing"] !== undefined &&
+  parts["document"] !== undefined &&
+  parts["notice"] !== undefined &&
+  (hasPendingSecondaryPart(candidate)
+    ? parts["formex-state"] === "formex:pending"
+    : parts["formex"] !== undefined);
 
 const storedInput = (
   row: typeof caseLawDecisions.$inferSelect,
@@ -299,9 +314,12 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
     return read;
   });
 
-type FullCandidateOptions = Pick<CandidateContext, "row" | "signal" | "ensure">;
+type FullCandidateOptions = Pick<
+  CandidateContext,
+  "row" | "signal" | "ensure" | "state"
+>;
 const fetchFullCompletionCandidate = async (
-  { row, signal, ensure }: FullCandidateOptions,
+  { row, signal, ensure, state }: FullCandidateOptions,
   raw: Uint8Array | null,
 ) =>
   await Result.gen(async function* () {
@@ -345,12 +363,22 @@ const fetchFullCompletionCandidate = async (
           }),
       ),
     );
-    yield* Result.await(ensure());
     const matches = fetched.filter(
       (value) =>
         value.sourceDocumentId === row.sourceDocumentId &&
         value.language === row.language,
     );
+    const matched = matches.length === 1 ? matches[0] : undefined;
+    // The adapter retained an exact decision after an optional read failed.
+    // Keep that outcome while preserving the gate's refusal and guard stops.
+    if (
+      matched !== undefined &&
+      hasPendingSecondaryPart(matched) &&
+      state.publisherFailure?.kind === "transport"
+    ) {
+      state.publisherFailure = null;
+    }
+    yield* Result.await(ensure());
     if (matches.length === 0) {
       return Result.err(
         new CompletionPublisherGone({
@@ -366,7 +394,7 @@ const fetchFullCompletionCandidate = async (
       );
     }
     const candidate =
-      matches.at(0) ?? panic("Selected publisher candidate disappeared");
+      matched ?? panic("Selected publisher candidate disappeared");
     // A variant whose every manifestation failed to build is present but
     // unusable: neither gone nor a conflict to review.
     if (candidate.plainTextOutcome.type === "item_build_failed") {
@@ -379,10 +407,15 @@ const fetchFullCompletionCandidate = async (
         }),
       );
     }
-    if (candidate.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING) {
+    // A changed pending cause adds no notice to the stored document.
+    if (
+      hasPendingSecondaryPart(candidate) &&
+      decodeSourceRawEnvelope(candidate.sourceRaw ?? "")?.["notice-state"] ===
+        "notice:pending"
+    ) {
       return Result.err(
         new CompletionStageFailure({
-          message: "Publisher has not yet supplied every completion surface",
+          message: "Publisher notice remains pending",
           code: "publisher-part",
           scope: "row",
           cause: null,
@@ -418,7 +451,7 @@ const fetchCompletionCandidate = async (
     const hasNotice = parts?.["notice"] !== undefined;
     if (raw === null || !hasNotice) {
       const candidate = yield* Result.await(
-        fetchFullCompletionCandidate({ row, signal, ensure }, raw),
+        fetchFullCompletionCandidate({ row, signal, ensure, state }, raw),
       );
       return Result.ok({
         type: "candidate",
@@ -620,9 +653,8 @@ const prepareCompletionCandidate = async (
     if (
       parts === null ||
       (target === "full"
-        ? ["listing", "notice", "document", "formex"]
-        : ["formex"]
-      ).some((part) => parts[part] === undefined)
+        ? !hasFullCompletionSurfaces(parts, candidate)
+        : parts["formex"] === undefined)
     ) {
       return Result.err(
         new CompletionReviewRequired({
@@ -645,7 +677,12 @@ const prepareCompletionCandidate = async (
               requestedSurfaces:
                 target === "formex"
                   ? ["formex"]
-                  : ["listing", "notice", "document", "formex"],
+                  : [
+                      "listing",
+                      "notice",
+                      "document",
+                      ...(parts["notice"] === undefined ? [] : ["formex"]),
+                    ],
             },
           }),
       ),
@@ -931,7 +968,9 @@ const applyCompletionCandidate = async (
                 s3Policy: { mode: "replay-strict", signal },
                 observedAt: new Date(),
                 observationOrder,
-                refresh: DECISION_REFRESH.ALWAYS,
+                refresh: hasPendingSecondaryPart(candidate)
+                  ? DECISION_REFRESH.PROTECTED_SECONDARY_COMPLETION
+                  : DECISION_REFRESH.ALWAYS,
               }),
           ),
       ),
@@ -1176,7 +1215,7 @@ const completionResponseLimiter =
             const error = new CompletionPayloadTooLarge({
               message: "Completion document byte budget reached",
             });
-            state.publisherFailure = { error };
+            state.publisherFailure = { error, kind: "guard" };
             controller.error(error);
             return;
           }
@@ -1267,7 +1306,7 @@ const runControlledCompletionRow = async (
     // to settlement before that conversion so they never become source failures.
     const rememberStop = (result: Result<void, unknown>) => {
       if (result.isErr() && result.error instanceof EuCompletionStop) {
-        state.publisherFailure = { error: result.error };
+        state.publisherFailure = { error: result.error, kind: "guard" };
       }
       return result;
     };
@@ -1290,14 +1329,15 @@ const runControlledCompletionRow = async (
                 state.refused = true;
               },
               onFailure: (error) => {
-                state.publisherFailure = {
-                  error: context.signal.aborted
-                    ? new EuCompletionStop({
+                state.publisherFailure = context.signal.aborted
+                  ? {
+                      kind: "guard",
+                      error: new EuCompletionStop({
                         message: "Completion cancelled",
                         reason: "cancelled",
-                      })
-                    : error,
-                };
+                      }),
+                    }
+                  : { kind: "transport", error };
               },
               limitResponse: completionResponseLimiter(state),
             },

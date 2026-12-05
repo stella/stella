@@ -455,7 +455,7 @@ const CZ_NSS_DETAIL_PAGE = `<html><body>${CZ_NSS_FIXTURE_FIELD_IDS.map(
   "",
 )}<div data-field-id="krajskysoud"><span class="det-textval"><a href="/DokumentDetail/Index/641750">Krajský soud v Ostravě</a></span></div><table><tbody><tr><td class="det-textval" data-field-id="ecli">ECLI:CZ:NSS:2016:5.As.140.2014.53</td><td class="det-textval" data-field-id="datumvydanirozhodnuti">26.05.2016</td></tr></tbody></table></body></html>`;
 
-const CZ_NSS_DOCUMENT_PAGE = `<html><head><meta name="generator" content="Aspose.Words for .NET 18.9"></head><body>
+const CZ_NSS_DOCUMENT_PAGE = `<html><body>
   <p>ČESKÁ REPUBLIKA</p>
   <p>ROZSUDEK JMÉNEM REPUBLIKY</p>
   <p>Nejvyšší správní soud rozhodl v senátu složeném z předsedkyně JUDr. Lenky

@@ -1499,13 +1499,8 @@ export type SourceReconciliation = SourceSliceWalk & {
    * Whether a stored row counts as held only when it carries the document,
    * and not when it carries the listing metadata alone.
    *
-   * Defaults to false, and that default is load-bearing rather than lazy. A
-   * source may be metadata-only by design: sk-courts ingests the listing and
-   * a separate drain fetches documents afterwards, so at any moment a large
-   * part of its corpus legitimately holds no document. Treating those rows as
-   * not held would report millions of decisions missing and re-ingest them
-   * under reconciliation, which is a worse failure than the one this flag
-   * fixes.
+   * Declare false for sources where listing metadata alone is a complete
+   * read. Declare true where a row without its document needs another read.
    *
    * Set it only where a detail-less row means the document fetch failed for a
    * decision the source otherwise stores whole. There the row is a stub the
@@ -1516,7 +1511,7 @@ export type SourceReconciliation = SourceSliceWalk & {
    * Keyed on the pipeline's own `isListingOnly` marker, so it means the same
    * thing for every source that opts in.
    */
-  heldRequiresDetail?: boolean | undefined;
+  heldRequiresDetail: boolean;
   /**
    * The identities `heldRequiresDetail` does not apply to: records the source
    * publishes as metadata alone, which the pipeline stores under the same

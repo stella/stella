@@ -185,7 +185,7 @@ describe("notice publication outcomes", () => {
     Bun.sleep = originalSleep;
   });
 
-  test("a 500 notice keeps the main text and marks the notice pending", async () => {
+  test("an unavailable notice page keeps the main text and marks the notice pending", async () => {
     let noticeRequests = 0;
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
@@ -195,9 +195,11 @@ describe("notice publication outcomes", () => {
           )
         ) {
           noticeRequests += 1;
-          return new Response(null, {
-            status: noticeRequests === 1 ? 500 : 404,
-          });
+          return noticeRequests === 1
+            ? new Response("<html><body></body></html>", {
+                headers: { "Content-Type": "text/html" },
+              })
+            : new Response(null, { status: 404 });
         }
         return new Response(documentEn, {
           headers: { "Content-Type": "application/xhtml+xml" },
@@ -263,8 +265,8 @@ describe("notice publication outcomes", () => {
     });
   }
 
-  test.each([400, 401, 403, 405, 422])(
-    "HTTP %s is a terminal notice refusal",
+  test.each([400, 405, 422])(
+    "HTTP %s leaves a terminal notice marker",
     async (status) => {
       expect((await readNotice(status)).unwrap()).toEqual({
         type: "refused",
@@ -273,8 +275,8 @@ describe("notice publication outcomes", () => {
     },
   );
 
-  test.each([400, 401, 403, 405, 422])(
-    "a notice refusal %s retains the row and a later publication changes its hash",
+  test.each([400, 405, 422])(
+    "a terminal notice marker %s retains the row and a later publication changes its hash",
     async (status) => {
       let noticeStatus: number = status;
       testFetchState.set(
@@ -621,7 +623,7 @@ describe("notice publication outcomes", () => {
       const existing = storedDecision(complete);
       const persisted = { ...existing, sourceRaw: complete.sourceRaw };
       const before = structuredClone(persisted);
-      status = refusedPart === "notice" ? 403 : 400;
+      status = 400;
       const refused = await read();
       expect(refused.rawHash).not.toBe(complete.rawHash);
       const refusedParts = decodeSourceRawEnvelope(refused.sourceRaw ?? "");

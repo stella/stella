@@ -179,6 +179,7 @@ const leaseFixture = () => {
       adapterKey: ADAPTER_KEY,
       sourceId,
       reconciliation: {
+        heldRequiresDetail: false,
         revisionOf: (payload) => payload,
         firstSlice: SLICE,
         sliceOf: () => SLICE,

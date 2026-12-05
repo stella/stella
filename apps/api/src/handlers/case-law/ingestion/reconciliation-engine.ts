@@ -1580,7 +1580,7 @@ const ingestListedItem = async ({
         const heldAfter = await selectHeldIdentityKeys(scopedDb, {
           sourceId,
           identities: [item.identity],
-          requireDetail: reconciliation.heldRequiresDetail === true,
+          requireDetail: reconciliation.heldRequiresDetail,
           heldWithoutDetail: reconciliation.heldWithoutDetail,
           rowRules: {
             withoutDocument: reconciliation.heldWithoutDocument,
@@ -1837,7 +1837,7 @@ const walkSlice = async ({
   const held = await selectHeldIdentityKeys(scopedDb, {
     sourceId,
     identities: items.map(({ identity }) => identity),
-    requireDetail: reconciliation.heldRequiresDetail === true,
+    requireDetail: reconciliation.heldRequiresDetail,
     heldWithoutDetail: reconciliation.heldWithoutDetail,
     rowRules: {
       withoutDocument: reconciliation.heldWithoutDocument,
@@ -2214,7 +2214,7 @@ const retryParkedItems = async ({
   const held = await selectHeldIdentityKeys(scopedDb, {
     sourceId,
     identities: candidates.map(({ identity }) => identity),
-    requireDetail: reconciliation.heldRequiresDetail === true,
+    requireDetail: reconciliation.heldRequiresDetail,
     heldWithoutDetail: reconciliation.heldWithoutDetail,
     rowRules: {
       withoutDocument: reconciliation.heldWithoutDocument,

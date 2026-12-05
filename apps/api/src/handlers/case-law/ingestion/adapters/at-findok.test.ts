@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
+import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import {
   decodeSourceRawEnvelope,
   PUBLISHER_REQUEST,
@@ -147,46 +148,6 @@ describe("Austrian Findok adapter", () => {
       }
     });
   }
-  for (const fixture of [
-    { name: "HTML challenge", body: "<html><script></script></html>" },
-    { name: "empty JSON", body: "{}" },
-    { name: "missing archive field", body: '{"data":[]}' },
-    { name: "truncated ZIP", body: new Uint8Array([0x50, 0x4b, 3, 4]) },
-  ]) {
-    it(`isolates a 200 ${fixture.name} document and advances past it`, async () => {
-      const healthyId = "c68202a0-55e4-4dea-9e93-971f0b71ae32";
-      const responses = [
-        manifestResponse([
-          MANIFEST_ITEM,
-          { ...MANIFEST_ITEM, dokumentId: healthyId },
-        ]),
-        new Response(fixture.body),
-        await detailResponse(),
-      ];
-      const adapter = createAtFindokAdapter({
-        now: () => new Date("2026-08-12T00:00:00Z"),
-        request: async () =>
-          readOfResponse(
-            responses.shift() ?? new Response(null, { status: 500 }),
-          ),
-        sleep: async () => {},
-      });
-      const page = (await adapter.fetchPage(null, {})).unwrap();
-      expect(responses).toHaveLength(0);
-      expect(page.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
-      });
-      expect(page.decisions).toHaveLength(2);
-      expect(page.decisions.at(0)).toMatchObject({
-        sourceDocumentId: DOCUMENT_ID,
-        isListingOnly: true,
-      });
-      expect(page.decisions.at(1)?.sourceDocumentId).toBe(healthyId);
-      expect(page.decisions.at(1)?.isListingOnly).not.toBe(true);
-      expect(page.nextCursor).not.toBeNull();
-    });
-  }
   it("accepts a small manifest with its required envelope and no active rows", async () => {
     const adapter = createAtFindokAdapter({
       now: () => new Date("2026-08-12T00:00:00Z"),
@@ -196,6 +157,67 @@ describe("Austrian Findok adapter", () => {
     const page = (await adapter.fetchPage(null, {})).unwrap();
     expect(page.decisions).toEqual([]);
     expect(page.nextCursor).not.toBeNull();
+  });
+
+  it.each([
+    ["challenge header", { "cf-mitigated": "challenge" }],
+    ["Retry-After", { "retry-after": "120" }],
+  ] as const)(
+    "classifies corrupt gzip with %s as a refusal",
+    async (_label, headers) => {
+      let requests = 0;
+      const adapter = createAtFindokAdapter({
+        request: async () => {
+          requests++;
+          return readOfResponse(
+            new Response(new Uint8Array([0x1f, 0x8b, 0]), {
+              headers: {
+                "content-type": "application/gzip",
+                ...headers,
+              },
+            }),
+          );
+        },
+      });
+      const result = await adapter.fetchPage(null, {});
+      expect(result.isErr() && result.error).toMatchObject({
+        classification: "refusal",
+        refusalScope: "source",
+        responseStatus: 200,
+      });
+      const deadline = await readPublisherCooldown("findok-bmf");
+      expect(deadline).not.toBeNull();
+      if ("retry-after" in headers && deadline !== null) {
+        expect(result.isErr() && result.error).toMatchObject({
+          retryAfter: "120",
+          cooldownUntil: new Date(deadline).toISOString(),
+        });
+      }
+      expect(requests).toBe(1);
+    },
+  );
+
+  it("accepts a populated valid gzip manifest with Retry-After", async () => {
+    const archive = await detailResponse();
+    let attempts = 0;
+    const adapter = createAtFindokAdapter({
+      now: () => new Date("2026-08-12T00:00:00Z"),
+      request: async () => {
+        if (++attempts === 1) {
+          const response = manifestResponse();
+          response.headers.set("Retry-After", "30");
+          return readOfResponse(response);
+        }
+        return readOfResponse(archive);
+      },
+      sleep: async () => {},
+    });
+    const page = (await adapter.fetchPage(null, {})).unwrap();
+    expect(page.decisions.at(0)).toMatchObject({
+      sourceDocumentId: DOCUMENT_ID,
+    });
+    expect(page.decisions.at(0)?.isListingOnly).not.toBe(true);
+    expect(attempts).toBe(2);
   });
 
   it("holds an inactive-only manifest that carries Retry-After", async () => {
@@ -221,7 +243,6 @@ describe("Austrian Findok adapter", () => {
   });
 
   for (const xml of [
-    "<html><form></form></html>",
     "<root/>",
     "<Segmente><Segment></Segmente>",
     "<Segmente><Segment>",
@@ -253,7 +274,7 @@ describe("Austrian Findok adapter", () => {
       expect(page.nextCursor).not.toBeNull();
     });
   }
-  it("keeps HTTP detail failures at the page failure boundary", async () => {
+  it("holds an unavailable HTTP detail for ordered recovery", async () => {
     const responses = [manifestResponse(), new Response(null, { status: 503 })];
     const adapter = createAtFindokAdapter({
       now: () => new Date("2026-08-12T00:00:00Z"),
@@ -263,11 +284,13 @@ describe("Austrian Findok adapter", () => {
         ),
       sleep: async () => {},
     });
-    const page = await adapter.fetchPage(null, {});
-    expect(page.isErr()).toBe(true);
-    if (page.isErr()) {
-      expect(page.error.httpStatus).toBe(503);
-    }
+    const page = (await adapter.fetchPage(null, {})).unwrap();
+    expect(page.decisions).toEqual([]);
+    expect(page.nextCursor).toBe(page.unreadItemsHoldCursor);
+    expect(page.orderedDocumentHold).toMatchObject({
+      listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
+      state: { documentId: DOCUMENT_ID, marker: { status: 503 } },
+    });
   });
 
   it("retains the listing when a complete archive has no decision XML", async () => {

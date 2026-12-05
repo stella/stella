@@ -30,10 +30,12 @@ import {
   PUBLISHER_REQUEST,
   SOURCE_DOCUMENT_ID_MAX_LENGTH,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ORDERED_DOCUMENT_HOLD_KEY } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import {
   inspectPublisherFieldCoverage,
   PUBLISHER_FIELD_COVERAGE_EVENT,
 } from "@stll/case-law-ingestion-core/publisher-field-coverage";
+import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "@stll/case-law-ingestion-core/read-outcome";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { parseNssDecisionHtml as uncheckedParseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
@@ -401,6 +403,7 @@ type StubOptions = {
   documentStatus?: number;
   /** Status for the rich HTML document alone; defaults to `documentStatus`. */
   htmlDocumentStatus?: number;
+  htmlDocument?: (url: URL) => Response | undefined;
   /** Status for the detail page alone; defaults to `documentStatus`. */
   detailStatus?: number;
   /** The headnote the detail page states, if the court wrote one. */
@@ -429,6 +432,7 @@ const installStub = ({
   documentStatus = 200,
   detailStatus = documentStatus,
   htmlDocumentStatus = documentStatus,
+  htmlDocument,
   landing = () => htmlResponse(SESSION_PAGE),
   legalSentence,
   search = [],
@@ -476,9 +480,12 @@ const installStub = ({
             : htmlResponse("", detailStatus);
         }
         if (url.pathname.startsWith("/DokumentOriginal/Html/")) {
-          return htmlDocumentStatus === 200
-            ? htmlResponse(DOCUMENT_HTML)
-            : htmlResponse("", htmlDocumentStatus);
+          return (
+            htmlDocument?.(url) ??
+            (htmlDocumentStatus === 200
+              ? htmlResponse(DOCUMENT_HTML)
+              : htmlResponse("", htmlDocumentStatus))
+          );
         }
         if (url.pathname.startsWith("/DokumentOriginal/Text/")) {
           return documentStatus === 200
@@ -1369,7 +1376,11 @@ describe("cz-nss fetchPage", () => {
       [MUNICIPAL_ROW.documentId],
     );
     expect(page.nextCursor).toBe(
-      JSON.stringify({ date: SLICE, page: 0, offset: 1 }),
+      JSON.stringify({
+        date: SLICE,
+        page: 0,
+        heldDocumentId: REGIONAL_ROW.documentId,
+      }),
     );
     expect(page.orderedDocumentHold).toMatchObject({
       state: {
@@ -1380,13 +1391,274 @@ describe("cz-nss fetchPage", () => {
           consecutiveCycles: 1,
         },
       },
-      resumeCursor: JSON.stringify({ date: SLICE, page: 0, offset: 2 }),
+      resumeCursor: JSON.stringify({
+        date: SLICE,
+        page: 0,
+        heldDocumentId: REGIONAL_ROW.documentId,
+        resumeAfterHeld: true,
+      }),
     });
     expect(documents).toEqual([
       `/DokumentOriginal/Html/${MUNICIPAL_ROW.documentId}`,
       `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`,
     ]);
   });
+
+  test.each(["served", "refused"] as const)(
+    "rechecks the held row after a preceding row disappears and its canary is %s",
+    async (canaryAnswer) => {
+      const shortenedListing = searchPage({
+        statedCount: 2,
+        rows: [REGIONAL_ROW, OPTIONAL_CITATION_ROW],
+      });
+      installStub({
+        search: [
+          htmlResponse(
+            searchPage({
+              statedCount: 3,
+              rows: [MUNICIPAL_ROW, REGIONAL_ROW, OPTIONAL_CITATION_ROW],
+            }),
+          ),
+          htmlResponse(shortenedListing),
+          htmlResponse(shortenedListing),
+        ],
+      });
+      const served = globalThis.fetch;
+      const documents: string[] = [];
+      const heldPath = `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`;
+      const followingPath = `/DokumentOriginal/Html/${OPTIONAL_CITATION_ROW.documentId}`;
+      let refuseHeld = true;
+      testFetchState.set(
+        asFetchMock(async (input, init) => {
+          const { pathname } = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          if (pathname.startsWith("/DokumentOriginal/Html/")) {
+            documents.push(pathname);
+          }
+          if (refuseHeld && pathname === heldPath) {
+            return new Response(null, {
+              headers: { "cf-mitigated": "challenge" },
+            });
+          }
+          return await served(input, init);
+        }),
+      );
+
+      const first = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
+      const hold = first.orderedDocumentHold;
+      expect(hold?.state.documentId).toBe(REGIONAL_ROW.documentId);
+      if (hold === undefined) {
+        return;
+      }
+      const state = {
+        ...hold.state,
+        marker: {
+          ...hold.state.marker,
+          consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING,
+          cooldownUntil: "2026-08-11T09:29:00Z",
+        },
+      };
+      documents.length = 0;
+      const due = (
+        await czNssAdapter.fetchPage(first.nextCursor, {
+          [ORDERED_DOCUMENT_HOLD_KEY]: state,
+        })
+      ).unwrap();
+      expect(due.decisions).toEqual([]);
+      expect(due.nextCursor).toBe(first.nextCursor);
+      expect(due.orderedDocumentHold?.state.documentId).toBe(
+        REGIONAL_ROW.documentId,
+      );
+      expect(documents).toEqual([]);
+
+      const raw = decodeSourceRawEnvelope(hold.listing.sourceRaw ?? "")?.[
+        "listing"
+      ];
+      expect(raw).toBeDefined();
+      if (raw === undefined) {
+        return;
+      }
+      const payload: unknown = JSON.parse(raw);
+      expect(reconciliation.identityOfStoredListing(payload)).toBe(
+        REGIONAL_ROW.documentId,
+      );
+      refuseHeld = canaryAnswer === "refused";
+      const canary = reconciliation.buildDecision(payload);
+      if (canaryAnswer === "served") {
+        expect(await canary).toMatchObject({
+          type: "built",
+          decision: { sourceDocumentId: REGIONAL_ROW.documentId },
+        });
+      } else {
+        expect(await rejectionOf(canary)).toMatchObject({
+          stopKind: "publisher_refusal",
+        });
+      }
+      expect(documents).toEqual([heldPath]);
+
+      documents.length = 0;
+      const resume =
+        canaryAnswer === "served"
+          ? due.orderedDocumentHold?.resumeCursor
+          : due.nextCursor;
+      expect(resume).toBeDefined();
+      const follow = (
+        await czNssAdapter.fetchPage(resume ?? null, {
+          [ORDERED_DOCUMENT_HOLD_KEY]: { ...state, canaryAttempted: true },
+        })
+      ).unwrap();
+      if (canaryAnswer === "served") {
+        expect(
+          follow.decisions.map((decision) => decision.sourceDocumentId),
+        ).toEqual([OPTIONAL_CITATION_ROW.documentId]);
+        expect(documents).toEqual([followingPath]);
+      } else {
+        expect(follow.decisions).toEqual([]);
+        expect(follow.nextCursor).toBe(first.nextCursor);
+        expect(follow.orderedDocumentHold?.state.documentId).toBe(
+          REGIONAL_ROW.documentId,
+        );
+        expect(documents).toEqual([heldPath]);
+      }
+    },
+  );
+
+  test.each(["still exists", "no longer exists"] as const)(
+    "reopens the first page when a held row moves back and its old page %s",
+    async (oldPage) => {
+      const inline = fullPageRows(CZ_NSS_FIRST_PAGE_ROWS);
+      const hadFollowingRow = oldPage === "still exists";
+      const following = hadFollowingRow ? [OPTIONAL_CITATION_ROW] : [];
+      const continuation = [REGIONAL_ROW, ...following];
+      const count = inline.length + continuation.length;
+      const { requests } = installStub({
+        search: [
+          htmlResponse(searchPage({ statedCount: count, rows: inline })),
+          htmlResponse(
+            searchPage({
+              statedCount: count - 1,
+              rows: [...inline.slice(1), REGIONAL_ROW],
+            }),
+          ),
+        ],
+        continuation: [
+          htmlResponse(continuation.map((row) => rowBlock(row)).join("\n")),
+        ],
+      });
+      const served = globalThis.fetch;
+      let heldReads = 0;
+      testFetchState.set(
+        asFetchMock(async (input, init) => {
+          const { pathname } = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          if (
+            pathname === `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`
+          ) {
+            heldReads += 1;
+            if (heldReads === 1) {
+              return new Response(null, {
+                headers: { "cf-mitigated": "challenge" },
+              });
+            }
+          }
+          return await served(input, init);
+        }),
+      );
+
+      const held = (await czNssAdapter.fetchPage(`${SLICE}:1`, {})).unwrap();
+      const state = held.orderedDocumentHold?.state;
+      expect(state?.documentId).toBe(REGIONAL_ROW.documentId);
+      expect(held.nextCursor).toBe(
+        JSON.stringify({
+          date: SLICE,
+          page: 1,
+          heldDocumentId: REGIONAL_ROW.documentId,
+        }),
+      );
+      const resumed = (
+        await czNssAdapter.fetchPage(held.nextCursor, {
+          [ORDERED_DOCUMENT_HOLD_KEY]: state,
+        })
+      ).unwrap();
+
+      expect(resumed.decisions.map((row) => row.sourceDocumentId)).toEqual([
+        REGIONAL_ROW.documentId,
+      ]);
+      expect(resumed.nextCursor).toBe(
+        hadFollowingRow ? `${SLICE}:1` : "2026-06-11:0",
+      );
+      expect(heldReads).toBe(2);
+      expect(
+        requests.filter(({ url }) => url.includes("/Home/MyResTRowsCont")),
+      ).toHaveLength(1);
+    },
+  );
+
+  test("restarts the day when an anchored continuation no longer contains the held row", async () => {
+    const inline = fullPageRows(CZ_NSS_FIRST_PAGE_ROWS);
+    const { requests } = installStub({
+      search: [
+        htmlResponse(
+          searchPage({
+            statedCount:
+              CZ_NSS_FIRST_PAGE_ROWS + CZ_NSS_CONTINUATION_PAGE_ROWS + 1,
+            rows: inline,
+          }),
+        ),
+      ],
+      continuation: [htmlResponse(rowBlock(OPTIONAL_CITATION_ROW))],
+    });
+    const cursor = JSON.stringify({
+      date: SLICE,
+      page: 2,
+      heldDocumentId: REGIONAL_ROW.documentId,
+    });
+
+    const rewound = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
+    expect(rewound.nextCursor).toBe(`${SLICE}:1`);
+    expect(rewound.decisions.map((row) => row.sourceDocumentId)).toEqual(
+      inline.map((row) => row.documentId),
+    );
+    expect(
+      requests.filter(({ url }) => url.includes("/Home/MyResTRowsCont")),
+    ).toHaveLength(1);
+  }, 30_000);
+
+  test.each(["form only", "document with a form"] as const)(
+    "classifies a rich HTML response containing a %s",
+    async (format) => {
+      const form = '<form><input type="password"><div>Sign in</div></form>';
+      const html =
+        format === "form only"
+          ? `<html><body>${form}</body></html>`
+          : DOCUMENT_HTML.replace("</body>", () => `${form}</body>`);
+      const { requests } = installStub({
+        search: [
+          htmlResponse(searchPage({ statedCount: 1, rows: [MUNICIPAL_ROW] })),
+        ],
+        htmlDocument: () => htmlResponse(html),
+      });
+
+      const page = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
+      if (format === "form only") {
+        expect(page.decisions).toEqual([]);
+        expect(page.orderedDocumentHold?.state).toMatchObject({
+          documentId: MUNICIPAL_ROW.documentId,
+          marker: { stopKind: "publisher_refusal" },
+        });
+      } else {
+        expect(page.orderedDocumentHold).toBeUndefined();
+        expect(page.decisions.at(0)?.fulltext).toContain(
+          "Kasační stížnost se zamítá",
+        );
+      }
+      expect(
+        requests.some(({ url }) => url.includes("/DokumentOriginal/Text/")),
+      ).toBe(false);
+    },
+  );
 
   test("an uncounted search checkpoints a retry at the saved page and refreshes the session", async () => {
     const { requests } = installStub({
@@ -2966,6 +3238,47 @@ describe("cz-nss reads the portal did not answer", () => {
     });
   }, 30_000);
 
+  test.each([1, 2])(
+    "keeps the prior hold when the read budget expires at detail read %i",
+    async (spendAt) => {
+      const search = () =>
+        htmlResponse(
+          searchPage({
+            statedCount: 3,
+            rows: [MUNICIPAL_ROW, REGIONAL_ROW, OPTIONAL_CITATION_ROW],
+          }),
+        );
+      installStub({
+        search: [search()],
+        htmlDocument: ({ pathname }) =>
+          pathname.endsWith(`/${REGIONAL_ROW.documentId}`)
+            ? htmlResponse("", 200, { "cf-mitigated": "challenge" })
+            : undefined,
+      });
+      const held = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
+      const state = held.orderedDocumentHold?.state;
+      expect(state?.documentId).toBe(REGIONAL_ROW.documentId);
+
+      await withPageBudget(async (spend) => {
+        const { detailReads } = spendBudgetAtDetailRead(spendAt, spend, {
+          search: [search()],
+        });
+        const retry = (
+          await czNssAdapter.fetchPage(`${SLICE}:0`, {
+            [ORDERED_DOCUMENT_HOLD_KEY]: state,
+          })
+        ).unwrap();
+
+        expect(retry.decisions.map((row) => row.sourceDocumentId)).toEqual([
+          MUNICIPAL_ROW.documentId,
+        ]);
+        expect(retry.nextCursor).toBe(held.nextCursor);
+        expect(retry.orderedDocumentHold?.state).toEqual(state);
+        expect(detailReads()).toBe(spendAt);
+      });
+    },
+  );
+
   test("moves on across pages whose budget runs out on every read", async () => {
     const cursors: (string | null)[] = [];
     await withPageBudget(async (spend) => {
@@ -3022,7 +3335,7 @@ describe("cz-nss reads the portal did not answer", () => {
     // The cycle deadline or a cancellation is the pipeline's to handle: the
     // cursor stays on the page.
     expect(Result.isError(page)).toBe(true);
-  }, 30_000);
+  });
 
   test("holds a row whose text read fails", async () => {
     failRequestsUnder(

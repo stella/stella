@@ -16,6 +16,11 @@ import {
 } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
+import {
+  OBSERVATION_DETAIL,
+  PARTIAL_OBSERVATION_FIELD,
+  PARTIAL_OBSERVATION_KEY,
+} from "@stll/case-law-ingestion-core/partial-observation";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { type BatchState, initialBatchState } from "@stll/db-load-gate/health";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
@@ -47,6 +52,7 @@ import {
   replayWrite,
   replayWriteOutcome,
 } from "@/api/lib/case-law/replay-write";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import {
   permitsLifecycleMove,
@@ -546,6 +552,7 @@ type ReceiptTransitionOptions = {
     | {
         sourceHash: EuCompletionReceipt["claimedSourceHash"];
         observationOrder: EuCompletionReceipt["claimedObservationOrder"];
+        secondaryPending: boolean;
       }
     | undefined;
   at: Date;
@@ -563,6 +570,8 @@ const receiptTransition = ({
     (status === "publisher-refused" && refusal?.disposition !== "terminal") ||
     superseded;
   const deferred = retrying || released;
+  const morePartsPending =
+    status === "applied" && decision?.secondaryPending === true;
   return {
     status,
     detail: detail?.slice(0, 512) ?? null,
@@ -575,7 +584,8 @@ const receiptTransition = ({
           refusalProgress: refusal.progress,
           refusalHoldUntil: refusal.until,
         }),
-    completionSourceHash: deferred ? null : (decision?.sourceHash ?? null),
+    completionSourceHash:
+      deferred || morePartsPending ? null : (decision?.sourceHash ?? null),
     attempts:
       (status === "publisher-refused" || superseded || released) &&
       receipt.attemptState === "picked-up"
@@ -747,15 +757,20 @@ const createSettlementOperations = ({
       status === "failed-backoff" ||
       (status === "publisher-refused" && refusal?.disposition !== "terminal") ||
       status === "superseded-by-crawl";
+    await lockCaseLawDecisionRows({ tx, decisionIds: [receipt.decisionId] });
     const decision = (
       await tx
         .select({
           sourceHash: caseLawDecisions.sourceHash,
           observationOrder: caseLawDecisions.sourceObservationOrder,
+          secondaryPending: sql<boolean>`coalesce(
+            jsonb_extract_path_text(${caseLawDecisions.metadata}, ${PARTIAL_OBSERVATION_KEY}, ${PARTIAL_OBSERVATION_FIELD.DETAIL})
+              = ${OBSERVATION_DETAIL.SECONDARY_PENDING},
+            false
+          )`,
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, receipt.decisionId))
-        .for("update")
         .limit(1)
     ).at(0);
     assertCompletionRetryTime({ retrying, retryAt, now });

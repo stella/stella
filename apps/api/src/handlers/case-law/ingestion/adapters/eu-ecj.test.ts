@@ -2,6 +2,7 @@ import { Result } from "better-result";
 /* oxlint-disable typescript/promise-function-async -- fetch mock callbacks return Promise.resolve without being async */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
 import {
   decodeSourceRawEnvelope,
@@ -274,7 +275,12 @@ describe("euEcjAdapter.fetchPage", () => {
               "application/xml; notice=branch"
             ) {
               noticeRequests += 1;
-              return new Response("refused", { status });
+              return new Response("refused", {
+                status,
+                ...([401, 403, 429].includes(status)
+                  ? { headers: { "Retry-After": "60" } }
+                  : {}),
+              });
             }
             expect(url).toContain("publications.europa.eu/resource/cellar/");
             return new Response(fulltextHtml, {
@@ -286,7 +292,7 @@ describe("euEcjAdapter.fetchPage", () => {
 
       const result = await ecjAdapter.fetchPage("2024-01-18", {});
       expect(noticeRequests).toBeGreaterThanOrEqual(1);
-      if ([400, 401, 403].includes(status)) {
+      if (status === 400) {
         expect(result.isOk()).toBe(true);
         if (!result.isOk()) {
           throw new TypeError("Expected a completed page after notice refusal");
@@ -296,7 +302,8 @@ describe("euEcjAdapter.fetchPage", () => {
         expect(result.value.decisions.at(0)?.judges).toBeUndefined();
         return;
       }
-      if (status === 429) {
+      if ([401, 403, 429].includes(status)) {
+        expect(noticeRequests).toBe(1);
         expect(result.isErr()).toBe(true);
         if (!result.isErr()) {
           throw new TypeError("Expected the existing notice rate-limit stop");
@@ -304,8 +311,16 @@ describe("euEcjAdapter.fetchPage", () => {
         expect(result.error).toBeInstanceOf(PublisherRateLimitRefusalError);
         expect(result.error).toMatchObject({
           cursor: "2024-01-18",
-          httpStatus: 429,
+          httpStatus: status,
+          stopKind: "publisher_refusal",
+          retryAfter: "60",
         });
+        if (!(result.error instanceof PublisherRateLimitRefusalError)) {
+          throw new TypeError("Expected a typed notice refusal");
+        }
+        expect(await readPublisherCooldown("cellar-eu")).toBe(
+          result.error.cooldownUntilEpochMs,
+        );
         return;
       }
       // A retryable failure is the variant's, carried as unread: the pipeline

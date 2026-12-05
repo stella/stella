@@ -178,7 +178,18 @@ const metadataBeforeCompletion = (
   const completedNotice =
     completed?.["notice"] !== undefined &&
     candidate.observationDetail === OBSERVATION_DETAIL.COMPLETE;
-  if (!completedFormex && !completedNotice) {
+  const incomingPending = candidate.metadata[READ_OUTCOME_METADATA_KEY];
+  const noticeCompletedWithFormexPending =
+    candidate.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING &&
+    completed?.["notice"] !== undefined &&
+    completed["formex-state"] === "formex:pending" &&
+    isStoredReadUnavailable(incomingPending) &&
+    incomingPending.scope === "part";
+  if (
+    !completedFormex &&
+    !completedNotice &&
+    !noticeCompletedWithFormexPending
+  ) {
     return stored;
   }
   return Object.fromEntries(

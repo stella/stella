@@ -35,14 +35,15 @@ import {
 } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
+  type PublisherReadInit,
   publisherReadStatusError,
-  readBodyText,
+  readCheckedDocumentBytes,
+  readCheckedDocumentText,
   readPageResponseText,
   readPublisher,
-  readPublisherBytes,
-  readPublisherText,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
+import { requireCheckedPublisherPage } from "@stll/case-law-adapters/retry";
 import {
   adapterCatch,
   normalizeMetadataValues,
@@ -141,7 +142,7 @@ import { classifyFailure } from "@stll/errors";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
-import { decodeDeclared } from "@stll/mojibake/declared-charset";
+import { decodeDeclared, decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { sha256Hex } from "@stll/sha256/bun";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { Temporal } from "@stll/time";
@@ -161,7 +162,6 @@ import {
   readPresent,
   type ReadRefusal,
   type ReadRefusalScope,
-  readUnavailable,
   type ReadUnavailableCause,
 } from "@/api/lib/errors/read-outcome";
 import {
@@ -408,6 +408,12 @@ const isPdf = (bytes: Uint8Array): boolean =>
   bytes.length >= PDF_SIGNATURE_BYTES.length &&
   PDF_SIGNATURE_BYTES.every((byte, index) => bytes[index] === byte);
 
+const isDocumentUnavailablePage = (bytes: Uint8Array): boolean =>
+  bytes.length <= 1024 &&
+  /^\s*<html>\s*<body>\s*Dokument nie je dostupný\s*<\/body>\s*<\/html>\s*$/iu.test(
+    decodeUtf8(bytes),
+  );
+
 /** What one read of a decision's PDF established. */
 type SkUsPdfRead =
   | { type: "pdf"; bytes: Uint8Array }
@@ -467,14 +473,25 @@ const fetchPdfBytes = async (
   documentId: string,
   signal?: AbortSignal,
 ): Promise<SkUsPdfRead> => {
-  const read = await readPublisherBytes(`${DOC_DOWNLOAD_URL}/${documentId}`, {
-    fetchStage: "document",
-    adapterKey: ADAPTER_KEYS.SK_US,
-    expectedContentType: "pdf",
-    headers: { "User-Agent": INGESTION_USER_AGENT },
-    signal,
-    timeoutMs: 30_000,
-  });
+  const read = await readCheckedDocumentBytes(
+    await readPublisher(`${DOC_DOWNLOAD_URL}/${documentId}`, {
+      fetchStage: "document",
+      adapterKey: ADAPTER_KEYS.SK_US,
+      expectedContentType: "pdf",
+      headers: { "User-Agent": INGESTION_USER_AGENT },
+      signal,
+      timeoutMs: 30_000,
+    }),
+    {
+      adapterKey: ADAPTER_KEYS.SK_US,
+      signal,
+      refusalScope: "document",
+      inspect: (body) =>
+        isPdf(body) || isDocumentUnavailablePage(body)
+          ? Result.ok(body)
+          : Result.err({ type: "expected-content-missing" }),
+    },
+  );
   // The failed download is reported, graded as the upstream being
   // unavailable, so an unreachable portal is told apart from documents it
   // does not serve.
@@ -507,8 +524,21 @@ const fetchPdfBytes = async (
       return { type: "not-served", evidence: read.evidence };
     case "refused":
       return read;
-    case "unavailable":
+    case "unavailable": {
+      const { cause } = read;
+      if (
+        cause.kind === "thrown" &&
+        cause.error instanceof PublisherPageError &&
+        cause.error.reason === "too-small" &&
+        cause.error.responseStatus !== undefined
+      ) {
+        return unavailable({
+          kind: "empty-body",
+          status: cause.error.responseStatus,
+        });
+      }
       return unavailable(read.cause);
+    }
     default:
       read satisfies never;
       return panic(`Unhandled PDF read: ${String(read)}`);
@@ -551,8 +581,17 @@ const requestJson = async (
 const readJson = async (
   path: string,
   init: Parameters<typeof requestJson>[1],
+  hasExpectedContent: (value: unknown) => boolean = () => true,
 ): Promise<ReadOutcome<string>> =>
-  await readBodyText(await requestJson(path, init), init.signal);
+  await readCheckedDocumentText(await requestJson(path, init), {
+    adapterKey: ADAPTER_KEYS.SK_US,
+    signal: init.signal,
+    refusalScope: init.refusalScope,
+    inspect: (body) =>
+      inspectPublisherJson(body, (value) =>
+        hasExpectedContent(value) ? body : undefined,
+      ),
+  });
 
 /**
  * The decision's text, as the service renders it.
@@ -564,47 +603,33 @@ const readJson = async (
 const fetchDocumentXhtml = async (
   documentId: string,
   signal?: AbortSignal,
-): Promise<ReadOutcome<string>> => {
-  const response = await requestJson(CONTENT_PATH, {
-    body: JSON.stringify({
-      highlightText: "",
-      documentId,
-      docType: DECISION_DOC_TYPE,
-    }),
-    fetchStage: "document",
-    refusalScope: "document",
-    ...(signal === undefined ? {} : { signal }),
-  });
-  const read =
-    response.type === "present"
-      ? await readPageResponseText(response.value, signal)
-      : response;
-  if (read.type !== "present") {
-    return read;
-  }
-  const context = { adapterKey: ADAPTER_KEYS.SK_US, cursor: null };
-  const page = readPublisherTextPage<string>({
-    ...context,
-    ...read.value,
-    refusalScope: "document",
-    inspect: (body) =>
-      inspectPublisherJson(body, (payload) => {
-        const content = isRecord(payload) ? payload["content"] : undefined;
-        // The response wraps the publisher's XHTML in base64 and the document
-        // states its own charset.
-        return typeof content === "string" && content.length !== 0
-          ? decodeDeclared(Buffer.from(content, "base64"), {
-              contentType: null,
-            }).text
-          : undefined;
+): Promise<ReadOutcome<string>> =>
+  await readCheckedDocumentText(
+    await requestJson(CONTENT_PATH, {
+      body: JSON.stringify({
+        highlightText: "",
+        documentId,
+        docType: DECISION_DOC_TYPE,
       }),
-    isEmpty: () => false,
-  });
-  const settled = await settleCheckedPublisherPage(page, context, signal);
-  return settled.isOk()
-    ? readPresent(settled.value)
-    : readUnavailable({ kind: "thrown", error: settled.error });
-};
+      fetchStage: "document",
+      refusalScope: "document",
+      ...(signal === undefined ? {} : { signal }),
+    }),
+    {
+      adapterKey: ADAPTER_KEYS.SK_US,
+      signal,
+      refusalScope: "document",
+      inspect: (body) =>
+        inspectPublisherJson(body, (payload) => {
+          const content = isRecord(payload) ? payload["content"] : undefined;
+          return typeof content === "string"
+            ? decodeDeclared(Buffer.from(content, "base64"), {
+                contentType: null,
+              }).text
+            : undefined;
+        }),
+    },
+  );
 
 /**
  * The index-only fields, read as facet counts over one docket on one day.
@@ -734,6 +759,9 @@ const parseCodelist = (body: string): SkUsCodelist | undefined => {
   };
 };
 
+const hasCodelist = (payload: unknown): boolean =>
+  isRecord(payload) && isRecord(payload["codelist"]);
+
 /**
  * The responses a page of decisions shares, fetched once for the page.
  *
@@ -781,24 +809,22 @@ const perKey = <T>(
 export const createSkUsPageContext = (): SkUsPageContext => {
   const codelist = perKey(
     async (_key, signal): Promise<ReadOutcome<SkUsCodelist>> => {
-      const read = await readJson(CODELIST_PATH, {
-        fetchStage: "listing",
-        refusalScope: "part",
-        ...(signal === undefined ? {} : { signal }),
-      });
+      const read = await readJson(
+        CODELIST_PATH,
+        {
+          fetchStage: "listing",
+          refusalScope: "part",
+          ...(signal === undefined ? {} : { signal }),
+        },
+        hasCodelist,
+      );
       if (read.type !== "present") {
         return read;
       }
       const parsed = parseCodelist(read.value);
-      return parsed === undefined
-        ? readUnavailable({
-            kind: "thrown",
-            error: new FetchBoundaryError({
-              url: `${SERVICE_URL}/${CODELIST_PATH}`,
-              message: "SK ÚS codelist response has no codelist",
-            }),
-          })
-        : readPresent(parsed);
+      return readPresent(
+        parsed ?? panic("Checked SK ÚS codelist lost its shape"),
+      );
     },
   );
   const facets = perKey(async (key, signal) => {
@@ -1106,9 +1132,23 @@ type FetchSkUsListingOptions = {
   documentId: string;
   caseNumber: string;
   signal?: AbortSignal;
-  read?: typeof readPublisherText;
+  read?: typeof readSkUsListingResponse;
   pause?: (milliseconds: number) => Promise<void>;
 };
+
+const readSkUsListingResponse = async (
+  _url: string | URL,
+  init: PublisherReadInit,
+): Promise<ReadOutcome<string>> =>
+  await readCheckedDocumentText(await readPublisher(SEARCH_URL, init), {
+    adapterKey: ADAPTER_KEYS.SK_US,
+    signal: init.signal,
+    refusalScope: "source",
+    inspect: (body) =>
+      inspectPublisherJson(body, (value) =>
+        isSearchResponse(value) ? body : undefined,
+      ),
+  });
 
 /** Refetch only the publisher row, using the crawl's gated HTTP boundary. */
 // parser-output-unchanged: listing fetch only; stored replay and parser inputs are unchanged.
@@ -1116,7 +1156,7 @@ export const fetchSkUsListing = async ({
   documentId,
   caseNumber,
   signal,
-  read = readPublisherText,
+  read = readSkUsListingResponse,
   pause = async (milliseconds) => {
     await Bun.sleep(milliseconds);
   },
@@ -2151,10 +2191,7 @@ const executeSearch = async ({
     isEmpty: (page) => page.documents.length === 0,
   });
   const settled = await settleCheckedPublisherPage(checked, context);
-  if (settled.isErr()) {
-    throw settled.error;
-  }
-  const data = settled.value;
+  const data = requireCheckedPublisherPage(settled);
 
   return data.documents.length === 0
     ? { type: "absent", data }

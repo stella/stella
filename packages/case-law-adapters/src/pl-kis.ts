@@ -127,6 +127,7 @@ import { AST_STRUCTURE_DEGRADED } from "@stll/case-law-parsers/validate-ast";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256, sha256Hex as hashContent } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
@@ -717,7 +718,7 @@ const fetchEureka = async (
       status,
       maxBytes: MAX_RESPONSE_BYTES,
       signal,
-      inspectEmpty: fetchStage === "listing",
+      inspectEmpty: true,
     }),
     headers,
     httpStatus: status,
@@ -1772,7 +1773,25 @@ const fetchDetailText = async (
       }),
     );
   }
-  return Result.ok(new TextDecoder().decode(response.outcome.value));
+  const context = { adapterKey: ADAPTER_KEYS.PL_KIS, cursor };
+  return await settleCheckedPublisherPage(
+    readPublisherBytesPage({
+      ...context,
+      body: response.outcome.value,
+      headers: response.headers,
+      httpStatus: response.httpStatus,
+      refusalScope: "document",
+      inspect: (bytes) => {
+        const body = decodeUtf8(bytes);
+        return inspectPublisherJson(body, (json) =>
+          readPlKisDetail(json) === null ? undefined : body,
+        );
+      },
+      isEmpty: () => false,
+    }),
+    context,
+    signal,
+  );
 };
 
 const fetchPdf = async (
@@ -1798,7 +1817,25 @@ const fetchPdf = async (
       }),
     );
   }
-  return Result.ok(response.outcome.value);
+  const context = { adapterKey: ADAPTER_KEYS.PL_KIS, cursor };
+  return await settleCheckedPublisherPage(
+    readPublisherBytesPage({
+      ...context,
+      body: response.outcome.value,
+      headers: response.headers,
+      httpStatus: response.httpStatus,
+      refusalScope: "part",
+      inspect: (bytes) =>
+        /^\s*(?:<(?:!doctype\s+html|html|form)\b|\[|\{(?!\\))/iu.test(
+          decodeUtf8(bytes.subarray(0, 1024)),
+        )
+          ? Result.err({ type: "expected-content-missing" })
+          : Result.ok(bytes),
+      isEmpty: () => false,
+    }),
+    context,
+    signal,
+  );
 };
 
 /**

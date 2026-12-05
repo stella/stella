@@ -67,6 +67,7 @@ import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outb
 import { parsePlUodoDecisionXml } from "@stll/case-law-parsers/pl-uodo";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256, sha256Hex as hashContent } from "@stll/sha256/bun";
 /**
@@ -126,9 +127,9 @@ import {
 } from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import {
+  readCheckedDocumentBytes,
   readPageResponseBytes,
   readPublisher,
-  readPublisherBytes,
   unreadPublisherError,
 } from "./publisher-read";
 import { adapterCatch } from "./utils";
@@ -1200,14 +1201,32 @@ const fetchBody = async ({
   if (target === null) {
     return panic(ESCAPED_ORIGIN);
   }
-  const outcome = await readPublisherBytes(target.toString(), {
-    fetchStage: "document",
-    adapterKey: ADAPTER_KEYS.PL_UODO,
-    signal,
-    timeoutMs: ADAPTER_TIMEOUT.PAGE,
-    headers: { Accept: "application/xml" },
-    redirect: "error",
-  });
+  const outcome = await readCheckedDocumentBytes(
+    await readPublisher(target.toString(), {
+      fetchStage: "document",
+      adapterKey: ADAPTER_KEYS.PL_UODO,
+      signal,
+      timeoutMs: ADAPTER_TIMEOUT.PAGE,
+      headers: { Accept: "application/xml" },
+      redirect: "error",
+    }),
+    {
+      adapterKey: ADAPTER_KEYS.PL_UODO,
+      cursor,
+      signal,
+      inspect: (bytes) => {
+        const head = decodeUtf8(bytes)
+          .trimStart()
+          .replace(/^(?:<\?[\s\S]*?\?>\s*|<!--[\s\S]*?-->\s*)+/u, "");
+        const xml =
+          /^<(?!html\b|form\b)[A-Za-z_][\w:.-]*(?=[\s/>])/iu.test(head) ||
+          /^<!DOCTYPE\s+(?!html\b)[A-Za-z_][\w:.-]*(?=[\s[>])/iu.test(head);
+        return xml
+          ? Result.ok(bytes)
+          : Result.err({ type: "expected-content-missing" });
+      },
+    },
+  );
   switch (outcome.type) {
     case "absent":
       return Result.ok({

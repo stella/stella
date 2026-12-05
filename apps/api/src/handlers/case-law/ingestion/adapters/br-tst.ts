@@ -2072,6 +2072,7 @@ export const brTstAdapter = defineSourceAdapter({
   reconciliation: {
     // Content and identity only: the reindexing stamp, the sort key and the
     // highlight renderings move without the record changing.
+    heldRequiresDetail: false,
     revisionOf,
     firstSlice: BR_TST_PRECEDENTS_SLICE,
     sliceOf,

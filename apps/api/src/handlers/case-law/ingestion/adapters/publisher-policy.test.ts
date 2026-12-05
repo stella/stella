@@ -48,11 +48,40 @@ describe("the shared publisher gate", () => {
     expect(imported.stderr.toString()).toBe("");
   });
 
-  it("reserves every concurrent request against the shared Redis key", async () => {
-    const waits = [0, 5000, 10_000];
+  it("reserves three ready requests with one Redis command each", async () => {
     const commands: string[][] = [];
     const sleeps: number[] = [];
     const reserve = createPublisherSlot(ADAPTER_KEYS.AT_COURTS, {
+      redis: () => ({
+        send: async (_command, args) => {
+          commands.push(args);
+          return 0;
+        },
+      }),
+      sleep: async (durationMs) => {
+        sleeps.push(durationMs);
+      },
+    });
+    await reserve();
+    await reserve();
+    await reserve();
+    expect(sleeps).toEqual([0, 0, 0]);
+    expect(commands).toHaveLength(3);
+    for (const args of commands) {
+      expect(args.slice(1)).toEqual([
+        "2",
+        "case-law:publisher-gate:ris-bka",
+        "{case-law:publisher-gate:ris-bka}:cooldown",
+        "5000",
+      ]);
+    }
+  });
+
+  it("reserves future slots in one command each on a gate without shared cooldown", async () => {
+    const waits = [0, 5000, 10_000];
+    const commands: string[][] = [];
+    const sleeps: number[] = [];
+    const reserve = createPublisherSlot(ADAPTER_KEYS.CZ_US, {
       redis: () => ({
         send: async (_command, args) => {
           commands.push(args);
@@ -71,8 +100,8 @@ describe("the shared publisher gate", () => {
     for (const args of commands) {
       expect(args.slice(1)).toEqual([
         "1",
-        "case-law:publisher-gate:ris-bka",
-        "5000",
+        "case-law:publisher-gate:nalus-usoud",
+        String(publisherRequestIntervalMs(ADAPTER_KEYS.CZ_US)),
       ]);
     }
   });
@@ -329,17 +358,20 @@ describe("a run-scoped publisher rate limit", () => {
       redis: () => ({
         send: (_command: string, args: string[]) => {
           if (args.length === 5) {
-            reservations.push(args);
             const intervalMs = Number(args.at(-1));
             const slot = Math.max(now, nextSlot, cooldownUntil);
+            if (slot > now) {
+              return slot - now;
+            }
+            reservations.push(args);
             nextSlot = slot + intervalMs;
-            return slot - now;
+            return 0;
           }
           if (args.length === 4) {
             cooldownUntil = Math.max(cooldownUntil, now + Number(args.at(-1)));
-            return cooldownUntil - now;
+            return cooldownUntil;
           }
-          return cooldownUntil > now ? cooldownUntil - now : 0;
+          return cooldownUntil > now ? cooldownUntil : 0;
         },
       }),
       sleep: async (durationMs: number) => {
@@ -514,6 +546,9 @@ test("crawl and completion share one EU request per second", async () => {
         }
         keys.push(key);
         const slot = Math.max(now, nextByKey.get(key) ?? 0);
+        if (slot > now) {
+          return slot - now;
+        }
         nextByKey.set(key, slot + Number(args.at(-1)));
         return slot - now;
       },

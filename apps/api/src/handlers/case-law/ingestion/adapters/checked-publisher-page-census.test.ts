@@ -1,34 +1,44 @@
 import { panic, type Result } from "better-result";
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
+import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
-import { createTestClock } from "@stll/test-kit";
 
 import {
   getAdapter,
   listAdapters,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { createAtFindokAdapter } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
-import { CZ_NSS_FIRST_PAGE_ROWS } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
+import {
+  CZ_NSS_FIRST_PAGE_ROWS,
+  resetCzNssSessionForTests,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
 import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl-removal";
+import { resetPublisherGateFixtures } from "@/api/lib/rate-limit/publisher-request-gate";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   AT_FINDOK_MANIFEST,
   type AT_RIS_SOURCES,
   brTjdftFixture,
   czNsFixture,
+  czNsSbirkaFixture,
   czNssFixture,
   czRegionalFixture,
   euEcjFixture,
   huBhgyFixture,
   plKioFixture,
+  plKisFixture,
   plNcourtFixture,
   plNsaFixture,
   plSnFixture,
   plTkFixture,
+  plUodoFixture,
+  plUokikFixture,
   skCourtsFixture,
   skUsFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
@@ -42,6 +52,8 @@ import {
 } from "@/api/tests/helpers/checked-publisher-page-fixtures";
 import {
   inspectPublisherModule,
+  isPublisherBodyReadChecked,
+  isRawReadChecked,
   matchesSourceReader,
   type SourceReader,
 } from "@/api/tests/helpers/unchecked-publisher-page-sources";
@@ -90,7 +102,9 @@ type PageCase = CheckedPageFixture & {
 };
 
 const adapter = (key: AdapterKey) =>
-  getAdapter(key) ?? panic(`No registered adapter for ${key}`);
+  key === "at-findok"
+    ? createAtFindokAdapter()
+    : (getAdapter(key) ?? panic(`No registered adapter for ${key}`));
 
 const signal = () => new AbortController().signal;
 const DAY = "2026-06-10";
@@ -614,7 +628,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     "hu-bhgy",
     endpoint(/\/AnonimizaltHatarozat\/Search\?/u),
     zeroJson({ Success: true, Count: 0, List: [] }),
-    { crawl: 14, count: 44 },
+    { crawl: 14, count: 39 },
     "http-status",
   ),
   ...sourceListingCases(
@@ -735,6 +749,31 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     czNssFixture().buildDecision,
   ),
   enrolledPage(
+    "cz-ns-sbirka/detail",
+    endpoint(/\/sbirka\/18598\/$/u),
+    czNsSbirkaFixture().buildDecision,
+  ),
+  enrolledPage(
+    "pl-kis/detail",
+    endpoint(/\/informacje\/\d+$/u),
+    plKisFixture().buildDecision,
+  ),
+  enrolledPage(
+    "pl-uokik/detail",
+    endpoint(/\?OpenDocument&act=Decyzja$/u),
+    plUokikFixture().buildDecision,
+  ),
+  enrolledPage(
+    "pl-uokik/attachment",
+    endpoint(/\/\$FILE\//u),
+    plUokikFixture().buildDecision,
+  ),
+  enrolledPage(
+    "pl-uodo/detail",
+    endpoint(/\/api\/documents\/events\//u),
+    plUodoFixture().buildDecision,
+  ),
+  enrolledPage(
     "br-tjdft/detail",
     endpoint(/\/api\/v1\/pesquisa$/u),
     brTjdftFixture().buildDecision,
@@ -805,15 +844,21 @@ const expectPageFailure = (
       ? value.cause
       : value;
   expect(error).toBeInstanceOf(PublisherPageError);
-  if (fault === "truncated-json" && expectsJson) {
+  const isInvalidJson = fault === "truncated-json" && expectsJson;
+  if (isInvalidJson) {
+    expect(value).toMatchObject({ stopKind: "adapter_error" });
     expect(error).toMatchObject({
       classification: "unusable",
       reason: "invalid-syntax",
     });
     return;
   }
+  const refused = isPublisherRefusalFault(fault);
+  expect(value).toMatchObject({
+    stopKind: refused ? "publisher_refusal" : "source_unreachable",
+  });
   expect(error).toMatchObject({
-    classification: isPublisherRefusalFault(fault) ? "refusal" : "unavailable",
+    classification: refused ? "refusal" : "unavailable",
   });
 };
 
@@ -973,6 +1018,137 @@ test("the allowance inspection detects replacing or adding a checked call", () =
   expect(beside.ownerScopes).toEqual(["count"]);
 });
 
+test("publisher body reads must reach the owner outside the declared allowance modules", async () => {
+  const issues: string[] = [];
+  const cappedBodyCallers: string[] = [];
+  for (const root of [ADAPTER_SOURCE_ROOT, "packages/case-law-adapters/src/"]) {
+    const cwd = fileURLToPath(new URL(root, repository));
+    for (const name of new Bun.Glob("**/*.ts").scanSync(cwd)) {
+      if (name.endsWith(".test.ts") || name.startsWith("__fixtures__/")) {
+        continue;
+      }
+      const file = `${root}${name}`;
+      // These modules own bounded transport. Ingestion call sites are checked
+      // below, including callers of the shared custom-cap body reader.
+      if (
+        file === "packages/case-law-adapters/src/publisher-read.ts" ||
+        file === "packages/case-law-adapters/src/read-capped-publisher-bytes.ts"
+      ) {
+        continue;
+      }
+      const module = inspectPublisherModule(
+        file,
+        await Bun.file(new URL(file, repository)).text(),
+      );
+      for (const call of module.calls) {
+        if (call.callee === "readCappedPublisherBytes") {
+          cappedBodyCallers.push(file);
+          if (!isRawReadChecked(module, call.functionScope)) {
+            issues.push(`${file}: ${call.scope} → ${call.callee}`);
+          }
+        }
+      }
+      for (const read of module.rawReads) {
+        if (
+          file === `${ADAPTER_SOURCE_ROOT}cz-us.ts` ||
+          (file === `${ADAPTER_SOURCE_ROOT}eu-ecj.ts` &&
+            read.functionScope === "readDocumentResponse" &&
+            read.callee === "readBodyText")
+        ) {
+          continue;
+        }
+        if (!isPublisherBodyReadChecked(module, read)) {
+          issues.push(`${file}: ${read.scope} → ${read.callee}`);
+        }
+      }
+    }
+  }
+  expect(cappedBodyCallers.toSorted()).toEqual([
+    "packages/case-law-adapters/src/pl-kis.ts",
+    "packages/case-law-adapters/src/pl-ncourt.ts",
+  ]);
+  expect(issues.toSorted()).toEqual([]);
+});
+
+test("the raw body rule finds an unchecked consumer beside a checked reader", () => {
+  const module = inspectPublisherModule(
+    "example.ts",
+    `import { readBodyText as raw } from "./publisher-read";
+     const receive = (response) => raw(response);
+     const checked = async (response) => readPublisherTextPage(await receive(response));
+     const dropped = async (response) => (await receive(response)).value;
+     const direct = (response) => response.arrayBuffer();`,
+  );
+  expect(module.rawReads.map(({ functionScope }) => functionScope)).toEqual([
+    "receive",
+    "direct",
+  ]);
+  expect(isRawReadChecked(module, "receive")).toBe(false);
+  expect(isRawReadChecked(module, "direct")).toBe(false);
+  expect(isRawReadChecked(module, "checked")).toBe(true);
+});
+
+test("the raw body rule rejects an empty answer that bypasses a later check", () => {
+  const module = inspectPublisherModule(
+    "example.ts",
+    `const read = async (response) => {
+       const bytes = await readCappedBytes(response.body, 1024);
+       if (bytes.length === 0) return "settled";
+       return readPublisherBytesPage({ body: bytes });
+     };`,
+  );
+  const [unsettled] = module.rawReads;
+  if (unsettled === undefined) {
+    return panic("The fixture did not find the raw read");
+  }
+  expect(isPublisherBodyReadChecked(module, unsettled)).toBe(false);
+  const repaired = inspectPublisherModule(
+    "example.ts",
+    `const read = async (response) => {
+       const bytes = await readCappedBytes(response.body, 1024);
+       return readPublisherBytesPage({ body: bytes });
+     };`,
+  );
+  const [classified] = repaired.rawReads;
+  if (classified === undefined) {
+    return panic("The repaired fixture did not find the raw read");
+  }
+  expect(isPublisherBodyReadChecked(repaired, classified)).toBe(true);
+});
+
+test.each([
+  [
+    "null body before capture",
+    `if (response.body === null) return "settled";
+    const bytes = await readCappedBytes(response.body, 1024);
+    return readPublisherBytesPage({ body: bytes });`,
+  ],
+  [
+    "raw returned in a fast branch",
+    `if (fast) return readBodyText(response);
+    return readPublisherTextPage({ body: "other branch" });`,
+  ],
+  [
+    "body read in the sibling of a checked branch",
+    `if (fast) {
+      const bytes = await readCappedBytes(response.body, 1024);
+      log(bytes);
+    } else {
+      return readPublisherTextPage({ body: "other branch" });
+    }`,
+  ],
+] as const)("the raw body rule rejects %s", (_name, text) => {
+  const module = inspectPublisherModule(
+    "example.ts",
+    `const read = async (response, fast) => {${text}};`,
+  );
+  const [unsettled] = module.rawReads;
+  if (unsettled === undefined) {
+    return panic("The fixture did not find the raw read");
+  }
+  expect(isPublisherBodyReadChecked(module, unsettled)).toBe(false);
+});
+
 type PartialPageAllowance = {
   path: PagePath;
   fault: PublisherPageFault;
@@ -1025,8 +1201,8 @@ const newCanaryFixtures = [
 for (const [key, fixture] of newCanaryFixtures) {
   test(`${key} canary identifies a fully read decision from its stored listing`, async () => {
     const decision = await fixture().buildDecision();
-    const id = decision?.sourceDocumentId;
-    const raw = decision?.sourceRaw;
+    const id = decision.sourceDocumentId;
+    const raw = decision.sourceRaw;
     expect(id).toBeDefined();
     expect(typeof raw).toBe("string");
     if (raw === undefined || id === undefined) {
@@ -1050,21 +1226,83 @@ for (const [key, fixture] of newCanaryFixtures) {
 }
 
 const originalSleep = Bun.sleep;
-const fixtureClock = createTestClock({
-  start: Date.parse("2026-12-04T12:00:00.000Z"),
-});
-let scenario = 0;
+const fixtureDay = Date.parse("2026-12-04T12:00:00.000Z");
+let fixtureTime = fixtureDay;
 beforeEach(() => {
-  // Each test starts a new session and cannot inherit an earlier gate pause.
-  setSystemTime(fixtureClock.now() + scenario++ * 48 * 60 * 60 * 1000);
-  Bun.sleep = async () => {};
+  resetPublisherGateFixtures();
+  resetCzNssSessionForTests();
+  fixtureTime = fixtureDay;
+  setSystemTime(fixtureTime);
+  Bun.sleep = async (ms) => {
+    if (typeof ms === "number") {
+      fixtureTime += ms;
+      setSystemTime(fixtureTime);
+    }
+  };
 });
 afterEach(() => {
   Bun.sleep = originalSleep;
   setSystemTime();
 });
 
+test("the Hungarian count adds exactly one year probe after New Year", async () => {
+  const fixture = CHECKED_PUBLISHER_PAGES.find(
+    ({ path }) => path === "hu-bhgy/count",
+  );
+  if (fixture === undefined || fixture.zero === "no-zero") {
+    return panic("Missing Hungarian count fixture");
+  }
+  for (const [day, expected] of [
+    ["2026-12-31T12:00:00Z", 39],
+    ["2027-01-01T12:00:00Z", 40],
+  ] as const) {
+    resetPublisherGateFixtures();
+    fixtureTime = Date.parse(day);
+    setSystemTime(fixtureTime);
+    const result = await runCheckedPageFixture(
+      fixture,
+      "unavailable",
+      fixture.zero.response,
+    );
+    expect(result.unexpected).toEqual([]);
+    expect(result.hits).toHaveLength(expected);
+    expect(result.value).toMatchObject(fixture.zero.accepted);
+  }
+});
+
+test("a heading on a sign-in form does not establish a collection entry", async () => {
+  const fixture = CHECKED_PUBLISHER_PAGES.find(
+    ({ path }) => path === "cz-ns-sbirka/detail",
+  );
+  if (fixture === undefined) {
+    return panic("Missing collection entry fixture");
+  }
+  const read = await runCheckedPageFixture(fixture, "challenge-body", () =>
+    publisherHtml(
+      '<html><body><h1>Sign in</h1><form><input type="password"></form></body></html>',
+    ),
+  );
+  expect(read.hits).toHaveLength(1);
+  expect(read.unexpected).toEqual([]);
+  expectPageFailure(read.value, "challenge-body");
+});
+
+test("the registered decision XML reader stores its own refusal deadline", async () => {
+  const fixture = CHECKED_PUBLISHER_PAGES.find(
+    ({ path }) => path === "pl-uodo/detail",
+  );
+  if (fixture === undefined) {
+    return panic("Missing decision XML fixture");
+  }
+  const held = await runCheckedPageFixture(fixture, "retry-after-empty");
+  expect(held.hits).toHaveLength(1);
+  expect(held.unexpected).toEqual([]);
+  expectPageFailure(held.value, "retry-after-empty");
+  expect(await readPublisherCooldown("uodo-gov-pl")).toBe(fixtureTime + 60_000);
+});
+
 const INVALID_JSON_PATHS = new Set<PagePath>([
+  "pl-kis/detail",
   "eu-ecj/crawl",
   "eu-ecj/reconciliation",
   "sk-us/crawl",

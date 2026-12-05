@@ -746,13 +746,6 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-store.ts",
-    "fingerprint": "208b70690a73a32b003b6f3cf189b48dfe218d399e933b6b4af416c537948194",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/eu-completion-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-store.ts",
     "fingerprint": "222965c6270b303b462cb023bd94597c837c73da733d80f65c15792ea61f629c",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/eu-completion-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
