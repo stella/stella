@@ -29,11 +29,6 @@ const replayTick = {
   file: "src/env-replay.ts",
   symbol: "readReplayTickEnvironment",
 } as const;
-const seedIds = {
-  type: "source",
-  file: "scripts/seed-utils.ts",
-  symbol: "seedId",
-} as const;
 const BUSINESS_REGISTRY_DISPATCH = "src/lib/business-registries/dispatch.ts";
 const RUNTIME_WORKER_PATH = "src/lib/runtime-worker-path.ts";
 
@@ -107,9 +102,6 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
     file: "src/env-soft-law.ts",
     symbol: "readSoftLawFullTextPermittedSources",
   },
-  // scripts/seed-utils.ts:seedId
-  STELLA_SEED_ID_NAMESPACE: seedIds,
-  STELLA_SEED_ORG_ID: seedIds,
   // src/lib/runtime-worker-path.ts:runtimeOcrPdfFontPath
   STELLA_OCR_PDF_FONT_PATH: {
     type: "source",

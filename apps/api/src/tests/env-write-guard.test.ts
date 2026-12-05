@@ -7,11 +7,6 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
-import {
-  formatSeedUuid,
-  seedIdHashInput,
-} from "@stll/playwright-tools/marketing-locales";
-import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import { SOFT_LAW_PERMISSION_GATED_AUTHORITIES } from "@/api/lib/legal-search/soft-law-permission-gated";
@@ -34,8 +29,6 @@ type Reader = (...args: unknown[]) => unknown;
 
 /** Two writes in turn, and what the reader gives after each. */
 type Probe = {
-  /** Keys deleted first, where one would mask the key under test. */
-  readonly unset?: readonly string[];
   readonly writes: readonly [string, string];
   /** Calls the cited reader the way its callers do. */
   readonly read: (reader: Reader) => unknown;
@@ -62,11 +55,6 @@ const parsedField =
   (key: string) =>
   (reader: Reader): unknown =>
     fieldOf(reader(), key);
-
-const SEED_LABEL = "probe-row";
-/** A seed id computed apart from the environment, from its namespace. */
-const seedUuid = (namespace: string) =>
-  formatSeedUuid(sha256Hex(seedIdHashInput(namespace, SEED_LABEL)));
 
 const FLAG_WRITES = ["true", "false"] as const;
 const FLAG_VALUES = [true, false] as const;
@@ -196,18 +184,6 @@ const PROBES = {
     read: (reader) => reader(),
     expected: RUNTIME_PATHS,
   },
-  STELLA_SEED_ID_NAMESPACE: {
-    writes: ["first-namespace", "second-namespace"],
-    read: (reader) => String(reader(SEED_LABEL)),
-    expected: [seedUuid("first-namespace"), seedUuid("second-namespace")],
-  },
-  STELLA_SEED_ORG_ID: {
-    // An explicit namespace takes precedence over the organization.
-    unset: ["STELLA_SEED_ID_NAMESPACE"],
-    writes: ["first-org", "second-org"],
-    read: (reader) => String(reader(SEED_LABEL)),
-    expected: [seedUuid("org:first-org"), seedUuid("org:second-org")],
-  },
   STELLA_WORKER_DIR: {
     writes: RUNTIME_PATHS,
     read: (reader) => reader(),
@@ -320,20 +296,13 @@ describe("environment write guard", () => {
   test.each(citedReaders)(
     "%s is read on every call of the reader it cites",
     async (key, reader) => {
-      const {
-        unset = [],
-        writes,
-        read,
-        expected,
-      } = probes[key] ?? panic(`${key} has no probe`);
+      const { writes, read, expected } =
+        probes[key] ?? panic(`${key} has no probe`);
       const module: unknown = await import(citedFile(reader));
       const cited = callable(
         fieldOf(module, reader.symbol),
         `${reader.file}:${reader.symbol}`,
       );
-      for (const masking of unset) {
-        state.deleteEnv(masking);
-      }
       const seen: unknown[] = [];
       for (const value of writes) {
         state.setEnv(key, value);
