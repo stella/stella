@@ -202,6 +202,7 @@ test("skip-locked batches preserve their bound and close the blocking acquisitio
           },
         };
       },
+      orderBy: () => panic("An unordered batch was ordered"),
     }),
     run: async (transaction, rows) => {
       expect(rows).toEqual(["receipt"]);

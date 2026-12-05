@@ -31,8 +31,10 @@ CREATE TABLE "library_usage_items" (
 );--> statement-breakpoint
 ALTER TABLE "library_usage_items" ADD CONSTRAINT "library_usage_items_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "library_usage_items" ADD CONSTRAINT "library_usage_items_skill_id_agent_skills_id_fk" FOREIGN KEY ("skill_id") REFERENCES "agent_skills"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "library_usage_items" ADD CONSTRAINT "library_usage_items_template_id_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "templates"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "library_usage_items" ADD CONSTRAINT "library_usage_items_playbook_id_playbook_definitions_id_fk" FOREIGN KEY ("playbook_id") REFERENCES "playbook_definitions"("id") ON DELETE CASCADE;--> statement-breakpoint
+-- A template or playbook is counted in its own organization only: the keys
+-- carry the organization, which row security does not apply to.
+ALTER TABLE "library_usage_items" ADD CONSTRAINT "library_usage_items_template_fk" FOREIGN KEY ("template_id", "organization_id") REFERENCES "templates"("id", "organization_id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "library_usage_items" ADD CONSTRAINT "library_usage_items_playbook_fk" FOREIGN KEY ("playbook_id", "organization_id") REFERENCES "playbook_definitions"("id", "organization_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "library_usage_items" ADD CONSTRAINT "library_usage_items_style_set_id_style_sets_id_fk" FOREIGN KEY ("style_set_id") REFERENCES "style_sets"("id") ON DELETE CASCADE;--> statement-breakpoint
 -- The recount's queue: only rows waiting for one.
 CREATE INDEX "library_usage_items_refresh_due_idx" ON "library_usage_items" USING btree ("refresh_due_at") WHERE "refresh_due_at" IS NOT NULL;--> statement-breakpoint

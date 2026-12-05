@@ -1,4 +1,4 @@
-import { inArray, sql } from "drizzle-orm";
+import { asc, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { Temporal, todayFor } from "@stll/time";
@@ -101,7 +101,9 @@ const weeklyCounts = sql.join(
  * Derives the counts of `keys` from their uses inside each organization's
  * window ending on its today at `now`, and schedules the next recount for
  * when that window moves; uses after the window keep the item due, and only
- * an item with no use left in or after it has nothing due.
+ * an item with no use left in or after it has nothing due. A change of the
+ * organization's zone moves its window, so it marks every item due
+ * ({@link markOrganizationLibraryUsageDue}).
  * The result depends on the uses alone, so running it again writes the same
  * row. Callers hold the rows' locks: a use recorded meanwhile waits and then
  * marks the row due.
@@ -188,6 +190,23 @@ export const recountLibraryUsageItems = async (
   return updated.length;
 };
 
+/**
+ * Marks every item of `organizationId` due for a recount, in the transaction
+ * of a settings write that can change the organization's zone: the zone
+ * decides the window, so counts judged in the old one are stale, including
+ * those of items with nothing due.
+ */
+export const markOrganizationLibraryUsageDue = async (
+  tx: Pick<Transaction, "execute">,
+  organizationId: SafeId<"organization">,
+): Promise<void> => {
+  // audit: skip - bookkeeping inside a settings write, which records its own audit event
+  await tx.execute(sql`
+    UPDATE ${libraryUsageItems}
+    SET refresh_due_at = LEAST(COALESCE(${libraryUsageItems.refreshDueAt}, now()), now())
+    WHERE ${libraryUsageItems.organizationId} = ${organizationId}`);
+};
+
 /** The scheduler run a batch belongs to, and the time it judges at. */
 export type LibraryUsageRun = {
   now: Date;
@@ -210,6 +229,7 @@ export const recountDueLibraryUsage = async (
   await withSkipLockedBatch({
     database: db,
     limit: LIBRARY_USAGE_RECOUNT_BATCH_SIZE,
+    order: asc(libraryUsageItems.refreshDueAt),
     select: (tx) =>
       tx
         .select({

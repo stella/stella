@@ -9,6 +9,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { markOrganizationLibraryUsageDue } from "@/api/lib/templates/library-usage/recount";
 
 type RawJurisdictionInput = {
   countryCode: string;
@@ -104,6 +105,9 @@ export const upsertPracticeJurisdictions = async ({
         updatedAt: new Date(),
       },
     });
+  // The primary jurisdiction decides the zone of an organization without
+  // one of its own, and with it the window of every usage count.
+  await markOrganizationLibraryUsageDue(tx, organizationId);
 
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,

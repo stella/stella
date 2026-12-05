@@ -77,15 +77,9 @@ export const libraryUsageItems = p.pgTable(
       { onDelete: "cascade" },
     ),
     /** The template this row counts; set exactly when the kind is `template`. */
-    templateId: safeUuid<"template">("template_id").references(
-      () => templates.id,
-      { onDelete: "cascade" },
-    ),
+    templateId: safeUuid<"template">("template_id"),
     /** The playbook this row counts; set exactly when the kind is `playbook`. */
-    playbookId: safeUuid<"playbookDefinition">("playbook_id").references(
-      () => playbookDefinitions.id,
-      { onDelete: "cascade" },
-    ),
+    playbookId: safeUuid<"playbookDefinition">("playbook_id"),
     /** The saved style set this row counts; null for the built-in style. */
     styleSetId: safeUuid<"styleSet">("style_set_id").references(
       () => styleSets.id,
@@ -151,6 +145,25 @@ export const libraryUsageItems = p.pgTable(
         table.uses90d.desc(),
         table.itemId,
       ),
+    // A template or playbook is counted in its own organization only: the
+    // keys carry the organization, which row security does not apply to.
+    p
+      .foreignKey({
+        name: "library_usage_items_template_fk",
+        columns: [table.templateId, table.organizationId],
+        foreignColumns: [templates.id, templates.organizationId],
+      })
+      .onDelete("cascade"),
+    p
+      .foreignKey({
+        name: "library_usage_items_playbook_fk",
+        columns: [table.playbookId, table.organizationId],
+        foreignColumns: [
+          playbookDefinitions.id,
+          playbookDefinitions.organizationId,
+        ],
+      })
+      .onDelete("cascade"),
     // Deleting an item finds its row through these.
     p
       .index("library_usage_items_skill_idx")

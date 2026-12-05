@@ -46,6 +46,7 @@ import {
   TIME_ZONE_ID_MAX_LENGTH,
 } from "@/api/lib/organization-time-zone";
 import { pickDefined } from "@/api/lib/pick-defined";
+import { markOrganizationLibraryUsageDue } from "@/api/lib/templates/library-usage/recount";
 
 import { resolveMemoryExtractionEnabledAt } from "./memory-extraction-consent";
 
@@ -715,6 +716,11 @@ export const updateOrganizationSettingsHandler = async function* ({
             updatedAt: new Date(),
           },
         });
+
+      if (wantsTimeZoneUpdate) {
+        // The zone decides the window of every usage count.
+        await markOrganizationLibraryUsageDue(tx, organizationId);
+      }
 
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.UPDATE,

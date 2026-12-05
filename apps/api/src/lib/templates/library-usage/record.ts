@@ -15,7 +15,10 @@ import {
 import type { LibraryUsageItemKind } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
+import {
+  lockMemberAccessRow,
+  withAggregateSavepoint,
+} from "@/api/lib/db/aggregate-lock";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -207,32 +210,35 @@ const writeLibraryUses = async ({
   if (resolved === null) {
     return;
   }
-  await tx.execute(sql`
-    INSERT INTO ${libraryUsageItems} (organization_id, item_kind, item_id, skill_id, template_id, playbook_id, style_set_id, refresh_due_at)
-    SELECT ${organizationId}, resolved.item_kind, resolved.item_id, resolved.skill_id,
-      resolved.template_id, resolved.playbook_id, resolved.style_set_id, now()
-    FROM (${resolved}) AS resolved
-    ON CONFLICT (organization_id, item_kind, item_id) DO UPDATE
-      SET refresh_due_at = LEAST(COALESCE(${libraryUsageItems.refreshDueAt}, excluded.refresh_due_at), excluded.refresh_due_at)`);
-  // Each use joins the item row of its organization: one the operation named
-  // but the organization no longer has (deleted in the meantime) has no row
-  // and is not counted, an expected skip rather than a fault.
   const keys = uses.map((use) => ({
     ...usageItemKey(use.item),
     operationKey: use.operationKey,
   }));
+  // A use counts only against an item this statement just resolved and
+  // marked due, so every counted use leaves its item due for a recount. One
+  // the person cannot read here (deleted, or out of their reach since the
+  // operation) resolves to no row and is not counted: an expected skip,
+  // even when the item's row exists from someone else's use.
   await tx.execute(sql`
+    WITH marked AS (
+      INSERT INTO ${libraryUsageItems} (organization_id, item_kind, item_id, skill_id, template_id, playbook_id, style_set_id, refresh_due_at)
+      SELECT ${organizationId}, resolved.item_kind, resolved.item_id, resolved.skill_id,
+        resolved.template_id, resolved.playbook_id, resolved.style_set_id, now()
+      FROM (${resolved}) AS resolved
+      ON CONFLICT (organization_id, item_kind, item_id) DO UPDATE
+        SET refresh_due_at = LEAST(COALESCE(${libraryUsageItems.refreshDueAt}, excluded.refresh_due_at), excluded.refresh_due_at)
+      RETURNING organization_id, item_kind, item_id
+    )
     INSERT INTO ${libraryUsageEvents} (organization_id, item_kind, item_id, operation_key, user_id)
-    SELECT item.organization_id, item.item_kind, item.item_id, used.operation_key, ${userId}
+    SELECT marked.organization_id, marked.item_kind, marked.item_id, used.operation_key, ${userId}
     FROM unnest(
       ${textArray(keys.map((key) => key.itemKind))},
       ${uuidArray(keys.map((key) => key.itemId))},
       ${textArray(keys.map((key) => key.operationKey))}
     ) AS used(item_kind, item_id, operation_key)
-    JOIN ${libraryUsageItems} AS item
-      ON item.organization_id = ${organizationId}
-      AND item.item_kind = used.item_kind
-      AND item.item_id = used.item_id
+    JOIN marked
+      ON marked.item_kind = used.item_kind
+      AND marked.item_id = used.item_id
     ON CONFLICT DO NOTHING`);
 };
 
@@ -266,6 +272,11 @@ export const recordLibraryUses = async (
  * accepted only after its own transaction committed (a review dispatched to
  * its queue). Never throws: the operation has already succeeded, so a failure
  * to count it is reported and nothing else.
+ *
+ * The person's membership is held first, as other member writes hold it:
+ * account erasure and member removal lock it before they delete the
+ * person's uses, so a use either lands before them and is deleted with the
+ * rest, or finds the membership gone and is not recorded.
  */
 export const recordLibraryUsesAfterCommit = async ({
   safeDb,
@@ -277,7 +288,15 @@ export const recordLibraryUsesAfterCommit = async ({
     return;
   }
   const recorded = await safeDb(async (tx) => {
-    await recordLibraryUses({ ...options, tx });
+    const membership = await lockMemberAccessRow({
+      tx,
+      organizationId: options.organizationId,
+      userId: options.userId,
+      mode: "share",
+    });
+    if (membership !== undefined) {
+      await recordLibraryUses({ ...options, tx });
+    }
   });
   if (Result.isError(recorded)) {
     observeFailure(recorded.error, { sink: RECORD_LIBRARY_USE_SINK });

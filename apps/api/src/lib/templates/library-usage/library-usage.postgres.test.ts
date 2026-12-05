@@ -3,9 +3,14 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { parseTimeZoneId } from "@stll/time";
 
-import { organization, user } from "@/api/db/auth-schema";
+import {
+  member as organizationMembers,
+  organization,
+  user,
+} from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import {
+  agentSkills,
   auditLogs,
   BUILT_IN_STYLE_USAGE_ITEM_ID,
   libraryUsageEvents,
@@ -15,6 +20,7 @@ import {
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
+import { upsertPracticeJurisdictions } from "@/api/handlers/organization-settings/practice-jurisdictions";
 import { deleteLibraryUsage } from "@/api/lib/account-deletion-steps";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -23,15 +29,18 @@ import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import {
   libraryUseOperationKey,
   recordLibraryUses,
+  recordLibraryUsesAfterCommit,
 } from "@/api/lib/templates/library-usage/record";
 import type { LibraryUse } from "@/api/lib/templates/library-usage/record";
 import {
+  LIBRARY_USAGE_RECOUNT_BATCH_SIZE,
   purgeExpiredLibraryUses,
   recountDueLibraryUsage,
   recountLibraryUsageItems,
 } from "@/api/lib/templates/library-usage/recount";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const db = rootDb;
@@ -46,6 +55,10 @@ const templateId = (suffix: number) =>
     `01990000-00d3-7000-8000-${suffix.toString(16).padStart(12, "0")}`,
   );
 const NDA = templateId(1);
+/** Alice's private skill, which no one else in her organization can read. */
+const PRIVATE_SKILL = toSafeId<"agentSkill">(
+  "01990000-00d3-7000-8001-000000000001",
+);
 const LEASE = templateId(2);
 const OTHER_ORG_TEMPLATE = templateId(3);
 
@@ -73,6 +86,11 @@ const record = async (
         uses,
       }),
   );
+
+const skillUse = (id: SafeId<"agentSkill">, message: string): LibraryUse => ({
+  item: { kind: "skill", id },
+  operationKey: libraryUseOperationKey("chat-message", message),
+});
 
 const templateUse = (id: SafeId<"template">, entity: string): LibraryUse => ({
   item: { kind: "template", id },
@@ -177,6 +195,12 @@ describe.skipIf(!enabled)("library usage", () => {
 
   beforeEach(async () => {
     await db
+      .delete(organizationMembers)
+      .where(inArray(organizationMembers.organizationId, [orgA, orgB]));
+    await db
+      .delete(agentSkills)
+      .where(inArray(agentSkills.organizationId, [orgA, orgB]));
+    await db
       .delete(organizationSettings)
       .where(inArray(organizationSettings.organizationId, [orgA, orgB]));
     await db
@@ -239,6 +263,80 @@ describe.skipIf(!enabled)("library usage", () => {
       expect(await usesOf(orgA, OTHER_ORG_TEMPLATE)).toEqual([]);
       expect(await usesOf(orgB, OTHER_ORG_TEMPLATE)).toEqual([]);
       expect(await countsOf(orgB, OTHER_ORG_TEMPLATE)).toBeUndefined();
+      // Nor by writing the row directly, in the columns the request role may
+      // insert: the template's key carries its organization.
+      expect(
+        await refusalOf(
+          as(alice, orgA).run(
+            async (tx) =>
+              await tx.execute(sql`
+                INSERT INTO ${libraryUsageItems} (organization_id, item_kind, item_id, template_id)
+                VALUES (${orgA}, 'template', ${OTHER_ORG_TEMPLATE}, ${OTHER_ORG_TEMPLATE})`),
+          ),
+        ),
+      ).toContain("library_usage_items_template_fk");
+    });
+
+    test("a use counts only against an item the person can still read", async () => {
+      await db.insert(agentSkills).values({
+        id: PRIVATE_SKILL,
+        organizationId: orgA,
+        userId: alice,
+        scope: "private",
+        origin: "authored",
+        slug: "private-review",
+        name: "Private review",
+        description: "A skill only its author reads.",
+        metadata: {},
+        contentHash: "0".repeat(64),
+        body: "Review privately.",
+        enabled: true,
+      });
+      await record(alice, orgA, [skillUse(PRIVATE_SKILL, "alice-1")]);
+      // Her use is counted, so nothing is due for the item any more.
+      await db
+        .update(libraryUsageItems)
+        .set({ refreshDueAt: null })
+        .where(eq(libraryUsageItems.itemId, PRIVATE_SKILL));
+
+      // Bob names the skill but cannot read it: his use is not counted, even
+      // though the item's row exists from hers.
+      await record(bob, orgA, [skillUse(PRIVATE_SKILL, "bob-1")]);
+
+      expect(await usesOf(orgA, PRIVATE_SKILL)).toEqual([
+        { userId: alice, operationKey: "chat-message:alice-1" },
+      ]);
+      expect((await countsOf(orgA, PRIVATE_SKILL))?.refreshDueAt).toBeNull();
+    });
+
+    test("a use recorded after its operation commits needs the person's membership", async () => {
+      await db.insert(organizationMembers).values({
+        id: `member-${alice}`,
+        organizationId: orgA,
+        userId: alice,
+        role: "member",
+        createdAt: NOW,
+      });
+      const recordAfterCommit = async (
+        person: SafeId<"user">,
+        entity: string,
+      ) =>
+        await recordLibraryUsesAfterCommit({
+          safeDb: toSafeDbMock(
+            createScopedDb(markRlsDatabase(db), [], orgA, person),
+          ),
+          organizationId: orgA,
+          userId: person,
+          uses: [templateUse(NDA, entity)],
+        });
+
+      await recordAfterCommit(alice, "review-1");
+      // Bob holds no membership (an erased account, a removed member).
+      await recordAfterCommit(bob, "review-2");
+
+      expect(await usesOf(orgA, NDA)).toEqual([
+        { userId: alice, operationKey: "entity:review-1" },
+      ]);
     });
 
     test("the request role reads counts of its own organization only and can neither read uses nor write counts", async () => {
@@ -368,6 +466,41 @@ describe.skipIf(!enabled)("library usage", () => {
       ).toBe(0);
     });
 
+    test("a settings write that moves the zone marks every count due", async () => {
+      // 00:30 on 1 August in Prague: a day before the window in UTC, its
+      // first day in Prague.
+      await record(carol, orgB, [templateUse(OTHER_ORG_TEMPLATE, "c-edge")]);
+      await backdate("entity:c-edge", at("2026-07-31T22:30:00Z"));
+      // Judged in UTC the use is outside the window and nothing is due.
+      await recount(orgB, OTHER_ORG_TEMPLATE, NOW);
+      expect(await countsOf(orgB, OTHER_ORG_TEMPLATE)).toMatchObject({
+        uses: 0,
+        refreshDueAt: null,
+      });
+
+      // A Czech primary jurisdiction puts the organization on Prague time.
+      await as(carol, orgB).run(
+        async (tx) =>
+          await upsertPracticeJurisdictions({
+            organizationId: orgB,
+            practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }],
+            recordAuditEvent: async () => undefined,
+            tx,
+          }),
+      );
+      expect(
+        (await countsOf(orgB, OTHER_ORG_TEMPLATE))?.refreshDueAt,
+      ).not.toBeNull();
+
+      // The recount it is due for judges the window in Prague and counts
+      // the use.
+      await recount(orgB, OTHER_ORG_TEMPLATE, at("2026-10-29T12:00:00Z"));
+      expect(await countsOf(orgB, OTHER_ORG_TEMPLATE)).toMatchObject({
+        uses: 1,
+        windowEndOn: "2026-10-29",
+      });
+    });
+
     test("a recount judged at a stale time keeps a later use due and counts it on the next run", async () => {
       // The NDA's only earlier use has aged out of the window ending on
       // 29 October; a new use lands on 30 October, after that window.
@@ -489,6 +622,48 @@ describe.skipIf(!enabled)("library usage", () => {
       ).toBe(0);
       // The purge removed only what the counts had already left out.
       expect(await countsOf(orgA, NDA)).toMatchObject({ uses: 1 });
+    });
+
+    test("the scheduled recount takes the oldest due items first", async () => {
+      const queued = Array.from(
+        { length: LIBRARY_USAGE_RECOUNT_BATCH_SIZE + 1 },
+        (_, index) => templateId(100 + index),
+      );
+      await db.insert(templates).values(
+        queued.map((id, index) => ({
+          id,
+          organizationId: orgA,
+          createdBy: alice,
+          name: `Queued template ${String(index)}`,
+          fileName: `queued-${String(index)}.docx`,
+          s3Key: `${orgA}/queued/${String(index)}`,
+          sizeBytes: 16,
+        })),
+      );
+      // A full batch of recently due items, then the one due longest.
+      const oldest = templateId(100 + LIBRARY_USAGE_RECOUNT_BATCH_SIZE);
+      await db.insert(libraryUsageItems).values(
+        queued.map((id) => ({
+          organizationId: orgA,
+          itemKind: "template" as const,
+          itemId: id,
+          templateId: id,
+          refreshDueAt:
+            id === oldest
+              ? at("2026-10-20T00:00:00Z")
+              : at("2026-10-29T05:00:00Z"),
+        })),
+      );
+
+      expect(
+        await recountDueLibraryUsage(schedulerDb(), {
+          now: NOW,
+          runId: RUN_ID,
+        }),
+      ).toBe(LIBRARY_USAGE_RECOUNT_BATCH_SIZE);
+      expect(await countsOf(orgA, oldest)).toMatchObject({
+        windowEndOn: "2026-10-29",
+      });
     });
 
     test("recounting one organization's item leaves another organization's alone", async () => {
