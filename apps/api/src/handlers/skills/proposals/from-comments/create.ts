@@ -36,6 +36,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
@@ -177,27 +178,40 @@ const loadCommentSource = async (
     eq(agentSkillComments.skillId, skillId),
     eq(agentSkillComments.organizationId, organizationId),
   );
-  const comments = await tx
-    .select({
-      id: agentSkillComments.id,
-      rangeStart: agentSkillComments.rangeStart,
-      rangeEnd: agentSkillComments.rangeEnd,
-      anchorText: agentSkillComments.anchorText,
-      body: agentSkillComments.body,
-    })
-    .from(agentSkillComments)
-    .where(
-      commentIds
-        ? and(scoped, inArray(agentSkillComments.id, commentIds))
-        : and(
-            scoped,
-            eq(agentSkillComments.revisionId, revision.id),
-            isNull(agentSkillComments.proposalId),
-            isNull(agentSkillComments.resolvedAt),
-          ),
-    )
-    .orderBy(asc(agentSkillComments.createdAt), asc(agentSkillComments.id))
-    .limit(COMMENTS_MAX);
+  const read = await readBounded(
+    tx
+      .select({
+        id: agentSkillComments.id,
+        rangeStart: agentSkillComments.rangeStart,
+        rangeEnd: agentSkillComments.rangeEnd,
+        anchorText: agentSkillComments.anchorText,
+        body: agentSkillComments.body,
+      })
+      .from(agentSkillComments)
+      .where(
+        commentIds
+          ? and(scoped, inArray(agentSkillComments.id, commentIds))
+          : and(
+              scoped,
+              eq(agentSkillComments.revisionId, revision.id),
+              isNull(agentSkillComments.proposalId),
+              isNull(agentSkillComments.resolvedAt),
+            ),
+      )
+      .orderBy(asc(agentSkillComments.createdAt), asc(agentSkillComments.id))
+      .$dynamic(),
+    COMMENTS_MAX,
+  );
+  // More open comments than one proposal applies: the member picks which,
+  // rather than the oldest being applied and the rest silently left out.
+  if (read.type === "overflow") {
+    throw new HandlerError({
+      status: 400,
+      code: "skill_proposal_comments_too_many",
+      message: `This skill has more than ${COMMENTS_MAX} open comments. Select up to ${COMMENTS_MAX} to apply.`,
+    });
+  }
+  const comments = read.rows;
 
   // An id the caller named but cannot see (another skill, another org)
   // must not be silently dropped from the batch it asked for.
