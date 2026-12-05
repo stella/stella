@@ -1,4 +1,6 @@
 // parser-output-unchanged: the new docket prefix is read only in the separately versioned USA scope.
+import { normalizeUnicode } from "@stll/text-normalize";
+
 /**
  * The words a decision prints before a case number, in one place.
  *
@@ -66,137 +68,158 @@ export const stripCitationPrefix = (text: string): string => {
   return caseNumber === undefined ? trimmed : caseNumber.trim();
 };
 
-/** Printed docket labels, ordered from the longer prefix to its short form. */
-export const US_DOCKET_LABELS = [
-  "D. C. Civil Action No.",
-  "Civil Action No.",
-  "Tax Ct. Nos.",
-  "Tax Ct. No.",
-  "U.S. Tax Ct. Nos.",
-  "U.S. Tax Ct. No.",
-  "MDL Docket No.",
-  "Interference Nos.",
-  "Interference No.",
-  "Miscellaneous No.",
-  "Bankruptcy No.",
-  "Reexamination No.",
-  "D. C. Nos.",
-  "D. C. No.",
-  "Docket Nos.",
-  "Docket No.",
-  "Appeal Nos.",
-  "Appeal No.",
-  "Criminal No.",
-  "Case Nos.",
-  "Case No.",
-  "Civil Action",
-  "Interference",
-  "Reexamination",
-  "Bankruptcy",
-  "Dockets",
-  "Docket",
-  "Appeals",
-  "Appeal",
-  "Misc.",
-  "Nos.",
-  "No.",
+/** Ordered printed forms. Only plain labels may classify a free-text query. */
+const US_DOCKET_LABELS_BY_USE = [
+  { label: "D. C. Civil Action No.", use: "printed" },
+  { label: "Civil Action No.", use: "query" },
+  { label: "Tax Ct. Nos.", use: "printed" },
+  { label: "Tax Ct. No.", use: "printed" },
+  { label: "U.S. Tax Ct. Nos.", use: "printed" },
+  { label: "U.S. Tax Ct. No.", use: "printed" },
+  { label: "MDL Docket No.", use: "printed" },
+  { label: "Interference Nos.", use: "printed" },
+  { label: "Interference No.", use: "printed" },
+  { label: "Miscellaneous No.", use: "printed" },
+  { label: "Bankruptcy No.", use: "printed" },
+  { label: "Reexamination No.", use: "printed" },
+  { label: "D. C. Nos.", use: "printed" },
+  { label: "D. C. No.", use: "printed" },
+  { label: "Docket Nos.", use: "printed" },
+  { label: "Docket No.", use: "query" },
+  { label: "Appeal Nos.", use: "printed" },
+  { label: "Appeal No.", use: "printed" },
+  { label: "Criminal No.", use: "printed" },
+  { label: "Case Nos.", use: "printed" },
+  { label: "Case No.", use: "query" },
+  { label: "Civil Action", use: "printed" },
+  { label: "Interference", use: "printed" },
+  { label: "Reexamination", use: "printed" },
+  { label: "Bankruptcy", use: "printed" },
+  { label: "Dockets", use: "query" },
+  { label: "Docket", use: "query" },
+  { label: "Appeals", use: "printed" },
+  { label: "Appeal", use: "printed" },
+  { label: "Misc.", use: "printed" },
+  { label: "Nos.", use: "query" },
+  { label: "No.", use: "query" },
 ] as const;
+export const US_DOCKET_LABELS = US_DOCKET_LABELS_BY_USE.map(
+  ({ label }) => label,
+);
 
-const DOCKET_LABEL_SEPARATORS = {
-  ". ": {
-    pattern: String.raw`\.?\s*`,
-    // A dotted abbreviation followed by a space has the same old key as
-    // the undotted, spaced form. A compact dot remains part of that key.
-    legacy: [" ", ".", ""],
-  },
-  ".": { pattern: String.raw`\.?`, legacy: [".", ""] },
-  " ": { pattern: String.raw`\.?\s+`, legacy: [" "] },
-} as const;
+const labelPattern = (label: string) =>
+  label.replaceAll(/\. |\.| /gu, (token) => {
+    switch (token) {
+      case ". ":
+        return String.raw`\.?\s*`;
+      case ".":
+        return String.raw`\.?`;
+      default:
+        return String.raw`\.?\s+`;
+    }
+  });
 
-const labelSeparator = (token: string) => {
-  switch (token) {
-    case ". ":
-    case ".":
-    case " ":
-      return DOCKET_LABEL_SEPARATORS[token];
-    default:
-      return { pattern: token, legacy: [token] };
-  }
-};
-const DOCKET_LABEL_TOKEN = /\. |\.| |[\p{L}]+/gu;
-const labelTokens = (label: string) =>
-  [...label.matchAll(DOCKET_LABEL_TOKEN)].map(({ 0: token }) =>
-    labelSeparator(token),
-  );
+const NUMBER_TOKEN_SOURCE = String.raw`(?=\S*\p{Nd})\S+`;
+const docketPrefixSource = (labels: readonly string[]) =>
+  String.raw`(?:${labels.map(labelPattern).join("|")})(?:[:,;])?\s+(?=${NUMBER_TOKEN_SOURCE})`;
 
-const US_DOCKET_LABEL_SOURCE = US_DOCKET_LABELS.map((label) =>
-  labelTokens(label)
-    .map(({ pattern }) => pattern)
-    .join(""),
-).join("|");
-
-const legacyLabelSpellings = (label: string) => {
-  let spellings = [""];
-  for (const { legacy } of labelTokens(label)) {
-    spellings = spellings.flatMap((prefix) =>
-      legacy.map((separator) => prefix + separator),
-    );
-  }
-  return spellings;
-};
-
-/** Indexed pre-normalization label forms, modulo the old whitespace and dot folding. */
-export const US_DOCKET_LEGACY_LABEL_SPELLINGS = [
-  ...new Set(US_DOCKET_LABELS.flatMap(legacyLabelSpellings)),
-];
-export const US_DOCKET_PREFIX_SOURCE = String.raw`(?:${US_DOCKET_LABEL_SOURCE})(?:\s*[:,;]\s*|\s*\.\s*|\s*)(?=(?:[\p{L}]+[\p{Pd}]\s*)?\p{Nd})`;
+export const US_DOCKET_PREFIX_SOURCE = docketPrefixSource(US_DOCKET_LABELS);
+export const US_QUERY_DOCKET_PREFIX_SOURCE = docketPrefixSource(
+  US_DOCKET_LABELS_BY_USE.filter(({ use }) => use === "query").map(
+    ({ label }) => label,
+  ),
+);
 const LEADING_US_DOCKET_LABEL = new RegExp(
   String.raw`^(?:\(\s*)?${US_DOCKET_PREFIX_SOURCE}`,
   "iu",
 );
+const MISCELLANEOUS_LABEL = String.raw`misc\.?`;
+const MISCELLANEOUS_DOCKET_SUFFIX = new RegExp(
+  String.raw`(?:,\s*|(?<=\s))${MISCELLANEOUS_LABEL}$`,
+  "iu",
+);
+const MISCELLANEOUS_DOCKET_LABEL = new RegExp(`^${MISCELLANEOUS_LABEL}$`, "iu");
+
+export const isMiscellaneousDocketLabel = (value: string): boolean =>
+  MISCELLANEOUS_DOCKET_LABEL.test(value.trim());
+const PARENTHETICAL_DOCKET_SUFFIX = /\([^()]*\)$/u;
+const ORIGINAL_DOCKET =
+  /^(?:\d{2}o(?<electronic>\d{1,4})|(?<printed>\d{1,4}),?\s+orig(?:inal|\.)?)$/iu;
+const RANGE_CONNECTOR = /(?<=\s)(?:to|thru|through|\p{Pd})\s+/iu;
 
 type DocketLabel = { type: "docket-label"; value: string };
-
+type DocketSuffix = { type: "docket-suffix"; value: string };
 type PrintedDocket = {
   original: string;
   number: string;
+  key: string;
+  originalJurisdictionNumber?: string;
   qualifier?: DocketLabel;
   rangeEndQualifier?: DocketLabel;
+  suffixQualifiers: readonly (DocketLabel | DocketSuffix)[];
 };
 
 const labelOf = (prefix: string): DocketLabel => ({
   type: "docket-label",
   value: prefix.replace(/^\(\s*|[:,;]\s*$/gu, "").trim(),
 });
-const RANGE_CONNECTOR = /(?<=\s)(?:to|thru|through|\p{Pd})\s+/iu;
 
 export const readPrintedDocket = (text: string): PrintedDocket => {
   const original = text.trim();
   const prefix = LEADING_US_DOCKET_LABEL.exec(original)?.[0] ?? "";
-  const numberWithRangeLabel = original
+  let number = original
     .slice(prefix.length)
     .replace(/^(?<bare>\p{Nd}+(?:,\p{Nd}{3})*)\)$/u, "$<bare>")
-    .replace(/(?<=\p{Nd})\.$/u, "");
-  const range = RANGE_CONNECTOR.exec(numberWithRangeLabel);
+    .replace(/(?<=[\p{Nd})])\.$/u, "");
+  const suffixQualifiers: (DocketLabel | DocketSuffix)[] = [];
+  for (;;) {
+    const suffix = PARENTHETICAL_DOCKET_SUFFIX.exec(number);
+    const misc = MISCELLANEOUS_DOCKET_SUFFIX.exec(number);
+    const match = suffix ?? misc;
+    if (match === null || !/\p{Nd}/u.test(number.slice(0, match.index))) {
+      break;
+    }
+    suffixQualifiers.unshift(
+      suffix === null
+        ? labelOf(match[0].replace(/^,?\s*/u, ""))
+        : { type: "docket-suffix", value: match[0] },
+    );
+    number = number.slice(0, match.index).trimEnd();
+    if (suffix !== null) {
+      number = number.replace(/\p{Pd}$/u, "").trimEnd();
+    }
+  }
+  const range = RANGE_CONNECTOR.exec(number);
   const endStart = range === null ? 0 : range.index + range[0].length;
   const endLabel =
     range === null
       ? ""
-      : (LEADING_US_DOCKET_LABEL.exec(
-          numberWithRangeLabel.slice(endStart),
-        )?.[0] ?? "");
+      : (LEADING_US_DOCKET_LABEL.exec(number.slice(endStart))?.[0] ?? "");
+  if (endLabel !== "") {
+    number =
+      number.slice(0, endStart) + number.slice(endStart + endLabel.length);
+  }
+  const originalDocket = ORIGINAL_DOCKET.exec(number)?.groups;
+  const originalNumber =
+    originalDocket?.["electronic"] ?? originalDocket?.["printed"];
+  const key =
+    originalNumber === undefined
+      ? normalizeUnicode(number, "NFC")
+          .replace(/\u00ad/gu, "")
+          .replace(/[\p{Pd}\u2212]/gu, "-")
+          .replace(/\s+/gu, " ")
+          .replace(/ ?([-/:,]) ?/gu, "$1")
+          .toLowerCase()
+      : `${Number.parseInt(originalNumber, 10)} orig`;
   return {
     original,
-    number:
-      endLabel === ""
-        ? numberWithRangeLabel
-        : numberWithRangeLabel.slice(0, endStart) +
-          numberWithRangeLabel.slice(endStart + endLabel.length),
+    number,
+    key,
+    ...(originalNumber === undefined
+      ? {}
+      : { originalJurisdictionNumber: originalNumber }),
     ...(prefix === "" ? {} : { qualifier: labelOf(prefix) }),
     ...(endLabel === "" ? {} : { rangeEndQualifier: labelOf(endLabel) }),
+    suffixQualifiers,
   };
 };
-
-/** Read the bare docket behind these labels for any supplied text. */
-export const stripUsDocketPrefix = (text: string): string =>
-  readPrintedDocket(text).number;

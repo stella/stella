@@ -1,8 +1,10 @@
 // parser-output-unchanged: the USA docket prefix is stripped during exact read-side matching only.
 import { panic } from "better-result";
 
-import { stripUsDocketPrefix } from "@stll/legal-ast/citation-prefix";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  normalizeUsDocketKeys,
+} from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
@@ -598,24 +600,21 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
         identifier.kind === "docket"
           ? DECISION_DOCKET_GRAMMARS[identifier.jurisdiction]
           : undefined;
-      const keyOf = (value: string, country?: string): string => {
-        if (identifier.kind === "reference") {
-          return storedReferenceMatchKey(
-            country === US_REPORTER_JURISDICTION
-              ? stripUsDocketPrefix(value)
-              : value,
-          );
-        }
-        return caseNumberMatchKey(
-          decisionIdentifierComparisonKey(value, grammar),
-        );
-      };
+      const keyOf = (value: string): string =>
+        identifier.kind === "reference"
+          ? storedReferenceMatchKey(value)
+          : caseNumberMatchKey(decisionIdentifierComparisonKey(value, grammar));
       const wanted = keyOf(identifier.value);
-      const wantedUs = keyOf(identifier.value, US_REPORTER_JURISDICTION);
+      const wantedUs = new Set(
+        normalizeUsDocketKeys(identifier.value).map(caseNumberMatchKey),
+      );
       return hits.filter((hit) => {
-        const target =
-          hit.country === US_REPORTER_JURISDICTION ? wantedUs : wanted;
-        const matches = (value: string) => keyOf(value, hit.country) === target;
+        const matches = (value: string) =>
+          hit.country === US_REPORTER_JURISDICTION && identifier.kind !== "ecli"
+            ? normalizeUsDocketKeys(value).some((key) =>
+                wantedUs.has(caseNumberMatchKey(key)),
+              )
+            : keyOf(value) === wanted;
         return (
           matches(hit.caseNumber) ||
           (hit.ecli !== null && matches(hit.ecli)) ||

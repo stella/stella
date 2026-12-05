@@ -7,6 +7,7 @@ import {
   DECISION_IDENTIFIER_TYPES,
   isDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
+  normalizeUsDocketKeys,
   readCaseNumberList,
   shownDecisionIdentifiers,
 } from "./decision-identifier";
@@ -128,6 +129,34 @@ describe("a printed list of case numbers", () => {
     expect(printedNumbers(value)).toEqual(expected);
   });
 
+  test.each([
+    ["No. B782431", ["b782431"]],
+    ["Case No. C86-4217", ["c86-4217"]],
+    ["No. 74-82651 (L), No. 74-82652 (CON)", ["74-82651", "74-82652"]],
+    ["No. 46 (6,871), No. 47 (Q. Z.)", ["46", "47"]],
+    ["No. 57-683/57-684", ["57-683", "57-684"]],
+    ["22 Cdo 816/2025", ["22 cdo 816/2025"]],
+    ["C-826/24", ["c-826/24"]],
+    ["Misc. 23; No. 24, Misc.", ["23", "24"]],
+    ["No. 24, Misc., No. 27", ["24", "27"]],
+    ["No. 74-82651 (L, CON), No. 74-82652", ["74-82651", "74-82652"]],
+  ])(
+    "normalizes the printed docket %j to idempotent keys",
+    (value, expected) => {
+      const keys = normalizeUsDocketKeys(value);
+      expect(keys).toEqual(expected);
+      expect(keys.flatMap(normalizeUsDocketKeys)).toEqual(keys);
+    },
+  );
+
+  test("keeps typed parenthetical qualifiers while removing them from the key", () => {
+    const { items } = readCaseNumberList("No. 46 (6,871), No. 47 (Q. Z.)");
+    expect(items.map(({ suffixQualifiers }) => suffixQualifiers)).toEqual([
+      [{ type: "docket-suffix", value: "(6,871)" }],
+      [{ type: "docket-suffix", value: "(Q. Z.)" }],
+    ]);
+  });
+
   test("court labels and consolidation connectors delimit bare docket keys", () => {
     const { items } = readCaseNumberList(
       "No. 72-63851. Tax Ct. Nos. 7654-82; Dockets 37-96442; Appeal 53-731; Civil Action No. 24-85152 consolidated with: 24-85153, 24-85154; Consolidated with 24-85155",
@@ -146,6 +175,8 @@ describe("a printed list of case numbers", () => {
       number: "7654-82",
       original: "Tax Ct. Nos. 7654-82",
       qualifier: { type: "docket-label", value: "Tax Ct. Nos." },
+      key: "7654-82",
+      suffixQualifiers: [],
     });
   });
 
@@ -159,6 +190,8 @@ describe("a printed list of case numbers", () => {
         number: "74-82651 through 74-82654",
         qualifier: { type: "docket-label", value: "Docket" },
         rangeEndQualifier: { type: "docket-label", value: "Docket" },
+        key: "74-82651 through 74-82654",
+        suffixQualifiers: [],
       },
     ]);
   });

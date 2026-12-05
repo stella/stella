@@ -465,13 +465,16 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   requireProducer(
     "src/handlers/case-law/ingestion/citation-extractor.ts",
     "decisionCitationKeyOf",
-    [/citationKeyOf\(caseNumber\)/u],
+    [
+      /citationKeyOf\(caseNumber\)/u,
+      /boundedCitationKey\(caseNumberKeyIn\(country, caseNumber\)\)/u,
+    ],
   );
   requireProducer(
     `${pipeline}decision-docket-columns.ts`,
     "decisionDocketColumns",
     [
-      /citationKey:\s*decisionCitationKeyOf\(\{\s*caseNumber,\s*caseNumberType\s*\}\)/u,
+      /citationKey:\s*decisionCitationKeyOf\(\{\s*caseNumber,\s*caseNumberType,\s*country\s*\}\)/u,
     ],
   );
   requireProducer(`${pipeline}citations.ts`, "citationRowOf", [

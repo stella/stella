@@ -1,9 +1,6 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
-import {
-  CASE_LAW_JURISDICTIONS,
-  type CaseLawJurisdiction,
-} from "@stll/api-contract/case-law-jurisdictions";
 import {
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
@@ -32,6 +29,12 @@ import { caseLawProjectionInputFromCanonical } from "@/api/lib/legal-search/corp
 import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-storage";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { PARTIAL_OBSERVATION_KEY } from "@/api/lib/legal-search/partial-observation-sql";
+
+import {
+  TITLE_PROJECTION_FIXTURES,
+  TITLE_PROJECTION_MANIFESTS,
+} from "./corpus-index-projection-title.fixtures";
+import goldenTitles from "./corpus-index-projection-title.golden.json";
 
 const CASE_LAW_INPUT = {
   family: "case_law",
@@ -153,83 +156,33 @@ test("case-law title and fingerprint use the primary-first projection", () => {
   );
 });
 
-const PROJECTION_JURISDICTION_LANGUAGES = {
-  AUT: "de",
-  BRA: "pt",
-  COE: "en",
-  CZE: "cs",
-  EU: "fr",
-  GBR: "en",
-  HUN: "hu",
-  POL: "pl",
-  SVK: "sk",
-  USA: "en",
-} as const satisfies Record<CaseLawJurisdiction, string>;
+test("the main title golden covers every fixture", () => {
+  expect(goldenTitles.cases.map(({ name }) => name)).toEqual(
+    TITLE_PROJECTION_FIXTURES.map(({ name }) => name),
+  );
+});
 
-for (const jurisdiction of CASE_LAW_JURISDICTIONS) {
-  test(`${jurisdiction} retains the existing title material and fingerprint where required`, () => {
-    const authority = {
-      type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
-      value: `${jurisdiction}-92833`,
-    } as const;
-    const caseNumber = {
-      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      value: `${jurisdiction} 92833/2029`,
-    } as const;
-    const ecli = {
-      type: DECISION_IDENTIFIER_TYPES.ECLI,
-      value: `ECLI:${jurisdiction}:TEST:2029:92833`,
-    } as const;
-    const citation = {
-      type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-      value: `[2029] ${jurisdiction} 92833`,
-    } as const;
-    // The old title always sorted by identifier type, then by value.
-    const primaryFirst = [caseNumber, ecli, citation];
-    const legacyOrders =
-      jurisdiction === "USA"
-        ? [primaryFirst]
-        : [primaryFirst, [authority, ...primaryFirst]];
-    const court =
-      jurisdiction === "USA" ? USA_INPUT.court : `${jurisdiction} Test Court`;
-    const courtId = jurisdiction === "USA" ? USA_INPUT.courtId : null;
-    for (const legacyOrder of legacyOrders) {
-      const legacyTitle = `${legacyOrder.map(({ value }) => value).join(" · ")} — ${court}`;
-      const canonical = {
-        ...CASE_LAW_INPUT,
-        documentId: createSafeId<"caseLawDecision">(),
-        sourceId: createSafeId<"caseLawSource">(),
-        jurisdiction,
-        language: PROJECTION_JURISDICTION_LANGUAGES[jurisdiction],
-        court,
-        courtId,
-        caseNumber: caseNumber.value,
-        caseNumberType: caseNumber.type,
-        identifiers: legacyOrder.toReversed(),
-        redactedAt: null,
-        sourceDescriptor: null,
-      };
-      const actual = {
-        ...caseLawProjectionInputFromCanonical(canonical),
-        redistributionEligible: true,
-      };
-      const legacy = { ...actual, identifiers: legacyOrder };
-      expect(actual.identifiers).toEqual(legacyOrder);
-      expect(caseLawProjectionTitle(actual)).toBe(legacyTitle);
-      for (const manifest of [
-        CORPUS_INDEX_MANIFESTS.case_law_v5,
-        CORPUS_INDEX_MANIFESTS.case_law_v7,
-        CORPUS_INDEX_MANIFESTS.case_law_v9,
-      ]) {
-        const descriptor = deriveCorpusIndexProjectionDescriptor(
-          manifest,
-          actual,
-        );
-        expect(descriptor.action).toBe("upsert");
-        expect(descriptor).toEqual(
-          deriveCorpusIndexProjectionDescriptor(manifest, legacy),
-        );
-      }
+for (const { name, canonical } of TITLE_PROJECTION_FIXTURES) {
+  test(`${name} retains main's title and projection fingerprints`, () => {
+    const expected = goldenTitles.cases.find((entry) => entry.name === name);
+    if (expected === undefined) {
+      panic(`Missing main title golden for ${name}`);
+    }
+    const input = {
+      ...caseLawProjectionInputFromCanonical(canonical),
+      redistributionEligible: true,
+    };
+    expect(caseLawProjectionTitle(input)).toBe(expected.title);
+    for (const generation of TITLE_PROJECTION_MANIFESTS) {
+      expect(
+        deriveCorpusIndexProjectionDescriptor(
+          CORPUS_INDEX_MANIFESTS[generation],
+          input,
+        ),
+      ).toMatchObject({
+        action: "upsert",
+        fingerprint: expected.fingerprints[generation],
+      });
     }
   });
 }

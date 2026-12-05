@@ -52,6 +52,9 @@ const INTENT_ID = toSafeId<"corpusIndexProjectionIntent">(
 );
 const LEASE_TOKEN = "0198e331-e578-7000-8000-000000000804";
 const GENERATION = "case_law_v7";
+const LONG_CASE_NUMBER_COUNT = 356;
+const caseNumberAt = (index: number) => `12-${String(9000 - index)}(CON)`;
+const PRIMARY_CASE_NUMBER = caseNumberAt(LONG_CASE_NUMBER_COUNT - 1);
 const subject = { family: "case_law", entityId: DECISION_ID } as const;
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -74,7 +77,7 @@ const reset = async (): Promise<void> => {
   await db.insert(caseLawDecisions).values({
     id: DECISION_ID,
     sourceId: SOURCE_ID,
-    caseNumber: "21 Cdo 1/2020",
+    caseNumber: PRIMARY_CASE_NUMBER,
     court: "Nejvyšší soud",
     country: "CZE",
     language: "cs",
@@ -98,7 +101,7 @@ const reset = async (): Promise<void> => {
 const storeCaseNumbers = async (count: number): Promise<void> => {
   await db.insert(caseLawDecisionIdentifiers).values(
     Array.from({ length: count }, (_, index) => {
-      const value = `12-${String(9000 - index)}(CON)`;
+      const value = caseNumberAt(index);
       return {
         decisionId: DECISION_ID,
         type: "case-number" as const,
@@ -211,7 +214,7 @@ const readMaterial = async () => {
 };
 
 test("every projection reader shows the first identifiers of a long list and counts the rest", async () => {
-  await storeCaseNumbers(356);
+  await storeCaseNumbers(LONG_CASE_NUMBER_COUNT);
 
   await bootstrap();
   const bootstrapped = await fingerprint();
@@ -225,10 +228,10 @@ test("every projection reader shows the first identifiers of a long list and cou
   expect(input.identifiers).toHaveLength(DECISION_IDENTIFIER_SHOWN_MAX_COUNT);
   expect(input.identifiers.at(0)).toEqual({
     type: "case-number",
-    value: `12-${String(9000 - 355)}(CON)`,
+    value: PRIMARY_CASE_NUMBER,
   });
   expect(input.identifiersOmitted).toBe(
-    356 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+    LONG_CASE_NUMBER_COUNT - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   );
 
   // A hidden identifier added re-projects the decision.

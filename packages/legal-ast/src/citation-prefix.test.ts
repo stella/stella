@@ -3,8 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
+  readPrintedDocket,
   stripCitationPrefix,
-  stripUsDocketPrefix,
   US_DOCKET_LABELS,
 } from "./citation-prefix.js";
 
@@ -44,11 +44,13 @@ describe("the bare case number behind a citation prefix", () => {
 
 describe("the bare docket behind a published US label", () => {
   test.each(US_DOCKET_LABELS)("%p keeps the complete number", (prefix) => {
-    expect(stripUsDocketPrefix(`${prefix} 6,783`)).toBe("6,783");
+    expect(readPrintedDocket(`${prefix} 6,783`).key).toBe("6,783");
   });
 
   test("recognizes no label inside unrelated words or where it carries no number", () => {
-    expect(stripUsDocketPrefix("Docketing 24-1648")).toBe("Docketing 24-1648");
-    expect(stripUsDocketPrefix("No. pending")).toBe("No. pending");
+    expect(readPrintedDocket("Docketing 24-1648").number).toBe(
+      "Docketing 24-1648",
+    );
+    expect(readPrintedDocket("No. pending").number).toBe("No. pending");
   });
 });

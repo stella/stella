@@ -266,8 +266,10 @@ const planReferences = (
     identifiers: [primary, ...distinct.slice(1)],
     docketRemarks: remarks,
     docketAliases: items.filter(
-      ({ qualifier, rangeEndQualifier }) =>
-        qualifier !== undefined || rangeEndQualifier !== undefined,
+      ({ qualifier, rangeEndQualifier, suffixQualifiers }) =>
+        qualifier !== undefined ||
+        rangeEndQualifier !== undefined ||
+        suffixQualifiers.length > 0,
     ),
   });
 };

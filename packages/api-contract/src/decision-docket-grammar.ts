@@ -12,7 +12,10 @@
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import { US_DOCKET_PREFIX_SOURCE } from "@stll/legal-ast/citation-prefix";
+import {
+  readPrintedDocket,
+  US_QUERY_DOCKET_PREFIX_SOURCE,
+} from "@stll/legal-ast/citation-prefix";
 import { normalizeUnicode, stripUnicodeMarks } from "@stll/text-normalize";
 
 import type { CaseLawJurisdiction } from "./case-law-jurisdictions";
@@ -849,17 +852,13 @@ type UnitedStatesDocketParts = {
   readonly number: string;
 };
 
-const originalDocketKey = (number: string): string =>
-  `${Number.parseInt(number, 10)} orig`;
-
-const OPTIONAL_US_DOCKET_PREFIX = `(?:${US_DOCKET_PREFIX_SOURCE})?`;
+const OPTIONAL_US_DOCKET_PREFIX = `(?:${US_QUERY_DOCKET_PREFIX_SOURCE})?`;
 const USA_DOCKET_FORMS = [
   {
     pattern: new RegExp(
       String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<term>\d{2})-(?<number>\d{1,5})$`,
       "iu",
     ),
-    key: ({ number, term }: UnitedStatesDocketParts) => `${term}-${number}`,
     format: ({ number, term }: UnitedStatesDocketParts) =>
       `No. ${term}-${number}`,
   },
@@ -868,7 +867,6 @@ const USA_DOCKET_FORMS = [
       String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<term>\d{2})a(?<number>\d{1,5})$`,
       "iu",
     ),
-    key: ({ number, term }: UnitedStatesDocketParts) => `${term}a${number}`,
     format: ({ number, term }: UnitedStatesDocketParts) =>
       `No. ${term}A${number}`,
   },
@@ -877,7 +875,6 @@ const USA_DOCKET_FORMS = [
       String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<term>\d{2})o(?<number>\d{1,4})$`,
       "iu",
     ),
-    key: ({ number }: UnitedStatesDocketParts) => originalDocketKey(number),
     // Printed, as every original case is: an electronic family would key
     // apart from a printed member with a part after it.
     format: ({ number }: UnitedStatesDocketParts) =>
@@ -888,15 +885,24 @@ const USA_DOCKET_FORMS = [
       String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<number>\d{1,4}),? orig(?:inal|\.)?$`,
       "iu",
     ),
-    key: ({ number }: UnitedStatesDocketParts) => originalDocketKey(number),
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}, Orig.`,
   },
   {
     pattern: new RegExp(
-      String.raw`^${US_DOCKET_PREFIX_SOURCE}(?<number>\d{1,5})$`,
+      String.raw`^${US_QUERY_DOCKET_PREFIX_SOURCE}(?<number>\d{1,5})$`,
       "iu",
     ),
-    key: ({ number }: UnitedStatesDocketParts) => number,
+    format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
+  },
+  {
+    pattern: new RegExp(
+      String.raw`^${US_QUERY_DOCKET_PREFIX_SOURCE}(?<number>(?=[^\s()]*\p{Nd})[^\s()]+)(?:\s*\([^()]*\))*$`,
+      "iu",
+    ),
+    format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
+  },
+  {
+    pattern: /^(?<number>[a-z]{1,3}(?:\d{3}[a-z\d]*|\d{1,4}-\d+[a-z\d]*))$/iu,
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
   },
 ] as const;
@@ -919,10 +925,8 @@ const unitedStatesDocketFormOf = (
   return panic("Accepted United States docket matches no declared form");
 };
 
-const canonicalUnitedStatesDocketKey = (folded: string): string => {
-  const { form, parts } = unitedStatesDocketFormOf(folded);
-  return form.key(parts).toLowerCase();
-};
+const canonicalUnitedStatesDocketKey = (folded: string): string =>
+  readPrintedDocket(folded).key;
 
 /**
  * A docket as the Court prints it, behind its `No.` (`No. 21-123`, `No.

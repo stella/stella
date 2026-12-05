@@ -403,6 +403,31 @@ describe("the hits that are the named decision", () => {
     ).toEqual({ type: "text", text: "2079" });
   });
 
+  test.each(["bankruptcy 13", "civil action 1983", "November-5", "No.12345"])(
+    "the USA scope keeps prose %j as text",
+    (text) => {
+      expect(
+        parseDecisionQuery(text, { grammar: DECISION_DOCKET_GRAMMARS.USA }),
+      ).toEqual({
+        type: "text",
+        text,
+      });
+    },
+  );
+
+  test.each(["No. B782431", "B782431", "Case No. C86-4217", "C86-4217"])(
+    "the USA scope reads a state number %j as a docket",
+    (text) => {
+      expect(
+        parseDecisionQuery(text, { grammar: DECISION_DOCKET_GRAMMARS.USA }),
+      ).toMatchObject({
+        type: "identifier",
+        kind: "docket",
+        jurisdiction: "USA",
+      });
+    },
+  );
+
   test("a CNJ number without a slash is read within prose", () => {
     const text = "consulte 751-20.2099.5.08.0017 neste processo";
     expect(

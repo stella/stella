@@ -516,7 +516,7 @@ export const DECISION_DOCKET_IDENTITY_FIXTURES = {
     // The Court prints a docket behind its `No.`, and the published record
     // carries it so.
     filed: (n) => `No. 99-${String(n)}`,
-    readerSpellings: (n) => [`99-${String(n)}`, `no.99‑${String(n)}`],
+    readerSpellings: (n) => [`99-${String(n)}`, `no. 99‑${String(n)}`],
     sheet: {
       type: "unsupported",
       reason:
@@ -528,7 +528,7 @@ export const DECISION_DOCKET_IDENTITY_FIXTURES = {
         fc
           .tuple(twoDigits, ordinal(99_999), fc.constantFrom("-", "A"))
           .chain(([term, number, mark]) =>
-            fc.constantFrom("", "No. ", "no.", "No ").map((lead) => ({
+            fc.constantFrom("", "No. ", "no.  ", "No ").map((lead) => ({
               filed: `No. ${term}${mark}${number}`,
               written: `${lead}${term}${mark}${number}`,
               partSibling: KEYED,
@@ -553,7 +553,7 @@ export const DECISION_DOCKET_IDENTITY_FIXTURES = {
         ),
         ordinal(99_999).chain((number) =>
           fc
-            .constantFrom(`No. ${number}`, `No ${number}`, `no.${number}`)
+            .constantFrom(`No. ${number}`, `No ${number}`, `no.  ${number}`)
             .map((written) => ({
               filed: `No. ${number}`,
               written,

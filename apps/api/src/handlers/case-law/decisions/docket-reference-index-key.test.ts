@@ -14,7 +14,10 @@ import {
   parseDecisionQuery,
   storedDecisionReferenceIntent,
 } from "@stll/api-contract/decision-query-intent";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  normalizeUsDocketKeys,
+} from "@stll/legal-ast/decision-identifier";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
 import {
@@ -96,81 +99,70 @@ const familyOf = (entry: string) => {
     : panic(`Not a docket: ${entry}`);
 };
 
-test.each(["No.", "Tax Ct. Nos.", "Civil Action No."])(
-  "USA reference and docket locators accept the %s label without a country filter",
-  (label) => {
-    const country = "USA";
-    const bare = "74-8631";
-    const published = `${label} ${bare}`;
-    const legacy = "Docket: 74-8631";
-    const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
-    const identifier = { type, value: published };
-    const bareKey = normalizeDecisionIdentifierIn(country, identifier);
-    const legacyKey = keyOf(legacy);
-    const hit = {
-      country,
-      caseNumber: "74-8637",
-      ecli: null,
-      identifiers: [identifier],
-    };
+const usDocketSpellings = [
+  { number: "B734165", key: "b734165", published: "Tax Ct. Nos. B734165" },
+  { number: "C05-8426", key: "c05-8426", published: "No. C05-8426 (CON)" },
+] as const;
 
-    expect(bareKey).toBe(keyOf(bare));
-    expect(legacyKey).not.toBe(bareKey);
-    for (const spelling of [published, bare]) {
-      const docket = parseDecisionQuery(spelling, {
-        grammar: DECISION_DOCKET_GRAMMARS.USA,
-      });
-      if (docket.type !== "identifier" || docket.kind !== "docket") {
-        return panic(`Not a docket: ${spelling}`);
-      }
-      for (const intent of [docket, storedDecisionReferenceIntent(spelling)]) {
-        const locator = decisionIdentityLocatorOf(intent);
-        const { identifierRows, ownColumn } = decisionIdentityReadKeys({
-          country: undefined,
-          locator,
+const US_DOCKET_KEY_PROPERTY =
+  "US docket locators read only the stored key across labels, case and spacing";
+
+test(US_DOCKET_KEY_PROPERTY, () => {
+  assertProperty(
+    US_DOCKET_KEY_PROPERTY,
+    fc.property(
+      fc.constantFrom(...usDocketSpellings),
+      fc.constantFrom("", "No.", "Case No.", "Civil Action No."),
+      fc.constantFrom(" ", "  ", "\t"),
+      fc.boolean(),
+      ({ number, key, published }, label, gap, upper) => {
+        const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+        const printed = { type, value: published };
+        const spelling = label === "" ? number : `${label}${gap}${number}`;
+        const query = upper ? spelling.toUpperCase() : spelling.toLowerCase();
+        const primary = decisionDocketColumns({
+          caseNumber: published,
+          caseNumberType: type,
+          country: "USA",
         });
-        const caseNumber = identifierRows.find((row) => row.type === type);
-        expect(caseNumber?.keys).toContain(bareKey);
-        expect(caseNumber?.keys).toContain(legacyKey);
-        expect(ownColumn?.keys).toContain(bareKey);
-        expect(ownColumn?.keys).toContain(legacyKey);
-        const legacyHit = { ...hit, identifiers: [{ type, value: legacy }] };
-        expect(exactDecisionMatches(intent, [hit, legacyHit])).toEqual([
-          hit,
-          legacyHit,
-        ]);
-      }
-    }
-  },
-);
+        expect(primary.caseNumber).toBe(published);
+        expect(primary.citationKey).toBe(key);
+        expect(normalizeDecisionIdentifierIn("USA", printed)).toBe(key);
+        expect(normalizeUsDocketKeys(published)).toEqual([key]);
+        expect(normalizeUsDocketKeys(query)).toEqual([key]);
+        expect(normalizeUsDocketKeys(key)).toEqual([key]);
 
-test.each([
-  ["74-8631", "D.C. No. 74-8631"],
-  ["74-8631", "Tax Ct.Nos. 74-8631"],
-  ["74-8631(CON)", "No. 74-8631(CON)"],
-])(
-  "reads the previous index spelling of %s without a country filter",
-  (bare, original) => {
-    const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
-    const locator = decisionIdentityLocatorOf(
-      storedDecisionReferenceIntent(bare),
-    );
-    const { identifierRows, ownColumn } = decisionIdentityReadKeys({
-      country: undefined,
-      locator,
-    });
-    const primary = decisionDocketColumns({
-      caseNumber: original,
-      caseNumberType: type,
-      country: "USA",
-    });
-    expect(primary.caseNumber).toBe(original);
-    expect(primary.citationKey).toBe(keyOf(bare));
-    const keys = identifierRows.find((row) => row.type === type)?.keys;
-    expect(keys).toContain(keyOf(original));
-    expect(ownColumn?.keys).toContain(keyOf(original));
-  },
-);
+        const docket = parseDecisionQuery(query, {
+          grammar: DECISION_DOCKET_GRAMMARS.USA,
+        });
+        if (docket.type !== "identifier" || docket.kind !== "docket") {
+          panic(`Not a docket: ${query}`);
+        }
+        const hit = {
+          country: "USA",
+          caseNumber: "74-8637",
+          ecli: null,
+          identifiers: [printed],
+        };
+        const different = { ...hit, identifiers: [{ type, value: "B735196" }] };
+        for (const intent of [docket, storedDecisionReferenceIntent(query)]) {
+          for (const country of [undefined, "USA"]) {
+            const { identifierRows, ownColumn } = decisionIdentityReadKeys({
+              country,
+              locator: decisionIdentityLocatorOf(intent),
+            });
+            expect(
+              identifierRows.find((row) => row.type === type)?.keys,
+            ).toEqual([key]);
+            expect(ownColumn).toEqual({ column: "citation-key", keys: [key] });
+          }
+          expect(exactDecisionMatches(intent, [different, hit])).toEqual([hit]);
+        }
+      },
+    ),
+    {},
+  );
+});
 
 describe("the docket a query reads is keyed as the stored docket", () => {
   test("every reader spelling's family keys as the filed docket's citation key", () => {
@@ -270,6 +262,24 @@ test("a reader entry's family keys as the filed docket, and its part as the stor
             ? intent
             : panic(`Not a docket: ${jurisdiction}: ${text}`);
         };
+        if (jurisdiction === "USA") {
+          const { citationKey } = decisionDocketColumns({
+            caseNumber: stored,
+            caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            country: jurisdiction,
+          });
+          if (citationKey === null) {
+            panic(`No citation key for ${stored}`);
+          }
+          expect(
+            docketFamilyCitationKeys(familyIn(entry), jurisdiction),
+            label,
+          ).toEqual([citationKey]);
+          expect(normalizeUsDocketKeys(`${stored} (${part})`), label).toEqual([
+            citationKey,
+          ]);
+          return;
+        }
         expect(keyOf(familyIn(entry).family), label).toBe(keyOf(stored));
         const withPart = familyIn(`${entry} - ${part}.`);
         expect(keyOf(withPart.family), label).toBe(keyOf(stored));
@@ -317,24 +327,39 @@ describe.each(
         : panic(`Not a ${jurisdiction} docket: ${entry}`);
     };
 
-    test("the filed docket is read under its own citation key", () => {
-      expect(docketFamilyCitationKeys(familyIn(docket))).toContain(
-        keyOf(docket),
+    const keyIn = (value: string) =>
+      jurisdiction === "USA"
+        ? normalizeDecisionIdentifierIn(jurisdiction, {
+            type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+            value,
+          })
+        : keyOf(value);
+    const keysIn = (intent: ReturnType<typeof familyIn>) =>
+      docketFamilyCitationKeys(
+        intent,
+        jurisdiction === "USA" ? jurisdiction : undefined,
       );
+
+    test("the filed docket is read under its own citation key", () => {
+      expect(keysIn(familyIn(docket))).toContain(keyIn(docket));
     });
 
     test("every reader spelling is read under the filed docket's citation key", () => {
       for (const entry of fixture.readerSpellings(n)) {
         const intent = familyIn(entry);
-        expect(docketFamilyCitationKeys(intent), entry).toContain(
-          keyOf(docket),
-        );
-        expect(keyOf(intent.family), entry).toBe(keyOf(docket));
+        expect(keysIn(intent), entry).toContain(keyIn(docket));
+        expect(keyIn(intent.family), entry).toBe(keyIn(docket));
       }
     });
 
     test("a member stored with a part numeral is read under its file's keys", () => {
-      const keys = docketFamilyCitationKeys(familyIn(docket));
+      const keys = keysIn(familyIn(docket));
+      if (jurisdiction === "USA") {
+        const withSuffix = `${docket} (${part})`;
+        expect(keyIn(withSuffix)).toBe(keyIn(docket));
+        expect(keys).toEqual([keyIn(withSuffix)]);
+        return;
+      }
       for (const separator of ["- ", " - ", "/", ", "]) {
         const stored = `${docket}${separator}${part}.`;
         expect(keyOf(stored), stored).not.toBe(keyOf(docket));

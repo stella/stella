@@ -243,13 +243,12 @@ beforeAll(
         DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         "No. 74-8631",
       ),
-      {
-        decisionId: reportedId,
-        type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-        value: "Tax Ct. Nos. 74-8632",
-        normalizedValue:
-          citationKeyOf("Tax Ct. Nos. 74-8632") ?? panic("Missing legacy key"),
-      },
+      identifierRow(
+        "USA",
+        reportedId,
+        DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        "Tax Ct. Nos. 74-8632",
+      ),
       // The other spelling the plenary decision declares.
       identifierRow(
         "CZE",
@@ -298,14 +297,14 @@ test("a docket resolves by its citation key however the reader spaces it", async
   expect(unscoped).toEqual([supremeId]);
 });
 
-test.each(["74-8631", "No. 74-8631", "74-8632", "Tax Ct. Nos. 74-8632"])(
+test.each(["74-8631", "No. 74-8631", "74-8632", "Case No. 74-8632"])(
   "finds the filed USA docket %s with or without a country filter",
   async (spelling) => {
     const docket = parseDecisionQuery(spelling, {
       grammar: DECISION_DOCKET_GRAMMARS.USA,
     });
     if (docket.type !== "identifier" || docket.kind !== "docket") {
-      return panic(`Not a docket: ${spelling}`);
+      panic(`Not a docket: ${spelling}`);
     }
     for (const country of [undefined, "USA"]) {
       for (const identity of [

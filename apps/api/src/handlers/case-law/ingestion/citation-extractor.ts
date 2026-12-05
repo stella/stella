@@ -32,13 +32,13 @@ import {
 import {
   CZ_FILE_NUMBER_PREFIX_SOURCE,
   stripCitationPrefix,
-  stripUsDocketPrefix,
 } from "@stll/legal-ast/citation-prefix";
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   isDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
+  normalizeUsDocketKeys,
 } from "@stll/legal-ast/decision-identifier";
 import type {
   DecisionIdentifier,
@@ -1720,9 +1720,9 @@ export const bareCitationKey = (text: string): string =>
   canonicalizeDedupKey(stripCitationPrefix(text));
 
 const caseNumberKeyIn = (jurisdiction: string | undefined, value: string) =>
-  bareCitationKey(
-    readsUsReporterCitations(jurisdiction) ? stripUsDocketPrefix(value) : value,
-  );
+  readsUsReporterCitations(jurisdiction)
+    ? (normalizeUsDocketKeys(value).at(0) ?? "")
+    : bareCitationKey(value);
 
 /**
  * The value that goes in a `citation_key` column, for every writer of one.
@@ -1751,10 +1751,14 @@ export const decisionCitationKeyOf = ({
   caseNumber: string;
   caseNumberType: DecisionPrimaryReferenceType;
   country?: string;
-}): string | null =>
-  primaryReferenceIsDocket(caseNumberType)
+}): string | null => {
+  if (!primaryReferenceIsDocket(caseNumberType)) {
+    return null;
+  }
+  return readsUsReporterCitations(country)
     ? boundedCitationKey(caseNumberKeyIn(country, caseNumber))
-    : null;
+    : citationKeyOf(caseNumber);
+};
 
 export const normalizeDecisionIdentifier = (
   identifier: DecisionIdentifier,

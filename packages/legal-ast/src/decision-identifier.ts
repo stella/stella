@@ -36,6 +36,7 @@ import * as v from "valibot";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
+  isMiscellaneousDocketLabel,
   readPrintedDocket,
   US_DOCKET_PREFIX_SOURCE,
 } from "./citation-prefix.js";
@@ -127,10 +128,6 @@ export const DECISION_IDENTIFIER_STORED_MAX_COUNT = 512;
  */
 export const DECISION_IDENTIFIER_SHOWN_MAX_COUNT = 32;
 
-export type DecisionIdentifierOmissionCounts = Partial<
-  Record<DecisionIdentifierType, number>
->;
-
 const decisionIdentifierOmissionCountSchema = v.pipe(
   v.number(),
   v.integer(),
@@ -156,6 +153,10 @@ const decisionIdentifierOmissionCountEntries = {
 export const decisionIdentifierOmissionCountsSchema = v.partial(
   v.strictObject(decisionIdentifierOmissionCountEntries),
 );
+
+export type DecisionIdentifierOmissionCounts = v.InferOutput<
+  typeof decisionIdentifierOmissionCountsSchema
+>;
 
 type ShownDecisionIdentifiers = {
   identifiers: [DecisionIdentifier, ...DecisionIdentifier[]];
@@ -252,6 +253,12 @@ const TRAILING_DOCKET_REMARK = new RegExp(
 
 type Span = { start: number; end: number };
 
+const PARENTHETICAL_QUALIFIER = /\([^()]*\)/gu;
+const PARENTHETICAL_DOCKET_GROUP = new RegExp(
+  String.raw`^\(\s*${US_DOCKET_PREFIX_SOURCE}`,
+  "iu",
+);
+
 /** The spans of `value` within `range` between separators, empty ones dropped. */
 const separatedSpans = (
   value: string,
@@ -260,8 +267,24 @@ const separatedSpans = (
 ): Span[] => {
   const spans: Span[] = [];
   let start = range.start;
+  const text = value.slice(range.start, range.end);
+  const qualifiers = [...text.matchAll(PARENTHETICAL_QUALIFIER)]
+    .filter((match) => !PARENTHETICAL_DOCKET_GROUP.test(match[0]))
+    .map((match) => ({
+      start: match.index,
+      end: match.index + match[0].length,
+    }));
+  let qualifierIndex = 0;
   const pattern = level === "semicolon" ? SEMICOLON_SEPARATOR : ITEM_SEPARATOR;
-  for (const match of value.slice(range.start, range.end).matchAll(pattern)) {
+  for (const match of text.matchAll(pattern)) {
+    let qualifier = qualifiers.at(qualifierIndex);
+    while (qualifier !== undefined && qualifier.end <= match.index) {
+      qualifierIndex += 1;
+      qualifier = qualifiers.at(qualifierIndex);
+    }
+    if (qualifier !== undefined && qualifier.start < match.index) {
+      continue;
+    }
     const separator = match[0];
     const index = range.start + match.index;
     GROUPING_COMMA.lastIndex = index;
@@ -296,7 +319,17 @@ const listItems = (
   let labelStart: number | undefined;
   let labelEnd = range.start;
   for (const span of separatedSpans(value, range, level)) {
-    if (!DIGIT.test(value.slice(span.start, span.end))) {
+    const fragment = value.slice(span.start, span.end);
+    if (!DIGIT.test(fragment)) {
+      const previous = items.at(-1);
+      if (
+        level === "item" &&
+        previous &&
+        isMiscellaneousDocketLabel(fragment)
+      ) {
+        previous.end = span.end;
+        continue;
+      }
       labelStart ??= span.start;
       labelEnd = span.end;
       continue;
@@ -374,6 +407,28 @@ const splitAtDocketBoundaries = (item: string): string[] => {
   );
 };
 
+const COMPLETE_SLASH_DOCKET =
+  /^(?<series>\p{L}{0,3}\p{Nd}{2,4})\p{Pd}\p{Nd}+$/u;
+
+const slashDockets = (item: string): string[] => {
+  const slashAt = item.indexOf("/");
+  if (slashAt === -1) {
+    return [item];
+  }
+  const left = item.slice(0, slashAt).trimEnd();
+  const right = item.slice(slashAt + 1).trimStart();
+  const leftNumber = readPrintedDocket(left).number;
+  const leftSeries = COMPLETE_SLASH_DOCKET.exec(leftNumber)?.groups?.["series"];
+  const rightSeries = COMPLETE_SLASH_DOCKET.exec(right)?.groups?.["series"];
+  const shape = (series: string) =>
+    series.replace(/\p{Nd}/gu, "0").replace(/\p{L}/gu, "L");
+  return leftSeries !== undefined &&
+    rightSeries !== undefined &&
+    shape(leftSeries) === shape(rightSeries)
+    ? [left, right]
+    : [item];
+};
+
 export type DocketListItem = ReturnType<typeof readPrintedDocket>;
 
 export type DocketRemark = { type: "term" | "date"; value: string };
@@ -415,12 +470,22 @@ export const readCaseNumberList = (
       listItems(docket, group, "item").flatMap(({ start, end }) =>
         splitAtDocketBoundaries(docket.slice(start, end).trim())
           .flatMap(splitAtRepeatedLabel)
+          .flatMap(slashDockets)
           .map(readPrintedDocket),
       ),
     ),
     remarks: remarks.toReversed(),
   };
 };
+
+/** Same keys for publisher strings and docket lookups, without reconstructing labels. */
+export const normalizeUsDocketKeys = (value: string): string[] => [
+  ...new Set(
+    readCaseNumberList(value)
+      .items.map(({ key }) => key)
+      .filter((key) => key.length > 0),
+  ),
+];
 
 const normalizeStructuredCitation = (value: string): string =>
   normalizeUnicode(stripDangerousChars(value), "NFKC")

@@ -212,10 +212,12 @@ export const readDecisionSuccessResponseSchema = v.object({
     v.maxLength(DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
   ),
   /** Identifiers the decision stores beyond those listed. */
-  identifiersOmitted: v.optional(
+  identifiersOmitted: v.exactOptional(
     v.pipe(v.number(), v.integer(), v.minValue(1)),
   ),
-  identifiersOmittedByType: v.optional(decisionIdentifierOmissionCountsSchema),
+  identifiersOmittedByType: v.exactOptional(
+    decisionIdentifierOmissionCountsSchema,
+  ),
   court: boundedString(DECISION_READER_TEXT_BYTES.court),
   courtId: nullableBoundedString(DECISION_READER_TEXT_BYTES.courtId),
   courtAbbreviation: nullableBoundedString(
