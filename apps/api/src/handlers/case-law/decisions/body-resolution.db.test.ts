@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -557,4 +558,61 @@ test("an empty stored AST retains a publisher summary without inventing a judgme
   expect(mobile.page.headnote?.text).toBe(headnote);
   expect(mobile.page.blocks).toEqual([]);
   expect(mobile.page.bodyUnavailableReason).toBe("unavailable");
+});
+
+test("a failed optional plaintext statement leaves the read transaction usable", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber: "1 Cdo 1/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language: "cs",
+    documentAst: ast(false),
+  });
+  let statementsAfterFailure = 0;
+  // The plaintext column read fails with a real statement error.
+  const failingPlaintext = (executor: CaseLawPublicReadTransaction) =>
+    new Proxy(executor, {
+      get: (target, property) => {
+        if (property === "select") {
+          return (fields: Record<string, unknown> | undefined) =>
+            fields !== undefined && Object.keys(fields).join(",") === "fulltext"
+              ? {
+                  from: () => ({
+                    where: () => ({
+                      limit: async () => {
+                        await target.execute(sql`select 1 / 0`);
+                        return [];
+                      },
+                    }),
+                  }),
+                }
+              : Reflect.apply(target.select, target, [fields]);
+        }
+        return Reflect.get(target, property, target);
+      },
+    });
+  const failingSupplement = Object.assign(
+    async <T>(
+      fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+    ): Promise<T> =>
+      await readPublic(async (tx) => {
+        const result = await fn(failingPlaintext(tx));
+        // An aborted outer transaction would refuse this statement.
+        await tx.execute(sql`select 1`);
+        statementsAfterFailure += 1;
+        return result;
+      }),
+    caseLawPublicReadDb,
+  );
+  const response = await withRedistributableSubject(
+    failingSupplement,
+    "pages",
+    { kind: "id", id },
+    async (subject) => await readDecisionHandler({ subject }),
+  );
+  expect(statementsAfterFailure).toBe(1);
+  expect(response !== null && "bodySource" in response).toBe(true);
 });

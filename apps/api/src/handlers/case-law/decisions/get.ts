@@ -84,6 +84,7 @@ import {
 } from "@/api/lib/case-law/stored-payload";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
+import { withExecutorSavepoint } from "@/api/lib/db/aggregate-lock";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import {
   classifyCorpusReadFailure,
@@ -891,10 +892,12 @@ const resolveDecisionBody = async (
   ) {
     return baseline;
   }
-  const attempt = await Result.tryPromise(
-    async () =>
-      await supplementEmptyDecisionBody(baseline, options, supplement),
-  );
+  // A savepoint keeps a failed optional statement from aborting the read
+  // transaction the remaining reads share.
+  const attempt = await withExecutorSavepoint(options.tx, async () => ({
+    type: "commit",
+    value: await supplementEmptyDecisionBody(baseline, options, supplement),
+  }));
   if (Result.isOk(attempt)) {
     return attempt.value;
   }
