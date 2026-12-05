@@ -21,6 +21,8 @@ import type {
   ScheduleTimeout,
   SsrRenderReport,
 } from "./ssr-admission";
+import { SSR_BUSY_CAUSE, SSR_BUSY_CAUSE_HEADER } from "./ssr-busy";
+import { createSharedRenderRefusalLog } from "./ssr-single-flight";
 
 // A clock the test advances; nothing here waits on real time.
 const createManualClock = () => {
@@ -167,7 +169,9 @@ describe("SSR admission", () => {
     await flush();
     expect(admission.state().queued).toBe(1);
     viewer.abort();
-    expect((await waiting).status).toBe(503);
+    const abandoned = await waiting;
+    expect(abandoned.status).toBe(503);
+    expect(abandoned.headers.has(SSR_BUSY_CAUSE_HEADER)).toBe(false);
     expect(admission.state().queued).toBe(0);
     for (const entry of started) {
       entry.loader.resolve(undefined);
@@ -323,6 +327,7 @@ describe("SSR admission", () => {
     };
     const counted = v.object({
       message: v.literal("ssr.admission_refused"),
+      cause: v.literal(SSR_BUSY_CAUSE.ADMISSION),
       refused: v.number(),
       queueFull: v.number(),
       queueDeadline: v.number(),
@@ -350,6 +355,45 @@ describe("SSR admission", () => {
       expect(line.queueFull + line.queueDeadline).toBe(line.refused);
     }
   });
+
+  test.each([10, 100])(
+    "shared render refusals preserve reason counts for a burst of %i",
+    (count) => {
+      const clock = createManualClock();
+      const lines: string[] = [];
+      const record = createSharedRenderRefusalLog({
+        intervalMs: 10_000,
+        schedule: clock.schedule,
+        writeDiagnostic: (line) => {
+          lines.push(line);
+        },
+      });
+      for (let index = 0; index < count; index += 1) {
+        record(index % 2 === 0 ? "outcome-unshareable" : "waiter-limit");
+      }
+      expect(lines).toHaveLength(1);
+      clock.advance(10_000);
+      const parsed = lines.map((line) => JSON.parse(line));
+      expect(parsed).toEqual([
+        {
+          severity: "WARNING",
+          message: "ssr.shared_render_refused",
+          cause: SSR_BUSY_CAUSE.SHARED_RENDER,
+          refused: 1,
+          unshareableOutcomes: 1,
+          waiterLimit: 0,
+        },
+        {
+          severity: "WARNING",
+          message: "ssr.shared_render_refused",
+          cause: SSR_BUSY_CAUSE.SHARED_RENDER,
+          refused: count - 1,
+          unshareableOutcomes: count / 2 - 1,
+          waiterLimit: count / 2,
+        },
+      ]);
+    },
+  );
 
   // Every interleaving of arrivals, endings and time: the counted renders are
   // exactly the ones whose work is still alive, never more than the bound, no

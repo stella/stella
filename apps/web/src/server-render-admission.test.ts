@@ -34,6 +34,11 @@ import {
 } from "./ssr-admission";
 import type { ScheduleTimeout } from "./ssr-admission";
 import {
+  SSR_BUSY_CAUSE,
+  SSR_BUSY_CAUSE_HEADER,
+  type SsrBusyCause,
+} from "./ssr-busy";
+import {
   createSingleFlight,
   DEFAULT_SINGLE_FLIGHT_LIMITS,
 } from "./ssr-single-flight";
@@ -325,11 +330,7 @@ describe("render admission in the server entry", () => {
     expect(answered.filter(Boolean)).toHaveLength(2);
     const refused = await Promise.all(responses.slice(-2));
     for (const response of refused) {
-      expect(response.status).toBe(503);
-      expect(response.headers.get("Retry-After")).toBe(
-        String(SSR_REFUSAL_RETRY_AFTER_SECONDS),
-      );
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expectRefused(response, SSR_BUSY_CAUSE.ADMISSION);
       expect((await response.text()).length).toBeLessThan(64);
     }
 
@@ -680,12 +681,16 @@ const untilState = async (
 const STATUTE = "/law/svk/statutes/fixture";
 
 // A refusal: answered at once, retry later, never stored.
-const expectRefused = (response: Response) => {
+const expectRefused = (
+  response: Response,
+  cause: SsrBusyCause = SSR_BUSY_CAUSE.SHARED_RENDER,
+) => {
   expect(response.status).toBe(503);
   expect(response.headers.get("Retry-After")).toBe(
     String(SSR_REFUSAL_RETRY_AFTER_SECONDS),
   );
   expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(response.headers.get(SSR_BUSY_CAUSE_HEADER)).toBe(cause);
 };
 const sharedPage: PageAnswer = {
   status: 200,
@@ -990,8 +995,11 @@ describe("one render for a burst of identical anonymous documents", () => {
       async () => await serverFetch(anonymousDocument(STATUTE)),
     );
     await flush();
-    const answered = await Promise.all(burst);
-    for (const response of answered) {
+    const [leader, ...waiters] = await Promise.all(burst);
+    expect(leader?.headers.get(SSR_BUSY_CAUSE_HEADER)).toBe(
+      SSR_BUSY_CAUSE.ADMISSION,
+    );
+    for (const response of waiters) {
       expectRefused(response);
     }
     expect(pages).toHaveLength(rendersBefore);
