@@ -1712,6 +1712,7 @@ jobs:
       - release-trigger
       - pack
       - release-text-normalize
+      - release-html
       - release-country-codes
       - release-agent-input
       - release-fetch
@@ -1727,6 +1728,7 @@ jobs:
       && (github.event_name == 'push' || inputs.publish)))
       && contains(fromJSON(needs.pack.outputs.packages), 'business-registries')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'text-normalize') || needs.release-text-normalize.result == 'success')
+      && (!contains(fromJSON(needs.pack.outputs.packages), 'html') || needs.release-html.result == 'success')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'country-codes') || needs.release-country-codes.result == 'success')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'agent-input') || needs.release-agent-input.result == 'success')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'fetch') || needs.release-fetch.result == 'success')

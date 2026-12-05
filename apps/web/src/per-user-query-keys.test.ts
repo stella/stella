@@ -352,6 +352,10 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     files: ["lib/knowledge/queries/catalogue.ts"],
     keys: () => [catalogueOptions(ORG, USER).queryKey],
   },
+  "contacts/business-registries/filings/list.ts": {
+    kind: "not-per-user",
+    reason: "the caller only scopes the register's request budget",
+  },
   "chat/link-icons/get.ts": {
     kind: "not-per-user",
     reason:

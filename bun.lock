@@ -944,6 +944,7 @@
         "@stll/agent-input": "workspace:*",
         "@stll/country-codes": "workspace:*",
         "@stll/fetch": "workspace:*",
+        "@stll/html": "workspace:*",
         "@stll/stdnum": "^2.3.2",
         "@stll/text-normalize": "workspace:*",
         "better-result": "catalog:",
@@ -952,6 +953,7 @@
       },
       "devDependencies": {
         "@stll/property-testing": "workspace:*",
+        "@stll/sha256": "workspace:*",
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",

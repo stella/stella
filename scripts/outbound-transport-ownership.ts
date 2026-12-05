@@ -1128,6 +1128,7 @@ const PURE_MODULE_SPECIFIERS: ReadonlyMap<string, string> = new Map([
   ["domhandler", "DOM node types and helpers"],
   ["parse5", "Parses HTML in process"],
   ["parse5-htmlparser2-tree-adapter", "Converts parsed trees in process"],
+  ["saxes", "Parses XML in process"],
 ]);
 
 /**
