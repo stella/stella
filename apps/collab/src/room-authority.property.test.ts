@@ -897,13 +897,10 @@ const perform = async (world: World, step: Step) => {
   }
 };
 
-const PROPERTY_ID =
-  "instances sharing one Redis follow the room authority lease laws";
-
 describe("room authority lease", () => {
-  test(PROPERTY_ID, async () => {
+  test("instances sharing one Redis follow the room authority lease laws", async () => {
     await assertProperty(
-      PROPERTY_ID,
+      "instances sharing one Redis follow the room authority lease laws",
       fc.asyncProperty(
         fc.integer({ min: 2, max: 3 }),
         timingArbitrary,
