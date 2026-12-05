@@ -36,6 +36,11 @@ export default {
           "operator eval run with operator credentials outside tenant request admission; it passes the verification engine's own dispatch through unchanged to price each call",
       },
       {
+        path: "apps/api/evals/lib/judge-model.ts",
+        reason:
+          "operator eval run with operator credentials outside tenant request admission; it asks the eval judge one yes-or-no question about a synthetic or model-written text",
+      },
+      {
         path: "apps/api/evals/recording-cleanup.ts",
         reason:
           "operator eval run with operator credentials outside tenant request admission; it sends the production recording cleanup prompt to the models it is given and prints their answers",
