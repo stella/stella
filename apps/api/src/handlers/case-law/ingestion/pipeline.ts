@@ -414,7 +414,10 @@ const runScopedIngestionPipeline = async ({
     config: source.config,
   });
   let orderedHold = orderedDocumentHoldState(source.config);
-  const progress: { escalatedListingStopKind?: IngestionStopKind } = {};
+  const progress: {
+    escalatedListingStopKind?: IngestionStopKind;
+    completeListingObserved: boolean;
+  } = { completeListingObserved: false };
   let inserted = 0;
   let skipped = 0;
   let searchVectorFailures = 0;
@@ -429,7 +432,6 @@ const runScopedIngestionPipeline = async ({
   > = {};
   /** Pages the publisher answered a request for, whatever they held. */
   let publisherAnsweredPages = 0;
-  let completeListingObserved = false;
   /** Track recent cursors to detect parking (stagnation or ping-pong). */
   const recentCursors = new Set<string | null>();
   let haltReason: string | null = null;
@@ -1222,7 +1224,7 @@ const runScopedIngestionPipeline = async ({
         return false;
       }
       const { completeListingCount = 0 } = page;
-      completeListingObserved ||=
+      progress.completeListingObserved ||=
         Number.isSafeInteger(completeListingCount) && completeListingCount > 0;
       cursor = cursorAfterPage(page, canary);
       return true;
@@ -1280,7 +1282,7 @@ const runScopedIngestionPipeline = async ({
       observationOrder: checkpointObservationOrder,
       publisherCheck: publisherCheckOf(
         publisherAnsweredPages,
-        completeListingObserved &&
+        progress.completeListingObserved &&
           adapter.reconciliation.wholeSource?.crawlRecovery ===
             "same-complete-listing",
       ),

@@ -765,7 +765,7 @@ const commitRecoveryCheckpoint = async (
     sourceId,
   });
   if (lease === null) {
-    return panic("The crawl checkpoint fixture must hold the ingestion lease");
+    panic("The crawl checkpoint fixture must hold the ingestion lease");
   }
   try {
     const checkpoint = await advanceCorpusIngestionCheckpoint({
@@ -790,8 +790,8 @@ const commitRecoveryCheckpoint = async (
 
 test("a failed whole-source slice releases once after a committed listing observation", async () => {
   const sourceId = await seedSource();
-  const run = () =>
-    runUnitWith({ sourceId, reconciliation: recoveryReconciliation });
+  const run = async () =>
+    await runUnitWith({ sourceId, reconciliation: recoveryReconciliation });
   await recordSliceWalkFailure(scopedDb, {
     sourceId,
     slice: "all",
