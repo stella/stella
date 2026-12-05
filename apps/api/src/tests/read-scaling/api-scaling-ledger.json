@@ -3088,6 +3088,13 @@
       }
     },
     {
+      "id": "POST /v1/contacts/business-registries/filings/deliveries",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Fetches a public register filing; its one write is the caller's expiring file delivery."
+      }
+    },
+    {
       "id": "POST /v1/contacts/extract-from-procuracao",
       "reason": {
         "type": "awaits-write-harness"

@@ -129,6 +129,8 @@ type DeliverFileOptions = Omit<
   bytes: Uint8Array;
   includeText?: boolean | undefined;
   textCursor?: number | undefined;
+  /** The bytes' SHA-256 (hex) when the caller already computed it. */
+  sha256?: string | undefined;
   owner?: DeliveryOwner;
 };
 
@@ -136,6 +138,7 @@ export const deliverFile = async ({
   bytes,
   includeText,
   textCursor,
+  sha256 = sha256Hex(bytes),
   ...file
 }: DeliverFileOptions): Promise<FileDelivery> => {
   const text = await extractFileDeliveryText({
@@ -148,7 +151,7 @@ export const deliverFile = async ({
   return describeFileDelivery({
     ...file,
     sizeBytes: bytes.byteLength,
-    sha256: sha256Hex(bytes),
+    sha256,
     text,
   });
 };

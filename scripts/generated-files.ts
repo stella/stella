@@ -544,6 +544,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/business-registries/src/prh/*",
     "packages/business-registries/src/recherche-entreprises/*",
     "packages/business-registries/src/rpo/*",
+    "packages/business-registries/src/sbirka/*",
     "packages/business-registries/src/shared/*",
     "packages/business-registries/src/vies/*",
     "packages/calculations/src/index.ts",
