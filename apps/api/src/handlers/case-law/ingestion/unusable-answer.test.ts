@@ -7,9 +7,17 @@ import {
   AdapterFetchError,
   ingestionStopKindOf,
 } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  absentDecisionTextFields,
+  TEXT_ABSENCE_REASON,
+} from "@stll/case-law-ingestion-core/decision-text";
+import { orderedDocumentFailure } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { readHeldDocumentMarker } from "@stll/case-law-ingestion-core/read-outcome";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+import { isUnusableAnswer } from "@stll/legal-atlas/unusable-answer";
 
-import { unusableAnswerStop } from "./unusable-answer";
+import { heldAnswerStop, unusableAnswerStop } from "./unusable-answer";
 
 const context = { adapterKey: "test-source", cursor: "cursor-1" };
 
@@ -79,6 +87,67 @@ describe("an answer the page reader found unusable", () => {
         INGESTION_STOP_KIND.DEADLINE,
         pageError("expected-content-invalid"),
       ),
+    ).toBeUndefined();
+  });
+});
+
+describe("a held document's marker", () => {
+  const listing = plainTextIngestionResult({
+    country: "CZE",
+    language: "cs",
+    court: "Nejvyšší soud",
+    decisionDate: "2024-01-10",
+    decisionType: "usnesení",
+    textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+    caseNumber: "21 Cdo 1/2024",
+    sourceDocumentId: "held-document",
+    isListingOnly: true,
+    metadata: {},
+    rawHash: "held-document",
+    documentAst: {},
+  });
+  /** The marker as the source config persists it and reads it back. */
+  const persisted = (failure: ReturnType<typeof pageError>) => {
+    const hold = orderedDocumentFailure({
+      prior: undefined,
+      listing,
+      error: failure,
+    });
+    if (hold === undefined) {
+      throw new Error("Expected the failed read to hold the document");
+    }
+    return readHeldDocumentMarker(structuredClone(hold.state.marker));
+  };
+
+  test("keeps the reader's unusable classification, and the owner makes the verdict again from it", () => {
+    const marker = persisted(pageError("expected-content-invalid"));
+    expect(marker?.answerClassification).toBe("unusable");
+    expect(marker === undefined ? undefined : heldAnswerStop(marker)).toSatisfy(
+      isUnusableAnswer,
+    );
+  });
+
+  test("an answer the reader did not find unusable carries no verdict", () => {
+    const marker = persisted(pageError("expected-content-missing"));
+    expect(marker).toBeDefined();
+    expect(marker?.answerClassification).toBeUndefined();
+    expect(
+      marker === undefined ? undefined : heldAnswerStop(marker),
+    ).toBeUndefined();
+  });
+
+  test("a stored classification it does not know reads as none, and the marker still reads", () => {
+    const stored = persisted(pageError("expected-content-invalid"));
+    const marker = readHeldDocumentMarker({
+      ...stored,
+      answerClassification: "unreadable-in-a-later-release",
+    });
+    expect(marker).toMatchObject({
+      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    });
+    expect(marker?.answerClassification).toBeUndefined();
+    expect(
+      marker === undefined ? undefined : heldAnswerStop(marker),
     ).toBeUndefined();
   });
 });

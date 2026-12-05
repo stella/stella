@@ -81,7 +81,10 @@ import {
   recordSourceStoredTotalWithoutBudget,
   refreshNextSourceStoredTotal,
 } from "@/api/handlers/case-law/ingestion/source-totals";
-import { unusableAnswerStop } from "@/api/handlers/case-law/ingestion/unusable-answer";
+import {
+  heldAnswerStop,
+  unusableAnswerStop,
+} from "@/api/handlers/case-law/ingestion/unusable-answer";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { captureError } from "@/api/lib/analytics/capture";
 import {
@@ -779,7 +782,13 @@ const runScopedIngestionPipeline = async ({
     }
     const { marker } = state;
     const failure = canary?.type === "unavailable" ? canary.error : undefined;
-    termination = failedCycleTermination(failure?.stopKind ?? marker.stopKind);
+    termination =
+      failure === undefined
+        ? failedCycleTermination(marker.stopKind, heldAnswerStop(marker))
+        : failedCycleTermination(
+            failure.stopKind,
+            unusableAnswerStop(failure.stopKind, failure),
+          );
     const cooldown =
       failure === undefined ? marker.cooldownUntil : cooldownOf(failure);
     return heldDocumentReason(

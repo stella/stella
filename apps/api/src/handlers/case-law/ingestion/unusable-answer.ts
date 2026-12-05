@@ -1,4 +1,5 @@
-import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
+import { isUnusablePublisherAnswer } from "@stll/case-law-ingestion-core/publisher-page";
+import type { HeldDocumentMarker } from "@stll/case-law-ingestion-core/read-outcome";
 import {
   INGESTION_STOP_KIND,
   type IngestionStopKind,
@@ -7,29 +8,6 @@ import {
   type UnusableAnswer,
   unusableAnswerVerdict,
 } from "@stll/legal-atlas/unusable-answer";
-
-/** How far a wrapped failure is followed to the page reader's own error. */
-const MAX_CAUSE_DEPTH = 8;
-
-/**
- * Whether the shared page reader read the publisher's answer and classified
- * it as unusable, through any wrapping the failure gathered on its way. Only
- * that reader decides; nothing else marks an answer unusable.
- */
-const isUnusablePublisherAnswer = (failure: unknown): boolean => {
-  let current = failure;
-  for (
-    let depth = 0;
-    depth < MAX_CAUSE_DEPTH && current instanceof Error;
-    depth += 1
-  ) {
-    if (current instanceof PublisherPageError) {
-      return current.classification === "unusable";
-    }
-    current = current.cause;
-  }
-  return false;
-};
 
 /**
  * The verdict a failed cycle carries when it stopped on an answer the page
@@ -43,5 +21,20 @@ export const unusableAnswerStop = (
 ): UnusableAnswer | undefined =>
   stopKind === INGESTION_STOP_KIND.ADAPTER_ERROR &&
   isUnusablePublisherAnswer(failure)
+    ? unusableAnswerVerdict()
+    : undefined;
+
+/**
+ * The verdict a held-document cycle carries: the marker keeps the page
+ * reader's classification of the read that held the document, never the
+ * verdict itself, so it is made again here from that classification. A marker
+ * without one carries none.
+ */
+export const heldAnswerStop = ({
+  stopKind,
+  answerClassification,
+}: HeldDocumentMarker): UnusableAnswer | undefined =>
+  stopKind === INGESTION_STOP_KIND.ADAPTER_ERROR &&
+  answerClassification === "unusable"
     ? unusableAnswerVerdict()
     : undefined;
