@@ -11,6 +11,7 @@ import {
   STORED_RAW_REPARSE_REJECTION,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { SHARED_TEXT_RULE_BASELINE_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { compareCodeUnit } from "@stll/collation";
 import type { Verdict } from "@stll/db-load-gate/health";
 import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
@@ -2674,6 +2675,158 @@ if (!databaseUrl || !enabled) {
         ticksWithoutProgress: 0,
         lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
       });
+    });
+
+    test("a shared rule bump preserves a partial dry run and a blocked input", async () => {
+      const { source: enrolled, ids } = await fixture(10);
+      const source = { ...enrolled, mode: "dry-run" } as const;
+      const utcDay = "2026-10-01";
+      let clock = Date.UTC(2026, 9, 1);
+      const initial = createBackgroundReplayStore({
+        db,
+        now: () => clock,
+        targetSharedTextRuleEpoch: SHARED_TEXT_RULE_BASELINE_EPOCH,
+      });
+
+      const first = await initial.previewBatch(source, null);
+      if (first.type !== "reserved") {
+        panic("Expected the first dry-run reservation");
+      }
+      expect(first.batch.decisionId).toBe(ids[0]);
+      await initial.advancePreview(first.batch);
+      const inFlight = await initial.previewBatch(source, null);
+      if (inFlight.type !== "reserved") {
+        panic("Expected the second dry-run reservation");
+      }
+      expect(inFlight.batch.decisionId).toBe(ids[1]);
+
+      const apply = await initial.reserveBatch(enrolled, utcDay, verdict());
+      if (apply.type !== "reserved") {
+        panic("Expected the first apply reservation");
+      }
+      expect(apply.batch.decisionId).toBe(first.batch.decisionId);
+      await initial.completeBatch(apply.batch, {
+        ...applied(apply.batch),
+        report: {
+          ...applied(apply.batch).report,
+          outcome: REPLAY_ROW_OUTCOME.REJECTED,
+          rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+          detail: "fixture identity changed",
+        },
+      });
+
+      const newEpoch = SHARED_TEXT_RULE_BASELINE_EPOCH + 1;
+      clock += BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs + 1;
+      const bumped = createBackgroundReplayStore({
+        db,
+        now: () => clock,
+        targetSharedTextRuleEpoch: newEpoch,
+      });
+      const resumed = await bumped.previewBatch(source, null);
+      if (resumed.type !== "reserved") {
+        panic("Expected the partial dry run to resume");
+      }
+      expect(resumed.batch).toMatchObject({
+        id: inFlight.batch.id,
+        decisionId: ids[1],
+        targetSharedTextRuleEpoch: newEpoch,
+      });
+      expect(
+        await selectScopeEnd({
+          scopedDb,
+          sourceId: source.id,
+          scope: { type: "decision", decisionId: apply.batch.decisionId },
+          selection: {
+            type: "background",
+            currentParserVersion: source.currentParserVersion,
+            targetSharedTextRuleEpoch: newEpoch,
+            mode: "enrolled",
+          },
+        }),
+      ).toBeNull();
+      expect(
+        await db
+          .select()
+          .from(caseLawReplayBlocked)
+          .where(eq(caseLawReplayBlocked.sourceId, source.id)),
+      ).toMatchObject([
+        {
+          decisionId: apply.batch.decisionId,
+          outcome: REPLAY_ROW_OUTCOME.REJECTED,
+          sharedTextRuleEpoch: SHARED_TEXT_RULE_BASELINE_EPOCH,
+        },
+      ]);
+
+      await initial.advancePreview(inFlight.batch);
+      const checkpoint = async () =>
+        (
+          await db
+            .select({ cursor: databaseBackfillStates.cursor })
+            .from(databaseBackfillStates)
+            .where(
+              eq(
+                databaseBackfillStates.name,
+                `case-law-replay:${source.id}:${source.currentParserVersion}:dry-run`,
+              ),
+            )
+        ).at(0)?.cursor;
+      expect(await checkpoint()).toBe(ids[0]);
+      await bumped.advancePreview(resumed.batch);
+      expect(await checkpoint()).toBe(ids[1]);
+      expect(
+        await db
+          .select({ id: caseLawReplayDailyRows.batchId })
+          .from(caseLawReplayDailyRows)
+          .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
+      ).toHaveLength(3);
+    });
+
+    test("a due apply reservation keeps its identity and spent attempt across a rule bump", async () => {
+      const { source } = await fixture(1);
+      const utcDay = "2026-10-01";
+      let clock = Date.UTC(2026, 9, 1);
+      const initial = createBackgroundReplayStore({
+        db,
+        now: () => clock,
+        targetSharedTextRuleEpoch: SHARED_TEXT_RULE_BASELINE_EPOCH,
+      });
+      const reserved = await initial.reserveBatch(source, utcDay, verdict());
+      if (reserved.type !== "reserved") {
+        panic("Expected an apply reservation before the rule bump");
+      }
+      expect(await initial.pickUpBatch(reserved.batch)).toBe("ready");
+      clock += BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs + 1;
+      const newEpoch = SHARED_TEXT_RULE_BASELINE_EPOCH + 1;
+      const bumped = createBackgroundReplayStore({
+        db,
+        now: () => clock,
+        targetSharedTextRuleEpoch: newEpoch,
+      });
+      const resumed = await bumped.pendingBatch(source, utcDay);
+      if (resumed.type !== "reserved") {
+        panic("Expected the due reservation after the rule bump");
+      }
+      expect(resumed.batch).toEqual({
+        ...reserved.batch,
+        targetSharedTextRuleEpoch: newEpoch,
+      });
+      expect(await initial.pickUpBatch(reserved.batch)).toBe("waiting");
+      expect(await bumped.pickUpBatch(resumed.batch)).toBe("ready");
+      expect(
+        await db
+          .select({
+            attempts: caseLawReplayBatches.attempts,
+            sharedTextRuleEpoch: caseLawReplayBatches.sharedTextRuleEpoch,
+          })
+          .from(caseLawReplayBatches)
+          .where(eq(caseLawReplayBatches.id, reserved.batch.id)),
+      ).toEqual([{ attempts: 2, sharedTextRuleEpoch: newEpoch }]);
+      expect(
+        await db
+          .select({ id: caseLawReplayDailyRows.batchId })
+          .from(caseLawReplayDailyRows)
+          .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
+      ).toHaveLength(1);
     });
 
     test("dry-run cursor resumes across fresh stores while receipts never enter apply recovery", async () => {

@@ -47,6 +47,7 @@ import {
 
 import {
   CASE_LAW_EVIDENCE_RETRY_DUE_INDEX,
+  CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX,
   CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
 } from "@/api/db/case-law-parsed-input-state";
 import {
@@ -5298,6 +5299,7 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
     retryRuleVersion: p.integer("retry_rule_version"),
     /** Observation order pinned by the active claim. */
     retryClaimOrder: p.bigint("retry_claim_order", { mode: "bigint" }),
+    legacyRefusalCheckedAt: timestamptz("legacy_refusal_checked_at"),
     retryHoldReason: p.text("retry_hold_reason", {
       enum: EVIDENCE_RETRY_HOLD_REASONS,
     }),
@@ -5334,6 +5336,12 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
         t.retryAt.asc().nullsFirst(),
         t.observationOrder,
       ),
+    p
+      .index(CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX.name)
+      .on(t.sourceId, t.recordIdentity, t.payloadHash, t.errorType)
+      .where(
+        sql`${t.legacyRefusalCheckedAt} IS NULL AND ${t.refusedTextRule} IS NULL AND ${t.retryClass} = 'unclassified'`,
+      ),
     p.check(
       "case_law_failure_evidence_retry_values_check",
       sql`${t.retryClass} IN (${sql.join(
@@ -5346,6 +5354,49 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
         EVIDENCE_RETRY_HOLD_REASONS.map((value) => sql.raw(`'${value}'`)),
         sql`, `,
       )}) AND ${t.retryAttempts} >= 0 AND ${t.retryReadmissions} >= 0`,
+    ),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
+const EVIDENCE_RETRY_RECORD_HOLD_REASONS = ["exhausted", "withdrawn"] as const;
+
+/** Lifetime retry accounting, retained without publisher identifiers or inputs. */
+export const caseLawFailureEvidenceRetryRecords = p.pgTable(
+  "case_law_failure_evidence_retry_records",
+  {
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    recordKey: p.varchar("record_key", { length: 64 }).notNull(),
+    observationOrder: p
+      .bigint("observation_order", { mode: "bigint" })
+      .notNull(),
+    payloadHash: p.varchar("payload_hash", { length: 64 }),
+    totalAttempts: p.integer("total_attempts").default(0).notNull(),
+    payloadResets: p.integer("payload_resets").default(0).notNull(),
+    holdReason: p.text("hold_reason", {
+      enum: EVIDENCE_RETRY_RECORD_HOLD_REASONS,
+    }),
+  },
+  (t) => [
+    p.primaryKey({
+      columns: [t.sourceId, t.recordKey],
+      name: "case_law_failure_evidence_retry_records_pkey",
+    }),
+    p
+      .foreignKey({
+        columns: [t.sourceId],
+        foreignColumns: [caseLawSources.id],
+        name: "case_law_failure_evidence_retry_records_source_fk",
+      })
+      .onDelete("cascade"),
+    p.check(
+      "case_law_failure_evidence_retry_records_values_check",
+      sql`${t.totalAttempts} >= 0 AND ${t.payloadResets} BETWEEN 0 AND 1 AND (${t.holdReason} IS NULL OR ${t.holdReason} IN (${sql.join(
+        EVIDENCE_RETRY_RECORD_HOLD_REASONS.map((value) =>
+          sql.raw(`'${value}'`),
+        ),
+        sql`, `,
+      )})) AND (${t.payloadHash} IS NULL) = (${t.holdReason} IS NOT DISTINCT FROM 'withdrawn')`,
     ),
     ...caseLawIngestionOnlyPolicies(),
   ],

@@ -136,7 +136,12 @@ const readBase64 = (value: string, remaining: number) => {
   if (value.length % 4 !== 0) {
     return Result.err(held("malformed-input"));
   }
-  const padding = value.endsWith("==") ? 2 : Number(value.endsWith("="));
+  let padding = 0;
+  if (value.endsWith("==")) {
+    padding = 2;
+  } else if (value.endsWith("=")) {
+    padding = 1;
+  }
   const size = (value.length / 4) * 3 - padding;
   if (size > remaining) {
     return Result.err(held("input-too-large"));

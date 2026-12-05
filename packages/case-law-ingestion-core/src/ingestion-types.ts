@@ -1,4 +1,5 @@
 // parser-output-unchanged: Preserve the accepted document projection and existing read-outcome hash while replaying held listing metadata.
+// parser-output-unchanged: Captures pre-normalization rule evidence for maintenance without changing admitted text or refusals.
 import { panic, Result, TaggedError } from "better-result";
 
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
@@ -77,6 +78,10 @@ import {
   storedReadUnavailable,
   type UnavailablePublisherPageCause,
 } from "./read-outcome";
+import {
+  captureSharedTextRuleEvidence,
+  type SharedTextRuleEvidenceVector,
+} from "./shared-text-rule-identity";
 import type { SkCollectionConnector } from "./sk-collection-enrichment";
 import {
   decodeSourceRawEnvelope,
@@ -316,6 +321,8 @@ export type RawIngestionResult = {
     Readonly<Record<string, SourceRawObjectPayload>> | undefined;
   /** MIME type of sourceRaw/sourceRawBytes for S3 storage. */
   sourceRawContentType?: string | undefined;
+  /** Evidence already captured when the same observation crossed the text owner. */
+  sharedTextRuleEvidence?: SharedTextRuleEvidenceVector | undefined;
 };
 
 /** All publisher labels cross the shared structural text boundary before ingestion. */
@@ -452,12 +459,60 @@ const optionalDecisionTypeLabel = (raw: string | undefined) =>
       )
     : optionalPlainText(raw);
 
+const sharedRuleEvidenceBeforeProjection = (raw: RawIngestionResult) => {
+  const { sourceRaw } = raw;
+  const mediaType =
+    raw.sourceRawContentType?.split(";").at(0)?.trim().toLowerCase() ??
+    "text/plain";
+  const rawJson =
+    sourceRaw !== undefined && mediaType === "application/json"
+      ? Result.try({
+          try: (): unknown => JSON.parse(sourceRaw),
+          catch: (cause) => cause,
+        })
+      : undefined;
+  const ownedText = Object.entries<unknown>(raw)
+    .filter(([key]) => Object.hasOwn(PLAIN_TEXT_RESULT_FIELDS, key))
+    .map(([, value]) => value);
+  const evidence = captureSharedTextRuleEvidence({
+    projection:
+      sourceRaw !== undefined &&
+      (mediaType.startsWith("text/") ||
+        mediaType === "application/json" ||
+        mediaType.endsWith("+xml")) &&
+      raw.sourceRawBytes === undefined &&
+      Object.keys(raw.sourceRawObjects ?? {}).length === 0 &&
+      rawJson?.isErr() !== true
+        ? "complete"
+        : "incomplete",
+    storedText: [
+      rawJson?.isOk() === true ? rawJson.value : sourceRaw,
+      raw.fulltext,
+      ...ownedText,
+    ],
+  });
+  return {
+    ...evidence,
+    ...Object.fromEntries(
+      Object.entries(raw.sharedTextRuleEvidence ?? {}).filter(
+        ([, value]) => value === "present",
+      ),
+    ),
+  };
+};
+
 /** Source identifiers, URLs, sourceRaw and AST structure retain their separate contracts. */
 export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
   raw: T,
   metadataUrlSchema?: unknown,
 ): Result<
-  IngestionResult & Omit<T, keyof PlainTextResultFields | "plainTextOutcome">,
+  IngestionResult &
+    Omit<
+      T,
+      | keyof PlainTextResultFields
+      | "plainTextOutcome"
+      | "sharedTextRuleEvidence"
+    >,
   PlainTextError
 > =>
   Result.gen(function* () {
@@ -469,6 +524,7 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
     ) {
       return Result.err(raw.plainTextOutcome["error"]);
     }
+    const sharedTextRuleEvidence = sharedRuleEvidenceBeforeProjection(raw);
     const identifiers = raw.identifiers;
     const plainIdentifiers =
       identifiers === undefined
@@ -488,6 +544,7 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
           ] as const);
     return Result.ok({
       ...raw,
+      sharedTextRuleEvidence,
       plainTextOutcome: { type: "accepted" as const },
       caseNumber: yield* requiredLabel(raw.caseNumber),
       sheetNumber: yield* optionalPlainText(raw.sheetNumber),

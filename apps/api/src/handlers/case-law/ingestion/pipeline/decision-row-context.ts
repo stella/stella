@@ -3,7 +3,6 @@ import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
-  captureSharedTextRuleEvidence,
   SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
@@ -209,17 +208,7 @@ export const recordParsedGenerationTx = async (
     parsedSourceRawS3Key: sourceRawS3Key,
     sharedTextRuleEpoch: SHARED_TEXT_RULE_CURRENT_EPOCH,
     sharedTextRuleVersions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
-    sharedTextRuleEvidence: captureSharedTextRuleEvidence({
-      projection: "incomplete",
-      storedText: [
-        result.caseNumber.toString(),
-        result.court.toString(),
-        result.ecli?.toString(),
-        result.fulltext?.toString(),
-        result.textFields,
-        result.metadata,
-      ],
-    }),
+    sharedTextRuleEvidence: result.sharedTextRuleEvidence ?? null,
     updatedAt: sql`${caseLawDecisions.updatedAt}`,
   });
   // audit: skip — metadata-only public corpus parse proof; canonical ingestion owns the row transaction

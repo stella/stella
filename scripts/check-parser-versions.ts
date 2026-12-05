@@ -6,6 +6,7 @@ import {
 } from "./parser-registry";
 import {
   compareSharedTextRules,
+  readSharedTextRuleConsumers,
   SHARED_TEXT_RULE_VERSIONS_PATH,
 } from "./shared-text-rule-guard";
 
@@ -1884,6 +1885,22 @@ const main = (): number => {
   if (after.type === "failed") {
     console.error(after.detail);
     return 1;
+  }
+  if (Bun.argv.includes("--print-shared-rule-consumers")) {
+    const tree = new StaticTree(after.files, {
+      boundaries: PARSER_OUTPUT_BOUNDARIES,
+      packageBoundaries: PARSER_PACKAGE_BOUNDARIES,
+    });
+    const ownership = tree.owners();
+    const { consumers, errors } = readSharedTextRuleConsumers(
+      sharedRuleTree(tree, ownership.owners),
+    );
+    if (ownership.errors.length + errors.length > 0) {
+      console.error([...ownership.errors, ...errors].join("\n"));
+      return 1;
+    }
+    console.log(JSON.stringify(consumers, null, 2));
+    return 0;
   }
   const errors = checkParserVersions({ base: before.files, head: after.files });
   for (const error of errors) {

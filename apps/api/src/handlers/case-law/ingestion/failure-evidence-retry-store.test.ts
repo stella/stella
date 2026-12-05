@@ -3,12 +3,6 @@ import { describe, expect, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
-import {
-  RTF_RESIDUE_RULE_ID,
-  SHARED_TEXT_RULE_BASELINE_VERSIONS,
-  sharedTextRuleVersion,
-} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
-
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   EVIDENCE_RETRY_CLASS,
@@ -31,43 +25,6 @@ const query = (condition: SQL | undefined) =>
   new PgDialect().sqlToQuery(condition ?? panic("Missing retry ownership"));
 
 describe("failure evidence retry eligibility", () => {
-  test("baseline enables classified failures and leaves permanent refusals parked", () => {
-    const { sql, params } = query(
-      failureEvidenceDuePredicate({
-        sourceId,
-        now,
-        versions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
-      }),
-    );
-    expect(params).toContain(EVIDENCE_RETRY_CLASS.TRANSIENT);
-    expect(params).toContain(EVIDENCE_RETRY_CLASS.INTERNAL);
-    expect(params).not.toContain(EVIDENCE_RETRY_CLASS.PERMANENT);
-    expect(params).not.toContain(EVIDENCE_RETRY_CLASS.UNCLASSIFIED);
-    expect(sql).not.toContain('"refused_text_rule"');
-    expect(sql).not.toContain('"payload"');
-  });
-
-  test("an advanced version can release only a named refusal with an older identity", () => {
-    const target = sharedTextRuleVersion(RTF_RESIDUE_RULE_ID, null) + 1;
-    const { sql, params } = query(
-      failureEvidenceDuePredicate({
-        sourceId,
-        now,
-        versions: { [RTF_RESIDUE_RULE_ID]: target },
-      }),
-    );
-    expect(params).toContain(RTF_RESIDUE_RULE_ID);
-    expect(params).toContain(target);
-    expect(params).toContain(EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED);
-    expect(params).toContain(EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL);
-    expect(params).not.toContain(EVIDENCE_RETRY_HOLD_REASON.MISSING_INPUT);
-    expect(sql).toMatch(
-      /coalesce\([^)]*"refused_text_rule_version"[^)]*\) < /u,
-    );
-    expect(sql).toMatch(/coalesce\([^)]*"retry_rule_version"[^)]*\) < /u);
-    expect(sql).not.toContain('"payload"');
-  });
-
   test("a full source budget only admits claims already charged on this UTC day", () => {
     const utcDay = "2026-12-05";
     const { sql, params } = query(

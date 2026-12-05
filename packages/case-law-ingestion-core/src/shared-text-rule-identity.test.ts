@@ -4,7 +4,7 @@ import fc from "fast-check";
 import { rtfControlResidueMatchesIn } from "@stll/case-law-parsers/rtf-reader";
 import { assertProperty } from "@stll/property-testing";
 
-import { toPlainText } from "./plain-text";
+import { normalizePlainTextInput, toPlainText } from "./plain-text";
 import {
   classifySharedTextRuleIdentity,
   mayContainRtfResidue,
@@ -134,56 +134,72 @@ const renderedFixture = fc
   .tuple(
     fc.array(rtfFragment, { minLength: 1, maxLength: 12 }),
     fc.integer({ min: 0, max: 10 }),
+    fc.constantFrom("bare", "comment", "attribute", "tag", "cdata"),
   )
-  .map(([fragments, depth]) => {
+  .map(([fragments, depth, wrapper]) => {
     const canonical = fragments.join(" ");
-    return { canonical, stored: asEntityLayers(canonical, depth) };
+    const text = asEntityLayers(canonical, depth);
+    switch (wrapper) {
+      case "bare":
+        return text;
+      case "comment":
+        return `<!-- ${text} -->Body`;
+      case "attribute":
+        return `<span title="${text}">Body</span>`;
+      case "tag":
+        return `<span>${text}</span>`;
+      case "cdata":
+        return `<![CDATA[${text}]]>`;
+      default:
+        return wrapper satisfies never;
+    }
   });
 
 test("the stored candidate predicate covers both directions of RTF rule disagreement", () => {
-  // The RTF reader's control vocabulary supplies a realistic alternative to
-  // the baseline plain-text rule. Neither detector is reimplemented here.
-  const disagrees = (stored: string, canonical: string) => {
-    const baselineResult = toPlainText(stored);
-    const baselineRejectsRtf =
-      baselineResult.isErr() && baselineResult.error.reason === "rtf-syntax";
-    const readerRejectsRtf = !rtfControlResidueMatchesIn(canonical).next().done;
-    return baselineRejectsRtf !== readerRejectsRtf;
+  const baselineOutput = (input: string) => {
+    const result = toPlainText(input);
+    return result.isOk()
+      ? { text: result.value }
+      : { refusal: result.error.reason };
   };
+  // Compare the full result with the parser's registered control detector
+  // at the same normalization boundary. Both predicates are real owners.
+  const alternativeOutput = (input: string) => {
+    const result = normalizePlainTextInput(input);
+    if (result.isErr()) {
+      return { refusal: result.error.reason };
+    }
+    return rtfControlResidueMatchesIn(result.value).next().done
+      ? { text: result.value }
+      : { refusal: "rtf-syntax" };
+  };
+  const disagrees = (input: string) =>
+    JSON.stringify(baselineOutput(input)) !==
+    JSON.stringify(alternativeOutput(input));
 
-  expect(disagrees(String.raw`folder\report`, String.raw`folder\report`)).toBe(
-    true,
-  );
-  expect(disagrees("&#92;~", String.raw`\~`)).toBe(true);
+  expect(disagrees(String.raw`folder\report`)).toBe(true);
+  expect(disagrees("&#92;~")).toBe(true);
+  const discarded = String.raw`<!-- {\rtf1} -->Body`;
+  expect(baselineOutput(discarded)).toEqual({ text: "Body" });
+  expect(mayContainRtfResidue(discarded)).toBe(true);
 
   assertProperty(
     "the stored candidate predicate covers both directions of RTF rule disagreement",
-    fc.property(renderedFixture, ({ stored, canonical }) => {
-      const baselinePlain = toPlainText(stored);
-      if (!disagrees(stored, canonical)) {
+    fc.property(renderedFixture, (input) => {
+      if (!disagrees(input)) {
         return;
       }
 
-      expect(mayContainRtfResidue(stored)).toBe(true);
+      expect(mayContainRtfResidue(input)).toBe(true);
       const preserved = rtfResidueEvidence({
         projection: "complete",
-        storedText: [{ details: { canonical } }],
+        storedText: [{ details: { preNormalization: input } }],
       });
       expect(preserved).toBe("present");
-
-      // A refused field can be projected to an empty name and lose its reason.
-      // Even if normalization decoded the only marker, that legacy projection
-      // does not become evidence of absence.
-      const legacyOutput = baselinePlain.isOk() ? baselinePlain.value : "";
-      const projected = rtfResidueEvidence({
-        projection: baselinePlain.isOk() ? "complete" : "incomplete",
-        storedText: [{ courtName: legacyOutput }],
-      });
-      expect(projected).not.toBe("absent");
       expect(
         classifySharedTextRuleIdentity(
           null,
-          { [RTF_RESIDUE_RULE_ID]: projected },
+          { [RTF_RESIDUE_RULE_ID]: preserved },
           next,
         ),
       ).toBe("replay");

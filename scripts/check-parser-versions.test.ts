@@ -2077,6 +2077,7 @@ type RuleFixtureOptions = {
   marker?: string;
   ruleVersion?: number;
   replaySources?: readonly string[];
+  baselineSources?: readonly string[];
   adapterVersions?: FixtureOptions["versions"];
   independent?: true;
 };
@@ -2087,6 +2088,7 @@ const sharedRuleFixture = ({
   marker = "",
   ruleVersion,
   replaySources,
+  baselineSources,
   adapterVersions,
   independent,
 }: RuleFixtureOptions = {}) => {
@@ -2120,8 +2122,11 @@ const sharedRuleFixture = ({
               ],
             },
           ],
-          replay:
-            replaySources === undefined
+          replay: [
+            ...(baselineSources === undefined
+              ? []
+              : [{ type: "baseline", version: 1, sources: baselineSources }]),
+            ...(replaySources === undefined
               ? []
               : [
                   {
@@ -2130,7 +2135,8 @@ const sharedRuleFixture = ({
                     sources: replaySources,
                     wave: "fixture",
                   },
-                ],
+                ]),
+          ],
         },
       }),
     );
@@ -2149,6 +2155,30 @@ test("registering a shared rule preserves the installed baseline", () => {
     }),
   ).toContain(
     "New shared text rule rtf-residue must register its unchanged baseline",
+  );
+});
+
+test("the baseline runtime audience matches the parser ownership graph", () => {
+  const base = sharedRuleFixture({ ruleVersion: 1 });
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({
+        ruleVersion: 1,
+        baselineSources: ["test-a", "test-b"],
+      }),
+    }),
+  ).toEqual([]);
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({
+        ruleVersion: 1,
+        baselineSources: ["test-a", "test-c"],
+      }),
+    }),
+  ).toContain(
+    "Shared text rule rtf-residue baseline readers must match the registered readers: test-a, test-b",
   );
 });
 

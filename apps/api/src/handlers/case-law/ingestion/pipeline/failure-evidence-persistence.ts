@@ -1,9 +1,10 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, inArray, isNotNull, lt, max, sql } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import { and, eq, inArray, isNotNull, max, sql } from "drizzle-orm";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { compareCodeUnit } from "@stll/collation";
 import { declareFingerprintFields } from "@stll/errors";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   CASE_LAW_INGESTION_FAILURES_SOURCE_RECORD_UIDX,
@@ -30,9 +31,21 @@ import {
   EVIDENCE_RETRY_HOLD_REASON,
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
-import type { IngestionFailureIdentityKind } from "@/api/lib/case-law/ingestion-failure-identity";
-import { replayWrite } from "@/api/lib/case-law/replay-write";
+import {
+  INGESTION_FAILURE_IDENTITY_KIND,
+  type IngestionFailureIdentityKind,
+} from "@/api/lib/case-law/ingestion-failure-identity";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import { transitionRetainedEvidenceObservation } from "@/api/lib/db/transitions";
+
+import {
+  canResetFailureEvidencePayload,
+  lockExistingFailureEvidenceRetryRecord,
+  lockFailureEvidenceRetryRecord,
+  MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS,
+  newestFailureEvidence,
+  writeFailureEvidenceRetryRecordTx,
+} from "../failure-evidence-retry-record";
 
 export class IngestionFailureEvidenceError extends TaggedError(
   "IngestionFailureEvidenceError",
@@ -162,10 +175,6 @@ const protectFailureEvidenceTx = async (
     }
     return Result.ok(row);
   }
-  await clearIngestionFailureEvidenceTx(tx, {
-    sourceId: row.sourceId,
-    sourceDocumentId: row.sourceDocumentId,
-  });
   return Result.ok({
     ...row,
     ...encodeIngestionFailureEvidence({
@@ -227,111 +236,164 @@ const storableIngestionFailure = (
 
 type IngestionFailureRowsWrite = { type: "written" } | { type: "unreplayable" };
 
-/** Keep the latest publisher fence without reinserting an already retained payload. */
+type PlanFailureEvidenceObservationOptions = {
+  row: FailureEvidenceRow;
+  record: Awaited<ReturnType<typeof lockFailureEvidenceRetryRecord>>;
+  prior: Awaited<ReturnType<typeof newestFailureEvidence>>;
+  withdrawn: boolean;
+};
+
+const refusalOfObservation = ({
+  row,
+  record,
+  prior,
+}: Omit<PlanFailureEvidenceObservationOptions, "withdrawn">) => {
+  const rule = row.refusedTextRule ?? null;
+  if (rule === null) {
+    return { refusedTextRule: null, refusedTextRuleVersion: null };
+  }
+  const earlierVersion =
+    record.payloadHash === row.payloadHash && prior?.refusedTextRule === rule
+      ? prior.refusedTextRuleVersion
+      : null;
+  return {
+    refusedTextRule: rule,
+    refusedTextRuleVersion: Math.max(
+      row.refusedTextRuleVersion ?? 0,
+      earlierVersion ?? 0,
+    ),
+  };
+};
+
+const planFailureEvidenceObservation = ({
+  row,
+  record,
+  prior,
+  withdrawn,
+}: PlanFailureEvidenceObservationOptions) => {
+  const reset =
+    !withdrawn && canResetFailureEvidencePayload(record, row.payloadHash);
+  const exhausted =
+    record.totalAttempts >= MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS ||
+    (record.holdReason === "exhausted" && !reset);
+  const previous = reset ? undefined : prior;
+  let hold = previous?.retryHoldReason ?? null;
+  if (withdrawn) {
+    hold = EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED;
+  } else if (exhausted) {
+    hold = EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED;
+  }
+  let retryState = previous?.retryState ?? EVIDENCE_RETRY_STATE.PENDING;
+  if (hold !== null) {
+    retryState = EVIDENCE_RETRY_STATE.HELD;
+  } else if (retryState === EVIDENCE_RETRY_STATE.RESERVED) {
+    retryState = EVIDENCE_RETRY_STATE.WAITING;
+  }
+  let recordHold: typeof record.holdReason = null;
+  if (withdrawn) {
+    recordHold = "withdrawn";
+  } else if (exhausted) {
+    recordHold = "exhausted";
+  }
+  const observation = {
+    observationOrder: row.observationOrder,
+    observedAt: row.observedAt,
+    identityKind: row.identityKind,
+    ...refusalOfObservation({ row, record, prior }),
+    retryClass: row.retryClass,
+    retryState,
+    retryHoldReason: hold,
+    retryAt: hold === null ? (previous?.retryAt ?? null) : null,
+    retryClaimOrder: null,
+    retryRuleVersion: previous?.retryRuleVersion ?? null,
+    retryAttempts: previous?.retryAttempts ?? 0,
+    retryReadmissions: previous?.retryReadmissions ?? 0,
+    legacyRefusalCheckedAt: row.observedAt,
+  };
+  const budget = {
+    observationOrder:
+      record.observationOrder > row.observationOrder
+        ? record.observationOrder
+        : row.observationOrder,
+    payloadHash: withdrawn ? null : row.payloadHash,
+    payloadResets: record.payloadResets + Number(reset),
+    holdReason: recordHold,
+  };
+  return { observation, budget };
+};
+
+/** Publisher observations move the active tuple without renewing its record's budget. */
 const writeFailureEvidenceTx = async (
   tx: Transaction,
   row: FailureEvidenceRow,
 ): Promise<void> => {
-  const key = and(
-    eq(caseLawIngestionFailureEvidence.sourceId, row.sourceId),
-    eq(caseLawIngestionFailureEvidence.recordIdentity, row.recordIdentity),
-    eq(caseLawIngestionFailureEvidence.payloadHash, row.payloadHash),
-    eq(caseLawIngestionFailureEvidence.errorType, row.errorType),
-  );
-  const current = (
+  const evidence = caseLawIngestionFailureEvidence;
+  const withdrawn =
+    row.retryHoldReason === EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED;
+  const unstableIdentity =
+    row.identityKind === INGESTION_FAILURE_IDENTITY_KIND.CAPTURED_INPUT;
+  // audit: skip — ingestion observation fences for retained publisher inputs
+  if (unstableIdentity && !withdrawn) {
+    const retired = await lockExistingFailureEvidenceRetryRecord(tx, row);
+    if (retired?.holdReason === "withdrawn") {
+      return;
+    }
     await tx
-      .select({ order: caseLawIngestionFailureEvidence.observationOrder })
-      .from(caseLawIngestionFailureEvidence)
-      .where(key)
-      .limit(1)
-  ).at(0);
-  if (current !== undefined && current.order >= row.observationOrder) {
+      .insert(evidence)
+      .values({
+        ...row,
+        retryState: EVIDENCE_RETRY_STATE.HELD,
+        retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.UNSUPPORTED_SOURCE,
+        legacyRefusalCheckedAt: row.observedAt,
+      })
+      .onConflictDoNothing();
     return;
   }
-  const evidence = caseLawIngestionFailureEvidence;
-  const withdrawn = row.retryState === EVIDENCE_RETRY_STATE.HELD;
-  // A later publisher generation can return to an earlier payload. Only that
-  // superseded tuple restarts its ladder, while ordinary repeats keep it.
-  const reopen = eq(
-    evidence.retryHoldReason,
-    EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
-  );
-  const reopenedValue = (column: PgColumn, value: string | number | null) =>
-    sql`CASE WHEN ${reopen} THEN ${sql.param(value, column)} ELSE ${column} END`;
-  const write = replayWrite(caseLawIngestionFailureEvidence, {
-    observationOrder: row.observationOrder,
-    observedAt: row.observedAt,
-    identityKind: row.identityKind,
-    refusedTextRule: row.refusedTextRule,
-    refusedTextRuleVersion: row.refusedTextRuleVersion,
-    retryClass: row.retryClass,
-    retryState: withdrawn
-      ? EVIDENCE_RETRY_STATE.HELD
-      : reopenedValue(evidence.retryState, EVIDENCE_RETRY_STATE.PENDING),
-    retryHoldReason: withdrawn
-      ? row.retryHoldReason
-      : reopenedValue(evidence.retryHoldReason, null),
-    retryAt: withdrawn ? null : reopenedValue(evidence.retryAt, null),
-    retryClaimOrder: withdrawn
-      ? null
-      : reopenedValue(evidence.retryClaimOrder, null),
-    retryRuleVersion: reopenedValue(evidence.retryRuleVersion, null),
-    retryAttempts: reopenedValue(evidence.retryAttempts, 0),
-    retryReadmissions: reopenedValue(evidence.retryReadmissions, 0),
-  });
-  const newer = lt(
-    caseLawIngestionFailureEvidence.observationOrder,
-    row.observationOrder,
-  );
-  // audit: skip — ingestion observation fences for retained publisher inputs
-  if (current === undefined) {
-    await tx
-      .insert(caseLawIngestionFailureEvidence)
-      .values(row)
-      .onConflictDoUpdate({
-        target: [
-          caseLawIngestionFailureEvidence.sourceId,
-          caseLawIngestionFailureEvidence.recordIdentity,
-          caseLawIngestionFailureEvidence.payloadHash,
-          caseLawIngestionFailureEvidence.errorType,
-        ],
-        set: write.set,
-        setWhere:
-          and(newer, write.setWhere) ??
-          panic("Evidence updates require an observation fence"),
-      });
-  } else {
-    await tx
-      .update(caseLawIngestionFailureEvidence)
-      .set(write.set)
-      .where(and(key, newer, write.setWhere));
+  const record = await lockFailureEvidenceRetryRecord(tx, row);
+  // The reserve path locks the record first, then its evidence tuple.
+  if (withdrawn && typeof row.sourceDocumentId === "string") {
+    await clearIngestionFailureEvidenceTx(tx, {
+      sourceId: row.sourceId,
+      sourceDocumentId: row.sourceDocumentId,
+    });
   }
-
-  // Supersession invalidates other payload claims for the same publisher record.
-  const identity = and(
-    eq(evidence.sourceId, row.sourceId),
-    eq(evidence.recordIdentity, row.recordIdentity),
-  );
-  const latest = tx
-    .select({ order: max(evidence.observationOrder) })
-    .from(evidence)
-    .where(identity);
-  const supersede = replayWrite(evidence, {
-    retryState: EVIDENCE_RETRY_STATE.HELD,
-    retryAt: null,
-    retryClaimOrder: null,
-    retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
+  if (record.holdReason === "withdrawn") {
+    return;
+  }
+  const prior = await newestFailureEvidence(tx, row);
+  if (
+    !withdrawn &&
+    (record.observationOrder > row.observationOrder ||
+      (prior !== undefined && prior.observationOrder >= row.observationOrder))
+  ) {
+    await tx
+      .insert(evidence)
+      .values({
+        ...row,
+        retryState: EVIDENCE_RETRY_STATE.HELD,
+        retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
+        legacyRefusalCheckedAt: row.observedAt,
+      })
+      .onConflictDoNothing();
+    return;
+  }
+  const { observation, budget } = planFailureEvidenceObservation({
+    row,
+    record,
+    prior,
+    withdrawn,
   });
+  await writeFailureEvidenceRetryRecordTx(tx, row, budget);
   await tx
-    .update(evidence)
-    .set(supersede.set)
-    .where(
-      and(
-        identity,
-        sql`${evidence.observationOrder} < (${latest})`,
-        supersede.setWhere,
-      ),
-    );
+    .insert(evidence)
+    .values({ ...row, ...observation })
+    .onConflictDoNothing();
+  await transitionRetainedEvidenceObservation({
+    tx,
+    evidence,
+    observation: row,
+    values: observation,
+  });
 };
 
 export const writeIngestionFailureRowsTx = async (
@@ -420,8 +482,19 @@ export const writeIngestionFailureRowsTx = async (
   if (refusal !== undefined) {
     return Result.err(refusal);
   }
-  for (const row of protectedRows) {
-    // db-await-in-loop: each exact input preserves its latest publisher observation fence
+  // Erasure takes the same source and digest order before deleting its input.
+  const orderedEvidence = protectedRows
+    .map((row) => ({ row, recordKey: sha256Hex(row.recordIdentity) }))
+    .toSorted(
+      (left, right) =>
+        compareCodeUnit(left.row.sourceId, right.row.sourceId) ||
+        compareCodeUnit(left.recordKey, right.recordKey) ||
+        (left.row.observationOrder < right.row.observationOrder
+          ? -1
+          : Number(left.row.observationOrder > right.row.observationOrder)),
+    );
+  for (const { row } of orderedEvidence) {
+    // db-await-in-loop: persist observations in stable record lock order
     await writeFailureEvidenceTx(tx, row);
   }
   return Result.ok(

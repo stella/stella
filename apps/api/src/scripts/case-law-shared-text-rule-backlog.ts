@@ -13,9 +13,13 @@ import {
   CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
 } from "@/api/db/case-law-parsed-input-state";
 import { caseLawSources } from "@/api/db/schema";
+import { readSharedRuleReplayProgress } from "@/api/handlers/case-law/ingestion/background-replay-store";
 import { buildFailureEvidenceRetryBacklogQuery } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import { REPLAY_ENROLMENT } from "@/api/handlers/case-law/ingestion/replay-enrolment";
-import { buildSharedTextRuleBacklogQuery } from "@/api/handlers/case-law/ingestion/shared-text-rule-replay";
+import {
+  buildSharedTextRuleBacklogQuery,
+  sharedTextRuleReplayStrategy,
+} from "@/api/handlers/case-law/ingestion/shared-text-rule-replay";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { readOnlineIndexesReady } from "@/api/lib/db/online-index-readiness";
 
@@ -93,14 +97,19 @@ const result = await ingestionDb(async (tx) => {
     ...scope,
     versions: target,
   });
+  const replayProgress = await readSharedRuleReplayProgress(tx, {
+    sourceId: decisionSource.id,
+    sourceKey: source,
+  });
   return {
     type: "estimate",
     decisionCounts,
+    replayProgress,
     failureEvidenceCounts: { current, prospective },
   } as const;
 });
 
 process.stdout.write(
-  `${JSON.stringify({ source, rule, currentVersion, proposedVersion, ...result })}\n`,
+  `${JSON.stringify({ source, rule, currentVersion, proposedVersion, strategy: sharedTextRuleReplayStrategy(rule), ...result })}\n`,
 );
 process.exit(result.type === "estimate" ? 0 : 1);

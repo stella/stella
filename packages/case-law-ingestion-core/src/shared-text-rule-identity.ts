@@ -38,6 +38,21 @@ export const SHARED_TEXT_RULE_BASELINE_VERSIONS =
 export const SHARED_TEXT_RULE_CURRENT_VERSIONS =
   manifestVersionVector("version");
 
+/** Source keys from the replay declaration that the parser graph validates. */
+export const sharedTextRuleConsumerKeys = (
+  rule: SharedTextRuleId,
+  version: number,
+): readonly string[] => {
+  const declaration = manifest[rule].replay
+    .filter((entry) => entry.version <= version)
+    .toSorted((left, right) => right.version - left.version)
+    .at(0);
+  if (declaration === undefined) {
+    return panic(`Missing consumer declaration for shared text rule ${rule}`);
+  }
+  return declaration.sources;
+};
+
 /** The stored epoch must fit a signed PostgreSQL integer. */
 export const SHARED_TEXT_RULE_MAX_EPOCH = 2_147_483_647;
 export const SHARED_TEXT_RULE_BASELINE_EPOCH = 0;

@@ -39,6 +39,7 @@ import type {
 } from "@/api/db/online-migration-connection";
 import type {
   caseLawDecisions,
+  caseLawFailureEvidenceRetryRecords,
   caseLawIngestionFailureEvidence,
   InvoiceStatus,
   legislationSources,
@@ -2966,6 +2967,17 @@ export const lockCaseLawDecisionRows = async ({
     FOR UPDATE
   `);
 };
+
+/** Lock the lifetime retry record before acquiring any observation tuple. */
+export const lockCaseLawFailureEvidenceRetryBudget = async ({
+  tx,
+  records,
+  key,
+}: {
+  tx: Pick<Transaction, "select">;
+  records: typeof caseLawFailureEvidenceRetryRecords;
+  key: SQL;
+}) => (await tx.select().from(records).where(key).for("update").limit(1)).at(0);
 
 /** Lock the exact retained observation so erasure and replacement serialize with its write. */
 export const lockCaseLawFailureEvidenceClaim = async ({

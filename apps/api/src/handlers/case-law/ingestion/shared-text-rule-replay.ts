@@ -1,59 +1,207 @@
-import { and, eq, isNull, lt, not, or, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  or,
+  type SQL,
+  sql,
+  type SQLWrapper,
+} from "drizzle-orm";
 
 import {
+  RTF_RESIDUE_RULE_ID,
   SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_BASELINE_VERSIONS,
   SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
   SHARED_TEXT_RULE_IDS,
+  sharedTextRuleConsumerKeys,
   sharedTextRuleEpoch,
+  type SharedTextRuleId,
   sharedTextRuleVersion,
   type SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
-import { caseLawDecisions } from "@/api/db/schema";
+import {
+  CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawDecisions,
+  caseLawIngestionFailureEvidence,
+  caseLawSources,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { recordReplayMaintenanceAuditEvent } from "@/api/lib/legal-search/case-law-replay-audit";
 
 export const hasPendingSharedTextRuleVersion =
   SHARED_TEXT_RULE_CURRENT_EPOCH > SHARED_TEXT_RULE_BASELINE_EPOCH;
 
-const needsRawForSharedTextRule = (
-  target: SharedTextRuleVersionVector,
-  evidence: "present-or-unknown" | "unknown",
-) =>
-  or(
-    ...SHARED_TEXT_RULE_IDS.map((rule) => {
-      const rowEvidence = sql`${caseLawDecisions.sharedTextRuleEvidence} ->> ${rule}`;
-      return and(
-        lt(
-          sql<number>`coalesce(
-            (${caseLawDecisions.sharedTextRuleVersions} ->> ${rule})::integer,
-            ${sharedTextRuleVersion(rule, SHARED_TEXT_RULE_BASELINE_VERSIONS)}
-          )`,
-          sharedTextRuleVersion(rule, target),
-        ),
-        // Absence is an explicit proof. Legacy and incomplete projections
-        // must not advance when the rule's input could have been discarded.
-        evidence === "unknown"
-          ? sql`coalesce(${rowEvidence}, 'unknown') = 'unknown'`
-          : sql`${rowEvidence} IS DISTINCT FROM 'absent'`,
-      );
-    }),
-  ) ?? sql`false`;
+const hasRtfMarker = (text: SQLWrapper) =>
+  sql<boolean>`coalesce(
+    strpos(${text}, chr(92)) > 0 OR strpos(${text}, '{') > 0 OR strpos(${text}, '}') > 0,
+    false
+  )`;
 
-export const olderSharedTextRule = (kind: "replay" | "metadata-only") => {
-  if (!hasPendingSharedTextRuleVersion) {
+const rtfCondition = () => {
+  const recorded = sql`${caseLawDecisions.sharedTextRuleEvidence} ->> ${RTF_RESIDUE_RULE_ID}`;
+  const hasCoverage = sql<boolean>`coalesce(${recorded} IN ('present', 'absent'), false)`;
+  const inlineInput = caseLawDecisions.sourceRaw;
+  const unknown = sql<boolean>`NOT ${hasCoverage} AND ${inlineInput} IS NULL`;
+  const candidate = sql<boolean>`CASE
+    WHEN ${unknown} OR ${recorded} = 'present' THEN true
+    WHEN ${hasRtfMarker(sql`concat_ws(
+      ' ', ${caseLawDecisions.fulltext}, ${caseLawDecisions.caseNumber},
+      ${caseLawDecisions.court}, ${caseLawDecisions.ecli}, ${caseLawDecisions.decisionType}
+    )`)} THEN true
+    WHEN NOT ${hasCoverage} AND (${hasRtfMarker(inlineInput)} OR strpos(${inlineInput}, '&') > 0) THEN true
+    WHEN EXISTS (
+      SELECT 1
+      FROM jsonb_path_query(${caseLawDecisions.metadata}, 'strict $.** ? (@.type() == "string")') AS metadata(value)
+      WHERE ${hasRtfMarker(sql`metadata.value #>> '{}'`)}
+    ) THEN true
+    ELSE EXISTS (
+      SELECT 1
+      FROM ${caseLawIngestionFailureEvidence}
+      WHERE ${caseLawIngestionFailureEvidence.sourceId} = ${caseLawDecisions.sourceId}
+        AND ${caseLawIngestionFailureEvidence.sourceDocumentId} = ${caseLawDecisions.sourceDocumentId}
+        AND ${caseLawIngestionFailureEvidence.refusedTextRule} = ${RTF_RESIDUE_RULE_ID}
+    )
+  END`;
+  return { candidate, unknown };
+};
+
+type RuleCondition =
+  (() => { candidate: SQL; unknown: SQL }) | "full-population";
+
+const RULE_CONDITIONS: Record<SharedTextRuleId, RuleCondition> = {
+  [RTF_RESIDUE_RULE_ID]: rtfCondition,
+};
+
+export const sharedTextRuleReplayStrategy = (rule: SharedTextRuleId) =>
+  RULE_CONDITIONS[rule] === "full-population"
+    ? "full-population"
+    : "stored-condition";
+
+const sharedRuleWork = (target: SharedTextRuleVersionVector) => {
+  const scopes = [];
+  const candidates = [];
+  const unknowns = [];
+  for (const rule of SHARED_TEXT_RULE_IDS) {
+    const baseline = sharedTextRuleVersion(
+      rule,
+      SHARED_TEXT_RULE_BASELINE_VERSIONS,
+    );
+    const version = sharedTextRuleVersion(rule, target);
+    if (version === baseline) {
+      continue;
+    }
+    const readers = sharedTextRuleConsumerKeys(rule, version);
+    const scope = and(
+      lt(
+        sql<number>`coalesce(
+          (${caseLawDecisions.sharedTextRuleVersions} ->> ${rule})::integer,
+          ${baseline}
+        )`,
+        version,
+      ),
+      sql<boolean>`EXISTS (
+        SELECT 1 FROM ${caseLawSources}
+        WHERE ${caseLawSources.id} = ${caseLawDecisions.sourceId}
+          AND ${inArray(caseLawSources.adapterKey, readers)}
+      )`,
+    );
+    const condition = ruleCondition(rule);
+    scopes.push(scope);
+    candidates.push(and(scope, condition.candidate));
+    unknowns.push(and(scope, condition.unknown));
+  }
+  return {
+    pending: or(...scopes) ?? sql`false`,
+    candidate: or(...candidates) ?? sql`false`,
+    unknown: or(...unknowns) ?? sql`false`,
+  };
+};
+
+const ruleCondition = (rule: SharedTextRuleId) => {
+  const condition = RULE_CONDITIONS[rule];
+  return condition === "full-population"
+    ? { candidate: sql`true`, unknown: sql`true` }
+    : condition();
+};
+
+export const olderSharedTextRule = (
+  kind: "replay" | "metadata-only",
+  target = SHARED_TEXT_RULE_CURRENT_VERSIONS,
+) => {
+  const epoch = sharedTextRuleEpoch(target);
+  if (epoch === SHARED_TEXT_RULE_BASELINE_EPOCH) {
     return sql`false`;
   }
-  const needsRaw = needsRawForSharedTextRule(
-    SHARED_TEXT_RULE_CURRENT_VERSIONS,
-    "present-or-unknown",
+  const { pending, candidate } = sharedRuleWork(target);
+  return (
+    and(
+      lt(caseLawDecisions.sharedTextRuleEpoch, epoch),
+      kind === "replay" ? candidate : and(pending, sql`NOT (${candidate})`),
+    ) ?? sql`false`
   );
-  return and(
-    lt(caseLawDecisions.sharedTextRuleEpoch, SHARED_TEXT_RULE_CURRENT_EPOCH),
-    kind === "replay" ? needsRaw : not(needsRaw),
-  );
+};
+
+type AdvanceSharedTextRuleMetadataOptions = {
+  sourceId: SafeId<"caseLawSource">;
+  decisionId: SafeId<"caseLawDecision">;
+  receiptId: string;
+  completedAt: Date;
+  target?: SharedTextRuleVersionVector;
+};
+
+/** Recheck the no-replay proof after the caller locks the chosen decision. */
+export const advanceStoredSharedTextRuleMetadata = async (
+  tx: Transaction,
+  {
+    sourceId,
+    decisionId,
+    receiptId,
+    completedAt,
+    target = SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  }: AdvanceSharedTextRuleMetadataOptions,
+) => {
+  const proof = replayWrite(caseLawDecisions, {
+    sharedTextRuleEpoch: sharedTextRuleEpoch(target),
+    sharedTextRuleVersions: target,
+    updatedAt: sql`${caseLawDecisions.updatedAt}`,
+  });
+  const advanced = await tx
+    .update(caseLawDecisions)
+    .set(proof.set)
+    .where(
+      and(
+        proof.setWhere,
+        eq(caseLawDecisions.id, decisionId),
+        eq(caseLawDecisions.sourceId, sourceId),
+        isNull(caseLawDecisions.redactedAt),
+        eq(
+          caseLawDecisions.corpusMirrorStatus,
+          CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+        ),
+        olderSharedTextRule("metadata-only", target),
+      ),
+    )
+    .returning({
+      parserVersion: caseLawDecisions.parserVersion,
+      sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+    });
+  if (advanced.length > 0) {
+    await recordReplayMaintenanceAuditEvent(tx, {
+      sourceId,
+      action: "receipt-applied",
+      resourceId: receiptId,
+      details: { status: "completed" },
+      createdAt: completedAt,
+    });
+  }
+  return advanced;
 };
 
 type SharedTextRuleBacklogOptions = {
@@ -66,16 +214,15 @@ export const buildSharedTextRuleBacklogQuery = (
   tx: Pick<Transaction, "select">,
   { sourceId, target }: SharedTextRuleBacklogOptions,
 ) => {
-  const needsRaw = needsRawForSharedTextRule(target, "present-or-unknown");
-  const unknownCoverage = needsRawForSharedTextRule(target, "unknown");
+  const { pending, candidate, unknown } = sharedRuleWork(target);
   const available = sql`${caseLawDecisions.sourceRawS3Key} IS NOT NULL`;
   // sql-perf-allow: index case_law_decisions_shared_rule_epoch_idx
   return tx
     .select({
-      unknownCoverage: sql<string>`count(*) FILTER (WHERE ${unknownCoverage})::text`,
-      metadataOnly: sql<string>`count(*) FILTER (WHERE NOT (${needsRaw}))::text`,
-      replayable: sql<string>`count(*) FILTER (WHERE ${needsRaw} AND ${available})::text`,
-      needsRawCapture: sql<string>`count(*) FILTER (WHERE ${needsRaw} AND NOT (${available}))::text`,
+      unknownCoverage: sql<string>`count(*) FILTER (WHERE ${unknown})::text`,
+      metadataOnly: sql<string>`count(*) FILTER (WHERE NOT (${candidate}))::text`,
+      replayable: sql<string>`count(*) FILTER (WHERE ${candidate} AND ${available})::text`,
+      needsRawCapture: sql<string>`count(*) FILTER (WHERE ${candidate} AND NOT (${available}))::text`,
     })
     .from(caseLawDecisions)
     .where(
@@ -83,6 +230,7 @@ export const buildSharedTextRuleBacklogQuery = (
         eq(caseLawDecisions.sourceId, sourceId),
         isNull(caseLawDecisions.redactedAt),
         lt(caseLawDecisions.sharedTextRuleEpoch, sharedTextRuleEpoch(target)),
+        pending,
       ),
     );
 };

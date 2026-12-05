@@ -309,6 +309,7 @@ type ReplaySelection =
       type: "background";
       adapterKey?: AdapterKey;
       currentParserVersion: number;
+      targetSharedTextRuleEpoch?: number;
       mode: "enrolled" | "dry-run";
     };
 
@@ -365,7 +366,7 @@ const parsedInputStateOf = () =>
 export const parsedReplayInputPredicate = (targetParserVersion: number) =>
   sql<boolean>`coalesce((
     ${caseLawDecisions.parserVersion} >= ${targetParserVersion}
-    AND ${caseLawDecisions.sharedTextRuleEpoch} >= ${SHARED_TEXT_RULE_CURRENT_EPOCH}
+    AND NOT (${olderSharedTextRule("replay")})
     AND ${parsedInputStateOf()} = ${PARSED_INPUT_STATE.PARSED}
   ), false)`;
 
@@ -375,7 +376,7 @@ export const parsedReplayInputPredicate = (targetParserVersion: number) =>
  * replay-pending index (source, parser version, parsed-input state, id), so the
  * lag probe reads each from the index alone, whatever the planner estimates.
  */
-export const BACKGROUND_REPLAY_ARMS = [
+const REGISTERED_BACKGROUND_REPLAY_ARMS = [
   "unversioned",
   "older-parser",
   "older-shared-text-rule",
@@ -383,7 +384,12 @@ export const BACKGROUND_REPLAY_ARMS = [
   "underived",
 ] as const;
 
-export type BackgroundReplayArm = (typeof BACKGROUND_REPLAY_ARMS)[number];
+export type BackgroundReplayArm =
+  (typeof REGISTERED_BACKGROUND_REPLAY_ARMS)[number];
+
+export const BACKGROUND_REPLAY_ARMS = REGISTERED_BACKGROUND_REPLAY_ARMS.filter(
+  (arm) => hasPendingSharedTextRuleVersion || arm !== "older-shared-text-rule",
+);
 
 export const backgroundReplayArmPredicate = (
   arm: BackgroundReplayArm,
@@ -496,6 +502,16 @@ type BackgroundReplaySelection = Extract<
   { type: "background" }
 >;
 
+/** A terminal receipt identifies a decision's exact retained input and native parser. */
+export const replayBlockedRawGeneration = (targetParserVersion: number) =>
+  and(
+    eq(caseLawReplayBlocked.sourceId, caseLawDecisions.sourceId),
+    eq(caseLawReplayBlocked.decisionId, caseLawDecisions.id),
+    // Unknown legacy receipts cannot identify a consumed object.
+    eq(caseLawReplayBlocked.sourceRawS3Key, caseLawDecisions.sourceRawS3Key),
+    eq(caseLawReplayBlocked.parserVersionTo, targetParserVersion),
+  );
+
 const sharedOrAdapterReplayScope = (adapterKey: AdapterKey | undefined) => {
   const scope = parserScopePredicate(adapterKey);
   return scope === undefined || !hasPendingSharedTextRuleVersion
@@ -509,7 +525,10 @@ const backgroundReplayExclusions = (
   tx: Pick<Transaction, "select">,
 ): SQL | undefined =>
   and(
-    lte(caseLawDecisions.sharedTextRuleEpoch, SHARED_TEXT_RULE_CURRENT_EPOCH),
+    lte(
+      caseLawDecisions.sharedTextRuleEpoch,
+      selection.targetSharedTextRuleEpoch ?? SHARED_TEXT_RULE_CURRENT_EPOCH,
+    ),
     sharedOrAdapterReplayScope(selection.adapterKey),
     // Durable reservations are recovered through pendingBatch; the sweep
     // must not bypass a row's backoff or reselect a terminal receipt.
@@ -540,10 +559,6 @@ const backgroundReplayExclusions = (
             caseLawReplayBatches.parserVersionTo,
             selection.currentParserVersion,
           ),
-          eq(
-            caseLawReplayBatches.sharedTextRuleEpoch,
-            SHARED_TEXT_RULE_CURRENT_EPOCH,
-          ),
           // Reopening is bounded and fenced by the locked reservation owner.
           not(replayBatchReadmissionPredicate()),
         ),
@@ -554,21 +569,7 @@ const backgroundReplayExclusions = (
       .from(caseLawReplayBlocked)
       .where(
         and(
-          eq(caseLawReplayBlocked.sourceId, caseLawDecisions.sourceId),
-          eq(caseLawReplayBlocked.decisionId, caseLawDecisions.id),
-          // Unknown legacy receipts cannot identify a consumed object.
-          eq(
-            caseLawReplayBlocked.sourceRawS3Key,
-            caseLawDecisions.sourceRawS3Key,
-          ),
-          eq(
-            caseLawReplayBlocked.parserVersionTo,
-            selection.currentParserVersion,
-          ),
-          eq(
-            caseLawReplayBlocked.sharedTextRuleEpoch,
-            SHARED_TEXT_RULE_CURRENT_EPOCH,
-          ),
+          replayBlockedRawGeneration(selection.currentParserVersion),
           or(
             eq(caseLawReplayBlocked.outcome, "rejected"),
             parsedReplayInputPredicate(selection.currentParserVersion),

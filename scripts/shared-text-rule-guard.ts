@@ -14,12 +14,9 @@ type RuleSource = {
   imports?: RuleImport[];
 };
 
-type RuleReplay = {
-  type: "pending-enrolment-wave";
-  version: number;
-  sources: string[];
-  wave: string;
-};
+type RuleReplay = { version: number; sources: string[] } & (
+  { type: "baseline" } | { type: "pending-enrolment-wave"; wave: string }
+);
 
 type SharedRule = {
   baseline: number;
@@ -88,10 +85,10 @@ const isRuleSource = (value: unknown): value is RuleSource =>
 const isReplay = (value: unknown): value is RuleReplay =>
   isRecord(value) &&
   hasOnlyKeys(value, ["type", "version", "sources", "wave"]) &&
-  value["type"] === "pending-enrolment-wave" &&
   isVersion(value["version"]) &&
   uniqueStrings(value["sources"]) &&
-  isText(value["wave"]);
+  ((value["type"] === "baseline" && value["wave"] === undefined) ||
+    (value["type"] === "pending-enrolment-wave" && isText(value["wave"])));
 
 const isRule = (value: unknown): value is SharedRule =>
   isRecord(value) &&
@@ -134,7 +131,9 @@ const readRules = (
     const versions = new Set<number>();
     for (const declaration of rule.replay) {
       if (
-        declaration.version <= rule.baseline ||
+        (declaration.type === "baseline"
+          ? declaration.version !== rule.baseline
+          : declaration.version <= rule.baseline) ||
         declaration.version > rule.version ||
         versions.has(declaration.version)
       ) {
@@ -310,10 +309,53 @@ const readsRule = (
   rule: SharedRule | undefined,
 ): boolean => rule?.sources.some(({ path }) => source.has(path)) ?? false;
 
+const consumersOf = (
+  tree: GuardTree,
+  rule: SharedRule,
+  previous?: { tree: GuardTree; rule: SharedRule },
+) =>
+  [...tree.owners]
+    .flatMap(([source, owner]) => {
+      const oldOwner = previous?.tree.owners.get(source);
+      return readsRule(owner.parsers, rule) ||
+        (oldOwner !== undefined && readsRule(oldOwner.parsers, previous?.rule))
+        ? [source]
+        : [];
+    })
+    .toSorted();
+
+export const readSharedTextRuleConsumers = (tree: GuardTree) => {
+  const errors: string[] = [];
+  const consumers = Object.fromEntries(
+    [...readRules(tree.files, "head", errors)].map(([id, rule]) => [
+      id,
+      consumersOf(tree, rule),
+    ]),
+  );
+  return { consumers, errors };
+};
+
 type SharedRuleComparison = {
   base: GuardTree;
   head: GuardTree;
   hasNewUnchangedMarker: (path: string) => boolean;
+};
+
+const checkBaselineReaders = (
+  { head, errors }: { head: GuardTree; errors: string[] },
+  id: string,
+  rule: SharedRule,
+) => {
+  const baseline = rule.replay.find(({ type }) => type === "baseline");
+  if (baseline === undefined || rule.version !== rule.baseline) {
+    return;
+  }
+  const readers = consumersOf(head, rule);
+  if (JSON.stringify(baseline.sources.toSorted()) !== JSON.stringify(readers)) {
+    errors.push(
+      `Shared text rule ${id} baseline readers must match the registered readers: ${readers.join(", ")}`,
+    );
+  }
 };
 
 export const compareSharedTextRules = ({
@@ -354,6 +396,7 @@ export const compareSharedTextRules = ({
     const original = oldRules.get(id);
     const paths = changedRules.get(id);
     const changed = paths !== undefined;
+    checkBaselineReaders({ head, errors }, id, rule);
     if (original === undefined) {
       if (rule.version !== rule.baseline || changed) {
         errors.push(
@@ -387,15 +430,7 @@ export const compareSharedTextRules = ({
     if (rule.version <= original.version) {
       continue;
     }
-    const consumers = [...head.owners]
-      .flatMap(([source, owner]) => {
-        const previous = base.owners.get(source);
-        return readsRule(owner.parsers, rule) ||
-          (previous !== undefined && readsRule(previous.parsers, original))
-          ? [source]
-          : [];
-      })
-      .toSorted();
+    const consumers = consumersOf(head, rule, { tree: base, rule: original });
     const replay = rule.replay.find(({ version }) => version === rule.version);
     if (
       replay === undefined ||
