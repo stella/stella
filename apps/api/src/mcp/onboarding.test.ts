@@ -58,6 +58,7 @@ type SelectChain = {
 };
 
 type ScopedTx = SelectChain & {
+  execute: ReturnType<typeof mock>;
   insert: ReturnType<typeof mock>;
   query: {
     organizationSettings: {
