@@ -30,6 +30,7 @@ import {
   unavailableSanctionsScreening,
 } from "@/api/lib/lists/sanctions/screening-service";
 import type {
+  SanctionsPossibleMatch,
   SanctionsScreeningSubject,
   SignedInSanctionsScreening,
 } from "@/api/lib/lists/sanctions/screening-service";
@@ -43,10 +44,11 @@ import type { SanctionsSignedInUnavailableReason } from "@/api/lib/lists/sanctio
 const HUNGARIAN_SANCTIONS_COVERAGE_NOTE =
   "Screening excludes Hungary’s national terrorism sanctions list.";
 
-const COMPANY_ID_LABELS = {
+const COMPANY_ID_FORMATS = {
   CZ: "Czech IČO (8 digits)",
   SK: "Slovak IČO (8 digits)",
   PL: "Polish KRS number (10 digits)",
+  GB: "UK Companies House company number (CRN)",
 } as const satisfies Record<SanctionsCompanyIdCountry, string>;
 
 /** Who the caller asked to screen, as the counterparty check reads it. */
@@ -97,7 +99,67 @@ type SanctionsCheckedSubject =
       country: SanctionsCompanyIdCountry;
     };
 
-export type SanctionsCheckResult = SignedInSanctionsScreening & {
+type PublisherLinkedMatch = Omit<SanctionsPossibleMatch, "sourceUrl"> & {
+  source_url: string;
+};
+
+/** A list's matches with each publisher link under `source_url`: a list
+ * with no match keeps its empty tuple, a possible match its first entry. */
+type PublisherLinkedMatches<TMatches> = TMatches extends []
+  ? []
+  : [PublisherLinkedMatch, ...PublisherLinkedMatch[]];
+
+/** One list's answer with each match's publisher link under `source_url`. */
+type PublisherLinkedList<TList> = TList extends {
+  possibleMatches: infer TMatches;
+}
+  ? Omit<TList, "possibleMatches"> & {
+      possibleMatches: PublisherLinkedMatches<TMatches>;
+    }
+  : never;
+
+/** One list's answer as the counterparty check states it. */
+export type SanctionsCheckListOutcome = PublisherLinkedList<
+  SignedInSanctionsScreening["lists"][number]
+>;
+
+type PublisherLinkedScreening = Omit<SignedInSanctionsScreening, "lists"> & {
+  lists: SanctionsCheckListOutcome[];
+};
+
+const withLinkedMatch = ({
+  sourceUrl,
+  ...match
+}: SanctionsPossibleMatch): PublisherLinkedMatch => ({
+  ...match,
+  source_url: sourceUrl,
+});
+
+const withLinkedMatches = (
+  list: SignedInSanctionsScreening["lists"][number],
+): SanctionsCheckListOutcome => {
+  if (list.status !== "possible-match") {
+    return { ...list, possibleMatches: [] };
+  }
+  const [first, ...rest] = list.possibleMatches;
+  return {
+    ...list,
+    possibleMatches: [withLinkedMatch(first), ...rest.map(withLinkedMatch)],
+  };
+};
+
+/**
+ * A screening as the counterparty check states it: a payload names a
+ * publisher link `source_url`, here as beside a register finding.
+ */
+export const withPublisherLinkKeys = (
+  screening: SignedInSanctionsScreening,
+): PublisherLinkedScreening => ({
+  ...screening,
+  lists: screening.lists.map(withLinkedMatches),
+});
+
+export type SanctionsCheckResult = PublisherLinkedScreening & {
   kind: "sanctions";
   subject: SanctionsCheckedSubject;
   coverageNote?: string;
@@ -154,7 +216,7 @@ const resolveCompanyName = async ({
   dependencies: SanctionsCheckDependencies;
 }): Promise<Result<ResolvedName, HandlerError>> => {
   const registry = SANCTIONS_COMPANY_REGISTRY_BY_COUNTRY[country];
-  const label = COMPANY_ID_LABELS[country];
+  const format = COMPANY_ID_FORMATS[country];
   const companyId = value.trim();
   // The adapter validates through a native checksum binding; a throw there is
   // a register fault like any adapter error, not a malformed ID.
@@ -166,7 +228,7 @@ const resolveCompanyName = async ({
   }
   if (!canonical.value) {
     return invalidSubject(
-      `Company ID must be a valid ${label}`,
+      `Company ID must be a valid ${format}`,
       "Pass the company's name as an organization subject if its ID is not known.",
     );
   }
@@ -181,12 +243,27 @@ const resolveCompanyName = async ({
     loadWebSearch: NO_REGISTRY_WEB_SEARCH,
   });
   if (lookup.isErr()) {
+    if (
+      country === "GB" &&
+      lookup.error.code === "registry_configuration_required"
+    ) {
+      return Result.ok({
+        type: "unresolved",
+        reason: "registry-not-configured",
+      });
+    }
+    if (
+      country === "GB" &&
+      lookup.error.code === "registry_credentials_rejected"
+    ) {
+      return Result.ok({ type: "unresolved", reason: "registry-unavailable" });
+    }
     // The register refusing the ID itself (a failed checksum) is the caller's
     // to correct; only a register that could not answer (down, timed out,
     // not configured) leaves the lists unscreened for want of a name.
     return isInputRejection(lookup.error)
       ? invalidSubject(
-          `Company ID must be a valid ${label}`,
+          `Company ID must be a valid ${format}`,
           "Check the ID against the register, or pass the company's name as an organization subject.",
         )
       : Result.ok({ type: "unresolved", reason: "registry-unavailable" });
@@ -209,7 +286,7 @@ const resolveCompanyName = async ({
   // The KRS client binds the upstream extract to the requested and
   // normalized number before dispatch returns the hit.
   const resolvedId = country === "PL" ? response.hit.id : companyId;
-  const identifiers = [resolvedId];
+  const identifiers = [country === "GB" ? response.hit.id : resolvedId];
   return Result.ok({
     type: "resolved",
     subject: { type: "organization", name: response.hit.name, identifiers },
@@ -367,11 +444,13 @@ export const runSanctionsCheck = async ({
         value: subject.value.trim(),
         country: subject.country,
       },
-      ...signedInScreening(
-        unavailableSanctionsScreening({
-          reason: outcome.reason,
-          practiceJurisdictions,
-        }),
+      ...withPublisherLinkKeys(
+        signedInScreening(
+          unavailableSanctionsScreening({
+            reason: outcome.reason,
+            practiceJurisdictions,
+          }),
+        ),
       ),
     });
   }
@@ -387,11 +466,13 @@ export const runSanctionsCheck = async ({
         kind: "sanctions",
         ...coverage,
         subject: outcome.checked,
-        ...signedInScreening(
-          unavailableSanctionsScreening({
-            reason: "load-failed",
-            practiceJurisdictions,
-          }),
+        ...withPublisherLinkKeys(
+          signedInScreening(
+            unavailableSanctionsScreening({
+              reason: "load-failed",
+              practiceJurisdictions,
+            }),
+          ),
         ),
       });
     }
@@ -403,6 +484,6 @@ export const runSanctionsCheck = async ({
     kind: "sanctions",
     ...coverage,
     subject: outcome.checked,
-    ...signedInScreening(screened.value),
+    ...withPublisherLinkKeys(signedInScreening(screened.value)),
   });
 };

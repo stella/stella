@@ -43,12 +43,12 @@ export type ToolAnnotation = {
   featureId?: string;
   command: readonly string[];
   additionalScopes?: readonly ToolScope[];
+  downloadable?: true;
   /** API-owned finite transport deadline for this generated tool. */
   requestTimeoutMs?: number;
   excluded?: true;
   scope?: ToolScope;
   itemsKey?: string;
-  singleReadWhen?: string;
   columns?: readonly string[];
   /** See the API-side annotation: where the windowed text lives in the payload. */
   windowedText?: { textPath: string };
@@ -127,6 +127,7 @@ export type LeafCommandSpec = {
   featureId?: string;
   commandPath: readonly string[];
   additionalScopes?: readonly ToolScope[];
+  downloadable?: true;
   requestTimeoutMs?: number;
   toolName: string;
   /** Registry read classification; absence must be treated as a possible write. */

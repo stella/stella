@@ -1,0 +1,18 @@
+{
+  "$schema": "../../../schema.json",
+  "kind": "native-tool",
+  "slug": "eru",
+  "displayName": "ERÚ licence register",
+  "description": "Czech energy licence lookup by licence number, holder IČO or name, or licensed-facility location, from the public licence register of the Energy Regulatory Office (an informational extract).",
+  "author": "stella",
+  "authorUrl": "https://github.com/stella",
+  "license": "Apache-2.0",
+  "cost": "free",
+  "setup": "none",
+  "homepage": "https://licence.eru.gov.cz",
+  "tags": ["energy", "regulatory"],
+  "jurisdictions": ["CZ"],
+  "backendSlug": "eru",
+  "url": "https://licence.eru.gov.cz",
+  "documentationUrl": "https://licence.eru.gov.cz"
+}

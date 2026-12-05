@@ -22,6 +22,7 @@ import type {
 } from "@/api/handlers/chat/local-run-route";
 import { parseQueuedChatSend } from "@/api/handlers/chat/queue/chat-queue-store";
 import type sendMessage from "@/api/handlers/chat/send-message";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { createResponseSet } from "@/api/http/context";
 import { status, unwrapStatus } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -144,7 +145,11 @@ const sendNextQueuedChatMessage = async ({
       head: { id: due.id, revision: due.revision },
       threadId,
     });
-    announceChatQueueChange(owner);
+    await announceChatQueueChange({
+      ...owner,
+      roles: QUEUE_READING_ROLES,
+      threadIds: [threadId],
+    });
     return { type: "held", reason: CHAT_QUEUE_HOLD_REASON.sendRefused };
   };
   if (member.value.type === "unavailable") {
@@ -226,7 +231,11 @@ const sendNextQueuedChatMessage = async ({
     if (held.value !== "held") {
       return { type: "not-due" };
     }
-    announceChatQueueChange(owner);
+    await announceChatQueueChange({
+      ...owner,
+      roles: QUEUE_READING_ROLES,
+      threadIds: [threadId],
+    });
     return { type: "held", reason: write.reason };
   };
 

@@ -13,6 +13,8 @@ import {
   DECISION_DOCUMENT_ROLE,
   DECISION_DOCUMENT_ROLE_METADATA_KEY,
 } from "@stll/api-contract/decision-document-role";
+import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
+import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -38,6 +40,7 @@ import {
 } from "@stll/legal-atlas/document-fetch-diagnostics";
 import {
   CYCLE_HALT_REASON,
+  CYCLE_OUTCOME,
   INGESTION_STOP_KIND,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { createSha256 } from "@stll/sha256/node";
@@ -95,6 +98,7 @@ import type { ObservedDocket } from "@/api/lib/legal-search/ingestion-normalizat
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1545,10 +1549,81 @@ describe("runIngestionPipeline — document observer failures", () => {
 });
 
 describe("runIngestionPipeline — cycle deadline", () => {
-  for (const stopKind of [
-    "source_unreachable",
-    "publisher_refusal",
-    "adapter_error",
+  test("commits a deferred checkpoint after one page despite spare cycle capacity", async () => {
+    const source = caseLawSourceRow({ name: "Deferred source" });
+    const fetches: (string | null)[] = [];
+    const checkpoints: (string | null | undefined)[] = [];
+    czNsAdapter.fetchPage = async (cursor) => {
+      fetches.push(cursor);
+      return Result.ok({
+        decisions: [],
+        publisherRequest: PUBLISHER_REQUEST.FAILED,
+        nextCursor: "retry-cursor",
+        holdCheckpoint: { stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR },
+      });
+    };
+    const result = await runIngestionPipeline({
+      source,
+      sourceLease: testSourceLease(source),
+      acquireStoredTotalAdmission: async () => "held",
+      scopedDb: cursorOnlyDb((cursor) => {
+        checkpoints.push(cursor);
+      }),
+      maxPages: 3,
+    });
+    expect(fetches).toEqual([source.syncCursor]);
+    expect(checkpoints).toEqual(["retry-cursor"]);
+    expect(result).toMatchObject({
+      outcome: CYCLE_OUTCOME.COMPLETED,
+      pagesProcessed: 0,
+      nextCursor: "retry-cursor",
+      haltReason: null,
+      holdCheckpoint: {
+        cursorBefore: source.syncCursor,
+        stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+      },
+    });
+  });
+
+  test("records the publisher deadline when a settled prefix is checkpointed", async () => {
+    const source = caseLawSourceRow({ name: "Publisher cooldown" });
+    const cooldownUntil = "2026-12-07T12:00:00.000Z";
+    const reason = `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`;
+    czNsAdapter.fetchPage = async () =>
+      Result.ok({
+        decisions: [],
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        nextCursor: "before-refused-row",
+        holdCheckpoint: {
+          stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+          reason,
+          cooldownUntil,
+        },
+      });
+    let persistedCursor: string | null | undefined;
+    const result = await runIngestionPipeline({
+      source,
+      sourceLease: testSourceLease(source),
+      acquireStoredTotalAdmission: async () => "held",
+      scopedDb: cursorOnlyDb((cursor) => {
+        persistedCursor = cursor;
+      }),
+      maxPages: 3,
+    });
+    expect(result).toMatchObject({
+      outcome: CYCLE_OUTCOME.FAILED,
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      nextCursor: "before-refused-row",
+      haltReason: reason,
+      pagesProcessed: 0,
+    });
+    expect(persistedCursor).toBe("before-refused-row");
+  });
+
+  for (const [stopKind, httpStatus] of [
+    ["source_unreachable", 503],
+    ["publisher_refusal", 429],
+    ["adapter_error", 422],
   ] as const) {
     test(`propagates ${stopKind} and holds the last cursor`, async () => {
       const source = caseLawSourceRow({ name: "Stopped source" });
@@ -1558,7 +1633,12 @@ describe("runIngestionPipeline — cycle deadline", () => {
             message: "Page unavailable",
             adapterKey: "cz-ns",
             cursor: source.syncCursor,
-            stopKind,
+            httpStatus,
+            ...(stopKind === "publisher_refusal"
+              ? {
+                  cause: await publisherRefusalFixture({ adapterKey: "cz-ns" }),
+                }
+              : {}),
           }),
         );
       let persistedCursor: string | null | undefined;
@@ -1597,6 +1677,59 @@ describe("runIngestionPipeline — cycle deadline", () => {
     });
     expect(result.stopKind).toBe(INGESTION_STOP_KIND.SOURCE_UNREACHABLE);
     expect(result.nextCursor).toBe(source.syncCursor);
+  });
+
+  test("marks only an answer the page reader found unusable, returned or thrown", async () => {
+    const source = caseLawSourceRow({ name: "Unusable source" });
+    const read = readPublisherTextPage({
+      adapterKey: "cz-ns",
+      cursor: source.syncCursor,
+      httpStatus: 200,
+      body: "<html><body><table class='results'></table></body></html>",
+      inspect: () => Result.err({ type: "expected-content-invalid" }),
+      isEmpty: () => false,
+    });
+    if (Result.isOk(read)) {
+      throw new Error("The page reader accepted a page it was told to refuse");
+    }
+    const emptyBody = unreadPublisherError({
+      adapterKey: "cz-ns",
+      cursor: source.syncCursor,
+      message: "search failed",
+      outcome: {
+        type: "unavailable",
+        cause: { kind: "empty-body", status: 200 },
+      },
+    });
+    const run = async () =>
+      await runIngestionPipeline({
+        source,
+        sourceLease: testSourceLease(source),
+        acquireStoredTotalAdmission: async () => "held",
+        scopedDb: cursorOnlyDb(() => undefined),
+        maxPages: 1,
+      });
+    czNsAdapter.fetchPage = async () => Result.err(read.error);
+    // The verdict the page reader's owner made, read from the failed cycle.
+    const verdictOf = (result: Awaited<ReturnType<typeof run>>) =>
+      result.outcome === CYCLE_OUTCOME.FAILED ||
+      result.outcome === CYCLE_OUTCOME.TIMEOUT
+        ? result.unusableAnswer?.verdict
+        : undefined;
+    const returned = await run();
+    expect(returned).toMatchObject({
+      outcome: CYCLE_OUTCOME.FAILED,
+      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    });
+    expect(verdictOf(returned)).toBe("unusable");
+    czNsAdapter.fetchPage = async () => {
+      throw read.error;
+    };
+    expect(verdictOf(await run())).toBe("unusable");
+    czNsAdapter.fetchPage = async () => Result.err(emptyBody);
+    const unread = await run();
+    expect(unread.stopKind).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
+    expect(unread).not.toHaveProperty("unusableAnswer");
   });
 
   test.each([

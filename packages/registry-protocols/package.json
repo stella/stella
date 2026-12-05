@@ -1,0 +1,30 @@
+{
+  "name": "@stll/registry-protocols",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Request construction and response parsing for public business registries",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./gleif": "./src/gleif/index.ts",
+    "./us-fdic": "./src/us-fdic/index.ts",
+    "./transport": "./src/transport.ts"
+  },
+  "scripts": {
+    "clean": "git clean -xdf .cache .turbo node_modules",
+    "test": "bun test src",
+    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "lint": "cd ../.. && bun scripts/lint.ts packages/registry-protocols",
+    "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/registry-protocols"
+  },
+  "dependencies": {
+    "@stll/agent-input": "workspace:*",
+    "@stll/stdnum": "^2.3.2",
+    "better-result": "catalog:"
+  },
+  "devDependencies": {
+    "@stll/typescript-config": "workspace:*",
+    "bun-types": "catalog:"
+  }
+}

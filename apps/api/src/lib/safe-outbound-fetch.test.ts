@@ -15,6 +15,7 @@ import {
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { fetchStreamFollowingRedirects } from "@/api/lib/redirect-fetch";
 import {
+  isOutboundResponseTooLarge,
   OUTBOUND_IPV6_POLICY,
   OUTBOUND_USER_AGENT,
   parseSafeOutboundUrl,
@@ -107,6 +108,7 @@ describe("bounded metadata transfers", () => {
           expect(result.error.message).toBe(
             "Response body exceeded size limit",
           );
+          expect(isOutboundResponseTooLarge(result.error)).toBe(true);
         }
       },
     );
@@ -580,6 +582,30 @@ describe("fetchWithResolvedAddress", () => {
         expect(new TextDecoder().decode(firstChunk.value)).toContain(
           "data: ready",
         );
+      },
+    );
+  });
+
+  test("rejects an oversized streaming response once", async () => {
+    await withHttpServer(
+      (_request, response) => {
+        response.writeHead(200);
+        response.end("oversized");
+      },
+      async (port) => {
+        const result = await fetchStreamWithResolvedAddress({
+          permit: grantThirdPartyOutboundPermit(),
+          addresses: [{ address: "127.0.0.1", family: 4 }],
+          maxBytes: 2,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          url: new URL(`http://example.test:${port}/events`),
+        });
+        const reader = result.unwrap().body.getReader();
+        const read = await Result.tryPromise(async () => await reader.read());
+        expect(read).toMatchObject({
+          error: { cause: { message: "Response body exceeded size limit" } },
+        });
+        reader.releaseLock();
       },
     );
   });

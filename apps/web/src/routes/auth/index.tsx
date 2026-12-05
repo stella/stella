@@ -69,7 +69,7 @@ export const Route = createFileRoute("/auth/")({
     }
   },
   head: () => ({
-    meta: [{ title: pageTitle("auth.signIn") }],
+    meta: [{ title: pageTitle("session.signIn") }],
   }),
   component: SignInPage,
   pendingComponent: SignInPending,

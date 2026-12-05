@@ -45,6 +45,7 @@ import {
 } from "@/api/lib/db/chat-limit-reminder-system";
 import {
   holdQueueOfUnavailableMemberOnTx,
+  readChatQueueAudienceOnTx,
   readDueQueueHeadOnTx,
   sweepThreadsWithDueQueueOnTx,
 } from "@/api/lib/db/chat-queue-system";
@@ -109,6 +110,10 @@ import {
   rejectOrganizationSsoPendingMember,
 } from "@/api/lib/db/sso-provisioning";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import {
+  createSecurityEmailLogStore,
+  type RecordSecurityEmailDispatchOptions,
+} from "@/api/lib/email/security-email-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { fingerprintRequest } from "@/api/lib/idempotency/request-receipts";
 import { createSanctionsPublicReadDb } from "@/api/lib/lists/sanctions/read-db";
@@ -297,6 +302,17 @@ export const sweepThreadsWithDueChatQueue = async (limit: number) =>
     rootDb,
     async (tx) => await sweepThreadsWithDueQueueOnTx({ limit, tx }),
   );
+/**
+ * Who reads a thread's queue (its owner and co-workers), so a change one of
+ * them makes reaches the others' open chats. Ids only.
+ */
+export const readChatQueueAudience = async (
+  options: Omit<Parameters<typeof readChatQueueAudienceOnTx>[0], "tx">,
+) =>
+  await withAggregateTransaction(
+    rootDb,
+    async (tx) => await readChatQueueAudienceOnTx({ ...options, tx }),
+  );
 export const holdChatQueueOfUnavailableMember = async (
   options: Omit<Parameters<typeof holdQueueOfUnavailableMemberOnTx>[0], "tx">,
 ) =>
@@ -326,6 +342,17 @@ export const discardChatLimitResume = async (
     rootDb,
     async (tx) => await discardChatLimitResumeOnTx({ ...options, tx }),
   );
+
+/**
+ * Ends what a person left in flight in a thread shared with them (their
+ * queued messages, their unsettled turn) when they leave it after losing one
+ * of its matters: they no longer pass the thread's row policies, so their own
+ * connection cannot remove their rows. The work is the caller's routine
+ * (`endInFlightCoworkOnTx`), handed the thread and the person only.
+ */
+export const endChatThreadCoworkAsSystem = async <T>(
+  run: (tx: Transaction) => Promise<T>,
+) => await withAggregateTransaction(rootDb, run);
 
 /**
  * The handed-over chat turns another task may adopt, across organizations,
@@ -936,6 +963,17 @@ export const provisionOrgSsoMemberByProviderRecord = async (params: {
   email: string;
   name?: string | null;
 }) => await provisionSsoMemberByProviderRecord(rootDb, params);
+
+/**
+ * Metadata-only security email dispatch log. Stored outside row security
+ * alongside auth session history; callers receive only the operation result.
+ */
+export const recordSecurityEmailDispatch = async (
+  options: RecordSecurityEmailDispatchOptions,
+) => await createSecurityEmailLogStore(rootDb).record(options);
+
+export const listRecentSecurityEmailsForUser = async (userId: SafeId<"user">) =>
+  await createSecurityEmailLogStore(rootDb).listRecent(userId);
 
 type OrganizationSlugUpdateAuth = {
   readonly $context: Promise<Record<string, unknown>>;

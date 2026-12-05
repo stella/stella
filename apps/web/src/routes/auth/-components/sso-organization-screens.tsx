@@ -257,7 +257,7 @@ export const OrganizationSignIn = ({
         <SsoScreenLayout
           description={
             source.by === "member"
-              ? t("auth.sso.signInRequiredDescription")
+              ? t("session.sso.signInRequiredDescription")
               : t(COMPANY_DESCRIPTION[look])
           }
           eyebrow={t("auth.sso.company.eyebrow")}

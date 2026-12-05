@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import * as v from "valibot";
 
 import { MCP_CHAT_TOOL_GRANT_POLICIES } from "@stll/api-contract";
 import {
@@ -20,6 +21,7 @@ import { SKILL_SLUG_MAX_LENGTH } from "@/api/handlers/skills/slug";
 import { ACCOUNT_ACCESS } from "@/api/lib/api-handlers";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
+import { CASE_LAW_COVERAGE_PROJECTION } from "@/api/lib/chat/projections";
 import {
   collisionSafeToolName,
   DYNAMIC_TOOL_NAMESPACES,
@@ -30,6 +32,7 @@ import {
   namespaceSkillToolName,
 } from "@/api/lib/mcp-upstream/namespace";
 import { MCP_MODES } from "@/api/mcp/constants";
+import { withDeprecatedOutputAliasSchema } from "@/api/mcp/deprecated-aliases";
 import {
   DYNAMIC_TOOL_FAMILY_POLICIES,
   getDynamicMcpToolOutputContract,
@@ -186,6 +189,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "name": "check_counterparty",
       },
       {
+        "kind": "all",
+        "name": "compare_documents_download",
+      },
+      {
         "kind": "open-read",
         "name": "describe_capability",
         "reason": "reads the static capability catalog metadata",
@@ -319,6 +326,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "name": "read_document",
       },
       {
+        "kind": "all",
+        "name": "read_file_delivery_text",
+      },
+      {
         "kind": "open-read",
         "name": "read_guidance",
         "reason": "public regulator guidance corpus",
@@ -341,6 +352,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "kind": "open-read",
         "name": "read_statute_provisions",
         "reason": "public legislation corpus",
+      },
+      {
+        "kind": "all",
+        "name": "reformat_into_template_download",
       },
       {
         "kind": "open-read",
@@ -753,6 +768,28 @@ describe("MCP hosted-client policy guard self-tests", () => {
 // literal type, which does not have `annotations` at all on tools that omit
 // it and fails these checks' property access at the type level.
 const defaultTools: readonly McpToolDefinition[] = DEFAULT_MCP_TOOL_DEFINITIONS;
+
+test("case-law coverage describes the publication year basis and coverage limits", () => {
+  const tool = defaultTools.find(({ name }) => name === "case_law_coverage");
+  expect(tool?.description).toStartWith(
+    "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data.",
+  );
+  expect(tool?.description).toContain("Unmeasured cannot prove completeness.");
+  expect(tool?.description).toContain(
+    "Unadmitted countries return unavailable.",
+  );
+  const expectedYearDescription =
+    "In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.";
+  const { knownGaps } =
+    CASE_LAW_COVERAGE_PROJECTION.options[1].entries.countries.item.entries
+      .sources.item.entries;
+  for (const year of knownGaps.options[1].entries.years.item.options) {
+    expect(v.getDescription(year.entries.year)).toBe(expectedYearDescription);
+  }
+  expect(
+    getStaticMcpToolOutputContract("case_law_coverage")?.outputSchema,
+  ).toMatchObject({ description: expectedYearDescription });
+});
 const anonymizedTools: readonly McpToolDefinition[] =
   ANONYMIZED_MCP_TOOL_DEFINITIONS;
 
@@ -1089,7 +1126,12 @@ describe("MCP static tool-set coherence", () => {
           contract,
           `Missing output contract for ${tool.name}`,
         ).toBeDefined();
-        expect(tool.outputSchema).toEqual(contract?.outputSchema);
+        // The wire also declares each output key a rename replaced.
+        expect(tool.outputSchema).toEqual(
+          contract === undefined
+            ? undefined
+            : withDeprecatedOutputAliasSchema(tool.name, contract.outputSchema),
+        );
       }
     },
   );

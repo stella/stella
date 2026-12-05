@@ -91,7 +91,14 @@ describe.skipIf(!enabled)("overlapping publisher slices (postgres)", () => {
           stored: 2,
           withText: 2,
           years: [
-            { year: 2026, slices: 2, publisher: 2, stored: 2, withText: 2 },
+            {
+              year: 2026,
+              basis: "decision",
+              slices: 2,
+              publisher: 2,
+              stored: 2,
+              withText: 2,
+            },
           ],
         });
         expect(v.parse(sourceCensusSchema, complete).aggregateUnit).toBe(
@@ -110,7 +117,9 @@ describe.skipIf(!enabled)("overlapping publisher slices (postgres)", () => {
           aggregateUnit: "slice-memberships",
           verdict: "incomplete",
           shortSlices: 1,
-          worstSlices: [{ slice: scope.last, stored: 1, withText: 0 }],
+          worstSlices: [
+            { slice: scope.last, basis: "decision", stored: 1, withText: 0 },
+          ],
         });
       } finally {
         await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));

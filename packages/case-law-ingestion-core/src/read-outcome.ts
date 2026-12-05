@@ -1,3 +1,5 @@
+// parser-output-unchanged: A held-document marker keeps the page reader's unusable classification; reads and parsed documents are unchanged.
+// parser-output-unchanged: Live refusal provenance does not change successful reads or the stored marker representation.
 // parser-output-unchanged: moved pure ReadOutcome contract into @stll/case-law-ingestion-core; runtime behavior unchanged.
 /**
  * What one read of an external source established.
@@ -17,7 +19,13 @@
  * Read with a `switch` on `type` and an exhaustive `never` default.
  */
 
+import { panic } from "better-result";
+import * as v from "valibot";
+
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+
 import { isIngestionRecord } from "./internal-helpers";
+import { liveReadRefusals } from "./owned-adapter-failure";
 
 /** Why a read may conclude that the source holds nothing. */
 export type AbsenceEvidence =
@@ -38,6 +46,46 @@ export type ReadUnavailableCause =
   /** The served body exceeded the reader's byte ceiling; reading stopped. */
   | { readonly kind: "too-large"; readonly maxBytes: number }
   | { readonly kind: "thrown"; readonly error: unknown };
+
+/** The page-reader classifications a held-document marker keeps. */
+export const HELD_ANSWER_CLASSIFICATIONS = ["unusable"] as const;
+
+export const heldDocumentMarker = v.object({
+  type: v.literal("document-held"),
+  scope: v.literal("document"),
+  stopKind: v.picklist([
+    INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+    INGESTION_STOP_KIND.ADAPTER_ERROR,
+  ]),
+  consecutiveCycles: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  reason: v.string(),
+  status: v.optional(v.number()),
+  retryAfter: v.optional(v.string()),
+  cooldownUntil: v.optional(v.string()),
+  /**
+   * The page reader's classification of the answer that held the document,
+   * kept only when it found the answer unusable. A value it does not know
+   * reads as none, so the hold keeps the ordinary backoff.
+   */
+  answerClassification: v.optional(
+    v.pipe(
+      v.unknown(),
+      v.transform((value) =>
+        HELD_ANSWER_CLASSIFICATIONS.find((known) => known === value),
+      ),
+    ),
+  ),
+});
+
+export type HeldDocumentMarker = v.InferOutput<typeof heldDocumentMarker>;
+
+export const readHeldDocumentMarker = (
+  value: unknown,
+): HeldDocumentMarker | undefined => {
+  const parsed = v.safeParse(heldDocumentMarker, value);
+  return parsed.success ? parsed.output : undefined;
+};
 
 /** The statuses by which a source refuses a read. */
 const READ_REFUSAL_STATUSES = [401, 403, 451] as const;
@@ -86,7 +134,11 @@ export const readRefused = <T>(refusal: {
   status: ReadRefusalStatus;
   scope: ReadRefusalScope;
   cause: ReadRefusalCause;
-}): ReadOutcome<T> => ({ type: "refused", ...refusal });
+}): ReadOutcome<T> => Object.freeze({ type: "refused", ...refusal });
+
+/** Live transport evidence can classify a fetch error. Stored markers are data. */
+export const isLiveReadRefusal = (value: unknown): value is ReadRefusal =>
+  typeof value === "object" && value !== null && liveReadRefusals.has(value);
 
 export const readUnavailable = <T>(
   cause: ReadUnavailableCause,
@@ -125,7 +177,7 @@ export const isReadRefusal = (value: unknown): value is ReadRefusal =>
  * are refusals of what `scope` names. A 204, every other non-2xx status, and
  * any status outside the HTTP range are failures to read.
  */
-export const readOutcomeOfStatus = (
+export const readOutcomeForHttpStatus = (
   status: number,
   scope: ReadRefusalScope,
   retryAfter: string | null = null,
@@ -167,8 +219,15 @@ export const READ_OUTCOME_METADATA_KEY = "readOutcome";
  */
 export const UNAVAILABLE_CYCLES_BEFORE_MARKING = 3;
 
+/** A checked page did not contain the requested document. */
+export type UnavailablePublisherPageCause = {
+  readonly kind: "publisher-page";
+  readonly reason: "too-small" | "content-type" | "unexpected-format";
+};
+
 /** A {@link ReadUnavailableCause} reduced to what can be stored. */
 export type StoredReadUnavailableCause =
+  | UnavailablePublisherPageCause
   | { readonly kind: "status"; readonly status: number }
   | { readonly kind: "no-content"; readonly status: number }
   | { readonly kind: "empty-body"; readonly status: number }
@@ -204,16 +263,31 @@ export type StoredReadOutcome =
   StoredReadUnavailable | ReadRefusal | StoredReadAbsence;
 
 const storedCause = (
-  cause: ReadUnavailableCause,
-): StoredReadUnavailableCause =>
-  cause.kind === "thrown" ? { kind: "thrown" } : cause;
+  cause: ReadUnavailableCause | StoredReadUnavailableCause,
+): StoredReadUnavailableCause => {
+  switch (cause.kind) {
+    case "status":
+    case "no-content":
+    case "empty-body":
+      return { kind: cause.kind, status: cause.status };
+    case "publisher-page":
+      return { kind: cause.kind, reason: cause.reason };
+    case "too-large":
+      return { kind: cause.kind, maxBytes: cause.maxBytes };
+    case "thrown":
+      return { kind: cause.kind };
+    default:
+      cause satisfies never;
+      return panic("Unhandled stored publisher read cause");
+  }
+};
 
 export const storedReadUnavailable = ({
   cause,
   scope,
   consecutiveCycles,
 }: {
-  cause: ReadUnavailableCause;
+  cause: ReadUnavailableCause | StoredReadUnavailableCause;
   scope: StoredReadUnavailable["scope"];
   consecutiveCycles: number;
 }): StoredReadUnavailable => ({
@@ -233,6 +307,7 @@ const ABSENCE_EVIDENCE: ReadonlySet<unknown> = new Set<AbsenceEvidence>([
 // Total over the stored cause kinds, so a new kind cannot be stored without
 // the guard accepting it.
 const UNAVAILABLE_KIND_RECORD = {
+  "publisher-page": true,
   status: true,
   "no-content": true,
   "empty-body": true,
@@ -244,6 +319,21 @@ const UNAVAILABLE_KINDS: ReadonlySet<unknown> = new Set(
   Object.keys(UNAVAILABLE_KIND_RECORD),
 );
 
+const isStoredUnavailableCause = (cause: unknown): boolean => {
+  if (!isIngestionRecord(cause) || !UNAVAILABLE_KINDS.has(cause["kind"])) {
+    return false;
+  }
+  if (cause["kind"] !== "publisher-page") {
+    return true;
+  }
+  const reason = cause["reason"];
+  return (
+    reason === "too-small" ||
+    reason === "content-type" ||
+    reason === "unexpected-format"
+  );
+};
+
 /** Whether a value is a stored unavailable marker. */
 export const isStoredReadUnavailable = (
   value: unknown,
@@ -251,8 +341,7 @@ export const isStoredReadUnavailable = (
   isIngestionRecord(value) &&
   value["type"] === "unavailable" &&
   (value["scope"] === "document" || value["scope"] === "part") &&
-  isIngestionRecord(value["cause"]) &&
-  UNAVAILABLE_KINDS.has(value["cause"]["kind"]) &&
+  isStoredUnavailableCause(value["cause"]) &&
   typeof value["consecutiveCycles"] === "number" &&
   Number.isInteger(value["consecutiveCycles"]) &&
   value["consecutiveCycles"] >= 1;

@@ -44,6 +44,10 @@ export const NATIVE_TOOL_COPY = {
   },
   denue: { name: null, description: "catalogue.toolDescriptions.denue" },
   edgar: { name: null, description: "catalogue.toolDescriptions.edgar" },
+  eru: {
+    name: "catalogue.toolNames.eru",
+    description: "catalogue.toolDescriptions.eru",
+  },
   gcis: {
     name: "catalogue.toolNames.gcis",
     description: "catalogue.toolDescriptions.gcis",

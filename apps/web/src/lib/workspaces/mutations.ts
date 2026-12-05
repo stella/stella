@@ -9,7 +9,7 @@ import { panic } from "better-result";
 import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
 import { DEFAULT_FILE_PROPERTY_NAME } from "@stll/api-contract/property-policy";
 
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -84,7 +84,7 @@ export const useCreateWorkspace = () => {
         fingerprintKey: "useCreateWorkspace:failure",
         scope: { type: "handler", handlerId: "useCreateWorkspace:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -225,7 +225,7 @@ export const useUpdateWorkspace = () => {
         fingerprintKey: "useUpdateWorkspace:failure",
         scope: { type: "handler", handlerId: "useUpdateWorkspace:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -286,7 +286,7 @@ export const useUnarchiveWorkspace = () => {
         fingerprintKey: "useUnarchiveWorkspace:failure",
         scope: { type: "handler", handlerId: "useUnarchiveWorkspace:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -323,7 +323,7 @@ export const useDeleteWorkspace = () => {
         fingerprintKey: "useDeleteWorkspace:failure",
         scope: { type: "handler", handlerId: "useDeleteWorkspace:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -361,7 +361,7 @@ export const useDuplicateWorkspace = () => {
         fingerprintKey: "useDuplicateWorkspace:failure",
         scope: { type: "handler", handlerId: "useDuplicateWorkspace:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };

@@ -9,10 +9,10 @@ import {
 import {
   CASE_LAW_COVERAGE_AVAILABILITY,
   caseLawSourcePlacement,
-  loadCaseLawCoverage,
 } from "@/api/handlers/case-law/decisions/coverage";
 import { createSafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
+import { loadCoverageWithTestReaders } from "@/api/tests/helpers/case-law-coverage-readers";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -39,7 +39,7 @@ test("coverage year bounds cannot read capped facet years", async () => {
     String(latestYear),
   );
 
-  const coverage = await loadCaseLawCoverage({
+  const coverage = await loadCoverageWithTestReaders({
     excludedSourceIds: [],
     onPartialFailure: () => undefined,
     now: new Date("2026-10-22T00:00:00.000Z"),
@@ -92,7 +92,7 @@ test("coverage year bounds cannot read capped facet years", async () => {
 });
 
 test("an unread slice ledger leaves every source not reconciled, never failing the page", async () => {
-  const coverage = await loadCaseLawCoverage({
+  const coverage = await loadCoverageWithTestReaders({
     excludedSourceIds: [],
     onPartialFailure: () => undefined,
     now: new Date("2026-10-22T00:00:00.000Z"),
@@ -173,7 +173,7 @@ test("a bulk import with no completed run is left off the page without a report"
       courts: [],
       publishedDecisions: 0,
     });
-    const coverage = await loadCaseLawCoverage({
+    const coverage = await loadCoverageWithTestReaders({
       excludedSourceIds: [],
       onPartialFailure: () => undefined,
       now: new Date("2026-10-22T00:00:00.000Z"),
@@ -207,7 +207,7 @@ test("a bulk import with no completed run is left off the page without a report"
 });
 
 test("a bulk import with a recorded snapshot is placed with that snapshot as its edition", async () => {
-  const coverage = await loadCaseLawCoverage({
+  const coverage = await loadCoverageWithTestReaders({
     excludedSourceIds: [],
     onPartialFailure: () => undefined,
     now: new Date("2026-11-17T00:00:00.000Z"),

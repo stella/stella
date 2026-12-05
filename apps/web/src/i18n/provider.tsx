@@ -11,10 +11,13 @@ import { FormattingProvider } from "@/i18n/formatting-context";
 import {
   buildFormattingLocale,
   buildMessageLocale,
+  selectLoadedLang,
+  selectRenderedMessages,
   synchronizeFormatterTimeZone,
   synchronizeFormattingPreferences,
   useI18nStore,
 } from "@/i18n/i18n-store";
+import { intlErrorHandlers } from "@/i18n/intl-errors";
 import { useHydrationSafeTimeZone } from "@/i18n/time-zone";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 
@@ -35,8 +38,8 @@ const DialogTranslations = ({ children }: PropsWithChildren) => {
 
 export const I18nProvider = ({ children }: PropsWithChildren) => {
   const { prefs } = usePresentationPrefs();
-  const locale = useI18nStore((s) => s.loadedLang);
-  const messages = useI18nStore((s) => s.messages);
+  const locale = useI18nStore(selectLoadedLang);
+  const messages = useI18nStore(selectRenderedMessages);
   const timeZone = useHydrationSafeTimeZone(synchronizeFormatterTimeZone);
 
   useExternalSyncEffect(
@@ -80,6 +83,7 @@ export const I18nProvider = ({ children }: PropsWithChildren) => {
       locale={messageLocale}
       messages={messages}
       timeZone={timeZone}
+      {...intlErrorHandlers(locale)}
     >
       <MatterIconLocaleProvider locale={locale}>
         <FormattingProvider locale={formattingLocale} timeZone={timeZone}>

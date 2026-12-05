@@ -66,6 +66,7 @@ export const FAILURE_CONTEXT_KEYS = [
   "step",
   "threadId",
   "tool",
+  "traceId",
   "userFileId",
   "versionId",
   "vocabulary",

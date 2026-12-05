@@ -27,7 +27,10 @@ const ReauthenticatePendingView = () => {
   return (
     <ReauthenticateShell
       message={
-        <PendingText barClassName="w-48" id="auth.reauthenticationRequired" />
+        <PendingText
+          barClassName="w-48"
+          id="session.reauthenticationRequired"
+        />
       }
     >
       <SignInPanelPending

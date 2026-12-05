@@ -186,7 +186,7 @@ export const SsoSignInButton = ({
     <SignInOptionButton
       autoFocus={autoFocus}
       icon={<SsoIcon aria-hidden="true" />}
-      label={t("auth.sso.continueWithSso")}
+      label={t("session.sso.continueWithSso")}
       onClick={onOpen}
       variant="outline"
     />

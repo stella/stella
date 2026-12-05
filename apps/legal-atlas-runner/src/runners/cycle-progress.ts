@@ -8,11 +8,14 @@
 
 import { panic } from "better-result";
 
+import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import {
   CYCLE_OUTCOME,
+  INGESTION_PAUSE_REASON,
   INGESTION_STOP_KIND,
   type IngestionCycleTermination,
   type IngestionStopKind,
+  isUnusableAnswer,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -22,8 +25,9 @@ type CycleCounts = {
   /** Decisions the dedup short-circuit dropped as already stored, unchanged. */
   skipped: number;
   pagesProcessed: number;
+  escalatedListingStopKind?: IngestionStopKind | undefined;
   /**
-   * Whether the persisted cursor ended the cycle somewhere new.
+   * Whether the cursor ended the cycle at a new listing position.
    *
    * Distance travelled, which `pagesProcessed` deliberately is not: an adapter
    * that re-returns its current cursor walks a page per poll without moving
@@ -31,6 +35,8 @@ type CycleCounts = {
    * source with nothing left from one still working through it.
    */
   cursorAdvanced: boolean;
+  /** The reason a completed cycle left a listing position unsettled. */
+  holdCheckpointStopKind?: IngestionStopKind;
 };
 
 export type CycleResult = CycleCounts & IngestionCycleTermination;
@@ -56,14 +62,19 @@ export type CycleResult = CycleCounts & IngestionCycleTermination;
  * streak and the backoff forever, silencing the alert on the one case it
  * exists to catch and hot-looping the adapter over a page it cannot pass.
  *
- * A "completed" cycle counts even with nothing to show for it: an adapter that
- * is caught up legitimately walks no pages and inserts nothing.
+ * A completed cycle counts even if the source is caught up. A held checkpoint
+ * counts only when the cycle settled earlier pages.
  */
 export const cycleMadeProgress = ({
   outcome,
   pagesProcessed,
+  holdCheckpointStopKind,
+  escalatedListingStopKind,
 }: CycleResult): boolean =>
-  outcome === CYCLE_OUTCOME.COMPLETED || pagesProcessed > 0;
+  escalatedListingStopKind === undefined &&
+  (pagesProcessed > 0 ||
+    (outcome === CYCLE_OUTCOME.COMPLETED &&
+      holdCheckpointStopKind === undefined));
 
 /**
  * What a cycle says about the source's productivity, independent of how the
@@ -132,7 +143,8 @@ export const classifyCycleProductivity = (
   if (cycle.cursorAdvanced) {
     return CYCLE_PRODUCTIVITY.PRODUCTIVE;
   }
-  return cycle.outcome === CYCLE_OUTCOME.COMPLETED
+  return cycle.outcome === CYCLE_OUTCOME.COMPLETED &&
+    cycle.holdCheckpointStopKind === undefined
     ? CYCLE_PRODUCTIVITY.QUIET
     : CYCLE_PRODUCTIVITY.INCONCLUSIVE;
 };
@@ -142,7 +154,7 @@ export const CYCLE_CADENCE = {
   FAST: "fast",
   /** Caught up: poll once a day instead of hammering court servers. */
   CAUGHT_UP: "caught_up",
-  /** Re-fetching stored decisions: hold the slot for adapters with work. */
+  /** Defer a held listing or repeated reads that yield no writes. */
   UNPRODUCTIVE_BACKOFF: "unproductive_backoff",
 } as const;
 
@@ -174,6 +186,120 @@ export const CYCLE_CADENCE_DELAY_MS = {
   [CYCLE_CADENCE.CAUGHT_UP]: DAY_IN_MS,
   [CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF]: HOURLY_DELAY_MS,
 } as const satisfies Record<CycleCadence, number>;
+
+/** A transient stop clears by itself, so asking again within a minute is cheap. */
+const TRANSIENT_FAILURE_MAX_DELAY_MS = 60_000;
+
+/**
+ * Why failed cycles are expected to keep failing. An answer the shared page
+ * reader read and classified as unusable is the same answer next time; every
+ * other stop, an adapter error the page reader did not classify included,
+ * clears without a change on our side.
+ */
+export const FAILURE_CLASS = {
+  TRANSIENT: "transient",
+  UNUSABLE: "unusable",
+} as const;
+
+type FailureClass = (typeof FAILURE_CLASS)[keyof typeof FAILURE_CLASS];
+
+const FAILURE_CLASS_MAX_DELAY_MS = {
+  [FAILURE_CLASS.TRANSIENT]: TRANSIENT_FAILURE_MAX_DELAY_MS,
+  [FAILURE_CLASS.UNUSABLE]: HOURLY_DELAY_MS,
+} as const satisfies Record<FailureClass, number>;
+
+/**
+ * The delay after `failures` failed cycles in a row, on one class's ladder:
+ * 10 s, then doubling.
+ *
+ * A transient stop is asked again within a minute. An unusable answer keeps
+ * doubling up to an hour, and only an adapter update or a changed answer
+ * ends it. The park reads the stored events apart from this delay, which
+ * lives only in the loop.
+ */
+export const failureBackoffMs = ({
+  failures,
+  failureClass,
+}: {
+  /** Failed cycles in a row, at least one. */
+  failures: number;
+  failureClass: FailureClass;
+}): number => {
+  if (!Number.isSafeInteger(failures) || failures < 1) {
+    return panic("A failure backoff needs at least one failed cycle");
+  }
+  // The first failure already waits twice the base, as the loop always has.
+  return backoffDelay(failures, {
+    baseMs: FAST_DELAY_MS,
+    maxMs: FAILURE_CLASS_MAX_DELAY_MS[failureClass],
+  });
+};
+
+/**
+ * Failed cycles in a row, and how many of the latest ones share the latest
+ * one's class; nothing when the run is clear.
+ */
+export type FailureRun =
+  | { failures: 0 }
+  | { failures: number; failureClass: FailureClass; classFailures: number };
+
+export const NO_FAILURE_RUN: FailureRun = { failures: 0 };
+
+/** What a loop pass ended on: a cycle, or another task holding the source. */
+type LoopPass = { type: "cycle"; cycle: CycleResult } | { type: "lease-busy" };
+
+/**
+ * The failure run after one pass, and the wait before the next. A failed
+ * cycle that advanced no page extends the run. It waits the longer of the
+ * transient ladder at the whole run and its own class's ladder at that
+ * class's latest count, so a change of class never shortens the wait, and
+ * an unusable answer climbs past a minute only while it repeats. A
+ * load-governor yield is our own brake: it keeps the run and waits its
+ * cadence. Any other cycle ends the run and waits its earned cadence. A
+ * source another task holds is retried promptly and changes neither.
+ */
+export const stepLoopWait = ({
+  run,
+  pass,
+  cadenceDelayMs,
+}: {
+  run: FailureRun;
+  pass: LoopPass;
+  cadenceDelayMs: number;
+}): { run: FailureRun; delayMs: number } => {
+  if (pass.type === "lease-busy") {
+    return { run, delayMs: FAST_DELAY_MS };
+  }
+  const { cycle } = pass;
+  if (cycleMadeProgress(cycle)) {
+    return { run: NO_FAILURE_RUN, delayMs: cadenceDelayMs };
+  }
+  if (
+    cycle.outcome === CYCLE_OUTCOME.PAUSED &&
+    cycle.pauseReason === INGESTION_PAUSE_REASON.LOAD_GOVERNOR_YIELD
+  ) {
+    return { run, delayMs: cadenceDelayMs };
+  }
+  if (cycle.outcome !== CYCLE_OUTCOME.FAILED) {
+    return { run: NO_FAILURE_RUN, delayMs: cadenceDelayMs };
+  }
+  // Graded by whether the page reader's owner made the verdict, never by shape.
+  const failureClass = isUnusableAnswer(cycle.unusableAnswer)
+    ? FAILURE_CLASS.UNUSABLE
+    : FAILURE_CLASS.TRANSIENT;
+  const failures = run.failures + 1;
+  const classFailures =
+    "failureClass" in run && run.failureClass === failureClass
+      ? run.classFailures + 1
+      : 1;
+  return {
+    run: { failures, failureClass, classFailures },
+    delayMs: Math.max(
+      failureBackoffMs({ failures, failureClass: FAILURE_CLASS.TRANSIENT }),
+      failureBackoffMs({ failures: classFailures, failureClass }),
+    ),
+  };
+};
 
 /**
  * Consecutive cycles an adapter has spent caught up, and consecutive cycles it
@@ -269,7 +395,10 @@ export const stepCadence = (
   return {
     productivity,
     streaks: next,
-    cadence: cadenceForStreaks(next),
+    cadence:
+      cycle.holdCheckpointStopKind === undefined
+        ? cadenceForStreaks(next)
+        : CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF,
     unproductiveRescan:
       next.unproductiveCycles >= UNPRODUCTIVE_THRESHOLD
         ? {
@@ -363,7 +492,11 @@ export const cycleStopKind = (
 ): IngestionStopKind => {
   switch (cycle.outcome) {
     case CYCLE_OUTCOME.COMPLETED:
-      return INGESTION_STOP_KIND.INTERNAL_ERROR;
+      return (
+        cycle.escalatedListingStopKind ??
+        cycle.holdCheckpointStopKind ??
+        INGESTION_STOP_KIND.INTERNAL_ERROR
+      );
     case CYCLE_OUTCOME.FAILED:
     case CYCLE_OUTCOME.TIMEOUT:
       return cycle.stopKind;

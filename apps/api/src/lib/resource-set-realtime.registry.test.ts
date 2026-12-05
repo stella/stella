@@ -131,7 +131,6 @@ const UNCLASSIFIED_WRITE_CAPABILITIES: readonly string[] = [
   "templates.fields.suggest",
   "templates.fill",
   "templates.fills.create",
-  "templates.fills.download",
   "templates.from-style-set.create",
   "templates.from-styles.create",
   "templates.lookup-formats.create",

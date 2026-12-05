@@ -211,11 +211,31 @@ export const toolCallNameOf = (
 // Stella's cache policy owns native markers and scoped keys. TanStack v1's
 // automatic cache defaults would otherwise re-enable caching for disabled
 // requests and move markers across conversation prefixes.
+//
+// The generation layer is the one place a model request is sent again
+// (`provider-retry-policy.ts`), where every send is counted and recorded.
+// The engine's own resend paths are closed: its `retry` option (off by
+// default) is not an option here, and `refuseEngineResend` refuses a
+// middleware `onModelError`, which can call `ctx.retry()`.
 type ChatOptions = Omit<
   Parameters<typeof chat>[0],
-  "middleware" | "promptCache"
+  "middleware" | "promptCache" | "retry"
 > & {
   middleware?: ChatMiddleware[];
+};
+
+/**
+ * Refuses a run the engine could send a model call of again: one that
+ * still carries `retry` (an object wider than its type), or a middleware
+ * with `onModelError`. Every `chat()` call here passes through it.
+ */
+const refuseEngineResend = (options: ChatOptions): void => {
+  if ("retry" in options) {
+    panic("A chat run resends nothing itself: drop its `retry` option");
+  }
+  if (options.middleware?.some((hook) => hook.onModelError !== undefined)) {
+    panic("A chat run resends nothing itself: drop the `onModelError` hook");
+  }
 };
 
 /** The streaming text form. Output shape and tool ordering belong to the owner. */
@@ -263,6 +283,7 @@ const recordChildExecutors = (
 export const streamChatChunks = async function* (
   options: StreamChatChunksOptions,
 ): AsyncIterable<PublicStreamChunk> {
+  refuseEngineResend(options);
   const executors = new Map<string, "server" | "client">();
   // A stored call keeps its owner, a harness's included: a cloud turn that
   // replays one never runs it, and persisting the turn refuses one it would.
@@ -430,7 +451,10 @@ export type ChatObjectOptions = StreamChatChunksOptions & {
  */
 export const generateChatObject = async (
   options: ChatObjectOptions,
-): Promise<unknown> => await chat({ ...options, promptCache: "none" });
+): Promise<unknown> => {
+  refuseEngineResend(options);
+  return await chat({ ...options, promptCache: "none" });
+};
 
 type StructuredOutputStreamChunk =
   StructuredOutputStream extends AsyncIterable<infer TChunk> ? TChunk : never;
@@ -444,5 +468,7 @@ export type PublicStructuredOutputChunk =
  */
 export const streamChatObject = (
   options: ChatObjectOptions,
-): AsyncIterable<PublicStructuredOutputChunk> =>
-  chat({ ...options, promptCache: "none", stream: true });
+): AsyncIterable<PublicStructuredOutputChunk> => {
+  refuseEngineResend(options);
+  return chat({ ...options, promptCache: "none", stream: true });
+};

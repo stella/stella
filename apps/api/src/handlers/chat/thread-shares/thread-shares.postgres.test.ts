@@ -1,7 +1,14 @@
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { REALTIME_EVENT_TYPE } from "@stll/api-contract";
+import {
+  CHAT_QUEUE_ERROR_CODE,
+  CHAT_QUEUE_HOLD_REASON,
+  CHAT_QUEUE_PER_SENDER_LIMIT,
+} from "@stll/api-contract/chat-queue";
 import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   type ChatThreadParticipantRole,
@@ -12,6 +19,8 @@ import {
   auditLogs,
   chatMessageRevisions,
   chatMessages,
+  chatMessageSearchDocuments,
+  chatQueuedMessages,
   chatThreads,
   chatThreadShares,
   chatToolGrants,
@@ -23,23 +32,42 @@ import {
 } from "@/api/db/schema";
 import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import { createForkThread } from "@/api/handlers/chat/fork/create";
 import getMessages from "@/api/handlers/chat/messages/list";
+import cancelQueuedChatMessage from "@/api/handlers/chat/queue/cancel";
+import enqueueChatMessage from "@/api/handlers/chat/queue/enqueue";
+import pauseChatQueue from "@/api/handlers/chat/queue/pause";
+import readChatQueue from "@/api/handlers/chat/queue/read";
+import replaceQueuedChatMessage from "@/api/handlers/chat/queue/replace";
+import resumeChatQueue from "@/api/handlers/chat/queue/resume";
+import { readThreadValidationState } from "@/api/handlers/chat/send-message-thread";
 import leaveChatThread from "@/api/handlers/chat/thread-shares/leave";
 import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
 import removeChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-remove";
 import setChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-set";
 import removeChatThreadParticipant from "@/api/handlers/chat/thread-shares/remove";
+import changeChatThreadParticipantRole from "@/api/handlers/chat/thread-shares/role";
 import shareChatThread from "@/api/handlers/chat/thread-shares/share";
 import deleteThread from "@/api/handlers/chat/threads/delete";
 import getThreads from "@/api/handlers/chat/threads/list";
 import updateChatThreadPinState from "@/api/handlers/chat/threads/pin-state/update";
 import renameThread from "@/api/handlers/chat/threads/rename";
+import answerTurnRequest from "@/api/handlers/chat/turns/answer-request";
+import cancelTurn from "@/api/handlers/chat/turns/cancel";
+import steerTurn from "@/api/handlers/chat/turns/steer";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  PERSONAL_CONTEXT_INPUTS,
+  personalContextAllowed,
+  type PersonalContextInput,
+} from "@/api/lib/chat/thread-context-mode";
+import { readChatQueueGateOnTx } from "@/api/lib/db/chat-queue-gate";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import * as sseModule from "@/api/lib/sse";
 import { memberReachableMatterIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -71,14 +99,23 @@ const seedFixture = async (db: GatedTestDb) => {
     bystander: mintAuthProviderId<"user">(),
     /** A member of another organization only. */
     outsider: mintAuthProviderId<"user">(),
+    /** On the thread's matter; a second colleague for the co-working tests. */
+    reader: mintAuthProviderId<"user">(),
   };
   const names = {
     owner: "Olga Dvořáková",
     colleague: "Petr Kalina",
     bystander: "Radek Šindelář",
     outsider: "Eva Hornová",
+    reader: "Tomáš Vrba",
   } as const satisfies Record<keyof typeof people, string>;
-  const keys = ["owner", "colleague", "bystander", "outsider"] as const;
+  const keys = [
+    "owner",
+    "colleague",
+    "bystander",
+    "outsider",
+    "reader",
+  ] as const;
   const matter = createSafeId<"workspace">();
   const otherMatter = createSafeId<"workspace">();
   // One transaction: a seed that fails part way leaves nothing behind for
@@ -112,13 +149,15 @@ const seedFixture = async (db: GatedTestDb) => {
       })),
     );
     await tx.insert(member).values([
-      ...[people.owner, people.colleague, people.bystander].map((userId) => ({
-        id: mintAuthProviderIdValue(),
-        organizationId,
-        userId,
-        role: "member",
-        createdAt,
-      })),
+      ...[people.owner, people.colleague, people.bystander, people.reader].map(
+        (userId) => ({
+          id: mintAuthProviderIdValue(),
+          organizationId,
+          userId,
+          role: "member",
+          createdAt,
+        }),
+      ),
       {
         id: mintAuthProviderIdValue(),
         organizationId: otherOrganizationId,
@@ -146,6 +185,7 @@ const seedFixture = async (db: GatedTestDb) => {
     await tx.insert(workspaceMembers).values([
       { workspaceId: matter, userId: people.owner },
       { workspaceId: matter, userId: people.colleague },
+      { workspaceId: matter, userId: people.reader },
       { workspaceId: otherMatter, userId: people.owner },
     ]);
   });
@@ -441,6 +481,1040 @@ const refusal = (status: number, code: string) => ({
   code: status,
   response: expect.objectContaining({ code }),
 });
+
+const changeRole = async (
+  fixture: Fixture,
+  thread: Thread,
+  participant: Person,
+  role: ChatThreadParticipantRole,
+) =>
+  await changeChatThreadParticipantRole.handler(
+    asTestRaw<Parameters<typeof changeChatThreadParticipantRole.handler>[0]>(
+      contextOf(
+        fixture,
+        "owner",
+        "/v1/chat/threads/:threadId/shares/members/:userId",
+        {
+          params: {
+            threadId: thread.threadId,
+            userId: fixture.people[participant],
+          },
+          body: { role },
+        },
+      ),
+    ),
+  );
+
+/** A message `person` writes into the thread under the author `as`. */
+const writeMessage = async (
+  fixture: Fixture,
+  thread: Thread,
+  person: Person,
+  as: Person = person,
+) =>
+  await safeDbOf(
+    fixture,
+    person,
+  )(
+    async (tx) =>
+      await tx
+        .insert(chatMessages)
+        .values({
+          id: createSafeId<"chatMessage">(),
+          threadId: thread.threadId,
+          workspaceId: thread.workspaceId,
+          userId: fixture.people[as],
+          role: "user",
+          content: toPersistedChatMessageContentV3({
+            data: [{ type: "text", content: "A co doručení výzvy?" }],
+          }),
+        })
+        .returning({ userId: chatMessages.userId }),
+  );
+
+/** A message `person` queues in the thread under their own name. */
+const queueMessage = async (fixture: Fixture, thread: Thread, person: Person) =>
+  await safeDbOf(
+    fixture,
+    person,
+  )(
+    async (tx) =>
+      await tx
+        .insert(chatQueuedMessages)
+        .values({
+          id: createSafeId<"chatMessage">(),
+          organizationId: fixture.organizationId,
+          workspaceId: thread.workspaceId,
+          userId: fixture.people[person],
+          threadId: thread.threadId,
+          position: 1,
+          request: {},
+        })
+        .returning({ id: chatQueuedMessages.id }),
+  );
+
+const queuedSenders = async (fixture: Fixture, thread: Thread) =>
+  (
+    await fixture.db
+      .select({ userId: chatQueuedMessages.userId })
+      .from(chatQueuedMessages)
+      .where(eq(chatQueuedMessages.threadId, thread.threadId))
+  ).map(({ userId }) => userId);
+
+/** `person` widens the thread's embedded data by `workspaceId`. */
+const widenScope = async (
+  fixture: Fixture,
+  thread: Thread,
+  person: Person,
+  workspaceId: SafeId<"workspace">,
+) =>
+  await safeDbOf(
+    fixture,
+    person,
+  )(
+    async (tx) =>
+      await tx
+        .update(chatThreads)
+        .set({ dataWorkspaceIds: [...thread.dataWorkspaceIds, workspaceId] })
+        .where(eq(chatThreads.id, thread.threadId))
+        .returning({ id: chatThreads.id }),
+  );
+
+const LOCAL_TARGET = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+} as const;
+
+/** Every message and cause a failed write carries, for naming its constraint. */
+const failureText = (result: Result<unknown, unknown>): string => {
+  if (!Result.isError(result)) {
+    return "";
+  }
+  const texts: string[] = [];
+  let current: unknown = result.error;
+  while (current instanceof Error) {
+    texts.push(current.message, JSON.stringify(current));
+    current = current.cause;
+  }
+  return texts.join("\n");
+};
+
+const coworkTests = () => {
+  test("a co-worker writes messages and queued messages as themself; a view reader and a forged author cannot", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await assign(fixture, "bystander", fixture.matter);
+      expect(await share(fixture, thread, "colleague", "cowork")).toMatchObject(
+        { role: "cowork" },
+      );
+      expect(await share(fixture, thread, "bystander", "view")).toMatchObject({
+        role: "view",
+      });
+      expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+        access: { type: "participant", role: "cowork" },
+      });
+
+      const written = await writeMessage(fixture, thread, "colleague");
+      expect(Result.isOk(written) ? written.value : written).toEqual([
+        { userId: fixture.people.colleague },
+      ]);
+      expect(
+        Result.isError(await writeMessage(fixture, thread, "bystander")),
+      ).toBe(true);
+      // Only the server names the author: a co-worker cannot write as the owner.
+      expect(
+        Result.isError(
+          await writeMessage(fixture, thread, "colleague", "owner"),
+        ),
+      ).toBe(true);
+
+      expect(
+        Result.isOk(await queueMessage(fixture, thread, "colleague")),
+      ).toBe(true);
+      expect(
+        Result.isError(await queueMessage(fixture, thread, "bystander")),
+      ).toBe(true);
+      expect(await queuedSenders(fixture, thread)).toEqual([
+        fixture.people.colleague,
+      ]);
+    });
+  });
+
+  test("a co-worker cannot rename or delete the thread or manage its shares, but may move its turn state", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await assign(fixture, "bystander", fixture.matter);
+      await share(fixture, thread, "colleague", "cowork");
+      const colleague = safeDbOf(fixture, "colleague");
+
+      const renamed = await colleague(
+        async (tx) =>
+          await tx
+            .update(chatThreads)
+            .set({ title: "Přejmenováno" })
+            .where(eq(chatThreads.id, thread.threadId)),
+      );
+      expect(failureText(renamed)).toContain(
+        "chat_threads_participant_update_guard",
+      );
+      const touched = await colleague(
+        async (tx) =>
+          await tx
+            .update(chatThreads)
+            .set({ updatedAt: answeredAt })
+            .where(eq(chatThreads.id, thread.threadId))
+            .returning({ id: chatThreads.id }),
+      );
+      expect(Result.isOk(touched) ? touched.value : touched).toEqual([
+        { id: thread.threadId },
+      ]);
+      const deleted = await colleague(
+        async (tx) =>
+          await tx
+            .delete(chatThreads)
+            .where(eq(chatThreads.id, thread.threadId))
+            .returning({ id: chatThreads.id }),
+      );
+      expect(Result.isOk(deleted) ? deleted.value : deleted).toEqual([]);
+
+      expect(
+        await share(fixture, thread, "bystander", "view", "colleague"),
+      ).toMatchObject(refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly));
+      expect(
+        await shareWithMatter(fixture, thread, "cowork", "colleague"),
+      ).toMatchObject(refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly));
+      const [stored] = await fixture.db
+        .select({ title: chatThreads.title })
+        .from(chatThreads)
+        .where(eq(chatThreads.id, thread.threadId));
+      expect(stored?.title).toBe(thread.title);
+    });
+  });
+
+  test("a shared thread draws only on matters everyone it is shared with can open, and again once the person who cannot is removed", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      // The owner can open the other matter; the colleague cannot.
+      await share(fixture, thread, "colleague", "cowork");
+      expect(
+        failureText(
+          await widenScope(fixture, thread, "owner", fixture.otherMatter),
+        ),
+      ).toContain("chat_threads_shared_scope_lock");
+
+      await removeChatThreadParticipant.handler(
+        asTestRaw<Parameters<typeof removeChatThreadParticipant.handler>[0]>(
+          contextOf(
+            fixture,
+            "owner",
+            "/v1/chat/threads/:threadId/shares/members/:userId",
+            {
+              params: {
+                threadId: thread.threadId,
+                userId: fixture.people.colleague,
+              },
+            },
+          ),
+        ),
+      );
+      const widened = await widenScope(
+        fixture,
+        thread,
+        "owner",
+        fixture.otherMatter,
+      );
+      expect(Result.isOk(widened) ? widened.value : widened).toEqual([
+        { id: thread.threadId },
+      ]);
+    });
+  });
+
+  test("a thread that runs on a computer is shared to view only, and a co-worked thread cannot move to a computer", async () => {
+    await withFixture(async (fixture) => {
+      const local = await matterThread(fixture);
+      await fixture.db
+        .update(chatThreads)
+        .set({ chatLocalRunTarget: LOCAL_TARGET })
+        .where(eq(chatThreads.id, local.threadId));
+      expect(await share(fixture, local, "colleague", "cowork")).toMatchObject(
+        refusal(
+          409,
+          CHAT_THREAD_SHARE_REFUSAL_CODE.coworkUnavailableForLocalRun,
+        ),
+      );
+      expect(await share(fixture, local, "colleague", "view")).toMatchObject({
+        role: "view",
+      });
+
+      const cloud = await matterThread(fixture);
+      await share(fixture, cloud, "colleague", "cowork");
+      const moved = await safeDbOf(
+        fixture,
+        "owner",
+      )(
+        async (tx) =>
+          await tx
+            .update(chatThreads)
+            .set({ chatLocalRunTarget: LOCAL_TARGET })
+            .where(eq(chatThreads.id, cloud.threadId)),
+      );
+      expect(failureText(moved)).toContain("chat_threads_cowork_runs_in_cloud");
+    });
+  });
+
+  test("the stronger of a named and a matter share applies, and taking co-working away removes the person's queued messages", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await share(fixture, thread, "colleague", "view");
+      await shareWithMatter(fixture, thread, "cowork");
+      expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+        access: { type: "participant", role: "cowork", via: "member" },
+      });
+      await shareWithMatter(fixture, thread, "view");
+      expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+        access: { type: "participant", role: "view" },
+      });
+
+      expect(await changeRole(fixture, thread, "colleague", "cowork")).toEqual({
+        userId: fixture.people.colleague,
+        role: "cowork",
+      });
+      expect(
+        Result.isOk(await queueMessage(fixture, thread, "colleague")),
+      ).toBe(true);
+      expect(await changeRole(fixture, thread, "colleague", "view")).toEqual({
+        userId: fixture.people.colleague,
+        role: "view",
+      });
+      expect(await queuedSenders(fixture, thread)).toEqual([]);
+
+      const entries = await fixture.db
+        .select({ changes: auditLogs.changes, metadata: auditLogs.metadata })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.organizationId, fixture.organizationId),
+            eq(auditLogs.resourceId, thread.threadId),
+          ),
+        )
+        .orderBy(auditLogs.createdAt);
+      expect(
+        entries
+          .filter(({ metadata }) => metadata?.["shareEvent"] === "role_changed")
+          .map(({ changes, metadata }) => ({
+            role: changes?.["participantRole"],
+            ended: metadata?.["endedQueuedMessageIds"] ?? [],
+          })),
+      ).toEqual([
+        { role: { old: "cowork", new: "view" }, ended: [] },
+        { role: { old: "view", new: "cowork" }, ended: [] },
+        { role: { old: "cowork", new: "view" }, ended: [expect.any(String)] },
+      ]);
+    });
+  });
+};
+
+type AnyHandler = { handler: (context: never) => Promise<unknown> };
+
+/** One route's handler, called as `person` the way the router calls it. */
+const callAs = async (
+  fixture: Fixture,
+  person: Person,
+  route: ApiRoutePath,
+  { handler }: AnyHandler,
+  input: Record<string, unknown>,
+) => await handler(asTestRaw<never>(contextOf(fixture, person, route, input)));
+
+const QUEUE_ROUTE = "/v1/chat/threads/:threadId/queue" as const;
+const QUEUED_ROUTE = "/v1/chat/threads/:threadId/queue/:messageId" as const;
+const HOLD_ROUTE = "/v1/chat/threads/:threadId/queue/hold" as const;
+
+const queuedSend = (text: string) => ({
+  sendMode: CHAT_SEND_MODE.rawOverride,
+  message: {
+    id: createSafeId<"chatMessage">(),
+    role: "user" as const,
+    parts: [{ type: "text" as const, content: text }],
+  },
+});
+
+/** `person` queues a message through the queue route; its id. */
+const enqueueAs = async (
+  fixture: Fixture,
+  thread: Thread,
+  person: Person,
+  text: string,
+) => {
+  const send = queuedSend(text);
+  const answer = await callAs(
+    fixture,
+    person,
+    QUEUE_ROUTE,
+    enqueueChatMessage,
+    {
+      params: { threadId: thread.threadId },
+      body: { send },
+    },
+  );
+  return { answer, id: send.message.id };
+};
+
+/** A thread shared to co-work with the colleague (A) and the bystander (B), and to view with the reader. */
+const coworkedThread = async (fixture: Fixture) => {
+  const thread = await matterThread(fixture);
+  await assign(fixture, "bystander", fixture.matter);
+  await share(fixture, thread, "colleague", "cowork");
+  await share(fixture, thread, "bystander", "cowork");
+  await share(fixture, thread, "reader", "view");
+  return thread;
+};
+
+/** The thread's turn, made the colleague's and left waiting on their approval. */
+const awaitingColleagueTurn = async (fixture: Fixture, thread: Thread) => {
+  const [turn] = await fixture.db
+    .update(chatTurns)
+    .set({
+      userId: fixture.people.colleague,
+      status: "awaiting-user",
+      settledAt: null,
+      interactionType: "approval",
+      interactionToolCallId: "call-delete-1",
+    })
+    .where(eq(chatTurns.threadId, thread.threadId))
+    .returning({ id: chatTurns.id });
+  await fixture.db
+    .update(chatMessages)
+    .set({ userId: fixture.people.colleague })
+    .where(eq(chatMessages.threadId, thread.threadId));
+  return turn?.id ?? panic("The fixture thread has no turn");
+};
+
+const forkThread = createForkThread({ indexChatThread: async () => {} });
+
+/** What `person`'s next send into the thread may draw on, as the send reads it. */
+const contextModeOf = async (
+  fixture: Fixture,
+  person: Person,
+  threadId: SafeId<"chatThread">,
+  workspaceId: SafeId<"workspace"> | null,
+) => {
+  const state = await readThreadValidationState({
+    messageId: createSafeId<"chatMessage">(),
+    organizationId: fixture.organizationId,
+    safeDb: safeDbOf(fixture, person),
+    threadId,
+    userId: fixture.people[person],
+    workspaceId,
+  });
+  return Result.isOk(state)
+    ? state.value.writeAccess.contextMode
+    : panic("The send could not read the thread", state.error);
+};
+
+/** Every personal input the turn would read in that mode. */
+const personalInputsReadIn = (mode: "private" | "shared") =>
+  Object.keys(PERSONAL_CONTEXT_INPUTS)
+    .filter((input): input is PersonalContextInput =>
+      Object.hasOwn(PERSONAL_CONTEXT_INPUTS, input),
+    )
+    .filter((input) => personalContextAllowed(mode, input));
+
+const contextModeTests = () => {
+  test("sharing a private thread turns its owner's personal context off from the next send; a private copy turns it on again", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      const owners = async () =>
+        await contextModeOf(
+          fixture,
+          "owner",
+          thread.threadId,
+          thread.workspaceId,
+        );
+      expect(await owners()).toBe("private");
+      // Every personal input reads in a private thread.
+      expect(personalInputsReadIn("private").length).toBe(
+        Object.keys(PERSONAL_CONTEXT_INPUTS).length,
+      );
+
+      await share(fixture, thread, "colleague", "view");
+      expect(await owners()).toBe("shared");
+      expect(personalInputsReadIn("shared")).not.toContain("personalMemory");
+      expect(personalInputsReadIn("shared")).not.toContain("secrets");
+      expect(personalInputsReadIn("shared")).not.toContain("browser");
+
+      const newThreadId = createSafeId<"chatThread">();
+      expect(
+        await forkThread.handler(
+          asTestRaw<Parameters<typeof forkThread.handler>[0]>(
+            contextOf(fixture, "colleague", "/v1/chat/threads/:threadId/fork", {
+              params: { threadId: thread.threadId },
+              query: { workspaceId: thread.workspaceId },
+              body: { newThreadId },
+            }),
+          ),
+        ),
+      ).toMatchObject({ threadId: newThreadId });
+      expect(
+        await contextModeOf(
+          fixture,
+          "colleague",
+          newThreadId,
+          thread.workspaceId,
+        ),
+      ).toBe("private");
+      // The shared source stays shared for its owner.
+      expect(await owners()).toBe("shared");
+    });
+  });
+};
+
+const turnActionsTests = () => {
+  test("only a queued message's sender edits it; the sender or the owner removes it; a second co-worker and a view reader can do neither", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await coworkedThread(fixture);
+      const mine = await enqueueAs(fixture, thread, "colleague", "Smlouva A");
+      expect(mine.answer).toMatchObject({ item: { revision: 0 } });
+      const edit = async (person: Person, id: SafeId<"chatMessage">) =>
+        await callAs(fixture, person, QUEUED_ROUTE, replaceQueuedChatMessage, {
+          params: { threadId: thread.threadId, messageId: id },
+          body: {
+            revision: 0,
+            send: {
+              ...queuedSend("Upraveno"),
+              message: { ...queuedSend("Upraveno").message, id },
+            },
+          },
+        });
+      const remove = async (person: Person, id: SafeId<"chatMessage">) =>
+        await callAs(fixture, person, QUEUED_ROUTE, cancelQueuedChatMessage, {
+          params: { threadId: thread.threadId, messageId: id },
+          query: { files: "keep", revision: 0 },
+        });
+
+      expect(await edit("bystander", mine.id)).toMatchObject(
+        refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender),
+      );
+      expect(await remove("bystander", mine.id)).toMatchObject(
+        refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender),
+      );
+      expect(await edit("reader", mine.id)).toMatchObject({ code: 404 });
+      expect(await remove("reader", mine.id)).toMatchObject({ code: 404 });
+      expect(
+        await enqueueAs(fixture, thread, "reader", "Čtenář"),
+      ).toMatchObject({ answer: { code: 404 } });
+      expect(await edit("owner", mine.id)).toMatchObject(
+        refusal(403, CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender),
+      );
+      expect(await queuedSenders(fixture, thread)).toEqual([
+        fixture.people.colleague,
+      ]);
+
+      expect(await edit("colleague", mine.id)).toMatchObject({
+        item: { revision: 1 },
+      });
+      const second = await enqueueAs(fixture, thread, "colleague", "Druhá");
+      expect(
+        await callAs(
+          fixture,
+          "colleague",
+          QUEUED_ROUTE,
+          cancelQueuedChatMessage,
+          {
+            params: { threadId: thread.threadId, messageId: mine.id },
+            query: { files: "keep", revision: 1 },
+          },
+        ),
+      ).toMatchObject({ message: expect.anything() });
+      expect(await remove("owner", second.id)).toMatchObject({
+        message: expect.anything(),
+      });
+      expect(await queuedSenders(fixture, thread)).toEqual([]);
+    });
+  });
+
+  test("the waiting-message cap is each sender's own: a second co-worker still queues once the first is at it", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await coworkedThread(fixture);
+      for (let index = 0; index < CHAT_QUEUE_PER_SENDER_LIMIT; index += 1) {
+        // db-await-in-loop: each enqueue takes the thread lock in turn, as a member's sends do
+        expect(
+          (await enqueueAs(fixture, thread, "colleague", `Zpráva ${index}`))
+            .answer,
+        ).toMatchObject({ item: expect.anything() });
+      }
+      expect(
+        (await enqueueAs(fixture, thread, "colleague", "Jedenáctá")).answer,
+      ).toMatchObject(refusal(409, CHAT_QUEUE_ERROR_CODE.senderFull));
+      expect(
+        (await enqueueAs(fixture, thread, "bystander", "Moje první")).answer,
+      ).toMatchObject({ item: expect.anything() });
+      expect((await queuedSenders(fixture, thread)).toSorted()).toEqual(
+        [
+          ...Array.from(
+            { length: CHAT_QUEUE_PER_SENDER_LIMIT },
+            () => fixture.people.colleague,
+          ),
+          fixture.people.bystander,
+        ].toSorted(),
+      );
+    });
+  });
+
+  test("a second co-worker cannot steer or answer the first's turn but can stop it, as the record names; the queue then goes on", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await coworkedThread(fixture);
+      const turnId = await awaitingColleagueTurn(fixture, thread);
+      const next = await enqueueAs(fixture, thread, "colleague", "Pokračuj");
+      const TURN_ROUTE = {
+        steer: "/v1/chat/threads/:threadId/turns/:turnId/steer",
+        cancel: "/v1/chat/threads/:threadId/turns/:turnId/cancel",
+      } as const satisfies Record<string, ApiRoutePath>;
+      const steerAs = async (person: Person) =>
+        await callAs(fixture, person, TURN_ROUTE.steer, steerTurn, {
+          params: { threadId: thread.threadId, turnId },
+          body: {
+            inputId: createSafeId<"chatMessage">(),
+            text: "Zastav se",
+            source: { type: "composer" },
+          },
+        });
+      const answerAs = async (person: Person) =>
+        await callAs(
+          fixture,
+          person,
+          "/v1/chat/threads/:threadId/turns/:turnId/requests/:requestId/answer",
+          answerTurnRequest,
+          {
+            params: {
+              threadId: thread.threadId,
+              turnId,
+              requestId: "call-delete-1",
+            },
+            body: { answer: { type: "approval", approved: true } },
+          },
+        );
+      // The turn's sender passes the turn read both actions share
+      // (`readChatTurnView`): their steer reaches the turn, which waits, so
+      // is not running.
+      expect(await steerAs("colleague")).toEqual({
+        steer: { type: "refused", reason: "turn_not_running" },
+      });
+      for (const person of ["bystander", "reader"] as const) {
+        // db-await-in-loop: two callers, each refused on its own
+        expect(await steerAs(person)).toMatchObject({
+          code: 404,
+          response: expect.objectContaining({ message: "Chat turn not found" }),
+        });
+        expect(await answerAs(person)).toMatchObject({
+          code: 404,
+          response: expect.objectContaining({ message: "Chat turn not found" }),
+        });
+      }
+      expect(
+        await callAs(fixture, "reader", TURN_ROUTE.cancel, cancelTurn, {
+          params: { threadId: thread.threadId, turnId },
+        }),
+      ).toMatchObject({ code: 404 });
+
+      expect(
+        await callAs(fixture, "bystander", TURN_ROUTE.cancel, cancelTurn, {
+          params: { threadId: thread.threadId, turnId },
+        }),
+      ).toMatchObject({ turn: { status: "cancelled" } });
+      const stops = await fixture.db
+        .select({ userId: auditLogs.userId, metadata: auditLogs.metadata })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.organizationId, fixture.organizationId),
+            eq(auditLogs.resourceId, thread.threadId),
+          ),
+        );
+      expect(
+        stops.filter(({ metadata }) => metadata?.["turnStop"] !== undefined),
+      ).toEqual([
+        {
+          userId: fixture.people.bystander,
+          metadata: expect.objectContaining({
+            turnStop: { turnId, senderUserId: fixture.people.colleague },
+          }),
+        },
+      ]);
+      const gate = await safeDbOf(
+        fixture,
+        "colleague",
+      )(
+        async (tx) =>
+          await readChatQueueGateOnTx({ threadId: thread.threadId, tx }),
+      );
+      expect(Result.isOk(gate) ? gate.value : gate).toMatchObject({
+        type: "due",
+        head: { id: next.id },
+      });
+    });
+  });
+
+  test("a co-worker leaving after losing a pinned matter takes their queued messages with them", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await assign(fixture, "colleague", fixture.otherMatter);
+      await fixture.db
+        .update(chatThreads)
+        .set({ contextMatterIds: [fixture.otherMatter] })
+        .where(eq(chatThreads.id, thread.threadId));
+      await share(fixture, thread, "colleague", "cowork");
+      expect(
+        (await enqueueAs(fixture, thread, "colleague", "Než odejdu")).answer,
+      ).toMatchObject({ item: expect.anything() });
+      await unassign(fixture, "colleague", fixture.otherMatter);
+      // They can no longer read the thread, so their own connection could
+      // not remove the row.
+      expect((await visibleRows(fixture, "colleague", thread)).threads).toEqual(
+        [],
+      );
+
+      expect(
+        await leaveChatThread.handler(
+          asTestRaw<Parameters<typeof leaveChatThread.handler>[0]>(
+            contextOf(
+              fixture,
+              "colleague",
+              "/v1/chat/threads/:threadId/shares/me",
+              {
+                params: { threadId: thread.threadId },
+              },
+            ),
+          ),
+        ),
+      ).toEqual({ left: true });
+      expect(await queuedSenders(fixture, thread)).toEqual([]);
+    });
+  });
+
+  test("a pause or resume by one co-worker reaches everyone who reads the queue, a matter co-worker too, and no view reader", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await coworkedThread(fixture);
+      expect(
+        (await enqueueAs(fixture, thread, "colleague", "Počkej na mě")).answer,
+      ).toMatchObject({ item: expect.anything() });
+      const told: string[] = [];
+      spyOn(sseModule, "broadcastToUser").mockImplementation(
+        (userId, _organizationId, event) => {
+          if (event.type === REALTIME_EVENT_TYPE.CHAT_QUEUE_CHANGED) {
+            told.push(userId);
+          }
+        },
+      );
+      try {
+        const hold = async (person: Person, method: "pause" | "resume") =>
+          await callAs(
+            fixture,
+            person,
+            HOLD_ROUTE,
+            method === "pause" ? pauseChatQueue : resumeChatQueue,
+            { params: { threadId: thread.threadId } },
+          );
+        const holdSeenBy = async (person: Person) =>
+          await callAs(fixture, person, QUEUE_ROUTE, readChatQueue, {
+            params: { threadId: thread.threadId },
+          });
+        const { owner, colleague, bystander, reader } = fixture.people;
+
+        expect(await hold("bystander", "pause")).toEqual({});
+        expect(told.splice(0).toSorted()).toEqual(
+          [owner, colleague, bystander].toSorted(),
+        );
+        for (const person of ["owner", "colleague"] as const) {
+          // db-await-in-loop: two members read the queue, each on their own connection
+          expect(await holdSeenBy(person)).toMatchObject({
+            hold: { reason: CHAT_QUEUE_HOLD_REASON.member },
+          });
+        }
+        expect(await holdSeenBy("reader")).toMatchObject({ code: 404 });
+
+        // A matter share to co-work makes the reader, on the matter, a
+        // co-worker, and the queue's announcement reaches them too.
+        await shareWithMatter(fixture, thread, "cowork");
+        expect(await hold("colleague", "resume")).toEqual({});
+        expect(told.splice(0).toSorted()).toEqual(
+          [owner, colleague, bystander, reader].toSorted(),
+        );
+        expect(await holdSeenBy("reader")).toMatchObject({ hold: null });
+
+        // The bystander loses the thread's matter: they keep their share but
+        // no longer read the queue, and are not told of it.
+        await unassign(fixture, "bystander", fixture.matter);
+        expect(await hold("colleague", "pause")).toEqual({});
+        expect(told.splice(0).toSorted()).toEqual(
+          [owner, colleague, reader].toSorted(),
+        );
+      } finally {
+        mock.restore();
+      }
+    });
+  });
+};
+
+/** The thread's turn, made the colleague's and left unsettled: running on a live lease, or waiting on their approval. */
+const unsettledColleagueTurn = async (
+  fixture: Fixture,
+  thread: Thread,
+  kind: "running" | "awaiting-user",
+) => {
+  if (kind === "awaiting-user") {
+    return await awaitingColleagueTurn(fixture, thread);
+  }
+  const [turn] = await fixture.db
+    .update(chatTurns)
+    .set({
+      userId: fixture.people.colleague,
+      status: "running",
+      settledAt: null,
+      assistantMessageId: null,
+      executionId: Bun.randomUUIDv7(),
+      // Far past any run of this test: the lease is live.
+      leaseExpiresAt: new Date("2100-01-01T00:00:00.000Z"),
+    })
+    .where(eq(chatTurns.threadId, thread.threadId))
+    .returning({ id: chatTurns.id });
+  await fixture.db
+    .update(chatMessages)
+    .set({ userId: fixture.people.colleague })
+    .where(eq(chatMessages.threadId, thread.threadId));
+  return turn?.id ?? panic("The fixture thread has no turn");
+};
+
+/** How the colleague stops co-working, each through its own route. */
+const ENDINGS = {
+  leaves: async (fixture: Fixture, thread: Thread) =>
+    await leaveChatThread.handler(
+      asTestRaw<Parameters<typeof leaveChatThread.handler>[0]>(
+        contextOf(
+          fixture,
+          "colleague",
+          "/v1/chat/threads/:threadId/shares/me",
+          {
+            params: { threadId: thread.threadId },
+          },
+        ),
+      ),
+    ),
+  "is removed": async (fixture: Fixture, thread: Thread) =>
+    await removeChatThreadParticipant.handler(
+      asTestRaw<Parameters<typeof removeChatThreadParticipant.handler>[0]>(
+        contextOf(
+          fixture,
+          "owner",
+          "/v1/chat/threads/:threadId/shares/members/:userId",
+          {
+            params: {
+              threadId: thread.threadId,
+              userId: fixture.people.colleague,
+            },
+          },
+        ),
+      ),
+    ),
+  "is downgraded to view": async (fixture: Fixture, thread: Thread) =>
+    await changeRole(fixture, thread, "colleague", "view"),
+  "loses a pinned matter, then leaves": async (
+    fixture: Fixture,
+    thread: Thread,
+  ) => {
+    await unassign(fixture, "colleague", fixture.otherMatter);
+    return await ENDINGS.leaves(fixture, thread);
+  },
+} as const;
+
+const ENDING_NAMES = [
+  "leaves",
+  "is removed",
+  "is downgraded to view",
+  "loses a pinned matter, then leaves",
+] as const satisfies readonly (keyof typeof ENDINGS)[];
+
+const endingTests = () => {
+  test.each(
+    (["running", "awaiting-user"] as const).flatMap((kind) =>
+      ENDING_NAMES.map((ending) => [ending, kind] as const),
+    ),
+  )(
+    "a co-worker who %s ends their %s turn and queued message, as the record names, and the owner's queue goes on",
+    async (ending, kind) => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        // Pinned to a second matter the colleague reaches, so the last
+        // ending can take it from them.
+        await assign(fixture, "colleague", fixture.otherMatter);
+        await fixture.db
+          .update(chatThreads)
+          .set({ contextMatterIds: [fixture.otherMatter] })
+          .where(eq(chatThreads.id, thread.threadId));
+        await share(fixture, thread, "colleague", "cowork");
+        const turnId = await unsettledColleagueTurn(fixture, thread, kind);
+        const theirs = await enqueueAs(fixture, thread, "colleague", "Moje");
+        const owners = await enqueueAs(fixture, thread, "owner", "Vlastníkova");
+        expect([theirs.answer, owners.answer]).toMatchObject([
+          { item: expect.anything() },
+          { item: expect.anything() },
+        ]);
+
+        expect(await ENDINGS[ending](fixture, thread)).not.toMatchObject({
+          code: expect.any(Number),
+        });
+
+        expect(await queuedSenders(fixture, thread)).toEqual([
+          fixture.people.owner,
+        ]);
+        const [after] = await fixture.db
+          .select({
+            status: chatTurns.status,
+            cancelRequestedAt: chatTurns.cancelRequestedAt,
+          })
+          .from(chatTurns)
+          .where(eq(chatTurns.id, turnId));
+        // A waiting turn settles at once; a running one is asked to stop,
+        // and its run settles it.
+        expect(after).toMatchObject(
+          kind === "awaiting-user"
+            ? { status: "cancelled" }
+            : { status: "running", cancelRequestedAt: expect.any(Date) },
+        );
+        const entries = await fixture.db
+          .select({ metadata: auditLogs.metadata })
+          .from(auditLogs)
+          .where(
+            and(
+              eq(auditLogs.organizationId, fixture.organizationId),
+              eq(auditLogs.resourceId, thread.threadId),
+            ),
+          );
+        expect(
+          entries
+            .map(({ metadata }) => metadata)
+            .filter((metadata) => metadata?.["endedTurn"] !== undefined),
+        ).toEqual([
+          expect.objectContaining({
+            endedQueuedMessageIds: [theirs.id],
+            endedTurn: {
+              type: kind === "awaiting-user" ? "stopped" : "stop-requested",
+              turnId,
+            },
+          }),
+        ]);
+        if (kind === "awaiting-user") {
+          const gate = await safeDbOf(
+            fixture,
+            "owner",
+          )(
+            async (tx) =>
+              await readChatQueueGateOnTx({ threadId: thread.threadId, tx }),
+          );
+          expect(Result.isOk(gate) ? gate.value : gate).toMatchObject({
+            type: "due",
+            head: { id: owners.id },
+          });
+        }
+      });
+    },
+  );
+
+  test("a co-worker searches the messages of the thread they work in; someone it is not shared with finds none", async () => {
+    await withFixture(async (fixture) => {
+      const thread = await matterThread(fixture);
+      await share(fixture, thread, "colleague", "cowork");
+      const [message] = await fixture.db
+        .select({ id: chatMessages.id, role: chatMessages.role })
+        .from(chatMessages)
+        .where(eq(chatMessages.threadId, thread.threadId))
+        .limit(1);
+      if (message === undefined) {
+        panic("The fixture thread has no message");
+      }
+      await fixture.db.insert(chatMessageSearchDocuments).values({
+        messageId: message.id,
+        threadId: thread.threadId,
+        role: message.role,
+        searchableText: "kupní smlouva",
+        createdAt,
+      });
+      const searchable = async (person: Person) => {
+        const read = await safeDbOf(
+          fixture,
+          person,
+        )(
+          async (tx) =>
+            await tx
+              .select({ id: chatMessageSearchDocuments.messageId })
+              .from(chatMessageSearchDocuments)
+              .where(eq(chatMessageSearchDocuments.threadId, thread.threadId)),
+        );
+        return Result.isOk(read) ? read.value : read;
+      };
+      expect(await searchable("colleague")).toEqual([{ id: message.id }]);
+      expect(await searchable("bystander")).toEqual([]);
+    });
+  });
+};
+
+const revokedCoworkTests = () => {
+  test.each(["is removed", "is downgraded to view"] as const)(
+    "a co-worker who %s can no longer send or queue, and their queued message is gone",
+    async (ending) => {
+      await withFixture(async (fixture) => {
+        const thread = await matterThread(fixture);
+        await share(fixture, thread, "colleague", "cowork");
+        const queued = await enqueueAs(fixture, thread, "colleague", "Moje");
+        expect(queued.answer).toMatchObject({ item: expect.anything() });
+        expect(
+          Result.isOk(await writeMessage(fixture, thread, "colleague")),
+        ).toBe(true);
+
+        expect(await ENDINGS[ending](fixture, thread)).not.toMatchObject({
+          code: expect.any(Number),
+        });
+
+        expect(await queuedSenders(fixture, thread)).toEqual([]);
+        // The row policies refuse the former co-worker's message and queued message.
+        expect(
+          Result.isError(await writeMessage(fixture, thread, "colleague")),
+        ).toBe(true);
+        expect(
+          Result.isError(await queueMessage(fixture, thread, "colleague")),
+        ).toBe(true);
+        // The queue route no longer finds a thread they may write.
+        expect(
+          await enqueueAs(fixture, thread, "colleague", "Znovu"),
+        ).toMatchObject({ answer: { code: 404 } });
+        expect(await queuedSenders(fixture, thread)).toEqual([]);
+        // A view reader's send is refused by the send's thread read; a
+        // removed one no longer reaches the thread at all.
+        const send = await readThreadValidationState({
+          messageId: createSafeId<"chatMessage">(),
+          organizationId: fixture.organizationId,
+          safeDb: safeDbOf(fixture, "colleague"),
+          threadId: thread.threadId,
+          userId: fixture.people.colleague,
+          workspaceId: thread.workspaceId,
+        });
+        if (ending === "is downgraded to view") {
+          expect(Result.isError(send) ? send.error : send).toMatchObject({
+            status: 403,
+            code: CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly,
+          });
+        }
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject(
+          ending === "is removed"
+            ? { code: 404 }
+            : { access: { type: "participant", role: "view" } },
+        );
+      });
+    },
+  );
+};
 
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("chat thread shares (postgres)", () => {
@@ -1005,13 +2079,17 @@ if (!databaseUrl || !runPostgresTests) {
     test("a reader through a share must reach every matter the owner pinned", async () => {
       await withFixture(async (fixture) => {
         const thread = await matterThread(fixture);
-        await share(fixture, thread, "colleague", "view");
-        await shareWithMatter(fixture, thread, "view");
-        // The owner pins a matter the colleague cannot open.
+        // Pinned before the thread is shared: once it is, no pin may name a
+        // matter someone it is shared with cannot open.
+        await assign(fixture, "colleague", fixture.otherMatter);
         await fixture.db
           .update(chatThreads)
           .set({ contextMatterIds: [fixture.otherMatter] })
           .where(eq(chatThreads.id, thread.threadId));
+        await share(fixture, thread, "colleague", "view");
+        await shareWithMatter(fixture, thread, "view");
+        // The colleague loses the pinned matter.
+        await unassign(fixture, "colleague", fixture.otherMatter);
 
         expect(await visibleRows(fixture, "colleague", thread)).toMatchObject({
           threads: [],
@@ -1167,4 +2245,19 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
   });
+
+  describe("co-working in a shared chat thread (postgres)", coworkTests);
+  describe(
+    "acting on another co-worker's turn and queued messages (postgres)",
+    turnActionsTests,
+  );
+  describe(
+    "what a turn of a shared thread draws on (postgres)",
+    contextModeTests,
+  );
+  describe(
+    "ending a co-worker's part of a shared thread (postgres)",
+    endingTests,
+  );
+  describe("after co-working is taken away (postgres)", revokedCoworkTests);
 }

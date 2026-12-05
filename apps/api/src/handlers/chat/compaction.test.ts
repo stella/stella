@@ -809,12 +809,27 @@ Continue drafting the termination analysis.
           modelOptions: {},
           provider: "openai",
         });
-        const forModel = () => ({ captureError, forModel, middleware });
+        const middlewareFor = () => middleware;
+        const forModel = () => ({
+          captureError,
+          captureUnsentEnd,
+          forModel,
+          middlewareFor,
+          openRequest,
+        });
         const captureError = (error: unknown) => capturedErrors.push(error);
+        const captureUnsentEnd = () => undefined;
+        const openRequest = () => undefined;
         const middleware = { name: "compaction-deadline-test" };
         const options = {
           abortSignal: new AbortController().signal,
-          aiAnalytics: { captureError, forModel, middleware },
+          aiAnalytics: {
+            captureError,
+            captureUnsentEnd,
+            forModel,
+            middlewareFor,
+            openRequest,
+          },
           summaryDeadlineMs: 40,
           organizationId: toSafeId<"organization">("org_compaction"),
           admission: testModelAdmission(
@@ -917,14 +932,27 @@ Continue drafting the termination analysis.
       provider: "openai",
     });
     const middleware = { name: "record-compaction-model" };
+    const middlewareFor = () => middleware;
     const forModel = (model: { modelId: string }) => {
       meteredModelIds.push(model.modelId);
-      return { captureError: () => undefined, forModel, middleware };
+      return {
+        captureError: () => undefined,
+        captureUnsentEnd: () => undefined,
+        openRequest: () => undefined,
+        forModel,
+        middlewareFor,
+      };
     };
 
     const compacted = await compactModelMessagesForModel({
       abortSignal: AbortSignal.timeout(1000),
-      aiAnalytics: { captureError: () => undefined, forModel, middleware },
+      aiAnalytics: {
+        captureError: () => undefined,
+        captureUnsentEnd: () => undefined,
+        openRequest: () => undefined,
+        forModel,
+        middlewareFor,
+      },
       messages: [
         { role: "user", content: "old request ".repeat(80) },
         { role: "assistant", content: "old response ".repeat(80) },

@@ -17,6 +17,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import {
   countReconciliationItems,
   countTerminalReconciliationItemsBySlice,
@@ -160,6 +161,7 @@ test("lost source ownership supersedes every reconciliation mutation without cha
         },
       ],
       now,
+      listingObservedAt: now,
     }),
   ).toEqual({ outcome: "superseded" });
   expect(
@@ -169,6 +171,7 @@ test("lost source ownership supersedes every reconciliation mutation without cha
       slice: SLICE,
       listedIdentityKeys: [],
       limit: 10,
+      proofObservedAt: now,
     }),
   ).toEqual({ outcome: "superseded" });
   expect(
@@ -208,6 +211,7 @@ test.each(Object.values(RECONCILIATION_ITEM_STATUS))(
       payload: PAYLOAD,
       status,
       attempts: 6,
+      firstSeenAt: new Date(now.getTime() - DAY_IN_MS),
       nextAttemptAt: status === RECONCILIATION_ITEM_STATUS.PARKED ? now : null,
     };
     await db.insert(caseLawReconciliationItems).values([
@@ -256,6 +260,7 @@ test.each(Object.values(RECONCILIATION_ITEM_STATUS))(
       slice: SLICE,
       listedIdentityKeys: ["document:listed"],
       limit: 1,
+      proofObservedAt: now,
     };
     for (const removed of [1, 1, 0]) {
       expect(await pruneUnlistedReconciliationItems(scopedDb, input)).toEqual({
@@ -773,7 +778,7 @@ const contentRevision = (payload: unknown) => {
   return payload.content;
 };
 
-test("position-only listing movement keeps retry state and unchanged visits do not rewrite payloads", async () => {
+test("coordinates preserve retry state within a slice, and a publication slice move reopens it", async () => {
   const sourceId = await seedSource();
   const now = new Date("2026-10-02T12:00:00Z");
   const payload = { content: "decision", position: 1 };
@@ -781,7 +786,7 @@ test("position-only listing movement keeps retry state and unchanged visits do n
     sourceId,
     leaseToken: LEASE_TOKEN,
     identityKey: DOCUMENT_KEY,
-    slice: SLICE,
+    slice: "0000pub:2026-09",
     payload,
     revisionOf: contentRevision,
     now,
@@ -796,10 +801,11 @@ test("position-only listing movement keeps retry state and unchanged visits do n
     leaseToken: LEASE_TOKEN,
     revisionOf: contentRevision,
     now,
+    listingObservedAt: now,
     items: [
       {
         identityKey: DOCUMENT_KEY,
-        slice: SLICE,
+        slice: "0000pub:2026-09",
         payload: { content: "decision", position: 2 },
       },
     ],
@@ -810,6 +816,7 @@ test("position-only listing movement keeps retry state and unchanged visits do n
   }
   expect(await readRow(sourceId, DOCUMENT_KEY)).toEqual({
     ...before,
+    listingObservedAt: now,
     payload: { content: "decision", position: 2 },
   });
   await refreshTrackedReconciliationItems(scopedDb, {
@@ -817,19 +824,186 @@ test("position-only listing movement keeps retry state and unchanged visits do n
     leaseToken: LEASE_TOKEN,
     revisionOf: contentRevision,
     now,
+    listingObservedAt: now,
     items: [
       {
         identityKey: DOCUMENT_KEY,
-        slice: "moved",
+        slice: "0000pub:2026-09-01",
         payload: { content: "decision", position: 2 },
       },
     ],
   });
   const moved = await readRow(sourceId, DOCUMENT_KEY);
-  expect(moved?.slice).toBe("moved");
+  expect(moved?.slice).toBe("0000pub:2026-09-01");
   expect(moved?.payload).toEqual({ content: "decision", position: 2 });
   expect(moved?.attempts).toBe(before.attempts);
-  expect(moved?.status).toBe(before.status);
+  expect(moved).toMatchObject({
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    nextAttemptAt: now,
+    lastError: null,
+    lastAttemptAt: null,
+    revivalCount: before.revivalCount,
+  });
+});
+
+test("a double listing reopens only the winning slice move and a withdrawn owner can be recreated", async () => {
+  const sourceId = await seedSource();
+  const startedAt = new Date("2026-10-02T12:00:00Z");
+  const later = new Date("2026-10-02T12:01:00Z");
+  const peer = "0000pub:2026-09-first";
+  const owner = "0000pub:2026-09-01";
+  const payload = { content: "same decision", position: 1 };
+  const lease = { sourceId, leaseToken: LEASE_TOKEN };
+  const revision = { ...lease, revisionOf: contentRevision };
+  const coordinate = { identityKey: DOCUMENT_KEY, payload };
+  const list = async (slice: string, listingObservedAt: Date) =>
+    await refreshTrackedReconciliationItems(scopedDb, {
+      ...revision,
+      now: listingObservedAt,
+      listingObservedAt,
+      items: [{ ...coordinate, slice }],
+    });
+  const retire = async (slice: string, now: Date) =>
+    await retireReconciliationItem(scopedDb, {
+      ...revision,
+      ...coordinate,
+      slice,
+      now,
+      errorTag: "unkeyable",
+    });
+  const withdraw = async (slice: string) =>
+    await pruneUnlistedReconciliationItems(scopedDb, {
+      ...lease,
+      slice,
+      listedIdentityKeys: [],
+      limit: 1,
+      proofObservedAt: later,
+    });
+  const version = async () =>
+    (
+      await db
+        .select({ version: sql<string>`xmin::text` })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+        .limit(1)
+    ).at(0)?.version;
+
+  await retire(peer, startedAt);
+  expect(await list(owner, startedAt)).toMatchObject({
+    outcome: "refreshed",
+    refreshedIdentityKeys: new Set([DOCUMENT_KEY]),
+  });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
+    slice: owner,
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    listingObservedAt: startedAt,
+  });
+  await retire(owner, startedAt);
+  const owned = await readRow(sourceId, DOCUMENT_KEY);
+  const ownedVersion = await version();
+  expect(ownedVersion).toBeDefined();
+  expect(await list(peer, later)).toMatchObject({
+    outcome: "refreshed",
+    trackedIdentityKeys: new Set([DOCUMENT_KEY]),
+    refreshedIdentityKeys: new Set(),
+    accountedByOwnerIdentityKeys: new Set([DOCUMENT_KEY]),
+  });
+  expect(await list(owner, later)).toMatchObject({
+    outcome: "refreshed",
+    refreshedIdentityKeys: new Set(),
+  });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toEqual(owned);
+  expect(await version()).toBe(ownedVersion);
+
+  expect(await withdraw(peer)).toEqual({ outcome: "pruned", removed: 0 });
+  expect(await withdraw(owner)).toEqual({ outcome: "pruned", removed: 1 });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toBeUndefined();
+  expect(await list(peer, later)).toMatchObject({
+    outcome: "refreshed",
+    trackedIdentityKeys: new Set(),
+  });
+  await parkReconciliationItem(scopedDb, {
+    ...revision,
+    ...coordinate,
+    slice: peer,
+    now: later,
+    listingObservedAt: later,
+    errorTag: "detail-unavailable",
+  });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
+    slice: peer,
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    listingObservedAt: later,
+  });
+});
+
+test("a locked revision mismatch refuses the entire refresh batch with a typed conflict", async () => {
+  const sourceId = await seedSource();
+  const now = new Date("2026-10-02T12:00:00Z");
+  const lease = { sourceId, leaseToken: LEASE_TOKEN };
+  const revision = { ...lease, revisionOf: contentRevision };
+  const coordinates = [DOCUMENT_KEY, DOCKET_KEY].map((identityKey) => ({
+    identityKey,
+    slice: SLICE,
+    payload: { content: "unchanged" },
+  }));
+  await Promise.all(
+    coordinates.map(
+      async (coordinate) =>
+        await retireReconciliationItem(scopedDb, {
+          ...revision,
+          ...coordinate,
+          now,
+          errorTag: "unkeyable",
+        }),
+    ),
+  );
+  const mismatch: ScopedDb = async (work) =>
+    await scopedDb(
+      async (tx) =>
+        await work(
+          new Proxy(tx, {
+            get(target, property, receiver) {
+              if (property === "execute") {
+                return async (query: Parameters<Transaction["execute"]>[0]) => {
+                  await target
+                    .update(caseLawReconciliationItems)
+                    .set({ payloadHash: "f".repeat(64) })
+                    .where(
+                      and(
+                        eq(caseLawReconciliationItems.sourceId, sourceId),
+                        eq(
+                          caseLawReconciliationItems.identityKey,
+                          DOCUMENT_KEY,
+                        ),
+                      ),
+                    );
+                  return await target.execute(query);
+                };
+              }
+              const value: unknown = Reflect.get(target, property, receiver);
+              return value;
+            },
+          }),
+        ),
+    );
+  const result = await refreshTrackedReconciliationItems(mismatch, {
+    ...revision,
+    now,
+    listingObservedAt: now,
+    items: coordinates.map((coordinate) => ({
+      ...coordinate,
+      payload: { content: "corrected" },
+    })),
+  });
+  expect(result).toMatchObject({
+    outcome: "revision-conflict",
+    error: expect.any(ConcurrentModificationError),
+  });
+  expect(await readRow(sourceId, DOCKET_KEY)).toMatchObject({
+    payload: { content: "unchanged" },
+    status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+  });
 });
 
 test("park and retire reject stale projections using the persisted hash, including legacy null hashes", async () => {
@@ -888,6 +1062,7 @@ test("terminal corrections preserve attempts and stop reviving after two failed 
       leaseToken: LEASE_TOKEN,
       revisionOf: contentRevision,
       now,
+      listingObservedAt: now,
       items: [{ identityKey: DOCUMENT_KEY, slice: SLICE, payload }],
     });
     expect(result.outcome).toBe("refreshed");

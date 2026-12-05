@@ -12,12 +12,16 @@ export type ModelRateAmounts = {
   outputPerMTok: number;
   /**
    * Normalized ledger units per 1M cached input tokens, when the provider
-   * offers a cache-read adjustment. Falls back to `inputPerMTok` when absent.
+   * offers a cache-read adjustment. `0` means the provider bills cache reads
+   * at no charge; absent means no published cache-read price, and usage
+   * falls back to `inputPerMTok`.
    */
   cachedInputPerMTok?: number;
   /**
-   * Normalized ledger units per 1M tokens written to a prompt cache. Falls
-   * back to `inputPerMTok` when absent.
+   * Normalized ledger units per 1M tokens written to a prompt cache. `0`
+   * means the provider bills cache writes at no charge (Amazon Bedrock Nova);
+   * absent means no published cache-write price, and usage falls back to
+   * `inputPerMTok`.
    */
   cachedWriteInputPerMTok?: number;
 };

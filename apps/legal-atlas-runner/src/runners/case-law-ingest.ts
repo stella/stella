@@ -68,7 +68,9 @@ import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
   recordSourceReportedTotalUnreadable,
+  runSourceStoredTotalMaintenanceTurn,
   setSourceReportedTotal,
+  SOURCE_STORED_TOTAL_GLOBAL_SPACING,
   sourceTotalOriginOf,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/search-index";
@@ -121,8 +123,11 @@ import {
   type CycleCadence,
   cycleMadeProgress,
   type CycleResult,
+  type FailureRun,
   INITIAL_CADENCE_STREAKS,
+  NO_FAILURE_RUN,
   stepCadence,
+  stepLoopWait,
 } from "./cycle-progress";
 import {
   createIngestionAlertHealth,
@@ -221,8 +226,6 @@ type SourceDef = {
 };
 
 const HEARTBEAT_PATH = "/tmp/ingestion.lock";
-/** Base of the failure backoff, and the cadence a healthy adapter runs at. */
-const CYCLE_DELAY_MS = CYCLE_CADENCE_DELAY_MS[CYCLE_CADENCE.FAST];
 const HEALTH_INTERVAL_MS = 30_000;
 const SUSTAINED_FAILURE_THRESHOLD = 5;
 const SEARCH_INDEX_INTERVAL_MS = 10_000;
@@ -809,8 +812,8 @@ const runOneCycle = async (
 
 const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
   await withExceptionScope({ type: "ingestion", adapterKey }, async () => {
-    /** Separate counter for backoff; not reset by the alert threshold. */
-    let backoffFailures = 0;
+    /** The failure run for backoff; not reset by the alert threshold. */
+    let failureRun: FailureRun = NO_FAILURE_RUN;
     /** Quiet and unproductive streaks; drive the inter-cycle delay. */
     let streaks: CadenceStreaks = INITIAL_CADENCE_STREAKS;
     let cadence: CycleCadence = CYCLE_CADENCE.FAST;
@@ -870,10 +873,9 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
           const madeProgress = cycleMadeProgress(cycle);
           finishedCycle = cycle;
 
-          if (outcome === CYCLE_OUTCOME.FAILED && !madeProgress) {
-            backoffFailures++;
-          } else {
-            backoffFailures = 0;
+          // A failed cycle that advanced nothing extends the failure run
+          // (`stepLoopWait`) and folds no cadence evidence.
+          if (outcome !== CYCLE_OUTCOME.FAILED || madeProgress) {
             // How the cycle ended does not decide the cadence; what it wrote
             // does. An adapter whose page budget outlasts its cycle deadline
             // times out every cycle, so keying the cadence on a clean outcome
@@ -883,7 +885,11 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
             streaks = step.streaks;
             if (step.cadence !== cadence) {
               cadence = step.cadence;
-              logInfo(`[${adapterKey}] ${CADENCE_ENTRY_MESSAGE[cadence]}`);
+              const message =
+                cycle.holdCheckpointStopKind === undefined
+                  ? CADENCE_ENTRY_MESSAGE[cadence]
+                  : "Listing checkpoint held; switching to hourly polling";
+              logInfo(`[${adapterKey}] ${message}`);
             }
             if (step.unproductiveRescan) {
               logger.error("case_law.ingestion.unproductive_rescan", {
@@ -903,7 +909,6 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
           pagesProcessed: 0,
           cursorAdvanced: false,
         };
-        backoffFailures++;
         const msg = error instanceof Error ? error.message : String(error);
         if (isTransientConnectionError(error)) {
           logError(`[${adapterKey}] DB connection error (will retry): ${msg}`);
@@ -948,18 +953,21 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
       }
 
       writeHeartbeat();
-      // Failure backoff wins when active (5s, 10s, 20s, 40s, cap 60s).
-      // Otherwise the cadence the last returned cycle earned.
-      let delayMs = CYCLE_CADENCE_DELAY_MS[cadence];
-      if (leaseBusy) {
-        delayMs = CYCLE_DELAY_MS;
-      } else if (backoffFailures > 0) {
-        delayMs = backoffDelay(backoffFailures, {
-          baseMs: CYCLE_DELAY_MS,
-          maxMs: 60_000,
-        });
+      // Failure backoff wins when active, by why the latest cycle stopped;
+      // otherwise the cadence the last returned cycle earned.
+      if (finishedCycle === null && !leaseBusy) {
+        panic("A loop pass ended with neither a cycle nor a busy lease");
       }
-      await Bun.sleep(delayMs);
+      const wait = stepLoopWait({
+        run: failureRun,
+        pass:
+          finishedCycle === null
+            ? { type: "lease-busy" }
+            : { type: "cycle", cycle: finishedCycle },
+        cadenceDelayMs: CYCLE_CADENCE_DELAY_MS[cadence],
+      });
+      failureRun = wait.run;
+      await Bun.sleep(wait.delayMs);
     }
   });
 
@@ -1592,7 +1600,13 @@ export const runCaseLawIngest = async (
             case "misconfigured":
               return { turn: RECONCILIATION_TURN.MISCONFIGURED };
             case "aborted":
-              return { turn: RECONCILIATION_TURN.ABORTED };
+              return outcome.cause?.type === "lease-lost"
+                ? {
+                    turn: RECONCILIATION_TURN.LEASE_LOST,
+                    leaseRenewalUnconfirmed:
+                      outcome.cause.reason === "unconfirmed",
+                  }
+                : { turn: RECONCILIATION_TURN.ABORTED };
             default: {
               outcome satisfies never;
               return panic(
@@ -1621,6 +1635,7 @@ export const runCaseLawIngest = async (
             `worked=${summary.worked} ` +
             `idle=${summary.idle} ` +
             `leased=${summary.leased} ` +
+            `leaseLost=${summary.leaseLost} ` +
             `misconfigured=${summary.misconfigured} ` +
             `listed=${summary.listed} ` +
             `keyable=${summary.keyable} ` +
@@ -1714,9 +1729,29 @@ export const runCaseLawIngest = async (
     });
   })();
 
+  // Stored counts: one refresh turn per pass on a deadline of its own, so a
+  // count does not wait for a cycle that happens to end with time to spare.
+  // The cycle-tail refresh stays; the global spacing keeps the two apart.
+  const storedTotalLoop = (async () => {
+    while (true) {
+      if (isDraining()) {
+        return;
+      }
+      await Bun.sleep(SOURCE_STORED_TOTAL_GLOBAL_SPACING);
+      if (isDraining()) {
+        return;
+      }
+      // The turn observes its own failures and returns how it ended.
+      await runSourceStoredTotalMaintenanceTurn(getStoredTotalMaintenance(), {
+        abortEarlyOn: [drainController.signal],
+      });
+    }
+  })();
+
   await Promise.all([
     ...adapterLoops,
     healthLoop,
+    storedTotalLoop,
     searchIndexLoop,
     citationResolutionLoop,
     citationAuthorityLoop,

@@ -284,6 +284,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Terminal billing replay receipt; current membership gates access and the row cascades with account or organization deletion.",
   "account_audit_logs.user_id":
     "User-owned account audit history; matter and organization removal do not erase the user account or grant membership.",
+  "security_email_log.user_id":
+    "Account-scoped security email dispatch metadata; matter and organization removal do not erase the user account or grant membership.",
   "sso_provider.user_id":
     "Who registered the organization's SSO provider; the provider belongs to the organization, the attribution grants no membership or authority, and account deletion clears it.",
   "organization_sso_domain.created_by":

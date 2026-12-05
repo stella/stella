@@ -66,8 +66,8 @@ import { bindApprovedMcpAuditContext } from "@/api/mcp/context";
 import type { McpRequestContext } from "@/api/mcp/context";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import {
+  classifyHandlerRefusal,
   projectMcpRefusal,
-  statusCodeToErrorCode,
 } from "@/api/mcp/error-codes";
 import type { McpValidationIssue } from "@/api/mcp/error-codes";
 import {
@@ -777,6 +777,14 @@ const statusResponseMessage = (response: unknown): string => {
   return "The capability handler rejected the request";
 };
 
+const retryAfterMsOf = (responseBody: unknown): number | undefined =>
+  isRecord(responseBody) &&
+  typeof responseBody["retryAfterMs"] === "number" &&
+  Number.isFinite(responseBody["retryAfterMs"]) &&
+  responseBody["retryAfterMs"] >= 0
+    ? responseBody["retryAfterMs"]
+    : undefined;
+
 /** Map a safe-handler `status(code, body)` response onto the error envelope. */
 const mapStatusResponse = (
   statusCode: number,
@@ -793,12 +801,7 @@ const mapStatusResponse = (
           ? responseBody["hint"]
           : refusal.hint,
       retryable: refusal.retryable,
-      retryAfterMs:
-        typeof responseBody["retryAfterMs"] === "number" &&
-        Number.isFinite(responseBody["retryAfterMs"]) &&
-        responseBody["retryAfterMs"] >= 0
-          ? responseBody["retryAfterMs"]
-          : undefined,
+      retryAfterMs: retryAfterMsOf(responseBody),
       contactUrl:
         typeof responseBody["contactUrl"] === "string"
           ? responseBody["contactUrl"]
@@ -814,7 +817,12 @@ const mapStatusResponse = (
   ) {
     return searchIndexUnavailableEnvelope();
   }
-  const code = statusCodeToErrorCode(statusCode);
+  const code = classifyHandlerRefusal(
+    statusCode,
+    isRecord(responseBody) && typeof responseBody["code"] === "string"
+      ? responseBody["code"]
+      : undefined,
+  );
   const message = statusResponseMessage(responseBody);
   if (code === "internal_error") {
     return structuredErrorResult({
@@ -832,6 +840,9 @@ const mapStatusResponse = (
           : undefined,
       message,
       issues: isRecord(responseBody) ? responseBody["issues"] : undefined,
+      attachments: isRecord(responseBody)
+        ? responseBody["attachments"]
+        : undefined,
       hint:
         isRecord(responseBody) && typeof responseBody["hint"] === "string"
           ? responseBody["hint"]
@@ -840,6 +851,7 @@ const mapStatusResponse = (
         isRecord(responseBody) && typeof responseBody["retryable"] === "boolean"
           ? responseBody["retryable"]
           : undefined,
+      retryAfterMs: retryAfterMsOf(responseBody),
     }),
   );
 };

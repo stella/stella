@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
@@ -72,6 +72,8 @@ type ListClausesProps = {
     limit?: number;
     cursor?: string;
   };
+  /** Keep the page to these clauses. */
+  ids?: readonly SafeId<"clause">[] | undefined;
 };
 
 /** Build a prefix `tsquery` (`term:* & term:* …`) from raw user input so
@@ -93,12 +95,17 @@ export const listClausesHandler = async function* ({
   safeDb,
   organizationId,
   query,
+  ids,
 }: ListClausesProps) {
   const limit = normalizeTenantPageLimit(
     query.limit ?? LIMITS.clausesPageSizeDefault,
   );
 
   const conditions = [eq(clauses.organizationId, organizationId)];
+
+  if (ids !== undefined) {
+    conditions.push(inArray(clauses.id, [...ids]));
+  }
 
   if (query.categoryId) {
     conditions.push(eq(clauses.categoryId, query.categoryId));

@@ -12,10 +12,13 @@ import {
   createMembershipSafeDb,
   createMembershipScopedDb,
 } from "@/api/db/scoped";
+import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
+import { fileDeliverySchema } from "@/api/lib/file-delivery/delivery";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const EXPORT_ID = Bun.randomUUIDv7();
@@ -49,10 +52,7 @@ const createSchema = v.intersect([
 const latestSchema = v.strictObject({ latest: v.nullable(statusSchema) });
 const downloadSchema = v.strictObject({
   id: v.string(),
-  download: v.strictObject({
-    downloadUrl: v.string(),
-    expiresAt: v.string(),
-  }),
+  download: fileDeliverySchema,
 });
 
 const parsePayload = (
@@ -94,8 +94,10 @@ describe.skipIf(!postgresTestsEnabled)(
       `export-handler-org-${suffix}`,
     );
     let context: McpRequestResources;
+    let store: ReturnType<typeof startFakeS3>;
 
     beforeAll(async () => {
+      store = startFakeS3();
       await rootDb.insert(user).values([
         { id: userId, name: "Export caller", email: `${userId}@test.local` },
         {
@@ -165,6 +167,7 @@ describe.skipIf(!postgresTestsEnabled)(
     });
 
     afterAll(async () => {
+      store.stop();
       await rootDb
         .delete(accountAuditLogs)
         .where(inArray(accountAuditLogs.userId, [userId, otherUserId]));
@@ -215,12 +218,14 @@ describe.skipIf(!postgresTestsEnabled)(
         },
       });
 
+      const objectKey = `account-exports/${userId}/${EXPORT_ID}/archive.zip`;
+      store.put(envBase.S3_BUCKET, objectKey, "archive");
       await rootDb
         .update(accountExports)
         .set({
           status: "ready",
           expiresAt: READY_AT,
-          objectKey: `account-exports/${userId}/${EXPORT_ID}/archive.zip`,
+          objectKey,
         })
         .where(
           and(
@@ -234,13 +239,15 @@ describe.skipIf(!postgresTestsEnabled)(
       expect(download.isError).not.toBe(true);
       const downloadPayload = parsePayload(download);
       expect(v.safeParse(downloadSchema, downloadPayload).success).toBe(true);
-      expect(downloadPayload).toEqual({
+      expect(downloadPayload).toMatchObject({
         id: EXPORT_ID,
         download: {
           downloadUrl: expect.stringContaining(
             `/me/data-exports/${EXPORT_ID}/download`,
           ),
           expiresAt: READY_AT.toISOString(),
+          fileName: `personal-data-${EXPORT_ID}.zip`,
+          sizeBytes: 7,
         },
       });
 

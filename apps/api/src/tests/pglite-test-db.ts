@@ -315,6 +315,8 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "stored_total_next_refresh_at",
   "stored_total_held_since",
   "stored_total_warned_slot",
+  "stored_total_last_outcome",
+  "stored_total_last_outcome_since",
   "import_snapshot_date",
 ] as const;
 

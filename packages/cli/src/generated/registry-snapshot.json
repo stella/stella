@@ -22,7 +22,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 26936,
-          "description": "Opaque cursor from a previous search call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -105,7 +105,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous fetch call to read the next window of text"
+          "description": "nextCursor from the previous window"
         }
       }
     },
@@ -174,31 +174,38 @@
     "cli": {
       "command": ["matter", "list"],
       "scope": "read",
-      "itemsKey": "matters",
-      "singleReadWhen": "matter_id"
+      "itemsKey": "matters"
     },
     "name": "list_matters",
-    "description": "List the matters you can access, or get one matter's overview. Omit matter_id to list accessible matters (filter with status, page with cursor); list first when the user does not name a matter or you need matter IDs for follow-up tools. Pass matter_id to return that matter's overview instead: counts, recent entities, linked contacts, and members.",
+    "description": "List the matters you can access (filter with status, page with cursor); list first when the user does not name a matter or you need matter IDs for follow-up tools. detail \"full\" adds the matter's overview: counts, recent entities, linked contacts, and members.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "matter_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Matter ID to return a single matter's overview; omit to list matters"
+          "description": "full: one id in ids"
         },
         "status": {
           "enum": ["active", "all"],
           "type": "string",
-          "description": "Filter by matter status (list mode)"
+          "description": "Default active; all with ids"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max matters to return (list mode). Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max matters to return. Use a JSON number; a value outside the range is clamped to it.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -208,7 +215,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_matters call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -237,6 +244,10 @@
               },
               "createdAt": {
                 "type": "string"
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -254,104 +265,9 @@
         },
         "nextStep": {
           "type": "string"
-        },
-        "contactsOverflow": {
-          "type": "boolean"
-        },
-        "matter": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "reference": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string"
-            },
-            "clientName": {
-              "type": ["string", "null"]
-            }
-          },
-          "required": ["id", "name", "reference", "status", "clientName"]
-        },
-        "overview": {
-          "type": "object",
-          "properties": {
-            "entityCount": {
-              "type": "number"
-            },
-            "documentCount": {
-              "type": "number"
-            },
-            "taskCount": {
-              "type": "number"
-            },
-            "recentEntities": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          },
-          "required": [
-            "entityCount",
-            "documentCount",
-            "taskCount",
-            "recentEntities"
-          ]
-        },
-        "contacts": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "workspaceContactId": {
-                "type": "string"
-              },
-              "contactId": {
-                "type": "string"
-              },
-              "displayName": {
-                "type": "string"
-              },
-              "role": {
-                "type": "string"
-              },
-              "type": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "workspaceContactId",
-              "contactId",
-              "displayName",
-              "role",
-              "type"
-            ]
-          }
-        },
-        "members": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "userId": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": ["userId", "name"]
-          }
         }
-      }
+      },
+      "required": ["matters", "nextCursor"]
     },
     "annotations": {
       "title": "List matters",
@@ -393,7 +309,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous search_across_matters call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -1072,6 +988,7 @@
       }
     },
     "outputSchema": {
+      "description": "In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
       "type": "object",
       "properties": {
         "code": {
@@ -1220,19 +1137,19 @@
     "description": "Read a document's content, found anywhere in your accessible matters. DOCX files are converted to Markdown with structure preserved (headings, tables, lists); other formats return their extracted plain text. Use after search_across_matters. Long documents are returned in windows; pass the returned nextCursor back as cursor to read more.",
     "inputSchema": {
       "type": "object",
-      "required": ["entity_id"],
+      "required": ["document_id"],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Entity ID"
+          "description": "Document ID"
         },
         "cursor": {
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous call to read the next window of text"
+          "description": "nextCursor from the previous window"
         }
       }
     },
@@ -1306,7 +1223,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_case_law_decision",
-    "description": "Read `decision_ids[]` in order; `page`: `max_chars` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. `full: true` returns whole text up to 200000 chars. `query`: matches/neighbours/deep links; matches.resumeAfter continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. `include` selects fields; []: text/identity only.",
+    "description": "Read `decision_ids[]` in order; `page`: `max_chars` window. Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as text_version; versionChanged flags text changes. `full: true` returns whole text up to 200000 chars. `query`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers may be bounded by 2048 edges). All citations: read_case_law_citations. One id adds outline. `include` selects fields; []: text/identity only.",
     "inputSchema": {
       "type": "object",
       "required": ["decision_ids"],
@@ -1364,10 +1281,11 @@
           "maxLength": 256,
           "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
         },
-        "resume_after": {
+        "matches_cursor": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 128,
-          "description": "matches.resumeAfter of a previous query; pass the same query and section, one decision id."
+          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
         },
         "section": {
           "enum": ["court_reasoning"],
@@ -1496,7 +1414,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_case_law_citations call to read the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -3352,7 +3270,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_statute",
-    "description": "Read one statute by ELI as it stood on a date: `as_of` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, `pendingChanges` (publisher-stated future or undated effects), `versions` (the newest page of the work's consolidations, with `amendedBy` effects), `outline` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages omit outline and versions; pass the returned nextCursor back as cursor to read more. A source that bars AI use of its wording still answers with metadata, versions and outline, and `textWithheldReason` in place of the text. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
+    "description": "Read one statute by ELI as it stood on a date: `as_of` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, `pendingChanges` (publisher-stated future or undated effects), `versions` (the newest page of the work's consolidations, with `amendedBy` effects), `outline` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and `textWithheldReason` in place of the text. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     "inputSchema": {
       "type": "object",
       "required": ["eli"],
@@ -3383,7 +3301,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_statute call to read the next window of statute text"
+          "description": "nextCursor from the previous window"
         }
       }
     },
@@ -3542,7 +3460,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_statute_provisions",
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or document_id from read_provision_history for an exact consolidation. document_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
     "inputSchema": {
       "type": "object",
       "required": ["items"],
@@ -3575,7 +3493,7 @@
                 "maxLength": 10,
                 "description": "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it for the text in force today."
               },
-              "document_id": {
+              "consolidation_id": {
                 "type": "string",
                 "format": "uuid",
                 "description": "Exact consolidation handle returned as documentId by read_provision_history"
@@ -3777,7 +3695,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous read_provision_history call to read the next page"
+          "description": "nextCursor from the previous page"
         },
         "text_cursor": {
           "type": "string",
@@ -4012,7 +3930,7 @@
           "items": {
             "type": "object",
             "properties": {
-              "documentId": {
+              "guidanceId": {
                 "type": "string"
               },
               "documentClass": {
@@ -4076,7 +3994,7 @@
               }
             },
             "required": [
-              "documentId",
+              "guidanceId",
               "documentClass",
               "notice",
               "issuer",
@@ -4111,16 +4029,16 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "read_guidance",
-    "description": "Read one regulator guidance document (data-protection, labour, tax or administrative) by document_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as the publisher states it, source_url, the attribution and any conditions to show with it, and its text. When you summarize this text, show attribution.text and any attribution.summaryDisclaimer with the summary. textState says why text is null: withheld_by_source_setting or not_extracted; use source_url then. Pass nextCursor back as cursor to read more.",
+    "description": "Read one regulator guidance document (data-protection, labour, tax or administrative) by guidance_id. It is guidance, not a court decision. Returns the issuer, kind, reference, issue date, validity as the publisher states it, source_url, the attribution and any conditions to show with it, and its text. When you summarize this text, show attribution.text and any attribution.summaryDisclaimer with the summary. textState says why text is null: withheld_by_source_setting or not_extracted; use source_url then. Pass nextCursor back as cursor to read more.",
     "inputSchema": {
       "type": "object",
-      "required": ["document_id"],
+      "required": ["guidance_id"],
       "additionalProperties": false,
       "properties": {
-        "document_id": {
+        "guidance_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Guidance document id, as search_guidance returns it in documentId"
+          "description": "Guidance id, as search_guidance returns it in guidanceId"
         },
         "cursor": {
           "type": "string",
@@ -4139,7 +4057,7 @@
         "guidance": {
           "type": "object",
           "properties": {
-            "documentId": {
+            "guidanceId": {
               "type": "string"
             },
             "documentClass": {
@@ -4255,7 +4173,7 @@
             }
           },
           "required": [
-            "documentId",
+            "guidanceId",
             "documentClass",
             "notice",
             "issuer",
@@ -4291,7 +4209,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "resolve_case_law_decision",
-    "description": "Resolve docket/ECLI; descriptions: search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve a docket number or ECLI to one decision; to find decisions by description use search_case_law. CZ/SK court in identifier constrains it. otherCourtCandidates are DIFFERENT decisions at other courts; ask user to choose. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, not text; read_case_law_decision reads it; ambiguous: candidates; incomplete_identifier: missing parts; country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
     "inputSchema": {
       "type": "object",
       "required": ["country", "identifier"],
@@ -4588,7 +4506,7 @@
       "required": ["status"]
     },
     "annotations": {
-      "title": "Resolve a case-law citation",
+      "title": "Resolve a decision by docket or ECLI",
       "destructiveHint": false,
       "readOnlyHint": true,
       "openWorldHint": false
@@ -4970,26 +4888,33 @@
     "cli": {
       "command": ["template", "list"],
       "scope": "templates",
-      "itemsKey": "templates",
-      "singleReadWhen": "template_id"
+      "itemsKey": "templates"
     },
     "name": "list_templates",
-    "description": "List the organization's document templates (NDAs, powers of attorney, leases), or pass template_id for one template's full field configuration, named conditions and formula fields. Listing returns each template's id, name, field count, tags and usage guidance: use one whose whenToUse matches the request; skip any whose whenNotToUse applies. The configuration is in the shape configure_template_fields accepts (see stella://reference/template-fields), and the response carries that call to make next. `arrays` marks {% for %} fields as arrays of objects, not dotted keys.",
+    "description": "List the organization's document templates (NDAs, powers of attorney, leases). Use one whose whenToUse matches the request; skip any whose whenNotToUse applies. detail \"full\" adds the template's full field configuration, named conditions and formula fields, in the shape configure_template_fields accepts (see stella://reference/template-fields), and the response carries that call to make next. `arrays` marks {% for %} fields as arrays of objects, not dotted keys.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "template_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Template id for field details; omit to list"
+          "description": "full: one id in ids"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Page size (list mode). Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Page size. Use a JSON number; a value outside the range is clamped to it.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -5031,6 +4956,10 @@
               },
               "whenNotToUse": {
                 "type": ["string", "null"]
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -5045,177 +4974,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "name": {
-          "type": "string"
-        },
-        "fields": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "visibleWhen": {
-                "type": ["string", "null"]
-              },
-              "label": {
-                "type": "string"
-              },
-              "input_type": {
-                "type": "string"
-              },
-              "required": {
-                "type": "boolean"
-              },
-              "hint": {
-                "type": "string"
-              },
-              "options": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "validation": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "source": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "options_from": {
-                "type": "string"
-              },
-              "date_format": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "required": [
-              "path",
-              "visibleWhen",
-              "input_type",
-              "required",
-              "source"
-            ]
-          }
-        },
-        "conditions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "kind": {
-                "examples": ["asked", "rule", "ai"],
-                "type": "string"
-              },
-              "condition": {
-                "type": "string"
-              },
-              "prompt": {
-                "type": "string"
-              }
-            },
-            "required": ["path", "kind"]
-          }
-        },
-        "computed": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "formula": {
-                "type": "string"
-              }
-            },
-            "required": ["path", "formula"]
-          }
-        },
-        "arrays": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "itemFieldPaths": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "itemAliases": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "required": ["path", "itemFieldPaths", "itemAliases"]
-          }
-        },
-        "warnings": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "code": {
-                "examples": [
-                  "unaliased_item_path",
-                  "row_block_across_rows",
-                  "split_marker",
-                  "condition_removes_input",
-                  "registry_configuration_required",
-                  "unmatched_lookup_format",
-                  "inline_bytes_ignored",
-                  "legacy_marker",
-                  "unsupported_tag",
-                  "unknown_filter",
-                  "python_expression",
-                  "bracket_index"
-                ],
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              },
-              "message": {
-                "type": "string"
-              },
-              "hint": {
-                "type": "string"
-              }
-            },
-            "required": ["code", "message", "hint"]
-          }
-        },
-        "configure": {
-          "type": "object",
-          "properties": {
-            "template_id": {
-              "type": "string"
-            },
-            "fields": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          },
-          "required": ["template_id", "fields"]
         }
-      }
+      },
+      "required": ["templates", "nextCursor"]
     },
     "annotations": {
       "title": "List templates",
@@ -5227,10 +4988,11 @@
   {
     "cli": {
       "command": ["template", "fill"],
+      "downloadable": true,
       "scope": "templates"
     },
     "name": "fill_template",
-    "description": "Fill a template and return the rendered text; pass output_mode='docx' for base64 bytes. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Output includes completionStatus.",
+    "description": "Fill a template and return the rendered text; pass output_mode='docx' for an expiring download. Call list_templates first, then pass its field paths in values. Registry, composite, formula, and AI fields resolve automatically. Unknown keys fail unless allow_unused_values is true. Missing required values always fail. Unfilled placeholders or failed AI drafts fail unless completion_mode is allow_partial. Errors name exact paths; never guess required values. Use read_file_delivery_text for more text pages. To file the DOCX, pass download.downloadUrl as download_url to save_document.",
     "inputSchema": {
       "type": "object",
       "required": ["template_id", "values"],
@@ -5256,10 +5018,14 @@
           "description": "Require a complete fill by default (every placeholder filled, every AI-drafted field written, every AI-decided condition decided); use allow_partial only for an intentionally incomplete document.",
           "default": "require_complete"
         },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        },
         "output_mode": {
           "enum": ["text", "docx"],
           "type": "string",
-          "description": "text returns the rendered paragraphs and cells; docx adds the base64 archive, which is large.",
+          "description": "text returns the rendered paragraphs and cells. docx returns an expiring download.",
           "default": "text"
         }
       }
@@ -5275,6 +5041,81 @@
             },
             "templateName": {
               "type": "string"
+            },
+            "download": {
+              "type": "object",
+              "properties": {
+                "fileName": {
+                  "type": "string"
+                },
+                "contentType": {
+                  "type": "string"
+                },
+                "sizeBytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "downloadUrl": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "source_url": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "text": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "examples": [
+                        "available",
+                        "no_text_layer",
+                        "unsupported_format",
+                        "too_large",
+                        "not_requested",
+                        "extraction_failed",
+                        "invalid_cursor",
+                        "deferred"
+                      ],
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    },
+                    "nextCursor": {
+                      "type": ["integer", "null"],
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "hint": {
+                      "type": "string"
+                    },
+                    "retryAfterMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["status"]
+                }
+              },
+              "required": [
+                "fileName",
+                "contentType",
+                "sizeBytes",
+                "sha256",
+                "downloadUrl",
+                "expiresAt"
+              ]
             },
             "fileName": {
               "type": "string"
@@ -5406,7 +5247,7 @@
                   "value": {
                     "type": "boolean"
                   },
-                  "decided_by": {
+                  "decidedBy": {
                     "examples": ["decision_model", "generative_model", "user"],
                     "type": "string"
                   },
@@ -5512,7 +5353,7 @@
               "template_id",
               "matter_id",
               "idempotency_key",
-              "entity_id",
+              "document_id",
               "name",
               "values",
               "completion_mode"
@@ -5520,7 +5361,7 @@
             "required": [
               "template_id",
               "matter_id",
-              "entity_id",
+              "document_id",
               "idempotency_key",
               "values"
             ]
@@ -5529,7 +5370,7 @@
       }
     },
     "name": "save_filled_template",
-    "description": "Fill a registered template and persist its DOCX in a matter. Use create_document (optionally with parent_id) or create_version with entity_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics.",
+    "description": "Fill a template from values and save the DOCX to a matter in one call; it takes values, not a fill_template result. Use create_document (optionally with parent_id) or create_version with document_id. Call list_templates for field paths; never guess required values. Missing required values always fail. Unfilled placeholders or failed AI drafts stop writes unless completion_mode is allow_partial. Returns document/version ids and fill diagnostics. Deprecated. Use fill_template with output_mode docx, then save_document with download_url from download.downloadUrl.",
     "inputSchema": {
       "type": "object",
       "required": [
@@ -5556,10 +5397,10 @@
           "format": "uuid",
           "description": "Matter receiving the filled DOCX."
         },
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity id; required only for create_version"
+          "description": "Existing document id; required only for create_version"
         },
         "parent_id": {
           "type": "string",
@@ -5796,7 +5637,7 @@
       "localFileBase64Prop": "docx_base64"
     },
     "name": "create_template",
-    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. Same-name templates are never merged: only template_id matches an existing one. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 bytes decoded within the 524288-byte MCP request frame); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
+    "description": "Create a template from a DOCX, or publish a new version of one. To create, pass a name and the document. To publish over an existing template, pass its template_id with the document; template_id with only a name renames it. A name never matches an existing template. For the document, pass file (preferred, up to 200 MB) or the original bytes as docx_base64 (max 196608 decoded bytes); never retype the file or strip parts out to fit. Read stella://reference/template-markers before authoring: markers are the docxtpl dialect of Jinja, and a value marker's filters ARE its field's configuration. Returns the template id, its fields, arrays, conditions, computed values and warnings; configure_template_fields writes those filters.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -6211,12 +6052,15 @@
                           "companies-house",
                           "denue",
                           "edgar",
+                          "eru",
                           "gcis",
+                          "gleif",
                           "krs",
                           "orsr",
                           "prh",
                           "recherche-entreprises",
                           "rpo",
+                          "us-fdic",
                           "vies"
                         ],
                         "type": "string"
@@ -6683,7 +6527,7 @@
       "inputOnly": ["values"]
     },
     "name": "preview_template_conditions",
-    "description": "Ask what current values decide without filling. Returns every AI condition with `path`, `label`, and either `state: \"decided\"`, its `value`, `decided_by` (`user`, `decision_model`, or `generative_model`), and `probability` for model answers; or `state: \"undecided\"` and `reason` (`failed` or `refusal`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in `values` wins. Nothing is written.",
+    "description": "Ask what current values decide without filling. Returns every AI condition with `path`, `label`, and either `state: \"decided\"`, its `value`, `decidedBy` (`user`, `decision_model`, or `generative_model`), and `probability` for model answers; or `state: \"undecided\"` and `reason` (`failed` or `refusal`). The decision model uses the generative model when it cannot settle a question. Consumes AI usage. A boolean in `values` wins. Nothing is written.",
     "inputSchema": {
       "type": "object",
       "required": ["template_id", "values"],
@@ -6736,7 +6580,7 @@
               "value": {
                 "type": "boolean"
               },
-              "decided_by": {
+              "decidedBy": {
                 "examples": ["decision_model", "generative_model", "user"],
                 "type": "string"
               },
@@ -6771,22 +6615,341 @@
   },
   {
     "cli": {
+      "command": ["template", "reformat-download"],
+      "downloadable": true,
+      "additionalScopes": ["templates"],
+      "requestTimeoutMs": 120000,
+      "scope": "read"
+    },
+    "name": "reformat_into_template_download",
+    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["document_id"],
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Document ID to reformat"
+        },
+        "version_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Reformat this version instead of the current one"
+        },
+        "template_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Template ID from list_templates; omit to use the organisation's template tagged \"house-style\" that fits the document"
+        },
+        "numbering": {
+          "enum": ["keep_source", "house_scheme"],
+          "type": "string",
+          "description": "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme"
+        },
+        "accept_suggested_decisions": {
+          "type": "boolean",
+          "description": "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text"
+        },
+        "ask_role_questions": {
+          "type": "boolean",
+          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+        },
+        "role_decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block_id": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "blockId of a role question"
+              },
+              "role": {
+                "enum": [
+                  "title",
+                  "party",
+                  "recital",
+                  "articleHeading",
+                  "clause1",
+                  "clause2",
+                  "clause3",
+                  "letter",
+                  "roman",
+                  "bullet",
+                  "continuation",
+                  "signature",
+                  "annexList",
+                  "annexHeading",
+                  "heading",
+                  "body"
+                ],
+                "type": "string",
+                "description": "One of the roles the question offered"
+              }
+            },
+            "required": ["block_id", "role"],
+            "additionalProperties": false
+          },
+          "maxItems": 500,
+          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+        },
+        "tracked_changes": {
+          "enum": ["keep", "accept", "reject"],
+          "type": "string",
+          "description": "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "download": {
+          "type": "object",
+          "properties": {
+            "fileName": {
+              "type": "string"
+            },
+            "contentType": {
+              "type": "string"
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "downloadUrl": {
+              "type": "string",
+              "format": "uri"
+            },
+            "expiresAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "source_url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "text": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "examples": [
+                    "available",
+                    "no_text_layer",
+                    "unsupported_format",
+                    "too_large",
+                    "not_requested",
+                    "extraction_failed",
+                    "invalid_cursor",
+                    "deferred"
+                  ],
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "nextCursor": {
+                  "type": ["integer", "null"],
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "hint": {
+                  "type": "string"
+                },
+                "retryAfterMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["status"]
+            }
+          },
+          "required": [
+            "fileName",
+            "contentType",
+            "sizeBytes",
+            "sha256",
+            "downloadUrl",
+            "expiresAt"
+          ]
+        },
+        "fileName": {
+          "type": "string"
+        },
+        "template": {
+          "type": "object",
+          "properties": {
+            "templateId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "selection": {
+              "examples": ["given", "automatic"],
+              "type": "string"
+            }
+          },
+          "required": ["templateId", "name", "selection"]
+        },
+        "note": {
+          "type": "object",
+          "properties": {
+            "numbering": {
+              "examples": ["keep_source", "house_scheme"],
+              "type": "string"
+            },
+            "counts": {
+              "type": "object",
+              "properties": {
+                "paragraphsPlaced": {
+                  "type": "integer"
+                },
+                "paragraphsOmitted": {
+                  "type": "integer"
+                },
+                "paragraphsNumbered": {
+                  "type": "integer"
+                },
+                "labelsWrittenAsText": {
+                  "type": "integer"
+                },
+                "referencesLinked": {
+                  "type": "integer"
+                },
+                "referencesKeptAsText": {
+                  "type": "integer"
+                },
+                "referencesHighlighted": {
+                  "type": "integer"
+                },
+                "footnotes": {
+                  "type": "integer"
+                },
+                "endnotes": {
+                  "type": "integer"
+                },
+                "fieldsFrozen": {
+                  "type": "integer"
+                },
+                "fillerLeft": {
+                  "type": "integer"
+                },
+                "commentsDropped": {
+                  "type": "integer"
+                },
+                "sectionBreaksDropped": {
+                  "type": "integer"
+                },
+                "repairs": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "paragraphsPlaced",
+                "paragraphsOmitted",
+                "paragraphsNumbered",
+                "labelsWrittenAsText",
+                "referencesLinked",
+                "referencesKeptAsText",
+                "referencesHighlighted",
+                "footnotes",
+                "endnotes",
+                "fieldsFrozen",
+                "fillerLeft",
+                "commentsDropped",
+                "sectionBreaksDropped",
+                "repairs"
+              ]
+            },
+            "pages": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": ["integer", "null"]
+                },
+                "output": {
+                  "type": ["integer", "null"]
+                }
+              },
+              "required": ["source", "output"]
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "itemsOmitted": {
+              "type": "integer"
+            },
+            "templateHealth": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "roleQuestions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "roleQuestionsOmitted": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "numbering",
+            "counts",
+            "pages",
+            "items",
+            "itemsOmitted",
+            "templateHealth"
+          ]
+        }
+      },
+      "required": ["download", "fileName", "template", "note"]
+    },
+    "annotations": {
+      "title": "Download reformatted document",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "cli": {
       "command": ["template", "reformat"],
       "additionalScopes": ["templates", "read"],
       "requestTimeoutMs": 120000,
       "scope": "documents_write"
     },
     "name": "reformat_into_template",
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings.",
+    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings. Deprecated. Use reformat_into_template_download then save_document.",
     "inputSchema": {
       "type": "object",
-      "required": ["entity_id"],
+      "required": ["document_id"],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to reformat"
+          "description": "Document ID to reformat"
         },
         "version_id": {
           "type": "string",
@@ -7046,6 +7209,75 @@
   },
   {
     "cli": {
+      "command": ["document", "read-delivery-text"],
+      "scope": "read",
+      "paginationless": true
+    },
+    "name": "read_file_delivery_text",
+    "description": "Read a PDF or DOCX text page from a live file delivery you own. Pass the original downloadUrl as download_url and its text.nextCursor as text_cursor. This reads the original bytes without re-running the tool that made the file. To file the document, call save_document.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["download_url", "text_cursor"],
+      "additionalProperties": false,
+      "properties": {
+        "download_url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 9000,
+          "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
+        },
+        "text_cursor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "examples": [
+                "available",
+                "no_text_layer",
+                "unsupported_format",
+                "too_large",
+                "not_requested",
+                "extraction_failed",
+                "invalid_cursor"
+              ],
+              "type": "string"
+            },
+            "content": {
+              "type": "string"
+            },
+            "nextCursor": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "hint": {
+              "type": "string"
+            }
+          },
+          "required": ["status"]
+        }
+      },
+      "required": ["text"]
+    },
+    "annotations": {
+      "title": "Read delivered file text",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "cli": {
       "command": ["document", "list"],
       "scope": "read",
       "itemsKey": "documents"
@@ -7086,7 +7318,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_documents call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -7133,16 +7365,16 @@
       "scope": "read"
     },
     "name": "read_document",
-    "description": "Read a document's metadata and field values by entity ID. By default returns the current version's name, kind, and field/property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
+    "description": "Read a document's metadata and property values by document_id. By default returns the current version's name, kind, and property values. The default response also reports contentState and searchIndexState, including an actionable remediation or escalation requirement when document text processing is required. Pass version_id to inspect a specific version instead. Pass version_id and compare_with_version_id to get a plain-text line diff between two versions. Pass include_versions to also return the version history. To read the document's extracted text content, use read_content_across_matters.",
     "inputSchema": {
       "type": "object",
-      "required": ["entity_id"],
+      "required": ["document_id"],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID"
+          "description": "Document ID"
         },
         "version_id": {
           "type": "string",
@@ -7345,7 +7577,7 @@
             ]
           }
         },
-        "versionsNextCursor": {
+        "nextVersionsCursor": {
           "type": ["string", "null"]
         },
         "version": {
@@ -7422,16 +7654,22 @@
       "scope": "documents_write"
     },
     "name": "save_document",
-    "description": "Create a document or folder, or update an existing one. Omit entity_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). Creating makes an empty named entity; uploading file content is a separate step. Pass entity_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Returns the entity ID.",
+    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "download_url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 9000,
+          "description": "The downloadUrl returned by a stella file tool. Use it before expiresAt."
+        },
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to update; omit to create"
+          "description": "Document ID to update; omit to create"
         },
         "matter_id": {
           "type": "string",
@@ -7542,16 +7780,16 @@
       "inputOnly": ["file"]
     },
     "name": "upload_document_version",
-    "description": "Upload an attached host file as a new version of an existing document. Pass entity_id and file. Use open_document_version_upload only when the host cannot supply MCP file parameters. The upload uses stella's standard presigned, checksum-verified, scanned, and audited file-version pipeline.",
+    "description": "Upload an attached host file as a new version of an existing document. Pass document_id and file. Use open_document_version_upload only when the host cannot supply MCP file parameters. The upload uses stella's standard presigned, checksum-verified, scanned, and audited file-version pipeline.",
     "inputSchema": {
       "type": "object",
-      "required": ["entity_id", "file"],
+      "required": ["document_id", "file"],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity ID that will receive a new version"
+          "description": "Existing document ID that will receive a new version"
         },
         "file": {
           "type": "object",
@@ -7658,13 +7896,13 @@
     "description": "Open a portable file picker for uploading a new version of an existing document. Use only when upload_document_version cannot receive a host file reference; do not use when the host already supplied an attached file.",
     "inputSchema": {
       "type": "object",
-      "required": ["entity_id"],
+      "required": ["document_id"],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Existing document entity ID that will receive a new version"
+          "description": "Existing document ID that will receive a new version"
         }
       }
     },
@@ -7717,21 +7955,17 @@
   {
     "cli": {
       "command": ["document", "compare"],
+      "downloadable": true,
       "scope": "documents_write",
       "itemsKey": "results",
       "paginationless": true,
       "requestTimeoutMs": 600000
     },
     "name": "compare_documents",
-    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. output_mode 'preview' does not write, 'download' returns an expiring link, and 'version' saves a derived version from a stored source. Show every openUrl or download link.",
+    "description": "Deprecated DOCX comparison. Use compare_documents_download and save_document. Existing callers can still preview changes, download a redline, or save it as a new document version.",
     "inputSchema": {
       "type": "object",
-      "required": [
-        "source",
-        "base_tracked_changes",
-        "target_tracked_changes",
-        "output_mode"
-      ],
+      "required": ["source", "base_tracked_changes", "target_tracked_changes"],
       "additionalProperties": false,
       "properties": {
         "source": {
@@ -7851,10 +8085,14 @@
           "type": "string",
           "description": "Token size a change is marked at: word (default) or character."
         },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        },
         "output_mode": {
-          "enum": ["preview", "download", "version"],
+          "enum": ["download", "preview", "version"],
           "type": "string",
-          "description": "preview compares without writing. download returns each redline as a temporary link and saves nothing to the document. version saves each redline as a derived version and needs a stored-version source."
+          "description": "Deprecated until the next stable release. download returns the redline, preview returns the change summary, and version saves a derived version of a stored document with document write authority."
         }
       }
     },
@@ -7872,11 +8110,11 @@
                     "examples": [
                       "created",
                       "downloadable",
-                      "previewed",
                       "failed",
+                      "previewed",
                       "upload_downloadable",
-                      "upload_previewed",
-                      "upload_failed"
+                      "upload_failed",
+                      "upload_previewed"
                     ],
                     "type": "string"
                   },
@@ -7971,9 +8209,227 @@
     "annotations": {
       "title": "Compare document versions",
       "destructiveHint": false,
-      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "cli": {
+      "command": ["document", "compare-download"],
+      "downloadable": true,
+      "scope": "read",
+      "itemsKey": "results",
+      "paginationless": true,
+      "requestTimeoutMs": 600000
+    },
+    "name": "compare_documents_download",
+    "description": "Create a tracked-changes DOCX redline. source 'versions' compares a stored base with up to 8 targets; 'previous' uses its predecessor; 'uploads' compares two .docx files from open_file_comparison, prepare_file_comparison_from_links or prepare_file_comparison. *_tracked_changes controls existing changes; 'accept' compares final text. Each successful comparison returns a temporary DOCX download. Use read_file_delivery_text for more text pages. To file a redline into a matter, call save_document with its downloadUrl.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["source", "base_tracked_changes", "target_tracked_changes"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "description": "Which two files to compare.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": ["versions"],
+                  "description": "Compare one explicit base version with later targets.",
+                  "type": "string"
+                },
+                "document_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Document entity ID both versions belong to"
+                },
+                "base_version_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Version ID the redline compares from"
+                },
+                "target_version_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Version ID the redline compares to"
+                  },
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "description": "Version IDs to compare against the base, 1 to 8; each is compared separately."
+                },
+                "file_property_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "DOCX file property (column) to compare. Omit it: the server resolves it, and names the candidates when the document holds several."
+                }
+              },
+              "required": [
+                "type",
+                "document_id",
+                "base_version_id",
+                "target_version_ids"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": ["previous"],
+                  "description": "Compare one target version with its immediate predecessor.",
+                  "type": "string"
+                },
+                "document_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Document entity ID the version belongs to"
+                },
+                "target_version_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Version ID the redline compares to"
+                },
+                "file_property_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "DOCX file property (column) to compare. Omit it: the server resolves it, and names the candidates when the document holds several."
+                }
+              },
+              "required": ["type", "document_id", "target_version_id"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": ["uploads"],
+                  "description": "Compare two .docx files staged by prepare_file_comparison, which echoes this whole source back.",
+                  "type": "string"
+                },
+                "base_upload_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Upload ID the redline compares from"
+                },
+                "target_upload_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Upload ID the redline compares to"
+                }
+              },
+              "required": ["type", "base_upload_id", "target_upload_id"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "base_tracked_changes": {
+          "enum": ["keep", "accept", "reject"],
+          "type": "string",
+          "description": "Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+        },
+        "target_tracked_changes": {
+          "enum": ["keep", "accept", "reject"],
+          "type": "string",
+          "description": "Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text."
+        },
+        "mode": {
+          "enum": ["strict", "best-effort"],
+          "type": "string",
+          "description": "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks."
+        },
+        "granularity": {
+          "enum": ["word", "character"],
+          "type": "string",
+          "description": "Token size a change is marked at: word (default) or character."
+        },
+        "include_text": {
+          "type": "boolean",
+          "description": "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "examples": [
+                  "downloadable",
+                  "failed",
+                  "upload_downloadable",
+                  "upload_failed"
+                ],
+                "type": "string"
+              },
+              "baseVersionId": {
+                "type": "string"
+              },
+              "targetVersionId": {
+                "type": "string"
+              },
+              "download": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "changeCount": {
+                "type": "integer"
+              },
+              "changeCountsByKind": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "verification": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "compatibility": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "unsupported": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "error": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "baseUploadId": {
+                "type": "string"
+              },
+              "targetUploadId": {
+                "type": "string"
+              },
+              "scanWarnings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["status"]
+          }
+        }
+      },
+      "required": ["results"]
+    },
+    "annotations": {
+      "title": "Download document comparison",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
     }
   },
   {
@@ -8349,13 +8805,13 @@
     "description": "Delete a document and all its versions, or delete a single version when version_id is provided (the current version is promoted to the next latest; the only remaining version cannot be deleted). This is irreversible.",
     "inputSchema": {
       "type": "object",
-      "required": ["entity_id"],
+      "required": ["document_id"],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID to delete"
+          "description": "Document ID to delete"
         },
         "version_id": {
           "type": "string",
@@ -8441,7 +8897,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_properties call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -8492,16 +8948,16 @@
       "scope": "documents_write"
     },
     "name": "set_field_value",
-    "description": "Set a document property cell. Pass entity_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
+    "description": "Set a document property cell. Pass document_id, property_id from list_properties, and content matching the property's type: 'text' string; 'single-select' string or null; 'multi-select' string array; 'date' ISO value or null; or 'int' with optional 3-letter currency. An empty value clears the cell.",
     "inputSchema": {
       "type": "object",
-      "required": ["entity_id", "property_id", "content"],
+      "required": ["document_id", "property_id", "content"],
       "additionalProperties": false,
       "properties": {
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Document entity ID whose cell to set"
+          "description": "Document ID whose cell to set"
         },
         "property_id": {
           "type": "string",
@@ -8848,13 +9304,13 @@
       "itemsKey": "items"
     },
     "name": "list_contacts",
-    "description": "List or search the organization's internal contact directory. Returns internal contact IDs accepted by read_contact, save_contact, and link_matter_contact. Use q to search display names and type to filter people or organizations.",
+    "description": "List or search the organization's internal contact directory. Returns internal contact IDs accepted by read_contact, save_contact, and link_matter_contact. Use query to search display names and type to filter people or organizations.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "q": {
+        "query": {
           "type": "string",
           "maxLength": 512,
           "description": "Search contact display names"
@@ -9769,10 +10225,10 @@
       "scope": "read"
     },
     "name": "lookup_business_registry",
-    "description": "Look up a company in a public business register. Returned IDs identify register records. Full KRS records include representation, filing mentions and recent history. Use save_contact before read_contact.",
+    "description": "Look up a company in a public business register. Returned IDs are register IDs. Use save_contact before read_contact.",
     "inputSchema": {
       "type": "object",
-      "required": ["registry", "query"],
+      "required": ["registry"],
       "additionalProperties": false,
       "properties": {
         "registry": {
@@ -9782,27 +10238,118 @@
             "companies-house",
             "denue",
             "edgar",
+            "eru",
             "gcis",
+            "gleif",
             "krs",
             "orsr",
             "prh",
             "recherche-entreprises",
             "rpo",
+            "us-fdic",
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full)."
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences by IČO, licence number or holder name prefix. Up to 7 requests per call, at most 5 licence details; an informational extract."
         },
         "query": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)"
+          "description": "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified"
+        },
+        "legal_jurisdiction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "GLEIF name search: ISO country or subdivision code."
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "FDIC name search: HQ city, state code or both."
         },
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "Full adds available history, filings and linked people, KRS representation, or NBS licences for RPO IČO. Default: standard."
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator. Default: standard."
+        },
+        "facility": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility municipality"
+            },
+            "street": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility street"
+            },
+            "cadastre": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Cadastral area code or name"
+            },
+            "licence_type": {
+              "enum": [
+                "power_generation",
+                "power_distribution",
+                "power_transmission",
+                "power_trading",
+                "power_storage",
+                "gas_production",
+                "gas_distribution",
+                "gas_transmission",
+                "gas_trading",
+                "gas_storage",
+                "heat_generation",
+                "heat_distribution"
+              ],
+              "type": "string",
+              "description": "Licence type"
+            },
+            "status": {
+              "enum": [
+                "granted",
+                "pending",
+                "refused",
+                "lapsed",
+                "discontinued",
+                "revoked"
+              ],
+              "type": "string",
+              "description": "Licence status"
+            },
+            "min_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min electric MW"
+            },
+            "max_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max electric MW"
+            },
+            "min_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min thermal MW"
+            },
+            "max_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max thermal MW"
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "description": "eru only: facility and licence filters; query is then optional."
         }
       }
     },
@@ -9898,6 +10445,12 @@
             ]
           }
         },
+        "withheldMatches": {
+          "type": "number"
+        },
+        "withheldNote": {
+          "type": "string"
+        },
         "candidates": {
           "type": "array",
           "items": {
@@ -9937,7 +10490,7 @@
       "scope": "read"
     },
     "name": "lookup_court_proceeding",
-    "description": "Look up a specific Czech court proceeding by file number. Use cz-infosoud for civil, criminal, or other proceedings with status, events, hearings, and related cases. Give the court code or full Czech court name. Use cz-isir for a specific insolvency proceeding. Include the court prefix in the file number or supply its court code separately. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
     "inputSchema": {
       "type": "object",
       "required": ["source"],
@@ -10083,7 +10636,7 @@
             "sourceDataAsOf": {
               "type": ["string", "null"]
             },
-            "sourceUrl": {
+            "source_url": {
               "type": ["string", "null"]
             }
           },
@@ -10149,14 +10702,14 @@
               "evidence.conflicts",
               "entityType",
               "listedOn",
-              "sourceUrl"
+              "source_url"
             ]
           }
         ]
       }
     },
     "name": "check_counterparty",
-    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
+    "description": "Unavailable and absent results give no clearance. Sanctions clears only when every list is fully screened and clear. Verify name and birth date. Slovak tax checks include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat. The Ministry request ID documents the checked date. Screening excludes Poland’s MSWiA and GIIF national lists. Status applies to the lists shown.",
     "inputSchema": {
       "type": "object",
       "required": ["check", "subject"],
@@ -10198,7 +10751,7 @@
                 "country": {
                   "type": "string",
                   "maxLength": 64,
-                  "description": "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
+                  "description": "ID country: CZ (default), SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read.",
                   "x-stella-agent-input": {
                     "kind": "country",
                     "country": {
@@ -10375,7 +10928,7 @@
           "type": "string",
           "format": "date",
           "maxLength": 10,
-          "description": "Date (YYYY-MM-DD) for pl-vat-status only. Defaults to today in Poland. Use ISO YYYY-MM-DD; unambiguous localized calendar dates are normalized.",
+          "description": "Date for pl-vat-status only. Defaults to today in Poland. Use ISO YYYY-MM-DD; unambiguous localized calendar dates are normalized.",
           "x-stella-agent-input": {
             "kind": "date"
           }
@@ -10471,7 +11024,7 @@
               }
             },
             "country": {
-              "examples": ["CZ", "SK", "PL"],
+              "examples": ["CZ", "SK", "PL", "GB"],
               "type": "string"
             }
           },
@@ -10690,7 +11243,8 @@
                       "stale",
                       "load-failed",
                       "company-not-found",
-                      "registry-unavailable"
+                      "registry-unavailable",
+                      "registry-not-configured"
                     ],
                     "type": "string"
                   },
@@ -10759,11 +11313,10 @@
     "cli": {
       "command": ["task", "list"],
       "scope": "read",
-      "itemsKey": "tasks",
-      "singleReadWhen": "task_id"
+      "itemsKey": "tasks"
     },
     "name": "list_tasks",
-    "description": "List tasks, or read one task in detail. Pass task_id for one task's fields, assignees, and linked entities. Otherwise pass matter_id to list one matter's tasks, or omit it to list tasks across every matter you can read; filter by status, due date (date_from/date_to, ISO YYYY-MM-DD), or assignee. Soonest due first, undated last. Each task names its matter (id, name, reference).",
+    "description": "List tasks. Pass matter_id to list one matter's tasks, or omit it to list tasks across every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \"full\" adds the task's fields, assignees, and linked entities.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -10774,10 +11327,18 @@
           "format": "uuid",
           "description": "Matter ID to list tasks in; omit for every matter"
         },
-        "task_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Task entity ID to read in detail"
+          "description": "full: one id in ids"
         },
         "assignee": {
           "enum": ["me", "any", "unassigned"],
@@ -10824,7 +11385,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_tasks call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -10862,6 +11423,10 @@
               },
               "matterReference": {
                 "type": "string"
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -10879,71 +11444,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "task": {
-          "type": "object",
-          "properties": {
-            "taskId": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "status": {
-              "type": ["string", "null"]
-            },
-            "priority": {
-              "type": ["string", "null"]
-            },
-            "itemType": {
-              "type": "string"
-            },
-            "dueDate": {
-              "type": ["string", "null"]
-            },
-            "startAt": {
-              "type": ["string", "null"]
-            },
-            "endAt": {
-              "type": ["string", "null"]
-            },
-            "location": {
-              "type": ["string", "null"]
-            },
-            "agendaKind": {
-              "type": ["string", "null"]
-            },
-            "assignees": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "links": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          },
-          "required": [
-            "taskId",
-            "name",
-            "status",
-            "priority",
-            "itemType",
-            "dueDate",
-            "startAt",
-            "endAt",
-            "location",
-            "agendaKind",
-            "assignees",
-            "links"
-          ]
         }
-      }
+      },
+      "required": ["tasks", "nextCursor"]
     },
     "annotations": {
       "title": "List tasks",
@@ -11257,39 +11760,46 @@
     "cli": {
       "command": ["clause", "list"],
       "scope": "read",
-      "itemsKey": "clauses",
-      "singleReadWhen": "clause_id"
+      "itemsKey": "clauses"
     },
     "name": "list_clauses",
-    "description": "List the clause library for this organization, or read one clause in detail. Pass clause_id to get a clause's body, description, usage notes, variants, and version history; add version_id to read one version's body. Otherwise list clauses (newest first), optionally filtered by category_id or a text query, and set include_categories to also return the category tree. Returns each clause's id, title, category, language, and current version.",
+    "description": "List the clause library for this organization (newest first), optionally filtered by category_id or a text query; set include_categories to also return the category tree. detail \"full\" adds the clause's body, usage notes, variants, and version history; add version_id to read one version's body instead.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "clause_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Clause id to read in detail; omit to list"
+          "description": "full: one id in ids"
         },
         "version_id": {
           "type": "string",
           "format": "uuid",
-          "description": "With clause_id, return this version's body instead of the current clause"
+          "description": "With detail full: this version's body, as `version`"
         },
         "category_id": {
           "type": "string",
           "format": "uuid",
-          "description": "List only clauses filed under this category (list mode)"
+          "description": "List only clauses filed under this category"
         },
         "query": {
           "type": "string",
           "minLength": 1,
-          "description": "Filter clauses by a text query over title and body (list mode)"
+          "description": "Filter clauses by a text query over title and body"
         },
         "include_categories": {
           "type": "boolean",
-          "description": "Also return the organization's clause categories (list mode)"
+          "description": "Also return the organization's clause categories"
         },
         "limit": {
           "type": "integer",
@@ -11305,7 +11815,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_clauses call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -11340,6 +11850,14 @@
               },
               "updatedAt": {
                 "type": "string"
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "version": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -11394,101 +11912,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "clause": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "title": {
-              "type": "string"
-            },
-            "categoryId": {
-              "type": ["string", "null"]
-            },
-            "description": {
-              "type": ["string", "null"]
-            },
-            "usageNotes": {
-              "type": ["string", "null"]
-            },
-            "language": {
-              "type": ["string", "null"]
-            },
-            "body": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "currentVersion": {
-              "type": "number"
-            },
-            "createdBy": {
-              "type": "string"
-            },
-            "createdAt": {
-              "type": "string"
-            },
-            "updatedAt": {
-              "type": "string"
-            },
-            "variants": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "versions": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          },
-          "required": [
-            "id",
-            "title",
-            "categoryId",
-            "description",
-            "usageNotes",
-            "language",
-            "body",
-            "currentVersion",
-            "createdBy",
-            "createdAt",
-            "updatedAt",
-            "variants",
-            "versions"
-          ]
-        },
-        "version": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "version": {
-              "type": "number"
-            },
-            "body": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "createdAt": {
-              "type": "string"
-            }
-          },
-          "required": ["id", "version", "body", "createdAt"]
         }
-      }
+      },
+      "required": ["clauses", "nextCursor"]
     },
     "annotations": {
       "title": "List clauses",
@@ -11795,20 +12221,27 @@
     "cli": {
       "command": ["playbook", "list"],
       "scope": "read",
-      "itemsKey": "items",
-      "singleReadWhen": "playbook_id"
+      "itemsKey": "items"
     },
     "name": "list_playbooks",
-    "description": "List the review playbooks in this organization, or read one in detail. Pass playbook_id to get a playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language), scope, and description. Otherwise list playbooks (newest first). Returns each playbook's id, name, and description.",
+    "description": "List the review playbooks in this organization (newest first). detail \"full\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "playbook_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Playbook id to read in detail; omit to list playbooks"
+          "description": "full: one id in ids"
         },
         "limit": {
           "type": "integer",
@@ -11824,7 +12257,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_playbooks call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -11853,6 +12286,10 @@
               },
               "updatedAt": {
                 "type": "string"
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -11867,66 +12304,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "playbook": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "description": {
-              "type": ["string", "null"]
-            },
-            "scope": {
-              "type": ["object", "null"],
-              "additionalProperties": true
-            },
-            "positions": {
-              "type": "object",
-              "properties": {
-                "version": {
-                  "examples": [3],
-                  "type": "number"
-                },
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": true
-                  }
-                }
-              },
-              "required": ["version", "items"]
-            },
-            "status": {
-              "type": "string"
-            },
-            "approvedAt": {
-              "type": ["string", "null"]
-            },
-            "createdAt": {
-              "type": "string"
-            },
-            "updatedAt": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "id",
-            "name",
-            "description",
-            "scope",
-            "positions",
-            "status",
-            "approvedAt",
-            "createdAt",
-            "updatedAt"
-          ]
         }
-      }
+      },
+      "required": ["items", "nextCursor"]
     },
     "annotations": {
       "title": "List playbooks",
@@ -12434,7 +12814,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_reader_annotations call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -13195,12 +13575,11 @@
       "command": ["time-entry", "list"],
       "scope": "read",
       "itemsKey": "entries",
-      "singleReadWhen": "time_entry_id",
       "feature": "FEATURE_TIME_BILLING",
       "featureId": "time-billing"
     },
     "name": "list_time_entries",
-    "description": "List time entries in a matter, or read one entry in detail. Pass time_entry_id to get a single entry. Otherwise pass matter_id to list the matter's entries, optionally filtered by entity_id (the item the time was logged against), user_id, a date-worked range (date_from/date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, user, date, minutes, rate (minor currency units), currency, narrative, and status. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
+    "description": "List time entries in a matter: pass matter_id, or one id in ids with detail \"full\" to read that entry wherever it is; filter by document_id, user_id, date worked and status. Rates are in minor currency units. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -13209,14 +13588,22 @@
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Matter ID to list time entries in; required unless time_entry_id is given."
+          "description": "Matter to list in"
         },
-        "time_entry_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Time entry ID to read in detail"
+          "description": "full: one id in ids"
         },
-        "entity_id": {
+        "document_id": {
           "type": "string",
           "format": "uuid",
           "description": "List only entries logged against this entity (document, folder, or task the time is billed to)"
@@ -13265,7 +13652,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_time_entries call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -13282,6 +13669,9 @@
             "type": "object",
             "properties": {
               "id": {
+                "type": "string"
+              },
+              "workspaceId": {
                 "type": "string"
               },
               "activityGroup": {
@@ -13337,6 +13727,7 @@
             },
             "required": [
               "id",
+              "workspaceId",
               "activityGroup",
               "entityId",
               "entityReference",
@@ -13358,90 +13749,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "entry": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "activityGroup": {
-              "examples": ["client", "internal"],
-              "type": "string"
-            },
-            "entityId": {
-              "type": ["string", "null"]
-            },
-            "entityReference": {
-              "type": ["object", "null"],
-              "additionalProperties": true
-            },
-            "userId": {
-              "type": ["string", "null"]
-            },
-            "dateWorked": {
-              "type": "string"
-            },
-            "durationMinutes": {
-              "type": "number"
-            },
-            "billedMinutes": {
-              "type": "number"
-            },
-            "rateAtEntry": {
-              "type": ["number", "null"]
-            },
-            "currency": {
-              "type": "string"
-            },
-            "narrative": {
-              "type": "string"
-            },
-            "narrativeLanguage": {
-              "type": ["string", "null"]
-            },
-            "invoiceNarrative": {
-              "type": ["string", "null"]
-            },
-            "billable": {
-              "type": "boolean"
-            },
-            "noCharge": {
-              "type": "boolean"
-            },
-            "status": {
-              "type": "string"
-            },
-            "userName": {
-              "type": ["string", "null"]
-            },
-            "workspaceId": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "id",
-            "activityGroup",
-            "entityId",
-            "entityReference",
-            "userId",
-            "dateWorked",
-            "durationMinutes",
-            "billedMinutes",
-            "rateAtEntry",
-            "currency",
-            "narrative",
-            "narrativeLanguage",
-            "invoiceNarrative",
-            "billable",
-            "noCharge",
-            "status",
-            "userName",
-            "workspaceId"
-          ]
         }
       },
-      "required": ["visibility"]
+      "required": ["visibility", "entries", "nextCursor"]
     },
     "annotations": {
       "title": "List time entries",
@@ -13458,7 +13768,7 @@
       "featureId": "time-billing"
     },
     "name": "save_time_entry",
-    "description": "Create or update a time entry. Omit time_entry_id to create (matter_id, date_worked, timezone_id, duration_minutes, and narrative required; entity_id is optional context). Pass time_entry_id to update: set date_worked (with timezone_id), duration_minutes, narrative, invoice_narrative, billable, no_charge, entity_id (move the entry), task_code, and/or activity_code. The timekeeper's effective rate is resolved server-side. Durations are whole minutes. Returns the time entry ID.",
+    "description": "Create or update a time entry. Omit time_entry_id to create (matter_id, date_worked, timezone_id, duration_minutes, and narrative required; document_id is optional context). Pass time_entry_id to update: set date_worked (with timezone_id), duration_minutes, narrative, invoice_narrative, billable, no_charge, document_id (move the entry), task_code, and/or activity_code. The timekeeper's effective rate is resolved server-side. Durations are whole minutes. Returns the time entry ID.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -13474,7 +13784,7 @@
           "format": "uuid",
           "description": "Matter ID to create the entry in; required when creating."
         },
-        "entity_id": {
+        "document_id": {
           "anyOf": [
             {
               "type": "string",
@@ -13750,12 +14060,11 @@
       "command": ["invoice", "list"],
       "scope": "read",
       "itemsKey": "invoices",
-      "singleReadWhen": "invoice_id",
       "feature": "FEATURE_TIME_BILLING",
       "featureId": "time-billing"
     },
     "name": "list_invoices",
-    "description": "List invoices in a matter or read one. Pass invoice_id for one invoice: lines with their recorded source values, totals with the VAT breakdown, taxable supply date, seller profile id, buyer, and attached time entries and expenses; a client invoice needs access to every matter it bills. Otherwise pass matter_id to list. Returns id, number (null before numbering), document type, original invoice id, reference, status, dates, currency and total (integer minor units).",
+    "description": "List invoices in a matter (pass matter_id). number is null before numbering; totals are integer minor units. detail \"full\" adds the invoice's lines with their recorded source values, totals with the VAT breakdown, taxable supply date, seller profile id, buyer, and attached time entries and expenses; a client invoice needs access to every matter it bills.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -13764,12 +14073,20 @@
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Matter ID to list invoices in; required unless invoice_id is given."
+          "description": "Matter to list in"
         },
-        "invoice_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Invoice ID to read in detail"
+          "description": "full: one id in ids"
         },
         "document_type": {
           "enum": ["invoice", "advance", "credit_note"],
@@ -13790,7 +14107,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous list_invoices call to fetch the next page"
+          "description": "nextCursor from the previous page"
         }
       }
     },
@@ -13848,6 +14165,10 @@
               "settlement": {
                 "type": "object",
                 "additionalProperties": true
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -13871,202 +14192,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "invoice": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "workspaceId": {
-              "type": "string"
-            },
-            "clientId": {
-              "type": ["string", "null"]
-            },
-            "invoiceNumber": {
-              "type": ["string", "null"]
-            },
-            "documentType": {
-              "examples": ["invoice", "advance", "credit_note"],
-              "type": "string"
-            },
-            "originalInvoiceId": {
-              "type": ["string", "null"]
-            },
-            "reference": {
-              "type": ["string", "null"]
-            },
-            "status": {
-              "type": "string"
-            },
-            "invoiceDate": {
-              "type": "string"
-            },
-            "taxableSupplyDate": {
-              "type": ["string", "null"]
-            },
-            "dueDate": {
-              "type": ["string", "null"]
-            },
-            "currency": {
-              "type": "string"
-            },
-            "totalAmount": {
-              "type": "number"
-            },
-            "paidAmount": {
-              "type": "number"
-            },
-            "outstandingAmount": {
-              "type": "number"
-            },
-            "settlement": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "examples": ["open", "paid", "credited", "overpaid"],
-                  "type": "string"
-                },
-                "refundAmount": {
-                  "type": "number"
-                }
-              },
-              "required": ["kind"]
-            },
-            "notes": {
-              "type": ["string", "null"]
-            },
-            "sellerProfileId": {
-              "type": ["string", "null"]
-            },
-            "buyerName": {
-              "type": ["string", "null"]
-            },
-            "buyerRegistrationId": {
-              "type": ["string", "null"]
-            },
-            "buyerVatId": {
-              "type": ["string", "null"]
-            },
-            "buyerAddressLine1": {
-              "type": ["string", "null"]
-            },
-            "buyerAddressLine2": {
-              "type": ["string", "null"]
-            },
-            "buyerCity": {
-              "type": ["string", "null"]
-            },
-            "buyerPostalCode": {
-              "type": ["string", "null"]
-            },
-            "buyerCountry": {
-              "type": ["string", "null"]
-            },
-            "paidAt": {
-              "type": ["string", "null"]
-            },
-            "createdAt": {
-              "type": "string"
-            },
-            "updatedAt": {
-              "type": "string"
-            },
-            "timeEntries": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "expenses": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "lines": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "advanceDeductions": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "totals": {
-              "type": "object",
-              "properties": {
-                "netAmountMinor": {
-                  "type": "number"
-                },
-                "vatAmountMinor": {
-                  "type": "number"
-                },
-                "grossAmountMinor": {
-                  "type": "number"
-                },
-                "vatBreakdown": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": true
-                  }
-                }
-              },
-              "required": [
-                "netAmountMinor",
-                "vatAmountMinor",
-                "grossAmountMinor",
-                "vatBreakdown"
-              ]
-            }
-          },
-          "required": [
-            "id",
-            "workspaceId",
-            "clientId",
-            "invoiceNumber",
-            "documentType",
-            "originalInvoiceId",
-            "reference",
-            "status",
-            "invoiceDate",
-            "taxableSupplyDate",
-            "dueDate",
-            "currency",
-            "totalAmount",
-            "paidAmount",
-            "outstandingAmount",
-            "settlement",
-            "notes",
-            "sellerProfileId",
-            "buyerName",
-            "buyerRegistrationId",
-            "buyerVatId",
-            "buyerAddressLine1",
-            "buyerAddressLine2",
-            "buyerCity",
-            "buyerPostalCode",
-            "buyerCountry",
-            "paidAt",
-            "createdAt",
-            "updatedAt",
-            "timeEntries",
-            "expenses",
-            "lines",
-            "advanceDeductions",
-            "totals"
-          ]
         }
-      }
+      },
+      "required": ["invoices", "nextCursor"]
     },
     "annotations": {
       "title": "List invoices",
@@ -14226,7 +14354,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512,
-          "description": "Opaque cursor from a previous search_boe_legislation call for the next page"
+          "description": "nextCursor from the previous page"
         },
         "law_id": {
           "type": "string",
@@ -14411,12 +14539,12 @@
           "type": "string",
           "description": "Members and their agents, or services"
         },
-        "from": {
+        "date_from": {
           "type": "string",
           "maxLength": 40,
           "description": "Created at or after this ISO date-time or YYYY-MM-DD start (UTC)"
         },
-        "to": {
+        "date_to": {
           "type": "string",
           "maxLength": 40,
           "description": "Created at or before this ISO date-time or YYYY-MM-DD end (UTC)"
@@ -15082,13 +15210,13 @@
         "redactions": {
           "type": "integer"
         },
-        "redacted_fields": {
+        "redactedFields": {
           "type": "array",
           "items": {
             "type": "string"
           }
         },
-        "next_step": {
+        "nextStep": {
           "type": "string"
         }
       },
@@ -15096,8 +15224,8 @@
         "report",
         "approval_token",
         "redactions",
-        "redacted_fields",
-        "next_step"
+        "redactedFields",
+        "nextStep"
       ]
     },
     "annotations": {
@@ -15256,7 +15384,7 @@
             "warning": {
               "type": "string"
             },
-            "next_step": {
+            "nextStep": {
               "type": "string"
             }
           },
@@ -15266,7 +15394,7 @@
             "deduplicated",
             "deliveries",
             "stored",
-            "next_step"
+            "nextStep"
           ]
         },
         {

@@ -77,7 +77,7 @@ const citationAnchorSchema = v.strictObject({
   decisionId: v.string(),
   url: v.nullable(v.string()),
 });
-const provisionAnchorSchema = v.strictObject({
+export const provisionAnchorSchema = v.strictObject({
   url: v.nullable(v.string()),
   pieceId: v.string(),
   start: v.number(),

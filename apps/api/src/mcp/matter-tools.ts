@@ -90,6 +90,10 @@ import {
   runEntityCheckShared,
 } from "@/api/lib/business-registries/entity-checks";
 import type { CounterpartyCheckSubject } from "@/api/lib/business-registries/entity-checks";
+import {
+  FACILITY_FILTER_DESCRIPTION,
+  registryFacilityFilterSchema,
+} from "@/api/lib/business-registries/facility-filter";
 import { lookupBusinessRegistryShared } from "@/api/lib/business-registries/registry-lookup";
 import {
   POLISH_SANCTIONS_COVERAGE_NOTE,
@@ -102,8 +106,6 @@ import {
   LINK_MATTER_CONTACT_PROJECTION,
   LINK_MATTER_CONTACT_UNLINK_PROJECTION,
   LIST_CONTACTS_PROJECTION,
-  LIST_TASKS_DETAIL_PROJECTION,
-  LIST_TASKS_LIST_PROJECTION,
   LIST_TASKS_PROJECTION,
   LOOKUP_BUSINESS_REGISTRY_PROJECTION,
   SAVE_CONTACT_PROJECTION,
@@ -167,6 +169,12 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  fullReadPage,
+  listDetailInput,
+  listIdsInput,
+  resolveListSelection,
+} from "@/api/mcp/list-selection";
+import {
   deriveTextFieldPaths,
   runTextFieldSpecs,
 } from "@/api/mcp/text-field-spec";
@@ -200,8 +208,8 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 
 import {
   TASK_DETAIL_TEXT_FIELD_PATHS,
+  TASK_DETAIL_TEXT_FIELD_SPECS,
   TASK_LIST_TEXT_FIELD_SPECS,
-  taskDetailTextFieldSpecs,
 } from "./matter-tools-text-fields";
 /** Statuses a matter can be flipped to through save_matter. */
 const MATTER_STATUSES = [
@@ -564,7 +572,7 @@ const handleDeleteMatterTool: TypedMcpToolHandler<
 
 const listContactsArgsSchema = nullAsAbsent(
   v.strictObject({
-    q: v.optional(
+    query: v.optional(
       v.pipe(
         contactSearchQuerySchema,
         v.description("Search contact display names"),
@@ -602,7 +610,7 @@ const handleListContactsTool: TypedMcpToolHandler<
     safeDb: context.safeDb,
     organizationId: context.organizationId,
     query: {
-      ...(parsed.output.q === undefined ? {} : { q: parsed.output.q }),
+      ...(parsed.output.query === undefined ? {} : { q: parsed.output.query }),
       ...(parsed.output.type === undefined ? {} : { type: parsed.output.type }),
       ...(parsed.output.cursor === undefined
         ? {}
@@ -1151,16 +1159,36 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
       v.picklist(BUSINESS_REGISTRY_SLUGS),
       v.description(describeRegistrySelection(BUSINESS_REGISTRY_SLUGS)),
     ),
-    query: v.pipe(
-      businessRegistryQuerySchema,
-      v.description(
-        "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)",
+    query: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description(
+          "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified",
+        ),
+      ),
+    ),
+    legal_jurisdiction: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description("GLEIF name search: ISO country or subdivision code."),
+      ),
+    ),
+    location: v.optional(
+      v.pipe(
+        businessRegistryQuerySchema,
+        v.description("FDIC name search: HQ city, state code or both."),
       ),
     ),
     detail: v.optional(
       v.pipe(
         v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
         v.description(LOOKUP_DETAIL_DESCRIPTION),
+      ),
+    ),
+    facility: v.optional(
+      v.pipe(
+        registryFacilityFilterSchema,
+        v.description(FACILITY_FILTER_DESCRIPTION),
       ),
     ),
   }),
@@ -1200,7 +1228,15 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     organizationId: context.organizationId,
     registry: parsed.output.registry,
     q: parsed.output.query,
+    facility: parsed.output.facility,
     detail: parsed.output.detail,
+    ...((parsed.output.legal_jurisdiction !== undefined ||
+      parsed.output.location !== undefined) && {
+      searchFilters: {
+        legalJurisdiction: parsed.output.legal_jurisdiction,
+        location: parsed.output.location,
+      },
+    }),
     executeLookup: context.testDependencies?.executeRegistryLookup,
     loadWebSearch: async () => {
       const webSearch = await context.loadWebSearchProvider?.();
@@ -1250,7 +1286,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
     ),
     country: v.optional(
       countryInputSchema(
-        "ID country: CZ (default), SK or PL. Use SK for Slovak tax checks and a ten-digit KRS number for Polish sanctions screening.",
+        "ID country: CZ (default), SK, PL or GB; Polish sanctions screening takes a 10-digit KRS number.",
       ),
     ),
   }),
@@ -1327,7 +1363,7 @@ const checkCounterpartyInputSchema = v.strictObject({
     v.pipe(
       boundedApiDateSchema,
       v.description(
-        "Date (YYYY-MM-DD) for pl-vat-status only. Defaults to today in Poland.",
+        "Date for pl-vat-status only. Defaults to today in Poland.",
       ),
     ),
   ),
@@ -1362,7 +1398,7 @@ export const toCounterpartyCheckSubject = (
           })
         : invalidCounterpartySubject(
             `Company IDs from ${country} are not read`,
-            "Send a CZ, SK or PL company ID, or the company's name as an organization subject.",
+            "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
           );
     }
     case "tax-id": {
@@ -1493,9 +1529,15 @@ const listTasksArgsSchema = nullAsAbsent(
     matter_id: v.optional(
       uuidInputSchema("Matter ID to list tasks in; omit for every matter"),
     ),
-    task_id: v.optional(
-      entityIdInputSchema("Task entity ID to read in detail"),
+    // A task is an entity: the kind is what has its matter access checked.
+    ids: listIdsInput(
+      v.pipe(
+        v.string(),
+        v.uuid(),
+        v.metadata({ "x-stella-resource-kind": "entity" }),
+      ),
     ),
+    detail: listDetailInput(),
     assignee: v.optional(
       v.pipe(
         v.picklist(TASK_ASSIGNEE_FILTERS),
@@ -1535,8 +1577,7 @@ const listTasksArgsSchema = nullAsAbsent(
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous list_tasks call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -1637,86 +1678,26 @@ const handleListTasksTool: TypedMcpToolHandler<
     return validationErrorResult(parsed.issues);
   }
   const input = parsed.output;
-
-  // Detail mode.
-  if (input.task_id !== undefined) {
-    const taskId = brandPersistedEntityId(input.task_id);
-    const owner = await resolveTaskWorkspace({ context, taskId });
-    if (owner.status === "wrong-kind") {
-      return errorResult("Not a task entity");
-    }
-    if (owner.status !== "ok") {
-      return notFoundResult("Not found");
-    }
-    // When matter_id is also supplied it must name the task's own matter;
-    // otherwise a task from a different accessible matter would be returned.
-    // Mirrors the save_task pairing check.
-    if (
-      input.matter_id !== undefined &&
-      input.matter_id !== owner.workspaceId
-    ) {
-      return errorResult("task_id does not belong to matter_id");
-    }
-    const { taskRow, assigneeRows, linkRows } = await readTaskDetail({
-      context,
-      taskId,
-      workspaceId: owner.workspaceId,
-    });
-    if (!taskRow) {
-      return notFoundResult("Not found");
-    }
-    const workspaceId = owner.workspaceId;
-
-    const assignees = assigneeRows.flatMap((row) =>
-      row.user === null
-        ? []
-        : [{ userId: row.user.id, name: row.user.name, role: row.role }],
-    );
-    const links = linkRows.map((row) => {
-      const linked =
-        row.sourceEntityId === taskId ? row.targetEntity : row.sourceEntity;
-      return {
-        linkId: row.id,
-        linkType: row.linkType,
-        direction: row.sourceEntityId === taskId ? "outgoing" : "incoming",
-        entity: {
-          id: linked?.id ?? null,
-          name: linked?.name ?? null,
-          kind: linked?.kind ?? null,
-        },
-      };
-    });
-
-    const task = {
-      taskId: taskRow.id,
-      name: taskRow.name,
-      status: taskRow.status,
-      priority: taskRow.priority,
-      itemType: taskRow.listItemType ?? "task",
-      dueDate: taskRow.dueDate,
-      startAt: taskRow.startAt?.toISOString() ?? null,
-      endAt: taskRow.endAt?.toISOString() ?? null,
-      location: taskRow.location,
-      agendaKind: taskRow.agendaKind,
-      assignees,
-      links,
-    };
-
-    const textFields = runTextFieldSpecs(
-      taskDetailTextFieldSpecs(workspaceId),
-      {
-        task,
-      },
-    );
-
-    return structuredEgressPlan({
-      payload: projectionPayload(LIST_TASKS_DETAIL_PROJECTION, { task }),
-      textFields,
-    });
+  const selection = resolveListSelection(input);
+  if (!selection.ok) {
+    return selection.refusal;
   }
 
-  // List mode: one matter when matter_id is given, otherwise every matter in
-  // this request's access map, through the same query either way.
+  let fullTask: FullTaskRead | undefined;
+  if (selection.full !== undefined) {
+    const read = await readFullTask({
+      context,
+      matterId: input.matter_id,
+      taskId: brandPersistedEntityId(selection.full),
+    });
+    if (!read.ok) {
+      return read.refusal;
+    }
+    fullTask = read.value;
+  }
+
+  // One matter when matter_id is given, otherwise every matter in this
+  // request's access map, through the same query either way.
   let workspaceIds: readonly SafeId<"workspace">[] =
     context.accessibleWorkspaceIds;
   if (input.matter_id !== undefined) {
@@ -1742,10 +1723,19 @@ const handleListTasksTool: TypedMcpToolHandler<
     userId: context.userId,
     workspaceIds,
     query: {
-      status: input.status,
-      assignee: input.assignee,
-      dateFrom: input.date_from,
-      dateTo: input.date_to,
+      ids: selection.ids?.map((id) => brandPersistedEntityId(id)),
+      // A task named by its id is answered whatever kind of list item it is.
+      everyItemType: selection.ids !== undefined,
+      // A full read names its task, so what narrows a listing does not
+      // apply to it: the task is read whatever its status, assignee or date.
+      ...(fullTask === undefined
+        ? {
+            status: input.status,
+            assignee: input.assignee,
+            dateFrom: input.date_from,
+            dateTo: input.date_to,
+          }
+        : {}),
       limit: input.limit,
       cursor,
     },
@@ -1757,16 +1747,109 @@ const handleListTasksTool: TypedMcpToolHandler<
     );
   }
 
-  const tasks = listed.value.items;
-  const textFields = runTextFieldSpecs(TASK_LIST_TEXT_FIELD_SPECS, { tasks });
-
-  return structuredEgressPlan({
-    payload: projectionPayload(LIST_TASKS_LIST_PROJECTION, {
-      tasks,
-      nextCursor: listed.value.nextCursor,
-    }),
-    textFields,
+  let tasks: ListedTask[] = listed.value.items.map((task) => ({ ...task }));
+  if (selection.full !== undefined) {
+    // A full read answers the one task it names, or says it is not there.
+    const found = fullReadPage(tasks, selection.full);
+    if (found === undefined || fullTask === undefined) {
+      return notFoundResult("Not found");
+    }
+    found[0].detail = fullTask;
+    tasks = found;
+  }
+  const payload = projectionPayload(LIST_TASKS_PROJECTION, {
+    tasks,
+    nextCursor: listed.value.nextCursor,
   });
+  const textFields = [
+    ...runTextFieldSpecs(TASK_LIST_TEXT_FIELD_SPECS, payload),
+    ...runTextFieldSpecs(TASK_DETAIL_TEXT_FIELD_SPECS, payload),
+  ];
+
+  return structuredEgressPlan({ payload, textFields });
+};
+
+type ListedTask = v.InferInput<typeof LIST_TASKS_PROJECTION>["tasks"][number];
+type FullTaskRead = NonNullable<ListedTask["detail"]>;
+
+/** What a full read adds to its one task: fields, assignees and links. */
+const readFullTask = async ({
+  context,
+  matterId,
+  taskId,
+}: {
+  context: McpRequestResources;
+  matterId: string | undefined;
+  taskId: SafeId<"entity">;
+}): Promise<
+  | { ok: true; value: FullTaskRead }
+  | {
+      ok: false;
+      refusal: ReturnType<typeof errorResult | typeof notFoundResult>;
+    }
+> => {
+  const owner = await resolveTaskWorkspace({ context, taskId });
+  if (owner.status === "wrong-kind") {
+    return { ok: false, refusal: errorResult("Not a task entity") };
+  }
+  if (owner.status !== "ok") {
+    return { ok: false, refusal: notFoundResult("Not found") };
+  }
+  // When matter_id is also supplied it must name the task's own matter;
+  // otherwise a task from a different accessible matter would be returned.
+  // Mirrors the save_task pairing check.
+  if (matterId !== undefined && matterId !== owner.workspaceId) {
+    return {
+      ok: false,
+      refusal: errorResult("The task does not belong to matter_id"),
+    };
+  }
+  const { taskRow, assigneeRows, linkRows } = await readTaskDetail({
+    context,
+    taskId,
+    workspaceId: owner.workspaceId,
+  });
+  if (!taskRow) {
+    return { ok: false, refusal: notFoundResult("Not found") };
+  }
+
+  const assignees = assigneeRows.flatMap((row) =>
+    row.user === null
+      ? []
+      : [{ userId: row.user.id, name: row.user.name, role: row.role }],
+  );
+  const links = linkRows.map((row) => {
+    const linked =
+      row.sourceEntityId === taskId ? row.targetEntity : row.sourceEntity;
+    return {
+      linkId: row.id,
+      linkType: row.linkType,
+      direction: row.sourceEntityId === taskId ? "outgoing" : "incoming",
+      entity: {
+        id: linked?.id ?? null,
+        name: linked?.name ?? null,
+        kind: linked?.kind ?? null,
+      },
+    };
+  });
+
+  return {
+    ok: true,
+    value: {
+      taskId: taskRow.id,
+      name: taskRow.name,
+      status: taskRow.status,
+      priority: taskRow.priority,
+      itemType: taskRow.listItemType ?? "task",
+      dueDate: taskRow.dueDate,
+      startAt: taskRow.startAt?.toISOString() ?? null,
+      endAt: taskRow.endAt?.toISOString() ?? null,
+      location: taskRow.location,
+      agendaKind: taskRow.agendaKind,
+      assignees,
+      links,
+    },
+  };
 };
 
 // --- save_task ----------------------------------------------------------
@@ -2733,7 +2816,7 @@ const MATTER_TOOL_DEFINITIONS = [
     description:
       "List or search the organization's internal contact directory. Returns " +
       "internal contact IDs accepted by read_contact, save_contact, and " +
-      "link_matter_contact. Use q to search display names and type to filter " +
+      "link_matter_contact. Use query to search display names and type to filter " +
       "people or organizations.",
     inputSchema: listContactsArgsSchema,
     access: "read",
@@ -2831,8 +2914,7 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: true,
     },
     description:
-      "Look up a company in a public business register. Returned IDs identify register records. " +
-      "Full KRS records include representation, filing mentions and recent history. " +
+      "Look up a company in a public business register. Returned IDs are register IDs. " +
       "Use save_contact before read_contact.",
     inputSchema: lookupBusinessRegistryArgsSchema,
     access: "read",
@@ -2855,7 +2937,7 @@ const MATTER_TOOL_DEFINITIONS = [
       "Unavailable and absent results give no clearance. Sanctions clears only when " +
       "every list is fully screened and clear. Verify name and birth date. Slovak tax checks " +
       "include VAT cancellation. Read skTaxRecord and findings. Arrears match exact name and seat." +
-      " For Polish VAT supply the NIP as a tax ID. The Ministry request ID documents the checked date." +
+      " The Ministry request ID documents the checked date." +
       ` ${POLISH_SANCTIONS_COVERAGE_NOTE}`,
     inputSchema: CHECK_COUNTERPARTY_ARGS_SCHEMA,
     inputNormalization: {
@@ -2895,12 +2977,11 @@ const MATTER_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List tasks, or read one task in detail. Pass task_id for one task's " +
-      "fields, assignees, and linked entities. Otherwise pass matter_id to " +
-      "list one matter's tasks, or omit it to list tasks across every matter " +
-      "you can read; filter by status, due date (date_from/date_to, ISO " +
-      "YYYY-MM-DD), or assignee. Soonest due first, undated last. Each task " +
-      "names its matter (id, name, reference).",
+      "List tasks. Pass matter_id to list one matter's tasks, or omit it to " +
+      "list tasks across every matter you can read; filter by status, due " +
+      "date, or assignee. Soonest due first, undated last. " +
+      'detail "full" adds the task\'s ' +
+      "fields, assignees, and linked entities.",
     inputSchema: listTasksArgsSchema,
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },

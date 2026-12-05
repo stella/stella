@@ -4,16 +4,20 @@ import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
 /**
- * The kind check that migration 20261201064900_document_processing_structure_kind
- * replaces NOT VALID to admit `structure`: the replacement admits every kind
- * the check it replaces admitted, so every row satisfies it already and there
- * is no data work, only the validation.
+ * The processing kind check, re-added NOT VALID under the same name each time
+ * a migration widens it: 20261201064900_document_processing_structure_kind
+ * for `structure`, then 20261204100200_document_processing_description_kind
+ * for `description`. Keeping the name keeps a release that validates this
+ * check compatible with the widened schema. Each replacement admits every
+ * kind the check it replaces admitted, so every row satisfies it already and
+ * there is no data work, only the validation after the newest widening, which
+ * `introducedBy` names.
  */
 export const DOCUMENT_PROCESSING_STRUCTURE_KIND_CONSTRAINTS = [
   {
     tableName: "document_processing_runs",
     constraintName: "document_processing_runs_kind_values_check",
-    introducedBy: "20261201064900_document_processing_structure_kind",
+    introducedBy: "20261204100200_document_processing_description_kind",
   },
 ] as const satisfies readonly (OnlineConstraintValidation & {
   introducedBy: string;

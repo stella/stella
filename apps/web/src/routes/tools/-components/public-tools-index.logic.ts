@@ -36,6 +36,7 @@ const TASK_SLUGS = {
     "companies-house",
     "denue",
     "edgar",
+    "eru",
     "gcis",
     "krs",
     "orsr",

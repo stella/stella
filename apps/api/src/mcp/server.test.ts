@@ -1376,7 +1376,7 @@ describe("handleMcpHttpRequest", () => {
         {
           name: "upload_document_version",
           arguments: {
-            entity_id: "00000000-0000-4000-8000-0000000e0001",
+            document_id: "00000000-0000-4000-8000-0000000e0001",
             file: {
               download_url: "https://files.example/agreement.docx",
               file_id: "file_1",
@@ -1401,7 +1401,7 @@ describe("handleMcpHttpRequest", () => {
       const opened = await client.callTool(
         {
           name: "open_document_version_upload",
-          arguments: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+          arguments: { document_id: "00000000-0000-4000-8000-0000000e0001" },
         },
         { timeout: 2000 },
       );
@@ -1419,7 +1419,7 @@ describe("handleMcpHttpRequest", () => {
         [
           {
             args: {
-              entity_id: "00000000-0000-4000-8000-0000000e0001",
+              document_id: "00000000-0000-4000-8000-0000000e0001",
               file: {
                 download_url: "https://files.example/agreement.docx",
                 file_id: "file_1",
@@ -1435,7 +1435,7 @@ describe("handleMcpHttpRequest", () => {
         ],
         [
           {
-            args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+            args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
             context,
             mode: "documents",
             toolName: "open_document_version_upload",
@@ -2039,7 +2039,9 @@ describe("handleMcpHttpRequest", () => {
     expect(response.status).toBe(200);
     // The tool remains visible when its primary scope is present, so the
     // server must not claim that it was omitted from tools/list.
-    expect(response.headers.get("x-stella-scope-omitted-tools")).toBe("");
+    expect(response.headers.get("x-stella-scope-omitted-tools")).toBe(
+      "reformat_into_template_download",
+    );
     expect(parsed?.error).toEqual(
       expect.objectContaining({
         code: "missing_scope",

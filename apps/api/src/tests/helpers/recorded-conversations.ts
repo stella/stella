@@ -243,7 +243,7 @@ return found;`;
   const LIST_FIRST_MATTER_SCRIPT = `const { documents } = await external_list_documents({ matter_id: "mat_1" });
 return documents.map(({ id, name }) => ({ id, name }));`;
   /** Reads the document the listing showed as `ent_1`. */
-  const READ_FIRST_DOCUMENT_SCRIPT = `const document = await external_read_document({ entity_id: "ent_1" });
+  const READ_FIRST_DOCUMENT_SCRIPT = `const document = await external_read_document({ document_id: "ent_1" });
 return { id: document.entityId, name: document.name };`;
   const answers = (text: string): ScriptedTurn => ({
     type: "step",

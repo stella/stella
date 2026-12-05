@@ -5,6 +5,7 @@ import type { RpoEntity } from "@stll/business-registries/rpo";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { toSafeId } from "@/api/lib/branded-types";
 import {
   BUSINESS_REGISTRY_DISPATCH,
   createRpoLookup,
@@ -16,6 +17,8 @@ import {
   createNbsSnapshotDownloader,
   readNbsSnapshot,
 } from "@/api/lib/business-registries/nbs-licences";
+
+const TEST_ORGANIZATION_ID = toSafeId<"organization">("org_1");
 
 const options = {
   permit: grantThirdPartyOutboundPermit(),
@@ -302,6 +305,7 @@ test("only full RPO IČO results fetch NBS and preserve the company on a publish
         handler,
         query: ico,
         detail,
+        organizationId: TEST_ORGANIZATION_ID,
         observer,
         permit: options.permit,
         loadWebSearch: NO_REGISTRY_WEB_SEARCH,

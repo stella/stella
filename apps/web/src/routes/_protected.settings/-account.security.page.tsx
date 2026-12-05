@@ -28,6 +28,7 @@ import {
   SignedInDevicesPending,
 } from "@/routes/_protected.settings/-account.security.pending";
 import { PersonalDataExportCard } from "@/routes/_protected.settings/-components/account/personal-data-export-card";
+import { SecurityEmailsCard } from "@/routes/_protected.settings/-components/account/security/security-emails-card";
 import { SecuritySummary } from "@/routes/_protected.settings/-components/account/security/security-summary";
 import { SignInReviewCard } from "@/routes/_protected.settings/-components/account/security/sign-in-review-card";
 import {
@@ -61,6 +62,7 @@ export function SecurityPage() {
           </DevicesBoundary>
         )
       }
+      securityEmails={<SecurityEmailsCard />}
       signInMethods={<SignInMethods />}
       summary={
         <DevicesBoundary

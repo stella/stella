@@ -479,6 +479,7 @@
       "createDocx": "Generate Word documents from chat with formatting, tables, headers, and embedded styling. Output is downloadable and editable in Word, LibreOffice, and Pages.",
       "denue": "Mexican establishment and economic-unit lookup by DENUE establishment Id, name, or legal name from INEGI's official DENUE API. DENUE is an establishment directory, not the Registro Público de Comercio corporate-law register. Requires a free INEGI API token.",
       "edgar": "US public-company lookup by Central Index Key (CIK) from the SEC's EDGAR submissions API.",
+      "eru": "Czech energy licence lookup by licence number, holder IČO or name, or licensed-facility location, from the public licence register of the Energy Regulatory Office (an informational extract).",
       "gcis": "Taiwanese company lookup by 統一編號 (tongbian / tax ID) or company name from the Ministry of Economic Affairs (MoEA) Commerce Industrial Services Portal open data API.",
       "infosoud": "Czech court case lookup and hearing calendar from infosoud.gov.cz. Search by case reference number, court, or party to pull hearing dates and case status.",
       "krs": "Polish company lookup by KRS number from the Ministry of Justice's Krajowy Rejestr Sądowy (KRS) open API. Covers both Rejestr Przedsiębiorców (commercial companies) and Rejestr Stowarzyszeń (associations / foundations).",
@@ -492,6 +493,7 @@
     "toolNames": {
       "anonymize": "Anonymise",
       "createDocx": "Create DOCX",
+      "eru": "ERÚ licence register",
       "gcis": "GCIS Company Registry",
       "vies": "EU VIES VAT validation",
       "webSearch": "Web Search"

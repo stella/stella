@@ -5,8 +5,8 @@
  *
  * The slug list is checked exhaustively against `BUSINESS_REGISTRY_SLUGS`;
  * labels are registry proper names (not translatable UI copy); `country` is the ISO
- * 3166-1 alpha-2 region (or a pseudo-region like "EU"), used to order options
- * jurisdiction-first.
+ * 3166-1 alpha-2 region or a display region such as "EU" or "001" (World),
+ * used to order options jurisdiction-first.
  *
  * Autofill coverage per registry: the fill mapping (`extractRegistryFields` in
  * `registry-autofill.ts`) always fills the cross-registry baseline (name,
@@ -27,6 +27,12 @@ export type LookupRegistryOption = {
 
 export const LOOKUP_REGISTRY_OPTIONS = [
   { slug: "ares", name: "ARES", label: "Czechia: ARES", country: "CZ" },
+  {
+    slug: "eru",
+    name: "ERÚ licences",
+    label: "Czechia: ERÚ licences",
+    country: "CZ",
+  },
   { slug: "rpo", name: "RPO", label: "Slovakia: RPO", country: "SK" },
   { slug: "orsr", name: "ORSR", label: "Slovakia: ORSR", country: "SK" },
   { slug: "krs", name: "KRS", label: "Poland: KRS", country: "PL" },
@@ -61,6 +67,12 @@ export const LOOKUP_REGISTRY_OPTIONS = [
     label: "United States: SEC EDGAR",
     country: "US",
   },
+  {
+    slug: "us-fdic",
+    name: "FDIC BankFind",
+    label: "United States: FDIC BankFind",
+    country: "US",
+  },
   { slug: "gcis", name: "GCIS", label: "Taiwan: GCIS", country: "TW" },
   {
     slug: "vies",
@@ -68,6 +80,7 @@ export const LOOKUP_REGISTRY_OPTIONS = [
     label: "European Union: VIES (VAT)",
     country: "EU",
   },
+  { slug: "gleif", name: "GLEIF", label: "GLEIF (LEI)", country: "001" },
 ] as const satisfies readonly LookupRegistryOption[];
 
 type MissingLookupRegistryOption = Exclude<

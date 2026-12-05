@@ -465,7 +465,7 @@ const UnauthorizedError = () => {
           disabledReason={t("common.signingOut")}
           onClick={() => signOut()}
         >
-          {t("auth.signIn")}
+          {t("session.signIn")}
         </Button>
       }
     />
@@ -526,7 +526,7 @@ export const DefaultNotFoundComponent = () => {
           {t("errors.api.notFound")}
         </h1>
         <Button render={<Link to="/workspaces" />} variant="outline">
-          {t("auth.invitation.goToWorkspaces")}
+          {t("navigation.goToMatters")}
         </Button>
       </section>
     </main>

@@ -172,7 +172,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
   },
 
   {
-    path: "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-throttle.ts",
+    path: "packages/case-law-ingestion-core/src/publisher-nalus.ts",
     class: "third-party",
     reason: "Paces requests to the Czech court publisher.",
     transports: ["module:@stll/fetch"],
@@ -249,27 +249,15 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
       "Uses registry package format and validation helpers in document fields.",
     transports: [
       "module:@stll/business-registries/ares",
-      "module:@stll/business-registries/ares/court-names",
-      "module:@stll/business-registries/ares/default-format",
-      "module:@stll/business-registries/ares/legal-forms",
       "module:@stll/business-registries/brreg",
-      "module:@stll/business-registries/brreg/identifier-format",
       "module:@stll/business-registries/companies-house",
-      "module:@stll/business-registries/default-formats",
       "module:@stll/business-registries/denue",
       "module:@stll/business-registries/edgar",
-      "module:@stll/business-registries/edgar/identifier-format",
-      "module:@stll/business-registries/format-clauses",
       "module:@stll/business-registries/gcis",
       "module:@stll/business-registries/krs",
       "module:@stll/business-registries/orsr",
-      "module:@stll/business-registries/orsr/court-file",
-      "module:@stll/business-registries/orsr/court-names",
-      "module:@stll/business-registries/orsr/default-format",
-      "module:@stll/business-registries/orsr/identifier-format",
       "module:@stll/business-registries/prh",
       "module:@stll/business-registries/recherche-entreprises",
-      "module:@stll/business-registries/recherche-entreprises/identifier-format",
       "module:@stll/business-registries/rpo",
       "module:@stll/business-registries/vies",
     ],
@@ -417,21 +405,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/boe"],
   },
   {
-    path: "apps/api/src/handlers/contacts/contact-import-receipt.ts",
-    class: "package-owned-client",
-    reason: "Uses registry package validators when parsing contact receipts.",
-    transports: [
-      "module:@stll/business-registries/cnpj",
-      "module:@stll/business-registries/cpf",
-    ],
-  },
-  {
-    path: "apps/api/src/handlers/desktop-registry/service.ts",
-    class: "package-owned-client",
-    reason: "Uses a registry package format catalog in the desktop service.",
-    transports: ["module:@stll/business-registries/default-formats"],
-  },
-  {
     path: "apps/api/src/handlers/legislation/boe/search.ts",
     class: "package-owned-client",
     reason: "Uses BOE package limits and errors when shaping search requests.",
@@ -442,13 +415,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "package-owned-client",
     reason: "Uses a registry package validator while checking image fixtures.",
     transports: ["module:@stll/business-registries/ares"],
-  },
-  {
-    path: "apps/api/src/lib/legal-search/corpus-index-client.ts",
-    class: "operator-configured-infrastructure",
-    reason:
-      "Queries the configured corpus index service and records registry request metadata.",
-    transports: ["module:@stll/business-registries/shared/request-observer"],
   },
   {
     path: "apps/api/src/lib/visual-preview.ts",
@@ -723,23 +689,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
-    path: "apps/web/src/components/company-registry-preview.tsx",
-    class: "package-owned-client",
-    reason:
-      "Uses standalone registry court and legal-form labels; these imports make no requests.",
-    transports: [
-      "module:@stll/business-registries/ares/court-names",
-      "module:@stll/business-registries/ares/legal-forms",
-    ],
-  },
-  {
-    path: "apps/web/src/components/company-specification.tsx",
-    class: "package-owned-client",
-    reason:
-      "Uses standalone registry formatting definitions; these imports make no requests.",
-    transports: ["module:@stll/business-registries/default-formats"],
-  },
-  {
     path: "apps/web/src/components/docx/use-edit-session.ts",
     class: "operator-configured-infrastructure",
     reason: "Downloads edit-session documents from API-issued storage URLs.",
@@ -778,37 +727,10 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
-    path: "apps/web/src/components/search-company-result.logic.ts",
-    class: "package-owned-client",
-    reason:
-      "Uses standalone registry identifier utilities; these imports make no requests.",
-    transports: [
-      "module:@stll/business-registries/krs/number",
-      "module:@stll/business-registries/vies/validation",
-    ],
-  },
-  {
     path: "apps/web/src/components/selfhost-update-banner.tsx",
     class: "third-party",
     reason: "Reads public GitHub release metadata to announce new versions.",
     transports: ["module:@stll/fetch"],
-  },
-  {
-    path: "apps/web/src/components/templates/registry-format-config.ts",
-    class: "package-owned-client",
-    reason:
-      "Uses standalone registry formatting and identifier utilities; these imports make no requests.",
-    transports: [
-      "module:@stll/business-registries/ares/court-names",
-      "module:@stll/business-registries/ares/default-format",
-      "module:@stll/business-registries/brreg/identifier-format",
-      "module:@stll/business-registries/default-formats",
-      "module:@stll/business-registries/edgar/identifier-format",
-      "module:@stll/business-registries/orsr/court-names",
-      "module:@stll/business-registries/orsr/default-format",
-      "module:@stll/business-registries/orsr/identifier-format",
-      "module:@stll/business-registries/recherche-entreprises/identifier-format",
-    ],
   },
   {
     path: "apps/web/src/components/workspaces/row-actions.tsx",
@@ -964,13 +886,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "operator-configured-infrastructure",
     reason: "Confirms agent identity claims through the configured API.",
     transports: ["module:@stll/fetch"],
-  },
-  {
-    path: "apps/web/src/routes/knowledge/-components/template-wizard.tsx",
-    class: "package-owned-client",
-    reason:
-      "Uses standalone registry formatting definitions; these imports make no requests.",
-    transports: ["module:@stll/business-registries/default-formats"],
   },
   {
     path: "apps/web/src/routes/sitemap[.]xml.ts",
@@ -1263,6 +1178,14 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/contacts/business-registries/check.ts",
     reason: "Direct route boundary for registry checks.",
+  },
+  {
+    path: "apps/api/src/handlers/contacts/business-registries/filings/deliveries/create.ts",
+    reason: "Direct route boundary for Czech register filing downloads.",
+  },
+  {
+    path: "apps/api/src/handlers/contacts/business-registries/filings/list.ts",
+    reason: "Direct route boundary for Czech register filings.",
   },
   {
     path: "apps/api/src/handlers/contacts/business-registries/lookup.ts",

@@ -2,9 +2,13 @@ import { useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
+import {
+  isBusinessRegistryExplicitOnly,
+  isBusinessRegistrySlug,
+} from "@stll/api-contract";
 import { DESKTOP_REGISTRY_DEFAULT_FORMAT_SOURCE } from "@stll/api-contract/desktop-registry";
 import type {
   DesktopRegistryConfig,
@@ -170,6 +174,11 @@ type RegistrySearchProps = {
   }) => ReactElement;
 };
 
+// A register read only on explicit request (ORSR, ERÚ) waits for the search button.
+const isExplicitSearchRegistry = (registryId: string): boolean =>
+  isBusinessRegistrySlug(registryId) &&
+  isBusinessRegistryExplicitOnly(registryId);
+
 // This surface receives only the text typed in the search field. Clipboard
 // history remains owned by ClipboardApp and is never a registry request input.
 export const RegistrySearch = ({
@@ -227,7 +236,7 @@ export const RegistrySearch = ({
       ? connection.registries.find(({ id }) => id === registryId)?.formatType
       : undefined;
   const trimmedQuery = query.trim();
-  const requiresExplicitSearch = registryId === "orsr";
+  const requiresExplicitSearch = isExplicitSearchRegistry(registryId);
   const scope = JSON.stringify([
     source,
     registryId,
@@ -823,6 +832,9 @@ export const RegistrySearch = ({
                       },
                     )}
                   </p>
+                  {card.tradeRegister ? (
+                    <TradeRegisterPreview preview={card.tradeRegister} />
+                  ) : null}
                 </div>
               </Button>
               <footer className="clipboard-card-footer flex h-12 shrink-0 items-center px-2">
@@ -994,4 +1006,46 @@ const DefaultFormatItem = ({
       {t("registryUseAsDefaultFormat")}
     </MenuItem>
   );
+};
+
+const TradeRegisterPreview = ({
+  preview,
+}: {
+  preview: NonNullable<ResultCard["tradeRegister"]>;
+}) => {
+  const t = useTranslations("clipboard");
+  switch (preview.status) {
+    case "complete":
+      return (
+        <div className="text-foreground-muted mt-2 text-xs">
+          <p>{t("registryActiveTradeLicences")}</p>
+          {preview.activeLicences.length > 0 ? (
+            <ul className="list-disc ps-4">
+              {preview.activeLicences.map((subject) => (
+                <li key={subject ?? ""}>
+                  <bdi>{subject ?? t("registryTradeLicence")}</bdi>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{t("registryNoActiveTradeLicences")}</p>
+          )}
+        </div>
+      );
+    case "not_found":
+      return (
+        <p className="text-foreground-muted mt-2 text-xs">
+          {t("registryNoActiveTradeLicences")}
+        </p>
+      );
+    case "unavailable":
+      return (
+        <p className="text-foreground-muted mt-2 text-xs">
+          {t("registryTradeRegisterUnavailable")}
+        </p>
+      );
+    default:
+      preview satisfies never;
+      return panic("Unexpected trade register status");
+  }
 };

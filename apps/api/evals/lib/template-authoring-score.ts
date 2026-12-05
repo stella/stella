@@ -695,3 +695,24 @@ export const scoreSyntaxQuiz = (
   });
   return { correct: keys.length - wrong.length, total: keys.length, wrong };
 };
+
+/**
+ * The quiz summary of a model's runs: correct answers over asked questions,
+ * summed across every repeat so the order of the repeats does not change it.
+ * Null when none of the runs was a quiz.
+ */
+export const summarizeSyntaxQuizzes = (
+  quizzes: readonly ({ correct: number; total: number } | null)[],
+): string | null => {
+  let correct = 0;
+  let total = 0;
+  let seen = false;
+  for (const quiz of quizzes) {
+    if (quiz !== null) {
+      correct += quiz.correct;
+      total += quiz.total;
+      seen = true;
+    }
+  }
+  return seen ? `syntax quiz ${String(correct)}/${String(total)}` : null;
+};

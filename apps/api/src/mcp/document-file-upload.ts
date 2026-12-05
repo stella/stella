@@ -65,8 +65,8 @@ export const OPENAI_FILE_REFERENCE_SCHEMA = v.pipe(
 
 export const UPLOAD_DOCUMENT_VERSION_INPUT_SCHEMA = nullAsAbsent(
   v.strictObject({
-    entity_id: uuidInputSchema(
-      "Existing document entity ID that will receive a new version",
+    document_id: uuidInputSchema(
+      "Existing document ID that will receive a new version",
     ),
     file: OPENAI_FILE_REFERENCE_SCHEMA,
   }),
@@ -74,8 +74,8 @@ export const UPLOAD_DOCUMENT_VERSION_INPUT_SCHEMA = nullAsAbsent(
 
 export const OPEN_DOCUMENT_VERSION_UPLOAD_INPUT_SCHEMA = nullAsAbsent(
   v.strictObject({
-    entity_id: uuidInputSchema(
-      "Existing document entity ID that will receive a new version",
+    document_id: uuidInputSchema(
+      "Existing document ID that will receive a new version",
     ),
   }),
 );

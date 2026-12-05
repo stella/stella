@@ -81,7 +81,7 @@ describe("open_file_comparison", () => {
   test("refuses an input the schema does not declare", async () => {
     const error = errorOf(
       await handleOpenFileComparisonTool({
-        args: { entity_id: "00000000-0000-4000-8000-000000000001" },
+        args: { document_id: "00000000-0000-4000-8000-000000000001" },
         context: contextFor("owner"),
       }),
     );

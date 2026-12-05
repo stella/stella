@@ -8,6 +8,7 @@ import officeCitationEndpoint from "@/api/handlers/files/office-citation";
 import { readFilePartListEndpoint } from "@/api/handlers/files/part-list";
 import saveFilePartEndpoint from "@/api/handlers/files/part-save";
 import { readFileContentEndpoint } from "@/api/handlers/files/read-content";
+import { redeemDeliveryEndpoint } from "@/api/handlers/files/redeem-delivery";
 import {
   markedDownloadEndpoint,
   ocrExportEndpoint,
@@ -61,6 +62,9 @@ export const filesRoute = routes(
 
 // A short-lived grant names the file; no workspace prefix or session applies.
 export const fileContentRoute = routes(
-  { "/:grant": { GET: readFileContentEndpoint } },
+  {
+    "/:grant": { GET: readFileContentEndpoint },
+    "/delivery/:grant": { GET: redeemDeliveryEndpoint },
+  },
   { prefix: "/file-content" },
 );

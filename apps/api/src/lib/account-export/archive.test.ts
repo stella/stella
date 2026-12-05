@@ -16,7 +16,10 @@ import type { AccountExportArchiveDeps } from "@/api/lib/account-export/archive"
 import type { AccountExportDataDb } from "@/api/lib/account-export/pages";
 import { EXPORTED_ACCOUNT_TABLE_NAMES } from "@/api/lib/account-export/registry";
 import { toSafeId } from "@/api/lib/branded-types";
+import { putTemporaryS3Object } from "@/api/lib/s3";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testFileKey } from "@/api/tests/helpers/file-key";
+import { expectDigestFromHead } from "@/api/tests/helpers/stored-file-digest";
 
 const db = {
   transaction: async () =>
@@ -61,12 +64,8 @@ const fixture = () => {
     rows: emptyRows,
     files: emptyFiles,
     openObject: async () => panic("Empty file source must not open objects"),
-    publish: async (key, bytes, mimeType, _signal) => {
-      if (
-        !(bytes instanceof Blob) ||
-        !("name" in bytes) ||
-        typeof bytes.name !== "string"
-      ) {
+    publish: async ({ key, bytes, mimeType }) => {
+      if (!("name" in bytes) || typeof bytes.name !== "string") {
         panic("Archive publication must receive the spooled file");
       }
       const posture = await stat(bytes.name);
@@ -195,6 +194,24 @@ describe("account export archive", () => {
     });
   });
 
+  test("publishes the archive with its digest, so a download reads no body", async () => {
+    const { deps } = fixture();
+    const store = startFakeS3();
+    try {
+      await buildAccountExportArchive({
+        projections: ACCOUNT_EXPORT_PROJECTIONS,
+        db,
+        userId,
+        objectKey: "account-exports/archive.zip",
+        signal: AbortSignal.timeout(10_000),
+        deps: { ...deps, publish: putTemporaryS3Object },
+      });
+      await expectDigestFromHead(store, "account-exports/archive.zip");
+    } finally {
+      store.stop();
+    }
+  });
+
   test("removes its private spool after publication fails", async () => {
     const { deps, published } = fixture();
     const failure = new AccountExportArchiveError({
@@ -202,8 +219,8 @@ describe("account export archive", () => {
     });
     const injected = {
       ...deps,
-      publish: async (...args) => {
-        await deps.publish(...args);
+      publish: async (archive) => {
+        await deps.publish(archive);
         throw failure;
       },
     } satisfies AccountExportArchiveDeps;

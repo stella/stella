@@ -84,10 +84,9 @@ import {
 } from "@/api/lib/case-law/decision-reviews";
 import { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
 import { withFacetValues } from "@/api/lib/case-law/search-warnings";
+import { withPublisherLinkKeys } from "@/api/lib/chat/decision-body-source-projection";
 import {
   CASE_LAW_COVERAGE_PROJECTION,
-  LIST_MATTERS_DETAIL_PROJECTION,
-  LIST_MATTERS_LIST_PROJECTION,
   LIST_MATTERS_PROJECTION,
   READ_CASE_LAW_CITATIONS_PROJECTION,
   READ_CASE_LAW_DECISION_PROJECTION,
@@ -175,6 +174,12 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import { legalFileReadError } from "@/api/mcp/legal-file-read-error";
+import {
+  fullReadPage,
+  listDetailInput,
+  listIdsInput,
+  resolveListSelection,
+} from "@/api/mcp/list-selection";
 import {
   defaultReadCaseLawCoverageHandler,
   defaultReadGatedDecisionCitationDigest,
@@ -275,8 +280,8 @@ import {
 } from "./stella-tools-case-law-helpers";
 import {
   buildContactTextFieldSpecs,
+  LIST_MATTERS_DETAIL_TEXT_FIELD_SPECS,
   LIST_MATTERS_LIST_TEXT_FIELD_SPECS,
-  MATTER_OVERVIEW_TEXT_FIELD_SPECS,
   READ_CONTENT_ACROSS_MATTERS_TEXT_FIELD_SPECS,
   SEARCH_ACROSS_MATTERS_TEXT_FIELD_SPECS,
 } from "./stella-tools-text-fields";
@@ -314,15 +319,12 @@ const defaultReadWorkspaceMembersHandler: typeof readWorkspaceMembersHandler =
 
 const listMattersArgsSchema = nullAsAbsent(
   v.strictObject({
-    matter_id: v.optional(
-      uuidInputSchema(
-        "Matter ID to return a single matter's overview; omit to list matters",
-      ),
-    ),
+    ids: listIdsInput(),
+    detail: listDetailInput(),
     status: v.optional(
       v.pipe(
         v.picklist(["active", "all"]),
-        v.description("Filter by matter status (list mode)"),
+        v.description("Default active; all with ids"),
       ),
     ),
     limit: v.optional(
@@ -331,12 +333,11 @@ const listMattersArgsSchema = nullAsAbsent(
         v.integer(),
         v.minValue(1),
         v.maxValue(MAX_LIST_LIMIT),
-        v.description("Max matters to return (list mode)"),
+        v.description("Max matters to return"),
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous list_matters call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -359,8 +360,7 @@ const searchAcrossMattersArgsSchema = nullAsAbsent(
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous search_across_matters call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -383,10 +383,9 @@ const SET_PRACTICE_JURISDICTIONS_TOOL = "set_practice_jurisdictions";
 
 const readContentAcrossMattersArgsSchema = nullAsAbsent(
   v.strictObject({
-    entity_id: uuidInputSchema("Entity ID"),
+    document_id: uuidInputSchema("Document ID"),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous call to read the next window of text",
+      description: "nextCursor from the previous window",
     }),
   }),
 );
@@ -475,15 +474,11 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
         ),
       ),
     ),
-    resume_after: v.optional(
-      v.pipe(
-        v.string(),
-        v.maxLength(LIMITS.caseLawDecisionQueryCursorMaxLength),
-        v.description(
-          "matches.resumeAfter of a previous query; pass the same query and section, one decision id.",
-        ),
-      ),
-    ),
+    matches_cursor: cursorInput({
+      maxLength: LIMITS.caseLawDecisionQueryCursorMaxLength,
+      description:
+        "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id.",
+    }),
     section: v.optional(
       v.pipe(
         v.picklist(DECISION_QUERY_SECTIONS),
@@ -561,11 +556,11 @@ export const STELLA_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List the matters you can access, or get one matter's overview. Omit " +
-      "matter_id to list accessible matters (filter with status, page with " +
+      "List the matters you can access (filter with status, page with " +
       "cursor); list first when the user does not name a matter or you need " +
-      "matter IDs for follow-up tools. Pass matter_id to return that matter's " +
-      "overview instead: counts, recent entities, linked contacts, and members.",
+      'matter IDs for follow-up tools. detail "full" ' +
+      "adds the matter's overview: counts, recent entities, linked " +
+      "contacts, and members.",
     inputSchema: listMattersArgsSchema,
     access: "read",
     permissions: openMcpRead(
@@ -576,7 +571,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       exposure: "anonymize",
       textFields: [
         ...deriveTextFieldPaths(LIST_MATTERS_LIST_TEXT_FIELD_SPECS),
-        ...deriveTextFieldPaths(MATTER_OVERVIEW_TEXT_FIELD_SPECS),
+        ...deriveTextFieldPaths(LIST_MATTERS_DETAIL_TEXT_FIELD_SPECS),
       ],
     },
     name: "list_matters",
@@ -701,7 +696,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       "Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as " +
       "text_version; versionChanged flags text changes. " +
       `\`full: true\` returns whole text up to ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars. ` +
-      "`query`: matches/neighbours/deep links; matches.resumeAfter continues them. Page 1: " +
+      "`query`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: " +
       "reader/publisher URLs, metadata, textFields, citation summaries (top " +
       `citers may be bounded by ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
       "All citations: read_case_law_citations. One id adds outline. " +
@@ -876,37 +871,25 @@ const handleListMattersTool: TypedMcpToolHandler<
   const {
     cursor,
     limit: requestedLimit,
-    matter_id: matterId,
     status: requestedStatus,
   } = parsed.output;
-
-  // Detail mode: matter_id selects one matter's overview. The list-only
-  // filters (status/limit/cursor) do not apply, so reject the mixed request
-  // up front rather than silently ignoring them.
-  if (matterId !== undefined) {
-    if (
-      requestedStatus !== undefined ||
-      requestedLimit !== undefined ||
-      cursor !== undefined
-    ) {
-      return structuredErrorResult({
-        code: "validation_error",
-        message:
-          "status, limit, and cursor apply when listing matters; omit matter_id to list",
-        issues: [
-          {
-            path: "matter_id",
-            message:
-              "status, limit, and cursor apply when listing matters; omit matter_id to list",
-          },
-        ],
-        hint: "Omit 'matter_id' to list matters with 'status'/'limit'/'cursor', or pass only 'matter_id' to read one matter's overview.",
-      });
-    }
-    return await readMatterOverview({ context, matterId });
+  const selection = resolveListSelection(parsed.output);
+  if (!selection.ok) {
+    return selection.refusal;
   }
+  // Matters named by id are read whatever their status; an id this caller
+  // cannot reach is simply not on the page.
+  const selectedIds = selection.ids?.flatMap((id) => {
+    const workspaceId = ensureWorkspaceAccess({ context, workspaceId: id });
+    return workspaceId ? [workspaceId] : [];
+  });
 
-  const status = requestedStatus ?? "active";
+  // A full read names its matter, so the status that narrows a listing does
+  // not apply to it.
+  const status =
+    selection.full === undefined
+      ? (requestedStatus ?? (selectedIds === undefined ? "active" : "all"))
+      : "all";
   const limit = normalizePage(requestedLimit ?? DEFAULT_LIST_LIMIT);
 
   let boundaryId: string | undefined;
@@ -918,8 +901,9 @@ const handleListMattersTool: TypedMcpToolHandler<
     boundaryId = decoded;
   }
 
+  const listedWorkspaceIds = selectedIds ?? context.accessibleWorkspaceIds;
   const rows =
-    context.accessibleWorkspaceIds.length === 0 ||
+    listedWorkspaceIds.length === 0 ||
     (boundaryId !== undefined &&
       !ensureWorkspaceAccess({ context, workspaceId: boundaryId }))
       ? []
@@ -937,7 +921,7 @@ const handleListMattersTool: TypedMcpToolHandler<
             .where(
               and(
                 eq(workspaces.organizationId, context.organizationId),
-                inArray(workspaces.id, context.accessibleWorkspaceIds),
+                inArray(workspaces.id, listedWorkspaceIds),
                 status === "all" ? undefined : eq(workspaces.status, status),
                 // Compare the full-precision (lastActivityAt, id) tuple in-DB
                 // against the boundary row (looked up by id) so the cursor never
@@ -964,7 +948,7 @@ const handleListMattersTool: TypedMcpToolHandler<
     cursorForItem: (item) => encodePaginationCursor([item.id]),
   });
 
-  const matters = page.items.map((matter) => ({
+  let matters: ListedMatter[] = page.items.map((matter) => ({
     id: matter.id,
     name: matter.name,
     reference: matter.reference,
@@ -973,6 +957,21 @@ const handleListMattersTool: TypedMcpToolHandler<
     createdAt: matter.createdAt.toISOString(),
   }));
 
+  if (selection.full !== undefined) {
+    // A full read answers the one matter it names, or says it is not there.
+    const found = fullReadPage(matters, selection.full);
+    const workspaceId = selectedIds?.at(0);
+    if (found === undefined || workspaceId === undefined) {
+      return notFoundResult("Matter not found or not accessible");
+    }
+    const detail = await readMatterDetail({ context, workspaceId });
+    if (!detail.ok) {
+      return detail.refusal;
+    }
+    found[0].detail = detail.value;
+    matters = found;
+  }
+
   // An empty page carries no tenant text to anonymize, so return the finished
   // result directly (with the onboarding next step, if any). A non-empty page
   // runs through the egress pipeline, which anonymizes each matter's name under
@@ -980,7 +979,7 @@ const handleListMattersTool: TypedMcpToolHandler<
   // id.
   if (matters.length === 0) {
     return toolDataResult(
-      projectionPayload(LIST_MATTERS_LIST_PROJECTION, {
+      projectionPayload(LIST_MATTERS_PROJECTION, {
         matters,
         nextCursor: page.nextCursor,
         ...(await onboardingNextStep(context)),
@@ -988,42 +987,41 @@ const handleListMattersTool: TypedMcpToolHandler<
     );
   }
 
-  const payload = projectionPayload(LIST_MATTERS_LIST_PROJECTION, {
+  const payload = projectionPayload(LIST_MATTERS_PROJECTION, {
     matters,
     nextCursor: page.nextCursor,
   });
-  const textFields = runTextFieldSpecs(
-    LIST_MATTERS_LIST_TEXT_FIELD_SPECS,
-    payload,
-  );
+  // Everything in a matter's `detail` belongs to that matter, so it all
+  // anonymizes under its workspace scope. The selectors read the objects
+  // placed in the payload (the avatar-URL strip in `readMatterDetail` copies
+  // each entity), which keeps the write-back on what the response serializes.
+  const textFields = [
+    ...runTextFieldSpecs(LIST_MATTERS_LIST_TEXT_FIELD_SPECS, payload),
+    ...runTextFieldSpecs(LIST_MATTERS_DETAIL_TEXT_FIELD_SPECS, payload),
+  ];
 
   return structuredEgressPlan({ payload, textFields });
 };
 
-// Detail branch of list_matters: one matter's overview (counts, recent
-// entities, contacts, members). Reused verbatim from the former
-// get_matter_overview tool, which list_matters absorbed.
-const readMatterOverview = async ({
+type ListedMatter = v.InferInput<
+  typeof LIST_MATTERS_PROJECTION
+>["matters"][number];
+
+// What a full read adds to its one matter: the overview (counts, recent
+// entities), linked contacts and members.
+const readMatterDetail = async ({
   context,
-  matterId,
+  workspaceId,
 }: {
   context: AuthorizedMcpRequestContext;
-  matterId: string;
+  workspaceId: SafeId<"workspace">;
 }): Promise<
-  Awaited<
-    ReturnType<
-      TypedMcpToolHandler<v.InferInput<typeof LIST_MATTERS_PROJECTION>>
-    >
-  >
+  | { ok: true; value: NonNullable<ListedMatter["detail"]> }
+  | {
+      ok: false;
+      refusal: ReturnType<typeof notFoundResult | typeof internalFailureResult>;
+    }
 > => {
-  const workspaceId = ensureWorkspaceAccess({
-    context,
-    workspaceId: matterId,
-  });
-  if (!workspaceId) {
-    return notFoundResult("Matter not found or not accessible");
-  }
-
   const [workspace, overview, contacts, members] = await Promise.all([
     (
       context.testDependencies?.readWorkspaceHandler ??
@@ -1057,29 +1055,31 @@ const readMatterOverview = async ({
   ]);
 
   if (typeof workspace !== "object" || !("name" in workspace)) {
-    return notFoundResult("Matter not found or not accessible");
+    return {
+      ok: false,
+      refusal: notFoundResult("Matter not found or not accessible"),
+    };
   }
 
   if (overview.isErr()) {
-    return internalFailureResult(
-      overview.error,
-      "mcp.readMatterOverview.overview_error",
-    );
+    return {
+      ok: false,
+      refusal: internalFailureResult(
+        overview.error,
+        "mcp.readMatterOverview.overview_error",
+      ),
+    };
   }
   if (contacts.isErr()) {
-    return internalFailureResult(
-      contacts.error,
-      "mcp.readMatterOverview.contacts_error",
-    );
+    return {
+      ok: false,
+      refusal: internalFailureResult(
+        contacts.error,
+        "mcp.readMatterOverview.contacts_error",
+      ),
+    };
   }
 
-  const matter = {
-    id: workspace.id,
-    name: workspace.name,
-    reference: workspace.reference,
-    status: workspace.status,
-    clientName: workspace.client?.displayName ?? null,
-  };
   const contactCards = contacts.value.contacts.flatMap((workspaceContact) => {
     if (!workspaceContact.contact) {
       return [];
@@ -1119,29 +1119,16 @@ const readMatterOverview = async ({
       }) => entity,
     ),
   };
-  const payload = projectionPayload(LIST_MATTERS_DETAIL_PROJECTION, {
-    matter,
-    overview: overviewWithoutAvatarUrls,
-    contacts: contactCards,
-    contactsOverflow: contacts.value.overflow,
-    members: memberCards,
-  });
-
-  // Everything below belongs to one matter, so it all anonymizes under this
-  // single workspace scope. Ids/status/dates pass through; user-authored
-  // matter references and free-text party/person names are redacted. The
-  // entity/contact/member item selectors above read `payload.matter.id` for
-  // the scope and `payload.overview.recentEntities` (not the source
-  // `overview.recentEntities`) for the entities — the avatar-URL strip above
-  // copies each entity into a new object, so extracting items from the
-  // object actually placed in the payload (not the pre-strip source) is what
-  // keeps the write-back landing on the object the response serializes.
-  const textFields = runTextFieldSpecs(
-    MATTER_OVERVIEW_TEXT_FIELD_SPECS,
-    payload,
-  );
-
-  return structuredEgressPlan({ payload, textFields });
+  return {
+    ok: true,
+    value: {
+      clientName: workspace.client?.displayName ?? null,
+      overview: overviewWithoutAvatarUrls,
+      contacts: contactCards,
+      contactsOverflow: contacts.value.overflow,
+      members: memberCards,
+    },
+  };
 };
 
 const handleSearchAcrossMattersTool: TypedMcpToolHandler<
@@ -1482,7 +1469,7 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
-  const { cursor, entity_id: rawEntityId } = parsed.output;
+  const { cursor, document_id: rawEntityId } = parsed.output;
 
   const entityId = brandPersistedEntityId(rawEntityId);
 
@@ -2234,7 +2221,7 @@ const decisionTextPart = ({
         ...(found.nextAfter === null
           ? {}
           : {
-              resumeAfter: encodeDecisionQueryCursor({
+              nextMatchesCursor: encodeDecisionQueryCursor({
                 after: found.nextAfter,
                 decisionId,
                 query: position.query,
@@ -2491,7 +2478,7 @@ const decisionItemResult = ({
     decision: {
       extractionWarnings: read.extractionWarnings,
       ...(read.bodySource.textSource === "collection"
-        ? { bodySource: read.bodySource }
+        ? { bodySource: withPublisherLinkKeys(read.bodySource) }
         : {}),
       decisionId: read.id,
       caseNumber: read.caseNumber,
@@ -2581,15 +2568,15 @@ const decisionReadArgumentError = (
 
 type DecisionReadArgs = v.InferOutput<typeof readCaseLawDecisionArgsSchema>;
 
-/** A `resume_after` read back, or null when absent or issued for something else. */
+/** A `matches_cursor` read back, or null when absent or issued for something else. */
 const decodedResumeAfter = ({
   decision_ids: decisionIds,
   query,
-  resume_after: resumeAfter,
+  matches_cursor: resumeAfter,
   section,
 }: Pick<
   DecisionReadArgs,
-  "decision_ids" | "query" | "resume_after" | "section"
+  "decision_ids" | "query" | "matches_cursor" | "section"
 >) =>
   query === undefined || resumeAfter === undefined
     ? null
@@ -2608,7 +2595,7 @@ const decisionReadArgumentRefusal = ({
   max_chars: maxChars,
   page,
   query,
-  resume_after: resumeAfter,
+  matches_cursor: resumeAfter,
   section,
   text_version: seenTextVersion,
 }: DecisionReadArgs) => {
@@ -2630,9 +2617,9 @@ const decisionReadArgumentRefusal = ({
   if (query === undefined) {
     if (resumeAfter !== undefined || section !== undefined) {
       return decisionReadArgumentError(
-        resumeAfter === undefined ? "section" : "resume_after",
-        "resume_after and section apply to a query.",
-        "Pass query, or drop resume_after and section to read pages.",
+        resumeAfter === undefined ? "section" : "matches_cursor",
+        "matches_cursor and section apply to a query.",
+        "Pass query, or drop matches_cursor and section to read pages.",
       );
     }
     return null;
@@ -2640,23 +2627,23 @@ const decisionReadArgumentRefusal = ({
   if (resumeAfter !== undefined) {
     if (decisionIds.length > 1) {
       return decisionReadArgumentError(
-        "resume_after",
-        `resume_after continues one decision; the call carries ${String(decisionIds.length)} decision ids.`,
-        "Pass resume_after with the one decision id it came from.",
+        "matches_cursor",
+        `matches_cursor continues one decision; the call carries ${String(decisionIds.length)} decision ids.`,
+        "Pass matches_cursor with the one decision id it came from.",
       );
     }
     if (
       decodedResumeAfter({
         decision_ids: decisionIds,
         query,
-        resume_after: resumeAfter,
+        matches_cursor: resumeAfter,
         section,
       }) === null
     ) {
       return decisionReadArgumentError(
-        "resume_after",
-        "This resume_after is unreadable or belongs to another query.",
-        "Pass matches.resumeAfter of this query unchanged, with the same section, or drop it to start over.",
+        "matches_cursor",
+        "This matches_cursor is unreadable or belongs to another query.",
+        "Pass matches.nextMatchesCursor of this query unchanged, with the same section, or drop it to start over.",
       );
     }
   }

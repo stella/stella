@@ -855,6 +855,7 @@
       "instructionsEmpty": "Sem instruções personalizadas",
       "instructionsPlaceholder": "ex.: Use nomes de pastas em inglês, agrupe por contraparte, prefixe datas com o ano.",
       "instructionsTitle": "Instruções de IA",
+      "nameOnly": "{count, plural, one {# arquivo avaliado só pelo nome} many {# arquivos avaliados só pelo nome} other {# arquivos avaliados só pelo nome}}",
       "newClientHint": "Um novo contato é criado ao aplicar.",
       "newMatterFromDocuments": "Novo caso a partir de documentos",
       "noChangesToApply": "Não há arquivos ou pastas para organizar.",

@@ -7,7 +7,7 @@ import type { McpTextFieldSpec } from "@/api/mcp/tool-types";
 // --- list_tasks text-field specs -----------------------------------------
 
 /**
- * Shape `list_tasks`'s list branch redacts. Rows can span matters, so each
+ * Shape `list_tasks` redacts on every row. Rows can span matters, so each
  * field is scoped to the row's own matter.
  */
 type TaskListTextItem = {
@@ -52,62 +52,79 @@ export const TASK_LIST_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<TaskListTextP
 type TaskAssigneeTextItem = { name: string | null };
 type TaskLinkTextItem = { entity: { name: string | null } };
 
-/** Full shape `list_tasks`'s detail branch redacts, one task deep. */
+/** What a full read's `detail` carries that is redacted, one task deep. */
+type TaskDetailText = {
+  name: string;
+  location: string | null;
+  assignees: readonly TaskAssigneeTextItem[];
+  links: readonly TaskLinkTextItem[];
+};
 type TaskDetailTextPayload = {
-  task: {
-    name: string;
-    location: string | null;
-    assignees: readonly TaskAssigneeTextItem[];
-    links: readonly TaskLinkTextItem[];
-  };
+  tasks: readonly { matterId: string; detail?: TaskDetailText | undefined }[];
 };
 
+/** A value inside one task's `detail`, with the matter it is scoped to. */
+type Scoped<TItem> = { item: TItem; matterId: string };
+
+const scopedDetails = <TItem>(
+  payload: TaskDetailTextPayload,
+  select: (detail: TaskDetailText) => readonly TItem[],
+): Scoped<TItem>[] =>
+  payload.tasks.flatMap((task) =>
+    task.detail === undefined
+      ? []
+      : select(task.detail).map((item) => ({ item, matterId: task.matterId })),
+  );
+
 /**
- * Every redactable field on one task detail response: the task's own
- * name/location (P1: constant `workspaceId`, single item), plus its
- * assignees' names and linked entities' names.
+ * Every redactable field of a task's `detail`: the task's own name and
+ * location, plus its assignees' names and linked entities' names, each under
+ * the task's own matter.
  */
-export const taskDetailTextFieldSpecs = (
-  workspaceId: string,
-): readonly McpTextFieldSpec<TaskDetailTextPayload>[] => [
-  defineTextFieldSpec({
-    path: "task.name",
-    items: (payload) => [payload.task],
-    scope: () => workspaceId,
-    read: (item) => item.name,
-    apply: (item, value) => {
-      item.name = value;
-    },
-  }),
-  defineTextFieldSpec({
-    path: "task.location",
-    items: (payload) => [payload.task],
-    scope: () => workspaceId,
-    read: (item) => item.location,
-    apply: (item, value) => {
-      item.location = value;
-    },
-  }),
-  defineTextFieldSpec({
-    path: "task.assignees[].name",
-    items: (payload) => payload.task.assignees,
-    scope: () => workspaceId,
-    read: (item) => item.name,
-    apply: (item, value) => {
-      item.name = value;
-    },
-  }),
-  defineTextFieldSpec({
-    path: "task.links[].entity.name",
-    items: (payload) => payload.task.links,
-    scope: () => workspaceId,
-    read: (item) => item.entity.name,
-    apply: (item, value) => {
-      item.entity.name = value;
-    },
-  }),
-];
+export const TASK_DETAIL_TEXT_FIELD_SPECS: readonly McpTextFieldSpec<TaskDetailTextPayload>[] =
+  [
+    defineTextFieldSpec({
+      path: "tasks[].detail.name",
+      items: (payload: TaskDetailTextPayload) =>
+        scopedDetails(payload, (detail) => [detail]),
+      scope: (scoped: Scoped<TaskDetailText>) => scoped.matterId,
+      read: (scoped: Scoped<TaskDetailText>) => scoped.item.name,
+      apply: (scoped: Scoped<TaskDetailText>, value) => {
+        scoped.item.name = value;
+      },
+    }),
+    defineTextFieldSpec({
+      path: "tasks[].detail.location",
+      items: (payload: TaskDetailTextPayload) =>
+        scopedDetails(payload, (detail) => [detail]),
+      scope: (scoped: Scoped<TaskDetailText>) => scoped.matterId,
+      read: (scoped: Scoped<TaskDetailText>) => scoped.item.location,
+      apply: (scoped: Scoped<TaskDetailText>, value) => {
+        scoped.item.location = value;
+      },
+    }),
+    defineTextFieldSpec({
+      path: "tasks[].detail.assignees[].name",
+      items: (payload: TaskDetailTextPayload) =>
+        scopedDetails(payload, (detail) => detail.assignees),
+      scope: (scoped: Scoped<TaskAssigneeTextItem>) => scoped.matterId,
+      read: (scoped: Scoped<TaskAssigneeTextItem>) => scoped.item.name,
+      apply: (scoped: Scoped<TaskAssigneeTextItem>, value) => {
+        scoped.item.name = value;
+      },
+    }),
+    defineTextFieldSpec({
+      path: "tasks[].detail.links[].entity.name",
+      items: (payload: TaskDetailTextPayload) =>
+        scopedDetails(payload, (detail) => detail.links),
+      scope: (scoped: Scoped<TaskLinkTextItem>) => scoped.matterId,
+      read: (scoped: Scoped<TaskLinkTextItem>) => scoped.item.entity.name,
+      apply: (scoped: Scoped<TaskLinkTextItem>, value) => {
+        scoped.item.entity.name = value;
+      },
+    }),
+  ];
 
 export const TASK_DETAIL_TEXT_FIELD_PATHS = deriveTextFieldPaths(
-  taskDetailTextFieldSpecs(""),
+  TASK_DETAIL_TEXT_FIELD_SPECS,
 );

@@ -151,6 +151,15 @@ export type HandlerErrorMatter = {
 };
 
 /**
+ * A file a request may choose from, by the id to pass back and its name, so a
+ * client offers the choices without reading `message`.
+ */
+export type HandlerErrorAttachment = {
+  attachmentId: string;
+  fileName: string;
+};
+
+/**
  * One field-level reason a request was rejected: the dot path of the offending
  * input (`fields.2`) and what is wrong with it. Structurally mirrors the MCP
  * envelope's issue shape rather than importing it, so this foundational module
@@ -205,6 +214,8 @@ type HandlerErrorBaseProps<
   /** The matters a refusal is about (`HandlerErrorMatter`), e.g. those a
    *  colleague cannot open. */
   matters?: HandlerErrorMatter[] | undefined;
+  /** The files a request must choose between (`HandlerErrorAttachment`). */
+  attachments?: HandlerErrorAttachment[] | undefined;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
 };
@@ -242,6 +253,7 @@ export class HandlerError<
   declare issues?: HandlerErrorValidationIssue[] | undefined;
   declare workspaceId?: string | undefined;
   declare matters?: HandlerErrorMatter[] | undefined;
+  declare attachments?: HandlerErrorAttachment[] | undefined;
 
   constructor(props: HandlerErrorProps<TStatus>) {
     super(props);
@@ -261,6 +273,7 @@ export class HandlerError<
     this.issues = props.issues;
     this.workspaceId = props.workspaceId;
     this.matters = props.matters;
+    this.attachments = props.attachments;
   }
 }
 
@@ -568,6 +581,8 @@ export class AIGenerationCancelledError extends TaggedError(
   "AIGenerationCancelledError",
 )<{
   message: string;
+  /** The reason the caller's signal was aborted with. */
+  cause?: unknown;
 }> {
   static {
     declareFailureClass(this, "generation_cancelled");

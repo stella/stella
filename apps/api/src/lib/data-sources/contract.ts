@@ -11,6 +11,7 @@ import { declareFingerprintFields } from "@stll/errors";
 import type { Temporal } from "@stll/time";
 
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import type { SafeId } from "@/api/lib/branded-types";
 
 /**
  * A data-source tool: a deterministic lookup a table column can call once a
@@ -58,6 +59,8 @@ export const textInput = (input: RecordValue, key: string): string => {
 export type DataSourceCallContext = {
   permit: ThirdPartyOutboundPermit;
   observer: RegistryRequestObservation;
+  /** The organization the call runs for. */
+  organizationId: SafeId<"organization">;
   signal: AbortSignal;
 };
 
