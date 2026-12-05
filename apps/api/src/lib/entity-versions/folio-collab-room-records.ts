@@ -32,7 +32,7 @@ export const FOLIO_COLLAB_RECORDS_MAX_BATCH = 256;
 export const FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 export const FOLIO_COLLAB_RECORDS_MAX_INTEGER = 2_147_483_647;
 /** The most records one takeover or materialization reads back. */
-export const FOLIO_COLLAB_RECORDS_MAX_LOG = 65_536;
+const FOLIO_COLLAB_RECORDS_MAX_LOG = 65_536;
 const roomScope = (value: FolioCollabSnapshotTarget) =>
   and(
     eq(folioCollabRooms.id, value.roomId),
