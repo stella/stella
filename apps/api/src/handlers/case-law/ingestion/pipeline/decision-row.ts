@@ -14,6 +14,7 @@ import {
   caseLawDecisionFallbackIdentities,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
+  caseLawIngestionFailureEvidence,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
@@ -23,6 +24,7 @@ import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
+import { failureEvidenceClaimPredicate } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import { findFallbackDecisionTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
@@ -60,7 +62,11 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
-import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRows,
+  lockCaseLawFailureEvidenceClaim,
+  lockCaseLawFallbackIdentities,
+} from "@/api/lib/db/aggregate-lock";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -336,6 +342,25 @@ const lockFallbackWinnerTx = async (
  * Every statement that writes the decision's own rows runs here; the phases
  * around them are read, planned and finished by the helpers it calls.
  */
+const retainedEvidenceStillOwned = async (
+  tx: CitationGraphTransaction<Transaction>,
+  { retainedEvidenceClaim }: DecisionRowWrite,
+  existing: DecisionRowWrite["existing"],
+): Promise<boolean> => {
+  if (retainedEvidenceClaim === undefined) {
+    return true;
+  }
+  // The failure writer and erasure both acquire the decision row first.
+  if (existing !== undefined) {
+    await lockCaseLawDecisionRows({ tx, decisionIds: [existing.id] });
+  }
+  return await lockCaseLawFailureEvidenceClaim({
+    tx,
+    evidence: caseLawIngestionFailureEvidence,
+    claim: failureEvidenceClaimPredicate(retainedEvidenceClaim),
+  });
+};
+
 const writeDecisionRow = async (
   scopedDb: ScopedDb,
   write: DecisionRowWrite,
@@ -384,6 +409,9 @@ const writeDecisionRow = async (
       if (!sameSupplementVersions(current, composedSupplements)) {
         return DECISION_ROW_WRITE_STATUS.SUPPLEMENTS_MOVED;
       }
+    }
+    if (!(await retainedEvidenceStillOwned(tx, write, existing))) {
+      return DECISION_ROW_WRITE_STATUS.WINNER_SETTLED;
     }
     if (existing) {
       const {

@@ -41,3 +41,17 @@ export const CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX = {
 } as const satisfies OnlineIndexDeclaration & {
   introducedBy: OnlineStepIntroduction;
 };
+
+/** Source-scoped retained evidence retry admission and census. */
+export const CASE_LAW_EVIDENCE_RETRY_DUE_INDEX = {
+  introducedBy: "20261205233501_case_law_evidence_retry",
+  createSql:
+    'CREATE INDEX CONCURRENTLY "case_law_failure_evidence_retry_due_idx" ON public."case_law_ingestion_failure_evidence" USING btree ("source_id", "retry_class", "retry_state", "retry_at" ASC NULLS FIRST, "observation_order")',
+  definitionBody:
+    "ON public.case_law_ingestion_failure_evidence USING btree (source_id, retry_class, retry_state, retry_at NULLS FIRST, observation_order)",
+  isUnique: false,
+  name: "case_law_failure_evidence_retry_due_idx",
+  tableName: "case_law_ingestion_failure_evidence",
+} as const satisfies OnlineIndexDeclaration & {
+  introducedBy: OnlineStepIntroduction;
+};

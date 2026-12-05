@@ -38,7 +38,7 @@ export type IngestionFailureEvidence = {
   refusedTextRuleVersion?: number;
 };
 
-const FAILURE_EVIDENCE_VERSION = 1;
+export const FAILURE_EVIDENCE_VERSION = 1;
 
 /** One canonical format and digest for captured inputs and withdrawal markers. */
 export const encodeIngestionFailureEvidence = (record: unknown) => {

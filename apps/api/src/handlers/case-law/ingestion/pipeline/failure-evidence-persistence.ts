@@ -24,6 +24,11 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence";
 import type { SafeId } from "@/api/lib/branded-types";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
+import {
+  EVIDENCE_RETRY_CLASS,
+  EVIDENCE_RETRY_HOLD_REASON,
+  EVIDENCE_RETRY_STATE,
+} from "@/api/lib/case-law/failure-evidence-retry-values";
 import type { IngestionFailureIdentityKind } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
@@ -168,6 +173,9 @@ const protectFailureEvidenceTx = async (
     }),
     refusedTextRule: null,
     refusedTextRuleVersion: null,
+    retryClass: EVIDENCE_RETRY_CLASS.UNCLASSIFIED,
+    retryState: EVIDENCE_RETRY_STATE.HELD,
+    retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
   });
 };
 
@@ -175,6 +183,7 @@ export type IngestionFailureRow =
   typeof caseLawIngestionFailures.$inferInsert & {
     replayEvidence?: IngestionFailureEvidence;
     identityKind?: IngestionFailureIdentityKind;
+    evidenceRetryClass?: FailureEvidenceRow["retryClass"];
   };
 
 /** Column bounds of `case_law_ingestion_failures` (schema/case-law.ts). */
@@ -244,34 +253,62 @@ const writeFailureEvidenceTx = async (
     identityKind: row.identityKind,
     refusedTextRule: row.refusedTextRule,
     refusedTextRuleVersion: row.refusedTextRuleVersion,
+    retryClass: row.retryClass,
   });
   const newer = lt(
     caseLawIngestionFailureEvidence.observationOrder,
     row.observationOrder,
   );
   // audit: skip — ingestion observation fences for retained publisher inputs
-  if (current !== undefined) {
+  if (current === undefined) {
+    await tx
+      .insert(caseLawIngestionFailureEvidence)
+      .values(row)
+      .onConflictDoUpdate({
+        target: [
+          caseLawIngestionFailureEvidence.sourceId,
+          caseLawIngestionFailureEvidence.recordIdentity,
+          caseLawIngestionFailureEvidence.payloadHash,
+          caseLawIngestionFailureEvidence.errorType,
+        ],
+        set: write.set,
+        setWhere:
+          and(newer, write.setWhere) ??
+          panic("Evidence updates require an observation fence"),
+      });
+  } else {
     await tx
       .update(caseLawIngestionFailureEvidence)
       .set(write.set)
       .where(and(key, newer, write.setWhere));
-    return;
   }
+
+  // Supersession invalidates other payload claims for the same publisher record.
+  const evidence = caseLawIngestionFailureEvidence;
+  const identity = and(
+    eq(evidence.sourceId, row.sourceId),
+    eq(evidence.recordIdentity, row.recordIdentity),
+  );
+  const latest = tx
+    .select({ order: max(evidence.observationOrder) })
+    .from(evidence)
+    .where(identity);
+  const supersede = replayWrite(evidence, {
+    retryState: EVIDENCE_RETRY_STATE.HELD,
+    retryAt: null,
+    retryClaimOrder: null,
+    retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
+  });
   await tx
-    .insert(caseLawIngestionFailureEvidence)
-    .values(row)
-    .onConflictDoUpdate({
-      target: [
-        caseLawIngestionFailureEvidence.sourceId,
-        caseLawIngestionFailureEvidence.recordIdentity,
-        caseLawIngestionFailureEvidence.payloadHash,
-        caseLawIngestionFailureEvidence.errorType,
-      ],
-      set: write.set,
-      setWhere:
-        and(newer, write.setWhere) ??
-        panic("Evidence updates require an observation fence"),
-    });
+    .update(evidence)
+    .set(supersede.set)
+    .where(
+      and(
+        identity,
+        sql`${evidence.observationOrder} < (${latest})`,
+        supersede.setWhere,
+      ),
+    );
 };
 
 export const writeIngestionFailureRowsTx = async (
@@ -284,11 +321,22 @@ export const writeIngestionFailureRowsTx = async (
     return Result.ok({ type: "written" });
   }
   const rows = failures.map(
-    ({ replayEvidence: _evidence, identityKind: _kind, ...row }) =>
-      storableIngestionFailure(row),
+    ({
+      replayEvidence: _evidence,
+      identityKind: _kind,
+      evidenceRetryClass: _retryClass,
+      ...row
+    }) => storableIngestionFailure(row),
   );
   const evidenceRows = failures.flatMap(
-    ({ replayEvidence, recordIdentity, identityKind, sourceId, errorType }) =>
+    ({
+      replayEvidence,
+      recordIdentity,
+      identityKind,
+      evidenceRetryClass,
+      sourceId,
+      errorType,
+    }) =>
       replayEvidence === undefined ||
       identityKind === undefined ||
       recordIdentity === undefined ||
@@ -301,6 +349,10 @@ export const writeIngestionFailureRowsTx = async (
               identityKind,
               sourceId,
               errorType: storableText(errorType, 128),
+              retryClass:
+                replayEvidence.refusedTextRule === undefined
+                  ? (evidenceRetryClass ?? EVIDENCE_RETRY_CLASS.UNCLASSIFIED)
+                  : EVIDENCE_RETRY_CLASS.PERMANENT,
             },
           ],
   );

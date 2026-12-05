@@ -3,6 +3,7 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { CitationArrivalDrainOwner } from "@/api/handlers/case-law/citation-arrivals";
+import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
 import type {
   CaseLawCorpusDependencies,
   CaseLawJudgeDependencies,
@@ -191,6 +192,7 @@ export type DecisionInputProvenance =
     };
 
 export type ProcessDecisionAttemptOptions = {
+  retainedEvidenceClaim?: FailureEvidenceClaim;
   inputProvenance: DecisionInputProvenance;
   /** The source's registry key (`SourceContract`). */
   adapterKey: string;

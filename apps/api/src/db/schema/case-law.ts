@@ -45,7 +45,10 @@ import {
   INGESTION_PAUSE_REASON,
 } from "@stll/legal-atlas/ingestion-cycle";
 
-import { CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX } from "@/api/db/case-law-parsed-input-state";
+import {
+  CASE_LAW_EVIDENCE_RETRY_DUE_INDEX,
+  CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
+} from "@/api/db/case-law-parsed-input-state";
 import {
   SITEMAP_LANGUAGE_GROUP_INDEX,
   SITEMAP_MONTH_INDEX,
@@ -117,6 +120,13 @@ import {
 } from "@/api/lib/case-law/decision-identifier-claims";
 import { CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX } from "@/api/lib/case-law/decision-type-index";
 import { DOCTRINAL_TREATMENTS } from "@/api/lib/case-law/doctrine";
+import {
+  EVIDENCE_RETRY_CLASS,
+  EVIDENCE_RETRY_CLASSES,
+  EVIDENCE_RETRY_HOLD_REASONS,
+  EVIDENCE_RETRY_STATE,
+  EVIDENCE_RETRY_STATES,
+} from "@/api/lib/case-law/failure-evidence-retry-values";
 import { fallbackDecisionIdentityIndexes } from "@/api/lib/case-law/fallback-decision-identity-index";
 import { INGESTION_FAILURE_IDENTITY_KINDS } from "@/api/lib/case-law/ingestion-failure-identity";
 import { CASE_LAW_PROVISION_SEARCH_INDEX } from "@/api/lib/case-law/provision-search-index";
@@ -5269,6 +5279,28 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
       .varchar("refused_text_rule", { length: 64 })
       .$type<SharedTextRuleId>(),
     refusedTextRuleVersion: p.integer("refused_text_rule_version"),
+    /** Legacy evidence remains unclassified until a typed failure identifies it. */
+    retryClass: p
+      .text("retry_class", { enum: EVIDENCE_RETRY_CLASSES })
+      .default(EVIDENCE_RETRY_CLASS.UNCLASSIFIED)
+      .notNull(),
+    retryState: p
+      .text("retry_state", { enum: EVIDENCE_RETRY_STATES })
+      .default(EVIDENCE_RETRY_STATE.PENDING)
+      .notNull(),
+    /** Attempts spent within the current admission. */
+    retryAttempts: p.integer("retry_attempts").default(0).notNull(),
+    /** Additional admissions spent on this logical retry. */
+    retryReadmissions: p.integer("retry_readmissions").default(0).notNull(),
+    /** Earliest eligible claim or recovery time for a deferred retry. */
+    retryAt: timestamptz("retry_at"),
+    /** Target or settled version of a rule-triggered retry. */
+    retryRuleVersion: p.integer("retry_rule_version"),
+    /** Observation order pinned by the active claim. */
+    retryClaimOrder: p.bigint("retry_claim_order", { mode: "bigint" }),
+    retryHoldReason: p.text("retry_hold_reason", {
+      enum: EVIDENCE_RETRY_HOLD_REASONS,
+    }),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (t) => [
@@ -5293,6 +5325,28 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
     p
       .index("case_law_ingestion_failure_evidence_document_idx")
       .on(t.sourceId, t.sourceDocumentId),
+    p
+      .index(CASE_LAW_EVIDENCE_RETRY_DUE_INDEX.name)
+      .on(
+        t.sourceId,
+        t.retryClass,
+        t.retryState,
+        t.retryAt.asc().nullsFirst(),
+        t.observationOrder,
+      ),
+    p.check(
+      "case_law_failure_evidence_retry_values_check",
+      sql`${t.retryClass} IN (${sql.join(
+        EVIDENCE_RETRY_CLASSES.map((value) => sql.raw(`'${value}'`)),
+        sql`, `,
+      )}) AND ${t.retryState} IN (${sql.join(
+        EVIDENCE_RETRY_STATES.map((value) => sql.raw(`'${value}'`)),
+        sql`, `,
+      )}) AND ${t.retryHoldReason} IN (${sql.join(
+        EVIDENCE_RETRY_HOLD_REASONS.map((value) => sql.raw(`'${value}'`)),
+        sql`, `,
+      )}) AND ${t.retryAttempts} >= 0 AND ${t.retryReadmissions} >= 0`,
+    ),
     ...caseLawIngestionOnlyPolicies(),
   ],
 );

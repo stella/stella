@@ -39,6 +39,7 @@ import type {
 } from "@/api/db/online-migration-connection";
 import type {
   caseLawDecisions,
+  caseLawIngestionFailureEvidence,
   InvoiceStatus,
   legislationSources,
 } from "@/api/db/schema";
@@ -2964,6 +2965,25 @@ export const lockCaseLawDecisionRows = async ({
     ORDER BY id
     FOR UPDATE
   `);
+};
+
+/** Lock the exact retained observation so erasure and replacement serialize with its write. */
+export const lockCaseLawFailureEvidenceClaim = async ({
+  tx,
+  evidence,
+  claim,
+}: {
+  tx: Pick<Transaction, "select">;
+  evidence: typeof caseLawIngestionFailureEvidence;
+  claim: SQL;
+}): Promise<boolean> => {
+  const match = await tx
+    .select({ order: evidence.observationOrder })
+    .from(evidence)
+    .where(claim)
+    .for("update")
+    .limit(1);
+  return match.length !== 0;
 };
 
 type CaseLawDecisionSnapshotOptions = {

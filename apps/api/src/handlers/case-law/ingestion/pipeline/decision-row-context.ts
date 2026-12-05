@@ -15,6 +15,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { enqueueCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
 import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
+import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
 import type { ObservationShape } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type {
   DecisionIdentity,
@@ -43,6 +44,7 @@ export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
     /** Rechecked against the snapshot the existing update already locks. */
     datePolicyBasis?: { storedDate: string | null };
     signal?: AbortSignal;
+    retainedEvidenceClaim?: FailureEvidenceClaim | undefined;
     s3Policy?: S3CredentialRefreshOptions;
     ownCollectionPart?: OwnCollectionPart | undefined;
     heldDecisionCheck?:

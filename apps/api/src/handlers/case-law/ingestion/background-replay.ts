@@ -12,6 +12,10 @@ import {
 import type { ReplayRunReport } from "@/api/handlers/case-law/ingestion/replay";
 import type { SafeId } from "@/api/lib/branded-types";
 
+import type {
+  FailureEvidenceClaim,
+  FailureEvidenceReplayOutcome,
+} from "./failure-evidence-retry-types";
 import { replayHealthConfig } from "./replay-enrolment";
 import {
   type BackgroundReplaySource,
@@ -37,6 +41,8 @@ export type BackgroundReplayBatch = {
 
 export type BackgroundReplayReservation =
   | { type: "reserved"; batch: BackgroundReplayBatch }
+  | { type: "reserved-evidence"; claim: FailureEvidenceClaim }
+  | { type: "settled-evidence"; outcome: FailureEvidenceReplayOutcome }
   | { type: "advanced-rule-metadata" }
   | { type: "budget-exhausted" }
   | { type: "empty" };
@@ -104,6 +110,10 @@ export type BackgroundReplayDependencies = {
     batch: BackgroundReplayBatch,
     options: { apply: boolean },
   ) => Promise<ReplayRunReport>;
+  replayFailureEvidence?: (
+    source: BackgroundReplaySource,
+    claim: FailureEvidenceClaim,
+  ) => Promise<FailureEvidenceReplayOutcome>;
   /** Receipt completion and cursor advancement share one short transaction. */
   completeBatch: (
     batch: BackgroundReplayBatch,
@@ -185,6 +195,8 @@ const admitReplayBatch = async ({
   }
   switch (pending.type) {
     case "reserved":
+    case "reserved-evidence":
+    case "settled-evidence":
     case "advanced-rule-metadata":
     case "budget-exhausted":
       return pending;
@@ -427,6 +439,57 @@ const pickUpReplayBatch = async ({
   } as const;
 };
 
+const countEvidenceOutcome = (
+  outcome: FailureEvidenceReplayOutcome,
+  report: BackgroundReplayTickReport,
+) => {
+  report.attempted += 1;
+  switch (outcome) {
+    case "applied":
+      report.applied += 1;
+      break;
+    case "blocked":
+      report.blocked += 1;
+      break;
+    case "retryable":
+      report.errors += 1;
+      break;
+    case "retry-exhausted":
+      report.retryExhausted += 1;
+      break;
+    case "superseded":
+      break;
+    default:
+      outcome satisfies never;
+      panic("Unhandled retained evidence replay outcome");
+  }
+};
+
+const runNonDecisionReplay = async (
+  source: BackgroundReplaySource,
+  admission: Extract<
+    BackgroundReplayReservation,
+    {
+      type: "advanced-rule-metadata" | "reserved-evidence" | "settled-evidence";
+    }
+  >,
+  dependencies: Pick<BackgroundReplayDependencies, "replayFailureEvidence">,
+  report: BackgroundReplayTickReport,
+): Promise<void> => {
+  if (admission.type === "advanced-rule-metadata") {
+    report.attempted += 1;
+    return;
+  }
+  const outcome =
+    admission.type === "settled-evidence"
+      ? admission.outcome
+      : await (
+          dependencies.replayFailureEvidence ??
+          panic("The retained evidence replay owner is unavailable")
+        )(source, admission.claim);
+  countEvidenceOutcome(outcome, report);
+};
+
 /** Each batch owns a session slot across remote I/O and yields it before pacing. */
 const runReplayLoop = async ({
   dependencies,
@@ -540,8 +603,14 @@ const runReplayLoop = async ({
       if (admission.type === "empty") {
         return finish("complete");
       }
-      if (admission.type === "advanced-rule-metadata") {
-        report.attempted += 1;
+      const afterAdmission = await stopRequested();
+      if (afterAdmission !== null) {
+        return finish(afterAdmission);
+      }
+      if (admission.type !== "reserved") {
+        const startedAt = dependencies.now();
+        await runNonDecisionReplay(source, admission, dependencies, report);
+        lastDurationMs = dependencies.now() - startedAt;
         await releaseSlot?.();
         releaseSlot = null;
         const paced = await afterRow(plan.sleepMs);
@@ -551,10 +620,6 @@ const runReplayLoop = async ({
         continue;
       }
       const batch = admission.batch;
-      const afterAdmission = await stopRequested();
-      if (afterAdmission !== null) {
-        return finish(afterAdmission);
-      }
       if (source.mode === "enrolled") {
         const pickedUp = await pickUpReplayBatch({
           dependencies,

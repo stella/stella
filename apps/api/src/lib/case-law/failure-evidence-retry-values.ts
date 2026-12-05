@@ -1,0 +1,50 @@
+export const EVIDENCE_RETRY_CLASS = {
+  UNCLASSIFIED: "unclassified",
+  TRANSIENT: "transient",
+  INTERNAL: "internal",
+  PERMANENT: "permanent",
+} as const;
+
+export const EVIDENCE_RETRY_CLASSES = [
+  EVIDENCE_RETRY_CLASS.UNCLASSIFIED,
+  EVIDENCE_RETRY_CLASS.TRANSIENT,
+  EVIDENCE_RETRY_CLASS.INTERNAL,
+  EVIDENCE_RETRY_CLASS.PERMANENT,
+] as const;
+
+export const EVIDENCE_RETRY_STATE = {
+  PENDING: "pending",
+  RESERVED: "reserved",
+  WAITING: "waiting",
+  HELD: "held",
+} as const;
+
+export const EVIDENCE_RETRY_STATES = [
+  EVIDENCE_RETRY_STATE.PENDING,
+  EVIDENCE_RETRY_STATE.RESERVED,
+  EVIDENCE_RETRY_STATE.WAITING,
+  EVIDENCE_RETRY_STATE.HELD,
+] as const;
+
+export const EVIDENCE_RETRY_HOLD_REASON = {
+  EXHAUSTED: "exhausted",
+  MISSING_INPUT: "missing-input",
+  UNSUPPORTED_SOURCE: "unsupported-source",
+  INVALID_EVIDENCE: "invalid-evidence",
+  PERMANENT_REFUSAL: "permanent-refusal",
+  SUPERSEDED: "superseded",
+} as const;
+
+export const EVIDENCE_RETRY_HOLD_REASONS = [
+  EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED,
+  EVIDENCE_RETRY_HOLD_REASON.MISSING_INPUT,
+  EVIDENCE_RETRY_HOLD_REASON.UNSUPPORTED_SOURCE,
+  EVIDENCE_RETRY_HOLD_REASON.INVALID_EVIDENCE,
+  EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL,
+  EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
+] as const;
+
+export type EvidenceRetryClass = (typeof EVIDENCE_RETRY_CLASSES)[number];
+export type EvidenceRetryState = (typeof EVIDENCE_RETRY_STATES)[number];
+export type EvidenceRetryHoldReason =
+  (typeof EVIDENCE_RETRY_HOLD_REASONS)[number];

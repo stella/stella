@@ -606,6 +606,7 @@ const runDecisionAttempt = async (
     signal,
     s3Policy,
     rawUploadAdmission,
+    retainedEvidenceClaim,
   }: ProcessDecisionAttemptOptions,
   incomingObservation: ObservedDecision,
 ): Promise<Result<AttemptStep, unknown>> => {
@@ -721,6 +722,7 @@ const runDecisionAttempt = async (
         } as const);
       }
       const write: DecisionRowWrite = {
+        retainedEvidenceClaim,
         ownCollectionPart:
           ownPart.value.type === "stored" ? ownPart.value.part : undefined,
         heldDecisionCheck:
@@ -849,6 +851,7 @@ const processDecisionAttempt = async (
   const observed = observeDecision(options);
   if (observed.isErr()) {
     if (
+      options.retainedEvidenceClaim === undefined &&
       options.inputProvenance.type === "observation" &&
       observed.error instanceof DecisionCourtUnrecognizedError
     ) {
@@ -890,8 +893,9 @@ const processDecisionAttempt = async (
       return Result.ok(step);
     case FOREIGN_OWNER:
       if (
+        options.retainedEvidenceClaim === undefined &&
         foreignOwnerSettlement(options.inputProvenance) ===
-        FOREIGN_OWNER_SETTLEMENT.PARK
+          FOREIGN_OWNER_SETTLEMENT.PARK
       ) {
         return await parkForeignOwnedObservation(options, step);
       }

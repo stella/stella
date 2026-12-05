@@ -66,25 +66,36 @@ case_law_replay_daily_rows.budget_day  date      not null     case-law-replay.ts
 case_law_replay_daily_rows.source_id   safeUuid  fk,not null  case-law-replay.ts:214
 ```
 
-## case_law_replay_source_progress · `caseLawReplaySourceProgress` · case-law-replay.ts:239 · rls
+## case_law_replay_evidence_daily_rows · `caseLawReplayEvidenceDailyRows` · case-law-replay.ts:240 · rls
+
+Evidence erasure leaves its spent allowance charged for the day.
 
 ```text
-case_law_replay_source_progress.source_id               safeUuid     fk,not null       case-law-replay.ts:242
-case_law_replay_source_progress.ticks_without_progress  integer      default,not null  case-law-replay.ts:243
-case_law_replay_source_progress.last_completed_at       timestamptz  null              case-law-replay.ts:247
-case_law_replay_source_progress.completed_rows          bigint       default,not null  case-law-replay.ts:248
+case_law_replay_evidence_daily_rows.source_id   safeUuid     fk,not null       case-law-replay.ts:243
+case_law_replay_evidence_daily_rows.budget_day  date         not null          case-law-replay.ts:244
+case_law_replay_evidence_daily_rows.claim_id    varchar      not null          case-law-replay.ts:245
+case_law_replay_evidence_daily_rows.created_at  timestamptz  default,not null  case-law-replay.ts:246
 ```
 
-## case_law_replay_audit_events · `caseLawReplayAuditEvents` · case-law-replay.ts:312 · rls
+## case_law_replay_source_progress · `caseLawReplaySourceProgress` · case-law-replay.ts:269 · rls
+
+```text
+case_law_replay_source_progress.source_id               safeUuid     fk,not null       case-law-replay.ts:272
+case_law_replay_source_progress.ticks_without_progress  integer      default,not null  case-law-replay.ts:273
+case_law_replay_source_progress.last_completed_at       timestamptz  null              case-law-replay.ts:277
+case_law_replay_source_progress.completed_rows          bigint       default,not null  case-law-replay.ts:278
+```
+
+## case_law_replay_audit_events · `caseLawReplayAuditEvents` · case-law-replay.ts:342 · rls
 
 Independent of receipt FKs: audit history survives bounded receipt compaction.
 
 ```text
-case_law_replay_audit_events.id           text         not null          case-law-replay.ts:315
-case_law_replay_audit_events.source_id    safeUuid     fk,null           case-law-replay.ts:316
-case_law_replay_audit_events.service_id   text         not null          case-law-replay.ts:317
-case_law_replay_audit_events.action       text         not null          case-law-replay.ts:318
-case_law_replay_audit_events.resource_id  text         not null          case-law-replay.ts:319
-case_law_replay_audit_events.details      jsonb        not null          case-law-replay.ts:320
-case_law_replay_audit_events.created_at   timestamptz  default,not null  case-law-replay.ts:321
+case_law_replay_audit_events.id           text         not null          case-law-replay.ts:345
+case_law_replay_audit_events.source_id    safeUuid     fk,null           case-law-replay.ts:346
+case_law_replay_audit_events.service_id   text         not null          case-law-replay.ts:347
+case_law_replay_audit_events.action       text         not null          case-law-replay.ts:348
+case_law_replay_audit_events.resource_id  text         not null          case-law-replay.ts:349
+case_law_replay_audit_events.details      jsonb        not null          case-law-replay.ts:350
+case_law_replay_audit_events.created_at   timestamptz  default,not null  case-law-replay.ts:351
 ```

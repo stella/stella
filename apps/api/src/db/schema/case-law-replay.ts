@@ -236,6 +236,36 @@ export const caseLawReplayDailyRows = p.pgTable.withRLS(
   ],
 );
 
+/** Evidence erasure leaves its spent allowance charged for the day. */
+export const caseLawReplayEvidenceDailyRows = p.pgTable.withRLS(
+  "case_law_replay_evidence_daily_rows",
+  {
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    budgetDay: p.date("budget_day").notNull(),
+    claimId: p.varchar("claim_id", { length: 64 }).notNull(),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      name: "case_law_replay_evidence_daily_rows_pkey",
+      columns: [t.sourceId, t.budgetDay, t.claimId],
+    }),
+    p
+      .foreignKey({
+        name: "case_law_replay_evidence_daily_rows_source_fk",
+        columns: [t.sourceId],
+        foreignColumns: [caseLawSources.id],
+      })
+      .onDelete("restrict"),
+    p.pgPolicy("case_law_replay_evidence_daily_rows_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`(SELECT current_user = pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_replay_evidence_daily_rows'::regclass)`,
+      withCheck: sql`(SELECT current_user = pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_replay_evidence_daily_rows'::regclass)`,
+    }),
+  ],
+);
+
 export const caseLawReplaySourceProgress = p.pgTable.withRLS(
   "case_law_replay_source_progress",
   {
@@ -305,6 +335,7 @@ export type ReplayMaintenanceAuditDetails = {
   ticksWithoutProgress?: number;
   compactedReceipts?: number;
   compactedAuditEvents?: number;
+  compactedEvidenceCharges?: number;
 };
 
 // Independent of receipt FKs: audit history survives bounded receipt compaction.
