@@ -58,7 +58,7 @@ export const versionAstColumnsFor = (mode: CorpusStorageMode) => ({
       : sql<unknown>`CASE WHEN ${legislationDocuments.astS3Key} IS NULL THEN ${legislationDocuments.documentAst} END`,
 });
 
-export const versionAstColumns = versionAstColumnsFor(corpusStorageMode);
+export const versionAstColumns = versionAstColumnsFor(corpusStorageMode());
 
 /**
  * The columns `readVersionText` reads, for a caller's own select. The same
@@ -76,7 +76,7 @@ export const versionTextColumnsFor = (mode: CorpusStorageMode) => ({
         >`CASE WHEN ${legislationDocuments.textS3Key} IS NULL THEN ${legislationDocuments.fulltext} END`,
 });
 
-export const versionTextColumns = versionTextColumnsFor(corpusStorageMode);
+export const versionTextColumns = versionTextColumnsFor(corpusStorageMode());
 
 type StoredVersionReadOptions = {
   legislationDb: LegislationReadDb;
@@ -161,7 +161,7 @@ export const readVersionText = async ({
 }: ReadVersionTextOptions): Promise<string | null> => {
   const source = canonicalLegislationTextSource(
     { textS3Key },
-    corpusStorageMode,
+    corpusStorageMode(),
   );
   switch (source.type) {
     case "database":
@@ -223,7 +223,7 @@ const readVersionAstPayload = async ({
   readStoredAst,
   step,
 }: ReadVersionAstPayloadOptions): Promise<DocumentAst | EmptyAst | null> => {
-  const source = canonicalLegislationAstSource(row, corpusStorageMode);
+  const source = canonicalLegislationAstSource(row, corpusStorageMode());
   switch (source.type) {
     case "database":
       return parsePersistedCorpusAst(row.documentAst);
@@ -317,7 +317,7 @@ type VersionChangePayloadRead = Result<
 export const readVersionChangePayloads = async ({
   db,
   ids,
-  mode = corpusStorageMode,
+  mode = corpusStorageMode(),
   readObjectAst = versionAstCache.read,
 }: ReadVersionChangePayloadsOptions) => {
   if (

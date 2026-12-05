@@ -116,7 +116,7 @@ import {
   readCollectionPublications,
 } from "./collection-body";
 
-const corpusReadEnabled = (): boolean => corpusStorageMode !== "off";
+const corpusReadEnabled = (): boolean => corpusStorageMode() !== "off";
 
 export const decisionTextPresenceQuery = (
   tx: CaseLawPublicReadTransaction,

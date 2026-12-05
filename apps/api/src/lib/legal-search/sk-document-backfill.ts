@@ -1014,7 +1014,7 @@ export const loadPendingDocuments = async ({
  * off and the Postgres columns are the whole of it.
  */
 const corpusBackfillTransfer = (): CorpusTransfer | null =>
-  corpusStorageMode === "off" ? null : deployedCorpusTransfer();
+  corpusStorageMode() === "off" ? null : deployedCorpusTransfer();
 
 export type StoreBackfilledDocumentOptions = {
   decision: ClaimedPendingDocument;
@@ -1171,7 +1171,7 @@ const storeBackfilledDocumentOwned = async ({
   document: uncheckedDocument,
   capturedRaw,
   transfer = corpusBackfillTransfer(),
-  mode = corpusStorageMode,
+  mode = corpusStorageMode(),
   fence,
 }: Omit<StoreBackfilledDocumentOptions, "scopedDb"> & {
   fence: DeferredDocumentSourceFence;

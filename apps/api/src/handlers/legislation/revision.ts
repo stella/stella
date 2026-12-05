@@ -144,7 +144,7 @@ export type LegislationCorpusDependencies = {
 };
 
 export const LEGISLATION_CORPUS_DEPENDENCIES: LegislationCorpusDependencies = {
-  mode: corpusStorageMode,
+  mode: corpusStorageMode(),
   write: writeCorpusDocument,
 };
 

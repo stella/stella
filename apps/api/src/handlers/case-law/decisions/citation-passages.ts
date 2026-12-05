@@ -180,7 +180,7 @@ const PASSAGE_VERSION_ATTEMPTS = 3;
 
 /**
  * Which decisions a passage read may take text from, and where their AST
- * lives. Deliberately no `documentAst`: under `corpusStorageMode: "off"` that
+ * lives. Deliberately no `documentAst`: under corpus storage mode `"off"` that
  * column IS the document, so selecting it for a whole page would pull up to
  * `limit` independently unbounded JSONB documents into the gated
  * repeatable-read transaction. The bytes are read in bounded groups after the
@@ -607,7 +607,7 @@ const readDecisionTextAttempt = async ({
         const ast = await readDecisionAnalysisAst(
           { ...pointer, documentAst: null },
           {
-            storageMode: corpusStorageMode,
+            storageMode: corpusStorageMode(),
             readTombstones,
             readPgAst: async () =>
               await readCachedDecisionRowAst({

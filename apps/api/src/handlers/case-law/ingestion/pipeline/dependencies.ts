@@ -18,7 +18,9 @@ export type CaseLawCorpusDependencies = {
 };
 
 export const CASE_LAW_CORPUS_DEPENDENCIES: CaseLawCorpusDependencies = {
-  mode: corpusStorageMode,
+  get mode() {
+    return corpusStorageMode();
+  },
   transfer: deployedCorpusTransfer(),
 };
 

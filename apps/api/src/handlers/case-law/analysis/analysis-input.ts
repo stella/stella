@@ -128,7 +128,7 @@ export const resolveAnalysisInput = defineWindowedRead(
         (await readDecisionAnalysisAst(
           { ...decision, documentAst: null },
           {
-            storageMode: corpusStorageMode,
+            storageMode: corpusStorageMode(),
             readTombstones: readCorpusTombstones,
             readPgAst: async () =>
               await readCachedDecisionRowAst({

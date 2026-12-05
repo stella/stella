@@ -56,7 +56,7 @@ export const prepareCorpusReads = async (): Promise<void> => {
 export const readRowAst = async (
   row: DecisionAnalysisRow,
   tombstones: CorpusTombstoneReader,
-  storageMode: CorpusStorageMode = corpusStorageMode,
+  storageMode: CorpusStorageMode = corpusStorageMode(),
 ): Promise<DocumentAst | null> => {
   const ast = await Result.tryPromise(
     async () =>

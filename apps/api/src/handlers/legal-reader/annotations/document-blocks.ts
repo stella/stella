@@ -122,7 +122,7 @@ const resolveDecision = async (
   // Outside the gate's transaction: the payloads live in object storage.
   const readAst = async () =>
     await readDecisionAnalysisAst(row, {
-      storageMode: corpusStorageMode,
+      storageMode: corpusStorageMode(),
       readTombstones: readCorpusTombstones,
     });
   // The read route serves the plain text only where the AST has nothing to
@@ -130,7 +130,7 @@ const resolveDecision = async (
   const readFulltext = async (): Promise<string | null> => {
     const { contentHash, textS3Key } = row;
     if (
-      corpusStorageMode === "off" ||
+      corpusStorageMode() === "off" ||
       textS3Key === null ||
       contentHash === null
     ) {

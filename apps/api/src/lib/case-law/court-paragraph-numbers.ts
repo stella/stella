@@ -82,7 +82,7 @@ export const loadDecisionBlocks = async ({
   const entries = await Promise.all(
     rows.map(async (row) => {
       const ast = await readDecisionAnalysisAst(row, {
-        storageMode: corpusStorageMode,
+        storageMode: corpusStorageMode(),
         readTombstones: readCorpusTombstones,
       });
       return ast === null ? null : ([row.id, ast.blocks] as const);
