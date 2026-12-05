@@ -74,6 +74,14 @@ describe(RULE, () => {
     ).toEqual([2, 3, 4, 5, 6, 7]);
   });
 
+  test("rejects Bun.env writes through the global, imports and aliases", async () => {
+    expect(
+      await lint(
+        'import bun, { env as bunEnv } from "bun";\nBun.env.A = "x";\ndelete Bun.env.A;\nglobalThis.Bun.env.A = "x";\nbun.env.A = "x";\nbunEnv.A = "x";\nconst { env: variables } = Bun;\nvariables.A = "x";\nObject.assign(Bun.env, { A: "x" });\nconst value = Bun.env.A;\nconst shadowed = (Bun) => { Bun.env.A = "x"; };',
+      ),
+    ).toEqual([2, 3, 4, 5, 6, 8, 9]);
+  });
+
   test("accepts reads, fixture calls, unrelated objects and shadowed names", async () => {
     expect(
       await lint(

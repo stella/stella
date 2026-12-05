@@ -40,6 +40,9 @@ const FIXTURE_MODULES = new Set([
   ),
 ]);
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+// `Bun.env` is `process.env`; either global, or its module, owns `env`.
+const ENVIRONMENT_HOSTS = new Set(["process", "Bun"]);
+const ENVIRONMENT_HOST_MODULES = new Set(["node:process", "process", "bun"]);
 
 const createStateResolver = (context: ScopeContext & FilenameContext) => {
   const variableOf = (node: unknown) =>
@@ -49,12 +52,15 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
     return variable === null || variable.defs.length === 0;
   };
 
-  const isProcess = (input: unknown, seen = new Set<Variable>()): boolean => {
+  const isEnvironmentHost = (
+    input: unknown,
+    seen = new Set<Variable>(),
+  ): boolean => {
     const node = unwrapExpression(input);
     const binding = resolveImport(context, node);
     if (
       binding !== null &&
-      (binding.moduleId === "node:process" || binding.moduleId === "process") &&
+      ENVIRONMENT_HOST_MODULES.has(binding.moduleId) &&
       (binding.imported === "default" || binding.imported === "*")
     ) {
       return true;
@@ -62,24 +68,26 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
     if (isIdentifierReference(node)) {
       const variable = variableOf(node);
       if (variable === null || variable.defs.length === 0) {
-        return node.name === "process";
+        return ENVIRONMENT_HOSTS.has(node.name);
       }
       if (seen.has(variable)) {
         return false;
       }
       seen.add(variable);
       return (
-        isProcess(stableInitializer(variable), new Set(seen)) ||
+        isEnvironmentHost(stableInitializer(variable), new Set(seen)) ||
         variable.references.some(
           (reference) =>
             reference.isWrite() &&
-            isProcess(reference.writeExpr, new Set(seen)),
+            isEnvironmentHost(reference.writeExpr, new Set(seen)),
         )
       );
     }
+    const property = memberPropertyName(node);
     return (
       node?.type === "MemberExpression" &&
-      memberPropertyName(node) === "process" &&
+      property !== null &&
+      ENVIRONMENT_HOSTS.has(property) &&
       isIdentifierReference(node.object) &&
       node.object.name === "globalThis" &&
       isGlobal(node.object)
@@ -92,14 +100,14 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
     if (
       binding?.imported === "env" &&
       (binding.moduleId === CONFIG_MODULE ||
-        binding.moduleId === "node:process" ||
-        binding.moduleId === "process")
+        ENVIRONMENT_HOST_MODULES.has(binding.moduleId))
     ) {
       return true;
     }
     if (node?.type === "MemberExpression") {
       return (
-        (memberPropertyName(node) === "env" && isProcess(node.object)) ||
+        (memberPropertyName(node) === "env" &&
+          isEnvironmentHost(node.object)) ||
         isState(node.object, seen)
       );
     }
@@ -134,7 +142,7 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
         isIdentifierReference(property.value) &&
         property.value.name === node.name &&
         ((getPropertyName(property.key) === "env" &&
-          isProcess(declaration.init)) ||
+          isEnvironmentHost(declaration.init)) ||
           isState(declaration.init, new Set(seen))),
     );
   };
