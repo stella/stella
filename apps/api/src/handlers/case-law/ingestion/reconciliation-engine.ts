@@ -1555,8 +1555,11 @@ const parkListedItem = async (
     summary,
   }: IngestItemOptions,
   tag: string,
-  retryKind?: "pending-part" | "unsettled-part",
-  isolatedPart?: CanaryPublisherPart | null,
+  partRetry?: {
+    retryKind: "pending-part" | "unsettled-part";
+    isolatedPart?: CanaryPublisherPart | null | undefined;
+    unsettledPart?: CanaryPublisherPart | undefined;
+  },
 ): Promise<void> => {
   if (failureDisposition === "hold") {
     summary.failed += 1;
@@ -1572,8 +1575,7 @@ const parkListedItem = async (
     identityKey: item.identityKey,
     payload: item.payload,
     errorTag: tag,
-    ...(retryKind === undefined ? {} : { retryKind }),
-    isolatedPart,
+    ...partRetry,
     now,
     listingObservedAt,
   });
@@ -1687,12 +1689,13 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
       return;
     }
     const parkPart = async () =>
-      await parkListedItem(
-        options,
-        RECONCILIATION_PART_RETRY.PENDING,
-        pendingPlan.retryKind,
-        pendingPlan.isolatedPart,
-      );
+      await parkListedItem(options, RECONCILIATION_PART_RETRY.PENDING, {
+        ...pendingPlan,
+        unsettledPart:
+          pendingPlan.retryKind === "unsettled-part"
+            ? pending?.part
+            : undefined,
+      });
     if (built.type === "detail-unavailable" && pending !== undefined) {
       await parkPart();
       return;

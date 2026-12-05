@@ -20,6 +20,7 @@ import {
   listEcjWindowVariants,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { heldPublisherPart } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { selectHeldIdentityKeys } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -534,6 +535,9 @@ const runWithHandles = async (
     identifyWrite: (order: bigint) => void,
     rawEvidence: TipRawEvidence,
   ): Promise<TipWriteOutcome> => {
+    if (heldPublisherPart(lease.source.config) !== undefined) {
+      return { type: "rejected", reason: "publisher-part-held" };
+    }
     if (!(await healthy())) {
       signal.throwIfAborted();
       return { type: "rejected", reason: "load" };

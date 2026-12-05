@@ -153,12 +153,22 @@ const classifyCanaryBuild = (
     if (built.permanentlyUnavailable === true) {
       return { type: "removed" };
     }
-    if (
-      requiredPart !== undefined &&
-      !decodeSourceRawEnvelope(built.decision.sourceRaw ?? "")?.[requiredPart]
-    ) {
-      return { type: "removed" };
+    if (requiredPart !== undefined) {
+      const parts = decodeSourceRawEnvelope(built.decision.sourceRaw ?? "");
+      if (parts === null) {
+        return { type: "unavailable" };
+      }
+      if (!parts[requiredPart]) {
+        const noticeRemoved =
+          !parts["notice"] && parts["notice-state"] === undefined;
+        const partRemoved =
+          requiredPart === "notice"
+            ? noticeRemoved
+            : noticeRemoved || parts["formex-state"] === "formex:not-located";
+        return { type: partRemoved ? "removed" : "unavailable" };
+      }
     }
+
     return hasFullyReadDocument(built.decision) &&
       observationDetailOf(built.decision) === OBSERVATION_DETAIL.COMPLETE
       ? { type: "served" }

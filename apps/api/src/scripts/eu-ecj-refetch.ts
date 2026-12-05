@@ -13,6 +13,7 @@ import {
   listCelexVariants,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { heldPublisherPart } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -410,6 +411,10 @@ const runCelexRefresh = async ({
 
   try {
     for (const celex of plan) {
+      if (heldPublisherPart(sourceLease.source.config) !== undefined) {
+        haltReason = "publisher-part-held";
+        break;
+      }
       if (runState.interrupted) {
         haltReason = "interrupted";
         break;

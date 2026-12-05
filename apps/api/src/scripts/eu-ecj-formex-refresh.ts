@@ -14,13 +14,17 @@ import {
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { heldPublisherPart } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
-import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  type CaseLawSourceIngestionLease,
+  withCaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { iterateCursorPages } from "@/api/lib/pagination";
 
 import { hashArtifactBytes as rawDigest } from "./artifact-content-hash";
@@ -56,7 +60,10 @@ type RefreshRow = Pick<
   "id" | "sourceDocumentId" | "language"
 >;
 type RefreshOutcome = Awaited<ReturnType<typeof refreshEcjStoredFormex>>;
-type TerminalRefreshOutcome = Exclude<RefreshOutcome["type"], "rate-limited">;
+type TerminalRefreshOutcome = Exclude<
+  RefreshOutcome["type"],
+  "rate-limited" | "held"
+>;
 type ResultOutcome =
   TerminalRefreshOutcome | "skipped-resume" | `would-${TerminalRefreshOutcome}`;
 export type EcjFormexRefreshResult = {
@@ -343,6 +350,7 @@ type RefreshStoredRowOptions = {
   row: Pick<typeof caseLawDecisions.$inferSelect, keyof typeof REPLAY_COLUMNS>;
   sourceId: SafeId<"caseLawSource">;
   batch: RefreshBatch | null;
+  beforeRemoteEffect: CaseLawSourceIngestionLease["beforeRemoteEffect"];
   apply: boolean;
   signal: AbortSignal;
   readStoredRaw: typeof readStoredRawFromS3;
@@ -399,6 +407,7 @@ const refreshStoredRow = async ({
   row,
   sourceId,
   batch,
+  beforeRemoteEffect,
   apply,
   signal,
   readStoredRaw,
@@ -463,11 +472,9 @@ const refreshStoredRow = async ({
   };
   const refreshed = await Result.tryPromise({
     try: async () =>
-      batch === null
-        ? await refreshStoredFormex({ stored, signal })
-        : await batch.sourceLease.beforeRemoteEffect(
-            async () => await refreshStoredFormex({ stored, signal }),
-          ),
+      await beforeRemoteEffect(
+        async () => await refreshStoredFormex({ stored, signal }),
+      ),
     catch: (cause) => cause,
   });
   if (Result.isError(refreshed)) {
@@ -488,6 +495,9 @@ const refreshStoredRow = async ({
   const outcome = refreshed.value;
   if (outcome.type === "rate-limited") {
     return outcome;
+  }
+  if (outcome.type === "held") {
+    return inputError("Publisher Formex reads are held; retry after release");
   }
   if (outcome.type !== "refreshed") {
     return {
@@ -650,6 +660,7 @@ const visitRefreshBatch = async ({
   signal,
   sourceId,
   batch,
+  beforeRemoteEffect,
   apply,
   readStoredRaw,
   refreshStoredFormex,
@@ -678,6 +689,7 @@ const visitRefreshBatch = async ({
       row,
       sourceId,
       batch,
+      beforeRemoteEffect,
       apply,
       signal,
       readStoredRaw,
@@ -702,6 +714,34 @@ const visitRefreshBatch = async ({
     }
   }
   return null;
+};
+
+const visitRefreshBatchUnderLease = async (
+  options: Omit<VisitRefreshBatchOptions, "beforeRemoteEffect">,
+  ingestionDb: CaseLawIngestionHandle,
+) => {
+  const visit = async (lease: CaseLawSourceIngestionLease) => {
+    if (heldPublisherPart(lease.source.config) === "formex") {
+      return inputError("Publisher Formex reads are held; retry after release");
+    }
+    return {
+      refusal: await visitRefreshBatch({
+        ...options,
+        beforeRemoteEffect: lease.beforeRemoteEffect,
+      }),
+    };
+  };
+  if (options.batch !== null) {
+    return (await visit(options.batch.sourceLease)).refusal;
+  }
+  const preview = await withCaseLawSourceIngestionLease(
+    { scopedDb: ingestionDb, sourceId: options.sourceId },
+    visit,
+  );
+  if (preview === null) {
+    return inputError("Source ingestion lease is held; retry later");
+  }
+  return preview.refusal;
 };
 
 type DurableResumeCursorOptions = {
@@ -895,22 +935,25 @@ export const runEcjFormexRefresh = async ({
       let refusal: Awaited<ReturnType<typeof visitRefreshBatch>> = null;
       try {
         // db-await-in-loop: exactly-once crash recovery requires ordered pipeline writes and fsynced row acknowledgments within this lease batch
-        refusal = await visitRefreshBatch({
-          identities,
-          currentById,
-          after,
-          signal,
-          sourceId,
-          batch,
-          apply,
-          readStoredRaw,
-          refreshStoredFormex,
-          writeDecision,
-          intentState,
-          persistIntent: writePending,
-          intentPath,
-          append,
-        });
+        refusal = await visitRefreshBatchUnderLease(
+          {
+            identities,
+            currentById,
+            after,
+            signal,
+            sourceId,
+            batch,
+            apply,
+            readStoredRaw,
+            refreshStoredFormex,
+            writeDecision,
+            intentState,
+            persistIntent: writePending,
+            intentPath,
+            append,
+          },
+          ingestionDb,
+        );
       } finally {
         await batch?.release();
       }

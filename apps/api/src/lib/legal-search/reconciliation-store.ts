@@ -230,11 +230,30 @@ export const RECONCILIATION_PART_RETRY = {
   EXHAUSTED: "part-retry-exhausted",
 } as const;
 
-const PART_RETRY_TAGS = Object.values(RECONCILIATION_PART_RETRY);
 const PART_RETRY_ISOLATION_TAG = {
   notice: RECONCILIATION_PART_RETRY.NOTICE_ISOLATED,
   formex: RECONCILIATION_PART_RETRY.FORMEX_ISOLATED,
 } as const satisfies Record<CanaryPublisherPart, string>;
+
+const provenPartFailureTag = (part: CanaryPublisherPart, cycles: number) =>
+  `${part}-unavailable-after-canary:${cycles}`;
+
+const provenPartFailures = new Map(
+  (["notice", "formex"] as const).flatMap((part) =>
+    Array.from(
+      { length: UNAVAILABLE_CYCLES_BEFORE_MARKING - 1 },
+      (_, index) => {
+        const cycles = index + 1;
+        return [provenPartFailureTag(part, cycles), { part, cycles }] as const;
+      },
+    ),
+  ),
+);
+
+const PART_RETRY_TAGS = [
+  ...Object.values(RECONCILIATION_PART_RETRY),
+  ...provenPartFailures.keys(),
+];
 
 export const isolatedReconciliationPart = (
   tag: string | null,
@@ -251,7 +270,8 @@ export const isolatedReconciliationPart = (
 export const isActiveReconciliationPartRetry = (tag: string | null): boolean =>
   tag === RECONCILIATION_PART_RETRY.PENDING ||
   tag === RECONCILIATION_PART_RETRY.HELD ||
-  isolatedReconciliationPart(tag) !== undefined;
+  isolatedReconciliationPart(tag) !== undefined ||
+  (tag !== null && provenPartFailures.has(tag));
 
 /** The retry row owns pending-part reads until reconciliation settles it. */
 export const reconciliationOwnsPart = (
@@ -305,6 +325,7 @@ export type ParkReconciliationItemInput = ReconciliationLease &
     retryKind?: "pending-part" | "unsettled-part" | undefined;
     freshListing?: true;
     isolatedPart?: CanaryPublisherPart | null | undefined;
+    unsettledPart?: CanaryPublisherPart | undefined;
     now: Date;
     listingObservedAt?: Date | undefined;
   };
@@ -320,16 +341,25 @@ export type ReconciliationMutationOutcome = {
 
 type ParkedAttemptOptions = Pick<
   ParkReconciliationItemInput,
-  "now" | "errorTag" | "retryKind" | "isolatedPart"
+  "now" | "errorTag" | "retryKind" | "isolatedPart" | "unsettledPart"
 > & {
   previous: { attempts: number; lastError: string | null } | undefined;
 };
+
+const carriedPartProofTag = (
+  lastError: string | null | undefined,
+  part: CanaryPublisherPart | undefined,
+): string | undefined =>
+  part !== undefined && provenPartFailures.get(lastError ?? "")?.part === part
+    ? (lastError ?? undefined)
+    : undefined;
 
 const planParkedAttempt = ({
   previous,
   errorTag,
   retryKind,
   isolatedPart,
+  unsettledPart,
   now,
 }: ParkedAttemptOptions) => {
   const alreadyOwnsPart = isActiveReconciliationPartRetry(
@@ -351,8 +381,11 @@ const planParkedAttempt = ({
   const nextAttemptAt = becameTerminal
     ? null
     : reconciliationSchedule({ attempts: Math.max(1, attempts), now });
+  const carriedPending =
+    isolatedPart !== null &&
+    previous?.lastError === RECONCILIATION_PART_RETRY.PENDING;
   const partRetryTag =
-    spentAttempt || previous?.lastError === RECONCILIATION_PART_RETRY.PENDING
+    spentAttempt || carriedPending
       ? RECONCILIATION_PART_RETRY.PENDING
       : RECONCILIATION_PART_RETRY.HELD;
   const isolated =
@@ -361,7 +394,9 @@ const planParkedAttempt = ({
       : (isolatedPart ?? undefined);
   const retryTag =
     isolated === undefined ? partRetryTag : PART_RETRY_ISOLATION_TAG[isolated];
-  const activeRetryTag = ownsPart ? retryTag : errorTag;
+  const partErrorTag =
+    carriedPartProofTag(previous?.lastError, unsettledPart) ?? retryTag;
+  const activeRetryTag = ownsPart ? partErrorTag : errorTag;
   const lastError = becameTerminal
     ? RECONCILIATION_PART_RETRY.EXHAUSTED
     : activeRetryTag;
@@ -381,6 +416,59 @@ const mayReplaceParkedRevision = ({
     return false;
   }
   return current === undefined || current === null || observed >= current;
+};
+
+/** A passing same-surface canary proves the preceding failure was isolated to this row. */
+export const recordReconciliationCanaryProofTx = async ({
+  tx,
+  sourceId,
+  identityKey,
+  part,
+}: {
+  tx: Transaction;
+  sourceId: SafeId<"caseLawSource">;
+  identityKey: string;
+  part: CanaryPublisherPart;
+}): Promise<void> => {
+  const item = await lockCaseLawReconciliationItem({
+    tx,
+    items: caseLawReconciliationItems,
+    sourceId,
+    identityKey,
+    currentHashPrefix: null,
+  });
+  if (
+    item?.status !== RECONCILIATION_ITEM_STATUS.PARKED ||
+    item.lastError === null
+  ) {
+    return;
+  }
+  const proof = provenPartFailures.get(item.lastError);
+  if (
+    item.lastError !== RECONCILIATION_PART_RETRY.HELD &&
+    proof?.part !== part
+  ) {
+    return;
+  }
+  const cycles = (proof?.cycles ?? 0) + 1;
+  const isolated = cycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING;
+  const plan = replayWrite(caseLawReconciliationItems, {
+    lastError: isolated
+      ? PART_RETRY_ISOLATION_TAG[part]
+      : provenPartFailureTag(part, cycles),
+    attempts: isolated ? 1 : undefined,
+  });
+  // audit: skip — ingestion bookkeeping for public source data
+  await tx
+    .update(caseLawReconciliationItems)
+    .set(plan.set)
+    .where(
+      and(
+        plan.setWhere,
+        eq(caseLawReconciliationItems.sourceId, sourceId),
+        eq(caseLawReconciliationItems.identityKey, identityKey),
+      ),
+    );
 };
 
 /**
@@ -406,6 +494,7 @@ export const parkReconciliationItem = async (
     errorTag,
     retryKind,
     isolatedPart,
+    unsettledPart,
     freshListing,
     now,
     listingObservedAt,
@@ -472,7 +561,14 @@ export const parkReconciliationItem = async (
     }
     const revived = previousTerminal && !sameRevision;
     const { status, attempts, nextAttemptAt, lastError, becameTerminal } =
-      planParkedAttempt({ previous, errorTag, retryKind, isolatedPart, now });
+      planParkedAttempt({
+        previous,
+        errorTag,
+        retryKind,
+        isolatedPart,
+        unsettledPart,
+        now,
+      });
 
     const write = replayWrite(caseLawReconciliationItems, {
       // A later listing may place the same decision in another slice;

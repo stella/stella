@@ -6,6 +6,7 @@ import {
   MAX_SYNC_PAGES,
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import {
+  listingIdentityKey,
   PUBLISHER_REQUEST,
   withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -116,7 +117,10 @@ import type {
   CycleDeadline,
   StartCycleDeadlineOptions,
 } from "@/api/lib/legal-search/cycle-deadline";
-import { RECONCILIATION_RETRY_DELAYS_MS } from "@/api/lib/legal-search/reconciliation-store";
+import {
+  RECONCILIATION_RETRY_DELAYS_MS,
+  recordReconciliationCanaryProofTx,
+} from "@/api/lib/legal-search/reconciliation-store";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 import { logger } from "@/api/lib/observability/logger";
@@ -710,12 +714,12 @@ const runScopedIngestionPipeline = async ({
 
   const persistDocumentHold = async (
     nextHold: OrderedDocumentHoldState | null,
-    releaseReconciliationHold = false,
+    releasedHold?: OrderedDocumentHoldState,
   ): Promise<string | null> => {
     if (
       orderedHold?.origin === "reconciliation" &&
       nextHold?.origin !== "reconciliation" &&
-      !releaseReconciliationHold
+      releasedHold === undefined
     ) {
       return null;
     }
@@ -723,14 +727,30 @@ const runScopedIngestionPipeline = async ({
       return null;
     }
     await sourceLease.beforeDatabaseMark();
-    if (
-      !(await writeOrderedDocumentHold({
-        scopedDb,
+    const written = await scopedDb(async (tx) => {
+      const changed = await writeOrderedDocumentHold({
+        scopedDb: async (run) => await run(tx),
         sourceId: source.id,
         leaseToken: sourceLease.leaseToken,
         state: nextHold,
-      }))
-    ) {
+      });
+      if (changed && releasedHold?.canaryPart !== undefined) {
+        const identityKey = listingIdentityKey({
+          type: "document",
+          sourceDocumentId: releasedHold.documentId,
+        });
+        if (identityKey !== null) {
+          await recordReconciliationCanaryProofTx({
+            tx,
+            sourceId: source.id,
+            identityKey,
+            part: releasedHold.canaryPart,
+          });
+        }
+      }
+      return changed;
+    });
+    if (!written) {
       termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
       return "Source ingestion lease was lost; cursor held for retry";
     }
@@ -814,7 +834,7 @@ const runScopedIngestionPipeline = async ({
     const canary = await readStoredHoldCanary(held);
     const failure =
       canary.type === "served"
-        ? await persistDocumentHold(null, true)
+        ? await persistDocumentHold(null, held)
         : await persistDocumentHold(stateAfterCanary(scheduled, canary));
     if (failure !== null) {
       haltReason = failure;

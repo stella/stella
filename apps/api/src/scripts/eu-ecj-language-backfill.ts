@@ -29,6 +29,7 @@ import {
   runEcjLanguageBackfill,
 } from "@/api/handlers/case-law/ingestion/eu-ecj-language-backfill";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { heldPublisherPart } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -314,6 +315,12 @@ const ingestVariantWith = ({
     celex,
     language,
   }: EcjCelexVariant): Promise<EcjVariantIngestOutcome> => {
+    if (sourceLease === null) {
+      return { type: "retryable", reason: "no-ingestion-lease" };
+    }
+    if (heldPublisherPart(sourceLease.source.config) !== undefined) {
+      return { type: "retryable", reason: "publisher-part-held" };
+    }
     try {
       const decision = (
         await fetchDecisionsByCelex({
@@ -327,9 +334,6 @@ const ingestVariantWith = ({
       ).at(0);
       if (decision === undefined) {
         return { type: "unavailable" };
-      }
-      if (sourceLease === null) {
-        return { type: "retryable", reason: "no-ingestion-lease" };
       }
       await sourceLease.beforeDatabaseMark();
       const observationOrder = await allocateSourceObservationOrder({

@@ -819,6 +819,7 @@ describe("a listed item whose read stays unavailable", () => {
     "changed ordinary revision",
     "formex stand-in",
     "multi-variant outage",
+    "historical stand-in",
     "healthy canary",
     "pending canary",
     "owned canary",
@@ -826,6 +827,7 @@ describe("a listed item whose read stays unavailable", () => {
     "formex no-content",
     "notice-only Formex canary",
     "stored notice-only canary",
+    "refused Formex canary",
     "served Formex canary",
   ] as const)(
     "an EU notice %s defers the listed variant under a bounded revision retry",
@@ -844,9 +846,11 @@ describe("a listed item whose read stays unavailable", () => {
         `eu-ecj/${binding.celex.value}.en.html.gz`,
         "parsers",
       );
+      const historicalStandIn = noticeFault === "historical stand-in";
+      const reconciliationOutage =
+        noticeFault === "multi-variant outage" || historicalStandIn;
       let phase: "initial" | "next-date" | "reconciliation" =
-        noticeFault === "reconciliation discovery" ||
-        noticeFault === "multi-variant outage"
+        noticeFault === "reconciliation discovery" || reconciliationOutage
           ? "reconciliation"
           : "initial";
       let missingBinding = false;
@@ -861,10 +865,12 @@ describe("a listed item whose read stays unavailable", () => {
         noticeFault === "owned canary" ||
         noticeFault === "notice-only Formex canary" ||
         noticeFault === "stored notice-only canary" ||
+        noticeFault === "refused Formex canary" ||
         noticeFault === "served Formex canary";
       const holdsFormex =
         noticeFault === "notice-only Formex canary" ||
         noticeFault === "stored notice-only canary" ||
+        noticeFault === "refused Formex canary" ||
         noticeFault === "served Formex canary";
       let seedingCanary = seedKnownCanary;
       let readingCanary = false;
@@ -922,7 +928,7 @@ describe("a listed item whose read stays unavailable", () => {
       const answerListing = (query: string) => {
         const targeted = query.includes("VALUES ?celex");
         if (
-          noticeFault === "multi-variant outage" &&
+          reconciliationOutage &&
           (recordingReconciliationCanary || phase === "next-date")
         ) {
           requests.push(targeted ? "canary listing" : "listing");
@@ -960,14 +966,15 @@ describe("a listed item whose read stays unavailable", () => {
           (phase === "reconciliation" &&
             !targeted &&
             !query.includes('"2023-12-01"'));
-        if (noticeFault === "multi-variant outage" && !emptyPage) {
+        if (reconciliationOutage && !emptyPage) {
           readingCanary = false;
           const selected = [laterBinding, freshBinding].find(({ celex }) =>
             query.includes(celex.value),
           );
-          const bindings = targeted
-            ? [selected ?? binding]
+          const listedPage = historicalStandIn
+            ? [binding]
             : [binding, laterBinding];
+          const bindings = targeted ? [selected ?? binding] : listedPage;
           return Response.json({ results: { bindings } });
         }
         return Response.json({
@@ -1006,10 +1013,11 @@ describe("a listed item whose read stays unavailable", () => {
             }
             if (pathname.includes("/resource/celex/")) {
               requests.push("notice");
-              if (noticeFault === "multi-variant outage") {
+              if (reconciliationOutage) {
                 if (
                   !recordingReconciliationCanary &&
-                  !reconciliationRecovered
+                  (!reconciliationRecovered ||
+                    (historicalStandIn && !readingCanary))
                 ) {
                   return maintenance();
                 }
@@ -1090,6 +1098,13 @@ describe("a listed item whose read stays unavailable", () => {
             }
             if (pathname.endsWith("/DOC_1")) {
               requests.push("formex");
+              if (
+                noticeFault === "refused Formex canary" &&
+                readingCanary &&
+                !seedingCanary
+              ) {
+                return new Response(null, { status: 400 });
+              }
               if (noticeFault === "formex no-content") {
                 return new Response(null, { status: 204 });
               }
@@ -1111,7 +1126,7 @@ describe("a listed item whose read stays unavailable", () => {
                   noticeFault !== "formex no-content" &&
                   !holdsFormex &&
                   !(
-                    noticeFault === "multi-variant outage" &&
+                    reconciliationOutage &&
                     (reconciliationRecovered || publishDuringHold)
                   ) &&
                   !readingCanary
@@ -1295,7 +1310,15 @@ describe("a listed item whose read stays unavailable", () => {
             noticeFault === "owned canary" ||
               noticeFault === "stored notice-only canary"
               ? heldReads
-              : [...heldReads, "canary listing", "manifestation", "notice"],
+              : [
+                  ...heldReads,
+                  "canary listing",
+                  "manifestation",
+                  "notice",
+                  ...(noticeFault === "refused Formex canary"
+                    ? ["formex"]
+                    : []),
+                ],
           );
           if (holdsFormex) {
             expect(
@@ -1329,6 +1352,10 @@ describe("a listed item whose read stays unavailable", () => {
           if (noticeFault === "stored notice-only canary") {
             expect(saved?.removedCanaryIds).toBeUndefined();
           }
+          if (noticeFault === "refused Formex canary") {
+            expect(saved?.removedCanaryIds).toBeUndefined();
+            expect(saved?.canaryAttempted).toBe(true);
+          }
           setSystemTime(observedAt.getTime() + 4 * 3_600_000);
           expect(await run()).toMatchObject({
             outcome: "failed",
@@ -1358,7 +1385,7 @@ describe("a listed item whose read stays unavailable", () => {
         const first = await reconcile(observedAt);
         expect(first).toMatchObject({
           type: "worked",
-          summary: { parked: 1, deferred: 1 },
+          summary: { parked: 1, deferred: historicalStandIn ? 0 : 1 },
         });
         expect(requests.splice(0)).toEqual([
           ...Array.from({ length: 24 }, () => "month listing"),
@@ -1374,6 +1401,71 @@ describe("a listed item whose read stays unavailable", () => {
           canaryPart: "notice",
         });
         expect((await sourceState(sourceId)).cursor).toBe(publicationDate);
+        if (historicalStandIn) {
+          reconciliationRecovered = true;
+          for (
+            let provenCycles = 1;
+            provenCycles <= UNAVAILABLE_CYCLES_BEFORE_MARKING;
+            provenCycles++
+          ) {
+            phase = "next-date";
+            expect(await run()).toMatchObject({
+              outcome: "completed",
+              nextCursor: publicationDate,
+            });
+            expect(requests.splice(0)).toEqual([
+              "canary listing",
+              "manifestation",
+              "notice",
+              "formex",
+              "listing",
+            ]);
+            expect(
+              orderedDocumentHoldState((await sourceState(sourceId)).config),
+            ).toBeUndefined();
+            const settled = await queued();
+            const firstIsolatedAttempt =
+              provenCycles === UNAVAILABLE_CYCLES_BEFORE_MARKING;
+            expect(settled.attempts).toBe(firstIsolatedAttempt ? 1 : 0);
+            phase = "reconciliation";
+            const next =
+              settled.nextAttemptAt ??
+              panic("Expected the historical row to remain due");
+            setSystemTime(next);
+            if (!firstIsolatedAttempt) {
+              expect((await reconcile(next)).type).toBe("worked");
+              expect(requests.splice(0)).toEqual([
+                "identity retry",
+                "manifestation",
+                "notice",
+              ]);
+              expect(
+                orderedDocumentHoldState((await sourceState(sourceId)).config),
+              ).toMatchObject({
+                origin: "reconciliation",
+                canaryPart: "notice",
+              });
+            }
+          }
+          for (const attempt of [2, 3]) {
+            const due =
+              (await queued()).nextAttemptAt ??
+              panic("Expected an isolated attempt");
+            setSystemTime(due);
+            expect((await reconcile(due)).type).toBe("worked");
+            expect(requests.splice(0)).toEqual([
+              "identity retry",
+              "manifestation",
+              "notice",
+            ]);
+            expect((await queued()).attempts).toBe(attempt);
+          }
+          expect(await queued()).toMatchObject({
+            status: "terminal",
+            lastError: RECONCILIATION_PART_RETRY.EXHAUSTED,
+          });
+          return;
+        }
         phase = "next-date";
         expect(await run()).toMatchObject({
           outcome: "completed",
@@ -1474,7 +1566,7 @@ describe("a listed item whose read stays unavailable", () => {
         await verifyCanary();
         return;
       }
-      if (noticeFault === "multi-variant outage") {
+      if (reconciliationOutage) {
         await verifyReconciliationOutage();
         return;
       }
