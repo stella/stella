@@ -12,7 +12,7 @@ export default {
       definitionBody:
         "ON public.case_law_ingestion_events USING btree (source_id, finished_at DESC, id DESC) WHERE ((status)::text = 'completed'::text)",
       isUnique: false,
-      introducedBy: "20261205090835_case_law_source_reported_total_read",
+      introducedBy: "20261205215000_case_law_source_reported_total_read",
       name: "case_law_ingestion_events_source_completed_idx",
       tableName: "case_law_ingestion_events",
     },
