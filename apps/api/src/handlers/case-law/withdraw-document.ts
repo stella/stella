@@ -121,6 +121,25 @@ type WithdrawInput = {
   deleteCorpus?: typeof deleteCorpusDocument;
 };
 
+/**
+ * The owner's claim to the row, asked in the mark's own transaction under the
+ * row lock and before the mark: no write can move the row between this read
+ * and the mark, so a claim that holds here still holds when the mark commits.
+ * `false` refuses the mark, and nothing is marked or held.
+ */
+export type OwnsWithdrawnRow = (tx: WithdrawalTransaction) => Promise<boolean>;
+
+/** What a mark admission decides: `null` admits the mark. */
+type MarkAdmission<Refused> = (
+  tx: WithdrawalTransaction,
+) => Promise<Refused | null>;
+
+const admitEveryMark: MarkAdmission<never> = async () =>
+  await Promise.resolve(null);
+
+/** The owner's claim to the row had ended at the mark; nothing was written. */
+type MarkRefused = { type: "refused" };
+
 export type WithdrawCaseLawDecisionDocumentOutcome =
   | { type: "not-found" }
   /** The row keeps its identity and metadata; its document is gone. */
@@ -239,18 +258,20 @@ const firstWithdrawalInstant = sql<Date>`clock_timestamp()`;
  * The withdrawal's first write, before any stored copy is touched and
  * committed with only its owner's hold: from here every reader treats the text as
  * withdrawn, so a withdrawal that stops at any later step is already in
- * force. Returns the mark's instant and the row's corpus pointers, or
- * undefined when there is no such decision.
+ * force. Returns the mark's instant and the row's corpus pointers, `missing`
+ * when there is no such decision, or `refused` when the admission, asked
+ * under the row lock before the mark, refuses it: then nothing is written.
  */
-const markTextWithdrawn = async (
+const markTextWithdrawn = async <Refused>(
   scopedDb: ScopedDb,
   decisionId: SafeId<"caseLawDecision">,
   recordMark: WithdrawInput["recordMark"],
-): Promise<Result<WithdrawalStart | undefined, DatabaseError>> => {
+  admitMark: MarkAdmission<Refused>,
+): Promise<Result<StartRead<Refused>, DatabaseError>> => {
   const mark = replayWrite(caseLawDecisions, {
     textWithdrawnAt: firstWithdrawalInstant,
   });
-  const marked = await scopedDb(async (tx): Promise<MarkStep> => {
+  const marked = await scopedDb(async (tx): Promise<MarkStep<Refused>> => {
     // Held to commit: a joined withdrawal cannot end between this read and
     // the owner's record of it.
     await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
@@ -265,6 +286,10 @@ const markTextWithdrawn = async (
     ).at(0);
     if (row === undefined) {
       return { type: "missing" };
+    }
+    const refusal = await admitMark(tx);
+    if (refusal !== null) {
+      return { type: "refused", refusal };
     }
     const since =
       row.previous ??
@@ -297,9 +322,13 @@ const markTextWithdrawn = async (
   });
   switch (marked.type) {
     case "marked":
-      return Result.ok({ pointers: marked.pointers, withdrawn: marked.since });
+      return Result.ok({
+        type: "start",
+        start: { pointers: marked.pointers, withdrawn: marked.since },
+      });
     case "missing":
-      return Result.ok(undefined);
+    case "refused":
+      return Result.ok(marked);
     case "contended":
       return Result.err(
         new DatabaseError({
@@ -313,10 +342,17 @@ const markTextWithdrawn = async (
 };
 
 /** What the mark's transaction did. */
-type MarkStep =
+type MarkStep<Refused> =
   | { type: "marked"; pointers: CorpusPointers; since: TimestampCasToken }
   | { type: "missing" }
+  | { type: "refused"; refusal: Refused }
   | { type: "contended" };
+
+/** Where a withdrawal starts from, or why it does not start. */
+type StartRead<Refused> =
+  | { type: "start"; start: WithdrawalStart }
+  | { type: "missing" }
+  | { type: "refused"; refusal: Refused };
 
 /** The row as it stands, for a removal that marks nothing first. */
 const readWithdrawalStart = async (
@@ -367,27 +403,56 @@ const selectCorpusPointers = async (
       .limit(1)
   ).at(0);
 
-export const withdrawCaseLawDecisionDocument = async ({
-  decisionId,
-  removal,
-  recordMark,
-  reason,
-  scopedDb,
-  deleteCorpus = deleteCorpusDocument,
-}: WithdrawInput): Promise<
-  Result<WithdrawCaseLawDecisionDocumentOutcome, DatabaseError>
+/**
+ * The first step: the mark for a withdrawal from publication, which its
+ * admission may refuse, and the row as it stands for a parse outcome, which
+ * marks nothing and so has nothing to refuse.
+ */
+const readStart = async <Refused>(
+  {
+    decisionId,
+    removal,
+    recordMark,
+    scopedDb,
+  }: Pick<WithdrawInput, "decisionId" | "removal" | "recordMark" | "scopedDb">,
+  admitMark: MarkAdmission<Refused>,
+): Promise<Result<StartRead<Refused>, DatabaseError>> => {
+  if (withdrawsFromPublication(removal)) {
+    return await markTextWithdrawn(scopedDb, decisionId, recordMark, admitMark);
+  }
+  const start = await readWithdrawalStart(scopedDb, decisionId);
+  const read: StartRead<Refused> =
+    start === undefined ? { type: "missing" } : { type: "start", start };
+  return Result.ok(read);
+};
+
+const withdrawDocument = async <Refused>(
+  {
+    decisionId,
+    removal,
+    recordMark,
+    reason,
+    scopedDb,
+    deleteCorpus = deleteCorpusDocument,
+  }: WithdrawInput,
+  admitMark: MarkAdmission<Refused>,
+): Promise<
+  Result<WithdrawCaseLawDecisionDocumentOutcome | Refused, DatabaseError>
 > => {
-  const publication = withdrawsFromPublication(removal);
-  const read = publication
-    ? await markTextWithdrawn(scopedDb, decisionId, recordMark)
-    : Result.ok(await readWithdrawalStart(scopedDb, decisionId));
+  const read = await readStart(
+    { decisionId, removal, recordMark, scopedDb },
+    admitMark,
+  );
   if (Result.isError(read)) {
     return read;
   }
-  const start = read.value;
-  if (start === undefined) {
+  if (read.value.type === "missing") {
     return Result.ok({ type: "not-found" });
   }
+  if (read.value.type === "refused") {
+    return Result.ok(read.value.refusal);
+  }
+  const { start } = read.value;
   const { pointers } = start;
 
   const tombstone = caseLawCorpusTombstoneWriter({
@@ -571,3 +636,33 @@ export const withdrawCaseLawDecisionDocument = async ({
 
   return Result.ok({ type: "withdrawn" });
 };
+
+export const withdrawCaseLawDecisionDocument = async (
+  input: WithdrawInput,
+): Promise<Result<WithdrawCaseLawDecisionDocumentOutcome, DatabaseError>> =>
+  await withdrawDocument(input, admitEveryMark);
+
+/** The removals that mark the row first, and so can be refused there. */
+type PublicationRemoval =
+  | typeof DOCUMENT_REMOVAL.SUPPLEMENT_ERASED
+  | typeof DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED;
+
+/**
+ * A withdrawal from publication whose owner's claim to the row is part of
+ * the mark: `ownsRow` is asked in the mark's transaction, under its row lock,
+ * and a claim that has ended refuses the mark (`refused`), with nothing
+ * marked or held. Only a withdrawal from publication marks, so only one takes
+ * an owner's claim.
+ */
+export const withdrawOwnedCaseLawDecisionDocument = async ({
+  ownsRow,
+  ...input
+}: Omit<WithdrawInput, "removal"> & {
+  removal: PublicationRemoval;
+  ownsRow: OwnsWithdrawnRow;
+}): Promise<
+  Result<WithdrawCaseLawDecisionDocumentOutcome | MarkRefused, DatabaseError>
+> =>
+  await withdrawDocument(input, async (tx): Promise<MarkRefused | null> =>
+    (await ownsRow(tx)) ? null : { type: "refused" },
+  );

@@ -52,8 +52,9 @@ import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import {
   DOCUMENT_REMOVAL,
-  withdrawCaseLawDecisionDocument,
+  withdrawOwnedCaseLawDecisionDocument,
 } from "@/api/handlers/case-law/withdraw-document";
+import type { OwnsWithdrawnRow } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   decisionAbsorptionSql,
@@ -339,7 +340,7 @@ type AbsorbStandaloneSupplementRowOptions = {
    */
   observationOrder: bigint;
   /** Test seam; production withdraws through the corpus stores. */
-  withdraw?: typeof withdrawCaseLawDecisionDocument;
+  withdraw?: typeof withdrawOwnedCaseLawDecisionDocument;
   eraseRaw?: typeof eraseRawDocument;
 };
 
@@ -351,11 +352,36 @@ type AbsorptionWithdrawal =
     >;
 
 /**
+ * The absorption's claim to the row: its observation still owns it. Asked in
+ * the mark's own transaction under the row lock (`OwnsWithdrawnRow`), so a
+ * later observation cannot take the row over between this read and the mark.
+ */
+const absorptionOwnsRow =
+  (
+    rowId: SafeId<"caseLawDecision">,
+    observationOrder: bigint,
+  ): OwnsWithdrawnRow =>
+  async (tx) => {
+    const owner = (
+      await tx
+        .select({
+          sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, rowId))
+        .limit(1)
+    ).at(0);
+    return owner !== undefined && observationStillOwns(owner, observationOrder);
+  };
+
+/**
  * Withdraw the row's document from the absorption's mark, marking again when
  * the emptying finds the row changed after the mark, as the erasure does
- * (`supplement-erasure.ts`). A later observation that took the row over ends
- * the attempts (`superseded`); so does the attempt limit, which leaves the
- * row standing (`withdraw-incomplete`). Either way the row stays withdrawn
+ * (`supplement-erasure.ts`). Each mark asks the absorption's claim to the row
+ * in its own transaction: a later observation that took the row over refuses
+ * it and ends the attempts (`superseded`), with nothing that mark would have
+ * written. The
+ * attempt limit leaves the row standing (`withdraw-incomplete`), withdrawn
  * under the absorption's hold, which its retry works: only an absorption's
  * revert ends it.
  */
@@ -372,36 +398,21 @@ const withdrawFromAbsorptionMark = async ({
   reason: string;
   observationOrder: bigint;
   scopedDb: ScopedDb;
-  withdraw: typeof withdrawCaseLawDecisionDocument;
+  withdraw: typeof withdrawOwnedCaseLawDecisionDocument;
 }): Promise<Result<AbsorptionWithdrawal, DatabaseError>> => {
+  const ownsRow = absorptionOwnsRow(rowId, observationOrder);
   for (
     let attempt = 1;
     attempt <= ABSORPTION_WITHDRAWAL_ATTEMPTS;
     attempt += 1
   ) {
-    const owner = (
-      await scopedDb((tx) =>
-        tx
-          .select({
-            sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
-          })
-          .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.id, rowId))
-          .limit(1),
-      )
-    ).at(0);
-    if (owner === undefined) {
-      return Result.ok({ type: "absent" });
-    }
-    if (!observationStillOwns(owner, observationOrder)) {
-      return Result.ok({ type: "superseded", decisionId: rowId });
-    }
     const marked: { since: TimestampCasToken | null } = { since: null };
     const withdrawn = await withdraw({
       decisionId: rowId,
       removal: DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED,
       reason,
       scopedDb,
+      ownsRow,
       recordMark: async (tx, { since }) => {
         await recordWithdrawalHoldTx(tx, {
           key: {
@@ -422,6 +433,8 @@ const withdrawFromAbsorptionMark = async ({
     switch (withdrawn.value.type) {
       case "not-found":
         return Result.ok({ type: "absent" });
+      case "refused":
+        return Result.ok({ type: "superseded", decisionId: rowId });
       case "corpus-objects-remain":
         return Result.ok({ type: "withdraw-incomplete", decisionId: rowId });
       case "superseded":
@@ -448,7 +461,7 @@ export const absorbStandaloneSupplementRow = async ({
   sourceDocumentId,
   judgmentId,
   observationOrder,
-  withdraw = withdrawCaseLawDecisionDocument,
+  withdraw = withdrawOwnedCaseLawDecisionDocument,
   eraseRaw = eraseRawDocument,
 }: AbsorbStandaloneSupplementRowOptions): Promise<
   Result<AbsorbStandaloneSupplementRowOutcome, DatabaseError>

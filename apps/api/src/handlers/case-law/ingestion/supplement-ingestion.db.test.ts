@@ -63,6 +63,7 @@ import { discoverDecisionSupplementHolders } from "@/api/handlers/case-law/inges
 import {
   DOCUMENT_REMOVAL,
   withdrawCaseLawDecisionDocument,
+  withdrawOwnedCaseLawDecisionDocument,
 } from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -376,6 +377,16 @@ const withdrawalMarkOf = async (id: SafeId<"caseLawDecision">) =>
       .where(eq(caseLawDecisions.id, id))
       .limit(1)
   ).at(0) ?? panic(`no decision ${id}`);
+
+/** The row's document text: null once its document is taken back. */
+const standingDocumentOf = async (id: SafeId<"caseLawDecision">) =>
+  (
+    await db
+      .select({ fulltext: caseLawDecisions.fulltext })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, id))
+      .limit(1)
+  ).at(0)?.fulltext ?? null;
 
 const publishedIds = async (sourceId: SafeId<"caseLawSource">) =>
   (
@@ -2958,6 +2969,64 @@ describe("an absorption stopped part way", () => {
       unowned: 0,
       pending: 1,
     });
+  });
+
+  test("refused inside the mark's transaction when its owner's claim has ended", async () => {
+    const { standalone } = await standing();
+    const marks: unknown[] = [];
+    const markedWhenAsked: (string | null)[] = [];
+
+    const outcome = await withdrawOwnedCaseLawDecisionDocument({
+      decisionId: standalone.id,
+      removal: DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED,
+      reason: "Fixture owner's claim ended",
+      scopedDb,
+      ownsRow: async (tx) => {
+        // Asked in the mark's transaction, before the mark is written.
+        const [row] = await tx
+          .select({
+            token: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, standalone.id));
+        markedWhenAsked.push(row?.token ?? null);
+        return false;
+      },
+      recordMark: (_tx, mark) => {
+        marks.push(mark);
+      },
+    });
+
+    expect(outcome.unwrap()).toEqual({ type: "refused" });
+    expect(markedWhenAsked).toEqual([null]);
+    expect(marks).toEqual([]);
+    expect((await withdrawalMarkOf(standalone.id)).token).toBeNull();
+    expect(await holdsOn(standalone.id)).toEqual([]);
+    expect(await standingDocumentOf(standalone.id)).not.toBeNull();
+  });
+
+  test("a later observation landing between the owner check and the mark refuses the mark", async () => {
+    const { standalone, absorb } = await standing();
+
+    const outcome = await absorb({
+      // The caller's own ownership check has passed; a later observation of
+      // the row lands before the mark's transaction opens.
+      withdraw: async (options) => {
+        await db
+          .update(caseLawDecisions)
+          .set({ sourceObservationOrder: 999_999n })
+          .where(eq(caseLawDecisions.id, standalone.id));
+        return await withdrawOwnedCaseLawDecisionDocument(options);
+      },
+    });
+
+    expect(outcome.unwrap()).toEqual({
+      type: "superseded",
+      decisionId: standalone.id,
+    });
+    expect((await withdrawalMarkOf(standalone.id)).token).toBeNull();
+    expect(await holdsOn(standalone.id)).toEqual([]);
+    expect(await standingDocumentOf(standalone.id)).not.toBeNull();
   });
 
   test("superseded after its mark is held, and its retry completes it", async () => {
