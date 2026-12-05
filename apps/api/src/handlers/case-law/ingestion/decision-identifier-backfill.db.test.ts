@@ -27,7 +27,6 @@ import { resolveCitationsForDecision } from "@/api/handlers/case-law/citation-re
 import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import {
-  citationKeyOf,
   extractDecisionCitations,
   normalizeDecisionIdentifier,
   normalizeDecisionIdentifierIn,
@@ -43,6 +42,7 @@ import {
   verifyDecisionIdentifierBackfill,
 } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import type { DecisionIdentifierBackfillProgress } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
+import { CITATION_CONTEXT_HEAP_COST } from "@/api/handlers/case-law/ingestion/decision-identifier-citation-context";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -54,7 +54,7 @@ import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/cor
 import { storeDecisionIdentifiersInMetadata } from "@/api/lib/legal-search/decision-identifier-metadata";
 import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
-import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -137,7 +137,7 @@ beforeAll(async () => {
       id: caseNumberCitationId,
       citingDecisionId: decisionId,
       citationText: "I ACz 2/24",
-      citationKey: legacyCitationKeyFixture("iacz 2/24"),
+      citationKey: citationFixtureKeyOf("iacz 2/24"),
       resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
       resolutionAttemptedAt: new Date("2026-08-24T10:00:00.000Z"),
     },
@@ -145,7 +145,7 @@ beforeAll(async () => {
       id: ecliCitationId,
       citingDecisionId: decisionId,
       citationText: "ECLI:PL:TEST:2026:1",
-      citationKey: legacyCitationKeyFixture("ecli:pl:test:2026:1"),
+      citationKey: citationFixtureKeyOf("ecli:pl:test:2026:1"),
       identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       normalizedIdentifierValue: "wrong",
       resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
@@ -212,9 +212,11 @@ test("resumes committed pages and converges to an exact replay-safe projection",
     batchSize: 1,
   });
   expect(result.verification.status).toBe("awaiting-resolution-drain");
-  expect(result.verification.checkpoint.repairedCount).toBeGreaterThanOrEqual(
-    2,
-  );
+  expect(result.verification.checkpoint.repairedCount).toBe(1);
+  expect(result.verification.checkpoint.firstTypedCitationCount).toBe(1);
+  expect(
+    result.verification.checkpoint.lastCompletedFirstTypedCitationCount,
+  ).toBe(1);
 
   const identifiers = await db
     .select({
@@ -294,7 +296,7 @@ test("a completion receipt does not hide later projection drift", async () => {
   await db
     .update(caseLawCitations)
     .set({
-      citationKey: legacyCitationKeyFixture("drifted"),
+      citationKey: citationFixtureKeyOf("drifted"),
       identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       normalizedIdentifierValue: "drifted",
       citedDecisionId: decisionId,
@@ -313,6 +315,10 @@ test("a completion receipt does not hide later projection drift", async () => {
   });
   expect(repaired.verification.status).toBe("awaiting-resolution-drain");
   expect(repaired.verification.checkpoint.repairedCount).toBe(1);
+  expect(repaired.verification.checkpoint.firstTypedCitationCount).toBe(0);
+  expect(
+    repaired.verification.checkpoint.lastCompletedFirstTypedCitationCount,
+  ).toBe(0);
   expect(await checkpoint()).toMatchObject({
     phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE,
     cursorId: null,
@@ -696,19 +702,23 @@ test.each(["USA", "CZE"] as const)(
         },
       ),
     );
-    const unsupported = {
-      citationText: "C‑883/99",
-      citationKey: citationKeyOf("C‑883/99"),
-      identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
-      normalizedValue: "existing-contextual-identity",
+    const legacyAnchor = "C‑883/99";
+    const legacyCase = {
+      citationText: legacyAnchor,
+      citationKey: citationFixtureKeyOf(legacyAnchor, country),
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      normalizedValue: normalizeDecisionIdentifierIn(country, {
+        type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        value: legacyAnchor,
+      }),
     };
     await db.insert(caseLawCitations).values({
       id: createSafeId<"caseLawCitation">(),
       citingDecisionId,
-      citationText: unsupported.citationText,
-      citationKey: legacyCitationKeyFixture(unsupported.citationKey),
-      identifierType: unsupported.identifierType,
-      normalizedIdentifierValue: unsupported.normalizedValue,
+      citationText: legacyCase.citationText,
+      citationKey: legacyCase.citationKey,
+      identifierType: legacyCase.identifierType,
+      normalizedIdentifierValue: "existing-contextual-identity",
     });
     await runDecisionIdentifierBackfill(rootDb(), {
       batchSize: 1,
@@ -723,7 +733,7 @@ test.each(["USA", "CZE"] as const)(
       })
       .from(caseLawCitations)
       .where(eq(caseLawCitations.citingDecisionId, citingDecisionId));
-    expect(rows).toEqual(expect.arrayContaining([...expected, unsupported]));
+    expect(rows).toEqual(expect.arrayContaining([...expected, legacyCase]));
     expect(rows).toHaveLength(expected.length + 1);
   },
 );
@@ -833,6 +843,13 @@ test("the US pass keeps ingestion citation keys and releases the US reference to
       identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
       identifierValue: "347 U.S. 483",
     },
+    {
+      id: createSafeId<"caseLawCitation">(),
+      text: "C-883/99",
+      citedCourtCountry: null,
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      identifierValue: "C-883/99",
+    },
   ] as const;
   const { references } = deriveDecisionReferences({
     citingDecisionId,
@@ -858,13 +875,14 @@ test("the US pass keeps ingestion citation keys and releases the US reference to
       ({ id, text, citedCourtCountry, identifierType, identifierValue }) => {
         const wasUntyped =
           id === usCitationId ||
+          text === "C-883/99" ||
           identifierType === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION;
         return {
           id,
           citingDecisionId,
           citedCourtCountry,
           citationText: text,
-          citationKey: legacyCitationKeyFixture(citationKeyOf(text)),
+          citationKey: citationFixtureKeyOf(text),
           identifierType: wasUntyped ? null : identifierType,
           normalizedIdentifierValue: wasUntyped
             ? null
@@ -931,17 +949,18 @@ test("the US pass keeps ingestion citation keys and releases the US reference to
 
 test("citation context pages pack unique bodies and admit an oversized row alone", async () => {
   const capacity = LIMITS.caseLawDecisionSectionCacheMaxHeapBytes;
+  const sectionBytes = capacity / CITATION_CONTEXT_HEAP_COST.sectionWireByte;
   const sample = [
-    { bytes: capacity / 2 + 1024, count: 2 },
-    { bytes: 1024, count: 1 },
-    { bytes: capacity / 2 + 1024, count: 1 },
-    { bytes: capacity + 1024, count: 1 },
-    { bytes: 1024, count: 1 },
+    { bytes: sectionBytes / 2 + 1024, count: 2 },
+    { bytes: 1024, count: 1, useFulltext: true },
+    { bytes: sectionBytes / 2 + 1024, count: 1 },
+    { bytes: sectionBytes + 1024, count: 1 },
+    { bytes: 1024, count: 1, useFulltext: true },
   ];
   const fixtureId = (index: number) =>
     toSafeId<"caseLawCitation">(`eeeeeeee-eeee-4eee-8eee-eeeeeeeeee0${index}`);
   let sequence = 0;
-  for (const { bytes, count } of sample) {
+  for (const { bytes, count, useFulltext } of sample) {
     const citingDecisionId = createSafeId<"caseLawDecision">();
     const label = `packing-${citingDecisionId}`;
     // A long section title exercises wire bytes without turning this into
@@ -955,14 +974,18 @@ test("citation context pages pack unique bodies and admit an oversized row alone
       court: "Fixture court",
       slug: label,
       languageGroupKey: label,
-      sections: [
-        {
-          index: 0,
-          type: "argumentation",
-          title: "x".repeat(bytes),
-          text: "Case AT.99991",
-        },
-      ],
+      ...(useFulltext
+        ? { fulltext: "Výrok:\nCase AT.99991\n".repeat(bytes) }
+        : {
+            sections: [
+              {
+                index: 0,
+                type: "argumentation",
+                title: "x".repeat(bytes),
+                text: "Case AT.99991",
+              },
+            ],
+          }),
     });
     const first = sequence + 1;
     sequence += count;
@@ -988,20 +1011,27 @@ test("citation context pages pack unique bodies and admit an oversized row alone
       if (!isRecord(row)) {
         return panic("Missing packed citation row");
       }
-      return { id: row["id"], includesContext: row["sections"] !== null };
+      const id = row["id"];
+      if (row["sections"] !== null) {
+        return { id, context: "sections" };
+      }
+      return {
+        id,
+        context: row["fulltext"] === null ? "none" : "fulltext",
+      };
     });
   expect(await pageAfter(0)).toEqual([
-    { id: fixtureId(1), includesContext: true },
-    { id: fixtureId(2), includesContext: false },
-    { id: fixtureId(3), includesContext: true },
+    { id: fixtureId(1), context: "sections" },
+    { id: fixtureId(2), context: "none" },
+    { id: fixtureId(3), context: "fulltext" },
   ]);
   expect(await pageAfter(3)).toEqual([
-    { id: fixtureId(4), includesContext: true },
+    { id: fixtureId(4), context: "sections" },
   ]);
   expect(await pageAfter(4)).toEqual([
-    { id: fixtureId(5), includesContext: true },
+    { id: fixtureId(5), context: "sections" },
   ]);
   expect(await pageAfter(5)).toEqual([
-    { id: fixtureId(6), includesContext: true },
+    { id: fixtureId(6), context: "fulltext" },
   ]);
 });

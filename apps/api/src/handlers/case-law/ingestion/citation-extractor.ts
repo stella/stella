@@ -2469,8 +2469,11 @@ export const retainedCitationIdentity = ({
       citation.citationText === citationText &&
       (sectionIndex === null || sectionIndex === citation.sectionIndex),
   );
-  if (matches.length !== 0) {
-    return matches.length === 1 ? matches.at(0) : undefined;
+  if (matches.length === 1) {
+    return matches.at(0);
+  }
+  if (matches.length > 1 && storedType !== undefined) {
+    return undefined;
   }
   const readsUs = readsUsReporterCitations(jurisdiction);
   if (
@@ -2498,15 +2501,15 @@ export const retainedCitationIdentity = ({
   }
   const printedType = decisionIdentifierTypeOfCitation(citationText);
   if (
+    storedType === undefined ||
     printedType === DECISION_IDENTIFIER_TYPES.ECLI ||
-    (printedType === storedType &&
-      printedType !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
+    printedType === storedType
   ) {
     return { identifierType: printedType, identifierValue: citationText };
   }
   // An unmatched docket anchor may be the printed half of a pinned ECLI
   // or a collection reference whose identifier was recorded separately.
-  if (storedType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER && !readsUs) {
+  if (storedType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
     return { identifierType: storedType, identifierValue: citationText };
   }
   return undefined;

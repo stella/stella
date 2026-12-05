@@ -56,7 +56,7 @@ import {
 } from "@/api/lib/case-law/case-number-match-key";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
-import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -379,7 +379,7 @@ const storeCorpus = async (
       id: citationIds[index] ?? fail("missing citation id"),
       citingDecisionId: citing.id,
       citationText: `citation ${String(index)}`,
-      citationKey: legacyCitationKeyFixture(seed.citationKey),
+      citationKey: citationFixtureKeyOf(seed.citationKey),
       identifierType: seed.identifier?.type ?? null,
       normalizedIdentifierValue: seed.identifier?.normalizedValue ?? null,
       resolutionStatus: seed.status,
@@ -901,7 +901,7 @@ test("every write stores the key caseNumberMatchKey folds, whoever writes it", a
       id: ids[index] ?? fail("no id"),
       citingDecisionId: citing,
       citationText: "text",
-      citationKey: legacyCitationKeyFixture(key),
+      citationKey: citationFixtureKeyOf(key),
       identifierType:
         value === null ? null : DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       normalizedIdentifierValue: value,
@@ -915,7 +915,7 @@ test("every write stores the key caseNumberMatchKey folds, whoever writes it", a
     // db-await-in-loop: one rewrite per sampled row
     await db
       .update(caseLawCitations)
-      .set({ citationKey: legacyCitationKeyFixture(value.rewrite) })
+      .set({ citationKey: citationFixtureKeyOf(value.rewrite) })
       .where(eq(caseLawCitations.id, ids[index] ?? fail("no id")));
   }
   await expectEveryKeyFolded();

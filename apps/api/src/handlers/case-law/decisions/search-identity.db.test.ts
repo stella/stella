@@ -22,6 +22,10 @@ import {
 } from "@/api/db/schema";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import {
+  decisionIdentityLocatorOf,
+  lookupDecisionsByIdentity,
+} from "@/api/handlers/case-law/decisions/lookup-by-identity";
+import {
   findDecisionIdsByIdentity,
   searchCorpusIndexDecisions,
   searchPostgresDecisions,
@@ -378,6 +382,21 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
   expect(mainKey).not.toBe(bare);
   expect(await readDocket(bare, undefined)).toEqual([]);
   expect(await readDocket(original, "USA")).toEqual([decisionId]);
+  const exact = parseDecisionQuery(original, {
+    grammar: DECISION_DOCKET_GRAMMARS.USA,
+  });
+  if (exact.type !== "identifier" || exact.kind !== "docket") {
+    panic("Expected a labelled US docket");
+  }
+  expect(
+    (
+      await lookupDecisionsByIdentity({
+        caseLawDb,
+        country: "USA",
+        locator: decisionIdentityLocatorOf(exact),
+      })
+    ).map(({ id }) => id),
+  ).toEqual([decisionId]);
   const part = parseDecisionQuery(requestedPart, {
     grammar: DECISION_DOCKET_GRAMMARS.USA,
   });

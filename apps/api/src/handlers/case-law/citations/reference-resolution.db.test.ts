@@ -52,7 +52,7 @@ import { bareCitationKey } from "@/api/handlers/case-law/ingestion/citation-extr
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isRecord } from "@/api/lib/type-guards";
-import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { readReferenceHolders } from "@/api/tests/helpers/citation-reference-holders";
 import type { StoredReference } from "@/api/tests/helpers/citation-reference-holders";
 import {
@@ -904,7 +904,7 @@ const expectOneOutcome = async (
     ...unwritten,
     citingDecisionId: citingId,
     citationText: reference.citationKey ?? "unkeyed",
-    citationKey: legacyCitationKeyFixture(reference.citationKey),
+    citationKey: citationFixtureKeyOf(reference.citationKey),
   });
   const counts = await runCitationGraphTransaction(
     db.transaction.bind(db),

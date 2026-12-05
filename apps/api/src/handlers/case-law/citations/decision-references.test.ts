@@ -133,7 +133,7 @@ test("a cited US docket uses the same bare key as a decision", () => {
     proceduralKeys: new Set(),
     sections: [],
   });
-  expect(references.at(0)?.citationKey).toBe("c05-8426");
+  expect(references.at(0)?.citationKey?.valueOf()).toBe("c05-8426");
   expect(references.at(0)?.identifiers).toEqual([
     { type: "case-number", normalizedValue: "c05-8426" },
   ]);
