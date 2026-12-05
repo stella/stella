@@ -379,6 +379,17 @@ const modelBeforeCut = async (
 };
 
 /**
+ * A caller's dispatch check refused a request, so nothing was sent. Not a
+ * model failure: every recovery step passes it through unchanged and no
+ * repair or fallback outcome records it.
+ */
+export class DispatchRefusedError extends TaggedError("DispatchRefusedError")<{
+  message: string;
+  /** What the caller's check answered. */
+  refusal: unknown;
+}> {}
+
+/**
  * The scope a model request opens with: an end before its first send is
  * recorded by `analytics`, and the request counts as `generation`'s.
  */
@@ -395,8 +406,16 @@ export const providerRequestScope = ({
   onUnsentEnd:
     analytics === undefined
       ? undefined
-      : (ended) => {
-          analytics.captureUnsentEnd(ended);
+      : ({ abortSignal: signal, end }) => {
+          // A caller's refusal is no model failure (`beforeEachDispatch`):
+          // the request ended as one that made no model request.
+          analytics.captureUnsentEnd({
+            abortSignal: signal,
+            end:
+              end.type === "threw" && end.error instanceof DispatchRefusedError
+                ? { type: "returned" }
+                : end,
+          });
         },
   generation,
 });
@@ -1218,17 +1237,6 @@ export type DispatchCheck = () => Promise<Result<void, unknown>>;
 /** Streaming runs do not take a dispatch check: a caller that needs one
  * uses the awaited generation, which runs it before every request. */
 type StreamingDispatchOptions = { beforeEachDispatch?: never };
-
-/**
- * A caller's dispatch check refused a request, so nothing was sent. Not a
- * model failure: every recovery step passes it through unchanged and no
- * repair or fallback outcome records it.
- */
-export class DispatchRefusedError extends TaggedError("DispatchRefusedError")<{
-  message: string;
-  /** What the caller's check answered. */
-  refusal: unknown;
-}> {}
 
 /** Runs the caller's check and stops the run when it refuses. */
 export const checkBeforeDispatch = async (check: DispatchCheck | undefined) => {

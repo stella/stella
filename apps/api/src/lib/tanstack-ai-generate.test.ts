@@ -6003,6 +6003,61 @@ describe("a model request's failure is recorded once, after its last send", () =
     ]);
   });
 
+  // The caller refuses the request's first dispatch: no model request
+  // happened and the refusal is no model failure, so the request records
+  // nothing, the caller receives the refusal, and its catch adds nothing.
+  test("a request its caller refuses before its first dispatch records nothing", async () => {
+    const family = requestAnalytics();
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          analytics: family,
+          beforeEachDispatch: async () =>
+            await Promise.resolve(Result.err("Consent withdrawn")),
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBeInstanceOf(DispatchRefusedError);
+    expect(providerRequests).toHaveLength(0);
+    expect(analytics.events).toEqual([]);
+  });
+
+  // The request's own failure only coincides with the abort its run fired:
+  // the request fails with that error, which the caller receives, and is
+  // not counted as cancelled.
+  test("an unsent request whose own failure only coincides with an abort fails with it", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    const unrelated = new SyntaxError("Unexpected token in the model list");
+
+    const outcome = await settle(
+      async () =>
+        await withProviderRequest(
+          providerRequestScope({
+            abortSignal: controller.signal,
+            analytics: family,
+            generation: undefined,
+          }),
+          async () => {
+            controller.abort();
+            return await Promise.reject(unrelated);
+          },
+        ),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBe(unrelated);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+  });
+
   // A caller that builds its run from the model resolves it in a request
   // scope of its own: a resolution that fails, or that a deadline cuts, ends
   // the request once, and one that succeeds leaves the end to the run.

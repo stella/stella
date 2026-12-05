@@ -1227,32 +1227,43 @@ const createFamilyMember = (
   };
 
   // A request's scope ended before its first send:
-  // - its signal fired: the abort ended it, as the reason says (a deadline
-  //   fails it, any other abort cancels it after no sends);
-  // - it threw: it failed outside any run;
-  // - it returned, or its reader closed it, unaborted: no model request
-  //   happened, so nothing is recorded.
+  // - it threw an error its signal's abort caused: the abort ended it, as the
+  //   reason says (a deadline fails it, any other abort cancels it after no
+  //   sends);
+  // - it threw any other error: it failed outside any run, with that error,
+  //   even when the signal fired as it ended;
+  // - it returned, or its reader closed it: after its signal fired, the
+  //   abort ended it; unaborted, no model request happened, so nothing is
+  //   recorded.
   const captureUnsentEnd = ({ end, abortSignal }: UnsentRequestEnd) => {
-    if (abortSignal?.aborted === true) {
-      const deadline = deadlineCutOf(abortSignal.reason);
-      if (deadline !== null) {
-        recordUnsentFailure(deadline);
-        return;
-      }
-      captureUnsentCancellation();
-      return;
-    }
+    const signal = abortSignal?.aborted === true ? abortSignal : undefined;
     switch (end.type) {
       case "threw":
+        if (signal !== undefined && abortCaused(end.error, signal)) {
+          recordUnsentAbort(signal);
+          return;
+        }
         recordUnsentFailure(end.error);
         return;
       case "returned":
       case "closed":
+        if (signal !== undefined) {
+          recordUnsentAbort(signal);
+        }
         return;
       default:
         end satisfies never;
         panic("Unhandled request end");
     }
+  };
+
+  const recordUnsentAbort = (signal: AbortSignal) => {
+    const deadline = deadlineCutOf(signal.reason);
+    if (deadline !== null) {
+      recordUnsentFailure(deadline);
+      return;
+    }
+    captureUnsentCancellation();
   };
 
   const captureUnsentCancellation = () => {
