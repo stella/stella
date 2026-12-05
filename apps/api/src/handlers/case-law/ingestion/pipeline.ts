@@ -329,6 +329,17 @@ const canaryHoldReason = ({
   return fallback;
 };
 
+const holdAfterCanary = (
+  state: OrderedDocumentHoldState,
+  canary: DocumentCanaryOutcome,
+): OrderedDocumentHoldState => ({
+  ...state,
+  // A cycle that spent its skips continues the canary search next time.
+  // A cycle that ended during a read asks the held document first.
+  canaryAttempted: canary.type !== "skip-limit",
+  skippedCanaries: [...canary.retained, ...canary.skipped],
+});
+
 const publisherErrorReason = (
   message: string,
   cooldown: string | undefined,
@@ -743,6 +754,14 @@ const runScopedIngestionPipeline = async ({
     });
   };
 
+  const persistInterruptedCanary = async (
+    { orderedDocumentHold: held }: SyncPage,
+    canary: DocumentCanaryOutcome | undefined,
+  ): Promise<string | null> =>
+    held === undefined || canary === undefined
+      ? null
+      : await persistDocumentHold(holdAfterCanary(held.state, canary));
+
   const settleOrderedDocumentHold = async ({
     page,
     observation,
@@ -757,19 +776,8 @@ const runScopedIngestionPipeline = async ({
       return await persistDocumentHold(null);
     }
     cursor = page.unreadItemsHoldCursor ?? cursor;
-    const state = {
-      ...held.state,
-      ...(canary === undefined
-        ? {}
-        : {
-            // A cycle that spent its skips reads a canary again next cycle.
-            // One that ended before the canary was judged asks the held
-            // document again first, so a canary read that never fits in a
-            // cycle cannot keep the held document from being asked.
-            canaryAttempted: canary.type !== "skip-limit",
-            skippedCanaries: [...canary.retained, ...canary.skipped],
-          }),
-    };
+    const state =
+      canary === undefined ? held.state : holdAfterCanary(held.state, canary);
     if (canary?.type === "served") {
       const failures = s3UploadFailures;
       const halted = await applyPageDecisions({
@@ -802,9 +810,9 @@ const runScopedIngestionPipeline = async ({
     if (persistFailed !== null) {
       return persistFailed;
     }
-    if (canary?.type === "cycle-ended") {
+    if (canary?.type === "read-timed-out") {
       termination = failedCycleTermination(INGESTION_STOP_KIND.DEADLINE);
-      return CYCLE_HALT_REASON.TIMEOUT;
+      return `Listed document ${state.documentId} held: canary read timed out before the publisher request`;
     }
     const { marker } = state;
     const failure =
@@ -1148,6 +1156,9 @@ const runScopedIngestionPipeline = async ({
       observation,
     });
     if (placed !== null || s3UploadFailures > s3FailuresBefore) {
+      if (placed === CYCLE_HALT_REASON.TIMEOUT) {
+        return (await persistInterruptedCanary(page, canary)) ?? placed;
+      }
       return placed;
     }
     const unsettled = unsettledBuildFailureCount(page);
@@ -1194,10 +1205,16 @@ const runScopedIngestionPipeline = async ({
 
     // Released before the next page fetch so external API calls don't hold
     // the slot. try-finally ensures no slot leak on unexpected exceptions.
-    const pageSlot = await acquirePageSlot(page);
+    const pageSlot =
+      canary?.type === "cycle-ended"
+        ? PAGE_SLOT.CYCLE_ENDED
+        : await acquirePageSlot(page);
     if (pageSlot === PAGE_SLOT.CYCLE_ENDED) {
-      haltReason = CYCLE_HALT_REASON.TIMEOUT;
       termination = failedCycleTermination(INGESTION_STOP_KIND.DEADLINE);
+      // The canary ran before page admission. Record its skips under the
+      // source lease while leaving the cursor before any unapplied decisions.
+      const persistFailed = await persistInterruptedCanary(page, canary);
+      haltReason = persistFailed ?? CYCLE_HALT_REASON.TIMEOUT;
       return false;
     }
     const pageT0 = performance.now();

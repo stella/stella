@@ -110,6 +110,8 @@ type CanaryRead =
   | CanaryUnavailable
   /** The cycle's deadline passed during the read: no verdict on the canary. */
   | { type: "cycle-ended" }
+  /** The canary's own time limit expired before the publisher was asked. */
+  | { type: "read-timed-out" }
   | { type: "skipped"; reason: DocumentCanarySkipReason };
 
 export type DocumentCanaryOutcome = (
@@ -329,7 +331,17 @@ const readCandidate = async ({
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     );
     if (decoded.status === "error") {
-      return REMOVED;
+      return storedCopyUnreadable({
+        candidate,
+        copy: "listing",
+        error: new StoredRawReadError({
+          message: "Stored canary listing is not valid UTF-8",
+          key: storedRawKey,
+          cause: decoded.error,
+          permanent: true,
+        }),
+        cycleSignal,
+      });
     }
     raw = decoded.value;
   }
@@ -350,7 +362,13 @@ const readCandidate = async ({
     async () =>
       await Result.tryPromise({
         try: async () => {
-          signal.throwIfAborted();
+          // Check after the lease guard as well: renewal can use the rest
+          // of the read budget before the publisher is asked.
+          if (signal.aborted) {
+            return (
+              cycleStopOf(cycleSignal) ?? { type: "read-timed-out" as const }
+            );
+          }
           return await buildDecision(payload.value, signal);
         },
         catch: (cause) => cause,
@@ -366,6 +384,9 @@ const readCandidate = async ({
       : { type: "unavailable", reason: "publisher" };
   }
   const built = read.value;
+  if (built.type === "cycle-ended" || built.type === "read-timed-out") {
+    return built;
+  }
   if (built.type === "built") {
     if (built.decision.sourceDocumentId !== candidate.documentId) {
       return REMOVED;
@@ -430,6 +451,10 @@ const readCanaryOutcome = async ({
     const candidate = candidates[index];
     if (candidate === undefined) {
       break;
+    }
+    const stop = cycleStopOf(readOptions.cycleSignal);
+    if (stop !== undefined) {
+      return { ...stop, retained, skipped };
     }
     const read =
       (await readStoredText({ candidate, corpus, scopedDb, ...readOptions })) ??

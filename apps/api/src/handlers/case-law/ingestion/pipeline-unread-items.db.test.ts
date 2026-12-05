@@ -47,7 +47,10 @@ import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/ad
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
-import { selectDocumentCanary } from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
+import {
+  readDocumentCanary,
+  selectDocumentCanary,
+} from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -1732,121 +1735,245 @@ describe("a listed item whose read stays unavailable", () => {
     },
   );
 
-  test("a KIO canary whose stored listing can never be read is stepped over with its own reason", async () => {
-    resetPublisherGateFixtures();
-    const cursor = "2025-09:0+0";
-    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
-    // The held document answers unusably on every cycle.
-    const rows = await kioPublisher(
-      (_id, recorded) => unusableDetail(recorded),
-      () => UNAVAILABLE_DOCUMENT,
-    );
-    const canaryId = await insertCanary({
-      sourceId,
-      documentId: "30317",
-      payload: rows[9],
-      createdAt: new Date("2025-09-03"),
-    });
-    await db
-      .update(caseLawDecisions)
-      .set({ sourceRaw: null, sourceRawS3Key: `raw/${canaryId}` })
-      .where(eq(caseLawDecisions.id, canaryId));
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      expect(isUnusableAnswer(verdictOf(await runSourceCycle(sourceId)))).toBe(
-        true,
+  test.each(["over budget", "invalid UTF-8"])(
+    "a KIO canary whose stored listing is %s is stepped over with its own reason",
+    async (listingFailure) => {
+      resetPublisherGateFixtures();
+      const cursor = "2025-09:0+0";
+      const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+      // The held document answers unusably on every cycle.
+      const rows = await kioPublisher(
+        (_id, recorded) => unusableDetail(recorded),
+        () => UNAVAILABLE_DOCUMENT,
       );
-    }
+      const canaryId = await insertCanary({
+        sourceId,
+        documentId: "30317",
+        payload: rows[9],
+        createdAt: new Date("2025-09-03"),
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRaw: null, sourceRawS3Key: `raw/${canaryId}` })
+        .where(eq(caseLawDecisions.id, canaryId));
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        expect(
+          isUnusableAnswer(verdictOf(await runSourceCycle(sourceId))),
+        ).toBe(true);
+      }
 
-    // The store answers that it can never return this listing as stored.
-    storedRawReader = async (key) =>
-      await Promise.resolve(
-        Result.err(
-          new StoredRawReadError({
-            message: "Stored payload is over its read budget",
-            key,
-            cause: new Error("Object larger than the read budget"),
-            permanent: true,
-          }),
-        ),
-      );
-    const failures = watchStoredCopyFailures();
-    try {
-      const third = await runSourceCycle(sourceId);
-      // The canary is stepped over, so the cycle is judged on the publisher's
-      // answer as any cycle without a servable canary is.
-      expect(third).toMatchObject({ nextCursor: cursor, outcome: "failed" });
-      expect(third.stopKind).not.toBe(INGESTION_STOP_KIND.INTERNAL_ERROR);
-      expect(third.haltReason).toContain("no servable canary");
-      expect(isUnusableAnswer(verdictOf(third))).toBe(true);
-      expect(failures.records()).toEqual([
-        expect.objectContaining({ decisionId: canaryId, phase: "listing" }),
+      storedRawReader = (key) =>
+        Promise.resolve(
+          listingFailure === "invalid UTF-8"
+            ? Result.ok(Uint8Array.of(0xff))
+            : Result.err(
+                new StoredRawReadError({
+                  message: "Stored payload is over its read budget",
+                  key,
+                  cause: new Error("Object larger than the read budget"),
+                  permanent: true,
+                }),
+              ),
+        );
+      const failures = watchStoredCopyFailures();
+      try {
+        const third = await runSourceCycle(sourceId);
+        // The canary is stepped over, so the cycle is judged on the publisher's
+        // answer as any cycle without a servable canary is.
+        expect(third).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+        expect(third.stopKind).not.toBe(INGESTION_STOP_KIND.INTERNAL_ERROR);
+        expect(third.haltReason).toContain("no servable canary");
+        expect(isUnusableAnswer(verdictOf(third))).toBe(true);
+        expect(failures.records()).toEqual([
+          expect.objectContaining({ decisionId: canaryId, phase: "listing" }),
+        ]);
+      } finally {
+        failures.restore();
+        storedRawReader = undefined;
+      }
+      expect((await holdOf(sourceId))?.skippedCanaries).toEqual([
+        expect.objectContaining({
+          id: canaryId,
+          reason: "stored-copy-unreadable",
+        }),
       ]);
-    } finally {
-      failures.restore();
-      storedRawReader = undefined;
-    }
-    expect((await holdOf(sourceId))?.skippedCanaries).toEqual([
-      expect.objectContaining({
-        id: canaryId,
-        reason: "stored-copy-unreadable",
-      }),
-    ]);
-  });
+    },
+  );
 
-  test("a refused document whose canary read the deadline cut off is asked again next cycle", async () => {
-    resetPublisherGateFixtures();
-    const cursor = "2025-09:0+0";
-    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
-    const { rows, seen } = await kioPublisherServing(["30306", "30317"]);
-    await storeDecision(sourceId, storedKio("30317", rows[9], FULL_TEXT));
-    await db
-      .update(caseLawSources)
-      .set({
-        config: {
-          [ORDERED_DOCUMENT_HOLD_KEY]: {
-            documentId: "30306",
-            marker: {
-              type: "document-held",
-              scope: "document",
-              stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-              consecutiveCycles: 3,
-              reason: "Document request refused",
-            },
+  test.each([
+    { type: "read-timed-out", cycleEnds: false },
+    { type: "cycle-ended", cycleEnds: true },
+  ])(
+    "a canary read ends as $type without asking the publisher",
+    async ({ type, cycleEnds }) => {
+      const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO);
+      const id = "30317";
+      await insertCanary({
+        sourceId,
+        documentId: "30316",
+        payload: { id: "30316" },
+        createdAt: new Date("2025-09-02"),
+      });
+      const canaryId = await insertCanary({
+        sourceId,
+        documentId: id,
+        payload: { id },
+        createdAt: new Date("2025-09-03"),
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRaw: null, sourceRawS3Key: `raw/${canaryId}` })
+        .where(eq(caseLawDecisions.id, canaryId));
+
+      const deadline = new AbortController();
+      const timeout = new AbortController();
+      let remoteEffects = 0;
+      let publisherReads = 0;
+      const outcome = await readDocumentCanary({
+        sourceId,
+        scopedDb,
+        corpus: postgresOnly,
+        state: {
+          documentId: "30306",
+          marker: {
+            type: "document-held",
+            scope: "document",
+            stopKind: "source_unreachable",
+            consecutiveCycles: 3,
+            reason: "Document request unavailable",
           },
         },
-      })
-      .where(eq(caseLawSources.id, sourceId));
-
-    // A refusal due for a canary is not asked again: the canary is read
-    // instead, and the deadline passes during that read.
-    const ending = new AbortController();
-    beforePackRead = async () => {
-      ending.abort();
-      throw new Error("The read ended with the cycle");
-    };
-    try {
-      expect(
-        await runSourceCycle(sourceId, undefined, undefined, {
-          budgetMs: 600_000,
-          abortEarlyOn: [ending.signal],
-        }),
-      ).toMatchObject({
-        haltReason: CYCLE_HALT_REASON.TIMEOUT,
-        stopKind: INGESTION_STOP_KIND.DEADLINE,
+        signal: AbortSignal.any([deadline.signal, timeout.signal]),
+        cycleSignal: deadline.signal,
+        withRemoteEffect: async (effect) => {
+          remoteEffects += 1;
+          if (remoteEffects === 2) {
+            timeout.abort(
+              new DOMException("Canary read timed out", "TimeoutError"),
+            );
+          }
+          return await effect();
+        },
+        readStoredRaw: async () => {
+          if (cycleEnds) {
+            deadline.abort();
+            return await Promise.resolve(Result.ok(null));
+          }
+          return await Promise.resolve(
+            Result.ok(
+              new TextEncoder().encode(
+                encodeSourceRawEnvelope({ listing: JSON.stringify({ id }) }),
+              ),
+            ),
+          );
+        },
+        identityOfStoredListing: (listing) =>
+          typeof listing["id"] === "string" ? listing["id"] : undefined,
+        buildDecision: () => {
+          publisherReads += 1;
+          return Promise.resolve({ type: "unkeyable" });
+        },
       });
-    } finally {
-      beforePackRead = undefined;
-    }
-    expect(seen).not.toContain("/Home/ContentHtml/30306");
+      expect(outcome).toMatchObject({
+        type,
+        retained: [],
+        skipped: cycleEnds ? [{ id: canaryId, reason: "removed" }] : [],
+      });
+      expect(remoteEffects).toBe(cycleEnds ? 1 : 2);
+      expect(publisherReads).toBe(0);
+    },
+  );
 
-    // The next cycle asks the refused document before any canary, so a
-    // canary read that never fits in a cycle cannot keep it unasked.
-    expect(await runSourceCycle(sourceId)).toMatchObject({
-      nextCursor: "2025-09:1+0",
-      inserted: 1,
-    });
-    expect(seen[0]).toBe("/Home/ContentHtml/30306");
-  });
+  test.each(["canary read", "prefix admission"])(
+    "a deadline during %s records the canary attempt while the prefix remains unapplied",
+    async (interruptedAt) => {
+      resetPublisherGateFixtures();
+      const cursor = "2025-09:0+0";
+      const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+      const { rows, seen } = await kioPublisherServing([
+        "30306",
+        "30308",
+        "30317",
+      ]);
+      await storeDecision(sourceId, storedKio("30317", rows[9], FULL_TEXT));
+      await db
+        .update(caseLawSources)
+        .set({
+          config: {
+            [ORDERED_DOCUMENT_HOLD_KEY]: {
+              documentId: "30308",
+              marker: {
+                type: "document-held",
+                scope: "document",
+                stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+                consecutiveCycles: 3,
+                reason: "Document request refused",
+              },
+            },
+          },
+        })
+        .where(eq(caseLawSources.id, sourceId));
+
+      // A refusal due for a canary is not asked again: the canary is read
+      // instead, and the deadline passes during that read.
+      const ending = new AbortController();
+      const canaryAnswered = interruptedAt === "prefix admission";
+      if (!canaryAnswered) {
+        beforePackRead = async () => {
+          ending.abort();
+          throw new Error("The read ended with the cycle");
+        };
+      }
+      try {
+        expect(
+          await runSourceCycle(
+            sourceId,
+            undefined,
+            {
+              acquire: async (signal) => {
+                await Promise.resolve();
+                signal?.throwIfAborted();
+                if (canaryAnswered) {
+                  ending.abort();
+                }
+              },
+              release: () => undefined,
+            },
+            { budgetMs: 600_000, abortEarlyOn: [ending.signal] },
+          ),
+        ).toMatchObject({
+          nextCursor: cursor,
+          inserted: 0,
+          haltReason: CYCLE_HALT_REASON.TIMEOUT,
+          stopKind: INGESTION_STOP_KIND.DEADLINE,
+        });
+      } finally {
+        beforePackRead = undefined;
+      }
+      expect(seen).toEqual([
+        "/Home/ContentHtml/30306",
+        ...(canaryAnswered ? ["/Home/ContentHtml/30317"] : []),
+      ]);
+      expect(await decisionRow(sourceId, "30306")).toBeUndefined();
+      expect(await holdOf(sourceId)).toMatchObject({
+        documentId: "30308",
+        canaryAttempted: true,
+      });
+
+      // The next cycle asks the refused document before any canary, so a
+      // canary read that never fits in a cycle cannot keep it unasked.
+      seen.length = 0;
+      expect(await runSourceCycle(sourceId)).toMatchObject({
+        nextCursor: "2025-09:2+0",
+        inserted: 2,
+      });
+      expect(seen).toEqual([
+        "/Home/ContentHtml/30306",
+        "/Home/ContentHtml/30308",
+        "/Home/ContentHtml/30309",
+      ]);
+    },
+  );
 
   test("real TK cycles keep an unusable case and escalate only after a stored ruling reads fully", async () => {
     resetPublisherGateFixtures();

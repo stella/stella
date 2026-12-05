@@ -189,6 +189,28 @@ describe("readCorpusText bounded corpus read", () => {
     ]);
   });
 
+  test("a corrupt text frame without a Postgres copy is a lasting read failure", async () => {
+    const key = "legal-corpus/corrupt/text.zst";
+    const rejection: unknown = await readCorpusPayloadOrFallback({
+      documentId: "d1",
+      key,
+      step: "read-text",
+      read: async () =>
+        await readCorpusText(key, {
+          readObject: async () =>
+            await Promise.resolve(new TextEncoder().encode("not a zstd frame")),
+          readTombstones: noTombstones,
+        }),
+      fallback: () => null,
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(rejection).toBeInstanceOf(CorpusPayloadUnavailableError);
+    expect(corpusReadFailureIsPermanent(rejection)).toBe(true);
+  });
+
   test("the transfer ceiling admits a frame at zstd's bound over the decompressed ceiling", () => {
     // Incompressible input yields a frame larger than the input; the
     // transfer ceiling must therefore sit above the decompressed one by at

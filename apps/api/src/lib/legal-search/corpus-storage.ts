@@ -987,6 +987,18 @@ type ReadCorpusTextOptions = CorpusByteSourceSeams & {
   timeoutMs?: number;
 };
 
+/** Zstandard errors decided by the stored frame, independent of decoder resources. */
+const INVALID_ZSTD_FRAME_CODES = new Set([
+  "ZSTD_error_prefix_unknown",
+  "ZSTD_error_version_unsupported",
+  "ZSTD_error_frameParameter_unsupported",
+  "ZSTD_error_corruption_detected",
+  "ZSTD_error_checksum_wrong",
+  "ZSTD_error_literals_headerWrong",
+  "ZSTD_error_dictionary_wrong",
+  "ZSTD_error_srcSize_wrong",
+]);
+
 /**
  * Every reader takes the row's key column as stored: a plain object key or a
  * packed address (see {@link parseCorpusLocation}). The seams replace only
@@ -1007,7 +1019,28 @@ export const readCorpusText = async (
       }),
     { timeoutMs, ...(signal === undefined ? {} : { signal }) },
   );
-  return await zstdDecompressToStringBounded(bytes, PAYLOAD_MAX_BYTES);
+  const decoded = await Result.tryPromise({
+    try: async () =>
+      await zstdDecompressToStringBounded(bytes, PAYLOAD_MAX_BYTES),
+    catch: (error) => error,
+  });
+  if (decoded.isOk()) {
+    return decoded.value;
+  }
+  const { error } = decoded;
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    INVALID_ZSTD_FRAME_CODES.has(error.code)
+  ) {
+    throw new StoredCorpusValidationError({
+      message: "Stored document text has an invalid compressed frame",
+      code: STORED_CORPUS_VALIDATION_CODE,
+      paths: ["$"],
+    });
+  }
+  throw error;
 };
 
 export const readCorpusSections = async (
