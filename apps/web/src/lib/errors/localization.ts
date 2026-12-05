@@ -2,7 +2,7 @@ import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import type { ActionAdmissionCode } from "@stll/api-contract/action-admission";
 
 import { getTranslator } from "@/i18n/translator";
-import type { TranslationKey } from "@/i18n/types";
+import type { CoreTranslationKey, TranslationKey } from "@/i18n/types";
 
 export const STATUS_ERROR_KEYS = {
   badRequest: "errors.api.badRequest",
@@ -16,7 +16,7 @@ export const STATUS_ERROR_KEYS = {
   unauthorized: "errors.api.unauthorized",
   unknown: "errors.api.unknown",
   validation: "errors.api.validation",
-} as const satisfies Record<string, TranslationKey>;
+} as const satisfies Record<string, CoreTranslationKey>;
 
 export type StatusErrorKey =
   (typeof STATUS_ERROR_KEYS)[keyof typeof STATUS_ERROR_KEYS];
@@ -37,6 +37,11 @@ export const STATUS_TO_KEY: Readonly<
   503: STATUS_ERROR_KEYS.serviceUnavailable,
 };
 
+/**
+ * A `core` message resolves before the root has loaded a locale (see
+ * `getTranslator`), so a transport or session failure can reach the reader
+ * then; any other domain needs the whole catalog.
+ */
 export const translateError = (key: TranslationKey): string =>
   getTranslator()(key);
 
@@ -55,4 +60,4 @@ export const ACTION_ADMISSION_ERROR_KEYS = {
   [ACTION_ADMISSION_CODES.leaseLost]: "errors.actionAdmission.leaseLost",
   [ACTION_ADMISSION_CODES.featureDisabled]:
     "errors.actionAdmission.featureDisabled",
-} as const satisfies Record<ActionAdmissionCode, TranslationKey>;
+} as const satisfies Record<ActionAdmissionCode, CoreTranslationKey>;

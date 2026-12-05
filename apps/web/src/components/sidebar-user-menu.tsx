@@ -53,6 +53,7 @@ import { useSignOut } from "@/hooks/use-sign-out";
 import { setLang } from "@/i18n/client-document-locale";
 import {
   LANG_ENDONYMS,
+  selectLang,
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
@@ -105,7 +106,7 @@ export const SidebarUserMenu = ({ user }: SidebarUserMenuProps) => {
   const sidebarLayout = useSidebarLayout();
   const isCollapsed = sidebarLayout === "rail";
   const { theme, setTheme, palette, setPalette } = useTheme();
-  const lang = useI18nStore((s) => s.lang);
+  const lang = useI18nStore(selectLang);
   const roleQuery = useChromeQuery(roleOptions);
   const roleView = queryView(roleQuery);
   useQueryViewError(roleView, "SidebarUserMenu:query");

@@ -8,14 +8,14 @@ import enCore from "@/i18n/namespaces/en/core.json";
 export type LocaleMessages = typeof enCatalog;
 
 /**
- * The English `core` domain, the only catalog in the startup bundle. It
- * renders what can paint before the root has loaded a locale (the boot and
- * root error views). Every other domain loads through
- * `@/i18n/langs/loaders.gen`.
+ * The `core` domain: the strings that render before a locale's catalog is
+ * ready (the boot, root error and not-found views, transport errors). A
+ * locale's total catalog holds it, so it is assignable here.
  */
-// SAFETY: translators are typed over the total catalog so one translator type
-// serves every caller. Before the root loads every domain (it does so before
-// any route renders), a key outside `core` reaches the shared missing-message
-// handler in `@/i18n/intl-errors` instead of resolving.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the shell catalog is the core subset of the total type; see SAFETY above
-export const shellMessages = enCore as LocaleMessages;
+export type CoreMessages = typeof enCore;
+
+/**
+ * The English `core` domain, the only catalog in the startup bundle. Every
+ * other domain loads through `@/i18n/langs/loaders.gen`.
+ */
+export const shellMessages = enCore;

@@ -74,6 +74,19 @@ error, timeout, outage page, SOAP fault, error code, or unparseable answer), or
 `not-covered` (the source cannot answer for this subject type). A failure is
 never reported as `clear`.
 
+## Czech collection of deeds
+
+The `/sbirka` subpath makes no requests. It builds each request for the
+Ministry of Justice public register (a company search by IČO, a filing list, a
+filing detail and an attachment download) and reads the answer; the caller
+sends every GET, with redirects left to `readSbirkaHop`, and keeps its own
+request budget. A reader returns the page's value, or a pause the register
+asked for, which the caller should share with its other requests.
+
+Keep the public filing detail URL for attribution. An attachment's download
+URL is short-lived. Downloads return the original PDF or XHTML bytes and their
+SHA-256 digest, computed with the hash function the caller supplies.
+
 ## Design notes
 
 Every registry client follows the same contract:

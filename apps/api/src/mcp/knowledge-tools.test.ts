@@ -7,7 +7,6 @@ import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { type ClauseBody, isClauseBody } from "@/api/lib/clauses/types";
-import { isRecord } from "@/api/lib/type-guards";
 import type { MaterializePlaybookRunResult } from "@/api/lib/workflow/materialize-playbook-run";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
@@ -215,6 +214,19 @@ const createPlaybookWriteScopedDb = ({
                 lockedReadCompleted = true;
                 return [{ updatedAt: lockedUpdatedAt }];
               },
+              // The listing a full read's one record comes from.
+              orderBy: () => ({
+                limit: async () => [
+                  {
+                    id: STORED_PLAYBOOK.id,
+                    name: STORED_PLAYBOOK.name,
+                    description: STORED_PLAYBOOK.description,
+                    status: STORED_PLAYBOOK.status,
+                    createdAt: savedAt,
+                    updatedAt: savedAt,
+                  },
+                ],
+              }),
             }),
             innerJoin: () => ({
               where: () => ({ limit: async () => readableSources }),
@@ -389,7 +401,7 @@ describe("MCP knowledge tools", () => {
     };
 
     const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
-      args: { clause_id: CLAUSE_ID },
+      args: { ids: [CLAUSE_ID], detail: "full" },
       context: createContext({
         scopedDb: createClauseDetailScopedDb(clause),
       }),
@@ -608,7 +620,13 @@ describe("MCP knowledge tools", () => {
           $count: async () => stored.variants.length,
           query: { clauses: { findFirst: async () => stored } },
           select: () => ({
-            from: () => ({ where: () => ({ for: async () => [stored] }) }),
+            from: () => ({
+              where: () => ({
+                for: async () => [stored],
+                // The listing a full read's one record comes from.
+                orderBy: () => ({ limit: async () => [stored] }),
+              }),
+            }),
           }),
           update: () => ({
             set: () => ({
@@ -624,18 +642,16 @@ describe("MCP knowledge tools", () => {
     );
     const context = createContext({ scopedDb });
     const read = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
-      args: { clause_id: CLAUSE_ID },
+      args: { ids: [CLAUSE_ID], detail: "full" },
       context,
     });
-    if (
-      !isMcpEgressPlan(read) ||
-      !("clause" in read.payload) ||
-      !isRecord(read.payload.clause) ||
-      !isClauseBody(read.payload.clause.body)
-    ) {
+    const readClause = isMcpEgressPlan(read)
+      ? read.payload.clauses.at(0)?.detail
+      : undefined;
+    if (readClause === undefined || !isClauseBody(readClause.body)) {
       throw new Error("Expected a clause detail payload");
     }
-    const expectedBody = read.payload.clause.body;
+    const expectedBody = readClause.body;
     expect(expectedBody).toEqual(stored.body);
     const saved = await handleMcpToolCall({
       args: {
@@ -908,6 +924,29 @@ describe("MCP knowledge tools", () => {
     );
   });
 
+  test("a full playbook read pairs its positions with their own updatedAt, not a later listing's", async () => {
+    // The listing this mock serves is newer than the definition the detail
+    // read returns, as when a save lands between the two queries.
+    const { scopedDb } = createPlaybookWriteScopedDb();
+
+    const result = await handleMcpToolCall({
+      args: { ids: [PLAYBOOK_ID], detail: "full" },
+      context: createPlaybookWriteContext(scopedDb),
+      toolName: "list_playbooks",
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(parseToolPayload(result)).toMatchObject({
+      items: [
+        {
+          id: PLAYBOOK_ID,
+          updatedAt: STORED_UPDATED_AT.toISOString(),
+          detail: { updatedAt: STORED_UPDATED_AT.toISOString() },
+        },
+      ],
+    });
+  });
+
   test("save_playbook stores an empty scope as unscoped", async () => {
     const { scopedDb, writes } = createPlaybookWriteScopedDb();
 
@@ -1028,7 +1067,7 @@ describe("MCP knowledge tools", () => {
         message: expect.stringContaining(currentUpdatedAt.toISOString()),
         hint: expect.stringMatching(
           new RegExp(
-            `expected_updated_at ${currentUpdatedAt.toISOString()}.*list_playbooks with playbook_id`,
+            `expected_updated_at ${currentUpdatedAt.toISOString()}.*list_playbooks with ids and detail "full"`,
             "u",
           ),
         ),

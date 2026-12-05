@@ -82,6 +82,7 @@
     "./recherche-entreprises/default-format": "./src/recherche-entreprises/default-format.ts",
     "./recherche-entreprises/identifier-format": "./src/recherche-entreprises/identifier-format.ts",
     "./rpo": "./src/rpo/index.ts",
+    "./sbirka": "./src/sbirka/index.ts",
     "./vies": "./src/vies/index.ts",
     "./vies/validation": "./src/vies/validation.ts",
     "./shared": "./src/shared/index.ts",
@@ -107,6 +108,7 @@
     "@stll/agent-input": "workspace:*",
     "@stll/country-codes": "workspace:*",
     "@stll/fetch": "workspace:*",
+    "@stll/html": "workspace:*",
     "@stll/stdnum": "^2.3.2",
     "@stll/text-normalize": "workspace:*",
     "better-result": "catalog:",
@@ -115,6 +117,7 @@
   },
   "devDependencies": {
     "@stll/property-testing": "workspace:*",
+    "@stll/sha256": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:",
     "fast-check": "catalog:"

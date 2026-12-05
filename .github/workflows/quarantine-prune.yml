@@ -92,7 +92,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
-          bash scripts/quarantine-prune-decision.sh
+          bash scripts/refresh-pr-decision.sh "$PRUNE_BRANCH" bunfig.toml ':(glob)**/bunfig.toml'
 
       # The commit is created through the API so GitHub signs it. The branch
       # name is reserved for this job alone: re-running replaces its own

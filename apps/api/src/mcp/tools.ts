@@ -7,6 +7,7 @@ import { Panic, panic, Result } from "better-result";
 import { DOCUMENT_VERSION_UPLOAD_CAPABILITY_IDS } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated-aliases";
+import type { McpDeprecatedSingleRead } from "@stll/api-contract/mcp-deprecated-aliases";
 
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -507,7 +508,13 @@ const dispatchMcpToolCall = async (
 ): Promise<CallToolResult> => {
   const aliased = resolveDeprecatedInputAliases(call.toolName, call.args);
   return aliased.ok
-    ? await dispatchCurrentMcpToolCall({ ...call, args: aliased.value })
+    ? await dispatchCurrentMcpToolCall({
+        ...call,
+        args: aliased.value,
+        ...(aliased.singleRead === undefined
+          ? {}
+          : { singleRead: aliased.singleRead }),
+      })
     : await dispatchCurrentMcpToolCall({
         ...call,
         argumentRefusal: structuredErrorResult({
@@ -539,12 +546,14 @@ const documentsCapabilityRefusal = (
 const dispatchCurrentMcpToolCall = async ({
   args,
   argumentRefusal,
+  singleRead,
   context,
   mode = "default",
   toolName,
   dependencies,
 }: McpToolCallArgs & {
   argumentRefusal?: ArgumentRefusal;
+  singleRead?: McpDeprecatedSingleRead;
 }): Promise<CallToolResult> => {
   const serializeForSurface = createSurfaceSerializer({ context, mode });
   const staticTool = getStaticMcpToolDefinition(toolName, mode);
@@ -729,6 +738,7 @@ const dispatchCurrentMcpToolCall = async ({
             withDeprecatedOutputAliases(
               toolName,
               serializeForSurface(finalized, outputContract, toolName),
+              singleRead,
             ),
             inputNotes,
           );

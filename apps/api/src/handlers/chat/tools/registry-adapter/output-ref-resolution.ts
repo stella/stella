@@ -4,6 +4,7 @@ import {
   deriveRefMediationEntry,
   type EntityWorkspaceSource,
   type OutputRefField,
+  readOutputPath,
 } from "@/api/lib/chat/projection-schema";
 import type { ChatRefKind, ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import type {
@@ -82,17 +83,6 @@ const buildOutputRefPathsByTool = (): ReadonlyMap<
 
 const OUTPUT_REF_PATHS_BY_TOOL = buildOutputRefPathsByTool();
 
-const readScalarPath = (root: unknown, path: string): unknown => {
-  let value = root;
-  for (const key of path.split(".")) {
-    if (!isRecord(value)) {
-      return undefined;
-    }
-    value = value[key];
-  }
-  return value;
-};
-
 const findEntityInputContext = ({
   contexts,
   input,
@@ -126,7 +116,7 @@ const getEntityWorkspaceId = ({
     case "sibling":
       return rawContainer?.[workspace.key];
     case "outputPath":
-      return readScalarPath(rawRoot, workspace.path);
+      return readOutputPath(rawRoot, workspace.path);
     case "inputParam":
       return isRecord(input) ? input[workspace.param] : undefined;
     case "inputEntity":

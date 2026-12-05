@@ -88,6 +88,94 @@ describe("selectFormat (S4)", () => {
   });
 });
 
+describe("a full read of one listed record", () => {
+  const fullPage = {
+    matters: [
+      {
+        id: "m1",
+        name: "Probe",
+        detail: {
+          clientName: "Brennick Freight",
+          overview: { entityCount: 3 },
+        },
+      },
+    ],
+    nextCursor: null,
+  };
+  const plan = (payload: unknown, fullRead: boolean) =>
+    buildRenderPlan({
+      payload,
+      itemsKey: "matters",
+      textPath: undefined,
+      singleReadActive: false,
+      fullRead,
+      columns: undefined,
+    });
+
+  test("--detail full renders the record, with what detail adds beside its listed keys", () => {
+    const { out, writers } = capture();
+    renderResult({
+      plan: plan(fullPage, true),
+      format: "table",
+      writers,
+      allActive: false,
+    });
+    const text = out.join("");
+    expect(text).toContain("clientName");
+    expect(text).toContain("Brennick Freight");
+    expect(text).toContain("overview.entityCount");
+    expect(text).not.toContain("detail");
+  });
+
+  test("a record carrying detail is a full read however the call asked for it", () => {
+    expect(plan(fullPage, false).kind).toBe("single");
+  });
+
+  test("a full read without a detail key renders the record whole", () => {
+    const { out, writers } = capture();
+    renderResult({
+      plan: plan({ matters: [{ id: "e1", narrative: "Call" }] }, true),
+      format: "table",
+      writers,
+      allActive: false,
+    });
+    expect(out.join("")).toContain("narrative");
+    expect(out.join("")).not.toContain("matters");
+  });
+
+  test("JSON keeps the page; jsonl emits its one record", () => {
+    const json = capture();
+    renderResult({
+      plan: plan(fullPage, true),
+      format: "json",
+      writers: json.writers,
+      allActive: false,
+    });
+    expect(JSON.parse(json.out.join(""))).toEqual(fullPage);
+    const jsonl = capture();
+    renderResult({
+      plan: plan(fullPage, true),
+      format: "jsonl",
+      writers: jsonl.writers,
+      allActive: false,
+    });
+    expect(JSON.parse(jsonl.out.join(""))).toEqual(fullPage.matters[0]);
+  });
+
+  test("a listing of one record stays a table", () => {
+    expect(
+      plan({ matters: [{ id: "m1" }], nextCursor: null }, false).kind,
+    ).toBe("page");
+  });
+
+  test("more than one record is a listing, whatever was asked", () => {
+    expect(
+      plan({ matters: [{ id: "m1" }, { id: "m2" }], nextCursor: null }, true)
+        .kind,
+    ).toBe("page");
+  });
+});
+
 describe("renderResult: jsonl (spec 049 §3)", () => {
   test("a page emits one item per line to stdout, nothing extra on stderr", () => {
     const { out, err, writers } = capture();
@@ -133,8 +221,7 @@ describe("buildRenderPlan (S4)", () => {
     }
   });
 
-  test("a single-read payload (no items array) renders as a single object", () => {
-    // list_matters with matter_id returns {matter, overview,...}: no `matters`.
+  test("a payload without the items array renders as a single object", () => {
     const plan = buildRenderPlan({
       payload: {
         matter: { id: "m1" },
@@ -563,7 +650,7 @@ describe("composite results", () => {
             sourceEntryId: "EU.123.45",
             editionId: "ed-1",
             score: 0.91,
-            sourceUrl: "https://lists.example/eu/123",
+            source_url: "https://lists.example/eu/123",
             name: "ACME TRADING",
             referenceNumber: null,
             entityType: "organisation",
