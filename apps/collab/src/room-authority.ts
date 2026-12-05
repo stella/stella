@@ -66,7 +66,11 @@ const systemLeaseClock: LeaseClock = {
   },
 };
 
-/** The one Redis command a lease takes: running a script on its key. */
+/**
+ * The one Redis command a lease takes: running a script on its key. Scripts
+ * must run in the order they are sent, as on one connection: a room's release
+ * then never runs before a lease request it sent earlier.
+ */
 type LeaseRedis = {
   eval: (
     script: string,
@@ -347,14 +351,19 @@ export const createRoomAuthorities = ({
   }: StartRoomAuthorityOptions): Promise<
     Result<RoomAuthorityRole, RoomAuthorityStartError>
   > => {
-    await stop(roomName);
     const room: RunningRoom = {
       roomId,
       state: { type: "opening" },
       retired: new AbortController(),
       deadline: undefined,
     };
+    // The room is registered before the one it replaces is given back, so a
+    // later start or stop finds it and one room at most runs under a name.
+    const replaced = rooms.get(roomName);
     rooms.set(roomName, room);
+    if (replaced !== undefined) {
+      await retire(roomName, replaced, { type: "stopped" });
+    }
     const fail = async (reason: string) => {
       const error = new RoomAuthorityStartError({
         message: "The room's authority cannot run.",

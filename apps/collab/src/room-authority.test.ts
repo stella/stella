@@ -191,6 +191,76 @@ describe("room authority", () => {
     expect(authorities.roleOf(ROOM.roomName)).toBe("relaying");
   });
 
+  test("a start that replaces a room still being replaced leaves one room to stop", async () => {
+    const clock = createTestClock();
+    const redis = createLeaseRedis();
+    redis.hold = deferred<undefined>();
+    const authorities = track(
+      createRoomAuthorities({
+        clock,
+        coordination: redisCoordination(redis),
+        leaseDriftMs: 50,
+        leaseRenewMs: 30,
+        leaseTtlMs: 150,
+      }),
+    );
+    const doc = new Y.Doc();
+    const startRoom = async () =>
+      await authorities.start({ ...ROOM, doc, seedDocx: SEED_DOCX });
+
+    const first = startRoom();
+    await waitFor(() => (redis.calls.length === 1 ? true : undefined), {
+      description: "the first lease request",
+    });
+    // The second start waits for the first room's lease to be given back.
+    const second = startRoom();
+    expect(redis.calls).toEqual(["acquire", "release"]);
+    const third = startRoom();
+    redis.hold.resolve(undefined);
+
+    expect((await first).unwrap()).toBe("stopped");
+    expect((await second).unwrap()).toBe("stopped");
+    expect((await third).unwrap()).toBe("serving");
+    expect(authorities.roleOf(ROOM.roomName)).toBe("serving");
+    await authorities.stop(ROOM.roomName);
+    expect(authorities.roleOf(ROOM.roomName)).toBeUndefined();
+    expect(clock.pendingSleepers()).toBe(0);
+    expect(redis.leases.has(LEASE_KEY)).toBe(false);
+  });
+
+  test("a stop while a start replaces the room stops the starting room", async () => {
+    const clock = createTestClock();
+    const redis = createLeaseRedis();
+    redis.hold = deferred<undefined>();
+    const authorities = track(
+      createRoomAuthorities({
+        clock,
+        coordination: redisCoordination(redis),
+        leaseDriftMs: 50,
+        leaseRenewMs: 30,
+        leaseTtlMs: 150,
+      }),
+    );
+    const doc = new Y.Doc();
+    const startRoom = async () =>
+      await authorities.start({ ...ROOM, doc, seedDocx: SEED_DOCX });
+
+    const first = startRoom();
+    await waitFor(() => (redis.calls.length === 1 ? true : undefined), {
+      description: "the first lease request",
+    });
+    const second = startRoom();
+    const stopped = authorities.stop(ROOM.roomName);
+    redis.hold.resolve(undefined);
+    await stopped;
+
+    expect((await first).unwrap()).toBe("stopped");
+    expect((await second).unwrap()).toBe("stopped");
+    expect(authorities.roleOf(ROOM.roomName)).toBeUndefined();
+    expect(clock.pendingSleepers()).toBe(0);
+    expect(redis.leases.has(LEASE_KEY)).toBe(false);
+  });
+
   test("a renewed lease keeps its authority serving", async () => {
     const clock = createTestClock();
     const redis = createLeaseRedis();
