@@ -17,7 +17,8 @@ fi
 
 workspace=$(pwd)
 # A shallow checkout still records its parents in the commit object.
-base_sha=$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -n 1)
+head_commit=$(git cat-file -p HEAD)
+base_sha=$(awk '/^parent / { print $2; exit }' <<<"$head_commit")
 if [[ ! "$base_sha" =~ ^[0-9a-f]{40}$ ]]; then
   echo "::error title=Startup bundle merge base::HEAD has no parent to measure." >&2
   exit 1
