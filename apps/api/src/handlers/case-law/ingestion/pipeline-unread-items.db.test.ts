@@ -748,6 +748,25 @@ describe("a listed item whose read stays unavailable", () => {
     ]);
   });
 
+  /** A KIO decision as the writer stores it, from one recorded listing row. */
+  const storedKio = (documentId: string, payload: unknown, fulltext: string) =>
+    plainTextIngestionResult({
+      country: "POL",
+      language: "pl",
+      court: "Fixture court",
+      caseNumber: `Decision ${documentId}`,
+      sourceDocumentId: documentId,
+      fulltext,
+      sourceRaw: encodeSourceRawEnvelope({
+        listing: JSON.stringify(payload),
+      }),
+      sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+      metadata: {},
+      rawHash: `kio-${documentId}`,
+      documentAst: {},
+    });
+
   test("real KIO cycles serve a canonically stored canary after stepping over a blank stored text", async () => {
     resetPublisherGateFixtures();
     const cursor = "2025-09:0+0";
@@ -759,30 +778,13 @@ describe("a listed item whose read stays unavailable", () => {
     if (rows === undefined) {
       panic("Expected the recorded listing");
     }
-    const stored = (documentId: string, payload: unknown, fulltext: string) =>
-      plainTextIngestionResult({
-        country: "POL",
-        language: "pl",
-        court: "Fixture court",
-        caseNumber: `Decision ${documentId}`,
-        sourceDocumentId: documentId,
-        fulltext,
-        sourceRaw: encodeSourceRawEnvelope({
-          listing: JSON.stringify(payload),
-        }),
-        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-        textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
-        metadata: {},
-        rawHash: `kio-${documentId}`,
-        documentAst: {},
-      });
     const full = await storeDecision(
       sourceId,
-      stored("30317", rows[9], "Izba uwzględnia odwołanie w całości."),
+      storedKio("30317", rows[9], "Izba uwzględnia odwołanie w całości."),
     );
     const blank = await storeDecision(
       sourceId,
-      stored("30313", rows[5], " \n\u00a0 "),
+      storedKio("30313", rows[5], " \n\u00a0 "),
     );
     expect([full, blank].map(storedCanonically)).toEqual([true, true]);
     expect(textPackOf(full)).not.toBe(textPackOf(blank));
@@ -840,6 +842,97 @@ describe("a listed item whose read stays unavailable", () => {
       "/Home/ContentHtml/30306",
       "/Home/ContentHtml/30317",
     ]);
+  });
+
+  test("real KIO cycles step over at most three blank stored texts a cycle, within the total skip cap", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const listing = await fixtureText("pl-kio-listing-2025-09-01-p1.html");
+    const detail = await fixtureText("pl-kio-detail-30308.html");
+    const rows =
+      readPlKioListing(listing)?.rows ?? panic("Expected the recorded listing");
+    const blanks = [];
+    for (const row of rows.slice(5, 9)) {
+      blanks.push(
+        await storeDecision(
+          sourceId,
+          storedKio(row.id ?? panic("Expected a listed id"), row, " \t\n "),
+        ),
+      );
+    }
+    expect(blanks.map(storedCanonically)).toEqual([true, true, true, true]);
+    const seen = new Set<string>();
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname === "/Home/GetResults") {
+          return new Response(listing);
+        }
+        if (url.pathname.startsWith("/Home/Details/")) {
+          return new Response(detail);
+        }
+        if (url.pathname.startsWith("/Home/ContentHtml/")) {
+          seen.add(url.pathname);
+          return new Response("<h1>Przerwa techniczna</h1>");
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+    const skips = async () =>
+      orderedDocumentHoldState((await sourceState(sourceId)).config)
+        ?.skippedCanaries ?? [];
+
+    // The third cycle reads its canary: three blank texts, then it stops for
+    // this cycle without calling the source unservable.
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const held = await runSourceCycle(sourceId);
+      expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+      expect(held.haltReason).not.toContain("no servable canary");
+    }
+    expect(await skips()).toEqual(
+      blanks.slice(1).map(() => ({
+        id: expect.any(String),
+        reason: "stored-text-empty",
+      })),
+    );
+    const last = await runSourceCycle(sourceId);
+    expect(last.haltReason).toContain("no servable canary");
+    expect((await skips()).map(({ id }) => id).toSorted()).toEqual(
+      blanks.map(({ id }) => id).toSorted(),
+    );
+
+    // Two places left under the total cap: only two blank texts are read.
+    const { config } = await sourceState(sourceId);
+    const hold = orderedDocumentHoldState(config) ?? panic("Expected the hold");
+    await db
+      .update(caseLawSources)
+      .set({
+        config: {
+          ...config,
+          [ORDERED_DOCUMENT_HOLD_KEY]: {
+            ...hold,
+            canaryAttempted: false,
+            skippedCanaries: Array.from(
+              { length: MAX_DOCUMENT_CANARY_SKIPS - 2 },
+              () => ({
+                id: createSafeId<"caseLawDecision">(),
+                reason: "removed" as const,
+              }),
+            ),
+          },
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+    const capped = await runSourceCycle(sourceId);
+    expect(capped.haltReason).toContain("no servable canary");
+    const atCap = await skips();
+    expect(atCap).toHaveLength(MAX_DOCUMENT_CANARY_SKIPS);
+    expect(
+      atCap.filter(({ reason }) => reason === "stored-text-empty"),
+    ).toHaveLength(2);
+    // A blank text is never asked of the publisher; only the held document is.
+    expect([...seen]).toEqual(["/Home/ContentHtml/30306"]);
   });
 
   test("real TK cycles keep an unusable case and escalate only after a stored ruling reads fully", async () => {

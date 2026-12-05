@@ -1414,7 +1414,7 @@ describe("stored decision read-in-full ownership", () => {
       );
     }
     const whitespace = String.fromCodePoint(0x16_80, 0x20_00, 0x20_01, 0x20_02);
-    const reordered = [...whitespace].toReversed().join("");
+    const reordered = String.fromCodePoint(0x20_02, 0x20_01, 0x20_00, 0x16_80);
     const source = [
       `const trimmed = sql\`btrim(\${fulltext}, ' ${whitespace}') <> ''\`;`,
       `const reorderedTrim = sql\`btrim(\${fulltext}, '${reordered} ') <> ''\`;`,
