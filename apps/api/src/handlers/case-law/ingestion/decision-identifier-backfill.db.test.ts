@@ -624,32 +624,51 @@ test("the US pass keeps ingestion citation keys and releases the US reference to
 
   const usCitationId = createSafeId<"caseLawCitation">();
   const fixtures = [
-    { id: usCitationId, text: "No. C05-8426 (CON)", citedCourtCountry: null },
+    {
+      id: usCitationId,
+      text: "No. C05-8426 (CON)",
+      citedCourtCountry: null,
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      identifierValue: "No. C05-8426 (CON)",
+    },
     {
       id: createSafeId<"caseLawCitation">(),
       text: "21 Cdo 6123/2024",
       citedCourtCountry: "CZE",
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      identifierValue: "21 Cdo 6123/2024",
     },
     {
       id: createSafeId<"caseLawCitation">(),
       text: "C-929/24",
       citedCourtCountry: null,
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      identifierValue: "C-929/24",
+    },
+    {
+      id: createSafeId<"caseLawCitation">(),
+      text: "347 U. S. 483, 495",
+      citedCourtCountry: null,
+      identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      identifierValue: "347 U.S. 483",
     },
   ] as const;
   const { references } = deriveDecisionReferences({
     citingDecisionId,
     citingJurisdiction: "USA",
-    citations: fixtures.map(({ text, citedCourtCountry }) => ({
-      citationText: text,
-      citedCourtCountry,
-      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      identifierValue: text,
-      sectionIndex: null,
-      citedDecisionTypeHint: null,
-      citedCourtHint: null,
-      citedSheetNumber: null,
-      citedDecisionDate: null,
-    })),
+    citations: fixtures.map(
+      ({ text, citedCourtCountry, identifierType, identifierValue }) => ({
+        citationText: text,
+        citedCourtCountry,
+        identifierType,
+        identifierValue,
+        sectionIndex: null,
+        citedDecisionTypeHint: null,
+        citedCourtHint: null,
+        citedSheetNumber: null,
+        citedDecisionDate: null,
+      }),
+    ),
     proceduralKeys: new Set(),
     sections: [],
   });

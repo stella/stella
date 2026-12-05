@@ -905,15 +905,19 @@ const projectDecisionPage = async (
 
 const citationProjection = (row: CitationRow) => {
   const { citationText, citedCourtCountry, citingJurisdiction } = row;
+  const reporterCitation = readsUsReporterCitations(
+    citedCourtCountry ?? citingJurisdiction,
+  )
+    ? canonicalUsReporterCitation(citationText)
+    : null;
   const type =
-    readsUsReporterCitations(citingJurisdiction) &&
-    canonicalUsReporterCitation(citationText) !== null
-      ? DECISION_IDENTIFIER_TYPES.REPORTER_CITATION
-      : decisionIdentifierTypeOfCitation(citationText);
+    reporterCitation === null
+      ? decisionIdentifierTypeOfCitation(citationText)
+      : DECISION_IDENTIFIER_TYPES.REPORTER_CITATION;
   const identity = citationReferenceIdentity({
     citationText,
     identifierType: type,
-    identifierValue: citationText,
+    identifierValue: reporterCitation ?? citationText,
     citedCourtCountry,
     citingJurisdiction,
   });

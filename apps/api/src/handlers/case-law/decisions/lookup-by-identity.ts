@@ -74,7 +74,6 @@ import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
-import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import type { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
 import {
   authenticLanguageTag,
@@ -482,7 +481,7 @@ const ownColumnCondition = (own: OwnColumnKeys | null) => {
   }
 };
 
-const pendingUsIdentifierBackfill = (
+const usLegacyIdentifierSource = (
   tx: Pick<CaseLawPublicReadTransaction, "select">,
 ) =>
   inArray(
@@ -490,12 +489,7 @@ const pendingUsIdentifierBackfill = (
     tx
       .select({ id: caseLawSources.id })
       .from(caseLawSources)
-      .where(
-        and(
-          eq(caseLawSources.adapterKey, IMPORT_SOURCE_KEYS.COURTLISTENER),
-          sql`${caseLawSources.decisionIdentifierBackfillVersion} IS DISTINCT FROM ${DECISION_IDENTIFIER_BACKFILL_VERSION}`,
-        ),
-      ),
+      .where(eq(caseLawSources.adapterKey, IMPORT_SOURCE_KEYS.COURTLISTENER)),
   );
 
 const legacyScopedUsDocketKey = (
@@ -510,6 +504,8 @@ const legacyScopedUsDocketKey = (
     return null;
   }
   const legacy = bareCitationKey(locator.value);
+  // fix/us-docket-legacy-retirement gates this probe on the source's
+  // completion receipt once the public reader grant can ship.
   return legacy.length > 0 && !canonical.includes(legacy) ? legacy : null;
 };
 
@@ -522,7 +518,7 @@ const legacyUsIdentifierDecisionIds = (
     .from(publishedCaseLawDecisions)
     .where(
       and(
-        pendingUsIdentifierBackfill(tx),
+        usLegacyIdentifierSource(tx),
         inArray(
           publishedCaseLawDecisions.id,
           identifierRowDecisionIds({
@@ -661,7 +657,7 @@ export const decisionIdsNamedBy = ({
             .from(publishedCaseLawDecisions)
             .where(
               and(
-                pendingUsIdentifierBackfill(tx),
+                usLegacyIdentifierSource(tx),
                 caseNumberKeyAmongSql(publishedCaseLawDecisions.citationKey, [
                   legacyUsKey,
                 ]),
