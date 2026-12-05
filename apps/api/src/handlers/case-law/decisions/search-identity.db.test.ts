@@ -323,8 +323,11 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
   const db = drizzle({ client });
   const legacySourceId = createSafeId<"caseLawSource">();
   const decisionId = createSafeId<"caseLawDecision">();
+  const partId = createSafeId<"caseLawDecision">();
   const original = "Tax Ct. Nos. 74-8632";
   const bare = "74-8632";
+  const partFamily = "No. 74-8637";
+  const requestedPart = "No. 74-8637-II";
   const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
   const mainKey =
     citationKeyOf(original) ?? panic("Missing main-era docket key");
@@ -335,18 +338,31 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
       name: "CourtListener",
     }),
   );
-  await db.insert(caseLawDecisions).values({
-    id: decisionId,
+  const sourceDecision = {
     sourceId: legacySourceId,
-    caseNumber: original,
     caseNumberType: type,
-    citationKey: mainKey,
     court: "Supreme Court of the United States",
     courtId: "scotus",
     country: "USA",
     language: "en",
-    languageGroupKey: "identity-legacy-us-docket",
-  });
+  } satisfies Partial<typeof caseLawDecisions.$inferInsert>;
+  await db.insert(caseLawDecisions).values([
+    {
+      ...sourceDecision,
+      id: decisionId,
+      caseNumber: original,
+      citationKey: mainKey,
+      languageGroupKey: "identity-legacy-us-docket",
+    },
+    {
+      ...sourceDecision,
+      id: partId,
+      caseNumber: partFamily,
+      citationKey: citationKeyOf(partFamily),
+      languageGroupKey: "identity-legacy-us-part",
+      metadata: { publishedCaseNumber: requestedPart },
+    },
+  ]);
   await db.insert(caseLawDecisionIdentifiers).values({
     decisionId,
     type,
@@ -362,6 +378,19 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
   expect(mainKey).not.toBe(bare);
   expect(await readDocket(bare, undefined)).toEqual([]);
   expect(await readDocket(original, "USA")).toEqual([decisionId]);
+  const part = parseDecisionQuery(requestedPart, {
+    grammar: DECISION_DOCKET_GRAMMARS.USA,
+  });
+  if (part.type !== "identifier" || part.kind !== "docket") {
+    panic("Expected a labelled US docket selector");
+  }
+  expect(
+    await findDecisionIdsByIdentity({
+      caseLawDb,
+      country: "USA",
+      identity: part,
+    }),
+  ).toEqual([partId]);
 
   const result = await runDecisionIdentifierBackfill(executeRowsDatabase(db), {
     version: DECISION_IDENTIFIER_BACKFILL_VERSION,
@@ -369,7 +398,7 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
 
   expect(result.verification.checkpoint).toMatchObject({
     version: DECISION_IDENTIFIER_BACKFILL_VERSION,
-    decisionsScanned: 1,
+    decisionsScanned: 2,
     citationsScanned: 0,
   });
   expect(await readDocket(bare, undefined)).toEqual([decisionId]);

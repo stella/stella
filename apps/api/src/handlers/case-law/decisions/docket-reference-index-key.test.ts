@@ -20,15 +20,19 @@ import {
   storedDecisionReferenceIntent,
 } from "@stll/api-contract/decision-query-intent";
 import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   normalizeUsDocketKeys,
 } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
+import { createMockDatabase } from "@/api/db/sql-client";
 import {
   decisionIdentityLocatorOf,
   decisionIdentityReadKeys,
+  decisionIdsNamedBy,
   docketFamilyCitationKeys,
+  docketFamilyKeyToRead,
 } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import {
   citationKeyOf,
@@ -222,15 +226,25 @@ test("unscoped US docket and reference bind the deduplicated owner spellings", (
     panic("Labelled US docket did not parse");
   }
   for (const intent of [docket, storedDecisionReferenceIntent(value)]) {
+    const locator = decisionIdentityLocatorOf(intent);
     const { identifierRows, ownColumn } = decisionIdentityReadKeys({
       country: undefined,
-      locator: decisionIdentityLocatorOf(intent),
+      locator,
     });
     const expected = expectedUnscopedKeys(intent);
     expect([...(ownColumn?.keys ?? [])]).toEqual(expected);
     expect(
       identifierRows.find(({ type }) => type === "case-number")?.keys,
     ).toEqual(expected);
+    const { params } = decisionIdsNamedBy({
+      country: undefined,
+      familyKey: docketFamilyKeyToRead({ country: undefined, locator }),
+      locator,
+      tx: createMockDatabase(),
+    }).toSQL();
+    expect(params.length).toBeLessThanOrEqual(
+      DECISION_IDENTIFIER_STORED_MAX_COUNT,
+    );
   }
 });
 

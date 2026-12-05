@@ -828,6 +828,12 @@ export const CUE_GATED_CITATION_PATTERNS = [
   },
 ] as const satisfies readonly CueGatedCitationPattern[];
 
+const CROSS_JURISDICTION_TYPED_PATTERNS = CUE_GATED_CITATION_PATTERNS.filter(
+  ({ identifierType }) =>
+    identifierType === DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER ||
+    identifierType === DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER,
+).map(({ pattern }) => pattern);
+
 const CUE_GATED_PATTERN_BY_PATTERN = new Map(
   CUE_GATED_CITATION_PATTERNS.map((entry) => [entry.pattern, entry] as const),
 );
@@ -2248,6 +2254,7 @@ export const extractCitations = (
 const citationsOf = (
   sections: { index: number; text: string }[],
   language: string | undefined,
+  patterns: readonly RegExp[] = CITATION_PATTERNS,
 ): ExtractedCitation[] => {
   const byKey = new Map<string, ExtractedCitation>();
   const positions = new Map<string, CitationPosition>();
@@ -2263,7 +2270,7 @@ const citationsOf = (
   const conflictingAgreeingHints = new Set<string>();
 
   for (const section of sections) {
-    for (const pattern of CITATION_PATTERNS) {
+    for (const pattern of patterns) {
       pattern.lastIndex = 0;
       // End of a joined KIO run too long to key as one citation; the
       // dockets up to it are read one at a time.
@@ -2419,6 +2426,24 @@ const citationsOf = (
   return [...byKey.values()];
 };
 
+/** These identities use whole decision sections for the cue and ECLI pin. */
+export const extractContextualCitationIdentities = (
+  sections: readonly { index: number; text: string }[],
+  { country, language }: { country: string; language?: string | undefined },
+): ExtractedCitation[] => {
+  if (!readsUsReporterCitations(country)) {
+    return extractCitations([...sections], { language });
+  }
+  return citationsOf(
+    [...sections],
+    language,
+    CROSS_JURISDICTION_TYPED_PATTERNS,
+  ).filter(
+    ({ identifierType }) =>
+      identifierType !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  );
+};
+
 export type ExtractDecisionCitationsOptions = {
   /** The decision's country as stored on its row. */
   country: string;
@@ -2496,7 +2521,10 @@ export const extractDecisionCitations = ({
   }
   if (!readsUsReporterCitations(country)) {
     return Result.ok({
-      citations: extractCitations([...sections], { language }),
+      citations: extractContextualCitationIdentities(sections, {
+        country,
+        language,
+      }),
       occurrences: [],
       documentAst,
       reading: { type: "patterns" },
@@ -2522,7 +2550,10 @@ export const extractDecisionCitations = ({
   }
   const { citedDecisions, diagnostics, occurrences } = extracted.value;
   return Result.ok({
-    citations: citedDecisions.map(extractedCitationOf),
+    citations: [
+      ...citedDecisions.map(extractedCitationOf),
+      ...extractContextualCitationIdentities(sections, { country, language }),
+    ],
     occurrences,
     documentAst: extracted.value.documentAst,
     reading: { type: "reporter-occurrences", diagnostics },

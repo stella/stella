@@ -16,7 +16,7 @@ case_law_sources.removal_checkpoint                    jsonb        null        
 case_law_sources.last_sync_at                          timestamptz  null              case-law.ts:477
 case_law_sources.last_complete_listing_at              timestamptz  null              case-law.ts:479  An unused recovery proof from a committed complete listing checkpoint.
 case_law_sources.import_snapshot_date                  date         null              case-law.ts:486  The publisher snapshot day the source's last completed bulk import read.
-case_law_sources.decision_identifier_backfill_version  varchar      null              case-law.ts:488  Verified completion receipt for this source's one-shot identifier pass.
+case_law_sources.decision_identifier_backfill_version  varchar      null              case-law.ts:488  Verified completion record for this source's one-shot identifier pass.
 case_law_sources.observation_order                     bigint       default,not null  case-law.ts:492
 case_law_sources.checkpoint_observation_order          bigint       default,not null  case-law.ts:496
 case_law_sources.ingestion_lease_token                 uuid         null              case-law.ts:500

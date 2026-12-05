@@ -22,10 +22,7 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import {
-  decisionIdsByIdentityQuery,
-  findDecisionIdsByIdentity,
-} from "@/api/handlers/case-law/decisions/search";
+import { findDecisionIdsByIdentity } from "@/api/handlers/case-law/decisions/search";
 import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
@@ -162,16 +159,13 @@ if (!databaseUrl || !runPostgresTests) {
       const usRow =
         sharedDocketRows.find(({ country }) => country === "USA") ??
         panic("Missing US docket seed");
-      const rows = await caseLawDb(
-        async (tx) =>
-          await decisionIdsByIdentityQuery({
-            country: undefined,
-            familyKey: null,
-            identity: storedDecisionReferenceIntent(`No. ${sharedBareDocket}`),
-            tx,
-          }),
-      );
-      expect(rows).toEqual([{ id: usRow.id }]);
+      expect(
+        await findDecisionIdsByIdentity({
+          caseLawDb,
+          country: undefined,
+          identity: storedDecisionReferenceIntent(`No. ${sharedBareDocket}`),
+        }),
+      ).toEqual([usRow.id]);
     });
 
     describeDocketFamilyIdentity(() => ({

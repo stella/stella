@@ -306,7 +306,7 @@ describe("declared decision docket grammars", () => {
     // An original case's electronic and printed forms are one docket.
     expect(canonicalOf("22O141")).toBe(canonicalOf("No. 141, Orig."));
     expect(canonicalOf("22O141")).not.toBe(canonicalOf("22O142"));
-    expect(canonicalOf("AB46-8271")).toBe("ab46-8271");
+    expect(canonicalOf("No. AB46-8271")).toBe("ab46-8271");
     expect(canonicalOf("P84-637-915")).toBe("p84-637-915");
     // The generic key other identifiers compare under is unchanged: it still
     // reads a trailing number as a sheet.
@@ -418,6 +418,7 @@ describe("declared decision docket grammars", () => {
       "21 123",
       "A87",
       "b747-8",
+      "PA28-181",
       "Orig.",
       "No.",
       "the 21-123 case",

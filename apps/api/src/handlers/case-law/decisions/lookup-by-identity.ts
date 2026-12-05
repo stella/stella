@@ -187,7 +187,7 @@ export const docketFamilyCitationKeys = (
   jurisdiction?: string,
   scope: "all" | "legacy" = "all",
 ): string[] => {
-  if (readsUsReporterCitations(jurisdiction)) {
+  if (scope === "all" && readsUsReporterCitations(jurisdiction)) {
     return normalizeUsDocketKeys(locator.family, "reference");
   }
   const mainKeys = docketSpellingsOf(locator, jurisdiction).map(
@@ -492,26 +492,42 @@ const usLegacyIdentifierSource = (
       .where(eq(caseLawSources.adapterKey, IMPORT_SOURCE_KEYS.COURTLISTENER)),
   );
 
-const legacyScopedUsDocketKey = (
-  country: string | undefined,
-  locator: DecisionIdentityLocator,
-  canonical: readonly string[],
-): string | null => {
+type LegacyScopedUsDocketKeysOptions = {
+  country: string | undefined;
+  locator: DecisionIdentityLocator;
+  canonical: readonly string[];
+  scope?: "family" | "exact";
+};
+
+const legacyScopedUsDocketKeys = ({
+  country,
+  locator,
+  canonical,
+  scope = "family",
+}: LegacyScopedUsDocketKeysOptions): string[] => {
   if (
     !readsUsReporterCitations(country) ||
     (locator.kind !== "docket" && locator.kind !== "reference")
   ) {
-    return null;
+    return [];
   }
-  const legacy = bareCitationKey(locator.value);
-  // fix/us-docket-legacy-retirement gates this probe on the source's
-  // completion receipt once the public reader grant can ship.
-  return legacy.length > 0 && !canonical.includes(legacy) ? legacy : null;
+  // Bound while the identifier reconciliation version is not readable by the public reader.
+  let legacy: string[];
+  if (locator.kind === "reference") {
+    legacy = [bareCitationKey(locator.value)];
+  } else if (scope === "exact") {
+    legacy = decisionDocketFamilySpellings(locator.value, country).map(
+      bareCitationKey,
+    );
+  } else {
+    legacy = docketFamilyCitationKeys(locator, country, "legacy");
+  }
+  return legacy.filter((key) => key.length > 0 && !canonical.includes(key));
 };
 
 const legacyUsIdentifierDecisionIds = (
   tx: Pick<CaseLawPublicReadTransaction, "select">,
-  key: string,
+  keys: readonly string[],
 ) =>
   tx
     .select({ id: publishedCaseLawDecisions.id })
@@ -522,9 +538,7 @@ const legacyUsIdentifierDecisionIds = (
         inArray(
           publishedCaseLawDecisions.id,
           identifierRowDecisionIds({
-            rows: [
-              { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, keys: [key] },
-            ],
+            rows: [{ type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, keys }],
             tx,
           }),
         ),
@@ -646,9 +660,13 @@ export const decisionIdsNamedBy = ({
               ),
             ),
         );
-  const legacyUsKey = legacyScopedUsDocketKey(country, locator, mainDocketKeys);
+  const [legacyUsKey, ...otherLegacyUsKeys] = legacyScopedUsDocketKeys({
+    country,
+    locator,
+    canonical: mainDocketKeys,
+  });
   const withLegacyUsKey =
-    legacyUsKey === null
+    legacyUsKey === undefined
       ? withUsKeys
       : unionAll(
           withUsKeys,
@@ -660,10 +678,14 @@ export const decisionIdsNamedBy = ({
                 usLegacyIdentifierSource(tx),
                 caseNumberKeyAmongSql(publishedCaseLawDecisions.citationKey, [
                   legacyUsKey,
+                  ...otherLegacyUsKeys,
                 ]),
               ),
             ),
-          legacyUsIdentifierDecisionIds(tx, legacyUsKey),
+          legacyUsIdentifierDecisionIds(tx, [
+            legacyUsKey,
+            ...otherLegacyUsKeys,
+          ]),
         );
   if (familyKey === null) {
     return withLegacyUsKey;
@@ -862,8 +884,13 @@ export const lookupDecisionsByIdentity = async ({
           values: [],
         }),
       });
-      const legacy = legacyScopedUsDocketKey(country, locator, caseNumberKeys);
-      return legacy === null
+      const legacy = legacyScopedUsDocketKeys({
+        country,
+        locator,
+        canonical: caseNumberKeys,
+        scope: "exact",
+      });
+      return legacy.length === 0
         ? [canonical]
         : [unionAll(canonical, legacyUsIdentifierDecisionIds(tx, legacy))];
     });
