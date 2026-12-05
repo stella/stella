@@ -36,8 +36,8 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
-  CASE_LAW_CORPUS_DEPENDENCIES,
   CASE_LAW_JUDGE_DEPENDENCIES,
+  caseLawCorpusDependencies,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   FAILURE_EVIDENCE_RETENTION,
@@ -918,7 +918,7 @@ const processDecisionAttempt = async (
 const processDecisionFromInput = async (
   {
     refresh = DECISION_REFRESH.WHEN_SOURCE_CHANGED,
-    corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+    corpus = caseLawCorpusDependencies(),
     judges = CASE_LAW_JUDGE_DEPENDENCIES,
     sourceFingerprintFromStoredRaw:
       readStoredFingerprint = readSourceFingerprintFromStoredRaw,

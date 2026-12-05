@@ -17,14 +17,15 @@ export type CaseLawCorpusDependencies = {
   readBytes?: Pick<CorpusByteSourceSeams, "readObject" | "readRange">;
 };
 
-export const CASE_LAW_CORPUS_DEPENDENCIES: CaseLawCorpusDependencies = {
-  get mode() {
-    return corpusStorageMode();
-  },
-  get transfer() {
-    return deployedCorpusTransfer();
-  },
-};
+/**
+ * The deployment's corpus settings, read once: an operation takes this at its
+ * start and threads it through, so every step of one operation sees the same
+ * mode and layout even when the configuration changes in between.
+ */
+export const caseLawCorpusDependencies = (): CaseLawCorpusDependencies => ({
+  mode: corpusStorageMode(),
+  transfer: deployedCorpusTransfer(),
+});
 
 /**
  * Where a decision's judges are written. Injected the way the corpus write

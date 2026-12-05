@@ -4,7 +4,7 @@ import { createTestState } from "@stll/test-state";
 
 import { envBase } from "@/api/env-base";
 import {
-  LEGISLATION_CORPUS_DEPENDENCIES,
+  legislationCorpusDependencies,
   LegislationRevision,
 } from "@/api/handlers/legislation/revision";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -138,6 +138,13 @@ test.each(CORPUS_STORAGE_MODES)(
   "ingestion writes under the configured corpus mode: %s",
   (mode) => {
     state.setConfig("CORPUS_STORAGE_MODE", mode);
-    expect(LEGISLATION_CORPUS_DEPENDENCIES.mode).toBe(mode);
+    expect(legislationCorpusDependencies().mode).toBe(mode);
   },
 );
+
+test("an operation keeps the corpus mode it started with", () => {
+  state.setConfig("CORPUS_STORAGE_MODE", "dual-write");
+  const started = legislationCorpusDependencies();
+  state.setConfig("CORPUS_STORAGE_MODE", "off");
+  expect(started.mode).toBe("dual-write");
+});

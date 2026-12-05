@@ -49,7 +49,7 @@ import {
   CASE_LAW_INGESTION_BATCH_LIMITS,
   DECISION_ADMISSION,
 } from "@/api/handlers/case-law/ingestion/pipeline/batch-types";
-import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   type DocumentCanaryOutcome,
@@ -430,7 +430,7 @@ const runScopedIngestionPipeline = async ({
   batchRecordLimit = CASE_LAW_INGESTION_BATCH_LIMITS.records,
   dbSlot,
   acquireBatchAdmission,
-  corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+  corpus = caseLawCorpusDependencies(),
 }: PipelineInput): Promise<IngestionPipelineResult> => {
   const resolveSourceContract = createSourceContractResolver(scopedDb);
   const adapter = getAdapter(source.adapterKey);
