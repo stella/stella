@@ -59,6 +59,10 @@ fn push_length(out: &mut Vec<u8>, length: usize) -> Option<()> {
 }
 
 #[cfg(test)]
+#[expect(
+  clippy::disallowed_types,
+  reason = "external-protocol: the signing certificate's issuer dictates ECDSA; an independent verifier checks the converted signature"
+)]
 mod tests {
   use ring::rand::SystemRandom;
   use ring::signature::{
