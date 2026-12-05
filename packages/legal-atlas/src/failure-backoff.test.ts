@@ -4,6 +4,7 @@ import {
   FAILURE_CLASS,
   failureBackoffMs,
   type FailureClass,
+  stepFailureRun,
 } from "./failure-backoff";
 
 describe("failure backoff by class", () => {
@@ -46,5 +47,29 @@ describe("failure backoff by class", () => {
         failureBackoffMs({ failures, failureClass: FAILURE_CLASS.TRANSIENT }),
       ).toThrow("A failure backoff needs at least one failed cycle");
     }
+  });
+
+  test("a transient stop returns to the minute ceiling after prolonged unusable answers", () => {
+    const failures = 7;
+    expect(
+      failureBackoffMs({ failures, failureClass: FAILURE_CLASS.UNUSABLE }),
+    ).toBe(640 * SECOND);
+    expect(
+      stepFailureRun(
+        {
+          failures,
+          failureClass: FAILURE_CLASS.UNUSABLE,
+          classFailures: failures,
+        },
+        {},
+      ),
+    ).toEqual({
+      run: {
+        failures: failures + 1,
+        failureClass: FAILURE_CLASS.TRANSIENT,
+        classFailures: 1,
+      },
+      delayMs: 60 * SECOND,
+    });
   });
 });

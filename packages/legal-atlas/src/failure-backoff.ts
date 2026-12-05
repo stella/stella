@@ -77,10 +77,9 @@ export const NO_FAILURE_RUN: FailureRun = { failures: 0 };
 /**
  * The failure run after one more failed cycle, and the wait it earns. The
  * cycle is graded by whether the page reader's owner made the verdict, never
- * by shape. It waits the longer of the transient ladder at the whole run and
- * its own class's ladder at that class's latest count, so a change of class
- * never shortens the wait, and an unusable answer climbs past a minute only
- * while it repeats.
+ * by shape. The transient ladder for the whole run sets a floor up to one
+ * minute. Repeated unusable answers can earn a longer wait, which returns
+ * to that floor when the stop becomes transient.
  */
 export const stepFailureRun = (
   run: FailureRun,
