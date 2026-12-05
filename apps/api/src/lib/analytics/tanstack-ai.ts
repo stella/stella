@@ -43,17 +43,19 @@ import {
 import { sanitizeHandoffDiagnosticText } from "@/api/lib/errors/handoff-diagnostics";
 import {
   deadlineCutOf,
-  isGenerationDeadline,
   ModelRunError,
 } from "@/api/lib/errors/provider-call-error";
 import {
   bindFailureToRequest,
   failureCauses,
+  generationOpenedRequest,
   type ProviderAttempt,
   type ProviderAttemptVerdict,
+  providerGenerationOf,
   type ProviderRequestEnd,
   type ProviderRequestIdentity,
   providerRequestOf,
+  unsentGenerationRequests,
   unsentProviderRequest,
 } from "@/api/lib/errors/provider-request";
 import {
@@ -582,20 +584,18 @@ type CallbacksFamily = {
 /**
  * The requests whose end the family records without its callers' catches.
  * A request a send's hook serves records its end from its scope, on its
- * final verdict; a failure a catch recorded opens a request that sent
- * nothing. A caller's catch records only a failure none of these own.
+ * final verdict; one that ended before any send records it once, from its
+ * resolution or a caller's catch. A caller's catch records only the ends of
+ * requests none of these recorded.
  */
 type FamilyRequests = {
   readonly owned: WeakSet<ProviderRequestIdentity>;
   /**
-   * The generation deadlines (`isGenerationDeadline`) that cut served
-   * requests, recorded as their signal fires while a send of theirs is open.
-   * The deadline error a caller's catch reports names no request, only that
-   * deadline; each generation mints its own, so the error is that
-   * generation's, whose requests recorded their own ends. No other abort
-   * reason stands in for a request: a caller's signal can be shared.
+   * Requests whose one end was recorded without a send's verdict: before
+   * their first send, by their own resolution or a caller's catch. A send
+   * such a request still goes on to open records its call, not a second end.
    */
-  readonly generationDeadlines: WeakSet<object>;
+  readonly ended: WeakSet<ProviderRequestIdentity>;
   /**
    * When each served request's first send opened. A request's terminal
    * latency runs from there, however long the callbacks lived before it.
@@ -830,6 +830,10 @@ const createFamilyMember = (
     ending: RequestEnding;
     send: SendRecord;
   }) => {
+    // Its end was recorded before this send opened (its generation's catch).
+    if (family.requests.ended.has(attempt.request)) {
+      return;
+    }
     switch (ending.type) {
       case "failed":
         captureRequestFailed(ending.properties, {
@@ -978,26 +982,15 @@ const createFamilyMember = (
     }
   };
 
-  // Whether a caller's catch records `failure`: false when a request the
-  // family serves owns it. A failure that names its request (its scope, its
-  // hook, or an error derived from them) is decided by that request alone;
-  // one that names none is a generation's deadline error, owned when that
-  // deadline cut a served request. A failure the catch records opens a
-  // request that sent nothing, so a second report of it, or of an error
-  // wrapping it, records nothing more.
-  const claimCaughtFailure = (failure: unknown): boolean => {
-    const { owned, generationDeadlines } = family.requests;
-    const request = providerRequestOf(failure);
-    if (
-      request === undefined
-        ? failureCauses(failure).some((cause) => generationDeadlines.has(cause))
-        : owned.has(request)
-    ) {
+  // Whether `request`'s end is recorded here, before any send of its own:
+  // false when a send this family served records it at its verdict, or its
+  // end is already recorded. True marks it recorded.
+  const claimUnsentEnd = (request: ProviderRequestIdentity): boolean => {
+    const { owned, ended } = family.requests;
+    if (owned.has(request) || ended.has(request)) {
       return false;
     }
-    const unsent = unsentProviderRequest();
-    bindFailureToRequest(failure, unsent);
-    owned.add(unsent);
+    ended.add(request);
     return true;
   };
 
@@ -1076,29 +1069,14 @@ const createFamilyMember = (
   };
 
   // Registers a send of a request this family serves: its request records
-  // its end from its scope, and a generation deadline that cuts the send
-  // names its generation for a caller's catch. Nothing outlives the send's
-  // verdict.
+  // its end from its scope, on its send's verdict.
   const serveSend = (attempt: ProviderAttempt, send: SendRecord) => {
-    const { owned, generationDeadlines, startedAt } = family.requests;
+    const { owned, startedAt } = family.requests;
     owned.add(attempt.request);
     if (!startedAt.has(attempt.request)) {
       startedAt.set(attempt.request, monotonic());
     }
-    const signal = attempt.request.abortSignal;
-    const recordReason = () => {
-      const reason: unknown = signal?.reason;
-      if (isGenerationDeadline(reason)) {
-        generationDeadlines.add(reason);
-      }
-    };
-    if (signal?.aborted === true) {
-      recordReason();
-    } else {
-      signal?.addEventListener("abort", recordReason, { once: true });
-    }
     attempt.onVerdict((verdict) => {
-      signal?.removeEventListener("abort", recordReason);
       captureSendVerdict({ attempt, send, verdict });
     });
   };
@@ -1252,15 +1230,37 @@ const createFamilyMember = (
     });
   };
 
-  // A caller's own catch. A request its callbacks served records its own
-  // end, so the catch records a failure only when no served request owns
-  // it: one that never reached a send. It then records the request's end
-  // and one error record for the generation that never reached a model.
+  // A caller's own catch. A request records its own end, so the catch
+  // records only the ends of requests that never reached a send:
+  // - a failure that names its request: that request's, unless recorded;
+  // - a failure that names its generation (its deadline): each of the
+  //   generation's requests still unsent, unless recorded, and nothing for
+  //   those that sent; a generation that opened no request ends as one;
+  // - any other failure: a request that sent nothing, named by it from here.
+  // Each end is recorded once, so a second report of the failure, or of an
+  // error wrapping it, records nothing more.
   const captureCaughtError = (error: unknown) => {
-    if (!claimCaughtFailure(error)) {
+    const request = providerRequestOf(error);
+    if (request !== undefined) {
+      if (claimUnsentEnd(request)) {
+        recordUnsentFailure(error);
+      }
       return;
     }
-    recordUnsentFailure(error);
+    const generation = providerGenerationOf(error);
+    if (generation !== undefined && generationOpenedRequest(generation)) {
+      for (const unsent of unsentGenerationRequests(generation)) {
+        if (claimUnsentEnd(unsent)) {
+          recordUnsentFailure(error);
+        }
+      }
+      return;
+    }
+    const unsent = unsentProviderRequest();
+    bindFailureToRequest(error, unsent);
+    if (claimUnsentEnd(unsent)) {
+      recordUnsentFailure(error);
+    }
   };
 
   // A request that failed before any send: its one end, and one error record
@@ -1276,17 +1276,16 @@ const createFamilyMember = (
   };
 
   // `request` ended, with `failure`, as its signal fired with `reason` before
-  // its first send (while its model resolved). It records its one end here:
-  // a deadline fails it as a caller's catch would, any other abort cancels it
-  // after no sends. `failure` then names `request`, so a catch reporting it
-  // records nothing more; another request on the same signal records its own.
+  // its first send (while its model resolved). It records its one end here,
+  // unless its generation's catch already did: a deadline fails it as a
+  // caller's catch would, any other abort cancels it after no sends.
+  // `failure` names `request`, so a catch reporting it records nothing more;
+  // another request on the same signal records its own.
   const captureUnsentAbort = ({ failure, reason, request }: UnsentAbort) => {
-    const { owned } = family.requests;
-    if (owned.has(request)) {
+    bindFailureToRequest(failure, request);
+    if (!claimUnsentEnd(request)) {
       return;
     }
-    owned.add(request);
-    bindFailureToRequest(failure, request);
     if (deadlineCutOf(reason) !== null) {
       recordUnsentFailure(failure);
       return;
@@ -1789,7 +1788,7 @@ export const createTanStackAIAnalyticsCallbacks = ({
       analytics,
       requests: {
         owned: new WeakSet(),
-        generationDeadlines: new WeakSet(),
+        ended: new WeakSet(),
         startedAt: new WeakMap(),
       },
     },

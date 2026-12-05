@@ -92,7 +92,6 @@ import type {
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import {
   deadlineCutOf,
-  isGenerationDeadline,
   ModelDeadlineExceededError,
   ModelOutputIncompleteError,
   ModelOutputInvalidError,
@@ -102,21 +101,21 @@ import {
   PROVIDER_CALL_ERROR_MESSAGE,
   ProviderCallError,
 } from "@/api/lib/errors/provider-call-error";
-import type {
-  GENERATION_DEADLINE_LABEL,
-  ModelRunFinish,
-} from "@/api/lib/errors/provider-call-error";
+import type { ModelRunFinish } from "@/api/lib/errors/provider-call-error";
 import {
   createProviderCallError,
   providerFailureKind,
   providerRequestIdFrom,
 } from "@/api/lib/errors/provider-call-failure";
 import {
+  bindFailureToGeneration,
   bindFailureToRequest,
   derivedFailure,
+  openProviderRequest,
   type ProviderRequest,
+  releaseUnsentRequest,
   streamProviderRequest,
-  unsentProviderRequest,
+  withProviderGeneration,
   withProviderRequest,
 } from "@/api/lib/errors/provider-request";
 import { providerRetryDelay } from "@/api/lib/errors/provider-retry-policy";
@@ -330,35 +329,37 @@ const cancelledGenerationError = (
     "generation_cancelled",
   );
 
-// The label `isGenerationDeadline` recognizes; the type binds the two.
-const DEADLINE_LABEL =
-  "model generation deadline" satisfies typeof GENERATION_DEADLINE_LABEL;
-
-// The model a request dispatches to. A signal that fires while it resolves
-// ends the request there, before any send opens, as its reason says: a
-// deadline fails it, any other abort cancels it. The request records that
-// end under its own identity; a send would record a second one. A
-// generation's own deadline has already rejected its caller, whose catch
-// records the end.
+// The model a request dispatches to, resolved as the request opens: it is
+// one of its generation's requests from here. A signal that fired by the time
+// resolution settles ends the request there, before any send, as its reason
+// says: a deadline fails it, any other abort cancels it. The request records
+// that end under its own identity, whichever of it and its generation's
+// catch comes first; a send would record a second one.
 const resolveDispatchModel = async (
   options: ResolveTextModelOptions &
     Pick<GenerateTanStackBaseOptions, "analytics" | "resolveTextModel">,
   abortSignal: AbortSignal | undefined,
 ): Promise<ResolvedTanStackTextModel> => {
-  const request = unsentProviderRequest();
-  const model = await (options.resolveTextModel ?? resolveTanStackTextModel)(
-    options,
-  );
+  const request = openProviderRequest(abortSignal);
+  const resolved = await Result.tryPromise({
+    try: async () =>
+      await (options.resolveTextModel ?? resolveTanStackTextModel)(options),
+    catch: (error: unknown) => error,
+  });
+  releaseUnsentRequest(request);
   if (abortSignal?.aborted === true) {
     const reason: unknown = abortSignal.reason;
     const failure =
       deadlineCutOf(reason) ?? cancelledGenerationError(abortSignal);
-    if (!isGenerationDeadline(reason)) {
-      options.analytics?.captureUnsentAbort({ failure, reason, request });
-    }
+    options.analytics?.captureUnsentAbort({ failure, reason, request });
     throw failure;
   }
-  return model;
+  if (Result.isError(resolved)) {
+    // Its caller's catch records the failure, as this request's.
+    bindFailureToRequest(resolved.error, request);
+    throw resolved.error;
+  }
+  return resolved.value;
 };
 
 /**
@@ -387,30 +388,44 @@ export const withGenerationDeadline = async <T>(
     return panic("A generation deadline must be a positive integer of ms");
   }
   const deadlineAt = performance.now() + deadlineMs;
-  const settled = await Result.tryPromise({
-    try: async () =>
-      await withTimeout(
-        async (deadlineSignal) =>
-          await run(
-            abortSignal === undefined
-              ? deadlineSignal
-              : AbortSignal.any([abortSignal, deadlineSignal]),
-            deadlineAt,
-          ),
-        { label: DEADLINE_LABEL, timeoutMs: deadlineMs },
-      ),
-    catch: (error: unknown) => error,
+  return await withProviderGeneration(async (generation) => {
+    const deadline: { signal: AbortSignal | undefined } = {
+      signal: undefined,
+    };
+    const settled = await Result.tryPromise({
+      try: async () =>
+        await withTimeout(
+          async (deadlineSignal) => {
+            deadline.signal = deadlineSignal;
+            return await run(
+              abortSignal === undefined
+                ? deadlineSignal
+                : AbortSignal.any([abortSignal, deadlineSignal]),
+              deadlineAt,
+            );
+          },
+          { label: "model generation deadline", timeoutMs: deadlineMs },
+        ),
+      catch: (error: unknown) => error,
+    });
+    if (Result.isOk(settled)) {
+      return settled.value;
+    }
+    // This deadline, by identity: a timeout of the caller's, or one another
+    // generation forwarded, is the run's own failure.
+    if (
+      deadline.signal?.aborted === true &&
+      settled.error === deadline.signal.reason
+    ) {
+      // A caller's report of this failure names this generation: its
+      // requests record their own ends, or it opened none.
+      throw bindFailureToGeneration(
+        new ModelDeadlineExceededError({ cause: settled.error, deadlineMs }),
+        generation,
+      );
+    }
+    throw settled.error;
   });
-  if (Result.isOk(settled)) {
-    return settled.value;
-  }
-  if (isGenerationDeadline(settled.error)) {
-    // The cause is this generation's own deadline, which the runs it cut
-    // were aborted with: a caller's report of this failure is this
-    // generation's.
-    throw new ModelDeadlineExceededError({ cause: settled.error, deadlineMs });
-  }
-  throw settled.error;
 };
 
 const isAbortRejection = ({

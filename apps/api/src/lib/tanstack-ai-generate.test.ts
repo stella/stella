@@ -37,6 +37,7 @@ import {
   REASONING_EFFORTS,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
+import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock, type TestClock } from "@stll/test-kit";
@@ -4872,8 +4873,8 @@ describe("a model request's failure is recorded once, after its last send", () =
   });
 
   // A finished request leaves nothing of its signal with the callbacks
-  // that served it, however long they live: every listener they put on it
-  // is gone, and the family keeps requests only in weak collections.
+  // that served it, however long they live: any listener they put on it is
+  // gone, and the family keeps requests only in weak collections.
   test("the callbacks keep no hold on an ended request's signal", async () => {
     const family = requestAnalytics();
     const controller = new AbortController();
@@ -4885,7 +4886,6 @@ describe("a model request's failure is recorded once, after its last send", () =
       await send.end({ type: "returned" });
 
       const listeners = added.mock.calls.map(([, listener]) => listener);
-      expect(listeners).not.toHaveLength(0);
       expect(removed.mock.calls.map(([, listener]) => listener)).toEqual(
         listeners,
       );
@@ -5427,6 +5427,270 @@ describe("a model request's failure is recorded once, after its last send", () =
       {
         event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
         failure_origin: "outside_run",
+      },
+    ]);
+  });
+
+  // One generation deadline cuts a request mid-send and another still
+  // resolving its model: each records its own end, whichever of its end and
+  // the caller's catch comes first, and the catch adds nothing of its own.
+  test.each(["catch-first", "requests-first"] as const)(
+    "a generation deadline ends a sending and a resolving request once each (%s)",
+    async (ordering) => {
+      const family = requestAnalytics();
+      const sentEnded = Promise.withResolvers<undefined>();
+      const providerFails = Promise.withResolvers<undefined>();
+      const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+      queueRun(
+        runErrorRun({
+          message: BAD_REQUEST_BODY,
+          usage: FAILED_SEND_USAGE,
+          heldUntil: providerFails.promise,
+        }),
+      );
+      const requests: Promise<string>[] = [];
+      const outcome = await settle(
+        async () =>
+          await withGenerationDeadline(
+            { deadlineMs: 40 },
+            async (abortSignal) => {
+              requests.push(
+                generateTextForTestModel({
+                  ...TEXT_REQUEST,
+                  abortSignal,
+                  analytics: observingEnd(family, sentEnded),
+                }),
+                generateTanStackTextForTask({
+                  ...TEXT_REQUEST,
+                  abortSignal,
+                  analytics: family,
+                  resolveTextModel: async () => await model.promise,
+                }),
+              );
+              return await Promise.all(requests);
+            },
+          ),
+      );
+      const requestsEnd = async () => {
+        providerFails.resolve(undefined);
+        await sentEnded.promise;
+        model.resolve(testModel);
+        await Promise.allSettled(requests);
+      };
+      switch (ordering) {
+        case "catch-first":
+          family.captureError(failureOf(outcome));
+          await requestsEnd();
+          break;
+        case "requests-first":
+          await requestsEnd();
+          family.captureError(failureOf(outcome));
+          break;
+        default:
+          ordering satisfies never;
+          panic("Unhandled ordering");
+      }
+      family.captureError(failureOf(outcome));
+
+      expect(failureOf(outcome)).toBeInstanceOf(ModelDeadlineExceededError);
+      expect(providerRequests).toHaveLength(1);
+      const cutSend = {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      } satisfies RequestEvent;
+      const endedResolving = {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      } satisfies RequestEvent;
+      expect(requestEvents()).toEqual(
+        ordering === "catch-first"
+          ? [endedResolving, cutSend]
+          : [cutSend, endedResolving],
+      );
+      // The resolving request ended past its deadline, not cancelled.
+      expect(
+        analytics.events.flatMap((captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed &&
+          captured.properties.failure_origin === "outside_run"
+            ? [captured.properties.failure_kind]
+            : [],
+        ),
+      ).toEqual(["deadline_exceeded"]);
+    },
+  );
+
+  // The deadline falls while a request waits on its dispatch check, its
+  // model resolved and nothing sent: the caller's catch records that
+  // request's end, and whatever the check then decides adds none.
+  test.each(["refuses", "admits"] as const)(
+    "a generation deadline during a request's dispatch check ends it once (check %s)",
+    async (verdict) => {
+      const family = requestAnalytics();
+      const checking = Promise.withResolvers<undefined>();
+      const decided = Promise.withResolvers<Result<void, unknown>>();
+      if (verdict === "admits") {
+        queueRun(textRun(["Hello"], "stop"));
+      }
+      const requests: Promise<string>[] = [];
+
+      const outcome = await settle(
+        async () =>
+          await withGenerationDeadline(
+            { deadlineMs: 40 },
+            async (abortSignal) => {
+              const generated = generateTextForTestModel({
+                ...TEXT_REQUEST,
+                abortSignal,
+                analytics: family,
+                beforeEachDispatch: async () => {
+                  checking.resolve(undefined);
+                  return await decided.promise;
+                },
+              });
+              requests.push(generated);
+              return await generated;
+            },
+          ),
+      );
+      await checking.promise;
+      family.captureError(failureOf(outcome));
+      decided.resolve(
+        verdict === "refuses"
+          ? Result.err("over its budget")
+          : Result.ok(undefined),
+      );
+      await Promise.allSettled(requests);
+      family.captureError(failureOf(outcome));
+
+      expect(requestEvents()).toEqual([
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          failure_origin: "outside_run",
+        },
+      ]);
+    },
+  );
+
+  // The deadline falls before its generation opened any request: the
+  // caller's catch records the generation's one end, once.
+  test("a generation deadline before any request opens records one end, from the caller's catch", async () => {
+    const family = requestAnalytics();
+    const started = Promise.withResolvers<undefined>();
+
+    const outcome = await settle(
+      async () =>
+        await withGenerationDeadline(
+          { deadlineMs: 40 },
+          async () => await started.promise,
+        ),
+    );
+    family.captureError(failureOf(outcome));
+    family.captureError(failureOf(outcome));
+    started.resolve(undefined);
+
+    expect(failureOf(outcome)).toBeInstanceOf(ModelDeadlineExceededError);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+  });
+
+  // A caller's own timeout that shares the generation deadline's label is
+  // not that deadline: the request it cut records its end, and the
+  // caller's report of the timeout, which names no request, is its own.
+  test("a caller's timeout labelled like a generation deadline is its own failure", async () => {
+    const family = requestAnalytics();
+    const ended = Promise.withResolvers<undefined>();
+    const providerFails = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: BAD_REQUEST_BODY,
+        usage: FAILED_SEND_USAGE,
+        heldUntil: providerFails.promise,
+      }),
+    );
+
+    const outcome = await settle(
+      async () =>
+        await withTimeout(
+          async (abortSignal) =>
+            await generateTextForTestModel({
+              ...TEXT_REQUEST,
+              abortSignal,
+              analytics: observingEnd(family, ended),
+            }),
+          { label: "model generation deadline", timeoutMs: 40 },
+        ),
+    );
+    providerFails.resolve(undefined);
+    await ended.promise;
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBeInstanceOf(TimeoutError);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+  });
+
+  // Two generations share callbacks, each with its own deadline: one cut
+  // its request mid-send, the other opened none. Each caller's catch is
+  // judged by its own generation.
+  test("generations sharing callbacks are judged by their own deadlines", async () => {
+    const family = requestAnalytics();
+    const ended = Promise.withResolvers<undefined>();
+    const providerFails = Promise.withResolvers<undefined>();
+    const idle = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: BAD_REQUEST_BODY,
+        usage: FAILED_SEND_USAGE,
+        heldUntil: providerFails.promise,
+      }),
+    );
+
+    const [sending, opennone] = await Promise.all([
+      settle(
+        async () =>
+          await generateTextForTestModel({
+            ...TEXT_REQUEST,
+            analytics: observingEnd(family, ended),
+            deadlineMs: 40,
+          }),
+      ),
+      settle(
+        async () =>
+          await withGenerationDeadline(
+            { deadlineMs: 40 },
+            async () => await idle.promise,
+          ),
+      ),
+    ]);
+    family.captureError(failureOf(sending));
+    family.captureError(failureOf(opennone));
+    providerFails.resolve(undefined);
+    await ended.promise;
+    idle.resolve(undefined);
+
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
       },
     ]);
   });
