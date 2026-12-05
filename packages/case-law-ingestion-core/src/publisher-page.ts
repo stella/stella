@@ -429,15 +429,22 @@ export const settleCheckedPublisherPage = async <TValue>(
 export const readPublisherHold = async (
   gateId: PublisherGateId,
   context: Pick<PublisherPageContext, "adapterKey" | "cursor">,
+  persistedCooldownUntil?: string,
 ): Promise<Result<PublisherPageError | null, AdapterFetchError>> =>
   await runPublisherGateOperation(
     async () => {
       const deadline = await readPublisherCooldown(gateId);
-      if (deadline === null) {
+      if (deadline !== null) {
+        const expiry = new Date(deadline);
+        return Number.isFinite(expiry.getTime())
+          ? publisherSessionCooldownError({ ...context, expiry })
+          : null;
+      }
+      if (persistedCooldownUntil === undefined) {
         return null;
       }
-      const expiry = new Date(deadline);
-      return Number.isFinite(expiry.getTime())
+      const expiry = new Date(persistedCooldownUntil);
+      return expiry.getTime() > Temporal.Now.instant().epochMilliseconds
         ? publisherSessionCooldownError({ ...context, expiry })
         : null;
     },

@@ -86,7 +86,6 @@ import {
   CZ_NS_SBIRKA_VAZNY_SLICE,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   defineSourceAdapter,
   EMPTY_AST,
@@ -821,7 +820,6 @@ export type CzNsSbirkaEntryRead =
   | { type: "built"; decision: IngestionResult }
   /** Built, and stored with the raw it was refused from, as every source does. */
   | { type: "build-failed"; decision: IngestionResult }
-  | { type: "unkeyable" }
   /**
    * The publisher no longer serves the entry (404 or 410), or refused this one
    * page (401, 403, 451): the read, as it was established.
@@ -853,10 +851,12 @@ export const readCzNsSbirkaEntry = async (
       cursor,
       inspect: (body) => {
         const page = readCzNsSbirkaPage(body);
+        const $ = load(body);
         const signIn =
-          page.fields.size === 0 &&
-          load(body)('form input[type="password"]').length > 0;
-        return page.title !== undefined && !signIn
+          page.fields.size === 0 && $('form input[type="password"]').length > 0;
+        // Every captured entry places the heading in the detail section.
+        const heading = visibleHtmlText($(".detail-section h1").first()).trim();
+        return heading !== "" && page.title !== undefined && !signIn
           ? Result.ok(body)
           : Result.err({ type: "expected-content-missing" });
       },
@@ -879,11 +879,16 @@ export const readCzNsSbirkaEntry = async (
           decision: attempted.decision,
         });
       }
-      return Result.ok(
-        attempted.value === null
-          ? { type: "unkeyable" }
-          : { type: "built", decision: attempted.value },
-      );
+      if (attempted.value === null) {
+        return Result.err(
+          new AdapterFetchError({
+            adapterKey: KEY,
+            cursor,
+            message: `Collection listing ${postId} could not be keyed`,
+          }),
+        );
+      }
+      return Result.ok({ type: "built", decision: attempted.value });
     }
     case "absent":
     case "refused":
@@ -1208,17 +1213,6 @@ const crawlPage = async (
         failed += 1;
         decisions.push(read.value.decision);
         break;
-      case "unkeyable":
-        failed += 1;
-        getIngestionDiagnosticsSink().warn(
-          "case_law.ingestion.cz_ns_sbirka_entry_unbuilt",
-          {
-            adapterKey: KEY,
-            sourceDocumentId: entry.postId,
-            outcome: read.value.type,
-          },
-        );
-        break;
       default:
         read.value satisfies never;
         return panic(
@@ -1421,8 +1415,6 @@ const buildFromPayload = async (
     case "built":
     case "build-failed":
       return { type: "built", decision: read.value.decision };
-    case "unkeyable":
-      return { type: "unkeyable" };
     case "unread":
       return { type: "detail-unavailable" };
     default:

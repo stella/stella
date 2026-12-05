@@ -64,7 +64,6 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
-import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -189,9 +188,16 @@ const clearSupersededUnreadDetailTx = async (
   tx: Transaction,
   write: DecisionRowWrite,
 ): Promise<void> => {
-  const { result, heldDecisionCheck, observationOrder, sourceId } = write;
+  const {
+    result,
+    heldDecisionCheck,
+    ecjUnreadDetailIdentities,
+    observationOrder,
+    sourceId,
+  } = write;
   if (
-    heldDecisionCheck !== undefined &&
+    (heldDecisionCheck !== undefined ||
+      ecjUnreadDetailIdentities !== undefined) &&
     result.isListingOnly !== true &&
     result.sourceDocumentId !== undefined
   ) {
@@ -354,6 +360,18 @@ const lockFallbackWinnerTx = async (
   return { type: "settled", existing: winner };
 };
 
+const lockRowParkIdentitiesTx = async (
+  tx: Transaction,
+  write: DecisionRowWrite,
+) => {
+  const identities =
+    write.heldDecisionCheck?.observation.sourceIdentityCandidates ??
+    write.ecjUnreadDetailIdentities;
+  if (identities !== undefined) {
+    await lockSourceIdentitiesTx(tx, write.sourceId, identities);
+  }
+};
+
 /**
  * Write the decision's row, its identifiers and citations in one transaction.
  * Every statement that writes the decision's own rows runs here; the phases
@@ -374,14 +392,7 @@ const writeDecisionRow = async (
       plan: { payloadColumns, replacedBlockAnchors, storedPayloadUnchanged },
       inputProvenance,
     } = write;
-    if (
-      write.heldDecisionCheck !== undefined &&
-      write.result.sourceDocumentId !== undefined
-    ) {
-      await lockSourceIdentitiesTx(tx, sourceId, [
-        write.result.sourceDocumentId,
-      ]);
-    }
+    await lockRowParkIdentitiesTx(tx, write);
     const fallbackWinner = await lockFallbackWinnerTx(tx, write);
     if (fallbackWinner.type === "moved") {
       return DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED;
@@ -429,13 +440,12 @@ const writeDecisionRow = async (
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
       }
       // A stale date basis takes the same path as an update that matched no row.
-      const rowReplay = replayWrite(caseLawDecisions, set);
       const updated = staleDatePolicyBasis
         ? []
         : await tx
             .update(caseLawDecisions)
-            .set(rowReplay.set)
-            .where(and(where, rowReplay.setWhere))
+            .set(set)
+            .where(where)
             .returning({ id: caseLawDecisions.id });
 
       if (updated.length > 0 && composition !== null) {
@@ -498,20 +508,13 @@ const writeDecisionRow = async (
           });
         }
         if (payloadState.differs) {
-          const payloadReplay = replayWrite(caseLawDecisions, payloadColumns, {
-            modifiedAt: {
-              column: caseLawDecisions.updatedAt,
-              value: new Date(),
-            },
-          });
           await tx
             .update(caseLawDecisions)
-            .set(payloadReplay.set)
+            .set({ ...payloadColumns, updatedAt: new Date() })
             .where(
               and(
                 eq(caseLawDecisions.id, existing.id),
                 eq(caseLawDecisions.sourceId, sourceId),
-                payloadReplay.setWhere,
               ),
             );
         }

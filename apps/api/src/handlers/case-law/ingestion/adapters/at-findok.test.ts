@@ -265,7 +265,8 @@ describe("Austrian Findok adapter", () => {
       expect(requests).toBe(2);
       const page = result.unwrap();
       expect(page.decisions).toEqual([]);
-      expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor);
+      expect(typeof page.nextCursor).toBe("string");
+      expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor ?? undefined);
       expect(page.orderedDocumentHold).toMatchObject({
         listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
         state: { documentId: DOCUMENT_ID },
@@ -331,7 +332,8 @@ describe("Austrian Findok adapter", () => {
     });
     const page = (await adapter.fetchPage(null, {})).unwrap();
     expect(page.decisions).toEqual([]);
-    expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor);
+    expect(typeof page.nextCursor).toBe("string");
+    expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor ?? undefined);
     expect(page.orderedDocumentHold).toMatchObject({
       listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
       state: { documentId: DOCUMENT_ID, marker: { status: 503 } },
@@ -355,7 +357,8 @@ describe("Austrian Findok adapter", () => {
     });
     const page = (await adapter.fetchPage(null, {})).unwrap();
     expect(page.decisions).toEqual([]);
-    expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor);
+    expect(typeof page.nextCursor).toBe("string");
+    expect(page.unreadItemsHoldCursor).toEqual(page.nextCursor ?? undefined);
     expect(page.orderedDocumentHold).toMatchObject({
       listing: { sourceDocumentId: DOCUMENT_ID, isListingOnly: true },
       state: { documentId: DOCUMENT_ID },
@@ -570,7 +573,11 @@ describe("Austrian Findok adapter", () => {
   });
 
   it("lists year slices with the crawl identity and parks absent detail", async () => {
-    const responses = [manifestResponse(), new Response(null, { status: 404 })];
+    const responses = [
+      manifestResponse(),
+      new Response(null, { status: 404 }),
+      new Response(null, { status: 404 }),
+    ];
     const adapter = createAtFindokAdapter({
       now: () => new Date("2026-08-12T00:00:00Z"),
       request: async () => {
@@ -591,9 +598,28 @@ describe("Austrian Findok adapter", () => {
       type: "document",
       sourceDocumentId: DOCUMENT_ID,
     });
-    expect(
-      await reconciliation.buildDecision(listing.items.at(0)?.payload),
-    ).toEqual({ type: "detail-unavailable" });
+    const payload = listing.items.at(0)?.payload;
+    expect(payload).toEqual({ collection: "bfg", item: MANIFEST_ITEM });
+    const queued = {
+      collection: "bfg",
+      item: parseFindokManifest(
+        "bfg",
+        JSON.stringify({
+          generierungsdatum: "07.08.2026 06:16",
+          data: [MANIFEST_ITEM],
+        }),
+      ).items.at(0),
+    };
+    expect(queued.item?.type).toBe("document");
+    expect(reconciliation.revisionOf(queued)).toEqual(
+      reconciliation.revisionOf(payload),
+    );
+    expect(await reconciliation.buildDecision(payload)).toEqual({
+      type: "detail-unavailable",
+    });
+    expect(await reconciliation.buildDecision(queued)).toEqual({
+      type: "detail-unavailable",
+    });
   });
   it("reads both entries of the archive it already downloaded", async () => {
     // The capture is one decision as the ministry files it: the text of the

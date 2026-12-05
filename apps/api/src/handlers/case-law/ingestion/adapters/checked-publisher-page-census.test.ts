@@ -31,6 +31,8 @@ import {
   czNsSbirkaFixture,
   czNssFixture,
   czRegionalFixture,
+  czUsFixture,
+  EU_ECJ_BINDING,
   euEcjFixture,
   huBhgyFixture,
   plKioFixture,
@@ -102,6 +104,7 @@ type PageCase = CheckedPageFixture & {
   zero: ValidZero | "no-zero";
   expectOutcome?: (value: unknown, fault: PublisherPageFault) => void;
   requests?: (fault: PublisherPageFault) => number;
+  standIn?: PublisherPageFault;
 };
 
 const adapter = (key: AdapterKey) =>
@@ -272,17 +275,11 @@ const nssContinuationZero = (accepted: object): ValidZero => ({
       : nssPrerequisite(request),
 });
 
-const expectFormexOutcome = (
-  value: unknown,
-  fault: PublisherPageFault,
-): void => {
-  if (isPublisherRefusalFault(fault)) {
-    expectPageFailure(value, fault);
-    return;
-  }
+const expectFormexOutcome = (value: unknown): void => {
   expect(value).toMatchObject({
     observationDetail: "secondary-pending",
     sourceRaw: expect.stringContaining("formex:pending"),
+    metadata: { readOutcome: { scope: "part", type: "unavailable" } },
   });
 };
 
@@ -673,15 +670,12 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
     "eu-ecj/branch-notice",
     endpoint(/\/resource\/celex\//u),
     euEcjFixture().buildDecision,
-    (value, fault) => {
-      if (isPublisherRefusalFault(fault)) {
-        expectPageFailure(value, fault);
-      } else {
-        expect(value).toMatchObject({
-          observationDetail: "secondary-pending",
-          sourceRaw: expect.stringContaining("notice:pending"),
-        });
-      }
+    (value) => {
+      expect(value).toMatchObject({
+        observationDetail: "secondary-pending",
+        sourceRaw: expect.stringContaining("notice:pending"),
+        metadata: { readOutcome: { scope: "part", type: "unavailable" } },
+      });
     },
   ),
   ...sourceListingCases(
@@ -854,6 +848,10 @@ const mayStoreListingOnly = (value: unknown): boolean => {
 
 const expectHeldDetailDeclaration = (key: AdapterKey, value: unknown): void => {
   if (mayStoreListingOnly(value)) {
+    expect(
+      STAND_IN_LISTING_ONLY[key],
+      `${key} returned a listing-only row`,
+    ).toBe(true);
     expect(
       adapter(key).reconciliation.heldRequiresDetail,
       `${key} can store a listing-only row and must recheck its detail`,
@@ -1398,68 +1396,369 @@ const INVALID_JSON_PATHS = new Set<PagePath>([
   "pl-uokik/reconciliation",
 ]);
 
-test("ISIR document stand-ins produce listings whose detail is rechecked", async () => {
-  const feed = await Bun.file(
-    new URL("__fixtures__/cz-isir-feed-page.xml", import.meta.url),
-  ).text();
-  const result = await runCheckedPageFixture(
-    {
-      ...crawl(
-        "cz-isir",
-        endpoint(/\/doc\/Document\?idDokument=/u),
-        "no-zero",
-        CZ_ISIR_FIXTURE_CURSOR,
-      ),
-      prerequisite: ({ url }) =>
-        url.href === CZ_ISIR_FEED_URL
-          ? new Response(feed, { headers: { "content-type": "text/xml" } })
-          : undefined,
+const isirListingForHold = await Bun.file(
+  new URL("__fixtures__/cz-isir-feed-page.xml", import.meta.url),
+).text();
+
+// Whether a stand-in can derive a listing-only row, including a held row
+// that the ingestion canary can later release.
+const STAND_IN_LISTING_ONLY = {
+  "at-asylgh": true,
+  "at-bks": true,
+  "at-bvwg": true,
+  "at-courts": true,
+  "at-findok": true,
+  "at-lvwg": true,
+  "at-ubas": true,
+  "at-umse": true,
+  "at-uvs": true,
+  "at-verg": true,
+  "at-vfgh": true,
+  "at-vwgh": true,
+  "br-tjdft": true,
+  "br-tst": false,
+  "cz-isir": true,
+  "cz-ns": true,
+  "cz-ns-sbirka": true,
+  "cz-nss": true,
+  "cz-regional": true,
+  "cz-uohs": true,
+  "cz-us": true,
+  "eu-ecj": true,
+  "hu-bhgy": true,
+  "pl-courts": false,
+  "pl-kio": true,
+  "pl-kis": false,
+  "pl-ncourt": false,
+  "pl-nsa": false,
+  "pl-sn": false,
+  "pl-tk": true,
+  "pl-uodo": false,
+  "pl-uokik": false,
+  "sk-courts": true,
+  "sk-us": true,
+  "uk-fcl": false,
+} as const satisfies Record<AdapterKey, boolean>;
+
+const recordedCensusHtml = async (path: string): Promise<string> => {
+  const file = Bun.file(new URL(path, import.meta.url));
+  return path.endsWith(".gz")
+    ? new TextDecoder().decode(Bun.gunzipSync(await file.bytes()))
+    : await file.text();
+};
+
+const recordedCensusRecord = async (
+  path: string,
+): Promise<Record<string, unknown>> => {
+  const record: unknown = JSON.parse(await recordedCensusHtml(path));
+  return isRecord(record) ? record : panic(`Expected an object in ${path}`);
+};
+
+const capturedRows = (record: unknown, key: string): readonly unknown[] => {
+  const rows = isRecord(record) ? record[key] : undefined;
+  return Array.isArray(rows) ? rows : panic(`Recording has no ${key} rows`);
+};
+
+const [brListing, regionalListing, uohsListing, huListing, skPage] =
+  await Promise.all([
+    recordedCensusRecord("__fixtures__/br-tjdft-listing-acordaos.json.gz"),
+    recordedCensusRecord("__fixtures__/cz-regional-listing.json.gz"),
+    recordedCensusRecord("__fixtures__/cz-uohs-listing-excerpt.json"),
+    recordedCensusRecord("__fixtures__/hu-bhgy-listing-2000-gazdasagi.json"),
+    recordedCensusRecord("__fixtures__/sk-courts-page.json.gz"),
+  ]);
+const skStored = capturedRows(skPage["page"], "decisions").at(0);
+const skEnvelope: unknown =
+  isRecord(skStored) && typeof skStored["sourceRaw"] === "string"
+    ? JSON.parse(skStored["sourceRaw"])
+    : undefined;
+const skListing =
+  isRecord(skEnvelope) && isRecord(skEnvelope["listItem"])
+    ? skEnvelope["listItem"]
+    : panic("The Slovak court recording has no listing");
+const brSearch = endpoint(/\/api\/v1\/pesquisa$/u);
+const regionalListingPath = endpoint(/\/api\/opendata\//u);
+const uohsExport = endpoint(/\/opendata\/rozhodnuti\.jsonld$/u);
+const huSearch = endpoint(/\/AnonimizaltHatarozat\/Search\?/u);
+const [
+  kioListingBeforeDetail,
+  tkPrintBeforeCase,
+  skUsListingBeforeDetail,
+  nssDetailBeforeDocument,
+] = await Promise.all([
+  recordedCensusHtml("__fixtures__/pl-kio-listing-2025-09-01-p1.html"),
+  recordedCensusHtml("__fixtures__/pl-tk-listing-merits-page-0.html.gz"),
+  recordedCensusHtml("__fixtures__/sk-us-listing.json.gz"),
+  recordedCensusHtml("__fixtures__/cz-nss-publisher-field-excerpt.html"),
+]);
+
+const listingOnlyCrawlFixtures: readonly PageCase[] = [
+  {
+    ...crawl(
+      "br-tjdft",
+      (request) =>
+        brSearch(request) && request.body?.includes('"campo":"uuid"') === true,
+      "no-zero",
+    ),
+    path: "br-tjdft/detail",
+    prerequisite: (request) =>
+      brSearch(request)
+        ? Response.json({
+            hits: { value: 1 },
+            registros: capturedRows(brListing, "registros").slice(0, 1),
+          })
+        : undefined,
+  },
+  {
+    ...crawl(
+      "cz-regional",
+      endpoint(/\/api\/finaldoc\//u),
+      "no-zero",
+      "2025-06-11:0",
+    ),
+    path: "cz-regional/document",
+    prerequisite: (request) =>
+      regionalListingPath(request)
+        ? Response.json({
+            ...regionalListing,
+            items: capturedRows(regionalListing, "items").slice(0, 1),
+            totalPages: 1,
+          })
+        : undefined,
+  },
+  {
+    ...crawl(
+      "cz-uohs",
+      endpoint(/\/download\/sbirky_rozhodnuti\/dokumenty\//u),
+      "no-zero",
+    ),
+    path: "cz-uohs/document",
+    prerequisite: (request) =>
+      uohsExport(request)
+        ? Response.json({
+            ...uohsListing,
+            rozhodnutí: capturedRows(uohsListing, "rozhodnutí").slice(0, 1),
+          })
+        : undefined,
+  },
+  {
+    ...crawl(
+      "hu-bhgy",
+      endpoint(/\/hatarozat-letoltes\//u),
+      "no-zero",
+      "tip|head|2020-09-29T14:37:32+02:00",
+    ),
+    path: "hu-bhgy/document",
+    prerequisite: (request) =>
+      huSearch(request)
+        ? Response.json({
+            ...huListing,
+            Count: 1,
+            List: capturedRows(huListing, "List").slice(0, 1),
+          })
+        : undefined,
+  },
+  {
+    ...crawl(
+      "sk-courts",
+      endpoint(/\/rozhodnutie\/[^/]+$/u),
+      "no-zero",
+      `frontier:${DAY}:0`,
+    ),
+    path: "sk-courts/detail",
+    prerequisite: (request) => {
+      if (skDay(request)) {
+        return Response.json({ rozhodnutieList: [skListing], numFound: 1 });
+      }
+      return /\/sud\/sud_\d+$/u.test(request.url.pathname)
+        ? new Response(null, { status: 404 })
+        : undefined;
     },
-    "unavailable",
+  },
+  {
+    ...crawl("cz-ns", endpoint(/\/WebSearch\/[a-f0-9]+\?/iu), "no-zero", "1"),
+    path: "cz-ns/document",
+    prerequisite: ({ url }) =>
+      url.searchParams.has("ReadViewEntries")
+        ? Response.json({
+            "@toplevelentries": "1",
+            viewentry: [
+              {
+                "@unid": "137FECBC92321C61C1258E27004D2ECB",
+                entrydata: [
+                  { "@name": "znacka", text: { "0": "29 Odo 231/2002" } },
+                ],
+              },
+            ],
+          })
+        : undefined,
+  },
+  {
+    ...crawl(
+      "cz-nss",
+      endpoint(/\/DokumentOriginal\/Html\//u),
+      "no-zero",
+      `${DAY}:0`,
+    ),
+    path: "cz-nss/document",
+    prerequisite: (request) =>
+      nssPrerequisite(request) ??
+      (request.url.pathname.startsWith("/DokumentDetail/Index/")
+        ? publisherHtml(nssDetailBeforeDocument)
+        : undefined),
+  },
+  {
+    ...crawl("pl-kio", kioDetail, "no-zero", "2025-09:0+0"),
+    path: "pl-kio/detail",
+    prerequisite: (request) =>
+      kioList(request) ? publisherHtml(kioListingBeforeDetail) : undefined,
+  },
+  {
+    ...crawl("pl-tk", endpoint(/\/ipo\/Sprawa\?/u), "no-zero", "merits:0,0,0"),
+    path: "pl-tk/case",
+    prerequisite: (request) =>
+      tkPrerequisite(request) ??
+      (tkListing(request) ? publisherHtml(tkPrintBeforeCase) : undefined),
+  },
+  {
+    ...crawl("sk-us", endpoint(/\/dms\/content$/u), "no-zero", "2022:0"),
+    path: "sk-us/document",
+    prerequisite: (request) => {
+      if (dmsSearch(request)) {
+        return new Response(skUsListingBeforeDetail, {
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return request.url.pathname.includes("/codelist")
+        ? Response.json({ codelist: {} })
+        : undefined;
+    },
+  },
+  {
+    ...crawl(
+      "eu-ecj",
+      endpoint(/\/resource\/celex\//u),
+      "no-zero",
+      EU_ECJ_BINDING.date.value,
+    ),
+    path: "eu-ecj/branch-notice",
+    standIn: "challenge-header",
+    prerequisite: (request) => {
+      if (cellarSearch(request)) {
+        return Response.json({ results: { bindings: [EU_ECJ_BINDING] } });
+      }
+      return request.url.pathname.includes("/resource/cellar/")
+        ? new Response(`<html><body><!--${" ".repeat(150)}--></body></html>`, {
+            headers: { "content-type": "application/xhtml+xml" },
+          })
+        : undefined;
+    },
+  },
+  {
+    ...crawl(
+      "cz-isir",
+      endpoint(/\/doc\/Document\?idDokument=/u),
+      "no-zero",
+      CZ_ISIR_FIXTURE_CURSOR,
+    ),
+    path: "cz-isir/document",
+    prerequisite: ({ url }) =>
+      url.href === CZ_ISIR_FEED_URL
+        ? new Response(isirListingForHold, {
+            headers: { "content-type": "text/xml" },
+          })
+        : undefined,
+    requests: () => 2,
+  },
+  ...APPROVED_RIS_KEYS.map((key): PageCase => ({
+    ...crawl(key, endpoint(/\/Dokumente\/.*\.xml$/u), "no-zero"),
+    path: `${key}/document`,
+    prerequisite: ({ url }) =>
+      url.pathname === "/ris/api/v2.6/Judikatur"
+        ? Response.json({
+            OgdSearchResult: {
+              OgdDocumentResults: {
+                Hits: { "@pageNumber": "1", "@pageSize": "100", "#text": "1" },
+                OgdDocumentReference: [atRisListingItem(key)],
+              },
+            },
+          })
+        : undefined,
+  })),
+  {
+    ...crawl("cz-ns-sbirka", endpoint(/\/sbirka\/18598\/$/u), "no-zero"),
+    path: "cz-ns-sbirka/document",
+    prerequisite: (request) =>
+      sbirkaPrerequisite(request) ??
+      (sbirkaSitemap(request)
+        ? new Response(
+            `<urlset><url><loc>${request.url.origin}/sbirka/18598/</loc><lastmod>2026-06-10T00:00:00Z</lastmod></url></urlset>`,
+          )
+        : undefined),
+  },
+  enrolledPage(
+    "cz-us/document",
+    endpoint(/\/Search\/GetText\.aspx/u),
+    czUsFixture().buildDecision,
+  ),
+  {
+    ...crawl("at-findok", endpoint(/\.zip$/u), "no-zero"),
+    path: "at-findok/document",
+    prerequisite: (request) =>
+      findokManifest(request)
+        ? new Response(Bun.gzipSync(AT_FINDOK_MANIFEST))
+        : undefined,
+  },
+];
+
+const standInCasesBySource = new Map(
+  listAdapters().map(({ key }) => [
+    key,
+    [...CHECKED_PUBLISHER_PAGES, ...listingOnlyCrawlFixtures].filter(
+      ({ path }) => path.startsWith(`${key}/`),
+    ),
+  ]),
+);
+test("the listing-only census declares and drives every registered adapter", () => {
+  expect(Object.keys(STAND_IN_LISTING_ONLY).toSorted()).toEqual(
+    [...standInCasesBySource.keys()].toSorted(),
   );
-  expect(result.unexpected).toEqual([]);
-  expect(result.hits).toHaveLength(2);
-  expect(result.value).toMatchObject({
-    unreadItems: [
-      { listing: { isListingOnly: true, sourceDocumentId: "65350048" } },
-      { listing: { isListingOnly: true, sourceDocumentId: "81161847" } },
-    ],
-  });
-  expectHeldDetailDeclaration("cz-isir", result.value);
+  expect(
+    [...standInCasesBySource.values()].filter(
+      (fixtures) => fixtures.length > 0,
+    ),
+  ).toHaveLength(listAdapters().length);
 });
 
-test.each(APPROVED_RIS_KEYS)(
-  "RIS %s document stand-ins produce listings whose detail is rechecked",
-  async (key) => {
-    const result = await runCheckedPageFixture(
-      {
-        ...crawl(key, endpoint(/\/Dokumente\/.*\.xml$/u), "no-zero"),
-        prerequisite: ({ url }) =>
-          url.pathname === "/ris/api/v2.6/Judikatur"
-            ? Response.json({
-                OgdSearchResult: {
-                  OgdDocumentResults: {
-                    Hits: {
-                      "@pageNumber": "1",
-                      "@pageSize": "100",
-                      "#text": "1",
-                    },
-                    OgdDocumentReference: [atRisListingItem(key)],
-                  },
-                },
-              })
-            : undefined,
-      },
-      "unavailable",
-    );
-    expect(result.unexpected).toEqual([]);
-    expect(result.hits).toHaveLength(1);
-    expect(result.value).toMatchObject({
-      unreadItems: [{ listing: { isListingOnly: true } }],
-    });
-    expectHeldDetailDeclaration(key, result.value);
-  },
-);
+for (const [key, fixtures] of standInCasesBySource) {
+  test(`${key} / listing-only stand-in contract`, async () => {
+    expect(fixtures.length).toBeGreaterThan(0);
+    const listingOnly: string[] = [];
+    for (const fixture of fixtures) {
+      resetPublisherGateFixtures();
+      resetCzNssSessionForTests();
+      const { hits, unexpected, value } = await runCheckedPageFixture(
+        fixture,
+        fixture.standIn ?? "unavailable",
+      );
+      expect(
+        unexpected.map(({ url }) => url.pathname),
+        fixture.path,
+      ).toEqual([]);
+      expect(hits.length, fixture.path).toBeGreaterThan(0);
+      if (mayStoreListingOnly(value)) {
+        listingOnly.push(fixture.path);
+      }
+    }
+    expect(
+      listingOnly.length > 0,
+      `observed listing-only after: ${listingOnly.join(", ") || "no reader"}`,
+    ).toBe(STAND_IN_LISTING_ONLY[key]);
+    if (STAND_IN_LISTING_ONLY[key]) {
+      expect(adapter(key).reconciliation.heldRequiresDetail).toBe(true);
+    }
+  });
+}
 
 for (const fixture of CHECKED_PUBLISHER_PAGES) {
   const registered = listAdapters().find(({ key }) =>
@@ -1470,17 +1769,9 @@ for (const fixture of CHECKED_PUBLISHER_PAGES) {
   }
   for (const fault of PUBLISHER_PAGE_FAULTS) {
     test(`${fixture.path} / ${fault}`, async () => {
-      // The collection's base parser accepts any heading. A stand-in without
-      // one exercises this reader's existing missing-content contract.
-      const response =
-        fixture.path === "cz-ns-sbirka/detail" && fault === "unavailable"
-          ? () =>
-              publisherHtml("<html><body>Temporarily unavailable</body></html>")
-          : undefined;
       const { value, hits, unexpected } = await runCheckedPageFixture(
         fixture,
         fault,
-        response,
       );
       expect(unexpected).toEqual([]);
       expect(hits).toHaveLength(fixture.requests?.(fault) ?? 1);

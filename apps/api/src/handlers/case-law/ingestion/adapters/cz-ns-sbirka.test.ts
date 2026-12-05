@@ -33,6 +33,7 @@ import {
   czNsSbirkaSliceUrl,
   encodeCzNsSbirkaCursor,
   readCzNsSbirkaArchivePage,
+  readCzNsSbirkaEntry,
   readCzNsSbirkaSitemap,
   readCzNsSbirkaSitemapIndex,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
@@ -44,6 +45,8 @@ import {
 } from "@/api/lib/legal-search/cz-ns-collection-entry";
 import { isRecord } from "@/api/lib/type-guards";
 import {
+  CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE,
+  CZ_NS_SBIRKA_RECORDINGS,
   czNsSbirkaRecordedPage,
   type CzNsSbirkaRecording,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
@@ -591,13 +594,13 @@ describe("the sitemap walk", () => {
       detail: (postId) => {
         if (postId === "100") {
           return new Response(
-            "<html><body>Temporarily unavailable</body></html>",
+            "<html><body><h1>Przerwa techniczna</h1></body></html>",
           );
         }
         // A unit fixture for the base parser's heading-only acceptance.
         return new Response(
           postId === "101"
-            ? "<h1>Rozhodnutí Nejvyššího soudu ze dne 01.01.2004, sp. zn. Ts 1/2003</h1>"
+            ? CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE
             : czNsSbirkaRecordedPage("9586"),
         );
       },
@@ -614,6 +617,33 @@ describe("the sitemap walk", () => {
     ).toEqual(["101", "102"]);
     expect(detailRequests(served)).toHaveLength(3);
   });
+
+  test("an unkeyable entry is a failed read instead of a counted omission", async () => {
+    testFetchState.set(
+      asFetchMock(async () => new Response(czNsSbirkaRecordedPage("9586"))),
+    );
+    const read = await readCzNsSbirkaEntry("invalid", "held-cursor", undefined);
+    expect(read.isErr() && read.error).toMatchObject({
+      stopKind: "adapter_error",
+      cursor: "held-cursor",
+      message: "Collection listing invalid could not be keyed",
+    });
+  });
+
+  test.each(CZ_NS_SBIRKA_RECORDINGS)(
+    "recorded entry %s passes the detail reader with its original fingerprint",
+    async (postId) => {
+      const body = czNsSbirkaRecordedPage(postId);
+      testFetchState.set(asFetchMock(async () => new Response(body)));
+      const read = (
+        await readCzNsSbirkaEntry(postId, null, undefined)
+      ).unwrap();
+      const parsedRecording =
+        buildCzNsSbirkaDecision({ postId, detailHtml: body }) ??
+        panic("Expected the captured collection entry");
+      expect(read).toEqual({ type: "built", decision: parsedRecording });
+    },
+  );
 
   test.each(["verified challenge header", "document refusal"] as const)(
     "reconciles an entry with %s without requesting its suffix",

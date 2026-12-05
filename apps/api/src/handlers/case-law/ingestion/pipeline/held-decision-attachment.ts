@@ -35,7 +35,6 @@ import {
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
   clearIngestionFailureEvidenceTx,
-  INGESTION_PARK_KIND,
   type IngestionFailureEvidenceError,
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
@@ -55,6 +54,7 @@ import {
   heldDecisionEcliIdentity,
   readHeldDecisionCandidates,
 } from "@/api/lib/case-law/held-decision-candidate-query";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";

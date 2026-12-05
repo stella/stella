@@ -18,6 +18,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -50,64 +51,9 @@ const redisKeySlot = (key: string) => {
 
 const createGateClock = () => {
   let now = 0;
-  const values = new Map<string, number>();
   const waiting: { until: number; resolve: () => void }[] = [];
   const sleeps: number[] = [];
-  const commands: string[][] = [];
-  const redis = {
-    send: (_command: string, args: string[]) => {
-      commands.push(args);
-      const keyCount = Number(args.at(1));
-      const key = args.at(2);
-      if (key === undefined) {
-        throw new Error("Gate command has no key");
-      }
-      // Model Redis replies against a shared clock to exercise scheduling; this fake does not execute Lua.
-      if (key.endsWith(":cooldown")) {
-        if (args.at(0)?.includes("return untilAt > now")) {
-          const deadline = values.get(key) ?? now;
-          return deadline > now ? deadline : 0;
-        }
-        const duration = args.at(3);
-        const until = Math.max(
-          values.get(key) ?? now,
-          duration === undefined ? now : now + Number(duration),
-        );
-        values.set(key, until);
-        return duration === undefined ? Math.max(0, until - now) : until;
-      }
-      const cooldownKey = keyCount === 3 ? args.at(3) : undefined;
-      const dispatchKey = keyCount === 3 ? args.at(4) : undefined;
-      const interval = Number(args.at(2 + keyCount));
-      const nextAdmission = Math.max(
-        cooldownKey === undefined ? now : (values.get(cooldownKey) ?? now),
-        dispatchKey === undefined ? now : (values.get(dispatchKey) ?? now),
-      );
-      const slot = Math.max(now, values.get(key) ?? now, nextAdmission);
-      const markDispatch = () => {
-        if (dispatchKey !== undefined) {
-          values.set(dispatchKey, now + interval);
-        }
-      };
-      if (args.at(0)?.includes("return 1")) {
-        if (slot > now) {
-          return 0;
-        }
-        values.set(key, now + interval);
-        markDispatch();
-        return 1;
-      }
-      if (args.at(-1) === "recheck" && nextAdmission <= now) {
-        markDispatch();
-        return 0;
-      }
-      values.set(key, slot + interval);
-      if (slot === now) {
-        markDispatch();
-      }
-      return slot - now;
-    },
-  };
+  const { redis, commands } = publisherGateRedisFixture(() => now);
   const dependencies = {
     redis: () => redis,
     sleep: async (durationMs: number) => {
@@ -125,10 +71,10 @@ const createGateClock = () => {
     sleeps,
     commands,
     now: () => now,
-    advanceTo: (time: number) => {
+    advanceTo: (time: number, earlyBy = 0) => {
       now = time;
       for (const sleeper of waiting.splice(0)) {
-        if (sleeper.until <= now) {
+        if (sleeper.until <= now + earlyBy) {
           sleeper.resolve();
         } else {
           waiting.push(sleeper);
@@ -393,6 +339,47 @@ describe("a publisher cooldown shared across workers", () => {
     }
     await Promise.all(workers);
   });
+
+  test.each([0, 5000])(
+    "ten shared bookings keep their slots across wake jitter and cooldown %i",
+    async (cooldownMs) => {
+      const clock = createGateClock();
+      const sends: number[] = [];
+      if (cooldownMs > 0) {
+        expect(
+          await createPublisherRequestSlot(CONFIG, clock.dependencies).defer(
+            cooldownMs,
+          ),
+        ).toBe(cooldownMs);
+      }
+      const workers = Array.from({ length: 10 }, async () => {
+        await createPublisherRequestSlot(CONFIG, clock.dependencies)();
+        sends.push(clock.now());
+      });
+      await settleMicrotasks();
+      const firstSleeper = cooldownMs > 0 ? 0 : 1;
+      expect(clock.commands).toHaveLength(cooldownMs > 0 ? 11 : 10);
+      for (let index = firstSleeper; index < 10; index += 1) {
+        const slot = cooldownMs + index * CONFIG.intervalMs;
+        if (index % 2 === 0) {
+          clock.advanceTo(slot - 1, 1);
+          await settleMicrotasks();
+          expect(sends).toHaveLength(index);
+          expect(clock.sleeps.at(-1)).toBe(index === 0 ? 1 : 2);
+        }
+        clock.advanceTo(slot + 1);
+        await settleMicrotasks();
+        expect(sends).toHaveLength(index + 1);
+      }
+      await Promise.all(workers);
+      expect(sends).toEqual(
+        Array.from({ length: 10 }, (_, index) =>
+          index < firstSleeper ? 0 : cooldownMs + index * CONFIG.intervalMs + 1,
+        ),
+      );
+      expect(clock.commands).toHaveLength(cooldownMs > 0 ? 26 : 23);
+    },
+  );
 
   test("a publisher cooldown leaves another publisher's gate open", async () => {
     const clock = createGateClock();

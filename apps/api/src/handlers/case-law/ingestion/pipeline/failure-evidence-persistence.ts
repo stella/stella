@@ -35,7 +35,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence";
 import type { SafeId } from "@/api/lib/branded-types";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
-import type { IngestionFailureIdentityKind } from "@/api/lib/case-law/ingestion-failure-identity";
+import {
+  INGESTION_PARK_KIND,
+  type IngestionFailureIdentityKind,
+} from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 
@@ -51,20 +54,6 @@ export class IngestionFailureEvidenceError extends TaggedError(
   }
 }
 
-/** Park kinds the pipeline records for review. */
-export const INGESTION_PARK_KIND = {
-  /** A declared record's publisher identity names no consistent host. */
-  HELD_IDENTITY_CONFLICT: "held-identity-conflict",
-  /** The listing identifies the record, but its unread detail names the court. */
-  UNREAD_DETAIL: "unread-detail",
-  /**
-   * An observation whose identity a republication link points at another
-   * source's decision. No automatic consumer: an operator resolves it, for
-   * example by linking the pair again with this source's row canonical.
-   */
-  FOREIGN_OWNER: "foreign-owner",
-} as const;
-
 /** Which of a record's parked inputs the evidence keeps. */
 export const FAILURE_EVIDENCE_RETENTION = {
   /** Every distinct payload the record was parked with. */
@@ -78,53 +67,46 @@ type FailureEvidenceRetention =
 
 type FailureEvidenceRow = typeof caseLawIngestionFailureEvidence.$inferInsert;
 
+type FailureEvidenceIdentity = {
+  sourceId: SafeId<"caseLawSource">;
+  sourceDocumentId: string;
+};
+
 /** Clear retained inputs after canonical attachment or a host's withdrawal. */
 export const clearIngestionFailureEvidenceTx = async (
   tx: Transaction,
-  {
-    sourceId,
-    sourceDocumentId,
-  }: { sourceId: SafeId<"caseLawSource">; sourceDocumentId: string },
+  { sourceId, sourceDocumentId }: FailureEvidenceIdentity,
+  unreadThrough?: bigint,
 ): Promise<void> => {
+  const evidence = caseLawIngestionFailureEvidence;
+  const unreadOnly =
+    unreadThrough === undefined
+      ? undefined
+      : and(
+          eq(evidence.errorType, INGESTION_PARK_KIND.UNREAD_DETAIL),
+          lte(evidence.observationOrder, unreadThrough),
+        );
   // audit: skip — ingestion lifecycle for retained publisher inputs
   await tx
-    .delete(caseLawIngestionFailureEvidence)
+    .delete(evidence)
     .where(
       and(
-        eq(caseLawIngestionFailureEvidence.sourceId, sourceId),
-        eq(caseLawIngestionFailureEvidence.sourceDocumentId, sourceDocumentId),
+        eq(evidence.sourceId, sourceId),
+        eq(evidence.sourceDocumentId, sourceDocumentId),
+        unreadOnly,
       ),
     );
 };
 
-/** Clear the unread listing superseded by a complete decision write. */
+/** Clear only the unread listing superseded by a complete decision write. */
 export const clearUnreadDetailEvidenceTx = async (
   tx: Transaction,
   {
-    sourceId,
-    sourceDocumentId,
     observationOrder,
-  }: {
-    sourceId: SafeId<"caseLawSource">;
-    sourceDocumentId: string;
-    observationOrder: bigint;
-  },
-): Promise<void> => {
-  // audit: skip — a complete ingestion observation replaces its own unread listing evidence
-  await tx
-    .delete(caseLawIngestionFailureEvidence)
-    .where(
-      and(
-        eq(caseLawIngestionFailureEvidence.sourceId, sourceId),
-        eq(caseLawIngestionFailureEvidence.sourceDocumentId, sourceDocumentId),
-        eq(
-          caseLawIngestionFailureEvidence.errorType,
-          INGESTION_PARK_KIND.UNREAD_DETAIL,
-        ),
-        lte(caseLawIngestionFailureEvidence.observationOrder, observationOrder),
-      ),
-    );
-};
+    ...identity
+  }: FailureEvidenceIdentity & { observationOrder: bigint },
+): Promise<void> =>
+  await clearIngestionFailureEvidenceTx(tx, identity, observationOrder);
 
 /** A takedown serializes with the same decision lock before dropping evidence. */
 const protectFailureEvidenceTx = async (

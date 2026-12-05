@@ -22,9 +22,9 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { INGESTION_PARK_KIND } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import { ecliKeysMatchSql } from "@/api/lib/case-law/case-number-match-key";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
 import {
   HELD_DECISION_ATTACHMENTS,

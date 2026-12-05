@@ -84,6 +84,7 @@ import type {
   EmptyAst,
   IngestionResult,
   ListingIdentity,
+  PageUnreadListedItem,
   ReconciliationBuildOutcome,
   ReconciliationSlicePage,
   ReconciliationSlicePageOptions,
@@ -1423,7 +1424,7 @@ const groupEcjVariants = (
       ),
   );
 
-type EcjPartRead = { cooldownStarted: boolean };
+type EcjPartRead = { refusal?: ReturnType<typeof pendingEcjPartOutcome> };
 
 type BuildPendingVariantOptions = {
   bindings: readonly SparqlResult[];
@@ -1443,7 +1444,7 @@ const buildPendingVariant = async ({
       break;
     }
     const decision = await buildLiveDecision(binding, signal, partRead);
-    if (partRead.cooldownStarted) {
+    if (partRead.refusal !== undefined) {
       return decision;
     }
     if (decision === undefined) {
@@ -1498,7 +1499,7 @@ export const fetchDecisionsByCelex = async ({
     const lang = toEcjLanguage(language.value);
     return lang !== undefined && (!languages || languages.includes(lang));
   });
-  const partRead = { cooldownStarted: false };
+  const partRead: EcjPartRead = {};
   for (const variantBindings of groupEcjVariants(selectedBindings)) {
     const decision = await buildPendingVariant({
       bindings: variantBindings,
@@ -1508,7 +1509,7 @@ export const fetchDecisionsByCelex = async ({
     if (decision !== undefined) {
       decisions.push(decision);
     }
-    if (partRead.cooldownStarted) {
+    if (partRead.refusal !== undefined) {
       break;
     }
   }
@@ -2940,12 +2941,9 @@ export const readEcjFormexArchive = async (
   return encodeEcjFormexArchive(entries);
 };
 
-const isEcjAuthenticationStatus = (status: number): boolean =>
-  status === 401 || status === 403;
-
-const isRetryableEcjPartRefusal = (error: unknown): boolean =>
-  error instanceof PublisherRateLimitRefusalError &&
-  isEcjAuthenticationStatus(error.status);
+const isEcjPartRefusal = (error: unknown): boolean =>
+  error instanceof AdapterFetchError &&
+  error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL;
 
 const pendingEcjPartOutcome = (error: unknown) =>
   storedReadUnavailable({
@@ -3014,14 +3012,14 @@ const buildLiveDecision = async (
       });
       signal.throwIfAborted();
       const noticeResult = noticeAttempt.andThen((result) => result);
-      const noticeCooldown =
-        noticeResult.isErr() && isRetryableEcjPartRefusal(noticeResult.error);
-      if (noticeCooldown && partRead !== undefined) {
-        partRead.cooldownStarted = true;
+      const noticeRefused =
+        noticeResult.isErr() && isEcjPartRefusal(noticeResult.error);
+      if (noticeResult.isErr() && noticeRefused && partRead !== undefined) {
+        partRead.refusal = pendingEcjPartOutcome(noticeResult.error);
       }
       if (
         noticeResult.isErr() &&
-        !noticeCooldown &&
+        !noticeRefused &&
         (!(noticeResult.error instanceof PublisherPageError) ||
           noticeResult.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL)
       ) {
@@ -3043,19 +3041,12 @@ const buildLiveDecision = async (
                 catch: (cause) => cause,
               })
             ).andThen((result) => result);
-      const formexCooldown =
-        formexRead?.status === "error" &&
-        isRetryableEcjPartRefusal(formexRead.error);
-      if (formexCooldown && partRead !== undefined) {
-        partRead.cooldownStarted = true;
-      }
       if (
         formexRead?.status === "error" &&
-        formexRead.error instanceof AdapterFetchError &&
-        formexRead.error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL &&
-        !formexCooldown
+        isEcjPartRefusal(formexRead.error) &&
+        partRead !== undefined
       ) {
-        return Result.err(formexRead.error);
+        partRead.refusal = pendingEcjPartOutcome(formexRead.error);
       }
       signal.throwIfAborted();
       return Result.ok({
@@ -4013,11 +4004,11 @@ const ecjListedCourt = (binding: SparqlResult): string | undefined => {
  */
 const ecjListingOnlyRow = (
   binding: SparqlResult,
+  court = ecjListedCourt(binding),
 ): UnreadListedItem["listing"] | undefined => {
   const celex = binding.celex.value;
   const ecli = binding.ecli.value;
   const lang = toEcjLanguage(binding.language.value);
-  const court = ecjListedCourt(binding);
   if (lang === undefined || court === undefined) {
     return undefined;
   }
@@ -4102,7 +4093,7 @@ const ecjUnreadVariant = (
     return undefined;
   }
   const listing = variant.bindings
-    .map(ecjListingOnlyRow)
+    .map((binding) => ecjListingOnlyRow(binding))
     .find((row) => row !== undefined);
   if (listing === undefined) {
     return undefined;
@@ -4134,14 +4125,12 @@ type EcjCrawledVariants =
   | {
       type: "settled";
       decisions: IngestionResult[];
-      unreadItems: UnreadListedItem[];
+      unreadItems: PageUnreadListedItem[];
       itemBuildFailures: number;
       /** The last variant settled, in key order; `undefined` when none was. */
       settledThrough: string | undefined;
       /** Whether every variant handed in was settled. */
       complete: boolean;
-      /** A part read recorded a publisher cooldown during this walk. */
-      cooldownStarted: boolean;
     }
   /** A failure no variant carries, which stops the page where it is seen. */
   | { type: "failed"; error: unknown };
@@ -4175,13 +4164,13 @@ const crawlEcjVariants = async ({
   signal,
 }: CrawlEcjVariantsOptions): Promise<EcjCrawledVariants> => {
   const decisions: IngestionResult[] = [];
-  const collectedUnread: UnreadListedItem[] = [];
+  const collectedUnread: PageUnreadListedItem[] = [];
   let itemBuildFailures = 0;
   let settledThrough: string | undefined;
-  const partRead = { cooldownStarted: false };
+  const partRead: EcjPartRead = {};
   const crawled = (
     complete: boolean,
-    extraUnread: UnreadListedItem[] = [],
+    extraUnread: PageUnreadListedItem[] = [],
   ): EcjCrawledVariants => ({
     type: "settled",
     decisions,
@@ -4189,7 +4178,6 @@ const crawlEcjVariants = async ({
     itemBuildFailures,
     settledThrough,
     complete,
-    cooldownStarted: partRead.cooldownStarted,
   });
   for (const variant of variants) {
     if (signal.aborted) {
@@ -4212,6 +4200,28 @@ const crawlEcjVariants = async ({
         }),
       catch: (cause) => cause,
     });
+    if (partRead.refusal !== undefined) {
+      const built = attempted.isOk() ? attempted.value : undefined;
+      if (built?.type === "built" && built.value !== undefined) {
+        decisions.push(built.value);
+      } else {
+        const listing = variant.bindings
+          .map((binding) =>
+            ecjListingOnlyRow(binding, ecjListedCourt(binding) ?? ""),
+          )
+          .find((row) => row !== undefined);
+        if (listing !== undefined) {
+          collectedUnread.push({
+            listing,
+            outcome: { type: "deferred-part", cause: partRead.refusal.cause },
+          });
+        } else {
+          itemBuildFailures++;
+        }
+      }
+      settledThrough = variant.key;
+      return crawled(variant === variants.at(-1));
+    }
     if (Result.isError(attempted)) {
       if (budgetSpent(signal)) {
         return crawled(false);
@@ -4230,10 +4240,10 @@ const crawlEcjVariants = async ({
       if (
         built.type === "built" &&
         built.value === undefined &&
-        (budgetSpent(signal) || partRead.cooldownStarted)
+        budgetSpent(signal)
       ) {
-        // A budget or cooldown can cut the build short before it tries every
-        // manifestation. Leave that variant for the next walk.
+        // A build the budget cut short can come back empty before trying
+        // every manifestation. Leave that variant for the next walk.
         return crawled(false);
       }
       if (built.type === "item_build_failed") {
@@ -4243,9 +4253,6 @@ const crawlEcjVariants = async ({
         decisions.push(built.value);
       }
       settledThrough = variant.key;
-      if (partRead.cooldownStarted) {
-        return crawled(variant === variants.at(-1));
-      }
     }
   }
   return crawled(true);
@@ -4320,9 +4327,6 @@ const crawlEcjPage = async ({
 
   if (!crawled.complete || variants.length < pending.length) {
     if (crawled.settledThrough === undefined) {
-      if (crawled.cooldownStarted) {
-        return { type: "page", page: { ...page, nextCursor: cursor ?? date } };
-      }
       // Nothing on this page settled, so there is no progress to keep and the
       // page fails where it stopped.
       return {

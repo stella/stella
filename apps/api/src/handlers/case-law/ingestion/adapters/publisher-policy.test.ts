@@ -17,6 +17,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 
 import { publisherGateKeys } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -352,35 +353,11 @@ describe("a run-scoped publisher rate limit", () => {
 
   const createGateClock = () => {
     let now = 0;
-    let nextSlot = 0;
-    let cooldownUntil = 0;
-    let dispatchAt = 0;
-    const reservations: string[][] = [];
+    const { redis, bookings: reservations } = publisherGateRedisFixture(
+      () => now,
+    );
     const dependencies = {
-      redis: () => ({
-        send: (_command: string, args: string[]) => {
-          if (args.at(1) === "3") {
-            const intervalMs = Number(args.at(5));
-            const nextAdmission = Math.max(cooldownUntil, dispatchAt);
-            if (args.at(-1) === "recheck" && nextAdmission <= now) {
-              dispatchAt = now + intervalMs;
-              return 0;
-            }
-            const slot = Math.max(now, nextSlot, nextAdmission);
-            reservations.push(args);
-            nextSlot = slot + intervalMs;
-            if (slot === now) {
-              dispatchAt = now + intervalMs;
-            }
-            return slot - now;
-          }
-          if (args.length === 4) {
-            cooldownUntil = Math.max(cooldownUntil, now + Number(args.at(-1)));
-            return cooldownUntil;
-          }
-          return cooldownUntil > now ? cooldownUntil : 0;
-        },
-      }),
+      redis: () => redis,
       sleep: async (durationMs: number) => {
         now += durationMs;
       },
@@ -539,34 +516,9 @@ describe("a run-scoped publisher rate limit", () => {
 
 test("crawl and completion share one EU request per second", async () => {
   let now = 0;
-  const nextByKey = new Map<string, number>();
-  const dispatchByKey = new Map<string, number>();
-  const keys: string[] = [];
+  const { redis, bookings } = publisherGateRedisFixture(() => now);
   const dependencies = {
-    redis: () => ({
-      send: (_command: string, args: string[]) => {
-        if (args.length === 3) {
-          return 0;
-        }
-        const key = args.at(2);
-        if (key === undefined) {
-          return expect.unreachable();
-        }
-        keys.push(key);
-        const dispatchAt = dispatchByKey.get(key) ?? now;
-        const interval = Number(args.at(5));
-        if (args.at(-1) === "recheck" && dispatchAt <= now) {
-          dispatchByKey.set(key, now + interval);
-          return 0;
-        }
-        const slot = Math.max(now, nextByKey.get(key) ?? now, dispatchAt);
-        nextByKey.set(key, slot + interval);
-        if (slot === now) {
-          dispatchByKey.set(key, now + interval);
-        }
-        return slot - now;
-      },
-    }),
+    redis: () => redis,
     sleep: async (durationMs: number) => {
       now += durationMs;
     },
@@ -579,7 +531,7 @@ test("crawl and completion share one EU request per second", async () => {
     starts.push(now);
   }
   expect(starts).toEqual([0, 1000, 2000, 3000]);
-  expect(new Set(keys).size).toBe(1);
+  expect(new Set(bookings.map((args) => args.at(2))).size).toBe(1);
   for (const start of starts) {
     expect(
       starts.filter((time) => time >= start && time < start + 1000),

@@ -1460,7 +1460,7 @@ const CELLAR_RESOURCE = "http://publications.europa.eu/resource/cellar/";
  * Every value is the one Cellar answers with for this decision, so the
  * envelope the guards read is the envelope a crawl of it would store.
  */
-const EU_ECJ_BINDING = {
+export const EU_ECJ_BINDING = {
   ecli: { type: "literal", value: "ECLI:EU:C:2023:951" },
   date: { type: "literal", value: "2023-12-05" },
   celex: { type: "literal", value: EU_ECJ_CELEX },
@@ -3574,6 +3574,10 @@ export const CZ_NS_SBIRKA_RECORDINGS = [
 
 export type CzNsSbirkaRecording = (typeof CZ_NS_SBIRKA_RECORDINGS)[number];
 
+/** Synthetic heading-only entry using the detail wrapper recorded at post 9586. */
+export const CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE =
+  '<section class="detail-section"><h1>Rozhodnutí Nejvyššího soudu ze dne 01.01.2004, sp. zn. Ts 1/2003</h1></section>';
+
 /** One recorded detail page, as the publisher served it. */
 export const czNsSbirkaRecordedPage = (postId: CzNsSbirkaRecording): string =>
   new TextDecoder().decode(
@@ -3652,8 +3656,6 @@ export const czNsSbirkaFixture = (): EnrolledAdapterFixture => ({
             return read.decision;
           case "unread":
             return await unreadBuild(ADAPTER_KEYS.CZ_NS_SBIRKA, read.read);
-          case "unkeyable":
-            return panic("the cz-ns-sbirka fixture built nothing");
           default:
             read satisfies never;
             return panic("Unhandled cz-ns-sbirka fixture build");

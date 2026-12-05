@@ -9,8 +9,12 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
-import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import {
+  type ExistingDecision,
+  lockSourceIdentitiesTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import { clearUnreadDetailEvidenceTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -279,11 +283,15 @@ const advanceUnchangedObservationWatermark = async ({
   observationOrder,
   sourceFingerprintVersion,
   datePolicyBasis,
+  ecjUnreadDetailIdentities,
 }: WatermarkOptions &
-  Pick<DecisionRowWrite, "datePolicyBasis"> & {
+  Pick<DecisionRowWrite, "datePolicyBasis" | "ecjUnreadDetailIdentities"> & {
     sourceFingerprintVersion: number;
   }) =>
   await scopedDb(async (tx) => {
+    if (ecjUnreadDetailIdentities !== undefined) {
+      await lockSourceIdentitiesTx(tx, sourceId, ecjUnreadDetailIdentities);
+    }
     const projectionActive = await lockActiveCorpusProjectionSourceTx(tx, {
       family: "case_law",
       entityId: existing.id,
@@ -333,7 +341,21 @@ const advanceUnchangedObservationWatermark = async ({
         )
         .returning({ id: caseLawDecisions.id })
     ).at(0);
-    if (advanced !== undefined && projectionActive !== null) {
+    if (advanced === undefined) {
+      return undefined;
+    }
+    if (
+      ecjUnreadDetailIdentities !== undefined &&
+      result.sourceDocumentId !== undefined &&
+      result.isListingOnly !== true
+    ) {
+      await clearUnreadDetailEvidenceTx(tx, {
+        sourceId,
+        sourceDocumentId: result.sourceDocumentId,
+        observationOrder,
+      });
+    }
+    if (projectionActive !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: projectionActive,
         subject: { family: "case_law", entityId: existing.id },
@@ -411,7 +433,7 @@ const watermarkMissOutcome = async ({
 
 type ResolveExistingDecisionPolicyOptions = Pick<
   DecisionRowWrite,
-  "datePolicyBasis"
+  "datePolicyBasis" | "ecjUnreadDetailIdentities"
 > & {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
@@ -448,6 +470,7 @@ export const resolveExistingDecisionPolicy = async ({
   sourceFingerprintVersion,
   sourceFingerprintFromStoredRaw,
   datePolicyBasis,
+  ecjUnreadDetailIdentities,
 }: ResolveExistingDecisionPolicyOptions): Promise<AttemptStep | null> => {
   if (
     preservesExistingDetail &&
@@ -556,6 +579,7 @@ export const resolveExistingDecisionPolicy = async ({
       observedAt,
       observationOrder,
       sourceFingerprintVersion,
+      ecjUnreadDetailIdentities,
       ...(datePolicyBasis === undefined ? {} : { datePolicyBasis }),
     });
     if (!watermarkAdvanced) {

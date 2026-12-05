@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 /**
  * The cz-nss listing reconciliation capability, and the parser it keys on.
  *
@@ -40,6 +40,7 @@ import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-ra
 import { parseNssDecisionHtml as uncheckedParseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { Temporal } from "@stll/time";
 
 import {
   buildCzNssDecision as uncheckedBuildCzNssDecision,
@@ -58,6 +59,7 @@ import {
   isNssDocumentPlaceholder,
   readNssRegistryMetadata,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-nss-documents";
+import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { tipWindowSlices } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import {
@@ -76,6 +78,7 @@ import {
 } from "@/api/lib/errors/read-outcome";
 import { isRecord } from "@/api/lib/type-guards";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -1340,68 +1343,116 @@ describe("cz-nss fetchPage", () => {
     setSystemTime();
   });
 
-  test("a refused rich document keeps the settled prefix and holds at that row", async () => {
-    installStub({
-      search: [
-        htmlResponse(
-          searchPage({
-            statedCount: 3,
-            rows: [MUNICIPAL_ROW, REGIONAL_ROW, OPTIONAL_CITATION_ROW],
-          }),
+  test.each(["stored", "failed write"])(
+    "a refused rich document keeps the settled prefix and honors its cooldown (%s)",
+    async (gateWrite) => {
+      installStub({
+        search: [
+          htmlResponse(
+            searchPage({
+              statedCount: 3,
+              rows: [MUNICIPAL_ROW, REGIONAL_ROW, OPTIONAL_CITATION_ROW],
+            }),
+          ),
+        ],
+      });
+      const served = globalThis.fetch;
+      const documents: string[] = [];
+      testFetchState.set(
+        asFetchMock(
+          async (input: string | URL | Request, init?: RequestInit) => {
+            const url = new URL(
+              input instanceof Request ? input.url : String(input),
+            );
+            if (url.pathname.startsWith("/DokumentOriginal/Html/")) {
+              documents.push(url.pathname);
+            }
+            if (
+              url.pathname ===
+              `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`
+            ) {
+              return new Response(null, { headers: { "Retry-After": "60" } });
+            }
+            return await served(input, init);
+          },
         ),
-      ],
-    });
-    const served = globalThis.fetch;
-    const documents: string[] = [];
-    testFetchState.set(
-      asFetchMock(async (input: string | URL | Request, init?: RequestInit) => {
-        const url = new URL(
-          input instanceof Request ? input.url : String(input),
-        );
-        if (url.pathname.startsWith("/DokumentOriginal/Html/")) {
-          documents.push(url.pathname);
-        }
-        if (
-          url.pathname === `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`
-        ) {
-          return new Response(null, { headers: { "Retry-After": "60" } });
-        }
-        return await served(input, init);
-      }),
-    );
+      );
 
-    const page = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
-    expect(page.decisions.map((decision) => decision.sourceDocumentId)).toEqual(
-      [MUNICIPAL_ROW.documentId],
-    );
-    expect(page.nextCursor).toBe(
-      JSON.stringify({
-        date: SLICE,
-        page: 0,
-        heldDocumentId: REGIONAL_ROW.documentId,
-      }),
-    );
-    expect(page.orderedDocumentHold).toMatchObject({
-      state: {
-        documentId: REGIONAL_ROW.documentId,
-        marker: {
-          stopKind: "publisher_refusal",
-          retryAfter: "60",
-          consecutiveCycles: 1,
+      let now = Temporal.Now.instant().epochMilliseconds;
+      const gate = publisherGateRedisFixture(() => now);
+      const dependencies = {
+        redis: () => ({
+          send: async (command: string, args: string[]) => {
+            if (
+              gateWrite === "failed write" &&
+              args[2]?.endsWith(":cooldown") &&
+              args[3] !== undefined
+            ) {
+              return await Promise.reject(
+                new Error("Fixture cooldown write failed"),
+              );
+            }
+            return await gate.redis.send(command, args);
+          },
+        }),
+        sleep: async (ms: number) => {
+          now += ms;
         },
-      },
-      resumeCursor: JSON.stringify({
-        date: SLICE,
-        page: 0,
-        heldDocumentId: REGIONAL_ROW.documentId,
-        resumeAfterHeld: true,
-      }),
-    });
-    expect(documents).toEqual([
-      `/DokumentOriginal/Html/${MUNICIPAL_ROW.documentId}`,
-      `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`,
-    ]);
-  });
+      };
+      const page = (
+        await withPublisherGateFixture(
+          dependencies,
+          async () => await czNssAdapter.fetchPage(`${SLICE}:0`, {}),
+        )
+      ).unwrap();
+      expect(
+        page.decisions.map((decision) => decision.sourceDocumentId),
+      ).toEqual([MUNICIPAL_ROW.documentId]);
+      expect(page.nextCursor).toBe(
+        JSON.stringify({
+          date: SLICE,
+          page: 0,
+          heldDocumentId: REGIONAL_ROW.documentId,
+        }),
+      );
+      expect(page.orderedDocumentHold).toMatchObject({
+        state: {
+          documentId: REGIONAL_ROW.documentId,
+          marker: {
+            stopKind: "publisher_refusal",
+            retryAfter: "60",
+            consecutiveCycles: 1,
+          },
+        },
+        resumeCursor: JSON.stringify({
+          date: SLICE,
+          page: 0,
+          heldDocumentId: REGIONAL_ROW.documentId,
+          resumeAfterHeld: true,
+        }),
+      });
+      expect(documents).toEqual([
+        `/DokumentOriginal/Html/${MUNICIPAL_ROW.documentId}`,
+        `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`,
+      ]);
+      const hold = page.orderedDocumentHold?.state;
+      expect(gate.cooldownUntil() > now).toBe(gateWrite === "stored");
+      const cooling = await withPublisherGateFixture(
+        dependencies,
+        async () =>
+          await czNssAdapter.fetchPage(page.nextCursor, {
+            [ORDERED_DOCUMENT_HOLD_KEY]: hold,
+          }),
+      );
+      expect(cooling.isErr() && cooling.error.stopKind).toBe(
+        "publisher_refusal",
+      );
+      expect(documents).toEqual([
+        `/DokumentOriginal/Html/${MUNICIPAL_ROW.documentId}`,
+        `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`,
+      ]);
+    },
+  );
 
   test.each(["still exists", "no longer exists"] as const)(
     "reopens the first page when a held row moves back and its old page %s",
@@ -1456,6 +1507,10 @@ describe("cz-nss fetchPage", () => {
           heldDocumentId: REGIONAL_ROW.documentId,
         }),
       );
+      const deadline =
+        state?.marker.cooldownUntil ??
+        panic("Expected the publisher's cooldown");
+      setSystemTime(new Date(deadline));
       const resumed = (
         await czNssAdapter.fetchPage(held.nextCursor, {
           [ORDERED_DOCUMENT_HOLD_KEY]: state,
@@ -3140,6 +3195,10 @@ describe("cz-nss reads the portal did not answer", () => {
         documentId: REGIONAL_ROW.documentId,
         marker: { consecutiveCycles: 1, stopKind: "publisher_refusal" },
       });
+      const deadline =
+        state?.marker.cooldownUntil ??
+        panic("Expected the publisher's cooldown");
+      setSystemTime(new Date(deadline));
 
       await withPageBudget(async (spend) => {
         const { detailReads } = spendBudgetAtDetailRead(spendAt, spend, {

@@ -296,7 +296,12 @@ describe("euEcjAdapter.fetchPage", () => {
 
       const result = await ecjAdapter.fetchPage("2024-01-18", {});
       expect(noticeRequests).toBeGreaterThanOrEqual(1);
-      if (status === 400 || status === 401 || status === 403) {
+      if (
+        status === 400 ||
+        status === 401 ||
+        status === 403 ||
+        status === 429
+      ) {
         expect(result.isOk()).toBe(true);
         if (!result.isOk()) {
           throw new TypeError("Expected a completed page after notice refusal");
@@ -306,7 +311,7 @@ describe("euEcjAdapter.fetchPage", () => {
         expect(result.value.nextCursor).toBe("2024-01-19");
         const decision = result.value.decisions.at(0);
         expect(decision?.judges).toBeUndefined();
-        if (status === 401 || status === 403) {
+        if (status === 401 || status === 403 || status === 429) {
           expect(decision?.observationDetail).toBe("secondary-pending");
           expect(decision?.metadata["readOutcome"]).toMatchObject({
             type: "unavailable",
@@ -317,27 +322,6 @@ describe("euEcjAdapter.fetchPage", () => {
             await readPublisherCooldown("cellar-eu"),
           ).toBeGreaterThanOrEqual(requestStartedAt + 60_000);
         }
-        return;
-      }
-      if (status === 429) {
-        expect(noticeRequests).toBe(1);
-        expect(result.isErr()).toBe(true);
-        if (!result.isErr()) {
-          throw new TypeError("Expected the existing notice rate-limit stop");
-        }
-        expect(result.error).toBeInstanceOf(PublisherRateLimitRefusalError);
-        expect(result.error).toMatchObject({
-          cursor: "2024-01-18",
-          httpStatus: status,
-          stopKind: "publisher_refusal",
-          retryAfter: "60",
-        });
-        if (!(result.error instanceof PublisherRateLimitRefusalError)) {
-          throw new TypeError("Expected a typed notice refusal");
-        }
-        expect(await readPublisherCooldown("cellar-eu")).toBe(
-          result.error.cooldownUntilEpochMs,
-        );
         return;
       }
       // A retryable failure is the variant's, carried as unread: the pipeline

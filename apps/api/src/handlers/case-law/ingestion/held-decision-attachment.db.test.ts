@@ -733,6 +733,7 @@ if (!databaseUrl || !runPostgresTests) {
         {
           adapterKey: collectionKey,
           hostVanished: { count: 0, sample: [] },
+          unreadDetail: { count: 0 },
           ownRowsMatchingHost: {
             count: 1,
             sample: [

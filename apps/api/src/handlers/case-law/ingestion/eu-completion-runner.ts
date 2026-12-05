@@ -30,9 +30,11 @@ import {
   isValidCelex,
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
+import { EU_ECJ_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj.metadata-urls";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { printedDecisionJudgesForStorage } from "@/api/handlers/case-law/judges/decision-judges";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
@@ -44,6 +46,7 @@ import {
   readCorpusText,
 } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import {
   readS3ObjectBoundedIfPresent,
@@ -1158,9 +1161,25 @@ const executeCompletionRow = async (
     const existing = yield* Result.await(
       hydrateCompletionStatements({ ...context, row }),
     );
+    const storedCandidate = yield* sanitizeResult(
+      candidate,
+      EU_ECJ_METADATA_URL_SCHEMA,
+    );
+    const candidateBench =
+      storedCandidate.judges === undefined
+        ? undefined
+        : printedDecisionJudgesForStorage(row.id, storedCandidate.judges);
+    if (candidateBench === null) {
+      return Result.err(
+        new CompletionReviewRequired({
+          message:
+            "Completion candidate names judges outside the printed bench format",
+        }),
+      );
+    }
     const protectedResult = protectEcjCompletion({
       existing,
-      candidate,
+      candidate: { ...storedCandidate, judges: candidateBench },
       judges,
     });
     if (protectedResult.type === "review-required") {

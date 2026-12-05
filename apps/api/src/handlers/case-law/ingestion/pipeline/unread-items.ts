@@ -23,8 +23,7 @@ import * as v from "valibot";
 
 import {
   type IngestionResult,
-  type UnreadListedItem,
-  type UnreadOutcome,
+  type PageUnreadListedItem,
   withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -102,14 +101,15 @@ export const loadUnavailableStreaks = ({
 
 /** The outcome as stored under `READ_OUTCOME_METADATA_KEY`. */
 const storedOutcome = (
-  outcome: UnreadOutcome,
+  outcome: PageUnreadListedItem["outcome"],
   consecutiveCycles: number,
 ): StoredReadOutcome => {
   switch (outcome.type) {
     case "unavailable":
+    case "deferred-part":
       return storedReadUnavailable({
         cause: outcome.cause,
-        scope: "document",
+        scope: outcome.type === "deferred-part" ? "part" : "document",
         consecutiveCycles,
       });
     case "refused":
@@ -126,12 +126,12 @@ const storedOutcome = (
 };
 
 const terminalListing = (
-  { listing, outcome }: UnreadListedItem,
+  { listing, outcome }: PageUnreadListedItem,
   consecutiveCycles: number,
 ): IngestionResult =>
   withStoredReadOutcome(listing, storedOutcome(outcome, consecutiveCycles));
 
-const EMPTY_UNREAD_ITEMS: readonly UnreadListedItem[] = [];
+const EMPTY_UNREAD_ITEMS: readonly PageUnreadListedItem[] = [];
 
 export type UnreadPagePlan = {
   /** Rows to store now: refusals, and items whose unavailability is spent. */
@@ -150,7 +150,7 @@ export type UnreadPagePlan = {
  * counting it from zero again would let two items take turns holding it.
  */
 export const planUnreadItems = (
-  items: readonly UnreadListedItem[] | undefined,
+  items: readonly PageUnreadListedItem[] | undefined,
   prior: UnavailableStreaks,
 ): UnreadPagePlan => {
   const terminal: IngestionResult[] = [];
@@ -159,6 +159,7 @@ export const planUnreadItems = (
   for (const item of items ?? EMPTY_UNREAD_ITEMS) {
     switch (item.outcome.type) {
       case "refused":
+      case "deferred-part":
         terminal.push(terminalListing(item, 1));
         break;
       case "unavailable": {

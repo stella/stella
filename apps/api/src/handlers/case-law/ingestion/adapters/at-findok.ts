@@ -1200,8 +1200,8 @@ const listReconciliationPage = async (
       identity: { type: "document", sourceDocumentId: item.dokumentId },
       payload: {
         collection: parts.collection,
-        item,
-      } satisfies FindokListingPayload,
+        item: item.type === "document" ? item.raw : item,
+      },
     })),
     totalPages:
       items.length === 0
@@ -1270,7 +1270,15 @@ const parseListingPayload = (
       },
     };
   }
-  const item = manifestItem(candidate);
+  // Older queued listings include the normalized wrapper. Build from the
+  // publisher row inside it, just as a new listing does.
+  const raw =
+    isRecord(candidate) &&
+    candidate["type"] === "document" &&
+    isRecord(candidate["raw"])
+      ? candidate["raw"]
+      : candidate;
+  const item = manifestItem(raw);
   return item === undefined ? undefined : { collection, item };
 };
 
@@ -1701,12 +1709,23 @@ const buildFindokPageItems = async ({
 
 // Manifest row content excludes snapshot generation, traversal coordinates, and repair aliases.
 const findokListingRevision = (payload: unknown) => {
-  if (!isRecord(payload) || !isRecord(payload["item"])) {
+  const listing = parseListingPayload(payload);
+  if (listing === undefined) {
     return null;
   }
-  const item = payload["item"];
+  const { item } = listing;
+  if (item.type === "quarantine") {
+    return {
+      collection: listing.collection,
+      content: {
+        type: item.type,
+        dokumentId: item.dokumentId,
+        reason: item.reason,
+      },
+    };
+  }
   return {
-    collection: payload["collection"],
+    collection: listing.collection,
     content: {
       type: item["type"],
       appdat: item["appdat"],
@@ -1721,7 +1740,6 @@ const findokListingRevision = (payload: unknown) => {
       pathZip: item["pathZip"],
       stammNr: item["stammNr"],
       titel: item["titel"],
-      reason: item["reason"],
     },
   };
 };

@@ -74,6 +74,7 @@ import {
   READ_OUTCOME_METADATA_KEY,
   readHeldDocumentMarker,
   type StoredReadOutcome,
+  type StoredReadUnavailable,
   storedReadUnavailable,
   type UnavailablePublisherPageCause,
 } from "./read-outcome";
@@ -683,7 +684,7 @@ export type SyncPage = {
    * Listed items whose read did not produce them. The pipeline, not the
    * adapter, decides what each costs the page: see {@link UnreadListedItem}.
    */
-  unreadItems?: readonly UnreadListedItem[] | undefined;
+  unreadItems?: readonly PageUnreadListedItem[] | undefined;
   /** Position before the unread row once the prefix has been applied. */
   unreadItemsHoldCursor?: string | undefined;
   /** One held listing position awaiting a complete document or a canary read. */
@@ -768,6 +769,17 @@ export type UnreadListedItem = {
     isListingOnly: true;
   };
   outcome: UnreadOutcome;
+};
+
+/** An unread page can also leave a part for reconciliation. */
+export type PageUnreadListedItem = Omit<UnreadListedItem, "outcome"> & {
+  outcome:
+    | UnreadOutcome
+    /** A part read stopped the walk, but this identity can retry in reconciliation. */
+    | {
+        readonly type: "deferred-part";
+        readonly cause: StoredReadUnavailable["cause"];
+      };
 };
 
 /** The stored read marker participates in the listing's observation hash. */

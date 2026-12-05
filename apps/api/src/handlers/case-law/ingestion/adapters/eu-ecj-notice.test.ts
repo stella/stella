@@ -384,71 +384,55 @@ describe("notice publication outcomes", () => {
           });
         }),
       );
-      const initial = buildDecision(binding, AbortSignal.timeout(5000));
-      if (status === 429) {
-        const outcome = await Result.tryPromise({
-          try: async () => initial,
-          catch: (error) => error,
+      const incomplete = await buildDecision(
+        binding,
+        AbortSignal.timeout(5000),
+      );
+      expect(incomplete?.metadata["formexCelex"]).toBeUndefined();
+      const incompleteParts = decodeSourceRawEnvelope(
+        incomplete?.sourceRaw ?? "",
+      );
+      if ([401, 403, 408, 429, 500, 503].includes(status)) {
+        expect(incompleteParts?.["formex-state"]).toBe("formex:pending");
+        expect(incomplete?.observationDetail).toBe("secondary-pending");
+        expect(incomplete?.metadata["readOutcome"]).toMatchObject({
+          type: "unavailable",
+          scope: "part",
+          cause: { kind: "status", status },
         });
-        expect(Result.isError(outcome)).toBe(true);
-        if (!Result.isError(outcome)) {
-          throw new TypeError("Expected a Formex fetch failure");
+        if (status === 401 || status === 403 || status === 429) {
+          expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
+            Temporal.Now.instant().epochMilliseconds,
+          );
+          resetPublisherGateFixtures();
         }
-        expect(outcome.error).toBeInstanceOf(PublisherRateLimitRefusalError);
       } else {
-        const incomplete = await initial;
-        expect(incomplete?.metadata["formexCelex"]).toBeUndefined();
-        const incompleteParts = decodeSourceRawEnvelope(
-          incomplete?.sourceRaw ?? "",
+        expect(incompleteParts?.["formex-state"]).toBe(
+          status === 400 ? "formex:refused:400" : "formex:gone",
         );
-        if ([401, 403, 408, 500, 503].includes(status)) {
-          expect(incompleteParts?.["formex-state"]).toBe("formex:pending");
-          expect(incomplete?.observationDetail).toBe("secondary-pending");
-          expect(incomplete?.metadata["readOutcome"]).toMatchObject({
-            type: "unavailable",
-            scope: "part",
-            cause: { kind: "status", status },
-          });
-          if (status === 401 || status === 403) {
-            expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
-              Temporal.Now.instant().epochMilliseconds,
-            );
-            resetPublisherGateFixtures();
-          }
-        } else {
-          expect(incompleteParts?.["formex-state"]).toBe(
-            status === 400 ? "formex:refused:400" : "formex:gone",
-          );
-        }
-        formexStatus = 200;
-        const complete = await buildDecision(
-          binding,
-          AbortSignal.timeout(5000),
+      }
+      formexStatus = 200;
+      const complete = await buildDecision(binding, AbortSignal.timeout(5000));
+      expect(complete?.fulltext).toBe(incomplete?.fulltext);
+      expect(complete?.metadata["formexCelex"]).toBeDefined();
+      expect(complete?.rawHash).not.toBe(incomplete?.rawHash);
+      if (!incomplete) {
+        throw new TypeError("Expected an incomplete Formex decision");
+      }
+      const replayed = await reparse(storedFrom(incomplete.sourceRaw ?? ""));
+      expect(replayed.type).toBe("parsed");
+      if (replayed.type === "parsed") {
+        expect(replayed.result.rawHash).toBe(incomplete.rawHash);
+        expect(replayed.result.observationDetail).toBe(
+          incomplete.observationDetail,
         );
-        expect(complete?.fulltext).toBe(incomplete?.fulltext);
-        expect(complete?.metadata["formexCelex"]).toBeDefined();
-        expect(complete?.rawHash).not.toBe(incomplete?.rawHash);
-        if (!incomplete) {
-          throw new TypeError("Expected an incomplete Formex decision");
-        }
-        const replayed = await reparse(storedFrom(incomplete.sourceRaw ?? ""));
-        expect(replayed.type).toBe("parsed");
-        if (replayed.type === "parsed") {
-          expect(replayed.result.rawHash).toBe(incomplete.rawHash);
-          expect(replayed.result.observationDetail).toBe(
-            incomplete.observationDetail,
-          );
-        }
-        const repeated = await buildDecision(
-          binding,
-          AbortSignal.timeout(5000),
-        );
-        expect(repeated?.rawHash).toBe(complete?.rawHash);
-        formexStatus = 404;
-        const gone = await buildDecision(binding, AbortSignal.timeout(5000));
-        if (![404, 410].includes(status)) {
-          expect(gone?.rawHash).not.toBe(incomplete.rawHash);
-        }
+      }
+      const repeated = await buildDecision(binding, AbortSignal.timeout(5000));
+      expect(repeated?.rawHash).toBe(complete?.rawHash);
+      formexStatus = 404;
+      const gone = await buildDecision(binding, AbortSignal.timeout(5000));
+      if (![404, 410].includes(status)) {
+        expect(gone?.rawHash).not.toBe(incomplete.rawHash);
       }
     },
   );
@@ -457,8 +441,10 @@ describe("notice publication outcomes", () => {
     [
       { part: "notice", status: 401 },
       { part: "notice", status: 403 },
+      { part: "notice", status: 429 },
       { part: "formex", status: 401 },
       { part: "formex", status: 403 },
+      { part: "formex", status: 429 },
     ].flatMap((fault) =>
       (["crawl", "CELEX lookup"] as const).map((walk) => ({ ...fault, walk })),
     ),
@@ -478,7 +464,7 @@ describe("notice publication outcomes", () => {
       };
       const requests: string[] = [];
       testFetchState.set(
-        asFetchMock(async (input) => {
+        asFetchMock(async (input: string | URL | Request) => {
           const url = input instanceof Request ? input.url : String(input);
           if (url.includes("sparql")) {
             requests.push("listing");
@@ -605,7 +591,17 @@ describe("notice publication outcomes", () => {
         }));
       expect(decisions).toEqual([]);
       if (page !== undefined) {
-        expect(page.nextCursor).toBe(cursor);
+        expect(page.nextCursor).toContain(cursor);
+        expect(page.nextCursor).not.toBe(cursor);
+        expect(page.unreadItems).toMatchObject([
+          {
+            listing: { sourceDocumentId: `${CELEX}:en`, isListingOnly: true },
+            outcome: {
+              type: "deferred-part",
+              cause: { kind: "status", status: 403 },
+            },
+          },
+        ]);
       }
       expect(requested).toEqual(["listing", "manifestation", "notice"]);
       expect(await readPublisherCooldown("cellar-eu")).not.toBeNull();
@@ -667,13 +663,15 @@ describe("notice publication outcomes", () => {
 
       const now = Temporal.Now.instant().epochMilliseconds;
       const cursor = binding.date.value.slice(0, 10);
-      const page = await euEcjAdapter.fetchPage(cursor, {});
-      expect(page.isErr() ? page.error : undefined).toMatchObject({
-        stopKind: "publisher_refusal",
-        refusalScope: "part",
-        retryAfter: "259200",
-        cooldownUntil: expect.any(String),
+      const page = (await euEcjAdapter.fetchPage(cursor, {})).unwrap();
+      expect(page.decisions).toHaveLength(1);
+      expect(page.decisions[0]).toMatchObject({
+        sourceDocumentId: `${CELEX}:en`,
+        observationDetail: "secondary-pending",
+        metadata: { readOutcome: { type: "unavailable", scope: "part" } },
       });
+      expect(page.nextCursor).toContain(cursor);
+      expect(page.nextCursor).not.toBe(cursor);
       expect(formexRequests).toBe(1);
       expect(documentRequests).toBe(1);
       expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThanOrEqual(

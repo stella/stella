@@ -96,6 +96,7 @@ import {
   orderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
@@ -105,6 +106,7 @@ import type { CheerioAPI } from "@stll/html";
 // parser-output-unchanged: imports the document AST from its package owner
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { Temporal } from "@stll/time";
 
@@ -4023,6 +4025,20 @@ export const czNssAdapter = defineSourceAdapter({
   },
 
   async fetchPage(cursor, config, signal) {
+    const prior = orderedDocumentHoldState(config);
+    if (prior?.marker.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
+      const held = await readPublisherHold(
+        "nssoud-cz",
+        { adapterKey: ADAPTER_KEYS.CZ_NSS, cursor },
+        prior.marker.cooldownUntil,
+      );
+      if (held.isErr()) {
+        return held;
+      }
+      if (held.value !== null) {
+        return Result.err(held.value);
+      }
+    }
     return await Result.tryPromise({
       try: async () => {
         const readBudget = AbortSignal.timeout(CZ_NSS_PAGE_READ_BUDGET_MS);
@@ -4040,7 +4056,6 @@ export const czNssAdapter = defineSourceAdapter({
           page: requestedPage,
           missingCountAttempts = 0,
         } = checkpoint;
-        const prior = orderedDocumentHoldState(config);
         const cursorFor = (nextDate: string, nextPage: number): string =>
           `${nextDate}:${nextPage}`;
         const today = todayIso();
