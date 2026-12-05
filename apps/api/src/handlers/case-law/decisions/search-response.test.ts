@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
@@ -10,6 +11,10 @@ import {
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
+import {
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+} from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 
 import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
@@ -292,22 +297,86 @@ test("a search hit lists the shown identifiers and counts the rest", () => {
   if (hit === undefined) {
     throw new Error("fixture has a hit");
   }
-  const caseNumber = (index: number) => ({
-    type: "case-number" as const,
+  const docket = Array.from({ length: 40 }, (_, index) => ({
+    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     value: `12-${String(100 + index)}`,
-  });
-  const identifiers = [
-    caseNumber(0),
-    ...Array.from({ length: 355 }, (_, index) => caseNumber(index + 1)),
-  ] as const;
+  }));
+  const reporter = {
+    type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+    value: "999 F.4th 999",
+  };
+  const ecli = {
+    type: DECISION_IDENTIFIER_TYPES.ECLI,
+    value: "ECLI:US:WO:2026:999",
+  };
 
   const [many, one] = projectCaseLawSearchResponse({
     ...fixture,
-    hits: [{ ...hit, identifiers }, hit],
+    hits: [
+      {
+        ...hit,
+        caseNumber: reporter.value,
+        caseNumberType: reporter.type,
+        identifiers: [
+          docket.at(0) ?? panic("fixture has case numbers"),
+          ...docket.slice(1),
+          ecli,
+          reporter,
+        ],
+      },
+      hit,
+    ],
   }).hits;
 
-  expect(many?.identifiers).toEqual(identifiers.slice(0, 32));
-  expect(many?.identifiersOmitted).toBe(356 - 32);
+  expect(many?.identifiers).toEqual([
+    reporter,
+    ecli,
+    ...docket.slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 2),
+  ]);
+  expect(many?.identifiersOmitted).toBe(
+    docket.length + 2 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  );
+  expect(many?.identifiersOmittedByType).toEqual({
+    [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]:
+      docket.length + 2 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  });
   expect(one?.identifiers).toEqual(hit.identifiers);
   expect(one?.identifiersOmitted).toBe(0);
+});
+
+test("the hard identifier cap counts omitted citations and dockets separately", () => {
+  const fixture = responseWithText("text");
+  const hit = fixture.hits.at(0) ?? panic("fixture has a hit");
+  const primary = {
+    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    value: "12-000(L)",
+  };
+  const otherDocket = { ...primary, value: "12-000(CON)" };
+  const citations = Array.from({ length: 33 }, (_, index) => ({
+    type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+    value: `999 F.4th ${String(100 + index)}`,
+  }));
+
+  const response = projectCaseLawSearchResponse({
+    ...fixture,
+    hits: [
+      {
+        ...hit,
+        caseNumber: primary.value,
+        caseNumberType: primary.type,
+        identifiers: [otherDocket, primary, ...citations],
+      },
+    ],
+  });
+  expect(response.hits.at(0)).toMatchObject({
+    identifiers: [
+      primary,
+      ...citations.slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 1),
+    ],
+    identifiersOmitted: 3,
+    identifiersOmittedByType: {
+      [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: 1,
+      [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]: 2,
+    },
+  });
 });

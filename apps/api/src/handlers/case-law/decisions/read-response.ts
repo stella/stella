@@ -18,7 +18,7 @@ import {
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
-  shownDecisionIdentifiers,
+  decisionIdentifierOmissionCountsSchema,
 } from "@stll/legal-ast/decision-identifier";
 import { DECISION_SECTION_TYPES } from "@stll/legal-ast/document-types";
 
@@ -212,7 +212,10 @@ export const readDecisionSuccessResponseSchema = v.object({
     v.maxLength(DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
   ),
   /** Identifiers the decision stores beyond those listed. */
-  identifiersOmitted: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  identifiersOmitted: v.optional(
+    v.pipe(v.number(), v.integer(), v.minValue(1)),
+  ),
+  identifiersOmittedByType: v.optional(decisionIdentifierOmissionCountsSchema),
   court: boundedString(DECISION_READER_TEXT_BYTES.court),
   courtId: nullableBoundedString(DECISION_READER_TEXT_BYTES.courtId),
   courtAbbreviation: nullableBoundedString(
@@ -402,9 +405,11 @@ const projectMetadata = (metadata: Record<string, unknown>) => {
   return Object.fromEntries(entries);
 };
 
-export const projectDecisionReader = (decision: ReadableDecision) => {
+export const projectDecisionReader = ({
+  identifiersOmitted = 0,
+  ...decision
+}: ReadableDecision) => {
   const text = DECISION_READER_TEXT_BYTES;
-  const shown = shownDecisionIdentifiers(decision.identifiers);
   const identifier = (value: (typeof decision.identifiers)[number]) => ({
     ...value,
     value: truncateTextBytes(value.value, DECISION_IDENTIFIER_MAX_LENGTH * 4),
@@ -431,8 +436,8 @@ export const projectDecisionReader = (decision: ReadableDecision) => {
     caseNumber: truncateTextBytes(decision.caseNumber, text.caseNumber),
     slug: nullableText(decision.slug, text.slug),
     ecli: nullableText(decision.ecli, text.ecli),
-    identifiers: shown.identifiers.map(identifier),
-    identifiersOmitted: decision.identifiersOmitted + shown.identifiersOmitted,
+    identifiers: decision.identifiers.map(identifier),
+    ...(identifiersOmitted === 0 ? {} : { identifiersOmitted }),
     court: truncateTextBytes(decision.court, text.court),
     courtId: nullableText(decision.courtId, text.courtId),
     courtAbbreviation: nullableText(

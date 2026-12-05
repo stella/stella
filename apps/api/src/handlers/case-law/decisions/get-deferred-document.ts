@@ -301,6 +301,7 @@ const DECISION_READ_FIELD_KINDS = {
   ecli: DECISION_READ_FIELD_KIND.METADATA,
   identifiers: DECISION_READ_FIELD_KIND.METADATA,
   identifiersOmitted: DECISION_READ_FIELD_KIND.METADATA,
+  identifiersOmittedByType: DECISION_READ_FIELD_KIND.METADATA,
   court: DECISION_READ_FIELD_KIND.METADATA,
   courtId: DECISION_READ_FIELD_KIND.METADATA,
   courtAbbreviation: DECISION_READ_FIELD_KIND.METADATA,
@@ -365,7 +366,12 @@ const decisionReadMetadata = (
   slug: read.slug,
   ecli: read.ecli,
   identifiers: read.identifiers,
-  identifiersOmitted: read.identifiersOmitted,
+  ...(read.identifiersOmitted === undefined
+    ? {}
+    : { identifiersOmitted: read.identifiersOmitted }),
+  ...(read.identifiersOmittedByType === undefined
+    ? {}
+    : { identifiersOmittedByType: read.identifiersOmittedByType }),
   court: read.court,
   courtId: read.courtId,
   courtAbbreviation: read.courtAbbreviation,

@@ -47,7 +47,8 @@ import {
   type DecisionIdentifiers,
   decisionIdentifierSchema,
   type DecisionPrimaryReferenceType,
-  splitCaseNumberList,
+  type DocketRemark,
+  readCaseNumberList,
 } from "@stll/legal-ast/decision-identifier";
 
 import { normalizeDecisionIdentifierIn } from "@/api/handlers/case-law/ingestion/citation-extractor";
@@ -153,6 +154,7 @@ type ReferencePlan = {
   readonly caseNumber: string;
   readonly caseNumberType: DecisionPrimaryReferenceType;
   readonly identifiers: DecisionIdentifiers;
+  readonly docketRemarks: readonly DocketRemark[];
 };
 
 /**
@@ -188,9 +190,10 @@ const planReferences = (
   const reporters = ofType(DECISION_IDENTIFIER_TYPES.REPORTER_CITATION);
   const neutrals = ofType(DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION);
   // A consolidated docket lists many case numbers; each is its own identifier.
-  const docket: DecisionIdentifier[] = splitCaseNumberList(
+  const { numbers, remarks } = readCaseNumberList(
     admitted.record.docket.docket_number,
-  )
+  );
+  const docket: DecisionIdentifier[] = numbers
     .filter(hasVisibleText)
     .map((value) => ({ type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value }));
 
@@ -256,6 +259,7 @@ const planReferences = (
         ? primary.type
         : DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     identifiers: [primary, ...distinct.slice(1)],
+    docketRemarks: remarks,
   });
 };
 
@@ -502,7 +506,9 @@ export type CourtListenerDecisionPlan = {
     type: AdmittedOpinion["type"];
   }[];
   scdbPresent: boolean;
-  metadata: ReturnType<typeof planMetadata>;
+  metadata: ReturnType<typeof planMetadata> & {
+    docketRemarks?: readonly DocketRemark[];
+  };
   rawHash: string;
   sourceRaw: string;
   sourceRawContentType: string;
@@ -544,13 +550,16 @@ const decisionPlan = (
   }
 
   const { judges, unresolved } = planJudges(admitted, ordered);
+  const { caseNumber, caseNumberType, identifiers, docketRemarks } = references;
   return {
     sourceDocumentId: admitted.clusterId,
     country: COUNTRY,
     language: LANGUAGE,
     courtId: court.id,
     court: court.canonicalName,
-    ...references,
+    caseNumber,
+    caseNumberType,
+    identifiers,
     decisionDate: decisionDate ?? undefined,
     sourceUrl: `${CASE_PAGE_ORIGIN}/opinion/${admitted.clusterId}/${slug}`,
     documentUrl,
@@ -567,7 +576,10 @@ const decisionPlan = (
       type,
     })),
     scdbPresent: hasVisibleText(cluster.scdb_id),
-    metadata: planMetadata(admitted, ordered, unresolved),
+    metadata: {
+      ...planMetadata(admitted, ordered, unresolved),
+      ...(docketRemarks.length === 0 ? {} : { docketRemarks }),
+    },
     rawHash: courtListenerRawHash(admitted.record),
     sourceRaw: encodeCourtListenerRaw(admitted.record),
     sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,

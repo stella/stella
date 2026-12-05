@@ -21,6 +21,7 @@ import {
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
+  decisionIdentifierOmissionCountsSchema,
   type DecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 
@@ -284,6 +285,9 @@ export const searchDecisionsSuccessResponseSchema = v.object({
         identifiers: decisionIdentifiersSchema,
         /** Identifiers the decision stores beyond those listed. */
         identifiersOmitted: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        identifiersOmittedByType: v.optional(
+          decisionIdentifierOmissionCountsSchema,
+        ),
         court: boundedString(bytes.court),
         /**
          * The court's short form, null where nothing states one. A reader

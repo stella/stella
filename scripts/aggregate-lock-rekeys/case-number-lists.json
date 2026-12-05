@@ -6,6 +6,12 @@
     "reason": "The bootstrap identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one."
   },
   {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
+    "from": "481a28265925f09abab434e08f025ca514464412db224685a0adc44dc44b49ca",
+    "to": "4e1c881022f10e6a4f3945d9078e2a394f6394f69dae401917336bad4c12b94f",
+    "reason": "The bootstrap canonical row read adds the primary reference type to its selected fields while retaining the same shared lock, predicates, ordering and row bound."
+  },
+  {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "from": "bfd2a0c0b04f98deff8ecb1f83f25e21706d045b283cfdd3facfe03a8601d967",
     "to": "01460773eb1f4bd6d251a4c6646ae17be9f03dccf9e3bebd32ed5d9495f27e70",

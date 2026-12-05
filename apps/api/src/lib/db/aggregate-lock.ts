@@ -4520,6 +4520,7 @@ const caseLawProjectionCanonicalColumns = (
   contentHash: decisions.contentHash,
   redactedAt: decisions.redactedAt,
   caseNumber: decisions.caseNumber,
+  caseNumberType: decisions.caseNumberType,
   court: decisions.court,
   courtId: decisions.courtId,
   decisionDate: decisions.decisionDate,

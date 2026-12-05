@@ -264,6 +264,7 @@ export const DOCKET_FIELDS = {
   case_name: RESTATED,
   case_name_full: RESTATED,
   slug: RESTATED,
+  // Its number list feeds identifiers and any published term or date feeds docketRemarks.
   docket_number: result("identifiers"),
   docket_number_core: meta("docketNumberCore"),
   pacer_case_id: TRIAL,

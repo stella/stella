@@ -1103,6 +1103,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       ecli: decision.ecli,
     });
 
+    const shown = shownDecisionIdentifiers(
+      decisionIdentifierProjection(decision.identifiers, decision),
+      decision,
+    );
+
     return withResolvedDecisionBody(
       {
         ...decisionTextCompletionReasons({ type: "eligible" }),
@@ -1116,10 +1121,13 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         caseNumberType: decision.caseNumberType,
         slug: decision.slug,
         ecli: decision.ecli,
-        // Every stored identifier finds the decision; a read shows the first.
-        ...shownDecisionIdentifiers(
-          decisionIdentifierProjection(decision.identifiers, decision),
-        ),
+        identifiers: shown.identifiers,
+        ...(shown.identifiersOmitted === 0
+          ? {}
+          : {
+              identifiersOmitted: shown.identifiersOmitted,
+              identifiersOmittedByType: shown.identifiersOmittedByType,
+            }),
         court: decision.court,
         courtId: decision.courtId,
         courtAbbreviation: presentation.courtAbbreviation,

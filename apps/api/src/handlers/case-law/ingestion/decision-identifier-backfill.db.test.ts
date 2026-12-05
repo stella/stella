@@ -2,7 +2,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+} from "@stll/legal-ast/decision-identifier";
 
 import type { Transaction } from "@/api/db/root";
 import {
@@ -24,7 +27,6 @@ import {
 import {
   DECISION_IDENTIFIER_BACKFILL_VERSION,
   DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS,
-  MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE,
   reconcileDecisionIdentifiersStep,
   runDecisionIdentifierBackfill,
   verifyDecisionIdentifierBackfill,
@@ -462,17 +464,51 @@ test("a declared alias keyed by its jurisdiction's rule is not counted as drift"
   expect(repaired.verification.gaps.decisionIdentifierMismatches).toBe(0);
 });
 
-test("rejects a batch that could exceed PostgreSQL's bind-parameter limit", async () => {
-  expect(MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE).toBe(31);
+test("projects all 512 typed identifiers with a full backfill page allowance", async () => {
+  const fullDecisionId = createSafeId<"caseLawDecision">();
+  const docket = (index: number) => ({
+    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    value: `91-${String(1000 + index)}`,
+  });
+  const primary = docket(0);
+  const aliases = Array.from(
+    { length: DECISION_IDENTIFIER_STORED_MAX_COUNT - 1 },
+    (_, index) => docket(index + 1),
+  );
+  await standUpDecision({
+    id: fullDecisionId,
+    sourceId,
+    caseNumber: primary.value,
+    court: "Synthetic appellate court",
+    courtId: "scotus",
+    country: "USA",
+    language: "en",
+    slug: "identifier-backfill-storage-cap",
+    languageGroupKey: "identifier-backfill-storage-cap",
+    metadata: storeDecisionIdentifiersInMetadata({}, [primary, ...aliases]),
+  });
+
+  await runDecisionIdentifierBackfill(rootDb(), { batchSize: 500 });
+
+  const stored = await db
+    .select({ value: caseLawDecisionIdentifiers.value })
+    .from(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, fullDecisionId));
+  expect(stored.map(({ value }) => value).toSorted()).toEqual(
+    [primary, ...aliases].map(({ value }) => value).toSorted(),
+  );
+});
+
+test("rejects a batch larger than the bounded backfill page", async () => {
   const outcome: unknown = await runDecisionIdentifierBackfill(rootDb(), {
-    batchSize: 32,
+    batchSize: 501,
   }).then(
     () => null,
     (error: unknown) => error,
   );
   expect(outcome).toMatchObject({
     message:
-      "Decision identifier backfill batch size must be an integer from 1 to 31",
+      "Decision identifier backfill batch size must be an integer from 1 to 500",
   });
 });
 

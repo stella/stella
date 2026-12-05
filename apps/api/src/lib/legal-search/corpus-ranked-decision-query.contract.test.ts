@@ -121,6 +121,7 @@ const documentsOf = ({
     },
     vacatedFrom: null,
     caseNumber: "",
+    identifiersOmitted: 0,
     identifiers: [],
     court: "",
     courtId: null,

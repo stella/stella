@@ -1,3 +1,4 @@
+// parser-output-unchanged: the new docket prefix is read only in the separately versioned USA scope.
 /**
  * The words a decision prints before a case number, in one place.
  *
@@ -64,3 +65,23 @@ export const stripCitationPrefix = (text: string): string => {
     LEADING_CITATION_PREFIX.exec(trimmed)?.groups?.["caseNumber"];
   return caseNumber === undefined ? trimmed : caseNumber.trim();
 };
+
+/** Printed docket labels, ordered from the longer prefix to its short form. */
+export const US_DOCKET_LABELS = [
+  "Docket No.",
+  "Docket",
+  "Nos.",
+  "No.",
+] as const;
+
+const US_DOCKET_LABEL_SOURCE = US_DOCKET_LABELS.map((label) =>
+  label
+    .replaceAll(".", () => String.raw`\.?`)
+    .replaceAll(" ", () => String.raw`\s+`),
+).join("|");
+export const US_DOCKET_PREFIX_SOURCE = String.raw`(?:${US_DOCKET_LABEL_SOURCE})\s*:?\s*(?=\p{Nd})`;
+const LEADING_US_DOCKET_LABEL = new RegExp(`^${US_DOCKET_PREFIX_SOURCE}`, "iu");
+
+/** Read the bare docket behind these labels for any supplied text. */
+export const stripUsDocketPrefix = (text: string): string =>
+  text.trim().replace(LEADING_US_DOCKET_LABEL, "");

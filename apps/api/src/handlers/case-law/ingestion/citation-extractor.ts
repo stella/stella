@@ -1,4 +1,5 @@
 // parser-output-unchanged: existing typed identifier sets already fit the old cap, and legacy metadata aliases retain their historical limit.
+// parser-output-unchanged: only USA case-number identifier keys use the new docket prefix.
 import { panic, Result } from "better-result";
 
 import {
@@ -31,6 +32,7 @@ import {
 import {
   CZ_FILE_NUMBER_PREFIX_SOURCE,
   stripCitationPrefix,
+  stripUsDocketPrefix,
 } from "@stll/legal-ast/citation-prefix";
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
@@ -1807,6 +1809,12 @@ export const normalizeDecisionIdentifierIn = (
   jurisdiction: string | undefined,
   identifier: DecisionIdentifier,
 ): string => {
+  if (
+    identifier.type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
+    readsUsReporterCitations(jurisdiction)
+  ) {
+    return bareCitationKey(stripUsDocketPrefix(identifier.value));
+  }
   if (identifier.type !== DECISION_IDENTIFIER_TYPES.REPORTER_CITATION) {
     return normalizeDecisionIdentifier(identifier);
   }
@@ -1831,7 +1839,8 @@ export const normalizeDecisionIdentifierValueIn = (
   type: DecisionIdentifierType,
   value: string,
 ): string =>
-  type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION
+  type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION ||
+  type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
     ? normalizeDecisionIdentifierIn(jurisdiction, { type, value })
     : normalizeDecisionIdentifierValue(type, value);
 

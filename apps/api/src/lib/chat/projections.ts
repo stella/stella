@@ -40,7 +40,10 @@ import {
 } from "@stll/business-registries/entity-checks";
 import { TEMPLATE_WARNING_CODES } from "@stll/docx-engine/template-warnings";
 import { DECISION_PARAGRAPH_NUMBERING } from "@stll/legal-ast/court-paragraph-number";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  decisionIdentifierOmissionCountsSchema,
+} from "@stll/legal-ast/decision-identifier";
 import { READER_TEXT_QUOTE_ORPHAN_REASONS } from "@stll/legal-ast/reader-text-quote";
 
 import { TIME_ENTRY_VISIBILITY } from "@/api/lib/billing-constants";
@@ -1843,6 +1846,7 @@ const caseLawDecisionProjection = v.strictObject({
   identifiers: decisionIdentifiersProjection,
   // The identifiers the decision stores beyond those listed; absent when none.
   identifiersOmitted: v.optional(v.number()),
+  identifiersOmittedByType: v.optional(decisionIdentifierOmissionCountsSchema),
   language: v.optional(v.string()),
   // Publisher metadata less every value the fields beside it already state.
   metadata: v.optional(unenumeratedJson()),

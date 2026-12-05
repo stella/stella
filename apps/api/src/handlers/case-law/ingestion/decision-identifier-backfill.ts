@@ -1,10 +1,7 @@
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
-import {
-  DECISION_IDENTIFIER_STORED_MAX_COUNT,
-  DECISION_IDENTIFIER_TYPES,
-} from "@stll/legal-ast/decision-identifier";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type {
   DecisionIdentifiers,
   DecisionPrimaryReferenceType,
@@ -60,18 +57,9 @@ import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
 export const DECISION_IDENTIFIER_BACKFILL_VERSION = "typed-identifiers-v1";
-const POSTGRESQL_MAX_BIND_PARAMETERS = 65_535;
-// Leave more than one thousand bind slots for statuses, checkpoint values,
-// and future fixed query parameters beyond the page-expanded VALUES lists.
-const POSTGRESQL_BIND_PARAMETER_RESERVE = 1024;
-const DECISION_IDENTIFIER_BIND_PARAMETERS = 4;
-const DECISION_PAGE_BIND_PARAMETERS = 1;
-export const MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE = Math.floor(
-  (POSTGRESQL_MAX_BIND_PARAMETERS - POSTGRESQL_BIND_PARAMETER_RESERVE) /
-    (DECISION_IDENTIFIER_STORED_MAX_COUNT *
-      DECISION_IDENTIFIER_BIND_PARAMETERS +
-      DECISION_PAGE_BIND_PARAMETERS),
-);
+// Identifier projections bind JSON recordsets. Verification binds at most
+// one decision ID per page row, independent of how many identifiers it holds.
+const MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE = 500;
 const DEFAULT_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE =
   MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE;
 const MAX_DECISION_IDENTIFIER_BACKFILL_RESTARTS = 3;

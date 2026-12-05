@@ -8,9 +8,11 @@
 // parser-output-unchanged: Unicode owner migration retains native normalization forms, mark classes and operation order; no folding is added.
 // parser-output-unchanged: A grammar's format spells a reader's docket family only; ingestion reads acceptance and the case-file key, both from the input.
 // parser-output-unchanged: The EU letterless form is read only under the EU scope; every other grammar accepts and keys as before, scoped and unscoped.
+// parser-output-unchanged: only the USA docket grammar reads the new prefix.
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { US_DOCKET_PREFIX_SOURCE } from "@stll/legal-ast/citation-prefix";
 import { normalizeUnicode, stripUnicodeMarks } from "@stll/text-normalize";
 
 import type { CaseLawJurisdiction } from "./case-law-jurisdictions";
@@ -850,21 +852,31 @@ type UnitedStatesDocketParts = {
 const originalDocketKey = (number: string): string =>
   `${Number.parseInt(number, 10)} orig`;
 
+const OPTIONAL_US_DOCKET_PREFIX = `(?:${US_DOCKET_PREFIX_SOURCE})?`;
 const USA_DOCKET_FORMS = [
   {
-    pattern: /^(?:no\.? ?)?(?<term>\d{2})-(?<number>\d{1,5})$/iu,
+    pattern: new RegExp(
+      String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<term>\d{2})-(?<number>\d{1,5})$`,
+      "iu",
+    ),
     key: ({ number, term }: UnitedStatesDocketParts) => `${term}-${number}`,
     format: ({ number, term }: UnitedStatesDocketParts) =>
       `No. ${term}-${number}`,
   },
   {
-    pattern: /^(?:no\.? ?)?(?<term>\d{2})a(?<number>\d{1,5})$/iu,
+    pattern: new RegExp(
+      String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<term>\d{2})a(?<number>\d{1,5})$`,
+      "iu",
+    ),
     key: ({ number, term }: UnitedStatesDocketParts) => `${term}a${number}`,
     format: ({ number, term }: UnitedStatesDocketParts) =>
       `No. ${term}A${number}`,
   },
   {
-    pattern: /^(?:no\.? ?)?(?<term>\d{2})o(?<number>\d{1,4})$/iu,
+    pattern: new RegExp(
+      String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<term>\d{2})o(?<number>\d{1,4})$`,
+      "iu",
+    ),
     key: ({ number }: UnitedStatesDocketParts) => originalDocketKey(number),
     // Printed, as every original case is: an electronic family would key
     // apart from a printed member with a part after it.
@@ -872,12 +884,18 @@ const USA_DOCKET_FORMS = [
       `No. ${String(Number.parseInt(number, 10))}, Orig.`,
   },
   {
-    pattern: /^(?:no\.? ?)?(?<number>\d{1,4}),? orig(?:inal|\.)?$/iu,
+    pattern: new RegExp(
+      String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<number>\d{1,4}),? orig(?:inal|\.)?$`,
+      "iu",
+    ),
     key: ({ number }: UnitedStatesDocketParts) => originalDocketKey(number),
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}, Orig.`,
   },
   {
-    pattern: /^no\.? ?(?<number>\d{1,5})$/iu,
+    pattern: new RegExp(
+      String.raw`^${US_DOCKET_PREFIX_SOURCE}(?<number>\d{1,5})$`,
+      "iu",
+    ),
     key: ({ number }: UnitedStatesDocketParts) => number,
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
   },

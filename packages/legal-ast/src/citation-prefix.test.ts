@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import { stripCitationPrefix } from "./citation-prefix.js";
+import {
+  stripCitationPrefix,
+  stripUsDocketPrefix,
+  US_DOCKET_LABELS,
+} from "./citation-prefix.js";
 
 describe("the bare case number behind a citation prefix", () => {
   test.each([
@@ -35,5 +39,16 @@ describe("the bare case number behind a citation prefix", () => {
     expect(stripCitationPrefix("sp. zn. 21\nCdo 1234/2020")).toBe(
       "21\nCdo 1234/2020",
     );
+  });
+});
+
+describe("the bare docket behind a published US label", () => {
+  test.each(US_DOCKET_LABELS)("%p keeps the complete number", (prefix) => {
+    expect(stripUsDocketPrefix(`${prefix} 2,155`)).toBe("2,155");
+  });
+
+  test("recognizes no label inside unrelated words or where it carries no number", () => {
+    expect(stripUsDocketPrefix("Docketing 24-1648")).toBe("Docketing 24-1648");
+    expect(stripUsDocketPrefix("No. pending")).toBe("No. pending");
   });
 });

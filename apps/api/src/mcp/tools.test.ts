@@ -10349,18 +10349,22 @@ describe("OpenAI-compatible MCP tools", () => {
   });
 
   test("read_case_law_decision types a primary reference that is not a docket", async () => {
-    const identifiers = [
-      { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "No. 1" },
-      {
-        type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-        value: "347 U.S. 483",
-      },
-    ];
+    const docket = {
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: "No. 1",
+    };
+    const reporter = {
+      type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      value: "999 F.4th 999",
+    };
+    const primary = {
+      caseNumber: reporter.value,
+      caseNumberType: reporter.type,
+    };
     readDecisionHandlerMock.mockResolvedValue({
       ...createReadDecisionResult(),
-      caseNumber: "347 U.S. 483",
-      caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-      identifiers,
+      ...primary,
+      ...shownDecisionIdentifiers([docket, reporter], primary),
     });
 
     // On every page, not only the first: without it `caseNumber` reads as a
@@ -10370,35 +10374,105 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry).toMatchObject({
       status: "found",
       decision: {
-        caseNumber: "347 U.S. 483",
-        caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-        identifiers,
+        ...primary,
+        identifiers: [reporter, docket],
+      },
+    });
+  });
+
+  test("a single docket plus ECLI retains the read tool's ordinary envelope", async () => {
+    const read = createReadDecisionResult();
+    const ecli = {
+      type: DECISION_IDENTIFIER_TYPES.ECLI,
+      value: "ECLI:US:WO:2026:999",
+    };
+    readDecisionHandlerMock.mockResolvedValue({ ...read, ecli: ecli.value });
+    const mainEnvelope = await readOne({ include: [] });
+    readDecisionHandlerMock.mockResolvedValue({
+      ...read,
+      ecli: ecli.value,
+      ...shownDecisionIdentifiers([...read.identifiers, ecli], read),
+    });
+    const response = await readOne({ include: [] });
+
+    expect(response).toEqual(mainEnvelope);
+    expect(response.decision).not.toHaveProperty("caseNumberType");
+    expect(response.decision).not.toHaveProperty("identifiers");
+  });
+
+  test("the read tool retains primary and non-docket references before dockets", async () => {
+    const primary = {
+      caseNumber: "999 F.4th 999",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+    };
+    const parallel = {
+      type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      value: "999 F. Supp. 3d 999",
+    };
+    const ecli = {
+      type: DECISION_IDENTIFIER_TYPES.ECLI,
+      value: "ECLI:US:WO:2026:999",
+    };
+    const dockets = Array.from({ length: 40 }, (_, index) => ({
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: `12-${String(1000 + index)}(CON)`,
+    }));
+    // The loader orders by type and then value, so case numbers come first.
+    const loaded = [
+      ...dockets,
+      ecli,
+      parallel,
+      { type: primary.caseNumberType, value: primary.caseNumber },
+    ];
+    readDecisionHandlerMock.mockResolvedValue({
+      ...createReadDecisionResult(),
+      ...primary,
+      ...shownDecisionIdentifiers(loaded, primary),
+    });
+    const entry = await readOne({ include: [] });
+
+    expect(entry.decision).toMatchObject({
+      identifiers: [
+        { type: primary.caseNumberType, value: primary.caseNumber },
+        parallel,
+        ecli,
+        ...dockets.slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 3),
+      ],
+      identifiersOmitted: 43 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+      identifiersOmittedByType: {
+        [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]:
+          43 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
       },
     });
   });
 
   test.each([
     {
-      type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-      value: "347 U.S. 483",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      caseNumber: "999 F.4th 999",
     },
-    { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "12-999(L)" },
+    {
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      caseNumber: "12-999(L)",
+    },
   ])(
-    "read_case_law_decision grows by the count alone with a %j primary",
+    "read_case_law_decision grows by the omission fields alone with a %j primary",
     async (primary) => {
       const readText = async (count: number) => {
         readDecisionHandlerMock.mockResolvedValue({
           ...createReadDecisionResult(),
-          caseNumber: primary.value,
-          caseNumberType: primary.type,
-          // What the read handler answers for a decision storing `count`.
-          ...shownDecisionIdentifiers([
+          ...primary,
+          // The storage loader does not return the primary first.
+          ...shownDecisionIdentifiers(
+            [
+              ...Array.from({ length: count - 1 }, (_, index) => ({
+                type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+                value: `12-${String(1000 + index)}(CON)`,
+              })),
+              { type: primary.caseNumberType, value: primary.caseNumber },
+            ],
             primary,
-            ...Array.from({ length: count - 1 }, (_, index) => ({
-              type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-              value: `12-${String(1000 + index)}(CON)`,
-            })),
-          ]),
+          ),
         });
         const item = (
           await handleMcpToolCall({
@@ -10412,18 +10486,28 @@ describe("OpenAI-compatible MCP tools", () => {
 
       const shown = await readText(DECISION_IDENTIFIER_SHOWN_MAX_COUNT);
       const stored = await readText(356);
-      const count = /,\s*"identifiersOmitted":\s*324/u.exec(stored)?.at(0);
+      const counts =
+        /,\s*"identifiersOmitted":\s*324,\s*"identifiersOmittedByType":\s*\{\s*"case-number":\s*324\s*\}/u
+          .exec(stored)
+          ?.at(0);
+      if (counts === undefined) {
+        return panic("Expected stored identifier counts");
+      }
 
-      expect(count).toBeDefined();
       expect(Buffer.byteLength(stored) - Buffer.byteLength(shown)).toBe(
-        Buffer.byteLength(count ?? ""),
+        Buffer.byteLength(counts),
       );
-      expect(stored.replace(count ?? "", "")).toBe(shown);
+      expect(stored.replace(counts, () => "")).toBe(shown);
       expect(JSON.parse(shown)).toMatchObject({
         items: [
           {
             decision: {
-              identifiers: expect.arrayContaining([primary]),
+              identifiers: expect.arrayContaining([
+                {
+                  type: primary.caseNumberType,
+                  value: primary.caseNumber,
+                },
+              ]),
             },
           },
         ],

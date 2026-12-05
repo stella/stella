@@ -42,6 +42,11 @@ import {
   type DecisionIdentityRead,
 } from "@stll/api-contract/decision-query-intent";
 import { czechReporterLookupSpellings } from "@stll/api-contract/decision-reporter-grammar";
+import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
+import {
+  stripUsDocketPrefix,
+  US_DOCKET_LABELS,
+} from "@stll/legal-ast/citation-prefix";
 import {
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifierType,
@@ -154,6 +159,27 @@ const docketSpellingsOf = (
       : []),
   ]);
 
+/** US docket indexes can hold the canonical key or the key with its printed label. */
+const docketCitationKeys = (
+  value: string,
+  jurisdiction: string | undefined,
+) => {
+  const key = bareCitationKey(value);
+  if (!readsUsReporterCitations(jurisdiction)) {
+    return [key];
+  }
+  const docket = stripUsDocketPrefix(value);
+  return [
+    key,
+    bareCitationKey(docket),
+    ...US_DOCKET_LABELS.flatMap((label) => [
+      bareCitationKey(`${label} ${docket}`),
+      bareCitationKey(`${label}${docket}`),
+      bareCitationKey(`${label.replaceAll(".", "")}${docket}`),
+    ]),
+  ];
+};
+
 /**
  * The `citation_key` values a docket's file is read under: each stored
  * spelling of a member, keyed by the function that writes the column.
@@ -167,7 +193,7 @@ export const docketFamilyCitationKeys = (
 ): string[] => [
   ...new Set(
     docketSpellingsOf(locator, jurisdiction)
-      .map((spelling) => bareCitationKey(spelling))
+      .flatMap((spelling) => docketCitationKeys(spelling, jurisdiction))
       .filter((key) => key.length > 0),
   ),
 ];
@@ -270,6 +296,10 @@ const identifierRowKeysOf = ({
       ...new Set(
         values.flatMap((value) => [
           normalizeDecisionIdentifierValueIn(jurisdiction, type, value),
+          ...(type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
+          readsUsReporterCitations(jurisdiction)
+            ? docketCitationKeys(value, jurisdiction)
+            : []),
           // Old Czech reporter rows predate the canonical writer. Remove
           // these aliases only after their stored keys have been migrated.
           ...(jurisdiction === "CZE" &&
@@ -349,8 +379,14 @@ const ownColumnKeysOf = (
       // A decision's citation key is its displayed docket under the key
       // function that writes the column, read as a docket's spellings are;
       // a reference with none is held only in the identifier rows.
-      const key = bareCitationKey(locator.value);
-      return key.length === 0 ? null : { column: "citation-key", keys: [key] };
+      const [first, ...rest] = new Set(
+        docketCitationKeys(locator.value, country).filter(
+          (key) => key.length > 0,
+        ),
+      );
+      return first === undefined
+        ? null
+        : { column: "citation-key", keys: [first, ...rest] };
     }
     case "neutral":
     case "reporter":

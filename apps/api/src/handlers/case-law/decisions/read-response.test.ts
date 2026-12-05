@@ -309,6 +309,19 @@ test.each(CITATION_TEXT_INCOMPLETE_REASONS)(
   },
 );
 
+test("a decision reader leaves omission fields out of ordinary reads", () => {
+  const ordinary = projectDecisionReader(decisionWithText("text"));
+  const projected = projectDecisionReader({
+    ...decisionWithText("text"),
+    identifiersOmitted: 0,
+  });
+
+  expect(ordinary).toEqual(projected);
+  expect(projected).not.toHaveProperty("identifiersOmitted");
+  expect(projected).not.toHaveProperty("identifiersOmittedByType");
+  expect(schemaIssues(projected)).toEqual([]);
+});
+
 test("a decision reader lists the shown identifiers and counts the rest", () => {
   const caseNumber = (index: number) => ({
     type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -318,9 +331,14 @@ test("a decision reader lists the shown identifiers and counts the rest", () => 
     caseNumber(0),
     ...Array.from({ length: 355 }, (_, index) => caseNumber(index + 1)),
   ] as const;
+  const primary = {
+    caseNumber: caseNumber(0).value,
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  };
   const response = projectDecisionReader({
     ...decisionWithText("text"),
-    ...shownDecisionIdentifiers(stored),
+    ...primary,
+    ...shownDecisionIdentifiers(stored, primary),
   });
 
   expect(response.identifiers).toEqual(
@@ -329,6 +347,10 @@ test("a decision reader lists the shown identifiers and counts the rest", () => 
   expect(response.identifiersOmitted).toBe(
     356 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   );
+  expect(response.identifiersOmittedByType).toEqual({
+    [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]:
+      356 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  });
   expect(schemaIssues(response)).toEqual([]);
   expect(
     schemaIssues({ ...response, identifiers: stored.slice(0, 33) }),

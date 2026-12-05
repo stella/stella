@@ -11,6 +11,8 @@ import {
 
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  type DecisionIdentifier,
+  type DecisionPrimaryReferenceType,
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 
@@ -58,7 +60,6 @@ import {
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   type CaseLawProjectionInput,
-  compareProjectionIdentifiers,
   type CorpusIndexProjectionDescriptor,
   type CorpusIndexProjectionInput,
   deriveCorpusIndexProjectionDescriptor,
@@ -145,8 +146,9 @@ export type CaseLawProjectionCanonicalInput = {
   contentHash: string | null;
   redactedAt: Date | null;
   caseNumber: string;
+  caseNumberType: DecisionPrimaryReferenceType;
   /** Every identifier the decision stores, in any order. */
-  identifiers: readonly { type: string; value: string }[];
+  identifiers: readonly DecisionIdentifier[];
   court: string;
   courtId: string | null;
   decisionDate: string | null;
@@ -158,16 +160,6 @@ export type CaseLawProjectionCanonicalInput = {
   sourceDescriptor: Parameters<typeof isRedistributable>[0];
 };
 
-/** The first identifiers in canonical order, and how many more are stored. */
-const shownProjectionIdentifiers = (
-  identifiers: CaseLawProjectionCanonicalInput["identifiers"],
-): Pick<CaseLawProjectionInput, "identifiers" | "identifiersOmitted"> => {
-  const [first, ...rest] = identifiers.toSorted(compareProjectionIdentifiers);
-  return first === undefined
-    ? { identifiers: [], identifiersOmitted: 0 }
-    : shownDecisionIdentifiers([first, ...rest]);
-};
-
 export const caseLawProjectionInputFromCanonical = ({
   documentId,
   sourceId,
@@ -177,6 +169,7 @@ export const caseLawProjectionInputFromCanonical = ({
   contentHash,
   redactedAt,
   caseNumber,
+  caseNumberType,
   identifiers,
   court,
   courtId,
@@ -201,7 +194,9 @@ export const caseLawProjectionInputFromCanonical = ({
     partialObservationFromMetadata(metadata).detail ===
     OBSERVATION_DETAIL.LISTING_ONLY,
   caseNumber,
-  ...shownProjectionIdentifiers(identifiers),
+  ...(identifiers.length === 0
+    ? { identifiers: [], identifiersOmitted: 0 }
+    : shownDecisionIdentifiers(identifiers, { caseNumber, caseNumberType })),
   court,
   courtId,
   decisionDate,
@@ -2062,7 +2057,7 @@ export const synchronizeLockedCaseLawProjectionBatchTx = async (
     return panic("Projection repair subject disappeared");
   }
   const identifiers = await lockCaseLawProjectionRepairIdentifiers(tx, ids);
-  const byDecision = new Map<string, { type: string; value: string }[]>(
+  const byDecision = new Map<string, DecisionIdentifier[]>(
     ids.map((id) => [id, []]),
   );
   for (const identifier of identifiers) {
@@ -2196,7 +2191,7 @@ const lockCaseLawProjectionInputsTx = async (
     return [];
   }
   const ids = rows.map(({ documentId }) => documentId);
-  const identifiers = new Map<string, { type: string; value: string }[]>(
+  const identifiers = new Map<string, DecisionIdentifier[]>(
     ids.map((id) => [id, []]),
   );
   for (const identifier of await lockCaseLawProjectionRepairIdentifiers(

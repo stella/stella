@@ -298,6 +298,8 @@ describe("declared decision docket grammars", () => {
       return parsed === null ? null : canonicalDecisionDocket(parsed);
     };
     expect(canonicalOf("21-123")).toBe("21-123");
+    expect(canonicalOf("Docket No. 21-123")).toBe("21-123");
+    expect(canonicalOf("Nos. 21-123")).toBe("21-123");
     expect(canonicalOf("21-123")).not.toBe(canonicalOf("21-456"));
     expect(canonicalOf("20A87")).not.toBe(canonicalOf("20A870"));
     expect(canonicalOf("No. 8, Orig.")).not.toBe(canonicalOf("No. 8"));

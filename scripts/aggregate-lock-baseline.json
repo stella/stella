@@ -2635,9 +2635,9 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "481a28265925f09abab434e08f025ca514464412db224685a0adc44dc44b49ca",
+    "fingerprint": "4e1c881022f10e6a4f3945d9078e2a394f6394f69dae401917336bad4c12b94f",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The bootstrap canonical row read adds the primary reference type to its selected fields while retaining the same shared lock, predicates, ordering and row bound.",
     "holder": "stella_ingestion"
   },
   {

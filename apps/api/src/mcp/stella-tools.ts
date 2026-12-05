@@ -2046,23 +2046,32 @@ const decisionReadFailedItem = (decisionId: string): DecisionItemResult => ({
   status: DECISION_READ_STATUS.readFailed,
 });
 
-/** Show typed references when the primary alone does not describe them all. */
+/** Show typed references for a non-docket primary or a consolidated docket. */
 const decisionReferences = ({
   caseNumberType,
   identifiers,
-  identifiersOmitted,
+  identifiersOmitted = 0,
+  identifiersOmittedByType,
 }: Pick<
   ReadCaseLawDecisionSuccess,
-  "caseNumberType" | "identifiers" | "identifiersOmitted"
+  | "caseNumberType"
+  | "identifiers"
+  | "identifiersOmitted"
+  | "identifiersOmittedByType"
 >) =>
   caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
-  identifiers.length === 1 &&
-  identifiersOmitted === 0
+  identifiersOmitted === 0 &&
+  !identifiers
+    .slice(1)
+    .some(({ type }) => type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
     ? {}
     : {
         caseNumberType,
         identifiers: [...identifiers],
         ...(identifiersOmitted === 0 ? {} : { identifiersOmitted }),
+        ...(identifiersOmittedByType === undefined
+          ? {}
+          : { identifiersOmittedByType }),
       };
 
 /** Where the text window of each entry starts. */

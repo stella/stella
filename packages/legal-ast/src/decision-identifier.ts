@@ -1,4 +1,4 @@
-// parser-output-unchanged: the identifier count cap splits into a stored and a shown cap, and a case-number list splitter is added; only the versioned CourtListener plan calls the splitter, and a record naming more than 32 identifiers was refused before, so no stored row's output changes.
+// parser-output-unchanged: only the versioned CourtListener plan reads docket lists, and the identifier presentation order is read-side only.
 // parser-output-unchanged: Unicode owner migration retains native normalization forms, mark classes and operation order; no folding is added.
 // parser-output-unchanged: Identifier checks are named for schema publication; accepted values are identical.
 // parser-output-unchanged: [cz-ns] adding the Commission identifier variant does not change this adapter’s emitted identifiers.
@@ -35,6 +35,7 @@ import * as v from "valibot";
 
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { stripUsDocketPrefix } from "./citation-prefix.js";
 import { stripDangerousChars } from "./text-sanitize.js";
 
 export const DECISION_IDENTIFIER_TYPES = {
@@ -123,30 +124,103 @@ export const DECISION_IDENTIFIER_STORED_MAX_COUNT = 512;
  */
 export const DECISION_IDENTIFIER_SHOWN_MAX_COUNT = 32;
 
-export type ShownDecisionIdentifiers<T> = {
-  identifiers: [T, ...T[]];
-  /** Identifiers the decision stores beyond those shown. */
+export type DecisionIdentifierOmissionCounts = Partial<
+  Record<DecisionIdentifierType, number>
+>;
+
+const decisionIdentifierTypes = Object.values(DECISION_IDENTIFIER_TYPES);
+export const decisionIdentifierOmissionCountsSchema = v.pipe(
+  v.record(
+    v.picklist(decisionIdentifierTypes),
+    v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(1),
+      v.maxValue(DECISION_IDENTIFIER_STORED_MAX_COUNT),
+    ),
+  ),
+  v.maxEntries(decisionIdentifierTypes.length),
+);
+
+type ShownDecisionIdentifiers = {
+  identifiers: [DecisionIdentifier, ...DecisionIdentifier[]];
   identifiersOmitted: number;
+  identifiersOmittedByType?: DecisionIdentifierOmissionCounts;
 };
 
-/** The first identifiers in the order given, and how many more there are. */
-export const shownDecisionIdentifiers = <T>([first, ...rest]: readonly [
-  T,
-  ...T[],
-]): ShownDecisionIdentifiers<T> => ({
-  identifiers: [
-    first,
-    ...rest.slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 1),
-  ],
-  identifiersOmitted: Math.max(
-    0,
-    rest.length - (DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 1),
-  ),
-});
+const PRESENTATION_ORDER = {
+  [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]: 0,
+  [DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION]: 0,
+  [DECISION_IDENTIFIER_TYPES.ECLI]: 1,
+  [DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER]: 2,
+  [DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER]: 2,
+  [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: 3,
+} as const satisfies Record<DecisionIdentifierType, number>;
+
+const compareIdentifierText = (left: string, right: string): number => {
+  if (left === right) {
+    return 0;
+  }
+  return left < right ? -1 : 1;
+};
+
+/** The primary, then citations and ECLI, other references, and dockets. */
+export const shownDecisionIdentifiers = (
+  identifiers: readonly DecisionIdentifier[],
+  {
+    caseNumber,
+    caseNumberType,
+  }: {
+    caseNumber: string;
+    caseNumberType: DecisionPrimaryReferenceType;
+  },
+): ShownDecisionIdentifiers => {
+  const primary = { type: caseNumberType, value: caseNumber };
+  const ordered = identifiers
+    .filter(
+      ({ type, value }) => type !== primary.type || value !== primary.value,
+    )
+    .toSorted(
+      (left, right) =>
+        PRESENTATION_ORDER[left.type] - PRESENTATION_ORDER[right.type] ||
+        compareIdentifierText(left.type, right.type) ||
+        compareIdentifierText(left.value, right.value),
+    );
+  const remainingSlots = DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 1;
+  const omissions = ordered.slice(remainingSlots);
+  const omittedByType = new Map<DecisionIdentifierType, number>();
+  for (const { type } of omissions) {
+    omittedByType.set(type, (omittedByType.get(type) ?? 0) + 1);
+  }
+  return {
+    identifiers: [primary, ...ordered.slice(0, remainingSlots)],
+    identifiersOmitted: omissions.length,
+    ...(omittedByType.size === 0
+      ? {}
+      : { identifiersOmittedByType: Object.fromEntries(omittedByType) }),
+  };
+};
 
 const DIGIT = /\p{Nd}/u;
 const LETTER_OR_MARK = /[\p{L}\p{M}]/u;
 const WHITESPACE = /\s/u;
+const GROUPING_COMMA = /(?<=\p{Nd}),\p{Nd}{3}(?!\p{Nd})/uy;
+const SEMICOLON_SEPARATOR = /;/gu;
+const ITEM_SEPARATOR = /&|,|(?<![\p{L}\p{M}\p{N}])and(?![\p{L}\p{M}\p{N}])/giu;
+const RANGE_END = /(?:^|\s)(?:to|through|\p{Pd})\s*$/iu;
+
+const COMPACT_DOCKET =
+  /^\p{Nd}+(?:[\p{Pd}/:][\p{L}\p{Nd}]+)+(?:\([^()\s]+\))*$/u;
+const ISO_DATE = String.raw`\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2}`;
+const DATE_TOKEN = new RegExp(`^${ISO_DATE}$`, "u");
+const DATE_WORDS = String.raw`(?:[\p{L}\p{M}.]+\s+){1,3}`;
+const DAY = String.raw`\p{Nd}{1,2}`;
+const YEAR = String.raw`\p{Nd}{4}`;
+const YEAR_JOIN = String.raw`(?:\s*,\s*|\s+)`;
+const TRAILING_DOCKET_REMARK = new RegExp(
+  String.raw`[;,]\s*(?:(?<term>(?:[\p{L}\p{M}]+\s+){0,3}term${YEAR_JOIN}${YEAR})|(?<date>${ISO_DATE}|${DATE_WORDS}${DAY}${YEAR_JOIN}${YEAR}|${DAY}\s+${DATE_WORDS}${YEAR}))$`,
+  "iu",
+);
 
 type Span = { start: number; end: number };
 
@@ -154,21 +228,27 @@ type Span = { start: number; end: number };
 const separatedSpans = (
   value: string,
   range: Span,
-  separator: string,
+  level: "semicolon" | "item",
 ): Span[] => {
   const spans: Span[] = [];
   let start = range.start;
-  for (;;) {
-    const at = value.indexOf(separator, start);
-    const end = at === -1 || at >= range.end ? range.end : at;
-    if (value.slice(start, end).trim() !== "") {
-      spans.push({ start, end });
+  const pattern = level === "semicolon" ? SEMICOLON_SEPARATOR : ITEM_SEPARATOR;
+  for (const match of value.slice(range.start, range.end).matchAll(pattern)) {
+    const separator = match[0];
+    const index = range.start + match.index;
+    GROUPING_COMMA.lastIndex = index;
+    if (separator === "," && GROUPING_COMMA.test(value)) {
+      continue;
     }
-    if (end === range.end) {
-      return spans;
+    if (value.slice(start, index).trim() !== "") {
+      spans.push({ start, end: index });
     }
-    start = at + separator.length;
+    start = index + separator.length;
   }
+  if (value.slice(start, range.end).trim() !== "") {
+    spans.push({ start, end: range.end });
+  }
+  return spans;
 };
 
 /**
@@ -176,11 +256,14 @@ const separatedSpans = (
  * digit is a label and joins the next fragment, and a trailing one joins the
  * previous.
  */
-const listItems = (value: string, range: Span, separator: string): Span[] => {
+const listItems = (
+  value: string,
+  range: Span,
+  level: "semicolon" | "item",
+): Span[] => {
   const items: Span[] = [];
-  // Widened: the loop below assigns it.
-  let label = null as Span | null;
-  for (const span of separatedSpans(value, range, separator)) {
+  let label: Span | null = null;
+  for (const span of separatedSpans(value, range, level)) {
     if (!DIGIT.test(value.slice(span.start, span.end))) {
       label = { start: label?.start ?? span.start, end: span.end };
       continue;
@@ -224,6 +307,7 @@ const splitAtRepeatedLabel = (item: string): string[] => {
     if (
       WHITESPACE.test(item.charAt(at - 1)) &&
       !(labelEndsInLetter && LETTER_OR_MARK.test(after.charAt(0))) &&
+      !RANGE_END.test(item.slice(0, at)) &&
       DIGIT.test(token)
     ) {
       starts.push(at);
@@ -234,30 +318,66 @@ const splitAtRepeatedLabel = (item: string): string[] => {
   );
 };
 
-/**
- * The case numbers a publisher printed as one list, each an exact trimmed
- * substring of the source and in source order. Language-blind: where the
- * value holds a `;`, that separates the items and each item is split again
- * at `,`; otherwise `,` separates them. At either level a fragment without a
- * digit is a label and joins the next fragment of its item (a trailing one
- * joins the previous), so `No. 1, Misc.; No. 2, Misc.` keeps each label with
- * its number. An item that repeats its own leading label before further
- * numbers splits at each repetition. A value with no separator and no
- * repeated label is one item. Duplicates are kept for the caller's
- * normalized dedupe.
- */
-export const splitCaseNumberList = (value: string): string[] => {
-  const whole = { start: 0, end: value.length };
-  const items = value.includes(";")
-    ? listItems(value, whole, ";").flatMap((item) =>
-        listItems(value, item, ","),
-      )
-    : listItems(value, whole, ",");
-  return items.flatMap(({ start, end }) =>
-    splitAtRepeatedLabel(value.slice(start, end).trim()).filter(
-      (item) => item !== "",
-    ),
+/** Whitespace alone needs a complete docket-shaped token on both sides. */
+const splitAtAdjacentDockets = (item: string): string[] => {
+  const starts = [0];
+  let previousWasDocket = false;
+  for (const { 0: token, index } of item.matchAll(/\S+/gu)) {
+    const isDocket = COMPACT_DOCKET.test(token) && !DATE_TOKEN.test(token);
+    if (previousWasDocket && isDocket) {
+      starts.push(index);
+    }
+    previousWasDocket = isDocket;
+  }
+  return starts.map((start, index) =>
+    item.slice(start, starts[index + 1] ?? item.length).trim(),
   );
+};
+
+export type DocketRemark = { type: "term" | "date"; value: string };
+
+/**
+ * Read a printed docket list in source order. Grouping commas stay within a
+ * number, and range connectors stay within their written range. Semicolons,
+ * list commas, and list connectors separate numbers. Repeated labels and
+ * adjacent docket-shaped tokens also supply a boundary. A term or date
+ * suffix is kept separately from identifiers.
+ */
+export const readCaseNumberList = (
+  value: string,
+): {
+  numbers: string[];
+  remarks: DocketRemark[];
+} => {
+  let docket = value.replaceAll(/&amp;/giu, "&").trim();
+  const remarks: DocketRemark[] = [];
+  for (;;) {
+    const match = TRAILING_DOCKET_REMARK.exec(docket);
+    if (match === null) {
+      break;
+    }
+    const term = match.groups?.["term"];
+    const date = match.groups?.["date"];
+    if (term !== undefined) {
+      remarks.push({ type: "term", value: term });
+    } else if (date !== undefined && stripUsDocketPrefix(date) === date) {
+      remarks.push({ type: "date", value: date });
+    } else {
+      break;
+    }
+    docket = docket.slice(0, match.index).trimEnd();
+  }
+  const whole = { start: 0, end: docket.length };
+  return {
+    numbers: listItems(docket, whole, "semicolon").flatMap((group) =>
+      listItems(docket, group, "item").flatMap(({ start, end }) =>
+        splitAtRepeatedLabel(docket.slice(start, end).trim()).flatMap(
+          splitAtAdjacentDockets,
+        ),
+      ),
+    ),
+    remarks: remarks.toReversed(),
+  };
 };
 
 const normalizeStructuredCitation = (value: string): string =>

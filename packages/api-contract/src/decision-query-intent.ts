@@ -1,5 +1,7 @@
+// parser-output-unchanged: the USA docket prefix is stripped during exact read-side matching only.
 import { panic } from "better-result";
 
+import { stripUsDocketPrefix } from "@stll/legal-ast/citation-prefix";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
@@ -26,6 +28,7 @@ import type {
   DecisionDocketReference,
   DecisionDocketSelector,
 } from "./decision-docket-reference";
+import { US_REPORTER_JURISDICTION } from "./us-reporter-citation";
 
 /**
  * Where an identifier sat in the entry. Absent when the entry was the
@@ -553,6 +556,7 @@ type ExactDecisionMatchesOptions = {
 
 type DecisionHitIdentity = {
   caseNumber: string;
+  country?: string | undefined;
   ecli: string | null;
   /** Every identifier the publisher supplied, parallel case numbers included. */
   identifiers?: readonly { type: string; value: string }[] | undefined;
@@ -594,18 +598,30 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
         identifier.kind === "docket"
           ? DECISION_DOCKET_GRAMMARS[identifier.jurisdiction]
           : undefined;
-      const keyOf = (value: string): string =>
-        identifier.kind === "reference"
-          ? storedReferenceMatchKey(value)
-          : caseNumberMatchKey(decisionIdentifierComparisonKey(value, grammar));
+      const keyOf = (value: string, country?: string): string => {
+        if (identifier.kind === "reference") {
+          return storedReferenceMatchKey(
+            country === US_REPORTER_JURISDICTION
+              ? stripUsDocketPrefix(value)
+              : value,
+          );
+        }
+        return caseNumberMatchKey(
+          decisionIdentifierComparisonKey(value, grammar),
+        );
+      };
       const wanted = keyOf(identifier.value);
-      return hits.filter(
-        (hit) =>
-          keyOf(hit.caseNumber) === wanted ||
-          (hit.ecli !== null && keyOf(hit.ecli) === wanted) ||
-          hit.identifiers?.some(({ value }) => keyOf(value) === wanted) ===
-            true,
-      );
+      const wantedUs = keyOf(identifier.value, US_REPORTER_JURISDICTION);
+      return hits.filter((hit) => {
+        const target =
+          hit.country === US_REPORTER_JURISDICTION ? wantedUs : wanted;
+        const matches = (value: string) => keyOf(value, hit.country) === target;
+        return (
+          matches(hit.caseNumber) ||
+          (hit.ecli !== null && matches(hit.ecli)) ||
+          hit.identifiers?.some(({ value }) => matches(value)) === true
+        );
+      });
     }
     case "neutral":
     case "reporter": {
