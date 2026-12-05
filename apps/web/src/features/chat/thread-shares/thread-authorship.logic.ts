@@ -6,16 +6,22 @@ import type {
 } from "@stll/api-contract/chat-thread-shares";
 
 /** Who wrote one message of the page, or null where the page names no one. */
-export type MessageAuthorOf = (messageId: string) => ChatThreadPerson | null;
+export type MessageAuthorOf = (message: {
+  id: string;
+  role: string;
+}) => ChatThreadPerson | null;
 
 /**
  * Each message's author in a shared thread; nobody in a private one, which
  * renders as it always has. Every saved message has an author, so the page
- * names each one it holds; a message it does not hold yet (a turn still
- * streaming in) names no one until the next read of the page names it.
+ * names each one it holds. A message it does not hold yet is either the
+ * member's own message on its way (only their own send puts a message of
+ * theirs on the page before the server has it), which names them at once,
+ * or an answer still streaming in, which names no one until the next read.
  */
 export const messageAuthors = (
   authorship: ChatThreadAuthorship,
+  self: ChatThreadPerson | null = null,
 ): MessageAuthorOf => {
   switch (authorship.type) {
     case "private":
@@ -24,7 +30,8 @@ export const messageAuthors = (
       const byMessage = new Map(
         authorship.authors.map(({ messageId, author }) => [messageId, author]),
       );
-      return (messageId) => byMessage.get(messageId) ?? null;
+      return ({ id, role }) =>
+        byMessage.get(id) ?? (role === "user" ? self : null);
     }
     default:
       authorship satisfies never;
