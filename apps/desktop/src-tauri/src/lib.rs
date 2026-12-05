@@ -211,6 +211,7 @@ pub fn run_dictation_worker() -> Option<i32> {
 
 pub fn run() {
   logging::init();
+  http_client::install_tls_provider();
 
   let desktop_telemetry = desktop_telemetry::DesktopTelemetry::start();
   let crash_monitor = desktop_crash::DesktopCrashMonitor::start(&desktop_telemetry);
