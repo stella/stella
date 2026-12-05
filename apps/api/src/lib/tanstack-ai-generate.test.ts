@@ -5700,6 +5700,62 @@ describe("a model request's failure is recorded once, after its last send", () =
     expect(failureKinds()).toEqual(["output_invalid"]);
   });
 
+  // The streamed answer breaks its schema and the provider then stalls: the
+  // run is still read to its end, so usage it reports later is metered, and
+  // the request's deadline bounds that read. The request ends once, at the
+  // deadline, and nothing is recorded after.
+  test("a streamed answer that breaks its schema, then stalls, ends its request once at its deadline", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    const raw = JSON.stringify({ answer: 3 });
+    const stalled = Promise.withResolvers<undefined>();
+    const outcome = settle(async () => {
+      for await (const _event of streamTanStackObjectForTask({
+        ...TEXT_REQUEST,
+        abortSignal: controller.signal,
+        analytics: family,
+        outputSchema: v.strictObject({ answer: v.string() }),
+        resolveTextModel: () =>
+          structuredStreamModel(async function* (signal) {
+            yield runStarted;
+            yield* partialAnswer(raw);
+            yield {
+              type: EventType.CUSTOM,
+              name: "structured-output.complete",
+              value: { object: { answer: 3 }, raw },
+            } satisfies StreamChunk;
+            stalled.resolve(undefined);
+            await untilAborted(signal);
+          }),
+      })) {
+        // Read the stream to its end.
+      }
+    });
+
+    await stalled.promise;
+    expect(requestEvents()).toEqual([]);
+    controller.abort(deadlineReason());
+    family.captureError(failureOf(await outcome));
+    const ended = requestEvents();
+    // Anything the run still settles is promise work only.
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    // The deadline cut the run it read: the request failed past its
+    // deadline, after its one send, whose call is recorded once.
+    expect(ended).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    expect(failureKinds()).toEqual(["deadline_exceeded"]);
+    expect(requestEvents()).toEqual(ended);
+    expect(callRecords().map(({ failed }) => failed)).toEqual([true]);
+  });
+
   // Work a generation's run schedules can open a request after the
   // deadline: that request is not the generation's, which opened none, so
   // the caller's catch records the generation's one end, however often the
