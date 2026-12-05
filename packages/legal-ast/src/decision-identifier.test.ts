@@ -261,15 +261,15 @@ describe("the identifiers a reader is shown", () => {
   };
 
   test("a decision within the shown cap shows every identifier", () => {
-    expect(
-      shownDecisionIdentifiers(
-        numbered(DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
-        primary,
-      ),
-    ).toEqual({
-      identifiers: numbered(DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
-      identifiersOmitted: 0,
-    });
+    const shown = shownDecisionIdentifiers(
+      numbered(DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
+      primary,
+    );
+    expect([...shown.identifiers]).toEqual(
+      numbered(DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
+    );
+    expect(shown.identifiersOmitted).toBe(0);
+    expect(shown.identifiersOmittedByType).toBeUndefined();
   });
 
   test("past the shown cap, the first are shown and the rest counted", () => {
@@ -278,7 +278,7 @@ describe("the identifiers a reader is shown", () => {
       primary,
     );
 
-    expect(shown.identifiers).toEqual(
+    expect([...shown.identifiers]).toEqual(
       numbered(DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
     );
     expect(shown.identifiersOmitted).toBe(
