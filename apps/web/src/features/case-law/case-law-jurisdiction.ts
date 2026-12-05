@@ -20,7 +20,7 @@ export const REGION_BY_COUNTRY = CASE_LAW_REGION_BY_COUNTRY;
 // Names come from the map over every jurisdiction, not the browser's: the
 // coverage page reports a jurisdiction before the public search admits it,
 // and its name must not arrive as a bare code.
-const REGIONS: Readonly<Record<string, string>> =
+const REGIONS: Readonly<Record<string, string | null>> =
   CASE_LAW_REGION_BY_JURISDICTION;
 
 export const caseLawCountryRegion = (country: string): string | null =>

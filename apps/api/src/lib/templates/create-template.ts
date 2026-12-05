@@ -46,6 +46,11 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/templates/library-usage/record";
+import type { LibraryStyleItem } from "@/api/lib/templates/library-usage/record";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
 import { detectTemplateLanguagesFromDocx } from "@/api/lib/templates/template-languages";
 
@@ -82,6 +87,9 @@ export type CreateStoredTemplateOptions = {
    *  organization is refused with a 409 under the same lock as the insert. */
   origin?: TemplateOrigin | undefined;
   recordAuditEvent: AuditRecorder;
+  /** The style the template starts from, counted as used with it; absent
+   *  when the document came from elsewhere (an upload, a pack, a report). */
+  style?: LibraryStyleItem | undefined;
 };
 
 type PrepareTemplateWriteOptions = Pick<
@@ -196,6 +204,7 @@ export const createStoredTemplate = async function* ({
   kind = "document",
   origin = AUTHORED_TEMPLATE_ORIGIN,
   recordAuditEvent,
+  style,
 }: CreateStoredTemplateOptions): SafeHandlerGenerator<CreatedTemplate> {
   const {
     detectedLanguages,
@@ -324,6 +333,19 @@ export const createStoredTemplate = async function* ({
           await retirePublishedObjectCleanupIntentsInTransaction({
             tx,
             intentIds,
+          });
+        }
+        if (style !== undefined) {
+          await recordLibraryUses({
+            tx,
+            organizationId,
+            userId,
+            uses: [
+              {
+                item: style,
+                operationKey: libraryUseOperationKey("template", templateId),
+              },
+            ],
           });
         }
         return { ok: true as const, row };

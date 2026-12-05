@@ -1,12 +1,16 @@
 import { panic, Result } from "better-result";
 
 import { readingOfSourceTotal } from "@stll/case-law-ingestion-core/adapter-manifest";
-import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  SourceAdapter,
+  SourceTotalCount,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 
 import {
   sourceTotalOriginOf,
   type SourceTotalReadOrigin,
 } from "@/api/handlers/case-law/ingestion/source-totals";
+import { StandalonePublisherProbeDeferred } from "@/api/handlers/case-law/ingestion/standalone-publisher-probe";
 import { errorTag } from "@/api/lib/errors/error-tag";
 
 export const POLL_OUTCOME = {
@@ -18,6 +22,7 @@ export const POLL_OUTCOME = {
    * in one, whatever the count-capable sources did.
    */
   NO_COUNT: "no-count",
+  DEFERRED: "deferred",
   FAILED: "failed",
 } as const;
 
@@ -37,6 +42,10 @@ type PollSourceTotalOnceOptions = {
    */
   now: () => Date;
   timeoutMs: number;
+  probeHeldTotal: (
+    minimumHoldMs: number,
+    probe: () => Promise<SourceTotalCount>,
+  ) => Promise<Result<SourceTotalCount, unknown>>;
   /** Records one total; false when no source carries the adapter key. */
   recordTotal: (options: {
     adapterKey: string;
@@ -65,21 +74,50 @@ export const pollSourceTotalOnce = async ({
   adapter,
   now,
   timeoutMs,
+  probeHeldTotal,
   recordTotal,
   recordUnreadable,
   reportError,
 }: PollSourceTotalOnceOptions): Promise<PollResult> => {
   const adapterKey = adapter.key;
-  // The adapter classifies its own answer, so this reads a disposition rather
-  // than inferring one: a broken probe moves the exit code and a permanently
-  // countless source never does. A throw is this probe's own failure.
-  const count = await adapter
-    .getTotalCount(AbortSignal.timeout(timeoutMs))
-    .catch((error: unknown) => {
-      reportError(`${adapterKey}: poll failed`, error);
-      return { type: "probe-failed", errorTag: errorTag(error) } as const;
-    });
-  const asOf = now();
+  const probeState: { answeredAt?: Date } = {};
+  const ask = async () => {
+    try {
+      return await adapter.getTotalCount(AbortSignal.timeout(timeoutMs));
+    } finally {
+      probeState.answeredAt = now();
+    }
+  };
+  const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
+  const response = await Result.tryPromise({
+    try: async () =>
+      minimumHoldMs === undefined
+        ? Result.ok(await ask())
+        : await probeHeldTotal(minimumHoldMs, ask),
+    catch: (error: unknown) => error,
+  });
+  const answer = response.andThen((result) => result);
+  if (Result.isError(answer)) {
+    if (StandalonePublisherProbeDeferred.is(answer.error)) {
+      return {
+        adapterKey,
+        outcome: POLL_OUTCOME.DEFERRED,
+        line: answer.error.message,
+      };
+    }
+    reportError(`${adapterKey}: poll failed`, answer.error);
+    if (probeState.answeredAt === undefined) {
+      return {
+        adapterKey,
+        outcome: POLL_OUTCOME.FAILED,
+        line: `${adapterKey}: poll failed, nothing recorded`,
+      };
+    }
+  }
+  const asOf = probeState.answeredAt ?? panic("Source total probe did not ask");
+  const count = Result.isError(answer)
+    ? ({ type: "probe-failed", errorTag: errorTag(answer.error) } as const)
+    : answer.value;
   const reading = readingOfSourceTotal({ adapterKey, count });
   switch (reading.type) {
     case "no-count":

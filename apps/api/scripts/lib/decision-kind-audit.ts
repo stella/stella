@@ -8,6 +8,7 @@ import { normalizeUnicode } from "@stll/text-normalize";
 import {
   decisionTypeKind,
   hasUnmappedDecisionType,
+  HUDOC_DECISION_TYPE_JURISDICTION,
 } from "@/api/lib/case-law/decision-type-kind";
 
 export type DecisionKindAuditRow = {
@@ -69,16 +70,19 @@ export const auditDecisionKinds = ({
     id: string | null;
   }[] = [];
   for (const [source, values] of Object.entries(vocabulary)) {
+    const country = source.replace(/^adapter-vocabulary:/u, "");
     for (const stated of values) {
-      if (hasUnmappedDecisionType(stated)) {
+      if (hasUnmappedDecisionType(stated, country)) {
         missing.push({ source, stated, id: null });
       }
     }
   }
   const courts = new Map<string, Map<string, SourceCounts>>();
   for (const row of rows) {
-    const mapped = decisionTypeKind(row.stated);
-    if (row.stated === null || hasUnmappedDecisionType(row.stated)) {
+    const country =
+      row.source === "coe-echr" ? HUDOC_DECISION_TYPE_JURISDICTION : undefined;
+    const mapped = decisionTypeKind(row.stated, country);
+    if (row.stated === null || hasUnmappedDecisionType(row.stated, country)) {
       missing.push({ source: row.source, stated: row.stated, id: row.id });
     }
     const headingKinds = new Set(

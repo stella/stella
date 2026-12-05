@@ -52,7 +52,10 @@ import {
   normalizeClauseBody,
 } from "@/api/lib/clauses/types";
 import { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
-import { openPlaybookRun } from "@/api/lib/document-review/open-playbook-run";
+import {
+  openPlaybookRun,
+  playbookRunUse,
+} from "@/api/lib/document-review/open-playbook-run";
 import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
 import {
   PLAYBOOK_RUN_START_OUTCOME,
@@ -71,6 +74,7 @@ import {
   brandPersistedEntityId,
   brandPersistedPlaybookDefinitionId,
 } from "@/api/lib/safe-id-boundaries";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import {
   positionSourceEntityIds,
@@ -1795,6 +1799,14 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
     return workflowStartFailureResult();
   }
 
+  // Counted once the review is started, as the HTTP route counts it.
+  const use = playbookRunUse(playbookId, outcome.tableRuns);
+  await recordLibraryUsesAfterCommit({
+    safeDb: context.safeDb,
+    organizationId,
+    userId: context.userId,
+    uses: use === null ? [] : [use],
+  });
   return toolDataResult(
     projectionPayload(RUN_PLAYBOOK_PROJECTION, {
       runPropertyCount: outcome.materializedPropertyIds.length,

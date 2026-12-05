@@ -118,6 +118,7 @@
       "censusSliceMemberships": "Sumuojami atskirų dalių skaičiai; vienas sprendimas gali būti įskaičiuotas kelis kartus.",
       "completeness": "Išsamumas",
       "completenessHelp": "Išsaugotų sprendimų skaičius, palygintas su skelbėjo nurodytu skaičiumi, jo sąrašu arba užfiksuotu bendru skaičiumi. Skelbėjo sąraše esantys sprendimai, kurių trūkumą nustatė sutikrinimas, neįskaičiuojami.",
+      "councilOfEurope": "Europos Taryba",
       "countryNavigation": "Pereiti prie šalies",
       "courtsHeading": "Pagal teismą",
       "decisionYears": "Sprendimų metai",

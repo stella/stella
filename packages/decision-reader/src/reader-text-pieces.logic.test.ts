@@ -1,0 +1,306 @@
+import { expect, test } from "bun:test";
+
+import {
+  TEXT_ABSENCE_REASON,
+  TEXT_FIELD_TYPE,
+} from "@stll/api-contract/case-law-text-field";
+import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
+import { readerSelectionMatches } from "@stll/legal-ast/case-law-reader";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { PUBLISHER_SUMMARY_ROLES } from "@stll/legal-ast/document-ast";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
+
+import {
+  decisionBodyContent,
+  decisionBodyWithFulltext,
+  decisionDrawnBlocks,
+  decisionReaderTextPieces,
+  decisionSupplementDiagnostic,
+  renderedDecisionIdentities,
+} from "./reader-text-pieces.logic";
+
+const absent = {
+  type: TEXT_FIELD_TYPE.ABSENT,
+  reason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+} as const;
+const textFields = {
+  abstract: absent,
+  headnote: absent,
+  legalSentence: absent,
+  summary: absent,
+} satisfies ReadDecisionTextFields;
+
+const summaryAst = (
+  roles: readonly (typeof PUBLISHER_SUMMARY_ROLES)[number][],
+): DocumentAst => ({
+  version: 1,
+  source: { system: "court", documentId: "1", webUrl: "", printUrl: "" },
+  metadata: {
+    caseNumber: "1 As 1/2026",
+    court: "Nejvyšší správní soud",
+    ecli: null,
+    decisionDate: null,
+    decisionType: null,
+    keywords: [],
+    statutes: [],
+  },
+  blocks: roles.map((role) => ({
+    type: "paragraph",
+    id: role,
+    anchorId: role,
+    role,
+    plainText: "Publisher summary.",
+    inlines: [{ type: "text", text: "Publisher summary." }],
+  })),
+});
+
+const caseNumberType = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+
+test("publisher summaries remain top matter without claiming a judgment body", () => {
+  for (const roles of [
+    ...PUBLISHER_SUMMARY_ROLES.map((role) => [role]),
+    PUBLISHER_SUMMARY_ROLES,
+  ]) {
+    const ast = summaryAst(roles);
+    const projection = decisionBodyContent({
+      ast,
+      caseNumberType,
+      fulltext: null,
+      textFields,
+    });
+    // These are valid, visible blocks: the guard must classify their role,
+    // rather than pass because an empty fixture never reached the old branch.
+    expect(projection.visibleBlocks.length).toBe(roles.length);
+    expect(projection.topMatter.liftedBlockIds.size).toBe(roles.length);
+    expect(projection.bodyBlocks).toEqual([]);
+    expect(projection.content).toEqual({ type: "absent" });
+
+    const fallback = decisionBodyContent({
+      ast,
+      caseNumberType,
+      fulltext: "Judgment body.",
+      textFields,
+    });
+    expect(fallback.content).toEqual({
+      type: "fulltext",
+      text: "Judgment body.",
+    });
+    expect(fallback.topMatter).toEqual(projection.topMatter);
+    expect(decisionDrawnBlocks(fallback).at(-1)?.anchorId).toBe("fulltext:0");
+    expect(
+      decisionDrawnBlocks(projection)
+        .map((block) => block.anchorId)
+        .toSorted(),
+    ).toEqual([...roles].toSorted());
+    const pieces = decisionReaderTextPieces({
+      documentAst: ast,
+      caseNumberType,
+      fulltext: "Judgment body.",
+      textFields,
+    });
+    expect(pieces.at(-1)).toEqual({
+      anchorId: "fulltext:0",
+      text: "Judgment body.",
+    });
+    expect(pieces.some((piece) => piece.text === "Publisher summary.")).toBe(
+      true,
+    );
+
+    const withBody = decisionBodyContent({
+      ast: {
+        ...ast,
+        blocks: [
+          ...ast.blocks,
+          {
+            type: "paragraph",
+            id: "body",
+            anchorId: "body",
+            inlines: [{ type: "text", text: "Judgment body." }],
+            plainText: "Judgment body.",
+          },
+        ],
+      },
+      caseNumberType,
+      fulltext: null,
+      textFields,
+    });
+    expect(withBody.content).toEqual({ type: "ast" });
+    expect(withBody.bodyBlocks.map((block) => block.id)).toEqual(["body"]);
+  }
+});
+
+test("a field legal sentence survives without becoming the judgment body", () => {
+  const projection = decisionBodyContent({
+    ast: null,
+    caseNumberType,
+    fulltext: "",
+    textFields: {
+      ...textFields,
+      legalSentence: {
+        type: TEXT_FIELD_TYPE.PRESENT,
+        text: "Publisher legal sentence.",
+      },
+    },
+  });
+  expect(projection.content).toEqual({ type: "absent" });
+  expect(projection.topMatter.legalSentence?.type).toBe("text");
+});
+
+test("reserved host identities withhold plaintext without changing any publisher block", () => {
+  for (const reserved of [
+    "fulltext:0",
+    "supplement-abstract:0",
+    "supplement-summary:0",
+    "supplement-legal-sentence:0",
+  ]) {
+    const ast = summaryAst(["headnotes", "summary"]);
+    ast.blocks = ast.blocks.map((block, index) =>
+      index === 0 ? { ...block, id: reserved, anchorId: reserved } : block,
+    );
+    const body = decisionBodyContent({
+      ast,
+      caseNumberType,
+      textFields,
+      fulltext: "Judgment.",
+    });
+    expect(body.ast).toBe(ast);
+    expect(body.visibleBlocks).toEqual(ast.blocks);
+    expect(body.content).toEqual({ type: "absent" });
+    expect(body.supplementDiagnostic).toEqual({
+      type: "withheld",
+      reason: "reservedHostIdentity",
+    });
+    expect(body.fulltextBlocks).toEqual([]);
+    expect(decisionBodyWithFulltext(body, "Another judgment.").ast).toBe(ast);
+    expect(
+      decisionReaderTextPieces({
+        documentAst: ast,
+        caseNumberType,
+        textFields,
+        fulltext: "Judgment.",
+      }),
+    ).toEqual(
+      ast.blocks.map(({ anchorId, plainText }) => ({
+        anchorId,
+        text: plainText,
+      })),
+    );
+  }
+});
+
+test("preexisting field ambiguity remains exactly the same when a new body is withheld", () => {
+  const ast = summaryAst(["headnotes"]);
+  ast.blocks = ast.blocks.map((block) => ({
+    ...block,
+    id: "supplement-abstract:0",
+    anchorId: "supplement-abstract:0",
+  }));
+  const fields = {
+    ...textFields,
+    abstract: { type: TEXT_FIELD_TYPE.PRESENT, text: "Abstract." },
+  } as const;
+  const input = { documentAst: ast, caseNumberType, textFields: fields };
+  expect(decisionReaderTextPieces({ ...input, fulltext: "Judgment." })).toEqual(
+    decisionReaderTextPieces({ ...input, fulltext: null }),
+  );
+  expect(
+    decisionReaderTextPieces({ ...input, fulltext: null }).filter(
+      ({ anchorId }) => anchorId === "supplement-abstract:0",
+    ),
+  ).toHaveLength(2);
+});
+
+test("the guard enumerates container and derived table anchors from the reader owner", () => {
+  const table = {
+    type: "table" as const,
+    id: "table-source",
+    anchorId: "table-container",
+    plainText: "X",
+    rows: [
+      [{ plainText: "X", inlines: [{ type: "text" as const, text: "X" }] }],
+    ],
+  };
+  const derived = renderedDecisionIdentities([table]);
+  expect(derived.anchors).toEqual([
+    "table-container",
+    "table:table-source:0:0",
+  ]);
+  expect(
+    decisionSupplementDiagnostic(
+      [],
+      [{ ...table, anchorId: "table:table-source:0:0" }],
+    ),
+  ).toEqual({ type: "withheld", reason: "identityCollision" });
+  const paragraph = {
+    type: "paragraph" as const,
+    id: "addition",
+    anchorId: "table:table-source:0:0",
+    plainText: "X",
+    inlines: [{ type: "text" as const, text: "X" }],
+  };
+  expect(decisionSupplementDiagnostic([table], [table, paragraph])).toEqual({
+    type: "withheld",
+    reason: "identityCollision",
+  });
+  expect(decisionSupplementDiagnostic([], [table, paragraph])).toEqual({
+    type: "withheld",
+    reason: "identityCollision",
+  });
+});
+
+test("noncolliding additions keep canonical identities without persisted markers", () => {
+  const ast = summaryAst(["headnotes"]);
+  const body = decisionBodyContent({
+    ast,
+    caseNumberType,
+    textFields,
+    fulltext: "Judgment.",
+  });
+  expect(body.supplementDiagnostic).toBeNull();
+  expect(body.ast).toBe(ast);
+  expect(body.fulltextBlocks[0]?.anchorId).toBe("fulltext:0");
+  expect(decisionDrawnBlocks(body).map(({ id }) => id)).toEqual([
+    "headnotes",
+    "fulltext:0",
+  ]);
+  expect(
+    readerSelectionMatches(
+      decisionReaderTextPieces({
+        documentAst: ast,
+        caseNumberType,
+        textFields,
+        fulltext: "Judgment.",
+      }),
+      [
+        {
+          anchorId: "headnotes",
+          startOffset: 0,
+          endOffset: 18,
+          quote: "Publisher summary.",
+        },
+      ],
+    ),
+  ).toBe(true);
+});
+
+test("plaintext that only repeats the top matter never becomes the judgment body", () => {
+  const projection = decisionBodyContent({
+    ast: summaryAst(["headnotes"]),
+    caseNumberType,
+    textFields,
+    fulltext: null,
+  });
+  const repeated = decisionBodyWithFulltext(
+    projection,
+    "Publisher  summary.",
+    true,
+  );
+  expect(repeated.content).toEqual({ type: "absent" });
+  expect(repeated.supplementDiagnostic).toBeNull();
+  const distinct = decisionBodyWithFulltext(
+    projection,
+    "Publisher summary.\n\nThe judgment text.",
+    true,
+  );
+  expect(distinct.content.type).toBe("fulltext");
+});

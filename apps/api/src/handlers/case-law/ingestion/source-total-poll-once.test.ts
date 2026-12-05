@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 /**
  * The operator's poll reads a probe by the same rule as the standing sweep:
  * a failed or thrown probe is recorded as unreadable, a count on a basis the
@@ -19,12 +20,16 @@ import {
   POLL_OUTCOME,
   pollSourceTotalOnce,
 } from "@/api/handlers/case-law/ingestion/source-total-poll-once";
+import { StandalonePublisherProbeDeferred } from "@/api/handlers/case-law/ingestion/standalone-publisher-probe";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const AS_OF = new Date("2026-08-11T12:00:00.000Z");
 
 /** CZ_US declares a count its publisher states, in stored rows. */
-const adapter = (getTotalCount: SourceAdapter["getTotalCount"]) =>
+const adapter = (
+  getTotalCount: SourceAdapter["getTotalCount"],
+  publisherRefusalHoldMs?: number,
+) =>
   defineSourceAdapter({
     key: ADAPTER_KEYS.CZ_US,
     documentStage: "inline",
@@ -41,6 +46,9 @@ const adapter = (getTotalCount: SourceAdapter["getTotalCount"]) =>
     },
     getTotalCount,
     reconciliation: {
+      ...(publisherRefusalHoldMs === undefined
+        ? {}
+        : { publisherRefusalHoldMs }),
       revisionOf: (payload) => payload,
       firstSlice: "1970-01-01",
       sliceOf: () => "1970-01-01",
@@ -64,6 +72,7 @@ const pollWith = async (getTotalCount: SourceAdapter["getTotalCount"]) => {
     adapter: adapter(getTotalCount),
     now: () => AS_OF,
     timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+    probeHeldTotal: async () => panic("Unexpected held probe"),
     recordTotal: async (options) => {
       totals.push(options);
       return true;
@@ -129,6 +138,7 @@ describe("operator total poll", () => {
       }),
       now: () => (answered ? answeredAt : AS_OF),
       timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      probeHeldTotal: async () => panic("Unexpected held probe"),
       recordTotal: async (options) => {
         totals.push(options);
         return true;
@@ -154,6 +164,32 @@ describe("operator total poll", () => {
         readAt: AS_OF,
       },
     ]);
+  });
+
+  test("an active publisher hold defers without asking or recording a read", async () => {
+    const minimumHoldMs = 60_000;
+    const message = "Publisher hold is active";
+    const result = await pollSourceTotalOnce({
+      adapter: adapter(
+        async () => panic("Deferred poll must not ask"),
+        minimumHoldMs,
+      ),
+      now: () => panic("Deferred poll has no answer timestamp"),
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      probeHeldTotal: async (holdMs) => {
+        expect(holdMs).toBe(minimumHoldMs);
+        return Result.err(new StandalonePublisherProbeDeferred({ message }));
+      },
+      recordTotal: async () => panic("Deferred poll must not record a count"),
+      recordUnreadable: async () =>
+        panic("Deferred poll must not record a failure"),
+      reportError: () => panic("Deferred poll must not report a failure"),
+    });
+    expect(result).toEqual({
+      adapterKey: ADAPTER_KEYS.CZ_US,
+      outcome: POLL_OUTCOME.DEFERRED,
+      line: message,
+    });
   });
 
   test("a publisher with no count records nothing", async () => {

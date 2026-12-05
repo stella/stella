@@ -393,6 +393,8 @@ const TABLE_CLASSIFICATIONS = {
   legislationWorkChanges: RESEARCH_CORPUS_EXCLUSION,
   legislationWorkIdentifiers: RESEARCH_CORPUS_EXCLUSION,
   legislationWorkNames: RESEARCH_CORPUS_EXCLUSION,
+  libraryUsageEvents: FORMAT_SCOPE_EXCLUSION,
+  libraryUsageItems: FORMAT_SCOPE_EXCLUSION,
   matterCounters: FORMAT_SCOPE_EXCLUSION,
   matterInboundAddresses: FORMAT_SCOPE_EXCLUSION,
   mcpConnectorAuthorizationReviews: FORMAT_SCOPE_EXCLUSION,

@@ -588,6 +588,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "COE",
             "CZE",
             "EU",
             "GBR",
@@ -955,7 +956,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "case_law_coverage",
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -973,6 +974,7 @@
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",
@@ -1007,6 +1009,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "COE",
             "CZE",
             "EU",
             "GBR",
@@ -3100,6 +3103,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "COE",
             "CZE",
             "EU",
             "GBR",

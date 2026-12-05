@@ -280,6 +280,21 @@ const resetDatabase = async () => {
 
 beforeEach(resetDatabase);
 
+test("the flip can proceed while the Council of Europe index is not enrolled", async () => {
+  await readyPair("coe");
+  expect(incarnations.has(`${V10}_coe`)).toBe(false);
+  expect(
+    await db
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.country, "COE"))
+      .limit(1),
+  ).toEqual([]);
+  const plan = requirePlan(await prepare(request(V10, V7)));
+  expect((await commit(plan)).isOk()).toBe(true);
+  expect(await statuses()).toEqual({ [V7]: "building", [V10]: "serving" });
+});
+
 test("a dry run checks everything and is never assigned a transaction id; the flip swaps the pair with a receipt", async () => {
   await readyPair();
   const plan = requirePlan(await prepare(request(V10, V7)));

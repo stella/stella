@@ -29,6 +29,7 @@ export const RESULT_CONVENTION_SOURCE_GLOBS = [
 // scope and the enrolment guard cannot drift apart.
 export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/file-delivery/**/*.ts",
+  "apps/api/src/lib/templates/library-usage/**/*.ts",
   "packages/registry-protocols/src/**/*.ts",
   "packages/deadlines/src/**/*.ts",
   "packages/html/src/**/*.{ts,tsx}",
@@ -45,6 +46,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/mobile/src/connection/**/*.{ts,tsx}",
   "apps/mobile/src/i18n/**/*.{ts,tsx}",
   "apps/mobile/src/state/**/*.{ts,tsx}",
+  "apps/mobile/src/test-support/**/*.{ts,tsx}",
   "apps/mobile/src/app/thread/**/*.{ts,tsx}",
   "apps/mobile/src/app/law/**/*.{ts,tsx}",
   "apps/mobile/src/app/task/**/*.{ts,tsx}",

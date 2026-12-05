@@ -5,33 +5,32 @@ import {
   type Microsoft365Capability,
 } from "@stll/api-contract/microsoft365";
 
-// This catalogue is the only source of Graph scopes for delegated reads.
-// A write or send scope is rejected when a literal is added to it.
-type ReadOnlyGraphScope<S extends string> =
-  Lowercase<S> extends `${string}write${string}` | `${string}send${string}`
-    ? never
-    : S;
-
-const readOnlyScope = <const S extends string>(
-  scope: ReadOnlyGraphScope<S>,
-): S => scope;
-
 const BASE_SCOPES = [
-  readOnlyScope("offline_access"),
-  readOnlyScope("https://graph.microsoft.com/User.Read"),
+  "offline_access",
+  "https://graph.microsoft.com/User.Read",
 ] as const;
 
 // Files.Read.All and Sites.Read.All require tenant admin consent; requesting
 // them here does not grant them without Microsoft's consent response.
 const CAPABILITY_SCOPES = {
   "files.read": [
-    readOnlyScope("https://graph.microsoft.com/Files.Read.All"),
-    readOnlyScope("https://graph.microsoft.com/Sites.Read.All"),
+    "https://graph.microsoft.com/Files.Read.All",
+    "https://graph.microsoft.com/Sites.Read.All",
   ],
-  "calendar.read": [
-    readOnlyScope("https://graph.microsoft.com/Calendars.Read"),
-  ],
+  "calendar.read": ["https://graph.microsoft.com/Calendars.Read"],
 } as const satisfies Record<Microsoft365Capability, readonly string[]>;
+
+type DeclaredGraphScope =
+  | (typeof BASE_SCOPES)[number]
+  | (typeof CAPABILITY_SCOPES)[Microsoft365Capability][number];
+
+// Adding a write or send scope to the catalogue fails the read-scope check.
+type ReadOnlyGraphScope = {
+  [Scope in DeclaredGraphScope]: Lowercase<Scope> extends
+    `${string}write${string}` | `${string}send${string}`
+    ? never
+    : Scope;
+}[DeclaredGraphScope];
 
 export const LEGACY_FILE_CAPABILITIES = ["files.read"] as const;
 
@@ -42,7 +41,7 @@ export const delegatedReadScopes = (
     ...new Set([
       ...BASE_SCOPES,
       ...capabilities.flatMap((capability) => CAPABILITY_SCOPES[capability]),
-    ]),
+    ] satisfies readonly ReadOnlyGraphScope[]),
   ].join(" ");
 
 type SharepointPolicy = {

@@ -75,8 +75,8 @@ type SelectDueCountingAdaptersOptions = {
 
 /**
  * The adapters to ask on this wake: those that have neither been recorded nor
- * asked inside the window. Every adapter can be asked — the capability is
- * required — so the only gate left is the cadence.
+ * asked inside the window. The poll checks publisher availability after
+ * selecting the due adapters.
  *
  * The gate is the last ask, not the last success. A publisher that exposes
  * no count and one whose request failed both come back as null and persist

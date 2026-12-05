@@ -1,0 +1,11 @@
+{
+  "type": "parser",
+  "name": "COE_ECHR",
+  "key": "coe-echr",
+  "parserVersion": 1,
+  "sourceFingerprintVersion": 0,
+  "scope": {
+    "type": "all",
+    "reason": "Derive the complete decision from HUDOC listing metadata and the publisher's Word document."
+  }
+}

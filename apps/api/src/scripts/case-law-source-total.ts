@@ -1,9 +1,11 @@
 import { panic, Result } from "better-result";
 
+import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { printError } from "@stll/errors";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { readIngestionAdapterActivation } from "@/api/env-ingestion";
 import {
   getAdapter,
   listAdapterKeys,
@@ -19,10 +21,12 @@ import {
   pollSourceTotalOnce,
 } from "@/api/handlers/case-law/ingestion/source-total-poll-once";
 import {
+  pollActiveSourceTotals,
   readSourceReportedTotals,
   recordSourceReportedTotalUnreadable,
   setSourceReportedTotal,
 } from "@/api/handlers/case-law/ingestion/source-totals";
+import { runStandalonePublisherProbe } from "@/api/handlers/case-law/ingestion/standalone-publisher-probe";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
@@ -136,6 +140,7 @@ if (poll && asOfFlag !== undefined) {
 }
 
 const knownKeys = listAdapterKeys();
+const activation = readIngestionAdapterActivation();
 if (
   adapterFlag !== undefined &&
   !knownKeys.some((candidate) => candidate === adapterFlag)
@@ -165,6 +170,15 @@ const bareDay = (name: string, raw: string): Date => {
   // than at whatever local midnight the operator's machine is in.
   return new Date(`${day}T00:00:00.000Z`);
 };
+
+if (
+  (poll || census) &&
+  adapterFlag !== undefined &&
+  isOptInAdapterInactive(adapterFlag, activation)
+) {
+  console.error(`Adapter is inactive: ${adapterFlag}`);
+  process.exit(1);
+}
 
 const asOf = asOfFlag === undefined ? new Date() : bareDay("as-of", asOfFlag);
 
@@ -215,7 +229,9 @@ if (census) {
   }
   const ran = await runListingCensus({
     ...request,
+    activation,
     maxSlices,
+    publisherProbeDb: ingestionDb,
     sleep: async (ms) => {
       await Bun.sleep(ms);
     },
@@ -338,6 +354,13 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
     adapter,
     now: () => new Date(),
     timeoutMs: POLL_TIMEOUT_MS,
+    probeHeldTotal: async (minimumHoldMs, probe) =>
+      await runStandalonePublisherProbe({
+        adapterKey,
+        minimumHoldMs,
+        probe,
+        scopedDb: ingestionDb,
+      }),
     recordTotal: async (options) =>
       await setSourceReportedTotal({ scopedDb: ingestionDb, ...options }),
     recordUnreadable: async (options) =>
@@ -351,8 +374,11 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
 
 // One request per publisher, and each publisher is a different host, so the
 // sweep runs them together rather than serializing behind the slowest count.
-const pollKeys = adapterFlag === undefined ? knownKeys : [adapterFlag];
-const results = await Promise.all(pollKeys.map(pollOne));
+const results = await pollActiveSourceTotals(
+  adapterFlag === undefined ? knownKeys : [adapterFlag],
+  pollOne,
+  activation,
+);
 
 for (const result of results) {
   console.log(result.line);
@@ -364,5 +390,9 @@ const tally = (outcome: PollOutcome): number =>
 console.log("--- outcomes ---");
 console.log(`recorded:    ${tally(POLL_OUTCOME.RECORDED)}`);
 console.log(`no count:    ${tally(POLL_OUTCOME.NO_COUNT)}`);
+const deferred = tally(POLL_OUTCOME.DEFERRED);
+if (deferred > 0) {
+  console.log(`deferred:    ${deferred}`);
+}
 console.log(`failed:      ${tally(POLL_OUTCOME.FAILED)}`);
 process.exit(tally(POLL_OUTCOME.FAILED) > 0 ? 1 : 0);

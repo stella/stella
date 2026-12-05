@@ -9,6 +9,8 @@
 @source "../../packages/ui/src/components/composer-tokens.ts";
 @source "../../packages/ui/src/components/*.shared.ts";
 @source "../../packages/ui/src/components/*.native.tsx";
+/* Shared body-selection source consumed by the mobile reader. */
+@source "../../packages/decision-reader/src/reader-text-pieces.logic.ts";
 
 @theme {
   /* The web's typeface, DM Sans, by the names the expo-font plugin embeds. */

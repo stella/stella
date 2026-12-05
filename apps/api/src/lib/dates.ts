@@ -31,6 +31,7 @@ export const DECISION_DATE_BOUNDS = {
   minYearByJurisdiction: {
     AUT: 1800,
     BRA: 1800,
+    COE: 1800,
     CZE: 1800,
     EU: 1800,
     GBR: 1600,

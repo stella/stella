@@ -1,3 +1,4 @@
+// parser-output-unchanged: The HUDOC adapter alone uses the new publisher gate.
 // parser-output-unchanged: Gate error classification moves to the ingestion core without changing response bytes.
 // parser-output-unchanged: Gate operation failures keep their existing disposition without changing read payloads.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -85,6 +86,7 @@ export const ADAPTER_PUBLISHER_GATES = {
   [ADAPTER_KEYS.AT_BKS]: "ris-bka",
   [ADAPTER_KEYS.AT_FINDOK]: "findok-bmf",
   [ADAPTER_KEYS.EU_ECJ]: "cellar-eu",
+  [ADAPTER_KEYS.COE_ECHR]: "hudoc-echr",
   [ADAPTER_KEYS.HU_BHGY]: "birosag-hu",
   [ADAPTER_KEYS.UK_FCL]: "fcl-uk",
   [ADAPTER_KEYS.PL_KIS]: "eureka-mf",
