@@ -504,7 +504,6 @@
     "apps/api/src/lib/workflow/materialize-playbook-run.ts": 1,
     "apps/api/src/lib/workspace-deletion.ts": 1,
     "apps/api/src/mcp/template-persistence.ts": 1,
-    "apps/api/src/scripts/backfill-citation-keys.ts": 1,
     "apps/api/src/scripts/backfill-corpus-storage.ts": 1,
     "apps/api/src/scripts/corpus-column-trim.ts": 1,
     "apps/api/src/scripts/normalize-case-numbers-sql.ts": 1,

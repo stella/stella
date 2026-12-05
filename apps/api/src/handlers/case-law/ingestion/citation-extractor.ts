@@ -1885,7 +1885,7 @@ export const isSelfCitation = (
       normalizeDecisionIdentifier(identifier),
   );
 
-export const decisionIdentifierTypeOfCitation = (
+const decisionIdentifierTypeOfCitation = (
   citationText: string,
 ): DecisionIdentifierType => {
   if (/^(?:ECLI:|EU:[CTF]:)/u.test(citationText)) {

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { resolveUsCourt } from "@stll/api-contract/us-courts";
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
@@ -59,6 +60,15 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
+
+const supremeCourt = resolveUsCourt("scotus");
+if (supremeCourt.type !== "accepted") {
+  panic("Expected SCOTUS in the built-in US court directory");
+}
+const US_FIXTURE_COURT = {
+  court: supremeCourt.court.canonicalName,
+  courtId: supremeCourt.court.id,
+};
 
 const GENERATION = "case_law_v6";
 const sourceId = createSafeId<"caseLawSource">();
@@ -611,7 +621,7 @@ test.each(["USA", "CZE"] as const)(
       id: citingDecisionId,
       sourceId,
       caseNumber: country === "USA" ? "21-3456" : "21 Cdo 6123/2024",
-      court: "Fixture court",
+      ...(country === "USA" ? US_FIXTURE_COURT : { court: "Fixture court" }),
       country,
       language: "en",
       slug: `citation-parity-${country.toLowerCase()}`,
@@ -771,7 +781,7 @@ test("the US pass keeps ingestion citation keys and releases the US reference to
   });
   const heldDecision = {
     sourceId: usSourceId,
-    court: "Example Court of Appeals",
+    ...US_FIXTURE_COURT,
     country: "USA",
     language: "en",
   };
