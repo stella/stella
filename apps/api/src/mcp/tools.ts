@@ -924,7 +924,9 @@ type McpToolsRefusing<
 /**
  * `TArgs` held exactly to the input `TName` advertises. For a union of names
  * the arguments must fit every member: a key one member lacks, or a required
- * key one member misses, names the members that refuse them.
+ * key one member misses, names the members that refuse them. Once an
+ * unchecked name is among them, the arguments are the open record the tool's
+ * schema checks at run time.
  */
 type ExactMcpToolCallArgs<TArgs, TName extends McpCallToolName> = [
   TName,
@@ -934,12 +936,12 @@ type ExactMcpToolCallArgs<TArgs, TName extends McpCallToolName> = [
     : [McpToolsRefusing<TArgs, TName>] extends [never]
       ? TArgs
       : {
-          readonly "every named tool takes these arguments": McpToolsRefusing<
+          readonly "named tools that refuse these arguments": McpToolsRefusing<
             TArgs,
             TName
           >;
         }
-  : TArgs;
+  : Record<string, unknown>;
 
 /**
  * A call to `handleMcpToolCall` for `TName` that sends `TArgs`. For a
@@ -960,7 +962,7 @@ export type McpToolCall<
 
 export async function handleMcpToolCall<
   const TName extends McpCallToolName = McpCallToolName,
-  const TArgs extends object = McpToolCallInput<TName> & object,
+  const TArgs extends object = never,
 >(call: McpToolCall<TName, TArgs>): Promise<CallToolResult>;
 export async function handleMcpToolCall(
   call: McpToolCallArgs,

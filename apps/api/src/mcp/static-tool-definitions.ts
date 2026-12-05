@@ -591,7 +591,7 @@ export type UncheckedMcpToolName = string & {
 };
 
 const isRegisteredMcpToolName = (name: string): name is RegisteredMcpToolName =>
-  MCP_TOOL_HANDLERS.default.has(name);
+  MCP_TOOL_DEFINITION_MAPS.default.has(name);
 
 /** Marks a name as passed on unchecked; the brand is type-only. */
 const markUncheckedMcpToolName: (
