@@ -9,7 +9,10 @@ import {
   TransactionRollbackError,
 } from "drizzle-orm";
 
-import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  shownDecisionIdentifiers,
+} from "@stll/legal-ast/decision-identifier";
 
 import {
   caseLawDecisionIdentifiers,
@@ -55,6 +58,7 @@ import {
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   type CaseLawProjectionInput,
+  compareProjectionIdentifiers,
   type CorpusIndexProjectionDescriptor,
   type CorpusIndexProjectionInput,
   deriveCorpusIndexProjectionDescriptor,
@@ -141,6 +145,7 @@ export type CaseLawProjectionCanonicalInput = {
   contentHash: string | null;
   redactedAt: Date | null;
   caseNumber: string;
+  /** Every identifier the decision stores, in any order. */
   identifiers: readonly { type: string; value: string }[];
   court: string;
   courtId: string | null;
@@ -151,6 +156,16 @@ export type CaseLawProjectionCanonicalInput = {
   rankingSignals: CaseLawRankingSignals;
   vacatedFrom: string | null;
   sourceDescriptor: Parameters<typeof isRedistributable>[0];
+};
+
+/** The first identifiers in canonical order, and how many more are stored. */
+const shownProjectionIdentifiers = (
+  identifiers: CaseLawProjectionCanonicalInput["identifiers"],
+): Pick<CaseLawProjectionInput, "identifiers" | "identifiersOmitted"> => {
+  const [first, ...rest] = identifiers.toSorted(compareProjectionIdentifiers);
+  return first === undefined
+    ? { identifiers: [], identifiersOmitted: 0 }
+    : shownDecisionIdentifiers([first, ...rest]);
 };
 
 export const caseLawProjectionInputFromCanonical = ({
@@ -186,7 +201,7 @@ export const caseLawProjectionInputFromCanonical = ({
     partialObservationFromMetadata(metadata).detail ===
     OBSERVATION_DETAIL.LISTING_ONLY,
   caseNumber,
-  identifiers,
+  ...shownProjectionIdentifiers(identifiers),
   court,
   courtId,
   decisionDate,
@@ -462,11 +477,11 @@ const lockCaseLawProjectionInput = async (
       asc(caseLawDecisionIdentifiers.type),
       asc(caseLawDecisionIdentifiers.value),
     )
-    .limit(DECISION_IDENTIFIER_MAX_COUNT + 1)
+    .limit(DECISION_IDENTIFIER_STORED_MAX_COUNT + 1)
     .for("share");
-  if (identifiers.length > DECISION_IDENTIFIER_MAX_COUNT) {
+  if (identifiers.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
     return panic(
-      `Case-law projection subject exceeds ${DECISION_IDENTIFIER_MAX_COUNT} identifiers: ${subject.entityId}`,
+      `Case-law projection subject exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers: ${subject.entityId}`,
     );
   }
   const provisionKeys = (
@@ -2055,7 +2070,7 @@ export const synchronizeLockedCaseLawProjectionBatchTx = async (
       byDecision.get(identifier.decisionId) ??
       panic("Unrequested projection identifier");
     values.push({ type: identifier.type, value: identifier.value });
-    if (values.length > DECISION_IDENTIFIER_MAX_COUNT) {
+    if (values.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
       return panic("Projection repair identifier limit exceeded");
     }
   }
@@ -2192,9 +2207,9 @@ const lockCaseLawProjectionInputsTx = async (
       identifiers.get(identifier.decisionId) ??
       panic("Unrequested projection identifier");
     values.push({ type: identifier.type, value: identifier.value });
-    if (values.length > DECISION_IDENTIFIER_MAX_COUNT) {
+    if (values.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
       return panic(
-        `Case-law projection subject exceeds ${DECISION_IDENTIFIER_MAX_COUNT} identifiers: ${identifier.decisionId}`,
+        `Case-law projection subject exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers: ${identifier.decisionId}`,
       );
     }
   }

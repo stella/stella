@@ -18,7 +18,7 @@ import {
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
 } from "@stll/api-contract/search";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
   type DecisionIdentifiers,
@@ -169,7 +169,7 @@ const decisionIdentifierSchema = v.strictObject({
 // runtime; the transform names the result the canonical readonly contract.
 const decisionIdentifiersSchema = v.pipe(
   v.tupleWithRest([decisionIdentifierSchema], decisionIdentifierSchema),
-  v.maxLength(DECISION_IDENTIFIER_MAX_COUNT),
+  v.maxLength(DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
   v.transform((identifiers): DecisionIdentifiers => identifiers),
 );
 
@@ -282,6 +282,8 @@ export const searchDecisionsSuccessResponseSchema = v.object({
         slug: nullableBoundedString(bytes.slug),
         ecli: nullableBoundedString(bytes.identifier),
         identifiers: decisionIdentifiersSchema,
+        /** Identifiers the decision stores beyond those listed. */
+        identifiersOmitted: v.pipe(v.number(), v.integer(), v.minValue(0)),
         court: boundedString(bytes.court),
         /**
          * The court's short form, null where nothing states one. A reader

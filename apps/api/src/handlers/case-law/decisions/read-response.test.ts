@@ -10,7 +10,11 @@ import {
   CITATION_TEXT_INCOMPLETE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+  shownDecisionIdentifiers,
+} from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
@@ -58,6 +62,7 @@ const decisionWithText = (text: string) => {
     slug: text,
     ecli: text,
     identifiers: [{ type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: text }],
+    identifiersOmitted: 0,
     court: text,
     courtId: text,
     courtAbbreviation: text,
@@ -303,3 +308,29 @@ test.each(CITATION_TEXT_INCOMPLETE_REASONS)(
     ).toBe(reason !== "absent_ast");
   },
 );
+
+test("a decision reader lists the shown identifiers and counts the rest", () => {
+  const caseNumber = (index: number) => ({
+    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    value: `12-${String(100 + index)}`,
+  });
+  const stored = [
+    caseNumber(0),
+    ...Array.from({ length: 355 }, (_, index) => caseNumber(index + 1)),
+  ] as const;
+  const response = projectDecisionReader({
+    ...decisionWithText("text"),
+    ...shownDecisionIdentifiers(stored),
+  });
+
+  expect(response.identifiers).toEqual(
+    stored.slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
+  );
+  expect(response.identifiersOmitted).toBe(
+    356 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  );
+  expect(schemaIssues(response)).toEqual([]);
+  expect(
+    schemaIssues({ ...response, identifiers: stored.slice(0, 33) }),
+  ).toEqual([expect.objectContaining({ path: "identifiers" })]);
+});

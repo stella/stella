@@ -1,3 +1,4 @@
+// parser-output-unchanged: the identifier count bound reads the stored cap; a record naming more than 32 identifiers was refused before, so no stored row's output changes.
 import { panic, Result } from "better-result";
 
 import {
@@ -32,7 +33,7 @@ import {
   stripCitationPrefix,
 } from "@stll/legal-ast/citation-prefix";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   isDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
@@ -1567,7 +1568,7 @@ export const decisionIdentifiersFromMetadata = ({
     seen.add(key);
     return true;
   });
-  if (additional.length >= DECISION_IDENTIFIER_MAX_COUNT) {
+  if (additional.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT) {
     throw new UnpersistableDecisionFieldError({
       message: "Decision has too many identifiers",
       field: UNPERSISTABLE_DECISION_FIELDS.IDENTIFIER_COUNT,
@@ -1657,7 +1658,9 @@ export const decisionIdentifiersFromStoredMetadata = ({
     ),
   ];
   const capacity =
-    DECISION_IDENTIFIER_MAX_COUNT - (ecli ? 2 : 1) - reporterIdentifiers.length;
+    DECISION_IDENTIFIER_STORED_MAX_COUNT -
+    (ecli ? 2 : 1) -
+    reporterIdentifiers.length;
   // A docket alias that spells the primary docket again is dropped here; a
   // non-docket primary has no docket spelling to collide with.
   const seen = new Set(

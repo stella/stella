@@ -54,7 +54,13 @@ export type CaseLawProjectionInput = ProjectionInputBase & {
    */
   listingOnly: boolean;
   caseNumber: string;
+  /**
+   * The identifiers a projection shows: at most
+   * `DECISION_IDENTIFIER_SHOWN_MAX_COUNT`, the first in canonical order.
+   */
   identifiers: readonly { type: string; value: string }[];
+  /** The identifiers the decision stores beyond those shown. */
+  identifiersOmitted: number;
   court: string;
   /** The directory court id, where the jurisdiction stores one. */
   courtId: string | null;
@@ -110,7 +116,8 @@ export type CorpusIndexProjectionDescriptor =
   | { action: "erase" }
   | { action: "upsert"; fingerprint: string; indexId: string };
 
-const compareIdentifiers = (
+/** Canonical identifier order: by type, then by value, in code units. */
+export const compareProjectionIdentifiers = (
   left: CaseLawProjectionInput["identifiers"][number],
   right: CaseLawProjectionInput["identifiers"][number],
 ): number => {
@@ -134,7 +141,9 @@ export const caseLawProjectionTitle = ({
   CaseLawProjectionInput,
   "identifiers" | "caseNumber" | "court"
 >): string => {
-  const canonicalIdentifiers = identifiers.toSorted(compareIdentifiers);
+  const canonicalIdentifiers = identifiers.toSorted(
+    compareProjectionIdentifiers,
+  );
   const reference =
     canonicalIdentifiers.length === 0
       ? caseNumber
@@ -334,6 +343,11 @@ export const deriveCorpusIndexProjectionDescriptor = (
           ...groupContractFingerprintFields(manifest, input),
           ...rankingSignalFingerprintFields(manifest, input),
           ...undeclaredLanguageFingerprintFields(input),
+          // Only where identifiers are hidden, so every fingerprint projected
+          // before the count existed keeps its bytes.
+          ...(input.identifiersOmitted === 0
+            ? {}
+            : { identifiersOmitted: input.identifiersOmitted }),
         }),
       };
     }

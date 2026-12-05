@@ -76,7 +76,7 @@ const responseWithText = (text: string): CaseLawSearchAnswer => {
     matchedTerms: [],
     missingTerms: [],
     createdAt: text,
-  } as const satisfies SearchResponse["hits"][number];
+  } as const satisfies CaseLawSearchAnswer["hits"][number];
   return {
     hits: Array.from({ length: 2 }, () => hit),
     facets: {
@@ -165,7 +165,7 @@ test("case-law search caps a complete page envelope before serialization", () =>
             text: "😀".repeat(1000),
             truncated: false,
           },
-        }) as const satisfies SearchResponse["hits"][number],
+        }) as const satisfies CaseLawSearchAnswer["hits"][number],
     ),
   });
   expect(response.hits).toHaveLength(LIMITS.caseLawSearchPageSizeMax);
@@ -284,4 +284,30 @@ test("search responses project declared fields without arbitrary row metadata", 
   expect(response.hits.every((hit) => !Object.hasOwn(hit, "metadata"))).toBe(
     true,
   );
+});
+
+test("a search hit lists the shown identifiers and counts the rest", () => {
+  const fixture = responseWithText("text");
+  const [hit] = fixture.hits;
+  if (hit === undefined) {
+    throw new Error("fixture has a hit");
+  }
+  const caseNumber = (index: number) => ({
+    type: "case-number" as const,
+    value: `12-${String(100 + index)}`,
+  });
+  const identifiers = [
+    caseNumber(0),
+    ...Array.from({ length: 355 }, (_, index) => caseNumber(index + 1)),
+  ] as const;
+
+  const [many, one] = projectCaseLawSearchResponse({
+    ...fixture,
+    hits: [{ ...hit, identifiers }, hit],
+  }).hits;
+
+  expect(many?.identifiers).toEqual(identifiers.slice(0, 32));
+  expect(many?.identifiersOmitted).toBe(356 - 32);
+  expect(one?.identifiers).toEqual(hit.identifiers);
+  expect(one?.identifiersOmitted).toBe(0);
 });

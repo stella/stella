@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
 import type {
@@ -2854,14 +2854,14 @@ describe("stored decision identifier projection", () => {
       ecli: null,
       metadata: {
         additionalCaseNumbers: Array.from(
-          { length: DECISION_IDENTIFIER_MAX_COUNT },
+          { length: DECISION_IDENTIFIER_STORED_MAX_COUNT },
           (_, index) => `alias ${index}/2024`,
         ),
         citation: "12 Test Reporter 34",
       },
     });
 
-    expect(identifiers).toHaveLength(DECISION_IDENTIFIER_MAX_COUNT);
+    expect(identifiers).toHaveLength(DECISION_IDENTIFIER_STORED_MAX_COUNT);
     expect(identifiers.at(-1)).toEqual({
       type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
       value: "12 Test Reporter 34",

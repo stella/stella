@@ -1,11 +1,17 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import {
+  DECISION_IDENTIFIER_MAX_LENGTH,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+} from "@stll/legal-ast/decision-identifier";
+
 import { normalizeDecisionIdentifierIn } from "@/api/handlers/case-law/ingestion/citation-extractor";
 
 import { COURTLISTENER_SOURCE_FIELD_INVENTORY } from "./inventory";
 import { planCourtListenerRecord } from "./plan";
 import { decodeCourtListenerRaw } from "./raw";
+import { COURTLISTENER_RECORD_LIMITS } from "./record";
 import {
   citationRow,
   clusterRow,
@@ -262,23 +268,36 @@ describe("the identifiers", () => {
   });
 
   test("more identifiers than a decision may hold reject the cluster, never truncate", () => {
-    const citations = Array.from({ length: 32 }, (_, index) =>
-      citationRow({
-        id: String(index + 1),
-        volume: String(index + 1),
-        reporter: "U.S. LEXIS",
-        page: "1",
-        type: "6",
-      }),
+    // Every citation a record may carry, the rest from the docket list.
+    const citations = Array.from(
+      { length: COURTLISTENER_RECORD_LIMITS.CITATIONS },
+      (_, index) =>
+        citationRow({
+          id: String(index + 1),
+          volume: String(index + 1),
+          reporter: "U.S. LEXIS",
+          page: "1",
+          type: "6",
+        }),
     );
+    const docketOf = (count: number) =>
+      docketRow({
+        docket_number: Array.from(
+          { length: count },
+          (_, index) => `12-${String(1000 + index)}`,
+        ).join(", "),
+      });
+    const fill = DECISION_IDENTIFIER_STORED_MAX_COUNT - citations.length;
 
     expect(
-      plan(courtListenerRecord({ citations: citations.slice(0, 31) }))
+      plan(courtListenerRecord({ citations, docket: docketOf(fill) }))
         .identifiers,
-    ).toHaveLength(32);
-    expect(rejectionOf(courtListenerRecord({ citations })).reason).toBe(
-      "identifier-overflow",
-    );
+    ).toHaveLength(DECISION_IDENTIFIER_STORED_MAX_COUNT);
+    expect(
+      rejectionOf(
+        courtListenerRecord({ citations, docket: docketOf(fill + 1) }),
+      ).reason,
+    ).toBe("identifier-overflow");
   });
 
   test("an identifier past the stored length rejects the cluster", () => {
@@ -289,6 +308,58 @@ describe("the identifiers", () => {
         }),
       ).reason,
     ).toBe("invalid-identifier");
+  });
+
+  test("a consolidated docket list stores each case number as printed", () => {
+    const numbers = Array.from(
+      { length: 120 },
+      (_, index) => `12-${String(100 + index)}(CON)`,
+    );
+    const docketNumber = `Docket ${numbers.join(", ")}`;
+    expect(docketNumber.length).toBeGreaterThan(DECISION_IDENTIFIER_MAX_LENGTH);
+
+    const planned = plan(
+      courtListenerRecord({
+        docket: docketRow({ docket_number: docketNumber }),
+      }),
+    );
+
+    expect(planned.caseNumber).toBe("502 U.S. 959");
+    expect(
+      planned.identifiers.flatMap(({ type, value }) =>
+        type === "case-number" ? [value] : [],
+      ),
+    ).toEqual([`Docket ${numbers[0] ?? ""}`, ...numbers.slice(1)]);
+  });
+
+  test("a docket list is the primary reference by its first case number", () => {
+    const planned = plan(
+      courtListenerRecord({
+        citations: [],
+        docket: docketRow({ docket_number: "No. 12-345 No. 12-346" }),
+      }),
+    );
+
+    expect(planned.caseNumber).toBe("No. 12-345");
+    expect(planned.identifiers).toEqual([
+      { type: "case-number", value: "No. 12-345" },
+      { type: "case-number", value: "No. 12-346" },
+    ]);
+  });
+
+  test("a docket list item past the stored length still rejects the cluster", () => {
+    expect(
+      rejectionOf(
+        courtListenerRecord({
+          docket: docketRow({
+            docket_number: `12-345, 12-346 ${"9".repeat(DECISION_IDENTIFIER_MAX_LENGTH)}`,
+          }),
+        }),
+      ),
+    ).toMatchObject({
+      reason: "invalid-identifier",
+      diagnostics: [{ detail: "unstorable case-number" }],
+    });
   });
 });
 

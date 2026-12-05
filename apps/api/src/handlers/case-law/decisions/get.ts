@@ -10,6 +10,7 @@ import {
   readWholeDecisionHeadnote,
 } from "@stll/case-law-ingestion-core/decision-text";
 import { DECISION_JUDGE_ROLE_RANK } from "@stll/case-law-ingestion-core/judges-consts";
+import { shownDecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import {
   hasUsableAst,
@@ -881,7 +882,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       caseNumberType: decision.caseNumberType,
       slug: decision.slug,
       ecli: decision.ecli,
-      identifiers: decisionIdentifierProjection(decision.identifiers, decision),
+      // Every stored identifier finds the decision; a read shows the first.
+      ...shownDecisionIdentifiers(
+        decisionIdentifierProjection(decision.identifiers, decision),
+      ),
       court: decision.court,
       courtId: decision.courtId,
       courtAbbreviation: presentation.courtAbbreviation,

@@ -1,3 +1,4 @@
+// parser-output-unchanged: the held-decision identifier bound reads the stored cap; parsed output is unchanged.
 import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
@@ -5,7 +6,7 @@ import * as v from "valibot";
 import { docketFamilyKeysToRead } from "@stll/api-contract/decision-docket-reference";
 import { compareCodeUnit } from "@stll/collation";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -1011,7 +1012,10 @@ const writeAttachmentTx = async (
   const added = declared.filter(
     (identifier) => !held.has(identifierKey(identifier)),
   );
-  if (hostIdentifiers.length + added.length > DECISION_IDENTIFIER_MAX_COUNT) {
+  if (
+    hostIdentifiers.length + added.length >
+    DECISION_IDENTIFIER_STORED_MAX_COUNT
+  ) {
     return { type: "too-many-identifiers" };
   }
 
@@ -1519,7 +1523,7 @@ export const attachToHeldDecision = async (
     case "too-many-identifiers":
       return Result.err(
         new UnpersistableDecisionFieldError({
-          message: `Declaring these identifiers would give the held decision more than ${DECISION_IDENTIFIER_MAX_COUNT}`,
+          message: `Declaring these identifiers would give the held decision more than ${DECISION_IDENTIFIER_STORED_MAX_COUNT}`,
           field: UNPERSISTABLE_DECISION_FIELDS.IDENTIFIER_COUNT,
         }),
       );

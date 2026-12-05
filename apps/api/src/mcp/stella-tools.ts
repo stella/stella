@@ -2044,17 +2044,26 @@ const decisionReadFailedItem = (decisionId: string): DecisionItemResult => ({
 });
 
 /**
- * The primary reference's kind and every typed identifier, only where the
- * primary is not a docket: there `caseNumber` would otherwise read as one,
- * and the docket, if any, is among the identifiers.
+ * The primary reference's kind and the typed identifiers the read shows, only
+ * where the primary is not a docket: there `caseNumber` would otherwise read
+ * as one, and the docket, if any, is among the identifiers. A decision with
+ * more identifiers than a read shows counts the rest.
  */
 const nonDocketReference = ({
   caseNumberType,
   identifiers,
-}: Pick<ReadCaseLawDecisionSuccess, "caseNumberType" | "identifiers">) =>
+  identifiersOmitted,
+}: Pick<
+  ReadCaseLawDecisionSuccess,
+  "caseNumberType" | "identifiers" | "identifiersOmitted"
+>) =>
   caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
     ? {}
-    : { caseNumberType, identifiers: [...identifiers] };
+    : {
+        caseNumberType,
+        identifiers: [...identifiers],
+        ...(identifiersOmitted === 0 ? {} : { identifiersOmitted }),
+      };
 
 /** Where the text window of each entry starts. */
 type DecisionTextPosition =

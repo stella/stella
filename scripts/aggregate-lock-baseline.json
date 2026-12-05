@@ -2628,14 +2628,14 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "481a28265925f09abab434e08f025ca514464412db224685a0adc44dc44b49ca",
+    "fingerprint": "4614800d9f873751e649eec3639d33671d1a999aa72e83779d753b6c3246f169",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The bootstrap identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one.",
     "holder": "stella_ingestion"
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "b924e87fe6905459305c9094d680008f46d1631564c38d0e511352c19c262d8e",
+    "fingerprint": "481a28265925f09abab434e08f025ca514464412db224685a0adc44dc44b49ca",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"
@@ -2698,6 +2698,13 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
+    "fingerprint": "01460773eb1f4bd6d251a4c6646ae17be9f03dccf9e3bebd32ed5d9495f27e70",
+    "count": 1,
+    "reason": "The projection subject identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one.",
+    "holder": "stella_ingestion"
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "fingerprint": "44e7acf87d302d0d767b7d2716f27e84d3737d16fab3a695385ef1a0f6301ba8",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -2720,13 +2727,6 @@
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "fingerprint": "b83037acf467f904c019812c841d388566d31bd9a17363d2c437c3e545668450",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "bfd2a0c0b04f98deff8ecb1f83f25e21706d045b283cfdd3facfe03a8601d967",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"

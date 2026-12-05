@@ -1520,8 +1520,9 @@ export const GET_USAGE_PROJECTION = v.union([
   projectionBranch(GET_USAGE_ENTITLED_PROJECTION),
 ]);
 
-// Every reference a decision whose primary is not a docket answers to, its
-// docket included where it has one. Absent beside a docket primary.
+// The references a decision whose primary is not a docket answers to, its
+// docket included where it has one, as many as a read shows. Absent beside a
+// docket primary.
 const decisionIdentifiersProjection = v.optional(
   v.array(
     v.strictObject({
@@ -1839,6 +1840,8 @@ const caseLawDecisionProjection = v.strictObject({
   decisionType: v.optional(v.string()),
   ecli: v.optional(v.string()),
   identifiers: decisionIdentifiersProjection,
+  // The identifiers the decision stores beyond those listed; absent when none.
+  identifiersOmitted: v.optional(v.number()),
   language: v.optional(v.string()),
   // Publisher metadata less every value the fields beside it already state.
   metadata: v.optional(unenumeratedJson()),

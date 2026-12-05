@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
 import {
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+} from "@stll/legal-ast/decision-identifier";
+import {
   GLOBAL_MORPHOLOGY_KEY,
   MORPHOLOGY_LANGUAGES,
   MORPHOLOGY_REVISIONS,
@@ -47,6 +51,7 @@ const CASE_LAW_INPUT = {
     { type: "source", value: "NSS-4-AS-3-2008" },
     { type: "docket", value: "4 As 3/2008" },
   ],
+  identifiersOmitted: 0,
   court: "Nejvyšší správní soud",
   courtId: null,
   decisionDate: "2008-02-27",
@@ -102,6 +107,55 @@ test("case-law title and fingerprint canonicalize identifier order", () => {
   expect(first.action === "upsert" ? first.fingerprint : "").toMatch(
     /^[0-9a-f]{64}$/u,
   );
+});
+
+test("a decision past the shown cap projects its first identifiers and counts the rest", () => {
+  // Value order differs from canonical order, so the slice must sort first.
+  const caseNumbers = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      type: "case-number",
+      value: `12-${String(1000 - index)}`,
+    }));
+  const canonical = (count: number) =>
+    caseLawProjectionInputFromCanonical({
+      ...CASE_LAW_INPUT,
+      documentId: createSafeId<"caseLawDecision">(),
+      sourceId: createSafeId<"caseLawSource">(),
+      redactedAt: null,
+      sourceDescriptor: null,
+      identifiers: caseNumbers(count),
+    });
+  const stored = canonical(356);
+
+  expect(stored.identifiers).toEqual(
+    caseNumbers(356)
+      .toSorted((left, right) => (left.value < right.value ? -1 : 1))
+      .slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
+  );
+  expect(stored.identifiersOmitted).toBe(
+    356 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  );
+  expect(
+    canonical(DECISION_IDENTIFIER_SHOWN_MAX_COUNT).identifiersOmitted,
+  ).toBe(0);
+
+  const fingerprintOf = (input: CaseLawProjectionInput) => {
+    const descriptor = deriveCorpusIndexProjectionDescriptor(
+      CORPUS_INDEX_MANIFESTS.case_law_v5,
+      { ...input, documentId: CASE_LAW_INPUT.documentId },
+    );
+    return descriptor.action === "upsert" ? descriptor.fingerprint : null;
+  };
+  // The shown identifiers are the same; only the hidden count differs.
+  expect(fingerprintOf({ ...stored, identifiersOmitted: 325 })).not.toBe(
+    fingerprintOf(stored),
+  );
+  expect(
+    fingerprintOf({
+      ...canonical(DECISION_IDENTIFIER_STORED_MAX_COUNT),
+      identifiers: stored.identifiers,
+    }),
+  ).not.toBe(fingerprintOf(stored));
 });
 
 test("every projected metadata change invalidates the input fingerprint", () => {

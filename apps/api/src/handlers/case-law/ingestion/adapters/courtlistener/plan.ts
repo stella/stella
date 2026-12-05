@@ -41,12 +41,13 @@ import {
   sanitizeUrl,
 } from "@stll/case-law-parsers/sanitize-url";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   type DecisionIdentifier,
   type DecisionIdentifiers,
   decisionIdentifierSchema,
   type DecisionPrimaryReferenceType,
+  splitCaseNumberList,
 } from "@stll/legal-ast/decision-identifier";
 
 import { normalizeDecisionIdentifierIn } from "@/api/handlers/case-law/ingestion/citation-extractor";
@@ -186,10 +187,12 @@ const planReferences = (
       .toSorted(compareReferences);
   const reporters = ofType(DECISION_IDENTIFIER_TYPES.REPORTER_CITATION);
   const neutrals = ofType(DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION);
-  const docketNumber = admitted.record.docket.docket_number.trim();
-  const docket: DecisionIdentifier[] = hasVisibleText(docketNumber)
-    ? [{ type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: docketNumber }]
-    : [];
+  // A consolidated docket lists many case numbers; each is its own identifier.
+  const docket: DecisionIdentifier[] = splitCaseNumberList(
+    admitted.record.docket.docket_number,
+  )
+    .filter(hasVisibleText)
+    .map((value) => ({ type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value }));
 
   const usReports = reporters.filter(
     ({ canonical, reporter }) => canonical && reporter === US_REPORTS_EDITION,
@@ -235,13 +238,13 @@ const planReferences = (
     seen.add(key);
     return !repeated;
   });
-  if (distinct.length > DECISION_IDENTIFIER_MAX_COUNT) {
+  if (distinct.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
     return Result.err({
       reason: COURTLISTENER_REJECTION_REASON.IDENTIFIER_OVERFLOW,
       diagnostics: [
         {
           path: "identifiers",
-          detail: `${distinct.length} exceed the limit of ${DECISION_IDENTIFIER_MAX_COUNT}`,
+          detail: `${distinct.length} exceed the limit of ${DECISION_IDENTIFIER_STORED_MAX_COUNT}`,
         },
       ],
     });

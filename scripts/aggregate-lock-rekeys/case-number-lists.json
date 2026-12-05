@@ -1,0 +1,14 @@
+[
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
+    "from": "b924e87fe6905459305c9094d680008f46d1631564c38d0e511352c19c262d8e",
+    "to": "4614800d9f873751e649eec3639d33671d1a999aa72e83779d753b6c3246f169",
+    "reason": "The bootstrap identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one."
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
+    "from": "bfd2a0c0b04f98deff8ecb1f83f25e21706d045b283cfdd3facfe03a8601d967",
+    "to": "01460773eb1f4bd6d251a4c6646ae17be9f03dccf9e3bebd32ed5d9495f27e70",
+    "reason": "The projection subject identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one."
+  }
+]

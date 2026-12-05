@@ -463,16 +463,16 @@ test("a declared alias keyed by its jurisdiction's rule is not counted as drift"
 });
 
 test("rejects a batch that could exceed PostgreSQL's bind-parameter limit", async () => {
-  expect(MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE).toBe(500);
+  expect(MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE).toBe(31);
   const outcome: unknown = await runDecisionIdentifierBackfill(rootDb(), {
-    batchSize: 501,
+    batchSize: 32,
   }).then(
     () => null,
     (error: unknown) => error,
   );
   expect(outcome).toMatchObject({
     message:
-      "Decision identifier backfill batch size must be an integer from 1 to 500",
+      "Decision identifier backfill batch size must be an integer from 1 to 31",
   });
 });
 
