@@ -48,6 +48,7 @@ import {
 } from "@/api/db/schema";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { recordSliceWalkFailure } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -70,14 +71,23 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { reserveWholeSourceDocumentRequests } from "@/api/lib/case-law/whole-source-request-ledger";
+import {
+  advanceCorpusIngestionCheckpoint,
+  CORPUS_SOURCE_TYPE,
+  INGESTION_CHECKPOINT_STATUS,
+  PUBLISHER_CHECK,
+  type PublisherCheck,
+} from "@/api/lib/corpus-ingestion-checkpoint";
 import { addUtcDays, toUtcDateString } from "@/api/lib/dates";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { createIngestionRoleScopedDb } from "@/api/tests/pglite-test-db";
 
 const testFetchState = createTestFetch();
 
@@ -394,6 +404,7 @@ type RunUnitOptions = {
   /** Instant unless a test needs the politeness pause to consume the budget. */
   sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal | undefined;
+  scope?: ScopedDb;
 };
 
 const runUnitWith = async ({
@@ -406,13 +417,14 @@ const runUnitWith = async ({
   sliceRetries = new Map(),
   sourceId,
   signal,
+  scope = scopedDb,
 }: RunUnitOptions) =>
   await runReconciliationWorkUnit({
     adapterKey: "engine-fixture",
     sourceId,
     reconciliation,
     reparseStoredRaw: undefined,
-    scopedDb,
+    scopedDb: scope,
     now,
     fetchDelayMs: 0,
     sleep,
@@ -724,6 +736,221 @@ test("a whole-source slice that owes decisions is walked next, under its own dec
   });
   expect(builds).toHaveLength(2);
 });
+
+const recoveryReconciliation: SourceReconciliation = {
+  ...stubReconciliation,
+  firstSlice: "all",
+  sliceOf: () => "all",
+  previousSlice: () => null,
+  nextSlice: () => null,
+  listSlicePage: async (options) => {
+    listed.push(options);
+    return await Promise.resolve({ items: [], totalPages: 0 });
+  },
+  wholeSource: {
+    slice: "all",
+    crawlRecovery: "same-complete-listing",
+    ingestBudget: 1,
+    dailyDocumentRequests: 1,
+    documentRequestsOf: () => 1,
+  },
+};
+
+const commitRecoveryCheckpoint = async (
+  sourceId: SafeId<"caseLawSource">,
+  publisherCheck: PublisherCheck,
+) => {
+  const ingestionDb = createIngestionRoleScopedDb(db);
+  const lease = await acquireCaseLawSourceIngestionLease({
+    scopedDb: ingestionDb,
+    sourceId,
+  });
+  if (lease === null) {
+    panic("The crawl checkpoint fixture must hold the ingestion lease");
+  }
+  try {
+    const checkpoint = await advanceCorpusIngestionCheckpoint({
+      expectedCursor: lease.source.syncCursor,
+      nextCursor: "recovery-cursor",
+      scopedDb: ingestionDb,
+      source: {
+        id: sourceId,
+        leaseToken: lease.leaseToken,
+        observationOrder: lease.source.checkpointObservationOrder,
+        publisherCheck,
+        type: CORPUS_SOURCE_TYPE.CASE_LAW,
+      },
+    });
+    expect(checkpoint.status).toBe(INGESTION_CHECKPOINT_STATUS.ADVANCED);
+    // An ordinary heartbeat must leave the committed proof available.
+    await lease.beforeDatabaseMark();
+  } finally {
+    await lease.release();
+  }
+};
+
+test("a failed whole-source slice releases once after a committed listing observation", async () => {
+  const sourceId = await seedSource();
+  const run = async () =>
+    await runUnitWith({ sourceId, reconciliation: recoveryReconciliation });
+  await recordSliceWalkFailure(scopedDb, {
+    sourceId,
+    slice: "all",
+    walkError: "unread listing",
+  });
+
+  expect(await run()).toEqual({ type: "idle" });
+  await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.NOT_ASKED_OR_FAILED);
+  expect(await run()).toEqual({ type: "idle" });
+  await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.ANSWERED);
+  expect(await run()).toEqual({ type: "idle" });
+  expect(listed).toHaveLength(0);
+
+  await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { slice: "all", reason: SLICE_WALK_REASON.CRAWL_RECOVERY },
+  });
+  expect(await run()).toEqual({ type: "idle" });
+  expect(listed).toHaveLength(1);
+});
+
+test("a failed recovery restamps the slice and the same checkpoint cannot retry it", async () => {
+  const sourceId = await seedSource();
+  await recordSliceWalkFailure(scopedDb, {
+    sourceId,
+    slice: "all",
+    walkError: "unread listing",
+  });
+  const before = await checkedAtBySlice(sourceId, ["all"]);
+  await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
+  const failingWalk: SourceReconciliation = {
+    ...recoveryReconciliation,
+    listSlicePage: async (options) => {
+      listed.push(options);
+      return await Promise.reject(new Error("listing failed again"));
+    },
+  };
+  expect(
+    await rejectionOf(runUnitWith({ sourceId, reconciliation: failingWalk })),
+  ).toBeInstanceOf(Error);
+  const after = await checkedAtBySlice(sourceId, ["all"]);
+  expect(after.get("all")?.getTime()).toBeGreaterThan(
+    before.get("all")?.getTime() ?? 0,
+  );
+  // A fresh worker has no local retry hold and still respects the new stamp.
+  expect(await runUnitWith({ sourceId, reconciliation: failingWalk })).toEqual({
+    type: "idle",
+  });
+  expect(listed).toHaveLength(1);
+});
+
+test("a recovery planned before the day's last request was spent cannot fetch under the lease", async () => {
+  const sourceId = await seedSource();
+  await recordSliceWalkFailure(scopedDb, {
+    sourceId,
+    slice: "all",
+    walkError: "unread listing",
+  });
+  const before = await checkedAtBySlice(sourceId, ["all"]);
+  await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
+
+  let spent = false;
+  const interleavedDb: ScopedDb = async (callback) => {
+    const result = await scopedDb(callback);
+    if (
+      !spent &&
+      Array.isArray(result) &&
+      result.some(
+        (row) =>
+          row !== null &&
+          typeof row === "object" &&
+          "observedAt" in row &&
+          "requestDay" in row,
+      )
+    ) {
+      const competingLease = await acquireCaseLawSourceIngestionLease({
+        scopedDb,
+        sourceId,
+      });
+      if (competingLease === null) {
+        return panic(
+          "The competing request must spend its allowance before the recovery lease",
+        );
+      }
+      try {
+        spent = await reserveWholeSourceDocumentRequests(scopedDb, {
+          sourceId,
+          slice: "all",
+          day: day(0),
+          ceiling: 1,
+          cost: 1,
+        });
+      } finally {
+        await competingLease.release();
+      }
+    }
+    return result;
+  };
+
+  expect(
+    await runUnitWith({
+      sourceId,
+      reconciliation: recoveryReconciliation,
+      scope: interleavedDb,
+    }),
+  ).toEqual({ type: "idle" });
+  expect(spent).toBe(true);
+  expect(listed).toHaveLength(0);
+  expect(await checkedAtBySlice(sourceId, ["all"])).toEqual(before);
+});
+
+test.each(["abort", "lease loss"] as const)(
+  "a recovery stopped by %s cannot reuse its committed crawl proof",
+  async (stop) => {
+    const sourceId = await seedSource();
+    await recordSliceWalkFailure(scopedDb, {
+      sourceId,
+      slice: "all",
+      walkError: "unread listing",
+    });
+    const before = await checkedAtBySlice(sourceId, ["all"]);
+    await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
+    const controller = new AbortController();
+    const interruptedWalk: SourceReconciliation = {
+      ...recoveryReconciliation,
+      listSlicePage: async (options) => {
+        listed.push(options);
+        if (stop === "abort") {
+          controller.abort();
+        } else {
+          await db
+            .update(caseLawSources)
+            .set({
+              ingestionLeaseToken:
+                createSafeId<"caseLawSourceIngestionLease">(),
+              ingestionLeaseExpiresAt: addUtcDays(NOW, -1),
+            })
+            .where(eq(caseLawSources.id, sourceId));
+        }
+        return { items: [], totalPages: 0 };
+      },
+    };
+    expect(
+      await runUnitWith({
+        sourceId,
+        reconciliation: interruptedWalk,
+        signal: controller.signal,
+      }),
+    ).toMatchObject({ type: "aborted" });
+    expect(await checkedAtBySlice(sourceId, ["all"])).toEqual(before);
+    // A replacement worker starts with a new signal and no local hold.
+    expect(
+      await runUnitWith({ sourceId, reconciliation: recoveryReconciliation }),
+    ).toEqual({ type: "idle" });
+    expect(listed).toHaveLength(1);
+  },
+);
 
 const wholeSourceSpend = async (
   sourceId: SafeId<"caseLawSource">,
@@ -2270,6 +2497,16 @@ const seedDocumentIdentityRows = async (
 
 // Use the registered builders themselves: a newly registered source enters
 // this census automatically, including adapters that share one implementation.
+test("only the office declares that its crawl validates the same whole-source listing", () => {
+  expect(
+    listAdapters().flatMap(({ key, reconciliation }) =>
+      reconciliation.wholeSource?.crawlRecovery === "same-complete-listing"
+        ? [key]
+        : [],
+    ),
+  ).toEqual([ADAPTER_KEYS.CZ_UOHS]);
+});
+
 test.each(
   listAdapters().map(
     ({ key, reconciliation }) => [key, reconciliation] as const,
