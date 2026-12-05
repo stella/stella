@@ -240,6 +240,28 @@ export const reconciliationOwnsPart = (
       ),
     );
 
+const reportReconciliationItemTerminal = ({
+  sourceId,
+  slice,
+  identityKey,
+  attempts,
+  errorTag,
+}: {
+  sourceId: SafeId<"caseLawSource">;
+  slice: string;
+  identityKey: string;
+  attempts: number;
+  errorTag: string;
+}) => {
+  logger.warn("case_law.reconciliation.item_terminal", {
+    sourceId,
+    slice,
+    identityKey,
+    attempts,
+    "error.type": errorTag,
+  });
+};
+
 export type ParkReconciliationItemInput = ReconciliationLease &
   ReconciliationRevision & {
     slice: string;
@@ -405,12 +427,12 @@ export const parkReconciliationItem = async (
   }
 
   if (result.becameTerminal) {
-    logger.warn("case_law.reconciliation.item_terminal", {
+    reportReconciliationItemTerminal({
       sourceId,
       slice,
       identityKey,
       attempts: result.attempts,
-      "error.type": RECONCILIATION_PART_RETRY.EXHAUSTED,
+      errorTag: RECONCILIATION_PART_RETRY.EXHAUSTED,
     });
   }
   return {
@@ -552,12 +574,12 @@ export const retireReconciliationItem = async (
     return result;
   }
   if (result.becameTerminal) {
-    logger.warn("case_law.reconciliation.item_terminal", {
+    reportReconciliationItemTerminal({
       sourceId,
       slice,
       identityKey,
       attempts: result.attempts,
-      "error.type": errorTag,
+      errorTag,
     });
   }
   return { outcome: "recorded" };
