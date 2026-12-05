@@ -1763,18 +1763,16 @@ describe("a listed item whose read stays unavailable", () => {
       }
 
       storedRawReader = async (key) =>
-        await Promise.resolve(
-          listingFailure === "invalid UTF-8"
-            ? Result.ok(Uint8Array.of(0xff))
-            : Result.err(
-                new StoredRawReadError({
-                  message: "Stored payload is over its read budget",
-                  key,
-                  cause: new Error("Object larger than the read budget"),
-                  permanent: true,
-                }),
-              ),
-        );
+        listingFailure === "invalid UTF-8"
+          ? Result.ok(Uint8Array.of(0xff))
+          : Result.err(
+              new StoredRawReadError({
+                message: "Stored payload is over its read budget",
+                key,
+                cause: new Error("Object larger than the read budget"),
+                permanent: true,
+              }),
+            );
       const failures = watchStoredCopyFailures();
       try {
         const third = await runSourceCycle(sourceId);

@@ -208,6 +208,11 @@ describe("readCorpusText bounded corpus read", () => {
     );
 
     expect(rejection).toBeInstanceOf(CorpusPayloadUnavailableError);
+    expect(classifyCorpusReadFailure(rejection)).toMatchObject({
+      kind: "invalid",
+      raised: rejection,
+      error: expect.any(StoredCorpusValidationError),
+    });
     expect(corpusReadFailureIsPermanent(rejection)).toBe(true);
   });
 
