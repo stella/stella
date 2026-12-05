@@ -6,6 +6,8 @@ import { Panic, panic, Result } from "better-result";
 
 import { DOCUMENT_VERSION_UPLOAD_CAPABILITY_IDS } from "@stll/api-contract";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
+import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated-aliases";
+import type { McpDeprecatedSingleRead } from "@stll/api-contract/mcp-deprecated-aliases";
 
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -18,7 +20,10 @@ import {
 import { runAsCorpusSearchCaller } from "@/api/lib/legal-search/corpus-index-admission";
 import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
 import { runWithPublicReadScope } from "@/api/lib/legal-search/public-read-timeout-context";
-import { isSearchIndexUnavailable } from "@/api/lib/legal-search/search-index-unavailable";
+import {
+  isSearchIndexUnavailable,
+  isSearchIndexUnavailableBody,
+} from "@/api/lib/legal-search/search-index-unavailable";
 import {
   isExternalMcpToolName,
   isSkillToolName,
@@ -35,6 +40,7 @@ import {
   bindApprovedMcpAuditContext,
   type McpRequestResources,
 } from "@/api/mcp/context";
+import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
 import { finalizeToolEgress } from "@/api/mcp/egress";
 import {
   isMcpDescriptorFeatureEnabled,
@@ -85,6 +91,7 @@ import {
   MCP_INTERNAL_ERROR_HINT,
   McpOutputContractError,
   notFoundResult,
+  searchIndexUnavailableEnvelope,
   searchIndexUnavailableResult,
   serializeToolResult,
   structuredErrorResult,
@@ -488,13 +495,66 @@ const undeclaredToolArgumentsResult = ({
 // before windowing; this transport boundary then serializes. Both steps run
 // inside one Result so an anonymization or windowing failure is captured like
 // any handler failure.
-const dispatchMcpToolCall = async ({
+type ArgumentRefusal = ReturnType<typeof structuredErrorResult>;
+
+/**
+ * A client that listed the tools before a rename still sends the old input
+ * name; the dispatcher below sees the current names only. Two names that
+ * disagree are an argument error, so it is reported where argument errors
+ * are: after every gate that decides whether the caller may know the tool.
+ */
+const dispatchMcpToolCall = async (
+  call: McpToolCallArgs,
+): Promise<CallToolResult> => {
+  const aliased = resolveDeprecatedInputAliases(call.toolName, call.args);
+  return aliased.ok
+    ? await dispatchCurrentMcpToolCall({
+        ...call,
+        args: aliased.value,
+        ...(aliased.singleRead === undefined
+          ? {}
+          : { singleRead: aliased.singleRead }),
+      })
+    : await dispatchCurrentMcpToolCall({
+        ...call,
+        argumentRefusal: structuredErrorResult({
+          code: "validation_error",
+          message: `${call.toolName} received an input under both its current and its deprecated name`,
+          issues: aliased.issues,
+          hint: "Send each input once, under its current name.",
+        }),
+      });
+};
+
+/** The documents audience executes only the capabilities its upload panel uses. */
+const documentsCapabilityRefusal = (
+  mode: McpMode,
+  toolName: string,
+  args: Record<string, unknown>,
+): ArgumentRefusal | undefined =>
+  mode === "documents" &&
+  toolName === MCP_CAPABILITY_EXECUTORS.write &&
+  !isDocumentsMcpCapabilityAllowed(args)
+    ? structuredErrorResult({
+        code: "feature_disabled",
+        message:
+          "This capability is not available on the documents MCP surface",
+        hint: "Use one of the upload lifecycle operations exposed by the document upload panel.",
+      })
+    : undefined;
+
+const dispatchCurrentMcpToolCall = async ({
   args,
+  argumentRefusal,
+  singleRead,
   context,
   mode = "default",
   toolName,
   dependencies,
-}: McpToolCallArgs): Promise<CallToolResult> => {
+}: McpToolCallArgs & {
+  argumentRefusal?: ArgumentRefusal;
+  singleRead?: McpDeprecatedSingleRead;
+}): Promise<CallToolResult> => {
   const serializeForSurface = createSurfaceSerializer({ context, mode });
   const staticTool = getStaticMcpToolDefinition(toolName, mode);
   if (staticTool) {
@@ -535,19 +595,9 @@ const dispatchMcpToolCall = async ({
     panic(`Static MCP tool is missing its output contract: ${toolName}`);
   }
 
-  if (
-    mode === "documents" &&
-    toolName === MCP_CAPABILITY_EXECUTORS.write &&
-    !isDocumentsMcpCapabilityAllowed(args)
-  ) {
-    return serializeForSurface(
-      structuredErrorResult({
-        code: "feature_disabled",
-        message:
-          "This capability is not available on the documents MCP surface",
-        hint: "Use one of the upload lifecycle operations exposed by the document upload panel.",
-      }),
-    );
+  const documentsRefusal = documentsCapabilityRefusal(mode, toolName, args);
+  if (documentsRefusal !== undefined) {
+    return serializeForSurface(documentsRefusal);
   }
 
   // Reject a gated-off tool even when the caller names it directly: the list
@@ -563,11 +613,13 @@ const dispatchMcpToolCall = async ({
     );
   }
 
-  const unknownArgsResult = undeclaredToolArgumentsResult({
-    args,
-    inputSchema: staticTool.inputSchema,
-    toolName,
-  });
+  const unknownArgsResult =
+    argumentRefusal ??
+    undeclaredToolArgumentsResult({
+      args,
+      inputSchema: staticTool.inputSchema,
+      toolName,
+    });
   if (unknownArgsResult !== undefined) {
     return serializeForSurface(unknownArgsResult);
   }
@@ -683,7 +735,11 @@ const dispatchMcpToolCall = async ({
             },
           );
           return withInputNotes(
-            serializeForSurface(finalized, outputContract, toolName),
+            withDeprecatedOutputAliases(
+              toolName,
+              serializeForSurface(finalized, outputContract, toolName),
+              singleRead,
+            ),
             inputNotes,
           );
         },
@@ -748,11 +804,12 @@ const internalErrorResult = ({
     );
   }
   if (isSearchIndexUnavailable(error)) {
+    // A 503 body was observed where it was built; a thrown refusal was not.
+    const refusal = isSearchIndexUnavailableBody(error)
+      ? searchIndexUnavailableEnvelope()
+      : searchIndexUnavailableResult(error);
     return serializeToolResult(
-      scopeToolResultToSurface(searchIndexUnavailableResult(error), {
-        mode,
-        context,
-      }),
+      scopeToolResultToSurface(refusal, { mode, context }),
     );
   }
   const timeout =

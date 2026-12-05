@@ -29,10 +29,15 @@ import {
   isActionAdmissionCode,
 } from "@stll/api-contract/action-admission";
 import { BROWSER_SITE_GRANT_REFUSAL_CODE } from "@stll/api-contract/browser-site-grants";
+import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunRefusal,
 } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatThreadShareRefusalCode,
+} from "@stll/api-contract/chat-thread-shares";
 import { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "@stll/api-contract/correspondence";
 import { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "@stll/api-contract/data-box";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
@@ -57,11 +62,15 @@ import {
   SHAREPOINT_REFUSAL_CODE,
   type SharepointRefusalCode,
 } from "@stll/api-contract/sharepoint";
-import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
+import {
+  SSO_SETTINGS_REFUSAL_CODE,
+  SSO_SIGN_IN_REQUIRED_CODE,
+} from "@stll/api-contract/sso";
+import type { SsoSettingsRefusalCode } from "@stll/api-contract/sso";
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 import { MATTER_CONTACT_CAPACITY_CODE } from "@stll/api-contract/workspace-contacts";
 
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
 import { API_ERROR_TAG } from "@/lib/errors/api-tag";
@@ -190,7 +199,7 @@ export function unwrapApiResponse<T>(response: ApiResponse<T>): T {
 
 export const toAPIError = (error: ToAPIErrorProps): APIError => {
   if (error.kind !== undefined) {
-    const t = getTranslator();
+    const t = getCoreTranslator();
     let message: string;
     switch (error.kind) {
       case "network":
@@ -319,6 +328,49 @@ const CHAT_INPUT_REFUSAL_ERROR_KEYS = {
   [CHAT_INPUT_REFUSAL_CODE.toolsUnsupported]: "chat.sendErrorToolsUnsupported",
 } as const satisfies Record<ChatInputRefusalCode, TranslationKey>;
 
+/**
+ * Why sharing a chat, changing a role, ending a share, leaving one or acting
+ * in a chat shared with the caller was refused.
+ */
+const CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS = {
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeNotMember]:
+    "errors.apiCodes.chatShareInviteeNotMember",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess]:
+    "errors.apiCodes.chatShareInviteeLacksMatterAccess",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeIsOwner]:
+    "errors.apiCodes.chatShareInviteeIsOwner",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.alreadyParticipant]:
+    "errors.apiCodes.chatShareAlreadyParticipant",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.limitReached]:
+    "errors.apiCodes.chatShareLimitReached",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.notParticipant]:
+    "errors.apiCodes.chatShareNotParticipant",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.threadHasNoMatter]:
+    "errors.apiCodes.chatShareThreadHasNoMatter",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter]:
+    "errors.apiCodes.chatShareNotSharedWithMatter",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.matterShareCannotBeLeft]:
+    "errors.apiCodes.chatShareMatterShareCannotBeLeft",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.ownerOnly]:
+    "errors.apiCodes.chatShareOwnerOnly",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly]:
+    "errors.apiCodes.chatShareViewOnly",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.coworkUnavailableForLocalRun]:
+    "errors.apiCodes.chatShareCoworkUnavailableForLocalRun",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.localRunUnavailableWhileCoworking]:
+    "errors.apiCodes.chatShareLocalRunUnavailableWhileCoworking",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked]:
+    "errors.apiCodes.chatShareScopeLocked",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.turnRunning]:
+    "errors.apiCodes.chatShareTurnRunning",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender]:
+    "errors.apiCodes.chatShareNotQueuedMessageSender",
+  [CHAT_QUEUE_ERROR_CODE.senderFull]: "errors.apiCodes.chatQueueSenderFull",
+} as const satisfies Record<
+  ChatThreadShareRefusalCode | typeof CHAT_QUEUE_ERROR_CODE.senderFull,
+  TranslationKey
+>;
+
 /** Why a SharePoint or OneDrive read or import was refused. */
 const SHAREPOINT_REFUSAL_ERROR_KEYS = {
   [SHAREPOINT_REFUSAL_CODE.notConnected]:
@@ -336,6 +388,50 @@ const SHAREPOINT_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.sharepointFileTooLarge",
 } as const satisfies Record<SharepointRefusalCode, TranslationKey>;
 
+/** Why the organization's SSO settings refused a change, in plain words. */
+const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
+  [SSO_SETTINGS_REFUSAL_CODE.invalidConfig]: "errors.apiCodes.ssoInvalidConfig",
+  [SSO_SETTINGS_REFUSAL_CODE.lastProviderWhileRequired]:
+    "errors.apiCodes.ssoLastProviderWhileRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.providerRequired]:
+    "errors.apiCodes.ssoProviderRequired",
+  [SSO_SETTINGS_REFUSAL_CODE.membersNotSignedIn]:
+    "errors.apiCodes.ssoMembersNotSignedIn",
+  [SSO_SETTINGS_REFUSAL_CODE.providerNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.domainNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.domainAlreadyExists]:
+    "errors.apiCodes.ssoDomainAlreadyExists",
+  [SSO_SETTINGS_REFUSAL_CODE.domainVerifiedElsewhere]:
+    "errors.apiCodes.ssoDomainVerifiedElsewhere",
+  [SSO_SETTINGS_REFUSAL_CODE.domainDnsFailed]:
+    "errors.apiCodes.ssoDomainDnsFailed",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcInvalidUrl]: "errors.apiCodes.ssoInvalidUrl",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcInvalidDocument]:
+    "errors.apiCodes.ssoOidcInvalidDocument",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcIssuerMismatch]:
+    "errors.apiCodes.ssoOidcIssuerMismatch",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcUnsupportedIssuer]:
+    "errors.apiCodes.ssoOidcUnsupportedIssuer",
+  [SSO_SETTINGS_REFUSAL_CODE.oidcFetchFailed]:
+    "errors.apiCodes.ssoProviderUnreachable",
+  [SSO_SETTINGS_REFUSAL_CODE.samlMetadataInvalidUrl]:
+    "errors.apiCodes.ssoInvalidUrl",
+  [SSO_SETTINGS_REFUSAL_CODE.samlMetadataInvalidDocument]:
+    "errors.apiCodes.ssoSamlMetadataInvalidDocument",
+  [SSO_SETTINGS_REFUSAL_CODE.samlMetadataFetchFailed]:
+    "errors.apiCodes.ssoProviderUnreachable",
+  [SSO_SETTINGS_REFUSAL_CODE.pendingNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.seatLimitReached]:
+    "errors.apiCodes.ssoSeatLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.alreadyReviewed]:
+    "errors.apiCodes.ssoAlreadyReviewed",
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenNotFound]: STATUS_ERROR_KEYS.notFound,
+  [SSO_SETTINGS_REFUSAL_CODE.scimTokenLimitReached]:
+    "errors.apiCodes.scimTokenLimitReached",
+  [SSO_SETTINGS_REFUSAL_CODE.scimOperationFailed]:
+    "errors.apiCodes.scimOperationFailed",
+} as const satisfies Record<SsoSettingsRefusalCode, TranslationKey>;
+
 const CODE_ERROR_KEYS = {
   [TIME_ENTRY_RATE_REQUIRED_CODE]: "billing.rates.effectiveRateRequired",
   [IDEMPOTENCY_IN_PROGRESS_CODE]: "errors.apiCodes.idempotencyInProgress",
@@ -346,6 +442,8 @@ const CODE_ERROR_KEYS = {
   ...MODEL_RUN_CAP_ERROR_KEYS,
   ...INVOICE_ISSUE_ERROR_KEYS,
   ...SHAREPOINT_REFUSAL_ERROR_KEYS,
+  ...SSO_SETTINGS_REFUSAL_ERROR_KEYS,
+  ...CHAT_THREAD_SHARE_REFUSAL_ERROR_KEYS,
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:
     "errors.apiCodes.filePropertyTypeImmutable",
   [MATTER_CONTACT_CAPACITY_CODE.reached]:
@@ -409,6 +507,7 @@ const CODE_ERROR_KEYS = {
   mcp_oauth_binding_invalid: "errors.apiCodes.mcpAuthorizationApprovalRequired",
   mcp_authorization_approval_required:
     "errors.apiCodes.mcpAuthorizationApprovalRequired",
+  mcp_oauth_registration_refused: "errors.apiCodes.mcpOAuthRegistrationRefused",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:
@@ -422,7 +521,7 @@ const CODE_ERROR_KEYS = {
   [SKILL_FROM_CHAT_REFUSAL_CODE.withdrawn]:
     "errors.apiCodes.skillFromChatWithdrawn",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
-  [SSO_SIGN_IN_REQUIRED_CODE]: "auth.sso.signInRequiredDescription",
+  [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
   third_party_boundary_refusal: "errors.apiCodes.thirdPartyBoundaryRefusal",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
@@ -455,7 +554,7 @@ export const apiCodeMessage = (code: string): string | undefined =>
 
 /** The message for the first field a rejected request named. */
 const validationIssueMessage = (issue: ApiValidationIssue): string => {
-  const t = getTranslator();
+  const t = getCoreTranslator();
   switch (issue.constraint) {
     case "maxLength":
       return issue.limit === undefined
@@ -568,6 +667,24 @@ export const internalToolErrorMessage = (error: APIError): string => {
   return error.message;
 };
 
+/** The names of the matters a refusal lists in its `matters` detail. */
+export const namedMatters = (
+  details: Record<string, unknown> | undefined,
+): string[] => {
+  const matters = details?.["matters"];
+  if (!Array.isArray(matters)) {
+    return [];
+  }
+  return matters.flatMap((matter: unknown) =>
+    typeof matter === "object" &&
+    matter !== null &&
+    "name" in matter &&
+    typeof matter.name === "string"
+      ? [matter.name]
+      : [],
+  );
+};
+
 type LocalizeAPIErrorInput = {
   code?: string | undefined;
   details?: Record<string, unknown> | undefined;
@@ -575,6 +692,15 @@ type LocalizeAPIErrorInput = {
 };
 
 const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
+  const lockedMatters =
+    code === CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked
+      ? namedMatters(details)
+      : [];
+  if (lockedMatters.length > 0) {
+    return getCoreTranslator()("errors.apiCodes.chatShareScopeLockedMatters", {
+      matters: lockedMatters.join(", "),
+    });
+  }
   if (
     code === CLAUSE_DIRECTIVES_INVALID_CODE &&
     typeof details?.["clause"] === "object" &&
@@ -590,7 +716,7 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
         "resolution" in clause && clause.resolution === "override"
           ? "errors.apiCodes.clauseDirectivesOverrideInvalidDetails"
           : "errors.apiCodes.clauseDirectivesInvalidDetails";
-      return getTranslator()(key, {
+      return getCoreTranslator()(key, {
         slotName: clause.slotKey,
         clauseName,
       });

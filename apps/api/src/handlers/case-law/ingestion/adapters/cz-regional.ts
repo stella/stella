@@ -1,3 +1,5 @@
+// parser-output-unchanged: Transport status provenance changes failed count reads and preserves parsed decisions.
+// parser-output-unchanged: [cz-regional] Empty-page refusal preserves accepted listing rows and documents.
 // parser-output-unchanged: [cz-regional] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -24,6 +26,7 @@ import {
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import {
+  publisherReadStatusError,
   readBodyText,
   readPublisher,
   readPublisherText,
@@ -528,6 +531,8 @@ const readCzRegionalPage = async (
     headers: response.headers,
     adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
     cursor,
+    isEmpty: (value) =>
+      isCzRegionalPageResponse(value) && value.items.length === 0,
     expectation: { kind: "json", minBytes: 2, shape: isCzRegionalPageResponse },
   });
   if (validatedPage.isErr()) {
@@ -726,6 +731,17 @@ const FINALDOC_SHAPE_FIELDS = [
   "metadata",
 ] as const;
 
+const hasFinaldocText = (doc: CzRegionalFinaldoc): boolean =>
+  [doc.verdictText, doc.justificationText].some(
+    (part) => (part?.trim().length ?? 0) > 0,
+  ) ||
+  [doc.header, doc.verdict, doc.justification, doc.information].some(
+    (section) =>
+      section?.some(({ texts }) =>
+        texts.some(({ text }) => text.trim().length > 0),
+      ) === true,
+  );
+
 /**
  * Whether a failed finaldoc read earns its one retry: the publisher answered
  * with a 5xx or did not answer in time.
@@ -850,6 +866,7 @@ const fetchFinaldoc = async (
     headers,
     adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
     cursor: null,
+    isEmpty: (value) => isCzRegionalFinaldoc(value) && !hasFinaldocText(value),
     expectation: {
       kind: "json",
       minBytes: 2,
@@ -1703,11 +1720,11 @@ const fetchListPage = async ({ cursor, signal, state }: FetchListPageOptions) =>
           read.cause.kind === "status" &&
           read.cause.status >= 500
         ) {
-          throw new FetchBoundaryError({
+          throw publisherReadStatusError(
+            read.cause,
             url,
-            status: read.cause.status,
-            message: `CZ Regional API error: ${read.cause.status}`,
-          });
+            "CZ Regional API error",
+          );
         }
 
         return read;

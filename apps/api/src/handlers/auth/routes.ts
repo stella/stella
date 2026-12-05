@@ -36,12 +36,15 @@ import {
  * credentialed CORS layer never sees it: any origin may read the metadata,
  * a third-party MCP client's included.
  */
-const metadataPreflight = defineEndpoint.public({ cors: "own" }, ({ set }) => {
-  for (const [key, value] of createAuthMetadataPreflightHeaders()) {
-    set.headers[key] = value;
-  }
-  return status(204);
-});
+const metadataPreflight = defineEndpoint.public(
+  { effect: "unverified", cors: "own" },
+  ({ set }) => {
+    for (const [key, value] of createAuthMetadataPreflightHeaders()) {
+      set.headers[key] = value;
+    }
+    return status(204);
+  },
+);
 
 export const authMetadataRoute = routes({
   [ROOT_OAUTH_AUTHORIZATION_SERVER_DISCOVERY_PATH]: {
@@ -69,24 +72,27 @@ const getSocialAuthCapabilities = () =>
     apple: configuredAppleSignIn().type === "enabled",
   }) satisfies Record<AuthSocialProviderId, boolean>;
 
-const authCapabilities = defineEndpoint.public({}, async () => {
-  const firstUserRequired = await isSelfhostFirstUserRequired();
-  const bootstrap = firstUserRequired && !!env.SELFHOST_BOOTSTRAP_TOKEN;
-  return {
-    emailOtp: isTransactionalEmailConfigured() && !firstUserRequired,
-    localPassword: isSelfhostLocalPasswordAuthEnabled(),
-    // One restricted account signs in with a password; the sign-in page
-    // offers the form quietly instead of as a primary option.
-    reviewPasswordSignIn: isReviewAccountConfigured(),
-    bootstrap,
-    social: getSocialAuthCapabilities(),
-    // Whether this deployment can deliver a confirmation code at all. Separate
-    // from `emailOtp` (a sign-in option, which the bootstrap state also
-    // suppresses): account settings read this to decide whether an emailed
-    // confirmation step is part of a flow.
-    transactionalEmail: isTransactionalEmailConfigured(),
-  };
-});
+const authCapabilities = defineEndpoint.public(
+  { effect: "unverified" },
+  async () => {
+    const firstUserRequired = await isSelfhostFirstUserRequired();
+    const bootstrap = firstUserRequired && !!env.SELFHOST_BOOTSTRAP_TOKEN;
+    return {
+      emailOtp: isTransactionalEmailConfigured() && !firstUserRequired,
+      localPassword: isSelfhostLocalPasswordAuthEnabled(),
+      // One restricted account signs in with a password; the sign-in page
+      // offers the form quietly instead of as a primary option.
+      reviewPasswordSignIn: isReviewAccountConfigured(),
+      bootstrap,
+      social: getSocialAuthCapabilities(),
+      // Whether this deployment can deliver a confirmation code at all. Separate
+      // from `emailOtp` (a sign-in option, which the bootstrap state also
+      // suppresses): account settings read this to decide whether an emailed
+      // confirmation step is part of a flow.
+      transactionalEmail: isTransactionalEmailConfigured(),
+    };
+  },
+);
 
 /**
  * Public SSO provider lookup for the sign-in screen. Email-domain discovery
@@ -95,6 +101,7 @@ const authCapabilities = defineEndpoint.public({}, async () => {
  */
 const discoverSso = defineEndpoint.public(
   {
+    effect: "unverified",
     body: discoverSsoBodySchema,
     aggregateMutation: {
       type: "independent",
@@ -122,7 +129,7 @@ const discoverSso = defineEndpoint.public(
  */
 
 export const readMemberOrganizationSsoProviders = defineEndpoint.public(
-  {},
+  { effect: "unverified" },
   async ({ request }) => {
     const authSession = await getAuth().api.getSession({
       headers: request.headers,

@@ -13,6 +13,11 @@ export default {
     names: ["markContentDeliveryIntent"],
     allowed: [
       {
+        path: "apps/api/src/handlers/files/redeem-delivery.ts",
+        reason:
+          "Records intent when an issued file grant redirects to object storage.",
+      },
+      {
         path: "apps/api/src/lib/api-handlers.ts",
         reason:
           "Records intent for file bodies and disposition headers at the response boundary.",

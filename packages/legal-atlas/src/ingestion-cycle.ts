@@ -1,3 +1,4 @@
+// parser-output-unchanged: held checkpoint metadata reports cycle progress without changing parsed decisions.
 // parser-output-unchanged: Stop dispositions classify cycle failures; parsed decision output is unchanged.
 export const INGESTION_STOP_KIND = {
   SOURCE_UNREACHABLE: "source_unreachable",
@@ -66,6 +67,8 @@ type IngestionPipelineCounts = {
   searchVectorFailures: number;
   s3UploadFailures: number;
   pagesProcessed: number;
+  /** The cycle advanced only by escalating a listing with a failed document read. */
+  escalatedListingStopKind?: IngestionStopKind | undefined;
   nextCursor: string | null;
 };
 
@@ -74,7 +77,14 @@ export type IngestionPipelineResult = IngestionPipelineCounts &
     | (Extract<
         IngestionCycleTermination,
         { outcome: typeof CYCLE_OUTCOME.COMPLETED }
-      > & { haltReason: null })
+      > & {
+        haltReason: null;
+        /** Retry bookkeeping was saved without settling this listing position. */
+        holdCheckpoint?: {
+          cursorBefore: string | null;
+          stopKind: IngestionStopKind;
+        };
+      })
     | (Exclude<
         IngestionCycleTermination,
         { outcome: typeof CYCLE_OUTCOME.COMPLETED }

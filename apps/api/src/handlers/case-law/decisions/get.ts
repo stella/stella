@@ -1,4 +1,4 @@
-import { panic, Result, UnhandledException } from "better-result";
+import { panic, Result } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -50,6 +50,7 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import {
   readDecisionReviewsWithin,
@@ -70,13 +71,12 @@ import {
 } from "@/api/lib/case-law/stored-payload";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
-import { CorpusPayloadUnavailableError } from "@/api/lib/errors/tagged-errors";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
 import {
+  classifyCorpusReadFailure,
   readCorpusPayloadOrFallback,
   readCorpusSections,
   readCorpusText,
-  storedCorpusValidationFailure,
 } from "@/api/lib/legal-search/corpus-storage";
 import {
   corpusTombstoneReaderForTx,
@@ -743,9 +743,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
 
     const source =
       decision.source ?? panic("Case-law decision has no source relation");
-    const { metadata, textFields } = readDecisionTextMetadata(
+    const { metadata: storedMetadata, textFields } = readDecisionTextMetadata(
       decision.metadata,
     );
+    const metadata = publicDateObservationMetadata(storedMetadata);
     // Both citation streams list the citations of every language version.
     const work = decisionWorkOf(subject);
 
@@ -975,27 +976,23 @@ export const containPayloadUnavailable = async <TPayload>(
     return { payload: outcome.value, unavailable: false };
   }
 
-  // `Result.tryPromise` reports a rejection as an `UnhandledException`
-  // carrying the original as its cause.
-  const raised =
-    outcome.error instanceof UnhandledException
-      ? outcome.error.cause
-      : outcome.error;
-  // An invalid stored payload uses the same visible read-failed state as an
-  // unavailable object; neither means the source published no text. Corpus
-  // storage reported it with its issue paths, so it is not reported here.
-  if (storedCorpusValidationFailure(raised) !== null) {
+  const failure = classifyCorpusReadFailure(outcome.error);
+  // An invalid stored payload and a member the store does not serve use the
+  // same visible read-failed state as an unavailable object; none of them
+  // means the source published no text. Corpus storage reports either where
+  // the read meets it, so neither is reported here.
+  if (failure.kind === "invalid" || failure.kind === "unserved") {
     return { payload: null, unavailable: true };
   }
-  if (!CorpusPayloadUnavailableError.is(raised)) {
+  if (failure.kind === "other") {
     return panic(
       "Corpus read failed for a reason this read cannot contain",
-      raised,
+      failure.raised,
     );
   }
 
   captureError(
-    raised,
+    failure.raised,
     handlerErrorContext("decisions.containPayloadUnavailable.raised", {
       decisionId,
       step: "readDecision.corpusPayloadUnavailable",

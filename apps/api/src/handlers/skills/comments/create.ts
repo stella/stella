@@ -39,6 +39,7 @@ const createSkillCommentBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Comment on a character range of one revision of an agent skill, or of a " +

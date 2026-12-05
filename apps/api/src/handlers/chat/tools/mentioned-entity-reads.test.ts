@@ -99,7 +99,7 @@ describe("holdReadToMentionedEntities", () => {
 
     const held = await holdReadToMentionedEntities({
       toolName: "read_content_across_matters",
-      args: { entity_id: OTHER_LOAN },
+      args: { document_id: OTHER_LOAN },
       mentionedEntities: [LINKED],
       refRegistry,
       entityNameOf: lookup,
@@ -121,13 +121,13 @@ describe("holdReadToMentionedEntities", () => {
 
     const held = await holdReadToMentionedEntities({
       toolName: "read_content_across_matters",
-      args: { entity_id: entityId },
+      args: { document_id: entityId },
       mentionedEntities: [LINKED],
       refRegistry: createChatRefRegistry(),
       entityNameOf: lookup,
     });
 
-    expect(held.unwrap()).toEqual({ entity_id: entityId });
+    expect(held.unwrap()).toEqual({ document_id: entityId });
     expect(asked).toEqual(expectedLookups);
   });
 
@@ -137,19 +137,19 @@ describe("holdReadToMentionedEntities", () => {
       (
         await holdReadToMentionedEntities({
           toolName: "read_content_across_matters",
-          args: { entity_id: OTHER_LOAN },
+          args: { document_id: OTHER_LOAN },
           mentionedEntities: [],
           refRegistry: createChatRefRegistry(),
           entityNameOf: withoutLinks.lookup,
         })
       ).unwrap(),
-    ).toEqual({ entity_id: OTHER_LOAN });
+    ).toEqual({ document_id: OTHER_LOAN });
     expect(withoutLinks.asked).toEqual([]);
 
-    // read_document names its document by `entity_id` too.
+    // read_document names its document by `document_id` too.
     const metadataRead = await holdReadToMentionedEntities({
       toolName: "read_document",
-      args: { entity_id: OTHER_LOAN },
+      args: { document_id: OTHER_LOAN },
       mentionedEntities: [LINKED],
       refRegistry: createChatRefRegistry(),
       entityNameOf: recordingLookup().lookup,
@@ -160,7 +160,7 @@ describe("holdReadToMentionedEntities", () => {
   test("a failed name check is a retryable refusal, never an admitted read", async () => {
     const held = await holdReadToMentionedEntities({
       toolName: "read_content_across_matters",
-      args: { entity_id: OTHER_LOAN },
+      args: { document_id: OTHER_LOAN },
       mentionedEntities: [LINKED],
       refRegistry: createChatRefRegistry(),
       entityNameOf: async () =>
@@ -195,7 +195,7 @@ describe("holdReadToMentionedEntities", () => {
       fc.asyncProperty(variantArbitrary, async (otherName) => {
         const held = await holdReadToMentionedEntities({
           toolName: "read_content_across_matters",
-          args: { entity_id: OTHER_LOAN },
+          args: { document_id: OTHER_LOAN },
           mentionedEntities: [LINKED],
           refRegistry: createChatRefRegistry(),
           entityNameOf: async () => Result.ok(otherName),
@@ -242,7 +242,7 @@ describe("a chat read of a linked document", () => {
       workspaceId: OTHER_MATTER,
     });
     const handled: unknown[] = [];
-    const handler: McpToolHandler = ({ args: { entity_id: entityId } }) => {
+    const handler: McpToolHandler = ({ args: { document_id: entityId } }) => {
       handled.push(entityId);
       const document =
         (typeof entityId === "string" ? DOCUMENTS.get(entityId) : undefined) ??
@@ -264,7 +264,7 @@ describe("a chat read of a linked document", () => {
     const read = async (ref: string) =>
       await runRegistryReadTool({
         toolName: "read_content_across_matters",
-        args: { entity_id: ref },
+        args: { document_id: ref },
         context: readContext(),
         refRegistry,
         handler,

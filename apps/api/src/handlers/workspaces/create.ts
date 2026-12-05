@@ -84,6 +84,7 @@ const createWorkspaceBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   featureAccess: AVT_LAYOUT_DISCOVERY_FEATURE_ACCESS,
   description:

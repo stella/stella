@@ -26,6 +26,7 @@ const requestBody = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { integration: ["create"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

@@ -69,6 +69,7 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "ci-plan": {
     class: "correctness",
     steps: {
+      "Checkout GHCR login tooling": { class: "advisory", owner: "ci" },
       "Login to GitHub Container Registry for image resolution": {
         class: "advisory",
         owner: "ci",
@@ -137,10 +138,26 @@ export const CI_GATES: Readonly<Record<string, JobGate>> = {
   "code-quality-web-rest": { class: "correctness" },
   "code-quality-web-rest-cancel": { class: "advisory" },
   "query-perf": { class: "correctness" },
-  "postgres-service-suites": { class: "correctness" },
-  "service-suites": { class: "correctness" },
+  "postgres-service-suites": {
+    class: "correctness",
+    steps: {
+      "Log in to the test service registry": { class: "advisory", owner: "ci" },
+    },
+  },
+  "service-suites": {
+    class: "correctness",
+    steps: {
+      "Log in to the test service registry": { class: "advisory", owner: "ci" },
+      "Login to GHCR for corpus engine": { class: "advisory", owner: "ci" },
+    },
+  },
   "database-migrations-check": { class: "correctness" },
-  "database-migrations-apply-fresh": { class: "correctness" },
+  "database-migrations-apply-fresh": {
+    class: "correctness",
+    steps: {
+      "Log in to the test service registry": { class: "advisory", owner: "ci" },
+    },
+  },
   "migration-upgrade-rehearsal": { class: "correctness" },
   "release-typecheck": { class: "correctness" },
   "fix-tests-on-base": {

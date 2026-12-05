@@ -31,6 +31,7 @@ export const DOCUMENT_PROCESSING_KINDS = [
   "native-extraction",
   "ocr",
   "structure",
+  "description",
 ] as const;
 export type DocumentProcessingKind = (typeof DOCUMENT_PROCESSING_KINDS)[number];
 

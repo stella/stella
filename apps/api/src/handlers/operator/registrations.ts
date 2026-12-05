@@ -22,6 +22,7 @@ export type OperatorRegistrationsOptions = {
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "health_infra" },

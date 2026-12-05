@@ -57,6 +57,14 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
     label: "business_registry_lookup",
   },
   connect_connector: { category: "user-input", label: "connect_connector" },
+  list_business_registry_filings: {
+    category: "research",
+    label: "list_business_registry_filings",
+  },
+  read_business_registry_filing: {
+    category: "research",
+    label: "read_business_registry_filing",
+  },
   counterparty_check: { category: "research", label: "counterparty_check" },
   request_secret: { category: "user-input", label: "request_secret" },
   review_folder_consistency: {
@@ -94,7 +102,10 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
   fill_template: { category: "artifact", label: "fill_template" },
   find_text: { category: "research", label: "find_text" },
   get_document_outline: { category: "research", label: "get_document_outline" },
-  infosoud_lookup_case: { category: "research", label: "infosoud_lookup_case" },
+  lookup_court_proceeding: {
+    category: "research",
+    label: "lookup_court_proceeding",
+  },
   link_matter_contact: { category: "mutation", label: "link_matter_contact" },
   list_connectable_connectors: {
     category: "research",
@@ -485,6 +496,8 @@ const RESEARCH_TOOL_READ_AREA = {
   boe_search_legislation: "legislation",
   borme_get_summary: "registers",
   business_registry_lookup: "registers",
+  list_business_registry_filings: "registers",
+  read_business_registry_filing: "registers",
   // The caller's own Outlook calendar is neither legal research nor a document.
   calendar_free_busy: "other",
   calendar_list_events: "other",
@@ -498,7 +511,7 @@ const RESEARCH_TOOL_READ_AREA = {
   fetch_url: "web",
   find_text: "openDocument",
   get_document_outline: "openDocument",
-  infosoud_lookup_case: "registers",
+  lookup_court_proceeding: "registers",
   list_connectable_connectors: null,
   list_stories: "openDocument",
   list_templates: "other",

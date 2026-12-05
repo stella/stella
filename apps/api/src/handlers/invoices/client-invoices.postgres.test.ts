@@ -2332,19 +2332,23 @@ if (!databaseUrl || !runPostgres) {
         for (const context of [partial, unrelated, contextFor(actor, [])]) {
           expect(
             await BILLING_TOOL_HANDLERS.list_invoices({
-              args: { invoice_id: singleMatterInvoiceId },
+              args: { ids: [singleMatterInvoiceId], detail: "full" },
               context,
             }),
           ).toMatchObject({ status: "error", error: { code: "not_found" } });
           expect(
             await BILLING_TOOL_HANDLERS.list_invoices({
-              args: { invoice_id: scenario.invoiceId },
+              args: { ids: [scenario.invoiceId], detail: "full" },
               context,
             }),
           ).toMatchObject({ status: "error", error: { code: "not_found" } });
           for (const args of [
-            { invoice_id: creditInvoiceId },
-            { invoice_id: creditInvoiceId, matter_id: scenario.firstMatterId },
+            { ids: [creditInvoiceId], detail: "full" },
+            {
+              ids: [creditInvoiceId],
+              detail: "full",
+              matter_id: scenario.firstMatterId,
+            },
           ]) {
             expect(
               await BILLING_TOOL_HANDLERS.list_invoices({ args, context }),
@@ -2354,7 +2358,8 @@ if (!databaseUrl || !runPostgres) {
         expect(
           await BILLING_TOOL_HANDLERS.list_invoices({
             args: {
-              invoice_id: scenario.invoiceId,
+              ids: [scenario.invoiceId],
+              detail: "full",
               matter_id: scenario.firstMatterId,
             },
             context: partial,
@@ -2368,21 +2373,29 @@ if (!databaseUrl || !runPostgres) {
         ).toMatchObject({ egress: "structured", payload: { invoices: [] } });
         expect(
           await BILLING_TOOL_HANDLERS.list_invoices({
-            args: { invoice_id: singleMatterInvoiceId },
+            args: { ids: [singleMatterInvoiceId], detail: "full" },
             context: complete,
           }),
         ).toMatchObject({
           egress: "structured",
           payload: {
-            invoice: {
-              id: singleMatterInvoiceId,
-              workspaceId: scenario.secondMatterId,
-            },
+            invoices: [
+              {
+                detail: {
+                  id: singleMatterInvoiceId,
+                  workspaceId: scenario.secondMatterId,
+                },
+              },
+            ],
           },
         });
         for (const args of [
-          { invoice_id: scenario.invoiceId },
-          { invoice_id: scenario.invoiceId, matter_id: scenario.firstMatterId },
+          { ids: [scenario.invoiceId], detail: "full" },
+          {
+            ids: [scenario.invoiceId],
+            detail: "full",
+            matter_id: scenario.firstMatterId,
+          },
         ]) {
           expect(
             await BILLING_TOOL_HANDLERS.list_invoices({
@@ -2392,23 +2405,31 @@ if (!databaseUrl || !runPostgres) {
           ).toMatchObject({
             egress: "structured",
             payload: {
-              invoice: {
-                id: scenario.invoiceId,
-                lines: expect.arrayContaining([
-                  expect.objectContaining({
-                    workspaceId: scenario.firstMatterId,
-                  }),
-                  expect.objectContaining({
-                    workspaceId: scenario.secondMatterId,
-                  }),
-                ]),
-              },
+              invoices: [
+                {
+                  detail: {
+                    id: scenario.invoiceId,
+                    lines: expect.arrayContaining([
+                      expect.objectContaining({
+                        workspaceId: scenario.firstMatterId,
+                      }),
+                      expect.objectContaining({
+                        workspaceId: scenario.secondMatterId,
+                      }),
+                    ]),
+                  },
+                },
+              ],
             },
           });
         }
         for (const args of [
-          { invoice_id: creditInvoiceId },
-          { invoice_id: creditInvoiceId, matter_id: scenario.firstMatterId },
+          { ids: [creditInvoiceId], detail: "full" },
+          {
+            ids: [creditInvoiceId],
+            detail: "full",
+            matter_id: scenario.firstMatterId,
+          },
         ]) {
           expect(
             await BILLING_TOOL_HANDLERS.list_invoices({
@@ -2418,11 +2439,15 @@ if (!databaseUrl || !runPostgres) {
           ).toMatchObject({
             egress: "structured",
             payload: {
-              invoice: {
-                id: creditInvoiceId,
-                originalInvoiceId: scenario.invoiceId,
-                lines: [],
-              },
+              invoices: [
+                {
+                  detail: {
+                    id: creditInvoiceId,
+                    originalInvoiceId: scenario.invoiceId,
+                    lines: [],
+                  },
+                },
+              ],
             },
           });
         }
@@ -2520,9 +2545,10 @@ if (!databaseUrl || !runPostgres) {
             >(contextOverrides),
           ),
           pdf: await pdfExport.handler(
-            createTestHandlerContext<Parameters<typeof pdfExport.handler>[0]>(
-              contextOverrides,
-            ),
+            createTestHandlerContext<Parameters<typeof pdfExport.handler>[0]>({
+              ...contextOverrides,
+              query: {},
+            }),
           ),
           renderedMatters,
           accounting: await scopedDb(async (tx) =>
@@ -2535,7 +2561,7 @@ if (!databaseUrl || !runPostgres) {
             ).invoices.map((invoice) => invoice.id),
           ),
           mcp: await BILLING_TOOL_HANDLERS.list_invoices({
-            args: { invoice_id: scenario.invoiceId },
+            args: { ids: [scenario.invoiceId], detail: "full" },
             context: authorizedMcpContextForTest(
               buildMcpContextFromChat({
                 organizationId: scenario.orgId,
@@ -2592,7 +2618,7 @@ if (!databaseUrl || !runPostgres) {
         expect(complete.accounting).toEqual([scenario.invoiceId]);
         expect(complete.mcp).toMatchObject({
           egress: "structured",
-          payload: { invoice: { id: scenario.invoiceId } },
+          payload: { invoices: [{ detail: { id: scenario.invoiceId } }] },
         });
       }
 
@@ -2678,13 +2704,14 @@ if (!databaseUrl || !runPostgres) {
         );
         expect(
           await BILLING_TOOL_HANDLERS.list_invoices({
-            args: { invoice_id: scenario.invoiceId },
+            args: { ids: [scenario.invoiceId], detail: "full" },
             context,
           }),
         ).toMatchObject({ status: "error", error: { code: "not_found" } });
         const result = await BILLING_TOOL_HANDLERS.list_invoices({
           args: {
-            invoice_id: scenario.invoiceId,
+            ids: [scenario.invoiceId],
+            detail: "full",
             matter_id: scenario.firstMatterId,
           },
           context,
@@ -2693,11 +2720,15 @@ if (!databaseUrl || !runPostgres) {
           expect(result).toMatchObject({
             egress: "structured",
             payload: {
-              invoice: {
-                id: scenario.invoiceId,
-                workspaceId: scenario.firstMatterId,
-                lines: [],
-              },
+              invoices: [
+                {
+                  detail: {
+                    id: scenario.invoiceId,
+                    workspaceId: scenario.firstMatterId,
+                    lines: [],
+                  },
+                },
+              ],
             },
           });
         } else {
@@ -2708,7 +2739,8 @@ if (!databaseUrl || !runPostgres) {
         }
         const wrongClient = await BILLING_TOOL_HANDLERS.list_invoices({
           args: {
-            invoice_id: scenario.invoiceId,
+            ids: [scenario.invoiceId],
+            detail: "full",
             matter_id: scenario.otherClientMatterId,
           },
           context,

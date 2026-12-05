@@ -12,12 +12,23 @@ import {
   euProvisionAnchor,
   euProvisionSourceUrl,
   inspectEuInstrumentReferences,
-  inspectEuProvisionCitations,
+  inspectEuProvisionCitations as legacyInspect,
   locateEuInstrumentReferences,
-  locateEuProvisionCitations,
+  locateEuProvisionCitations as legacyLocate,
   parseEuWorkIdentifier,
 } from "./eu-provision-citations";
+import { assertInstrumentAdditivity } from "./instrument-provision-additivity.test-support";
 import { parseProvisionKey, provisionRefOf } from "./provision-key";
+
+const locateEuProvisionCitations: typeof legacyLocate = (text, options) => {
+  assertInstrumentAdditivity(text, options);
+  return legacyLocate(text, options);
+};
+
+const inspectEuProvisionCitations: typeof legacyInspect = (text, options) => {
+  assertInstrumentAdditivity(text, options);
+  return legacyInspect(text, options);
+};
 
 const fixtures = [
   "Article 6(1)(a) of Regulation (EU) 2016/679",

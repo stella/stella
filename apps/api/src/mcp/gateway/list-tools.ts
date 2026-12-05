@@ -11,6 +11,10 @@ import {
 } from "@/api/lib/mcp-upstream/namespace";
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
+import {
+  withDeprecatedInputAliasSchema,
+  withDeprecatedOutputAliasSchema,
+} from "@/api/mcp/deprecated-aliases";
 import type { McpFeatureAccessContext } from "@/api/mcp/feature-access";
 import {
   isMcpDescriptorFeatureEnabled,
@@ -560,8 +564,20 @@ export const toMcpTools = (
     return toScopedStaticDescription(description, hidden, staticDescriptions);
   };
   return definitions.map(
-    ({ _meta, annotations, description, inputSchema, name }) => {
+    ({
+      _meta,
+      annotations,
+      description,
+      inputSchema: ownInputSchema,
+      name,
+    }) => {
       const outputContract = resolveMcpToolOutputContract(name, mode);
+      // The wire also declares each name a rename retired, for one release.
+      const inputSchema = withDeprecatedInputAliasSchema(name, ownInputSchema);
+      const outputSchema =
+        outputContract === undefined
+          ? undefined
+          : withDeprecatedOutputAliasSchema(name, outputContract.outputSchema);
       return withMcpToolSchemaVersion({
         ...(_meta === undefined ? {} : { _meta }),
         annotations,
@@ -571,13 +587,13 @@ export const toMcpTools = (
             ? toWireInputSchema(inputSchema)
             : toScopedWireSchema(inputSchema, hidden),
         name,
-        ...(outputContract === undefined
+        ...(outputSchema === undefined
           ? {}
           : {
               outputSchema:
                 hiddenIds.size === 0
-                  ? outputContract.outputSchema
-                  : toScopedWireSchema(outputContract.outputSchema, hidden),
+                  ? outputSchema
+                  : toScopedWireSchema(outputSchema, hidden),
             }),
         title: annotations.title,
       });

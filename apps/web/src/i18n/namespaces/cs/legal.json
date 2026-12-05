@@ -804,6 +804,55 @@
       "accountLine": "S bezplatným účtem si uchováte vlastní vzory, ustanovení a playbooky své organizace.",
       "withAccount": "S bezplatným účtem"
     },
+    "library": {
+      "draft": "Koncept",
+      "integrations": {
+        "description": "{count, plural, =0 {Zatím není nic připojeno, správa v sekci Nástroje} one {# připojená, správa v sekci Nástroje} few {# připojené, správa v sekci Nástroje} many {# připojené, správa v sekci Nástroje} other {# připojených, správa v sekci Nástroje}}",
+        "title": "Integrace"
+      },
+      "kinds": {
+        "clauses": {
+          "description": "Schválené formulace k opětovnému použití v návrzích",
+          "empty": "Uložte schválenou formulaci jako první vzorové ustanovení",
+          "item": "Vzorové ustanovení",
+          "loadFailed": "Vzorová ustanovení se nenačetla."
+        },
+        "playbooks": {
+          "description": "Pozice, podle kterých se smlouvy kontrolují při revizi",
+          "empty": "Sepište své pozice k jednomu typu smlouvy a vytvořte playbook",
+          "emptyAction": "Nový playbook",
+          "item": "Playbook",
+          "loadFailed": "Playbooky se nenačetly."
+        },
+        "skills": {
+          "description": "Postup, kterým se asistent řídí u opakovaného úkolu",
+          "empty": "Popište úkol jednou a vytvořte první dovednost",
+          "emptyAction": "Nová dovednost",
+          "item": "Dovednost",
+          "loadFailed": "Dovednosti se nenačetly."
+        },
+        "styles": {
+          "description": "Formátování návrhů a exportovaných dokumentů",
+          "empty": "Importujte soubor .docx a převezměte jeho formátování do sady stylů",
+          "item": "Sada stylů",
+          "loadFailed": "Sady stylů se nenačetly.",
+          "title": "Sady stylů"
+        },
+        "templates": {
+          "description": "Dokumenty, které vyplníte ze spisu",
+          "empty": "Nahrajte soubor .docx a vytvořte první vzor",
+          "emptyAction": "Nahrát",
+          "item": "Vzor",
+          "loadFailed": "Vzory se nenačetly."
+        }
+      },
+      "new": "Vytvořit",
+      "newLabel": "Vytvořit položku",
+      "noMatches": "V knihovně nic neodpovídá „{query}“",
+      "searchPlaceholder": "Hledat v knihovně",
+      "templateDetail": "{fields, plural, one {# pole} few {# pole} many {# pole} other {# polí}} · {uses, plural, =0 {zatím nepoužit} one {použit jednou} few {použit #krát} many {použit #krát} other {použit #krát}}",
+      "viewAll": "Zobrazit vše ({count})"
+    },
     "mcp": {
       "addAndConnect": "Přidat a připojit",
       "addServer": "Přidat server",

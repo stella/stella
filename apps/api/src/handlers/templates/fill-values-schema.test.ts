@@ -32,15 +32,18 @@ const recordOnlySchema = v.object({
 
 /** Echoes the decoded `values`, so a 200 shows what the handler would see. */
 const echoValues = (schema: AnySchema): RouteDefinition =>
-  defineEndpoint.public({ body: schema }, ({ body: submitted }) => {
-    if (typeof submitted !== "object" || submitted === null) {
-      return new Response(null, { status: 500 });
-    }
-    if (!("values" in submitted)) {
-      return new Response(null, { status: 500 });
-    }
-    return Response.json(submitted.values);
-  });
+  defineEndpoint.public(
+    { effect: "write", body: schema },
+    ({ body: submitted }) => {
+      if (typeof submitted !== "object" || submitted === null) {
+        return new Response(null, { status: 500 });
+      }
+      if (!("values" in submitted)) {
+        return new Response(null, { status: 500 });
+      }
+      return Response.json(submitted.values);
+    },
+  );
 
 const server = serveForTest(
   createHttpApp({

@@ -1,13 +1,20 @@
 // Passive regression fixture for `result-boundary/no-throw-outside-boundary`,
-// `result-boundary/no-try-catch-outside-boundary` and
-// `result-boundary/no-rejected-result-error`.
+// `result-boundary/no-try-catch-outside-boundary`,
+// `result-boundary/no-rejected-result-error` and
+// `result-boundary/no-wrapped-rejection-type-test`.
 //
 // Each `oxlint-disable-next-line` below intentionally suppresses a case the
 // rule MUST flag. If the rule regresses, the corresponding disable becomes
 // unused and `--report-unused-disable-directives-severity=error` fails CI.
 // Each `expect-clean` marker names a case the rule must accept.
 
-import { Result, panic, panic as invariantFailure } from "better-result";
+import {
+  Result,
+  UnhandledException,
+  UnhandledException as WrappedRejection,
+  panic,
+  panic as invariantFailure,
+} from "better-result";
 
 declare class SomeTaggedError extends Error {
   constructor(message: string);
@@ -21,6 +28,7 @@ declare const riskyCall: () => Promise<string>;
 declare const cleanup: () => void;
 declare const parseInput: (input: string) => unknown;
 declare const mapError: (error: unknown) => Error;
+declare const loadInput: (input: string) => Promise<unknown>;
 
 // --- no-throw-outside-boundary: flagged ---
 
@@ -213,7 +221,86 @@ const _rejectsMappedError = async (input: string) => {
   return parsed.value;
 };
 
+// --- no-wrapped-rejection-type-test: flagged ---
+
+// An unmapped try wraps every rejection, so a type test on its error never
+// matches the error the callback threw.
+const _testsWrappedRejection = async (input: string) => {
+  const read = await Result.tryPromise(async () => await loadInput(input));
+  // oxlint-disable-next-line result-boundary/no-wrapped-rejection-type-test -- fixture: a type test on the wrapper instead of its cause
+  if (Result.isError(read) && read.error instanceof SomeTaggedError) {
+    return null;
+  }
+  return read;
+};
+
+// An alias of the error, or the error destructured from the result, is the
+// same wrapper.
+const _testsAliasedWrappedRejection = async (input: string) => {
+  const read = await Result.tryPromise(async () => await loadInput(input));
+  const failure = read.error;
+  // oxlint-disable-next-line result-boundary/no-wrapped-rejection-type-test -- fixture: a type test on an alias of the wrapper
+  const aliased = failure instanceof SomeTaggedError;
+  const { error } = read;
+  // oxlint-disable-next-line result-boundary/no-wrapped-rejection-type-test -- fixture: a type test on the destructured wrapper
+  return aliased || error instanceof SomeTaggedError;
+};
+
+// The error read straight off the awaited call is the same wrapper.
+const _testsImmediateWrappedRejection = async (input: string) =>
+  // oxlint-disable-next-line result-boundary/no-wrapped-rejection-type-test -- fixture: a type test on the error of the call itself
+  (await Result.tryPromise(async () => await loadInput(input))).error instanceof SomeTaggedError;
+
+// --- no-wrapped-rejection-type-test: accepted ---
+
+// The wrapper itself, and a mapped try whose error is what the mapper returned.
+const _testsWrapperOrMappedError = async (input: string) => {
+  const read = await Result.tryPromise(async () => await loadInput(input));
+  // expect-clean: result-boundary/no-wrapped-rejection-type-test
+  const wrapped = Result.isError(read) && read.error instanceof UnhandledException;
+  const mapped = await Result.tryPromise({
+    try: async () => await loadInput(input),
+    catch: (failure: unknown) => failure,
+  });
+  // expect-clean: result-boundary/no-wrapped-rejection-type-test
+  return wrapped || (Result.isError(mapped) && mapped.error instanceof SomeTaggedError);
+};
+
+// A mapper passed through an options binding maps the failure too.
+const _testsOptionsMappedError = async (input: string) => {
+  const options = {
+    try: async () => await loadInput(input),
+    catch: (failure: unknown) => failure,
+  };
+  const mapped = await Result.tryPromise(options);
+  // expect-clean: result-boundary/no-wrapped-rejection-type-test
+  return Result.isError(mapped) && mapped.error instanceof SomeTaggedError;
+};
+
+// The wrapper under a local import name, an identity comparison, and a
+// mapper under a computed literal key.
+const _testsAliasedWrapperAndIdentity = async (input: string, expected: unknown) => {
+  const read = await Result.tryPromise(async () => await loadInput(input));
+  // expect-clean: result-boundary/no-wrapped-rejection-type-test
+  const wrapped = Result.isError(read) && read.error instanceof WrappedRejection;
+  // expect-clean: result-boundary/no-wrapped-rejection-type-test
+  const same = Result.isError(read) && Object.is(read.error, expected);
+  const mapped = await Result.tryPromise({
+    try: async () => await loadInput(input),
+    // oxlint-disable-next-line no-useless-computed-key -- fixture: the computed literal key is the shape under test
+    ["catch"]: (failure: unknown) => failure,
+  });
+  // expect-clean: result-boundary/no-wrapped-rejection-type-test
+  return wrapped || same || (Result.isError(mapped) && mapped.error instanceof SomeTaggedError);
+};
+
 export const __resultBoundaryFixture = {
+  _testsWrappedRejection,
+  _testsWrapperOrMappedError,
+  _testsAliasedWrappedRejection,
+  _testsImmediateWrappedRejection,
+  _testsOptionsMappedError,
+  _testsAliasedWrapperAndIdentity,
   _rejectsResultError,
   _rejectsMappedError,
   _throwsNewTaggedError,

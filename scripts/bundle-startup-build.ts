@@ -8,6 +8,8 @@
 //   - dist/client/assets/*.js and their hidden `.js.map` files: chunk bytes,
 //     the modules in each chunk, which module issues each `import()`, and,
 //     from each app module's original source, the app modules it imports.
+//   - dist/client-chunk-modules.json (apps/web/scripts/chunk-modules-plugin.ts):
+//     every module in each chunk, including those a map cannot list (JSON).
 //
 // Module ids are app-relative (`src/routes/law/coverage.tsx`), the query the
 // route code splitter adds kept (`?tsr-split=component`, `?tsr-shared=1`).
@@ -17,6 +19,10 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { ROUTE_TREE_OPTIONS } from "../apps/web/route-tree.config";
+import {
+  CHUNK_MODULES_FILE,
+  type ChunkModules,
+} from "../apps/web/scripts/chunk-modules-plugin";
 import {
   type ArrayExpression,
   type Node,
@@ -57,6 +63,33 @@ const SourceMapSchema = v.object({
   sourcesContent: v.optional(v.array(v.nullable(v.string()))),
   mappings: v.string(),
 });
+
+const ChunkModulesSchema = v.record(
+  v.string(),
+  v.record(v.string(), v.number()),
+);
+
+/** The client build's record of every module in each chunk. */
+export const readChunkModules = (distDir: string): ChunkModules | string => {
+  const file = path.join(distDir, CHUNK_MODULES_FILE);
+  if (!existsSync(file)) {
+    return `${CHUNK_MODULES_FILE} is missing from ${distDir}; rebuild the web app.`;
+  }
+  let json: unknown;
+  // A truncated or hand-edited record is a broken build, reported by name.
+  try {
+    json = JSON.parse(readFileSync(file, "utf-8"));
+  } catch (error) {
+    return `${CHUNK_MODULES_FILE} is not valid JSON (${String(error)}); rebuild the web app.`;
+  }
+  const record = v.safeParse(ChunkModulesSchema, json);
+  return record.success
+    ? record.output
+    : `${CHUNK_MODULES_FILE} is not a chunk module record: ${v.summarize(record.issues)}`;
+};
+
+/** The chunk's record entry, keyed by its path in `dist/client`. */
+const RECORD_DIRECTORY = path.posix.basename(CLIENT_ASSETS);
 
 export type ReadResult =
   { ok: true; graph: StartupGraph } | { ok: false; error: string };
@@ -593,11 +626,33 @@ const parseSourceMap = (
     : `${path.basename(mapFile)} is not a sourcemap: ${v.summarize(map.issues)}`;
 };
 
-const readChunk = (
-  assetsDir: string,
-  fileName: string,
-  initial: boolean,
-): ReadChunk | string => {
+type ReadChunkOptions = {
+  assetsDir: string;
+  fileName: string;
+  initial: boolean;
+  /** Every module the bundler put in the chunk, with its rendered bytes. */
+  recorded: Readonly<Record<string, number>>;
+};
+
+/** Adds what the map cannot list (JSON modules) from the build's record. */
+const withRecordedModules = (
+  mapped: Map<string, number>,
+  recorded: Readonly<Record<string, number>>,
+): Map<string, number> => {
+  for (const [id, bytes] of Object.entries(recorded)) {
+    if (!mapped.has(id)) {
+      mapped.set(id, bytes);
+    }
+  }
+  return mapped;
+};
+
+const readChunk = ({
+  assetsDir,
+  fileName,
+  initial,
+  recorded,
+}: ReadChunkOptions): ReadChunk | string => {
   const file = path.join(assetsDir, fileName);
   const mapFile = `${file}.map`;
   const raw = readFileSync(file);
@@ -620,7 +675,7 @@ const readChunk = (
         fileName,
         gzipBytes: Bun.gzipSync(raw).length,
         codeBytes: raw.length,
-        modules: new Map(),
+        modules: withRecordedModules(new Map(), recorded),
         staticImports,
         dynamicImports: [],
       },
@@ -691,7 +746,7 @@ const readChunk = (
       fileName,
       gzipBytes: Bun.gzipSync(raw).length,
       codeBytes: raw.length,
-      modules,
+      modules: withRecordedModules(modules, recorded),
       staticImports,
       dynamicImports,
     },
@@ -779,13 +834,31 @@ export const readStartupGraph = (distDir: string): ReadResult => {
   }
   const initial = new Set(initialChunks);
 
+  const chunkModules = readChunkModules(distDir);
+  if (typeof chunkModules === "string") {
+    return { ok: false, error: chunkModules };
+  }
   const assetsDir = path.join(distDir, CLIENT_ASSETS);
   const chunks = new Map<string, BuiltChunk>();
   const opaque = new Set<string>();
   const routeComponentBytes = new Map<string, number>();
   const moduleSpecifiers = new Map<string, string[]>();
   for (const fileName of new Bun.Glob("*.js").scanSync(assetsDir)) {
-    const read = readChunk(assetsDir, fileName, initial.has(fileName));
+    // Worker bundles reach the client build as assets, outside the record;
+    // an initial chunk outside it means the record is from another build.
+    const recorded = chunkModules[`${RECORD_DIRECTORY}/${fileName}`];
+    if (recorded === undefined && initial.has(fileName)) {
+      return {
+        ok: false,
+        error: `${CHUNK_MODULES_FILE} has no entry for the initial chunk ${fileName}; rebuild the web app.`,
+      };
+    }
+    const read = readChunk({
+      assetsDir,
+      fileName,
+      initial: initial.has(fileName),
+      recorded: recorded ?? {},
+    });
     if (typeof read === "string") {
       return { ok: false, error: read };
     }

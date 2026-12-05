@@ -1,0 +1,18 @@
+{
+  "id": "no-ci-fixture-delay",
+  "rules": ["test-timing/no-ci-fixture-delay"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-09T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "test-timing/no-ci-fixture-delay",
+    "scripts"
+  ]
+}

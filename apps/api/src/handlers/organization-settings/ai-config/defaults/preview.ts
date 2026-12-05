@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
+import { ORGANIZATION_AI_PROVIDERS } from "@stll/ai-catalog";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -10,6 +10,7 @@ import { uniqueItems } from "@/api/lib/custom-schema";
 import { resolveAIConfigDefaults } from "../../ai-config-defaults";
 
 const config = {
+  effect: "unverified",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
   access: "read",
@@ -17,8 +18,8 @@ const config = {
   mcp: { type: "internal", reason: "provider_secret" },
   body: v.object({
     providers: v.pipe(
-      v.array(v.picklist(TANSTACK_AI_PROVIDERS)),
-      v.maxLength(TANSTACK_AI_PROVIDERS.length),
+      v.array(v.picklist(ORGANIZATION_AI_PROVIDERS)),
+      v.maxLength(ORGANIZATION_AI_PROVIDERS.length),
       uniqueItems(),
     ),
   }),

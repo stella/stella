@@ -13,13 +13,14 @@ const { QueryClient, QueryClientProvider } =
 const router = await import("@tanstack/react-router");
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { IntlProvider } = await import("use-intl");
+const { createTranslator, IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { SsoActive } = await import("./sso-active");
 
 const copy = messages.settings.organization.sso.active;
+const t = createTranslator({ locale: "en", messages });
 const clients: InstanceType<typeof QueryClient>[] = [];
 
 afterEach(() => {
@@ -39,6 +40,7 @@ const SETTINGS = {
   provisioningMode: "invite_only",
   seatLimit: null,
   activeSeatCount: 3,
+  membersWithoutSsoCount: 0,
   providers: [
     {
       id: "provider-row",
@@ -92,7 +94,7 @@ const serve = (respond: () => Response) => {
   return requests;
 };
 
-const mount = async () => {
+const mount = async (settings: typeof SETTINGS = SETTINGS) => {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -110,7 +112,7 @@ const mount = async () => {
         onChanged={async () => {
           changed.push("refreshed");
         }}
-        settings={SETTINGS}
+        settings={settings}
       />
     ),
   });
@@ -204,4 +206,37 @@ test("a refused save says so instead of passing silently", async () => {
   } finally {
     toast.mockRestore();
   }
+});
+
+test("SSO only stays closed, with how many members still have to sign in, until everyone has", async () => {
+  await mount({ ...SETTINGS, membersWithoutSsoCount: 2 });
+
+  const required = await screen.findByRole("radio", {
+    name: new RegExp(copy.requiredTitle, "u"),
+  });
+  expect(required.hasAttribute("disabled")).toBe(true);
+  expect(
+    screen.getByText(
+      t("settings.organization.sso.active.requiredBlocked", { count: "2" }),
+    ),
+  ).toBeDefined();
+  expect(
+    screen
+      .getByRole("radio", { name: new RegExp(copy.optionalTitle, "u") })
+      .hasAttribute("disabled"),
+  ).toBe(false);
+});
+
+test("the seat count sits under the seat limit it qualifies", async () => {
+  await mount();
+
+  const field = await screen.findByRole("textbox", {
+    name: copy.seatLimitLabel,
+  });
+  const count = screen.getByText(
+    t("settings.organization.sso.active.seatsActive", { count: 3 }),
+  );
+  expect(count.closest('[data-slot="field"]')).toBe(
+    field.closest('[data-slot="field"]'),
+  );
 });

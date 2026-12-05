@@ -1,5 +1,56 @@
 # @stll/workspace-ui
 
+## 0.27.0
+
+### Minor Changes
+
+- [#9996](https://github.com/stella/stella/pull/9996) [`6820bd6`](https://github.com/stella/stella/commit/6820bd62adbb4a2366467df443d15c75d5e0312b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `TOOLBAR_ROW_TEXT` to `@stll/ui/layout-tokens`, the one type size of the breadcrumb and the view tabs, so view tabs read at the breadcrumb's size on phones too. On phones, only the view tab that carries an action menu keeps room for it; from `sm` up every tab still does. `WorkspaceViewTabFace` takes `actionSpace` and `WorkspaceViewSwitcherFace` takes `actionMenus` in place of `reserveActionSpace`.
+
+### Patch Changes
+
+- Updated dependencies [[`b631e5a`](https://github.com/stella/stella/commit/b631e5a49b23bfab65d5342eec5578f7814d3f89), [`175277c`](https://github.com/stella/stella/commit/175277c116d03eb0286ad85c8c005bd1b6f307c1), [`0c55d1f`](https://github.com/stella/stella/commit/0c55d1fbc913e6092e77625510b661b3566044c2), [`3f52b3b`](https://github.com/stella/stella/commit/3f52b3beda035d86398ee389195913577f206133), [`6820bd6`](https://github.com/stella/stella/commit/6820bd62adbb4a2366467df443d15c75d5e0312b), [`35b7dd7`](https://github.com/stella/stella/commit/35b7dd78a8980f438f2c4d89dc84a03566939e15)]:
+  - @stll/ui@0.104.0
+
+## 0.26.4
+
+### Patch Changes
+
+- Updated dependencies [[`a6083d7`](https://github.com/stella/stella/commit/a6083d7eae73d29131c943d587c467d11eedc8cf)]:
+  - @stll/ui@0.103.0
+
+## 0.26.3
+
+### Patch Changes
+
+- Updated dependencies [[`4c073a3`](https://github.com/stella/stella/commit/4c073a38c885544d116c3cfa1ed8d048117001db)]:
+  - @stll/ui@0.102.0
+
+## 0.26.2
+
+### Patch Changes
+
+- Updated dependencies [[`09bac4c`](https://github.com/stella/stella/commit/09bac4ca89d724d2c741d34321b3b5ac5e1a2902)]:
+  - @stll/ui@0.101.0
+
+## 0.26.1
+
+### Patch Changes
+
+- [#10005](https://github.com/stella/stella/pull/10005) [`759879c`](https://github.com/stella/stella/commit/759879c7f3eb2ec3e6f69ca00ccc629947914069) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `SsoIcon`, `SharedWithOrganizationIcon`, `BusinessRegistryIcon`, `SecurityIcon`, `AnonymizationIcon` and `HideIcon` to `@stll/ui/icons`. `@stll/ui/icons` no longer exports `Building2Icon`, `ShieldIcon` or `EyeOffIcon`: import the entry that names the meaning instead. The secret input's hide toggle draws `HideIcon`. A copy button's labels now sit at the inline start of their shared cell, so the copied label stays beside its check. The contacts feature preview draws the company building glyph.
+- Updated dependencies [[`759879c`](https://github.com/stella/stella/commit/759879c7f3eb2ec3e6f69ca00ccc629947914069)]:
+  - @stll/ui@0.100.0
+
+## 0.26.0
+
+### Minor Changes
+
+- [#9958](https://github.com/stella/stella/pull/9958) [`f22e2ae`](https://github.com/stella/stella/commit/f22e2aed49bd883e1bad88a7b9e90cbfffcc1529) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Share toolbar chip styling across filter, select and sort controls. Keep the add-view control next to the last visible view tab while reserving space for it when the strip overflows.
+
+### Patch Changes
+
+- Updated dependencies [[`f22e2ae`](https://github.com/stella/stella/commit/f22e2aed49bd883e1bad88a7b9e90cbfffcc1529), [`6119d04`](https://github.com/stella/stella/commit/6119d043a07862e068e3dc10d90b07a25c4aabbb), [`01c7b7d`](https://github.com/stella/stella/commit/01c7b7d9fdb8662d5171e682b90c535c9d3f4c68)]:
+  - @stll/ui@0.99.0
+
 ## 0.25.1
 
 ### Patch Changes

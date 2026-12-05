@@ -57,7 +57,10 @@ const hostileText = fc
       "&amp;",
       "&#x1f600;",
     ),
-    { minLength: 1, maxLength: 30 },
+    {
+      minLength: 1,
+      maxLength: 30,
+    },
   )
   .map((parts) => parts.join(""));
 const version = (text: string) =>
@@ -246,6 +249,7 @@ test("citation previews preserve their metadata through response encoding", asyn
           GET: {
             access: "public",
             config: {
+              effect: "read",
               response: { 200: provisionPreviewSuccessResponseSchema },
             },
             run: async () => await Promise.resolve(encoded),
@@ -375,7 +379,10 @@ test("reader response serialization preserves the complete official AST and text
         "/statute": {
           GET: {
             access: "public",
-            config: { response: { 200: statuteReaderSuccessResponseSchema } },
+            config: {
+              effect: "read",
+              response: { 200: statuteReaderSuccessResponseSchema },
+            },
             run: async () => await Promise.resolve(projected),
           },
         },

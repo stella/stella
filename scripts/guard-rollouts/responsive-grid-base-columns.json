@@ -1,0 +1,20 @@
+{
+  "id": "responsive-grid-base-columns",
+  "rules": ["responsive-grid-base-columns/responsive-grid-base-columns"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-09T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "responsive-grid-base-columns/responsive-grid-base-columns",
+    "apps/web/src",
+    "apps/desktop/src",
+    "packages/ui/src"
+  ]
+}

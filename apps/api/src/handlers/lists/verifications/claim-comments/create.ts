@@ -35,6 +35,7 @@ const bodySchema = v.strictObject({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   realtime: noResourceSetUpdates(

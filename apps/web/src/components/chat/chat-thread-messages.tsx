@@ -26,6 +26,11 @@ import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { readChatStepRefTargets } from "@stll/api-contract/chat-step-ledger";
 import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatThreadAuthorship,
+  type ChatThreadPerson,
+} from "@stll/api-contract/chat-thread-shares";
+import {
   groupProcessParts,
   isProcessPart,
   isVisibleProcessStep,
@@ -233,11 +238,25 @@ import {
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
 import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
-import type { ChatActivitySession } from "@/features/chat/chat-runtime";
+import {
+  type ChatActivitySession,
+  hasChatErrorCode,
+} from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
 import type { ChatComputerWait } from "@/features/chat/desktop-launch.logic";
+import {
+  ChatAnswerAttribution,
+  ChatMessageSender,
+} from "@/features/chat/thread-shares/chat-message-author";
+import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
+import { messageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
+import {
+  queuedMessageRights,
+  viewerActsOnTurn,
+} from "@/features/chat/thread-shares/thread-cowork.logic";
+import type { ChatThreadSeat } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useMaybeStickToBottomContext } from "@/hooks/use-stick-to-bottom";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -514,6 +533,9 @@ const placeLiveTurnStatus = ({
   };
 };
 
+/** A page that names no one: the thread is shared with nobody. */
+const PRIVATE_AUTHORSHIP: ChatThreadAuthorship = { type: "private" };
+
 export const ChatThreadMessages = ({
   activitySession,
   activeFileName,
@@ -540,6 +562,9 @@ export const ChatThreadMessages = ({
   onOpenCreateDocumentDraft,
   onOpenCreatedDocument,
   onOpenPlaybook,
+  readOnly = false,
+  authorship = PRIVATE_AUTHORSHIP,
+  viewer,
   showToolCallDetails,
   showToolCalls,
   stickyUserMessages = false,
@@ -557,9 +582,14 @@ export const ChatThreadMessages = ({
   // carry the same id, so React would render it twice. Collapse by id before
   // any downstream read.
   const messages = useMemo(() => dedupeById(rawMessages), [rawMessages]);
-  const awaitedAssistantMessageId = useMemo(
-    () => getAwaitedAssistantMessageId(messages),
-    [messages],
+  // A reader of a shared chat answers and approves nothing: no card waits on
+  // them, so each shows its settled face.
+  const authorOf = viewerMessageAuthors(authorship, viewer);
+  const turnActionFor = turnActionsBy({ authorOf, authorship, viewer });
+  const awaitedAssistantMessageId = useAwaitedAnswerId(
+    messages,
+    readOnly,
+    turnActionFor,
   );
   const generationActive = error === undefined && isGenerating;
   const retryableAssistantMessageId = useMemo(
@@ -592,6 +622,9 @@ export const ChatThreadMessages = ({
       return null;
     }
     const canFork = answerCanFork({ generationActive, message, messages });
+    const author = authorOf(message);
+    const turnAction = turnActionFor(message);
+    const askUserEditAndRerun = turnAction(onAskUserEditAndRerun);
     const turnRunning = activeTurnMessageIds.has(message.id);
     return (
       <ChatRenderErrorBoundary
@@ -643,7 +676,7 @@ export const ChatThreadMessages = ({
                               message.id === retryableAssistantMessageId
                             }
                             message={message}
-                            onAskUserEditAndRerun={onAskUserEditAndRerun}
+                            onAskUserEditAndRerun={askUserEditAndRerun}
                             onAskUserEditingChange={onAskUserEditingChange}
                             onAskUserSubmit={onAskUserSubmit}
                             onCreateDocumentResolve={onCreateDocumentResolve}
@@ -652,6 +685,7 @@ export const ChatThreadMessages = ({
                             }
                             onOpenCreatedDocument={onOpenCreatedDocument}
                             onOpenPlaybook={onOpenPlaybook}
+                            readOnly={readOnly}
                             turnStatus={turnRunning ? "running" : "finished"}
                             shouldShowToolCalls={shouldShowToolCalls}
                             streamdownComponents={streamdownComponents}
@@ -661,7 +695,7 @@ export const ChatThreadMessages = ({
                           <AnswerFooter
                             message={message}
                             latestMessageId={retryableAssistantMessageId}
-                            onContinue={continuePaused}
+                            onContinue={turnAction(continuePaused)}
                           >
                             <AssistantMessageActions
                               canFork={canFork}
@@ -675,7 +709,7 @@ export const ChatThreadMessages = ({
                                 !turnRunning && endedAtFailedStep(message.parts)
                               }
                               message={message}
-                              onResend={onResend}
+                              onResend={turnAction(onResend)}
                               threadRef={threadRef}
                             />
                             {!turnRunning && (
@@ -684,14 +718,15 @@ export const ChatThreadMessages = ({
                               />
                             )}
                             <ChatRanOnModel metadata={message.metadata} />
+                            <ChatAnswerAttribution person={author} />
                             <AssistantAnswerMetadata
                               message={message}
                               workspaceId={workspaceId}
-                              threadId={threadRef?.threadId}
+                              threadId={turnAction(threadRef?.threadId)}
                               disabled={
                                 generationActive || !!awaitedAssistantMessageId
                               }
-                              onAnswerEdited={onAnswerEdited}
+                              onAnswerEdited={turnAction(onAnswerEdited)}
                             />
                           </AnswerFooter>
                           {followUps?.messageId === message.id && (
@@ -701,17 +736,14 @@ export const ChatThreadMessages = ({
                       );
                     case "text":
                       return (
-                        <EditableUserMessage
-                          actions={userMessageEdit}
+                        <UserMessageBody
+                          actions={turnAction(userMessageEdit)}
+                          author={author}
+                          index={index}
                           isGenerating={generationActive}
                           message={message}
-                        >
-                          <TextMessageParts
-                            message={message}
-                            messages={messages}
-                            index={index}
-                          />
-                        </EditableUserMessage>
+                          messages={messages}
+                        />
                       );
                     default:
                       policy satisfies never;
@@ -739,7 +771,7 @@ export const ChatThreadMessages = ({
             source={branchSource}
             messages={messages}
             isGenerating={generationActive}
-            onAnswerEdited={onAnswerEdited}
+            onAnswerEdited={ownChatOnly(viewer, onAnswerEdited)}
             answerRewriteAvailability={answerRewriteAvailability}
           />
         )}
@@ -790,7 +822,8 @@ export const ChatThreadMessages = ({
               key={turn.header.id}
               messages={messages}
               scrollRef={scrollRef}
-              userMessageEdit={userMessageEdit}
+              sender={authorOf(turn.header)}
+              userMessageEdit={turnActionFor(turn.header)(userMessageEdit)}
             >
               {body}
               {live.afterTurn}
@@ -810,7 +843,7 @@ export const ChatThreadMessages = ({
           <ComputerWaitIndicator wait={computerWait} />
         )}
         {queue !== undefined && queue.items.length > 0 && (
-          <QueuedUserMessages queue={queue} />
+          <QueuedUserMessages queue={queue} viewer={viewer} />
         )}
       </ReferenceRenderScope>
     </ChatActivitySessionContext>
@@ -824,13 +857,13 @@ type StickyUserTurnProps = {
   messages: readonly PersistedChatMessage[];
   scrollRef: RefObject<HTMLDivElement | null> | null;
   userMessageEdit: UserMessageEditActions | undefined;
+  /** Who sent the message in a shared thread; null in a private one. */
+  sender: ChatThreadPerson | null;
   children: ReactNode;
 };
 
 const STICKY_USER_HEADER_NATURAL_HEIGHT_VAR =
   "--sticky-user-header-natural-height";
-const STICKY_USER_HEADER_PINNED_HEIGHT_VAR =
-  "--sticky-user-header-pinned-height";
 const STICKY_USER_HEADER_STICK_AT_VAR = "--sticky-user-header-stick-at";
 
 /** Publishes a header's measured height and where it pins (see
@@ -839,14 +872,10 @@ const publishStickyUserHeaderLayout = (
   turn: HTMLElement,
   naturalHeight: number,
 ) => {
-  const { pinnedHeight, stickAt } = stickyUserHeaderLayout(naturalHeight);
+  const { stickAt } = stickyUserHeaderLayout(naturalHeight);
   turn.style.setProperty(
     STICKY_USER_HEADER_NATURAL_HEIGHT_VAR,
     `${String(naturalHeight)}px`,
-  );
-  turn.style.setProperty(
-    STICKY_USER_HEADER_PINNED_HEIGHT_VAR,
-    `${String(pinnedHeight)}px`,
   );
   turn.style.setProperty(
     STICKY_USER_HEADER_STICK_AT_VAR,
@@ -866,6 +895,7 @@ const StickyUserTurn = ({
   isGenerating,
   messages,
   scrollRef,
+  sender,
   userMessageEdit,
   children,
 }: StickyUserTurnProps) => {
@@ -880,6 +910,9 @@ const StickyUserTurn = ({
   const stickSentinelRef = useRef<HTMLDivElement>(null);
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
   const [isStuck, setIsStuck] = useState(false);
+  // An open edit stays in flow at full size: pinned, the editor would cover
+  // the answer it is being edited above.
+  const isPinned = isStuck && !messageEdit.editing;
   const restorationPairs = getFollowingAssistantRestorations(
     messages,
     headerIndex,
@@ -908,16 +941,27 @@ const StickyUserTurn = ({
   // immediately expands the header again and creates a render/scroll loop.
   // Capture the natural height before paint, then keep that outer layout box
   // stable while the inner pinned chrome becomes compact. The box pins only
-  // once all of it but the shelf's slice has scrolled away, so the shelf
+  // once all of it but the pinned slice has scrolled away, so the bubble
   // sits flush on the answer instead of over an empty band.
+  // Also re-measured when an edit opens or closes: an edit can end while the
+  // turn is scrolled past its header, which pins in the same commit, and the
+  // pinned box only reports the height it was given. Its in-flow height is
+  // read with the pinned styling lifted for that synchronous read, before
+  // paint, so nothing flickers.
   useLayoutSyncEffect(() => {
     const turn = turnRef.current;
     const header = stickyHeaderRef.current;
     if (!turn || !header) {
       return;
     }
-    publishStickyUserHeaderLayout(turn, header.offsetHeight);
-  }, [headerMessage.id]);
+    const stuck = header.dataset["stuck"];
+    header.dataset["stuck"] = "false";
+    const naturalHeight = header.offsetHeight;
+    if (stuck !== undefined) {
+      header.dataset["stuck"] = stuck;
+    }
+    publishStickyUserHeaderLayout(turn, naturalHeight);
+  }, [headerMessage.id, messageEdit.editing]);
 
   useExternalSyncEffect(() => {
     const turn = turnRef.current;
@@ -1000,37 +1044,45 @@ const StickyUserTurn = ({
           // it (z-auto). The page-level stacking order (see chat-thread-page)
           // keeps the floating composer above the whole transcript, so this
           // must NOT climb high enough to overlay it. `z-10` is the ceiling.
-          "group/sticky sticky z-10",
-          // Scrolls in flow until only the shelf's slice is left in view.
-          "top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
+          "group/sticky z-10",
+          // Scrolls in flow until only the pinned slice is left in view. An
+          // open edit scrolls away whole instead of leaving its last slice
+          // stuck over the answer.
+          !messageEdit.editing &&
+            "sticky top-[calc(var(--sticky-user-header-stick-at,0px)*-1)]",
           // Preserve the natural in-flow height while pinned. The compact
           // chrome below owns its own paint, so the transparent remainder
           // neither hides nor intercepts the answer scrolling underneath.
           "data-[stuck=true]:pointer-events-none data-[stuck=true]:h-(--sticky-user-header-natural-height)",
         )}
-        data-stuck={isStuck ? "true" : "false"}
+        data-stuck={isPinned ? "true" : "false"}
         ref={stickyHeaderRef}
       >
         <div
           className={cn(
             "pointer-events-auto relative",
-            // Stuck: the shelf fills exactly the slice left in view, at the
-            // box's bottom edge, right above the answer.
-            "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:bottom-0",
-            "group-data-[stuck=true]/sticky:h-(--sticky-user-header-pinned-height) group-data-[stuck=true]/sticky:overflow-y-clip",
+            // Stuck: the pinned bubble starts at the top of the slice left in
+            // view. Its height is the compact bubble's own, never a clip, so
+            // the bubble keeps its rounded shape whatever the type metrics.
+            "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:top-(--sticky-user-header-stick-at)",
+            "group-data-[stuck=true]/sticky:pt-2",
             // Unstuck: opaque band flush with the page (no chrome/box).
             "group-data-[stuck=false]/sticky:bg-background",
-            // Stuck: near-opaque compact glass shelf. Keeping these styles
-            // on the inner chrome leaves the height-preserving outer box
-            // transparent below the visible pinned message.
-            "group-data-[stuck=true]/sticky:bg-background/95 supports-[backdrop-filter]:group-data-[stuck=true]/sticky:bg-background/80 group-data-[stuck=true]/sticky:backdrop-blur-md",
-            "group-data-[stuck=true]/sticky:border-border/50 group-data-[stuck=true]/sticky:rounded-b-xl group-data-[stuck=true]/sticky:border-b group-data-[stuck=true]/sticky:pt-1",
           )}
         >
+          {/* Stuck: the answer fades out under the pinned bubble instead of
+              running beside it, and the band ends in a gradient rather than
+              an edge, so the bubble is the only shape in the slice. */}
+          {isPinned && (
+            <div
+              aria-hidden="true"
+              className="from-background via-background/90 pointer-events-none absolute inset-x-0 top-0 -bottom-4 bg-linear-to-b from-60% to-transparent"
+            />
+          )}
           {/* Behind the bubble: while stuck the bubble goes
               pointer-events-none so plain text falls through to this jump
               target, and only its interactive children re-enable clicks. */}
-          {isStuck && (
+          {isPinned && (
             // An invisible hit area: a plain button paints nothing, so no
             // fill shows over the pinned header.
             <Button
@@ -1040,6 +1092,10 @@ const StickyUserTurn = ({
               variant="plain"
             />
           )}
+          <ChatMessageSender
+            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            person={sender}
+          />
           <Message
             className={cn(
               "relative z-10",
@@ -1050,7 +1106,14 @@ const StickyUserTurn = ({
             from="user"
             data-chat-message-id={headerMessage.id}
           >
-            <MessageContent className={cn(messageEdit.editing && "hidden")}>
+            <MessageContent
+              className={cn(
+                messageEdit.editing && "hidden",
+                // Pinned, the bubble floats over the transcript: a soft shadow
+                // lifts it off the answer scrolling beneath.
+                "group-data-[stuck=true]/sticky:shadow-floating",
+              )}
+            >
               {/* Only a turn with files draws the row: an empty one would
                   still take the bubble's gap above the text. */}
               {fileParts.length > 0 && (
@@ -1532,6 +1595,26 @@ const OpenDesktopAndResendButton = ({
   );
 };
 
+/**
+ * A co-worker's send refused because it would bring in matters someone in
+ * the chat cannot open: beside the sentence that names them and says to ask
+ * the owner, the one way out they can take themselves.
+ */
+const ScopeLockedWayOut = ({
+  error,
+  threadRef,
+}: {
+  error: Error;
+  threadRef: ChatThreadRef | undefined;
+}) =>
+  threadRef !== undefined &&
+  hasChatErrorCode(error, CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked) ? (
+    <ContinueInOwnChatButton
+      threadRef={threadRef}
+      variant="destructive-outline"
+    />
+  ) : null;
+
 export const ChatErrorMessage = ({
   error,
   isGenerating,
@@ -1583,13 +1666,16 @@ export const ChatErrorMessage = ({
     failureKind !== undefined && isFixedInDesktopSettings(failureKind);
   // The resend an "Open stella desktop" click holds until a computer
   // connects belongs to this refusal: Resend, another refusal in its place,
-  // or the card leaving the page (a new send, another thread) drops it.
+  // or the card leaving the page (a new send, another thread) drops it. A
+  // read of the thread derives the same refusal again as a new error object,
+  // so the hold is keyed on what the refusal says, not on that object.
   const desktopResend = useRef<AbortController | null>(null);
+  const refusalIdentity = `${error.name}:${error.message}`;
   useExternalSyncEffect(
     () => () => {
       desktopResend.current?.abort();
     },
-    [error],
+    [refusalIdentity],
   );
   const holdDesktopResend = () => {
     desktopResend.current?.abort();
@@ -1673,6 +1759,7 @@ export const ChatErrorMessage = ({
               onResend={onResend}
             />
           )}
+          <ScopeLockedWayOut error={error} threadRef={threadRef} />
           {onResend && canRetryChatRequest(error) && (
             <Button
               disabled={isGenerating}
@@ -1978,6 +2065,27 @@ type ChatThreadMessagesProps = {
   /** The thread being rendered. Enables the per-message export action; omitted
    *  on embedded surfaces that don't offer export. */
   threadRef?: ChatThreadRef | undefined;
+  /**
+   * The reader can only read this chat (it was shared with them): no card
+   * waits on them, no answer offers restoring a revision, and a draft shows
+   * without its filing choices. Continuing from an answer stays: it copies
+   * the chat into one of the reader's own. The caller also leaves out
+   * every callback that would change the thread (resend, edit, follow-ups,
+   * queue, continue).
+   */
+  readOnly?: boolean | undefined;
+  /**
+   * Who wrote each message of a shared thread, from the page's read: a
+   * member's message names its sender and an answer whom it answered. A
+   * private thread names no one and renders as it always has.
+   */
+  authorship?: ChatThreadAuthorship | undefined;
+  /**
+   * Who looks at a shared chat, for what is theirs in it: the prompts of an
+   * answer they asked for, and the queued messages they may change. Omitted
+   * where the chat is the member's alone.
+   */
+  viewer?: ChatThreadViewer | undefined;
   /** Editing the user's sent messages; omitted, no message offers it. */
   userMessageEdit?: UserMessageEditActions | undefined;
   workspaceId?: string | undefined;
@@ -1992,7 +2100,103 @@ type ChatResendOptions = {
  * dimmed bubbles, each with its actions (the same list on its "…" button and
  * on right-click), and the line that says what holds them.
  */
-const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
+/**
+ * The answer whose cards wait on the member, or null. A viewer answers
+ * nothing, and in a shared chat an answer waits only on whoever asked for it.
+ */
+const useAwaitedAnswerId = (
+  messages: Parameters<typeof getAwaitedAssistantMessageId>[0],
+  readOnly: boolean,
+  turnActionFor: TurnActionsFor,
+): string | null => {
+  const awaited = useMemo(
+    () => (readOnly ? null : getAwaitedAssistantMessageId(messages)),
+    [messages, readOnly],
+  );
+  // An answer's prompts are a per-turn action like any other.
+  return awaited === null
+    ? null
+    : (turnActionFor({ id: awaited, role: "assistant" })(awaited) ?? null);
+};
+
+/** A turn's per-turn actions for the member, from any message of the turn. */
+type TurnActionsFor = (message: {
+  id: string;
+  role: string;
+}) => <T>(action: T) => T | undefined;
+
+const turnActionsBy =
+  ({
+    authorOf,
+    authorship,
+    viewer,
+  }: {
+    authorOf: (message: {
+      id: string;
+      role: string;
+    }) => ChatThreadPerson | null;
+    authorship: ChatThreadAuthorship;
+    viewer: ChatThreadViewer | undefined;
+  }): TurnActionsFor =>
+  (message) =>
+    turnActionOf({ author: authorOf(message), authorship, viewer });
+
+/**
+ * A turn's per-turn actions (retry, edit, resend, continue, revision
+ * restore, a prompt's edit and rerun) for the member looking at it: each
+ * kept on a turn of their own, and left out on anyone else's.
+ */
+const turnActionOf =
+  ({
+    author,
+    authorship,
+    viewer,
+  }: {
+    author: ChatThreadPerson | null;
+    authorship: ChatThreadAuthorship;
+    viewer: ChatThreadViewer | undefined;
+  }) =>
+  <T,>(action: T): T | undefined =>
+    viewer === undefined ||
+    viewerActsOnTurn({
+      authorship,
+      authorOf: author,
+      viewerUserId: viewer.userId,
+    })
+      ? action
+      : undefined;
+
+/** Each message's author, the member's own unsaved messages naming them. */
+const viewerMessageAuthors = (
+  authorship: ChatThreadAuthorship,
+  viewer: ChatThreadViewer | undefined,
+) => messageAuthors(authorship, viewer === undefined ? null : viewer.self);
+
+/**
+ * A selection spans anyone's answers, so only a chat of the member's own
+ * offers rewriting an answer from it.
+ */
+const ownChatOnly = <T,>(
+  viewer: ChatThreadViewer | undefined,
+  action: T,
+): T | undefined => (viewer === undefined ? action : undefined);
+
+/** The member looking at a shared chat, and how its queue names a sender. */
+export type ChatThreadViewer = {
+  userId: string;
+  /** The member as a shared thread names them, for their own unsaved messages. */
+  self: ChatThreadPerson;
+  seat: ChatThreadSeat;
+  senderOf: (userId: string) => ChatThreadPerson;
+};
+
+const QueuedUserMessages = ({
+  queue,
+  viewer,
+}: {
+  queue: ChatQueueView;
+  viewer: ChatThreadViewer | undefined;
+}) => {
   const t = useTranslations();
   const { actions, hold, items } = queue;
   // Send now over a turn that waits on the member ends what it waits on:
@@ -2065,20 +2269,40 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
         });
         const refused =
           hold?.reason === "send-refused" && hold.queuedMessageId === queued.id;
+        // In a shared chat each waiting message shows who queued it, and
+        // only what the API lets this member do with it is offered.
+        const rights =
+          viewer === undefined
+            ? { sendNow: true, edit: true, move: true, remove: true }
+            : queuedMessageRights({
+                seat: viewer.seat,
+                senderUserId: queued.senderUserId,
+                viewerUserId: viewer.userId,
+              });
+        const sender =
+          viewer === undefined ? null : viewer.senderOf(queued.senderUserId);
         const itemActions: EntityAction[] = [
-          {
-            label: t("chat.sendQueuedMessageNow"),
-            onClick: () => {
-              sendNow(queued.id);
-            },
-          },
-          {
-            label: t("common.edit"),
-            onClick: () => {
-              actions.edit(queued.id);
-            },
-          },
-          ...(up === undefined
+          ...(rights.sendNow
+            ? [
+                {
+                  label: t("chat.sendQueuedMessageNow"),
+                  onClick: () => {
+                    sendNow(queued.id);
+                  },
+                },
+              ]
+            : []),
+          ...(rights.edit
+            ? [
+                {
+                  label: t("common.edit"),
+                  onClick: () => {
+                    actions.edit(queued.id);
+                  },
+                },
+              ]
+            : []),
+          ...(!rights.move || up === undefined
             ? []
             : [
                 {
@@ -2088,7 +2312,7 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
                   },
                 },
               ]),
-          ...(down === undefined
+          ...(!rights.move || down === undefined
             ? []
             : [
                 {
@@ -2098,14 +2322,18 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
                   },
                 },
               ]),
-          {
-            label: t("chat.cancelQueuedMessage"),
-            onClick: () => {
-              actions.remove(queued.id);
-            },
-            separatorBefore: true,
-            variant: "destructive",
-          },
+          ...(rights.remove
+            ? [
+                {
+                  label: t("chat.cancelQueuedMessage"),
+                  onClick: () => {
+                    actions.remove(queued.id);
+                  },
+                  separatorBefore: true,
+                  variant: "destructive" as const,
+                },
+              ]
+            : []),
         ];
         return (
           <EntityActions
@@ -2115,6 +2343,7 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
           >
             <Message from="user">
               <div className="flex w-full items-start gap-1">
+                {sender === null ? null : <ChatMessageSender person={sender} />}
                 <MessageContent className="min-w-0 flex-1 opacity-60">
                   {text.length > 0 && (
                     <UserMessageText
@@ -2136,19 +2365,21 @@ const QueuedUserMessages = ({ queue }: { queue: ChatQueueView }) => {
                     </span>
                   )}
                 </MessageContent>
-                <Button
-                  aria-label={t("chat.sendQueuedMessageNow")}
-                  className="mt-0.5 shrink-0"
-                  onClick={() => {
-                    sendNow(queued.id);
-                  }}
-                  size="icon-xs"
-                  title={t("chat.sendQueuedMessageNow")}
-                  variant="ghost"
-                >
-                  <ArrowUpIcon className="size-3.5" />
-                </Button>
-                <EntityActionsButton />
+                {rights.sendNow ? (
+                  <Button
+                    aria-label={t("chat.sendQueuedMessageNow")}
+                    className="mt-0.5 shrink-0"
+                    onClick={() => {
+                      sendNow(queued.id);
+                    }}
+                    size="icon-xs"
+                    title={t("chat.sendQueuedMessageNow")}
+                    variant="ghost"
+                  >
+                    <ArrowUpIcon className="size-3.5" />
+                  </Button>
+                ) : null}
+                {itemActions.length > 0 ? <EntityActionsButton /> : null}
               </div>
             </Message>
           </EntityActions>
@@ -2173,6 +2404,8 @@ type AssistantMessagePartsProps = Pick<
   | "workspaceId"
 > & {
   activeOrganizationId: string;
+  /** See `ChatThreadMessagesProps.readOnly`. */
+  readOnly: boolean;
   assistantTextDensity: "compact" | "default";
   /** Whether the conversation still waits on this message's cards; see
    *  `getAwaitedAssistantMessageId`. */
@@ -2208,6 +2441,32 @@ type TextMessagePartsProps = {
   messages: ChatUIMessage[];
   index: number;
 };
+
+/**
+ * A member's message: its sender above it in a shared thread (nothing in a
+ * private one), then the message, editable where the page allows it.
+ */
+const UserMessageBody = ({
+  actions,
+  author,
+  isGenerating,
+  ...parts
+}: TextMessagePartsProps & {
+  actions: UserMessageEditActions | undefined;
+  author: ChatThreadPerson | null;
+  isGenerating: boolean;
+}) => (
+  <>
+    <ChatMessageSender className="mb-1 self-end" person={author} />
+    <EditableUserMessage
+      actions={actions}
+      isGenerating={isGenerating}
+      message={parts.message}
+    >
+      <TextMessageParts {...parts} />
+    </EditableUserMessage>
+  </>
+);
 
 const TextMessageParts = ({
   message,
@@ -2676,6 +2935,7 @@ const renderToolCallPart = (
     isGenerating,
     isTurnActive,
     message,
+    readOnly,
     shouldShowToolCalls,
     stepRefTargets,
     threadRef,
@@ -2712,7 +2972,11 @@ const renderToolCallPart = (
       threadId={threadRef?.threadId}
     />
   );
-  const request = localRunRequestOfCall(message.metadata, part.id);
+  // A reader of a shared chat answers no step a run on someone else's
+  // computer asks about.
+  const request = readOnly
+    ? null
+    : localRunRequestOfCall(message.metadata, part.id);
   const awaited = awaitedLocalRunApproval(part, request, isGenerating);
   if (awaited !== null) {
     return approvalCard(awaited, true);
@@ -2752,6 +3016,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
     onOpenCreateDocumentDraft,
     onOpenCreatedDocument,
     onOpenPlaybook,
+    readOnly,
     shouldShowToolCalls,
     streamdownComponents,
     turnStatus,
@@ -2934,8 +3199,8 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
         <NeedsMatterCard
           key={part.id}
           onOpenCreated={onOpenCreatedDocument}
-          onOpenDraft={onOpenCreateDocumentDraft}
-          onResolve={onCreateDocumentResolve}
+          onOpenDraft={readOnly ? undefined : onOpenCreateDocumentDraft}
+          onResolve={readOnly ? undefined : onCreateDocumentResolve}
           part={part}
         />
       );

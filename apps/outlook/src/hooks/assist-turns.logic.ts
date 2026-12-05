@@ -1,3 +1,5 @@
+import type { AIRanOn } from "@stll/api-contract/ai-execution";
+
 import type { AskEmailSource } from "@/lib/api-schemas";
 import type { MailSnapshot } from "@/types";
 
@@ -5,7 +7,13 @@ export type AssistKind = "answer" | "draft" | "summary";
 
 export type AssistTurnState =
   | { type: "loading" }
-  | { sources: AskEmailSource[]; text: string; type: "ready" }
+  | {
+      sources: AskEmailSource[];
+      text: string;
+      /** Where the answer ran: the member's computer or the cloud. */
+      ranOn: AIRanOn;
+      type: "ready";
+    }
   | { message: string; type: "error" };
 
 export type AssistTurn = {

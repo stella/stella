@@ -6,7 +6,6 @@ import {
   BUSINESS_REGISTRY_CREDENTIAL_SLUGS,
   BUSINESS_REGISTRY_SLUGS,
 } from "@stll/api-contract";
-import type { BusinessRegistryCredentialSlug } from "@stll/api-contract";
 
 import { businessRegistryCredentials } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -15,6 +14,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import {
   bindRegistryCredential,
   encryptRegistryCredential,
+  REGISTRY_CREDENTIAL_PROBE_QUERIES,
   registryConfigurationStatus,
 } from "@/api/lib/business-registries/credentials";
 import {
@@ -32,6 +32,7 @@ const credentialRegistrySchema = v.picklist(BUSINESS_REGISTRY_CREDENTIAL_SLUGS);
 
 export const readBusinessRegistryCredentials = createSafeRootHandler(
   {
+    effect: "unverified",
     contract: "patch",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -59,15 +60,9 @@ export const readBusinessRegistryCredentials = createSafeRootHandler(
   },
 );
 
-// Public canonical records probe authentication without a broad name search.
-const CREDENTIAL_PROBE_QUERIES = {
-  "companies-house": "00445790",
-  denue: "restaurante",
-  edgar: "320193",
-} as const satisfies Record<BusinessRegistryCredentialSlug, string>;
-
 export const saveBusinessRegistryCredential = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     permissions: { organizationSettings: ["update"] },
     accountAccess: ACCOUNT_ACCESS.accountControl,
@@ -115,7 +110,7 @@ export const saveBusinessRegistryCredential = createSafeRootHandler(
         BUSINESS_REGISTRY_DISPATCH[body.registry],
         credential,
       ),
-      query: CREDENTIAL_PROBE_QUERIES[body.registry],
+      query: REGISTRY_CREDENTIAL_PROBE_QUERIES[body.registry],
       limit: 1,
     });
     if (HandlerError.is(probe)) {
@@ -155,6 +150,7 @@ export const saveBusinessRegistryCredential = createSafeRootHandler(
 
 export const deleteBusinessRegistryCredential = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     permissions: { organizationSettings: ["update"] },
     accountAccess: ACCOUNT_ACCESS.accountControl,

@@ -5,13 +5,11 @@ pub struct FocusedWindowDetails {
   pub window_title: Option<String>,
   pub document: Option<String>,
   pub browser_host: Option<String>,
-  /// The optional macOS `AXIdentifier` used to detect private browser windows.
-  pub window_identifier: Option<String>,
 }
 
-pub(crate) type BrowserPagePermission = fn(Option<&str>, Option<&str>) -> bool;
-
 /// A denied capture has no metadata. `None` means the macOS window read failed.
+/// `allows_metadata` sees the raw title and, for a macOS browser, the window
+/// identifier, and decides whether the document or page is read.
 #[cfg_attr(
   target_os = "windows",
   allow(clippy::unnecessary_wraps, reason = "macOS can fail the window read")
@@ -19,8 +17,8 @@ pub(crate) type BrowserPagePermission = fn(Option<&str>, Option<&str>) -> bool;
 pub fn capture_activity_window(
   process_id: i64,
   titles_allowed: bool,
-  read_document_metadata: bool,
-  browser_allows_page: Option<BrowserPagePermission>,
+  is_browser: bool,
+  allows_metadata: impl FnOnce(Option<&str>, Option<&str>) -> bool,
 ) -> Option<FocusedWindowDetails> {
   if !titles_allowed {
     return Some(FocusedWindowDetails::default());
@@ -30,7 +28,7 @@ pub fn capture_activity_window(
     let Ok(pid) = i32::try_from(process_id) else {
       return Some(FocusedWindowDetails::default());
     };
-    crate::focused_window_details(pid, read_document_metadata, browser_allows_page)
+    crate::focused_window_details(pid, is_browser, allows_metadata)
   }
   #[cfg(target_os = "windows")]
   {
@@ -40,10 +38,13 @@ pub fn capture_activity_window(
     else {
       return Some(FocusedWindowDetails::default());
     };
-    let browser_host = (read_document_metadata
-      && browser_allows_page.is_some_and(|allows| allows(Some(&caption.title), None)))
-    .then(|| caption.browser_host())
-    .flatten();
+    // A Windows window has no identifier that names a private window, and
+    // UI Automation gives top-level browser windows none: the caption is all
+    // there is. The caller sees it even when no page is read.
+    let title = Some(caption.title.as_str());
+    let browser_host = (allows_metadata(title, None) && is_browser)
+      .then(|| caption.browser_host())
+      .flatten();
     Some(FocusedWindowDetails {
       window_title: Some(caption.title),
       browser_host,

@@ -41,6 +41,7 @@ true satisfies MissingFeatureEnrolmentColumn extends never ? true : never;
 true satisfies UnexpectedFeatureEnrolmentColumn extends never ? true : never;
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "List the offered self-serve features, the features each requires, and your enrolment in the active organization.",

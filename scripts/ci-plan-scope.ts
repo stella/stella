@@ -188,6 +188,13 @@ const matches = (file: string, patterns: readonly string[]) =>
 const anyMatches = (files: readonly string[], patterns: readonly string[]) =>
   files.some((file) => matches(file, patterns));
 
+const CI_REGISTRY_INPUTS = [
+  "scripts/ci-service-images.ts",
+  "scripts/ci-service-images.json",
+  "scripts/docker-login-action.ts",
+  "scripts/registry-retry.ts",
+];
+
 export const LEGAL_ATLAS_IMAGE_INPUTS = [
   "apps/legal-atlas-runner/*",
   "apps/api/*",
@@ -200,8 +207,7 @@ export const LEGAL_ATLAS_IMAGE_INPUTS = [
   ".npmrc",
   "turbo.json",
   "scripts/pull-base-images.sh",
-  "scripts/ci-service-images.ts",
-  "scripts/ci-service-images.json",
+  ...CI_REGISTRY_INPUTS,
   "scripts/retry.sh",
   "scripts/legal-atlas-image-scope*",
   "scripts/docker-source-closure*",
@@ -590,8 +596,7 @@ const deriveNormalScopeFacts = (
     "patches/*",
     "turbo.json",
     "scripts/pull-base-images.sh",
-    "scripts/ci-service-images.ts",
-    "scripts/ci-service-images.json",
+    ...CI_REGISTRY_INPUTS,
     "apps/legal-atlas-runner/*",
     "packages/legal-atlas/*",
     "packages/agent-engine/docker/*",
@@ -632,6 +637,8 @@ const deriveNormalScopeFacts = (
     "scripts/bundle-baseline.ts",
     "scripts/bundle-baseline.json",
     "scripts/bundle-startup-*",
+    "scripts/ci/web-startup-bundle-gates.sh",
+    ".github/actions/build-e2e-web/*",
     "VERSION",
     "bun.lock",
     "bunfig.toml",
@@ -684,8 +691,7 @@ const deriveNormalScopeFacts = (
     "package.json",
     "bun.lock",
     "scripts/pull-base-images.sh",
-    "scripts/ci-service-images.ts",
-    "scripts/ci-service-images.json",
+    ...CI_REGISTRY_INPUTS,
     "scripts/retry.sh",
   ]);
   const legal = legalAtlasImageSelected(files);
@@ -864,8 +870,7 @@ export const OUTPUT_RULES = {
           "scripts/ci-install*",
           "scripts/smoke-api-image.sh",
           "scripts/pull-base-images.sh",
-          "scripts/ci-service-images.ts",
-          "scripts/ci-service-images.json",
+          ...CI_REGISTRY_INPUTS,
           "scripts/retry.sh",
           ".dockerignore",
           ".github/workflows/ci.yml",
@@ -1183,8 +1188,7 @@ export const OUTPUT_RULES = {
           "scripts/publish-manifest.ts",
           "scripts/web-runtime-closure.ts",
           "scripts/pull-base-images.sh",
-          "scripts/ci-service-images.ts",
-          "scripts/ci-service-images.json",
+          ...CI_REGISTRY_INPUTS,
           "scripts/retry.sh",
           "bun.lock",
           ".dockerignore",

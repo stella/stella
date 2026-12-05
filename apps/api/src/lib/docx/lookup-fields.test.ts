@@ -1,14 +1,23 @@
 import { describe, expect, test } from "bun:test";
 
-import { parseResRecord } from "@stll/business-registries/ares";
-import { ARES_DEFAULT_FORMAT } from "@stll/business-registries/ares/default-format";
+import {
+  type AresTradeLicence,
+  parseResRecord,
+} from "@stll/business-registries/ares";
+import {
+  ARES_ACTIVE_TRADE_LICENCES_TOKEN,
+  ARES_DEFAULT_FORMAT,
+} from "@stll/business-registries/ares/default-format";
 import {
   BUSINESS_REGISTRY_FORMAT_CAPABILITIES,
   PREVIOUS_DEFAULT_FORMATS,
 } from "@stll/business-registries/default-formats";
 import type { EdgarCompany } from "@stll/business-registries/edgar";
 import { KrsValidationError } from "@stll/business-registries/krs";
-import type { OrsrCompany } from "@stll/business-registries/orsr";
+import {
+  type OrsrCompany,
+  OrsrSourceRefusedError,
+} from "@stll/business-registries/orsr";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { patchXmlPart } from "@stll/docx-engine/rich-patch";
 import { mergeManifestWithDiscovery } from "@stll/docx-engine/template-manifest";
@@ -147,31 +156,32 @@ describe("renderLookupHit", () => {
   test("renders Companies House particulars in UK contract style", () => {
     const hit = {
       registry: "companies-house",
-      id: "01003142",
-      name: "ROLLS-ROYCE PLC",
+      id: "99000007",
+      name: "HALLOWBY ENGINES PLC",
       legalForm: "plc",
       address: {
-        line1: "Kings Place, 90 York Way",
+        line1: "Fenwick House, 4 Tanner Street",
         line2: null,
-        postalCode: "N1 9FX",
+        postalCode: "ZZ99 7AA",
         city: "London",
         region: null,
         country: "United Kingdom",
-        textAddress: "Kings Place, 90 York Way, London, United Kingdom, N1 9FX",
+        textAddress:
+          "Fenwick House, 4 Tanner Street, London, United Kingdom, ZZ99 7AA",
       },
       registryUrl:
-        "https://find-and-update.company-information.service.gov.uk/company/01003142",
+        "https://find-and-update.company-information.service.gov.uk/company/99000007",
       details: {
         registry: "companies-house",
         company: {
-          companyNumber: "01003142",
-          name: "ROLLS-ROYCE PLC",
+          companyNumber: "99000007",
+          name: "HALLOWBY ENGINES PLC",
           status: { type: "active" },
           statusDetail: null,
           type: "plc",
           subtype: null,
           jurisdiction: "england-wales",
-          dateOfCreation: "1971-02-23",
+          dateOfCreation: "1971-01-04",
           dateOfCessation: null,
           registeredOfficeAddress: null,
           serviceAddress: null,
@@ -183,13 +193,13 @@ describe("renderLookupHit", () => {
           hasBeenLiquidated: null,
           previousNames: [],
           registryUrl:
-            "https://find-and-update.company-information.service.gov.uk/company/01003142",
+            "https://find-and-update.company-information.service.gov.uk/company/99000007",
         },
       },
     } satisfies BusinessRegistryHit;
 
     expect(renderLookupOutput(null, hit)).toBe(
-      "**ROLLS-ROYCE PLC**, public limited company registered in England and Wales (company number 01003142) whose registered office is at Kings Place, 90 York Way, London, United Kingdom, N1 9FX",
+      "**HALLOWBY ENGINES PLC**, public limited company registered in England and Wales (company number 99000007) whose registered office is at Fenwick House, 4 Tanner Street, London, United Kingdom, ZZ99 7AA",
     );
   });
 
@@ -409,6 +419,87 @@ describe("renderLookupOutput", () => {
       );
     },
   );
+  test("renders each active ARES licence once and leaves unavailable licences empty", () => {
+    const company = parseResRecord({
+      ico: "99000016",
+      obchodniJmeno: "Lomnická servisní, a. s.",
+      primarniZaznam: true,
+    });
+    const licence = (
+      subject: string | null,
+      status: AresTradeLicence["status"],
+    ): AresTradeLicence => ({
+      subject,
+      status,
+      kindCode: null,
+      startsOn: null,
+      endsOn: null,
+      validTo: null,
+      activities: [],
+      interruptions: [],
+      suspensions: [],
+      responsibleRepresentatives: [],
+      establishments: [],
+    });
+    const hit = {
+      registry: "ares",
+      id: company.ico,
+      name: company.name,
+      legalForm: company.legalForm,
+      address: null,
+      registryUrl: company.registryUrl,
+    } as const;
+    const template = `[company name] [${ARES_ACTIVE_TRADE_LICENCES_TOKEN}]`;
+    expect(
+      renderLookupTemplate(template, {
+        ...hit,
+        details: {
+          registry: "ares",
+          company: {
+            ...company,
+            rzp: {
+              status: "complete",
+              asOf: "2026-12-02",
+              licences: [
+                licence("Obráběčství", "active"),
+                licence("Masérské služby", "interrupted"),
+                licence("Obráběčství", "active"),
+                licence("Projektová činnost ve výstavbě", "active"),
+              ],
+            },
+          },
+        },
+      }),
+    ).toBe(
+      "Lomnická servisní, a. s. Obráběčství; Projektová činnost ve výstavbě",
+    );
+    expect(
+      renderLookupTemplate(template, {
+        ...hit,
+        details: {
+          registry: "ares",
+          company: { ...company, rzp: { status: "unavailable" } },
+        },
+      }),
+    ).toBe("Lomnická servisní, a. s.");
+    expect(
+      renderLookupTemplate(template, {
+        ...hit,
+        details: {
+          registry: "ares",
+          company: {
+            ...company,
+            rzp: {
+              status: "complete",
+              asOf: "2026-12-02",
+              licences: [licence(null, "active"), licence(null, "active")],
+            },
+          },
+        },
+      }),
+    ).toBe("Lomnická servisní, a. s. předmět podnikání neuveden");
+  });
+
   test.each([
     ["Městský soud v Praze", "B", "8573"],
     [null, "", ""],
@@ -1171,6 +1262,27 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
     });
   });
 
+  test("preserves typed ORSR refusal for an explicit format preview", async () => {
+    const resolver = createDispatchLookupResolver({
+      observer: "unobserved",
+      permit,
+      dispatch: {
+        ...BUSINESS_REGISTRY_DISPATCH,
+        orsr: {
+          ...BUSINESS_REGISTRY_DISPATCH.orsr,
+          lookup: () => {
+            throw new OrsrSourceRefusedError(403);
+          },
+        },
+      },
+    });
+    const outcome = await resolver({ registry: "orsr", query: "31333532" });
+    expect(outcome).toMatchObject({
+      type: "error",
+      upstreamFailure: { code: "upstream_unavailable", retryable: false },
+    });
+  });
+
   test("refuses an unconfigured registry without calling it", async () => {
     let lookupCalls = 0;
     const resolver = createDispatchLookupResolver({
@@ -1185,9 +1297,13 @@ describe("createDispatchLookupResolver — mocked dispatch", () => {
       }),
     });
     const outcome = await resolver({ registry: "krs", query: "0000123456" });
-    expect(outcome).toEqual({
+    expect(outcome).toMatchObject({
       type: "error",
-      message: "The krs registry is not available in this deployment.",
+      message: "Configure credentials for the 'krs' registry before using it",
+      configurationRequired: {
+        status: 428,
+        code: "registry_configuration_required",
+      },
     });
     expect(lookupCalls).toBe(0);
   });
@@ -1265,9 +1381,9 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
         }),
       },
     );
-    expect(error).toBe(
-      'Field "buyer_krs": no company found in KRS for "0000123456".',
-    );
+    expect(error).toEqual({
+      message: 'Field "buyer_krs": no company found in KRS for "0000123456".',
+    });
     expect(values["buyer_krs"]).toBe("0000123456");
   });
 
@@ -1304,9 +1420,16 @@ describe("applyLookupFields — fill flow over a mocked dispatch", () => {
         }),
       },
     );
-    expect(error).toBe(
-      'Field "buyer_krs": KRS lookup failed: The krs registry is not available in this deployment.',
+    // The message names the field; the refusal keeps its status, code and
+    // setup hint for the fill caller.
+    expect(error?.message).toBe(
+      `Field "buyer_krs": KRS lookup failed: Configure credentials for the 'krs' registry before using it`,
     );
+    expect(error?.configurationRequired).toMatchObject({
+      status: 428,
+      code: "registry_configuration_required",
+      hint: expect.stringContaining("organization settings"),
+    });
     // The registry was never called; the submitted number is left untouched.
     expect(lookupCalls).toBe(0);
     expect(values["buyer_krs"]).toBe("0000123456");
@@ -1849,16 +1972,16 @@ describe("built-in party clauses", () => {
   ) =>
     ({
       registry: "companies-house",
-      id: "01003142",
-      name: "ROLLS-ROYCE PLC",
+      id: "99000007",
+      name: "HALLOWBY ENGINES PLC",
       legalForm: "plc",
       address: textAddressOf(textAddress),
-      registryUrl: "https://example.invalid/uk/01003142",
+      registryUrl: "https://example.invalid/uk/99000007",
       details: {
         registry: "companies-house",
         company: {
-          companyNumber: "01003142",
-          name: "ROLLS-ROYCE PLC",
+          companyNumber: "99000007",
+          name: "HALLOWBY ENGINES PLC",
           status: { type: "active" },
           statusDetail: null,
           type: "plc",
@@ -1875,7 +1998,7 @@ describe("built-in party clauses", () => {
           hasInsolvencyHistory: null,
           hasBeenLiquidated: null,
           previousNames: [],
-          registryUrl: "https://example.invalid/uk/01003142",
+          registryUrl: "https://example.invalid/uk/99000007",
         },
       },
     }) satisfies BusinessRegistryHit;
@@ -1915,9 +2038,9 @@ describe("built-in party clauses", () => {
   test.each([
     [
       "llp",
-      "**ROLLS-ROYCE PLC**, limited liability partnership (company number 01003142)",
+      "**HALLOWBY ENGINES PLC**, limited liability partnership (company number 99000007)",
     ],
-    [null, "**ROLLS-ROYCE PLC** (company number 01003142)"],
+    [null, "**HALLOWBY ENGINES PLC** (company number 99000007)"],
   ])(
     "companies-house handles legal form %s without a full record",
     (legalForm, expected) => {
@@ -1930,18 +2053,18 @@ describe("built-in party clauses", () => {
     expect(
       renderLookupOutput(
         null,
-        companiesHouseHit("scotland", "1 George St, Edinburgh"),
+        companiesHouseHit("scotland", "7 Rowan Lane, Kelburgh"),
       ),
     ).toBe(
-      "**ROLLS-ROYCE PLC**, public limited company registered in Scotland (company number 01003142) whose registered office is at 1 George St, Edinburgh",
+      "**HALLOWBY ENGINES PLC**, public limited company registered in Scotland (company number 99000007) whose registered office is at 7 Rowan Lane, Kelburgh",
     );
     expect(
-      renderLookupOutput(null, companiesHouseHit(null, "1 George St")),
+      renderLookupOutput(null, companiesHouseHit(null, "7 Rowan Lane")),
     ).toBe(
-      "**ROLLS-ROYCE PLC**, public limited company (company number 01003142) whose registered office is at 1 George St",
+      "**HALLOWBY ENGINES PLC**, public limited company (company number 99000007) whose registered office is at 7 Rowan Lane",
     );
     expect(renderLookupOutput(null, companiesHouseHit("scotland", null))).toBe(
-      "**ROLLS-ROYCE PLC**, public limited company registered in Scotland (company number 01003142)",
+      "**HALLOWBY ENGINES PLC**, public limited company registered in Scotland (company number 99000007)",
     );
   });
 
@@ -2100,7 +2223,7 @@ describe("built-in party clauses", () => {
     ["orsr", orsrHit(ORSR_COMPANY, "Einsteinova 24, Bratislava")],
     ["brreg", brregHit("Snarøyveien 30, 1360 Fornebu")],
     ["prh", prhHit("Mannerheimintie 1, Helsinki")],
-    ["companies-house", companiesHouseHit("scotland", "1 George St")],
+    ["companies-house", companiesHouseHit("scotland", "7 Rowan Lane")],
     ["recherche-entreprises", frenchHit(FR_HEAD_OFFICE)],
     ["krs", krsHit({})],
   ] as const)(

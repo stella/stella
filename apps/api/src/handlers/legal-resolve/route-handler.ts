@@ -44,6 +44,7 @@ const legalResolveResponseSchema = {
 };
 
 export const legalResolveBaseConfig = {
+  effect: "read",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   contentDelivery: {

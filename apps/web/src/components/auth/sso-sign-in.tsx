@@ -10,7 +10,7 @@ import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
-import { Building2Icon, ChevronLeftIcon } from "@stll/ui/icons";
+import { ChevronLeftIcon, SsoIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
 import {
@@ -185,8 +185,8 @@ export const SsoSignInButton = ({
   return (
     <SignInOptionButton
       autoFocus={autoFocus}
-      icon={<Building2Icon aria-hidden="true" />}
-      label={t("auth.sso.continueWithSso")}
+      icon={<SsoIcon aria-hidden="true" />}
+      label={t("session.sso.continueWithSso")}
       onClick={onOpen}
       variant="outline"
     />
@@ -249,7 +249,7 @@ export const SsoWorkEmailStep = ({
   return (
     <div className="flex flex-col gap-3">
       <Form
-        className="flex flex-col gap-3"
+        density="snug"
         dirty={email !== ""}
         onDiscard={() => {
           setEmail("");

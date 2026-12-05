@@ -22,6 +22,7 @@ import { readBounded } from "@/api/lib/db/read-bounded";
 import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

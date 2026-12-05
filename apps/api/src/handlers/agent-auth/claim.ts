@@ -24,6 +24,7 @@ const agentClaimResponseSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   body: v.object({
     claim_token: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),

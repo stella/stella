@@ -391,16 +391,20 @@ const writeDecisionRow = async (
         payloadNeedsGuard,
         set,
         staleCitationScopePayload,
+        staleDatePolicyBasis,
         where,
       } = await describeRowUpdateTx(tx, write, existing);
-      if (staleCitationScopePayload) {
+      if (!staleDatePolicyBasis && staleCitationScopePayload) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
       }
-      const updated = await tx
-        .update(caseLawDecisions)
-        .set(set)
-        .where(where)
-        .returning({ id: caseLawDecisions.id });
+      // A stale date basis takes the same path as an update that matched no row.
+      const updated = staleDatePolicyBasis
+        ? []
+        : await tx
+            .update(caseLawDecisions)
+            .set(set)
+            .where(where)
+            .returning({ id: caseLawDecisions.id });
 
       if (updated.length > 0 && composition !== null) {
         const merged = {
@@ -418,11 +422,11 @@ const writeDecisionRow = async (
         // A newer observation owns the row. Its durable mirror state
         // decides whether this page may advance: a pending winner still
         // needs the source page as its replay path.
-        // When it is still this observation's to write, the miss was the
-        // payload fence: another write replaced what the plan compared
-        // against.
+        // A miss still owned by this observation needs a new plan
+        // against the row's current state.
         return await lostRowWriteStatus(tx, write, existing.id, {
           payloadFenced:
+            staleDatePolicyBasis ||
             storedPayloadUnchanged ||
             replacedBlockAnchors !== null ||
             inputProvenance.type !== "observation",
@@ -517,13 +521,9 @@ const writeDecisionRow = async (
       });
     }
 
-    await tx.insert(caseLawDecisionIdentifiers).values(
-      write.plan.identifierRows.map((identifier) => ({
-        decisionId: insertedId,
-        ...identifier,
-        independentClaims: [DECISION_IDENTIFIER_CLAIM.HOST],
-      })),
-    );
+    await tx
+      .insert(caseLawDecisionIdentifiers)
+      .values(insertedIdentifierRows(insertedId, write.plan.identifierRows));
     await persistOwnCollectionPartTx(tx, write, scopedDb);
     return await finishInsertedRowTx(tx, write, insertedId, projectionLock);
   });
@@ -600,3 +600,17 @@ export const isConcurrentIdentityInsert = (error: unknown): boolean =>
   ].some((constraint) =>
     isPgConstraintError(error, PG_ERROR.UNIQUE_VIOLATION, constraint),
   );
+
+/**
+ * The identifier rows a decision's first write stores, each the host's own
+ * claim. A fixture that stands for an ingested row stores them through this.
+ */
+export const insertedIdentifierRows = (
+  decisionId: SafeId<"caseLawDecision">,
+  identifierRows: DecisionRowWrite["plan"]["identifierRows"],
+) =>
+  identifierRows.map((identifier) => ({
+    decisionId,
+    ...identifier,
+    independentClaims: [DECISION_IDENTIFIER_CLAIM.HOST],
+  }));

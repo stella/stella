@@ -13,7 +13,11 @@
 // of the eager pending views against the committed `pending` total, page
 // code in the initial chunks, and pages a route loads outside its manifest
 // preloads. Worker-only groups appearing in
-// the main bundle block too, because their budget is exactly zero. The
+// the main bundle block too, because their budget is exactly zero. When only
+// the budgets fail, --base-request asks the caller to measure the merge base
+// (scripts/ci/web-startup-bundle-gates.sh does) and --base judges the change
+// by its own growth over that measurement, so main's drift past a budget
+// does not fail a change that did not grow it. The
 // duplicate-content guard (--check-duplicates) is a separate, blocking check:
 // a chunk that carries the same large block twice is a build defect, not
 // growth to weigh against a budget.
@@ -28,6 +32,10 @@
 //   bun scripts/bundle-baseline.ts --write-baseline    regenerate the groups, `initial` and `pending`
 //   bun --preload ./scripts/offline-network-preload.ts scripts/bundle-baseline.ts --check
 //                                                     startup gates + worker-only groups (blocking)
+//       [--base-request FILE]                         over budget, nothing else failing: write FILE
+//       [--base FILE]                                 judge over-budget totals against the merge base
+//   bun scripts/bundle-baseline.ts --measure-startup DIST FILE
+//                                                     write a build's startup totals for --base
 //   bun scripts/bundle-baseline.ts --check-duplicates  duplicate-content guard (blocking)
 //   bun scripts/bundle-baseline.ts --self-test         prove the comparison logic fires
 //
@@ -51,8 +59,11 @@ import { readStartupGraph } from "./bundle-startup-build";
 import {
   evaluateStartup,
   initialGzipBytes,
+  type MergeBase,
   pendingLayer,
+  type StartupGraph,
   startupSummary,
+  type StartupTotals,
 } from "./bundle-startup-gates";
 import { assertOfflineCheckPreload } from "./offline-check-startup";
 
@@ -445,6 +456,64 @@ const runWrite = (): number => {
   return 0;
 };
 
+/** The arguments after `flag`, or undefined when the flag is absent. */
+const flagArguments = (flag: string, count: number): string[] | undefined => {
+  const index = process.argv.indexOf(flag);
+  if (index === -1) {
+    return undefined;
+  }
+  const values = process.argv.slice(index + 1, index + 1 + count);
+  if (values.length < count || values.some((value) => value.startsWith("--"))) {
+    return panic(`${flag} takes ${count} argument(s)`);
+  }
+  return values;
+};
+
+const flagValue = (flag: string): string | undefined =>
+  flagArguments(flag, 1)?.at(0);
+
+const StartupTotalsSchema = v.object({
+  initial: v.pipe(v.number(), v.integer()),
+  pending: v.pipe(v.number(), v.integer()),
+});
+
+const startupTotals = (graph: StartupGraph) =>
+  ({
+    initial: initialGzipBytes(graph),
+    pending: pendingLayer(graph).totalBytes,
+  }) satisfies StartupTotals;
+
+const readMergeBase = (file: string | undefined): MergeBase =>
+  file === undefined
+    ? { type: "unmeasured" }
+    : {
+        type: "measured",
+        totals: v.parse(
+          StartupTotalsSchema,
+          JSON.parse(readFileSync(file, "utf-8")),
+        ),
+      };
+
+// Measures another checkout's build (the merge base's) with this checkout's
+// reader, so both sides of a --base comparison are read the same way.
+const runMeasureStartup = (): number => {
+  const [distDir, outFile] = flagArguments("--measure-startup", 2) ?? [];
+  if (distDir === undefined || outFile === undefined) {
+    return panic("--measure-startup takes DIST FILE");
+  }
+  const startup = readStartupGraph(path.resolve(distDir));
+  if (!startup.ok) {
+    console.error(startup.error);
+    return 1;
+  }
+  const totals = startupTotals(startup.graph);
+  writeFileSync(outFile, `${JSON.stringify(totals)}\n`);
+  console.log(
+    `Startup totals of ${distDir}: initial ${totals.initial} B gzip, pending ${totals.pending} B minified.`,
+  );
+  return 0;
+};
+
 const runCheck = (): number => {
   const measured = measure(ASSETS_DIR);
   if (!measured.ok) {
@@ -471,11 +540,27 @@ const runCheck = (): number => {
     return 1;
   }
   const workerOnly = checkWorkerOnlyGroups(measured.sizes, console.log);
-  const evaluation = evaluateStartup(
-    startup.graph,
-    { initial: budget, pending },
-    WRITE_HINT,
+  const evaluation = evaluateStartup(startup.graph, {
+    budget: { initial: budget, pending },
+    base: readMergeBase(flagValue("--base")),
+    writeHint: WRITE_HINT,
+  });
+  console.log(
+    `Startup totals: initial ${evaluation.initial.measured} B gzip (budget ${budget} B), pending ${evaluation.pendingBudget.measured} B minified (budget ${pending} B).`,
   );
+  const baseRequest = flagValue("--base-request");
+  if (
+    workerOnly === 0 &&
+    evaluation.verdict === "measure-base" &&
+    baseRequest !== undefined
+  ) {
+    const titles = evaluation.failures.map(({ title }) => title);
+    writeFileSync(baseRequest, `${titles.join("\n")}\n`);
+    console.log(
+      `bundle --check: ${titles.join(", ")}. Measuring the merge base to tell this change's growth from main's drift.`,
+    );
+    return 1;
+  }
   const summary = startupSummary(evaluation);
   console.log(summary);
   const summaryPath = process.env["GITHUB_STEP_SUMMARY"];
@@ -485,10 +570,15 @@ const runCheck = (): number => {
   for (const notice of evaluation.notices) {
     console.log(`::notice title=Startup bundle::${notice}`);
   }
+  for (const warning of evaluation.warnings) {
+    console.log(
+      `::warning title=Startup bundle over budget on main::${warning}`,
+    );
+  }
   for (const { title, message } of evaluation.failures) {
     console.log(`::error title=${title}::${message}`);
   }
-  if (workerOnly !== 0 || evaluation.failures.length > 0) {
+  if (workerOnly !== 0 || evaluation.verdict !== "pass") {
     return 1;
   }
   console.log(
@@ -746,6 +836,9 @@ const main = (): number => {
   }
   if (process.argv.includes("--check-duplicates")) {
     return runCheckDuplicates();
+  }
+  if (process.argv.includes("--measure-startup")) {
+    return runMeasureStartup();
   }
   if (process.argv.includes("--check")) {
     return runCheck();

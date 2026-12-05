@@ -26,7 +26,7 @@ const answering = (
   schemas: ResponseSchemas,
 ): RouteDefinition => ({
   access: "public",
-  config: { response: schemas },
+  config: { effect: "read", response: schemas },
   run: async () => await answer(),
 });
 

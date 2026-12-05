@@ -21,12 +21,12 @@ import {
   getChatValidationTools,
 } from "@/api/handlers/chat/tools/chat-tools";
 import { COUNTERPARTY_CHECK_TOOL_NAME } from "@/api/handlers/chat/tools/counterparty-check-tools";
+import { createCourtProceedingTools } from "@/api/handlers/chat/tools/court-proceeding-tools";
 import { REVIEW_FOLDER_CONSISTENCY_TOOL_NAME } from "@/api/handlers/chat/tools/folder-consistency-review-tool";
 import {
   READ_DOCUMENT_TOOL_NAME,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
-import { createInfosoudTools } from "@/api/handlers/chat/tools/infosoud-tools";
 import {
   PAST_CHAT_SCOPE_TYPE,
   SEARCH_ALL_PAST_CHATS_TOOL_NAME,
@@ -238,6 +238,10 @@ const buildRunScenarios = (): RunToolsProps[] => {
                         thirdPartyBoundary,
                         threadId,
                         toolDefectMemo: createChatToolDefectMemo(),
+                        downloadSource: {
+                          kind: "background" as const,
+                          reason: "test",
+                        },
                         toolWorkspaceIds: resolveToolWorkspaceIds({
                           pinnedIds: [],
                           accessibleWorkspaceIds: [workspaceId],
@@ -427,7 +431,7 @@ describe("chat validation tool set", () => {
     ).toEqual(
       [
         ...Object.keys(createBoeTools()),
-        ...Object.keys(createInfosoudTools()),
+        ...Object.keys(createCourtProceedingTools("unobserved")),
       ].toSorted(),
     );
   });

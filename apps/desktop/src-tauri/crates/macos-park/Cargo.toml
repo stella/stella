@@ -32,12 +32,14 @@ libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSApplication",
+  "NSEvent",
   "NSPanel",
   "NSResponder",
   "NSRunningApplication",
   "NSView",
   "NSWindow",
   "NSWorkspace",
+  "block2",
   "libc",
 ] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = [
@@ -97,6 +99,7 @@ windows-sys = { version = "0.61", features = [
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSEvent",
+  "NSGraphicsContext",
   "NSWorkspace",
 ] }
 objc2-foundation = "0.3"

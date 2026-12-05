@@ -19,6 +19,8 @@ on:
       - .github/actions/merge-target-base/**
       - .github/actions/flaky-test-quarantine/**
       - .github/actions/docker-login/**
+      - scripts/docker-login-action.ts
+      - scripts/registry-retry.ts
       - scripts/ci-service-images.ts
       - scripts/ci-service-images.json
       - scripts/retry.sh

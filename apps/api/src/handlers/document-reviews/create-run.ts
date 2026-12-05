@@ -59,6 +59,7 @@ import type { Position } from "@/api/lib/workflow/playbook-positions";
 import { findDuplicatePositionSourceId } from "@/api/lib/workflow/playbook-positions-validation";
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "document-reviews.start" },
   description:

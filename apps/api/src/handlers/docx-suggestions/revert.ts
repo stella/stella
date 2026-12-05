@@ -36,6 +36,7 @@ const REVERT_OUTCOME = {
  */
 const revertDocxSuggestion = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Return an accepted or rejected redline suggestion to pending, clearing " +

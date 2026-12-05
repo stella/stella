@@ -147,17 +147,18 @@ const skillSurfaces = (skillId: string): readonly LoadingSurface[] => [
 
 /**
  * The Knowledge sections, recorded as evidence beside the others: the
- * landing, whose cold paint leaves its cards to the sections this browser
- * last saw, the clause library and the house styles.
+ * library, whose toolbar row and groups the loading view draws in place (its
+ * cold paint leaves the groups to the kinds this browser last saw), the
+ * clause library and the house styles.
  */
 const KNOWLEDGE_SURFACES = [
   {
     type: "steady",
     path: "/knowledge",
-    busy: "[data-slot=knowledge-section-card-pending]",
+    busy: "[data-slot=intelligence-library][aria-busy=true]",
     landmarks: {
-      heading: "[data-slot=knowledge-landing]",
-      firstCard: "[data-slot=knowledge-landing] > div > *",
+      heading: "[data-slot=intelligence-library-toolbar]",
+      firstGroup: "[data-slot=intelligence-library] > *",
     },
   },
   {

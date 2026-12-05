@@ -28,7 +28,7 @@ const serveOutcome = (outcome: LinkIconOutcome) =>
     createHttpApp({
       routes: routes({
         "/": {
-          GET: defineEndpoint.public({}, ({ set }) =>
+          GET: defineEndpoint.public({ effect: "read" }, ({ set }) =>
             linkIconBody(outcome, set),
           ),
         },

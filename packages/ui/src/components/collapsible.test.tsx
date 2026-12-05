@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
 
+import { TOUCH_TARGET_CLASS } from "../lib/touch-target";
 import { Button } from "./button";
 import {
   Collapsible,
@@ -37,7 +38,7 @@ describe("Collapsible", () => {
     expect(markup).not.toMatch(/ hidden=/u);
   });
 
-  test("a bare trigger grows to a 44px touch target under a coarse pointer", () => {
+  test("a bare trigger takes the shared touch reach under a coarse pointer", () => {
     const markup = renderToStaticMarkup(
       <Collapsible>
         <CollapsibleTrigger>Show details</CollapsibleTrigger>
@@ -48,9 +49,9 @@ describe("Collapsible", () => {
       markup,
     )?.[0];
     expect(trigger).toContain("relative");
-    expect(trigger).toContain("pointer-coarse:after:absolute");
-    expect(trigger).toContain("pointer-coarse:after:min-h-11");
-    expect(trigger).toContain("pointer-coarse:after:min-w-11");
+    for (const reach of TOUCH_TARGET_CLASS.split(" ")) {
+      expect(trigger).toContain(reach);
+    }
   });
 
   test("the trigger takes its look from the button it renders", () => {

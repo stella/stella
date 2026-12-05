@@ -36,7 +36,7 @@ import {
   stampSizeCheck,
 } from "@/components/inspector/pdf-signing-stamp.logic";
 import { type BoxDragAdjustment, useBoxDrag } from "@/hooks/use-box-drag";
-import { getLangDir, useI18nStore } from "@/i18n/i18n-store";
+import { getLangDir, selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { resolveAppTimeZone } from "@/i18n/time-zone";
 import type { TranslationKey } from "@/i18n/types";
 
@@ -317,7 +317,7 @@ export const PdfSignPlacementControls = ({
   showsOwnPages,
 }: PdfSignPlacementControlsProps) => {
   const t = useTranslations();
-  const loadedLang = useI18nStore((state) => state.loadedLang);
+  const loadedLang = useI18nStore(selectLoadedLang);
   const draft = usePdfSignPlacementStore(
     (state) => state.session?.draft ?? null,
   );

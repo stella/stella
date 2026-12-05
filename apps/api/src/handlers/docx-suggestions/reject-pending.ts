@@ -19,6 +19,7 @@ import { tRejectPendingDocxSuggestionsBody } from "./schemas";
  */
 const rejectPendingDocxSuggestions = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     permissions: { entity: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,

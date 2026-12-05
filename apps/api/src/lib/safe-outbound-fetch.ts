@@ -25,6 +25,12 @@ export class SafeOutboundFetchError extends TaggedError(
 
 const REQUEST_TIMED_OUT_MESSAGE = "Request timed out";
 
+const RESPONSE_SIZE_LIMIT_MESSAGE = "Response body exceeded size limit";
+
+export const isOutboundResponseTooLarge = (cause: unknown): boolean =>
+  SafeOutboundFetchError.is(cause) &&
+  cause.message === RESPONSE_SIZE_LIMIT_MESSAGE;
+
 /**
  * Whether the request reached the network and failed there, by its timeout or
  * a transport error it carries as its cause. Any other refusal is this client's
@@ -316,7 +322,7 @@ const executeResolvedAddressRequest = async (
               if (total > maxBytes) {
                 response.destroy(
                   new SafeOutboundFetchError({
-                    message: "Response body exceeded size limit",
+                    message: RESPONSE_SIZE_LIMIT_MESSAGE,
                   }),
                 );
                 return;
@@ -531,30 +537,40 @@ const responseBodyToReadableStream = ({
   response: IncomingMessage;
 }): ReadableStream<Uint8Array> => {
   let total = 0;
+  let finished = false;
 
   return new ReadableStream<Uint8Array>({
     start(controller) {
       response.on("data", (chunk: Uint8Array) => {
-        total += chunk.byteLength;
-        if (total > maxBytes) {
-          const error = new SafeOutboundFetchError({
-            message: "Response body exceeded size limit",
-          });
-          response.destroy(error);
-          controller.error(error);
+        if (finished) {
           return;
         }
-
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          response.destroy(
+            new SafeOutboundFetchError({
+              message: RESPONSE_SIZE_LIMIT_MESSAGE,
+            }),
+          );
+          return;
+        }
         controller.enqueue(chunk);
       });
       response.on("error", (cause) => {
-        controller.error(cause);
+        if (!finished) {
+          finished = true;
+          controller.error(cause);
+        }
       });
       response.on("end", () => {
-        controller.close();
+        if (!finished) {
+          finished = true;
+          controller.close();
+        }
       });
     },
     cancel() {
+      finished = true;
       response.destroy();
       request.destroy();
     },
@@ -839,6 +855,19 @@ const executeOutboundBytesRequest = async (
   });
 };
 
+type OutboundStreamRequestOptions = {
+  body?: SafeOutboundFetchBody | undefined;
+  headers?: SafeOutboundHeaders | undefined;
+  maxBytes: number;
+  method?: string | undefined;
+  redirect?: SafeOutboundRedirectMode | undefined;
+  signal?: AbortSignal | undefined;
+  url: string | URL;
+} & (
+  | { timeoutMs: number; timeout?: never }
+  | { timeout: { type: "headers"; ms: number }; timeoutMs?: never }
+);
+
 const executeOutboundStreamRequest = async ({
   body,
   headers,
@@ -846,20 +875,13 @@ const executeOutboundStreamRequest = async ({
   method,
   redirect,
   signal,
-  timeoutMs,
+  timeout,
+  timeoutMs: legacyTimeoutMs,
   url,
-}: {
-  body?: SafeOutboundFetchBody | undefined;
-  headers?: SafeOutboundHeaders | undefined;
-  maxBytes: number;
-  method?: string | undefined;
-  redirect?: SafeOutboundRedirectMode | undefined;
-  signal?: AbortSignal | undefined;
-  timeoutMs: number;
-  url: string | URL;
-}): Promise<
+}: OutboundStreamRequestOptions): Promise<
   Result<SafeOutboundFetchStreamResponse, SafeOutboundFetchError>
 > => {
+  const timeoutMs = timeout === undefined ? legacyTimeoutMs : timeout.ms;
   const startedAt = Temporal.Now.instant().epochMilliseconds;
   const target = await validateOutboundFetchTarget(url, { signal, timeoutMs });
   if (Result.isError(target)) {

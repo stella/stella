@@ -201,6 +201,42 @@ const readBaseInventory = ({
   );
 };
 
+export class MigrationOperationInProgressError extends Error {
+  override name = "MigrationOperationInProgressError";
+  readonly _tag = "MigrationOperationInProgressError";
+}
+
+/** Operations whose staged result HEAD does not contain yet. */
+const IN_PROGRESS_OPERATIONS = [
+  { ref: "MERGE_HEAD", name: "merge", abort: "git merge --abort" },
+  {
+    ref: "CHERRY_PICK_HEAD",
+    name: "cherry-pick",
+    abort: "git cherry-pick --abort",
+  },
+  { ref: "REVERT_HEAD", name: "revert", abort: "git revert --abort" },
+] as const;
+
+/**
+ * The branch's changes are measured from merge-base(base, HEAD). While a
+ * merge is uncommitted, the files it brings from the base are staged but HEAD
+ * predates them, so base migrations would read as the branch's own and a
+ * re-stamp would rename them.
+ */
+const refuseOperationInProgress = (cwd: string) => {
+  for (const { ref, name, abort } of IN_PROGRESS_OPERATIONS) {
+    const result = Bun.spawnSync(
+      ["git", "rev-parse", "--quiet", "--verify", ref],
+      { cwd, stdout: "pipe", stderr: "pipe" },
+    );
+    if (result.exitCode === 0) {
+      throw new MigrationOperationInProgressError(
+        `A ${name} is in progress (${ref} exists), so HEAD does not yet contain the base migrations it brings. Commit it (git commit) or abort it (${abort}), then re-run.`,
+      );
+    }
+  }
+};
+
 export const readMigrationBaseSnapshot = ({
   baseRef,
   cwd,
@@ -208,6 +244,7 @@ export const readMigrationBaseSnapshot = ({
   baseRef: string;
   cwd: string;
 }) => {
+  refuseOperationInProgress(cwd);
   const mergeBase = new TextDecoder()
     .decode(runGit({ arguments_: ["merge-base", baseRef, "HEAD"], cwd }))
     .trim();

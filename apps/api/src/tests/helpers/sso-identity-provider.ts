@@ -194,23 +194,35 @@ export const addMember = async (
 
 export type Provider = { id: string; providerId: string };
 
+/**
+ * Brands configuration text without parsing it. Fixtures override fields to
+ * break the column's invariants on purpose, so the text reaches the column
+ * unchecked, as an untyped adapter write would, and the column's own parse is
+ * what refuses it.
+ */
+const unparsedOidcConfigJsonSchema = v.pipe(
+  v.string(),
+  v.brand("SsoOidcConfigJson"),
+);
+
 /** A correct provider configuration for the fixture identity provider. */
-export const fixtureOidcConfig = (
-  overrides: Record<string, unknown> = {},
-): string =>
-  JSON.stringify({
-    issuer: IDP_ORIGIN,
-    clientId: CLIENT_ID,
-    // oxlint-disable-next-line no-secret-in-log-sink/no-secret-in-log-sink -- the stored provider configuration this fixture writes, with a fixture client secret; never logged
-    clientSecret: "fixture-client-secret",
-    authorizationEndpoint: `${IDP_ORIGIN}/authorize`,
-    tokenEndpoint: `${IDP_ORIGIN}/token`,
-    jwksEndpoint: `${IDP_ORIGIN}/jwks`,
-    discoveryEndpoint: `${IDP_ORIGIN}/.well-known/openid-configuration`,
-    pkce: true,
-    scopes: ["openid", "email", "profile"],
-    ...overrides,
-  });
+export const fixtureOidcConfig = (overrides: Record<string, unknown> = {}) =>
+  v.parse(
+    unparsedOidcConfigJsonSchema,
+    JSON.stringify({
+      issuer: IDP_ORIGIN,
+      clientId: CLIENT_ID,
+      // oxlint-disable-next-line no-secret-in-log-sink/no-secret-in-log-sink -- the stored provider configuration this fixture writes, with a fixture client secret; never logged
+      clientSecret: "fixture-client-secret",
+      authorizationEndpoint: `${IDP_ORIGIN}/authorize`,
+      tokenEndpoint: `${IDP_ORIGIN}/token`,
+      jwksEndpoint: `${IDP_ORIGIN}/jwks`,
+      discoveryEndpoint: `${IDP_ORIGIN}/.well-known/openid-configuration`,
+      pkce: true,
+      scopes: ["openid", "email", "profile"],
+      ...overrides,
+    }),
+  );
 
 export const registerProvider = async (
   db: TestDatabase,

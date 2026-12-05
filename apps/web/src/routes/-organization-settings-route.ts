@@ -1,7 +1,9 @@
 import type * as v from "valibot";
 
-import { optionalSearchStringSchema } from "@/lib/schema";
-import { routeSearchSchema } from "@/route-search-params";
+import {
+  optionalSearchStringSchema,
+  routeSearchSchema,
+} from "@/route-search-params";
 
 const ADMIN_PREFIX = "/admin";
 const ORGANIZATION_SETTINGS_PREFIX = "/settings/organization";

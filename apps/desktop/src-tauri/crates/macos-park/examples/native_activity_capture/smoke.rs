@@ -118,7 +118,8 @@ fn read(
   let (send, receive) = mpsc::sync_channel(1);
   thread::spawn(move || {
     let start = Instant::now();
-    let result = capture_activity_window(i64::from(pid), titles_allowed, true, None);
+    let result =
+      capture_activity_window(i64::from(pid), titles_allowed, false, |_, _| true);
     let _delivery = send.send((result, start.elapsed()));
   });
   let (result, elapsed) =

@@ -48,6 +48,7 @@ const agentTokenErrorResponseSchema = v.object({
  * closed union so an unsupported grant fails schema validation.
  */
 const config = {
+  effect: "write",
   contract: "patch",
   body: v.union([
     v.object({

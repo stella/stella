@@ -358,7 +358,7 @@ const createCountingServer = (beforeRequest?: () => Promise<void>) =>
         "/queries/:count": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async ({ ctx }) => {
               if (beforeRequest !== undefined) {
                 await beforeRequest();
@@ -430,7 +430,7 @@ describe("db query counter HTTP header", () => {
         "/queries/:count": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async ({ ctx }) => {
               for (
                 let index = 0;

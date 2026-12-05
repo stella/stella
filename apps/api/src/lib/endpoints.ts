@@ -56,7 +56,7 @@ type EndpointDefinition<TConfig extends EndpointConfig, TAnswer> = Omit<
   readonly run: (request: RouteRequest) => Promise<TAnswer>;
 };
 
-type NoInput = Record<never, never>;
+type NoInput = Pick<RouteConfig, "effect">;
 
 /** What a member endpoint's handler sees. */
 type MemberEndpointContext<TConfig extends EndpointConfig = NoInput> =

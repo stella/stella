@@ -210,7 +210,7 @@ export const InspectorGroupEditor = ({
         {/* `contents`: the form adds no box of its own, so the dialog's
           header, panel and footer keep the popup's own layout. */}
         <Form
-          className="contents"
+          layout="sections"
           dirty={
             name !== (target.type === "edit" ? target.name : "") ||
             color !==

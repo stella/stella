@@ -30,6 +30,7 @@ import {
   namespaceSkillToolName,
 } from "@/api/lib/mcp-upstream/namespace";
 import { MCP_MODES } from "@/api/mcp/constants";
+import { withDeprecatedOutputAliasSchema } from "@/api/mcp/deprecated-aliases";
 import {
   DYNAMIC_TOOL_FAMILY_POLICIES,
   getDynamicMcpToolOutputContract,
@@ -186,6 +187,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "name": "check_counterparty",
       },
       {
+        "kind": "all",
+        "name": "compare_documents_download",
+      },
+      {
         "kind": "open-read",
         "name": "describe_capability",
         "reason": "reads the static capability catalog metadata",
@@ -263,6 +268,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "name": "lookup_business_registry",
       },
       {
+        "kind": "all",
+        "name": "lookup_court_proceeding",
+      },
+      {
         "kind": "open-read",
         "name": "open_case_law_decision",
         "reason": "public case-law and legislation corpus",
@@ -315,6 +324,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "name": "read_document",
       },
       {
+        "kind": "all",
+        "name": "read_file_delivery_text",
+      },
+      {
         "kind": "open-read",
         "name": "read_guidance",
         "reason": "public regulator guidance corpus",
@@ -337,6 +350,10 @@ test("every read tool permission declaration stays visible in review", () => {
         "kind": "open-read",
         "name": "read_statute_provisions",
         "reason": "public legislation corpus",
+      },
+      {
+        "kind": "all",
+        "name": "reformat_into_template_download",
       },
       {
         "kind": "open-read",
@@ -1085,7 +1102,12 @@ describe("MCP static tool-set coherence", () => {
           contract,
           `Missing output contract for ${tool.name}`,
         ).toBeDefined();
-        expect(tool.outputSchema).toEqual(contract?.outputSchema);
+        // The wire also declares each output key a rename replaced.
+        expect(tool.outputSchema).toEqual(
+          contract === undefined
+            ? undefined
+            : withDeprecatedOutputAliasSchema(tool.name, contract.outputSchema),
+        );
       }
     },
   );

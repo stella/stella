@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, onTestFinished, test } from "bun:test";
 
 import type { CompareResult } from "@stll/folio-core";
 
@@ -8,8 +8,13 @@ import type {
   DocumentCompareResponse,
 } from "@/api/handlers/documents/compare";
 import { toSafeId } from "@/api/lib/branded-types";
+import { extractFileDeliveryText } from "@/api/lib/file-delivery/text";
+import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
+import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import {
+  COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION,
   COMPARE_DOCUMENTS_TOOL_DEFINITION,
+  handleCompareDocumentsDownloadTool,
   handleCompareDocumentsTool,
 } from "@/api/mcp/document-compare-tool";
 import type { CompareDocumentsDependencies } from "@/api/mcp/document-compare-tool";
@@ -17,9 +22,11 @@ import type {
   FileComparisonRunOptions,
   FileComparisonRunOutcome,
 } from "@/api/mcp/file-comparison-run";
+import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
 import { notFoundResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@/api/mime-types";
+import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -47,6 +54,8 @@ const docxField = (versionId: string, propertyId: string, name: string) => ({
 });
 
 const createHarness = ({
+  accessible = true,
+  grantedScopes = ["stella:documents_write"],
   fieldRows = [
     docxField(BASE_VERSION_ID, AGREEMENT_PROPERTY_ID, "Agreement"),
     docxField(TARGET_VERSION_ID, AGREEMENT_PROPERTY_ID, "Agreement"),
@@ -54,6 +63,8 @@ const createHarness = ({
   response = { results: [] } satisfies DocumentCompareResponse,
   uploadsOutcome,
 }: {
+  accessible?: boolean;
+  grantedScopes?: string[];
   fieldRows?: FieldRow[];
   response?: DocumentCompareResponse;
   uploadsOutcome?: FileComparisonRunOutcome;
@@ -83,13 +94,15 @@ const createHarness = ({
   });
 
   const context = asTestRaw<AuthorizedMcpRequestContext>({
-    accessibleWorkspaceIds: [toSafeId<"workspace">(WORKSPACE_ID)],
+    accessibleWorkspaceIds: accessible
+      ? [toSafeId<"workspace">(WORKSPACE_ID)]
+      : [],
     accessibleWorkspaceIdSet: new Set([WORKSPACE_ID]),
     accessibleWorkspaceStatusById: new Map([[WORKSPACE_ID, "active"]]),
     accessibleWorkspaces: [
       { id: toSafeId<"workspace">(WORKSPACE_ID), status: "active" },
     ],
-    grantedScopes: ["stella:documents_write"],
+    grantedScopes,
     memberRole: "owner",
     organizationId: toSafeId<"organization">("org_1"),
     recordAuditEvent: async () => {
@@ -125,6 +138,11 @@ const createHarness = ({
     comparedWith,
     context,
     ranUploads,
+    download: async (args: Record<string, unknown>) =>
+      await handleCompareDocumentsDownloadTool(
+        { args, context },
+        { compare, runFileComparison },
+      ),
     run: async (args: Record<string, unknown>) =>
       await handleCompareDocumentsTool(
         { args, context },
@@ -142,11 +160,15 @@ const versionsArgs = (overrides: Record<string, unknown> = {}) => ({
   },
   base_tracked_changes: "accept",
   target_tracked_changes: "accept",
-  output_mode: "version",
   ...overrides,
 });
 
-type CompareToolResult = Awaited<ReturnType<typeof handleCompareDocumentsTool>>;
+type CompareToolResult = Awaited<
+  ReturnType<
+    | typeof handleCompareDocumentsTool
+    | typeof handleCompareDocumentsDownloadTool
+  >
+>;
 
 const errorOf = (result: CompareToolResult) => {
   if (
@@ -162,7 +184,7 @@ const errorOf = (result: CompareToolResult) => {
 };
 
 const dataOf = (result: CompareToolResult) => {
-  if ("egress" in result || result.status !== "success") {
+  if (result.status !== "success") {
     throw new Error(`Expected success, got ${JSON.stringify(result)}`);
   }
   return result.data;
@@ -175,9 +197,12 @@ describe("compare_documents", () => {
     const result = await harness.run(versionsArgs());
 
     expect(dataOf(result)).toEqual({ results: [] });
-    expect(COMPARE_DOCUMENTS_TOOL_DEFINITION.annotations.destructiveHint).toBe(
-      false,
-    );
+    expect(COMPARE_DOCUMENTS_TOOL_DEFINITION).toMatchObject({
+      access: "write",
+      scope: "stella:documents_write",
+      annotations: { destructiveHint: false, readOnlyHint: false },
+      permissions: { type: "all", permissions: { entity: ["update"] } },
+    });
     expect(harness.comparedWith).toHaveLength(1);
     expect(harness.comparedWith.at(0)?.body).toMatchObject({
       filePropertyId: AGREEMENT_PROPERTY_ID,
@@ -190,12 +215,95 @@ describe("compare_documents", () => {
       targetTrackedChanges: "accept",
       mode: "strict",
       granularity: "word",
-      output: { type: "version" },
+      output: { type: "download" },
     });
     expect(harness.comparedWith.at(0)?.params).toEqual({
       workspaceId: toSafeId<"workspace">(WORKSPACE_ID),
       documentId: toSafeId<"entity">(DOCUMENT_ID),
     });
+  });
+
+  test("keeps the canonical read tool separate from legacy version writes", async () => {
+    const harness = createHarness({ grantedScopes: ["stella:read"] });
+    expect(COMPARE_DOCUMENTS_DOWNLOAD_TOOL_DEFINITION).toMatchObject({
+      access: "read",
+      scope: "stella:read",
+      annotations: { readOnlyHint: true },
+      permissions: { type: "all", permissions: { workspace: ["read"] } },
+    });
+    const withVersion = versionsArgs({ output_mode: "version" });
+    expect(errorOf(await harness.download(withVersion)).code).toBe(
+      "validation_error",
+    );
+    expect(errorOf(await harness.run(withVersion)).code).toBe(
+      "permission_denied",
+    );
+    expect(harness.comparedWith).toHaveLength(0);
+    expect(dataOf(await harness.download(versionsArgs()))).toEqual({
+      results: [],
+    });
+    expect(harness.comparedWith.at(0)?.body.output).toEqual({
+      type: "download",
+    });
+  });
+
+  test("returns the released created result for an authorized legacy version save", async () => {
+    const harness = createHarness({
+      response: asTestRaw<DocumentCompareResponse>({
+        results: [
+          {
+            status: "created",
+            baseVersionId: BASE_VERSION_ID,
+            targetVersionId: TARGET_VERSION_ID,
+            redlineVersionId: "99999999-9999-4999-8999-999999999999",
+            file: {
+              fileName: "Redline.docx",
+              versionNumber: 3,
+              openUrl: "https://stll.app/matter",
+              download: {
+                status: "available",
+                fileName: "Redline.docx",
+                contentType: DOCX_MIME_TYPE,
+                sha256: "a".repeat(64),
+                sizeBytes: 123,
+                downloadUrl: "https://s3.example/redline",
+                expiresAt: "2026-09-20T12:00:00.000Z",
+              },
+            },
+            changes: [],
+            verification: { status: "verified" },
+            unsupported: [],
+            compatibility: { status: "standard-ooxml" },
+          },
+        ],
+      }),
+    });
+    const data = dataOf(
+      await harness.run(versionsArgs({ output_mode: "version" })),
+    );
+    expect(harness.comparedWith.at(0)?.body.output).toEqual({
+      type: "version",
+    });
+    expect(data.results.at(0)).toMatchObject({
+      status: "created",
+      redlineVersionId: "99999999-9999-4999-8999-999999999999",
+      fileName: "Redline.docx",
+      versionNumber: 3,
+      openUrl: "https://stll.app/matter",
+    });
+    const result = data.results.at(0);
+    expect(result?.status === "created" && result.download).toMatchObject({
+      status: "available",
+      downloadUrl: "https://s3.example/redline",
+      expiresAt: "2026-09-20T12:00:00.000Z",
+    });
+  });
+
+  test("rejects a stored comparison outside the caller's accessible matters", async () => {
+    const harness = createHarness({ accessible: false });
+
+    expect(errorOf(await harness.run(versionsArgs())).code).toBe("not_found");
+    expect(harness.comparedWith).toHaveLength(0);
   });
 
   test("compares a previous source against the predecessor the handler picks", async () => {
@@ -213,7 +321,6 @@ describe("compare_documents", () => {
       },
       base_tracked_changes: "keep",
       target_tracked_changes: "reject",
-      output_mode: "preview",
     });
 
     expect(dataOf(result)).toEqual({ results: [] });
@@ -221,7 +328,7 @@ describe("compare_documents", () => {
       selection: { type: "previous", targetVersionId: TARGET_VERSION_ID },
       baseTrackedChanges: "keep",
       targetTrackedChanges: "reject",
-      output: { type: "preview" },
+      output: { type: "download" },
     });
   });
 
@@ -241,6 +348,9 @@ describe("compare_documents", () => {
     expect(error.hint).toContain(AGREEMENT_PROPERTY_ID);
     expect(error.hint).toContain(EXHIBIT_PROPERTY_ID);
     expect(error.hint).toContain("source.file_property_id");
+    expect(error.hint).toContain("Call compare_documents again");
+    const readError = errorOf(await harness.download(versionsArgs()));
+    expect(readError.hint).toContain("Call compare_documents_download again");
     expect(error.issues?.map(({ path }) => path)).toEqual([
       "source.file_property_id",
       "source.file_property_id",
@@ -319,48 +429,6 @@ describe("compare_documents", () => {
     expect(harness.comparedWith).toHaveLength(0);
   });
 
-  test("summarises the changes by kind and never returns the change list", async () => {
-    const change = (kind: string) => ({
-      kind,
-      location: { story: { type: "main" } },
-      targetBlockId: "1",
-      after: "text",
-    });
-    const harness = createHarness({
-      response: asTestRaw<DocumentCompareResponse>({
-        results: [
-          {
-            status: "previewed",
-            baseVersionId: toSafeId<"entityVersion">(BASE_VERSION_ID),
-            targetVersionId: toSafeId<"entityVersion">(TARGET_VERSION_ID),
-            changes: [change("insert"), change("insert"), change("delete")],
-            verification: { status: "verified" },
-            unsupported: [],
-            compatibility: { status: "standard-ooxml" },
-          },
-        ],
-      }),
-    });
-
-    const data = dataOf(await harness.run(versionsArgs()));
-
-    expect(data).toEqual({
-      results: [
-        {
-          status: "previewed",
-          baseVersionId: BASE_VERSION_ID,
-          targetVersionId: TARGET_VERSION_ID,
-          changeCount: 3,
-          changeCountsByKind: { insert: 2, delete: 1 },
-          verification: { status: "verified" },
-          compatibility: { status: "standard-ooxml" },
-          unsupported: [],
-        },
-      ],
-    });
-    expect(JSON.stringify(data)).not.toContain('"changes"');
-  });
-
   test("returns a temporary link for a stored-version download, saving no version", async () => {
     const harness = createHarness({
       response: asTestRaw<DocumentCompareResponse>({
@@ -372,9 +440,17 @@ describe("compare_documents", () => {
             fileName: "Agreement v2 redline.docx",
             download: {
               downloadUrl: "https://s3.example/stored-redline",
-              expiresAt: "t",
+              expiresAt: "2026-09-20T12:00:00.000Z",
+              fileName: "Agreement v2 redline.docx",
+              contentType: DOCX_MIME_TYPE,
+              sha256: "a".repeat(64),
+              sizeBytes: 123,
             },
-            changes: [{ kind: "insert" }],
+            changes: [
+              { kind: "insert" },
+              { kind: "insert" },
+              { kind: "delete" },
+            ],
             verification: { status: "verified" },
             unsupported: [],
             compatibility: { status: "standard-ooxml" },
@@ -383,9 +459,7 @@ describe("compare_documents", () => {
       }),
     });
 
-    const data = dataOf(
-      await harness.run(versionsArgs({ output_mode: "download" })),
-    );
+    const data = dataOf(await harness.run(versionsArgs()));
 
     expect(harness.comparedWith.at(0)?.body.output).toEqual({
       type: "download",
@@ -399,10 +473,14 @@ describe("compare_documents", () => {
           fileName: "Agreement v2 redline.docx",
           download: {
             downloadUrl: "https://s3.example/stored-redline",
-            expiresAt: "t",
+            expiresAt: "2026-09-20T12:00:00.000Z",
+            fileName: "Agreement v2 redline.docx",
+            contentType: DOCX_MIME_TYPE,
+            sha256: "a".repeat(64),
+            sizeBytes: 123,
           },
-          changeCount: 1,
-          changeCountsByKind: { insert: 1 },
+          changeCount: 3,
+          changeCountsByKind: { insert: 2, delete: 1 },
           verification: { status: "verified" },
           compatibility: { status: "standard-ooxml" },
           unsupported: [],
@@ -423,65 +501,79 @@ describe("compare_documents uploads source", () => {
     },
     base_tracked_changes: "accept",
     target_tracked_changes: "accept",
-    output_mode: "download",
     ...overrides,
   });
 
-  test("passes the staged pair through and returns one downloadable result", async () => {
-    const harness = createHarness({
-      uploadsOutcome: {
-        status: "ok",
-        result: {
-          status: "upload_downloadable",
-          baseUploadId: BASE_UPLOAD_ID,
-          comparison: asTestRaw<CompareResult>({
-            changes: [{ kind: "insert" }, { kind: "insert" }],
+  test.each([undefined, "download"] as const)(
+    "returns a staged download with compatibility mode %s",
+    async (outputMode) => {
+      const harness = createHarness({
+        uploadsOutcome: {
+          status: "ok",
+          result: {
+            status: "upload_downloadable",
+            baseUploadId: BASE_UPLOAD_ID,
+            comparison: asTestRaw<CompareResult>({
+              changes: [{ kind: "insert" }, { kind: "insert" }],
+              compatibility: { status: "standard-ooxml" },
+              unsupported: [],
+              verification: { status: "verified" },
+            }),
+            download: {
+              downloadUrl: "https://s3.example/redline",
+              expiresAt: "2026-09-20T12:00:00.000Z",
+              fileName: "Revised redline.docx",
+              contentType: DOCX_MIME_TYPE,
+              sha256: "a".repeat(64),
+              sizeBytes: 123,
+            },
+            scanWarnings: [],
+            targetUploadId: TARGET_UPLOAD_ID,
+          },
+        },
+      });
+
+      const data = dataOf(
+        await harness.run(
+          uploadsArgs(
+            outputMode === undefined ? {} : { output_mode: outputMode },
+          ),
+        ),
+      );
+
+      expect(harness.ranUploads.at(0)).toMatchObject({
+        baseUploadId: BASE_UPLOAD_ID,
+        targetUploadId: TARGET_UPLOAD_ID,
+      });
+      expect(data).toEqual({
+        results: [
+          {
+            status: "upload_downloadable",
+            baseUploadId: BASE_UPLOAD_ID,
+            targetUploadId: TARGET_UPLOAD_ID,
+            fileName: "Revised redline.docx",
+            download: {
+              downloadUrl: "https://s3.example/redline",
+              expiresAt: "2026-09-20T12:00:00.000Z",
+              fileName: "Revised redline.docx",
+              contentType: DOCX_MIME_TYPE,
+              sha256: "a".repeat(64),
+              sizeBytes: 123,
+            },
+            changeCount: 2,
+            changeCountsByKind: { insert: 2 },
+            verification: { status: "verified" },
             compatibility: { status: "standard-ooxml" },
             unsupported: [],
-            verification: { status: "verified" },
-          }),
-          download: {
-            downloadUrl: "https://s3.example/redline",
-            expiresAt: "t",
           },
-          fileName: "Revised redline.docx",
-          scanWarnings: [],
-          targetUploadId: TARGET_UPLOAD_ID,
-        },
-      },
-    });
+        ],
+      });
+      // The change list is the document, not a report on it.
+      expect(JSON.stringify(data)).not.toContain('"changes"');
+    },
+  );
 
-    const data = dataOf(await harness.run(uploadsArgs()));
-
-    expect(harness.ranUploads.at(0)).toMatchObject({
-      baseUploadId: BASE_UPLOAD_ID,
-      outputMode: "download",
-      targetUploadId: TARGET_UPLOAD_ID,
-    });
-    expect(data).toEqual({
-      results: [
-        {
-          status: "upload_downloadable",
-          baseUploadId: BASE_UPLOAD_ID,
-          targetUploadId: TARGET_UPLOAD_ID,
-          fileName: "Revised redline.docx",
-          download: {
-            downloadUrl: "https://s3.example/redline",
-            expiresAt: "t",
-          },
-          changeCount: 2,
-          changeCountsByKind: { insert: 2 },
-          verification: { status: "verified" },
-          compatibility: { status: "standard-ooxml" },
-          unsupported: [],
-        },
-      ],
-    });
-    // The change list is the document, not a report on it.
-    expect(JSON.stringify(data)).not.toContain('"changes"');
-  });
-
-  test("refuses output_mode version, naming the modes this source takes", async () => {
+  test("refuses version mode for staged uploads", async () => {
     const harness = createHarness();
 
     const error = errorOf(
@@ -489,9 +581,115 @@ describe("compare_documents uploads source", () => {
     );
 
     expect(error.code).toBe("validation_error");
-    expect(error.hint).toContain("preview or download");
+    expect(error.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: "output_mode" }),
+      ]),
+    );
     expect(harness.ranUploads).toHaveLength(0);
   });
+
+  // timeout: both text pages launch an isolated DOCX parser.
+  test("pages uploaded comparison text through the delivered redline", async () => {
+    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+    onTestFinished(() => resetWorkAdmissionForTesting());
+    const first = "a".repeat(20_000);
+    const rest = "Revised term.";
+    const bytes = await minimalDocx(
+      `<w:p><w:r><w:t>${first}${rest}</w:t></w:r></w:p>`,
+    );
+    const text = await extractFileDeliveryText({
+      bytes,
+      contentType: DOCX_MIME_TYPE,
+      includeText: true,
+    });
+    const fileName = sanitizeFilenamePreservingExtension("redline.docx");
+    const downloadUrl =
+      "https://api.example.test/v1/file-content/delivery/redline";
+    const readUrls: string[] = [];
+    const harness = createHarness({
+      uploadsOutcome: {
+        status: "ok",
+        result: {
+          status: "upload_downloadable",
+          baseUploadId: BASE_UPLOAD_ID,
+          targetUploadId: TARGET_UPLOAD_ID,
+          comparison: asTestRaw<CompareResult>({
+            changes: [],
+            compatibility: { status: "standard-ooxml" },
+            unsupported: [],
+            verification: { status: "verified" },
+          }),
+          scanWarnings: [],
+          download: {
+            downloadUrl,
+            expiresAt: "2099-12-02T09:10:00.000Z",
+            fileName,
+            contentType: DOCX_MIME_TYPE,
+            sha256: "a".repeat(64),
+            sizeBytes: bytes.byteLength,
+            text,
+          },
+        },
+      },
+    });
+    const original = dataOf(
+      await harness.download(uploadsArgs({ include_text: true })),
+    ).results.at(0);
+    if (original?.status !== "upload_downloadable") {
+      throw new Error("Expected an uploaded redline");
+    }
+    const page = original.download.text;
+    expect(page).toEqual({
+      status: "available",
+      content: first,
+      nextCursor: first.length,
+    });
+    if (page?.status !== "available" || page.nextCursor === null) {
+      throw new Error("Expected a text cursor");
+    }
+
+    const readPage = async (textCursor: number) =>
+      await handleReadFileDeliveryText(
+        {
+          args: {
+            download_url: original.download.downloadUrl,
+            text_cursor: textCursor,
+          },
+          context: harness.context,
+        },
+        async ({ url }) => {
+          readUrls.push(url);
+          return await Promise.resolve(
+            Result.ok({
+              bytes: Uint8Array.from(bytes).buffer,
+              fileName,
+              contentType: DOCX_MIME_TYPE,
+            }),
+          );
+        },
+      );
+    const continuation = await readPage(page.nextCursor);
+    expect(continuation).toMatchObject({
+      status: "success",
+      data: { text: { status: "available", content: rest, nextCursor: null } },
+    });
+    expect(await readPage(first.length + rest.length + 1)).toMatchObject({
+      status: "success",
+      data: {
+        text: {
+          status: "invalid_cursor",
+          hint: "Pass 0 as text_cursor to start again at the beginning of the file.",
+        },
+      },
+    });
+    expect(await readPage(0)).toMatchObject({
+      status: "success",
+      data: { text: page },
+    });
+    expect(readUrls).toEqual([downloadUrl, downloadUrl, downloadUrl]);
+    expect(harness.ranUploads).toHaveLength(1);
+  }, 30_000);
 
   test("never reaches the stored-version path for a staged pair", async () => {
     const harness = createHarness({

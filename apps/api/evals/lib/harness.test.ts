@@ -1,12 +1,17 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import { PassThrough, Writable } from "node:stream";
 
 import {
   EVAL_OUTCOME,
+  EvalUsageError,
   parseEvalCliArgs,
+  redirectEvalConsole,
   renderEvalReport,
+  rescoreEval,
   runEval,
   summarizeEvalRuns,
+  writeAndFlush,
 } from "./harness";
 import type { EvalColumn, EvalDefinition } from "./harness";
 
@@ -29,7 +34,7 @@ const definition: EvalDefinition<string, { id: string }, Detail> = {
     const passed = scenario.id === "passes";
     return await Promise.resolve({
       outcome: passed ? EVAL_OUTCOME.pass : EVAL_OUTCOME.fail,
-      issues: passed ? [] : ["wrong | answer"],
+      issues: passed ? [] : ["wrong | answer\r\nsecond line"],
       latencyMs: 7,
       usage: { promptTokens: 100, completionTokens: 10, totalTokens: 110 },
       detail: { words: 3 },
@@ -115,6 +120,24 @@ describe("runEval", () => {
     );
   });
 
+  test.each([
+    { scenarioFilter: "*s", expected: ["passes", "fails", "throws"] },
+    { scenarioFilter: "*a*s", expected: ["passes", "fails"] },
+    { scenarioFilter: "pass*", expected: ["passes"] },
+    { scenarioFilter: "f*l*", expected: ["fails"] },
+    { scenarioFilter: "fails", expected: ["fails"] },
+  ])("selects the scenarios in %j", async ({ scenarioFilter, expected }) => {
+    const records = (await run({ scenarioFilter })).unwrap();
+    expect(records.map((record) => record.scenarioId)).toEqual([...expected]);
+  });
+
+  test.each(["fail", "*x", "ss*ss", "passes*passes"])(
+    "the scenario filter %j selects nothing",
+    async (scenarioFilter) => {
+      expect((await run({ scenarioFilter })).isErr()).toBe(true);
+    },
+  );
+
   test("hands an eval the values of the flags it declares", async () => {
     const seen: (string | null | undefined)[] = [];
     await runEval({
@@ -148,6 +171,226 @@ describe("runEval", () => {
 
     expect(seen).toEqual(["/tmp/out"]);
   });
+
+  test("a flag value the eval rejects is a usage error and nothing runs", async () => {
+    let ran = 0;
+    const result = await runEval({
+      definition: {
+        ...definition,
+        checkFlags: () =>
+          Result.err(new EvalUsageError({ message: "bad flag value" })),
+        run: async (args) => {
+          ran += 1;
+          return await definition.run(args);
+        },
+      },
+      options: {
+        models: ["model-a"],
+        runs: 2,
+        scenarioFilter: null,
+        flags: new Map<never, string | null>(),
+      },
+      log: () => {},
+    });
+
+    expect(result.isErr() && result.error.message).toBe("bad flag value");
+    expect(ran).toBe(0);
+  });
+});
+
+describe("rescoreEval", () => {
+  const rescoring: EvalDefinition<string, { id: string }, Detail> = {
+    ...definition,
+    rescore: async ({ scenario, recorded: { detail, latencyMs, usage } }) => {
+      if (scenario.id === "throws") {
+        return panic("replay crashed");
+      }
+      const words = typeof detail === "number" ? detail : 0;
+      return await Promise.resolve({
+        outcome: words > 2 ? EVAL_OUTCOME.pass : EVAL_OUTCOME.fail,
+        issues: [],
+        latencyMs,
+        usage,
+        detail: { words },
+      });
+    },
+  };
+
+  const recordedRun = (scenarioId: string, detail: unknown) => ({
+    evalId: "fixture",
+    modelId: "model-a",
+    scenarioId,
+    repeat: 1,
+    outcome: "fail",
+    issues: ["old issue"],
+    latencyMs: 9,
+    usage: { promptTokens: 5, completionTokens: 1, totalTokens: 6 },
+    detail,
+  });
+
+  const rescore = async (
+    recorded: unknown,
+    scenarioFilter: string | null = null,
+    target = rescoring,
+  ) =>
+    await rescoreEval({
+      definition: target,
+      recorded,
+      scenarioFilter,
+      log: () => {},
+    });
+
+  test("scores each recorded run again and keeps what the run measured", async () => {
+    const records = (
+      await rescore({
+        eval: "fixture",
+        runs: [recordedRun("passes", 3), recordedRun("fails", 1)],
+      })
+    ).unwrap();
+
+    expect(records).toEqual([
+      {
+        evalId: "fixture",
+        modelId: "model-a",
+        scenarioId: "passes",
+        repeat: 1,
+        outcome: "pass",
+        issues: [],
+        latencyMs: 9,
+        usage: { promptTokens: 5, completionTokens: 1, totalTokens: 6 },
+        detail: { words: 3 },
+      },
+      expect.objectContaining({ scenarioId: "fails", outcome: "fail" }),
+    ]);
+  });
+
+  test("carries over a run that left nothing to score, and records a crashed replay as an error", async () => {
+    const records = (
+      await rescore({
+        eval: "fixture",
+        runs: [
+          { ...recordedRun("passes", null), outcome: "error" },
+          recordedRun("throws", 3),
+        ],
+      })
+    ).unwrap();
+
+    expect(records).toMatchObject([
+      { outcome: "error", issues: ["old issue"], detail: null },
+      { outcome: "error", issues: ["replay crashed"], detail: null },
+    ]);
+  });
+
+  test("the scenario filter narrows the recorded runs", async () => {
+    const records = (
+      await rescore(
+        {
+          eval: "fixture",
+          runs: [recordedRun("passes", 3), recordedRun("fails", 1)],
+        },
+        "f*",
+      )
+    ).unwrap();
+
+    expect(records.map((record) => record.scenarioId)).toEqual(["fails"]);
+  });
+
+  test("the filter is applied before a recorded scenario the eval no longer has is rejected", async () => {
+    const recorded = {
+      eval: "fixture",
+      runs: [recordedRun("gone", 3), recordedRun("passes", 3)],
+    };
+
+    const filtered = (await rescore(recorded, "passes")).unwrap();
+    const unfiltered = await rescore(recorded);
+    const matching = await rescore(recorded, "*o*");
+
+    expect(filtered.map((record) => record.scenarioId)).toEqual(["passes"]);
+    expect(unfiltered.isErr() && unfiltered.error.message).toContain(
+      'unknown scenario "gone"',
+    );
+    expect(matching.isErr() && matching.error.message).toContain(
+      'unknown scenario "gone"',
+    );
+  });
+
+  test("a filter that selects no recorded run is an error naming it", async () => {
+    const result = await rescore(
+      { eval: "fixture", runs: [recordedRun("passes", 3)] },
+      "fails",
+    );
+
+    expect(result.isErr() && result.error.message).toContain('"fails"');
+  });
+
+  test("a failed replay keeps the recorded measurements and detail, and a saved file is replayed again", async () => {
+    const [failed] = (
+      await rescore({ eval: "fixture", runs: [recordedRun("throws", 3)] })
+    ).unwrap();
+
+    expect(failed).toMatchObject({
+      outcome: "error",
+      issues: ["replay crashed"],
+      latencyMs: 9,
+      usage: { promptTokens: 5, completionTokens: 1, totalTokens: 6 },
+      detail: null,
+      recordedDetail: 3,
+    });
+
+    const fixed = (
+      await rescore(
+        { eval: "fixture", runs: [structuredClone(failed)] },
+        null,
+        {
+          ...rescoring,
+          rescore: async ({ recorded }) =>
+            await Promise.resolve({
+              outcome: EVAL_OUTCOME.pass,
+              issues: [],
+              latencyMs: recorded.latencyMs,
+              usage: recorded.usage,
+              detail: { words: Number(recorded.detail) },
+            }),
+        },
+      )
+    ).unwrap();
+
+    expect(fixed).toMatchObject([
+      { outcome: "pass", latencyMs: 9, detail: { words: 3 } },
+    ]);
+    expect(fixed.at(0)).not.toHaveProperty("recordedDetail");
+  });
+
+  test.each([
+    {
+      name: "a file another eval wrote",
+      recorded: { eval: "other", runs: [] },
+      target: rescoring,
+      message: "--json wrote for fixture",
+    },
+    {
+      name: "a file written before the eval moved onto the harness",
+      recorded: { runs: [{ taskId: "passes" }] },
+      target: rescoring,
+      message: "written before the eval moved onto the shared harness",
+    },
+    {
+      name: "a run of a scenario the eval no longer has",
+      recorded: { eval: "fixture", runs: [recordedRun("gone", 3)] },
+      target: rescoring,
+      message: 'unknown scenario "gone"',
+    },
+    {
+      name: "an eval that defines no rescore",
+      recorded: { eval: "fixture", runs: [] },
+      target: definition,
+      message: "does not take --rescore",
+    },
+  ])("refuses $name", async ({ recorded, target, message }) => {
+    const result = await rescore(recorded, null, target);
+
+    expect(result.isErr() && result.error.message).toContain(message);
+  });
 });
 
 test("a run detail that JSON cannot hold is a type error", () => {
@@ -155,6 +398,39 @@ test("a run detail that JSON cannot hold is a type error", () => {
   const columns: EvalColumn<{ score: () => number }>[] = [];
 
   expect(columns).toEqual([]);
+});
+
+test("redirects console.write diagnostics with string and binary chunks", async () => {
+  const output = new PassThrough();
+  output.setEncoding("utf-8");
+  const target = { ...console };
+  redirectEvalConsole(target, output);
+
+  target.log("log");
+  const bytes = new TextEncoder().encode("_binary_");
+  expect(
+    await target.write(
+      "✓ ",
+      bytes.subarray(1, -1),
+      new Uint8Array([10]).buffer,
+    ),
+  ).toBe(11);
+  expect(output.read()).toBe("log\n✓ binary\n");
+});
+
+test("prints a repeated warning once", () => {
+  const output = new PassThrough();
+  output.setEncoding("utf-8");
+  const target = { ...console };
+  redirectEvalConsole(target, output);
+
+  target.warn("tool sent with strict: false", { tool: "a" });
+  target.warn("tool sent with strict: false", { tool: "a" });
+  target.warn("tool sent with strict: false", { tool: "b" });
+
+  expect(output.read()).toBe(
+    "tool sent with strict: false { tool: 'a' }\ntool sent with strict: false { tool: 'b' }\n",
+  );
 });
 
 describe("summarizeEvalRuns", () => {
@@ -198,7 +474,7 @@ describe("renderEvalReport", () => {
         "| scenario | run | outcome | words | issues | ms |",
         "| --- | ---: | --- | ---: | --- | ---: |",
         "| passes | 1 | pass | 3 | - | 7 |",
-        String.raw`| fails | 1 | fail | 3 | wrong \| answer | 7 |`,
+        String.raw`| fails | 1 | fail | 3 | wrong \| answer second line | 7 |`,
         `| throws | 1 | error | - | MODEL-A crashed | ${String(records.at(2)?.latencyMs)} |`,
         "",
         "passed 1/3, errors 1, details 2, tokens 200 in / 20 out",
@@ -212,6 +488,7 @@ describe("parseEvalCliArgs", () => {
     expect(
       parseEvalCliArgs([], { defaultModels: ["model-a"] }).unwrap(),
     ).toEqual({
+      type: "run",
       models: ["model-a"],
       runs: 1,
       scenarioFilter: null,
@@ -236,6 +513,7 @@ describe("parseEvalCliArgs", () => {
         { defaultModels: ["model-a"] },
       ).unwrap(),
     ).toEqual({
+      type: "run",
       models: ["a", "openrouter::b/c"],
       runs: 3,
       scenarioFilter: "fails",
@@ -245,19 +523,46 @@ describe("parseEvalCliArgs", () => {
   });
 
   test("reads a flag the eval declares and leaves an omitted one null", () => {
-    const parse = (argv: readonly string[]) =>
-      parseEvalCliArgs(argv, {
+    expect(
+      parseEvalCliArgs(["--out-dir", "/tmp/out"], {
         defaultModels: ["model-a"],
         flags: ["out-dir", "variant"],
-      }).unwrap().flags;
-
-    expect(parse(["--out-dir", "/tmp/out"])).toEqual(
-      new Map([
+      }).unwrap(),
+    ).toMatchObject({
+      flags: new Map([
         ["out-dir", "/tmp/out"],
         ["variant", null],
       ]),
-    );
+    });
   });
+
+  test("--rescore names a recorded file and needs no model", () => {
+    expect(
+      parseEvalCliArgs(["--rescore", "/tmp/in.json", "--scenario", "fails"], {
+        defaultModels: [],
+      }).unwrap(),
+    ).toEqual({
+      type: "rescore",
+      path: "/tmp/in.json",
+      scenarioFilter: "fails",
+      jsonPath: null,
+    });
+  });
+
+  test.each(["--models", "--runs", "--out-dir"])(
+    "--rescore refuses %s, which only a model run reads",
+    (flag) => {
+      const result = parseEvalCliArgs(
+        ["--rescore", "/tmp/in.json", flag, "2"],
+        {
+          defaultModels: ["model-a"],
+          flags: ["out-dir"],
+        },
+      );
+
+      expect(result.isErr() && result.error.message).toContain(flag);
+    },
+  );
 
   test("an eval with no default models needs --models", () => {
     expect(parseEvalCliArgs([], { defaultModels: [] }).isErr()).toBe(true);
@@ -279,6 +584,55 @@ describe("parseEvalCliArgs", () => {
   ])("rejects %j", (argv) => {
     expect(parseEvalCliArgs(argv, { defaultModels: ["model-a"] }).isErr()).toBe(
       true,
+    );
+  });
+});
+
+describe("writeAndFlush", () => {
+  test("resolves only after the stream has taken the whole text", async () => {
+    const taken: string[] = [];
+    const slow = new Writable({
+      highWaterMark: 1,
+      write: (chunk, _encoding, done) => {
+        queueMicrotask(() => {
+          taken.push(String(chunk));
+          done();
+        });
+      },
+    });
+    const report = "x".repeat(4096);
+
+    const written = await writeAndFlush(slow, report);
+
+    expect(written.isOk()).toBe(true);
+    expect(taken.join("")).toBe(report);
+  });
+
+  test("a write the stream refuses settles with the error and the later error event is handled", async () => {
+    const broken = new Writable({
+      write: (_chunk, _encoding, done) => {
+        done(new Error("pipe closed"));
+      },
+    });
+
+    const written = await writeAndFlush(broken, "report");
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(written.isErr() && written.error.message).toContain("pipe closed");
+    expect(broken.listenerCount("error")).toBe(0);
+  });
+
+  test("an error emitted before the callback settles the same promise", async () => {
+    const stalled = new Writable({ write: () => {} });
+    const pending = writeAndFlush(stalled, "report");
+    stalled.emit("error", new Error("pipe closed early"));
+
+    const written = await pending;
+
+    expect(written.isErr() && written.error.message).toContain(
+      "pipe closed early",
     );
   });
 });

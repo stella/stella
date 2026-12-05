@@ -8,6 +8,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

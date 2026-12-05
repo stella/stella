@@ -4,7 +4,7 @@
  * Extracted from the chat actor so both the actor and the
  * REST chat endpoint can share the same prompt logic.
  */
-import { panic, Result, UnhandledException } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, count, eq, isNull, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -27,6 +27,10 @@ import {
   DOCX_SUGGESTION_SURFACE,
 } from "@stll/api-contract/chat-docx-suggestions";
 import type { ChatLocalRunWebSearch } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_THREAD_CONTEXT_MODE,
+  type ChatThreadContextMode,
+} from "@stll/api-contract/chat-thread-shares";
 import { resolveEmailMimeType } from "@stll/api-contract/email-mime-types";
 import type {
   ReaderAnnotationColor,
@@ -147,12 +151,10 @@ import {
   CHAT_CELL_CITATION_REF_PREFIX,
   type ChatRefRegistry,
 } from "@/api/lib/chat/ref-registry";
+import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
-import {
-  CorpusPayloadUnavailableError,
-  HandlerError,
-} from "@/api/lib/errors/tagged-errors";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
 import {
   loadOfficeEvidence,
@@ -165,7 +167,10 @@ import {
   readCorpusTombstones,
 } from "@/api/lib/legal-search/corpus-reads";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
-import { readCorpusPayloadOrFallback } from "@/api/lib/legal-search/corpus-storage";
+import {
+  classifyCorpusReadFailure,
+  readCorpusPayloadOrFallback,
+} from "@/api/lib/legal-search/corpus-storage";
 import { canonicalLegislationTextSource } from "@/api/lib/legal-search/legislation-canonical-source";
 import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import {
@@ -454,7 +459,7 @@ const CORPUS_ONLY_CASE_LAW_SECTION = buildCorpusOnlyCaseLawSection({
 });
 
 /**
- * Exported for the playbook-authoring eval, whose chat surface offers
+ * Exported for the playbook-builder eval, whose chat surface offers
  * `spawn_subagents` under the same instruction a chat turn carries.
  */
 export const SUBAGENT_DELEGATION_SECTION = `DELEGATION: When a task splits into independent pieces (no piece depends on another's result), call \`spawn_subagents\` to run them in parallel instead of doing them one by one yourself. Subagents are cheaper and start without asking the user; their writes come back to you as proposals that the user approves one by one. Titles: user's language, 1–${SUBAGENT_TITLE_MAX_CHARS} characters, subject only; no IDs or instructions. Details go in task. Prefer this whenever breadth or parallelism would speed up the task.`;
@@ -930,6 +935,12 @@ export const buildChatPromptCacheKey = (
 
 type BuildChatSystemPromptProps = {
   browserExtension?: TurnBrowserExtension | undefined;
+  /**
+   * What the turn may draw on that is one person's own
+   * (`personalContextAllowed`): the sender's thread decides it. Omitted for
+   * prompts built outside a thread's turn, which are private.
+   */
+  contextMode?: ChatThreadContextMode | undefined;
   caseLawDb?: CaseLawPublicReadDb;
   featureAccessContext?: McpFeatureAccessContext | undefined;
   legislationDb?: LegislationPublicReadDb;
@@ -1218,18 +1229,73 @@ const requireActiveSkillInBindingScope = ({
       );
 
 /** The sections for the decision and the act the user has open. */
-const buildActiveCorpusSections = async (
-  props: ActiveDecisionSectionProps & ActiveStatuteSectionProps,
-) =>
+const buildActiveCorpusSections = async ({
+  contextMode,
+  ...props
+}: Omit<
+  ActiveDecisionSectionProps & ActiveStatuteSectionProps,
+  "privateAnnotations"
+> & { contextMode: ChatThreadContextMode }) =>
   await Result.gen(async function* () {
+    const sectionProps = {
+      ...props,
+      privateAnnotations: personalContextAllowed(
+        contextMode,
+        "privateAnnotations",
+      )
+        ? ("included" as const)
+        : ("excluded" as const),
+    };
     const decisionSection = yield* Result.await(
-      buildActiveDecisionSection(props),
+      buildActiveDecisionSection(sectionProps),
     );
     const statuteSection = yield* Result.await(
-      buildActiveStatuteSection(props),
+      buildActiveStatuteSection(sectionProps),
     );
     return Result.ok({ decisionSection, statuteSection });
   });
+
+/** The open file's section, read from the matter it is stored in. */
+const buildStoredActiveFileSection = async ({
+  activeFile,
+  organizationId,
+  refRegistry,
+  safeDb,
+  toolAvailability,
+  workspaceId,
+}: Pick<
+  BuildChatSystemPromptProps,
+  | "activeFile"
+  | "organizationId"
+  | "refRegistry"
+  | "safeDb"
+  | "toolAvailability"
+  | "workspaceId"
+>): Promise<Result<string, SafeDbError>> => {
+  if (workspaceId === null || !activeFile) {
+    return Result.ok("");
+  }
+  const activeFilePromptContext = await resolveActiveFilePromptContext({
+    activeFile,
+    organizationId,
+    safeDb,
+    workspaceId,
+  });
+  if (Result.isError(activeFilePromptContext)) {
+    return Result.err(activeFilePromptContext.error);
+  }
+  return Result.ok(
+    activeFilePromptContext.value
+      ? buildActiveFileSection({
+          activeFile: activeFilePromptContext.value,
+          entityExists: true,
+          refRegistry,
+          toolAvailability,
+          workspaceId,
+        })
+      : "",
+  );
+};
 
 /**
  * The websites the member keeps research notes for, named only when a turn
@@ -1242,9 +1308,11 @@ const buildSiteNotesSection = async (
   browserExtension: TurnBrowserExtension,
   safeDb: SafeDb,
   {
+    contextMode,
     organizationId,
     userId,
   }: {
+    contextMode: ChatThreadContextMode;
     organizationId: SafeId<"organization"> | undefined;
     userId: SafeId<"user"> | undefined;
   },
@@ -1252,7 +1320,12 @@ const buildSiteNotesSection = async (
   const browses =
     promptTarget.type === "local_run" ||
     browserExtensionPolicy(browserExtension).toolOffered;
-  if (!browses || organizationId === undefined || userId === undefined) {
+  if (
+    !browses ||
+    !personalContextAllowed(contextMode, "browserSiteNotes") ||
+    organizationId === undefined ||
+    userId === undefined
+  ) {
     return Result.ok("");
   }
   const origins = await listNotedBrowserOrigins({
@@ -1264,6 +1337,7 @@ const buildSiteNotesSection = async (
 
 export const buildChatSystemPromptParts = async ({
   browserExtension = DEFAULT_BROWSER_EXTENSION,
+  contextMode = CHAT_THREAD_CONTEXT_MODE.private,
   caseLawDb = caseLawPublicReadDb,
   featureAccessContext,
   legislationDb = legislationPublicReadDb,
@@ -1351,6 +1425,7 @@ export const buildChatSystemPromptParts = async ({
 
     const { decisionSection, statuteSection } = yield* Result.await(
       buildActiveCorpusSections({
+        contextMode,
         activeDecision,
         activeStatute,
         caseLawDb,
@@ -1381,26 +1456,16 @@ export const buildChatSystemPromptParts = async ({
             workspaceId,
           });
 
-    let activeFileSection = "";
-    if (workspaceId !== null && activeFile) {
-      const activeFilePromptContext = yield* Result.await(
-        resolveActiveFilePromptContext({
-          activeFile,
-          organizationId,
-          safeDb,
-          workspaceId,
-        }),
-      );
-      if (activeFilePromptContext) {
-        activeFileSection = buildActiveFileSection({
-          activeFile: activeFilePromptContext,
-          entityExists: true,
-          refRegistry,
-          toolAvailability,
-          workspaceId,
-        });
-      }
-    }
+    const activeFileSection = yield* Result.await(
+      buildStoredActiveFileSection({
+        activeFile,
+        organizationId,
+        refRegistry,
+        safeDb,
+        toolAvailability,
+        workspaceId,
+      }),
+    );
 
     const activeDraftSection =
       activeDraft === undefined
@@ -1424,6 +1489,7 @@ export const buildChatSystemPromptParts = async ({
       organizationId && userId
         ? yield* Result.await(
             buildMemoryPromptParts({
+              contextMode,
               featureAccessSnapshot:
                 featureAccessContext?.featureAccessSnapshot,
               contextMatterIds,
@@ -1445,6 +1511,7 @@ export const buildChatSystemPromptParts = async ({
       browserExtensionPromptLine(browserExtension),
       yield* Result.await(
         buildSiteNotesSection(promptTarget, browserExtension, safeDb, {
+          contextMode,
           organizationId,
           userId,
         }),
@@ -1938,7 +2005,7 @@ const buildActiveFilePrompt = ({
 
   return [
     `ACTIVE FILE: The user is viewing "${safeName}" (entity ref ${entityRef}) in the inspector sidebar.`,
-    `DEFAULT SCOPE: While an active file is set, treat it as the sole subject of any open-ended question ("what's going on", "summarize this", "what does it say", "explain", and similar). For an envelope, its attachment list is part of this scope. When the answer depends on an attachment, read its returned entity reference and cite that document for its contents. Read the active file by calling \`execute_typescript\` with \`external_read_content_across_matters({ entity_id: "${entityRef}" })\`, and answer ONLY from that file.`,
+    `DEFAULT SCOPE: While an active file is set, treat it as the sole subject of any open-ended question ("what's going on", "summarize this", "what does it say", "explain", and similar). For an envelope, its attachment list is part of this scope. When the answer depends on an attachment, read its returned entity reference and cite that document for its contents. Read the active file by calling \`execute_typescript\` with \`external_read_content_across_matters({ document_id: "${entityRef}" })\`, and answer ONLY from that file.`,
     `LONG-DOCUMENT LOOKUPS: \`external_read_content_across_matters\` returns the document as Markdown (headings, tables, and lists preserved) for DOCX files, or plain text otherwise, one truncated window at a time starting from the beginning. If the answer is not in the first window, call it again with \`cursor\` set to the previous response's \`nextCursor\` to keep reading further into the document — page through until you find it or \`nextCursor\` comes back null.`,
     "DIRECT FILE FALLBACK: If the latest user message includes the active file as a direct attachment, that attachment is the exact version displayed to the user and is authoritative for this turn. Inspect it directly instead of calling entity-level retrieval. Do not claim the file has no extracted text when a direct attachment is available.",
     emailCitationSection,
@@ -2554,18 +2621,20 @@ const readActiveDecisionAst = async (row: ActiveDecisionAstPointers) => {
     return read.value;
   }
 
-  // `Result.tryPromise` reports a rejection as an `UnhandledException`
-  // carrying the original as its cause.
-  const raised =
-    read.error instanceof UnhandledException ? read.error.cause : read.error;
-  if (!CorpusPayloadUnavailableError.is(raised)) {
+  const failure = classifyCorpusReadFailure(read.error);
+  if (failure.kind === "other") {
     return panic(
       "Reading the open decision's AST failed for a reason this read cannot contain",
-      raised,
+      failure.raised,
     );
   }
+  // A member the store does not serve and an invalid stored payload were
+  // both reported, if at all, where the read met them.
+  if (failure.kind !== "unavailable") {
+    return null;
+  }
   captureError(
-    raised,
+    failure.raised,
     handlerErrorContext("chat.readActiveDecisionAst.raised", {
       decisionId: row.id,
       step: ACTIVE_DECISION_AST_READ_STEP,
@@ -2635,6 +2704,8 @@ type ActiveDecisionSectionProps = {
   organizationId: SafeId<"organization"> | undefined;
   safeDb: SafeDb;
   userId: SafeId<"user"> | undefined;
+  /** Whether the sender's private marks join the shared ones; included unless a shared thread asks. */
+  privateAnnotations?: "included" | "excluded" | undefined;
 };
 
 /**
@@ -2655,6 +2726,7 @@ export const buildActiveDecisionSection = async ({
   activeDecision,
   caseLawDb,
   organizationId,
+  privateAnnotations,
   safeDb,
   userId,
 }: ActiveDecisionSectionProps): Promise<
@@ -2804,10 +2876,15 @@ export const buildActiveDecisionSection = async ({
                       legalReaderAnnotations.targetId,
                       activeDecision.decisionId,
                     ),
-                    or(
-                      eq(legalReaderAnnotations.userId, userId),
-                      eq(legalReaderAnnotations.visibility, SHARED_ANNOTATION),
-                    ),
+                    privateAnnotations === "excluded"
+                      ? eq(legalReaderAnnotations.visibility, SHARED_ANNOTATION)
+                      : or(
+                          eq(legalReaderAnnotations.userId, userId),
+                          eq(
+                            legalReaderAnnotations.visibility,
+                            SHARED_ANNOTATION,
+                          ),
+                        ),
                   ),
                 )
                 .orderBy(
@@ -3050,12 +3127,15 @@ type ActiveStatuteSectionProps = {
   organizationId: SafeId<"organization"> | undefined;
   safeDb: SafeDb;
   userId: SafeId<"user"> | undefined;
+  /** Whether the sender's private marks join the shared ones; included unless a shared thread asks. */
+  privateAnnotations?: "included" | "excluded" | undefined;
 };
 
 export const buildActiveStatuteSection = async ({
   activeStatute,
   legislationDb,
   organizationId,
+  privateAnnotations,
   safeDb,
   userId,
 }: ActiveStatuteSectionProps): Promise<
@@ -3187,10 +3267,15 @@ export const buildActiveStatuteSection = async ({
                       legalReaderAnnotations.targetId,
                       activeStatute.documentId,
                     ),
-                    or(
-                      eq(legalReaderAnnotations.userId, userId),
-                      eq(legalReaderAnnotations.visibility, SHARED_ANNOTATION),
-                    ),
+                    privateAnnotations === "excluded"
+                      ? eq(legalReaderAnnotations.visibility, SHARED_ANNOTATION)
+                      : or(
+                          eq(legalReaderAnnotations.userId, userId),
+                          eq(
+                            legalReaderAnnotations.visibility,
+                            SHARED_ANNOTATION,
+                          ),
+                        ),
                   ),
                 )
                 .orderBy(

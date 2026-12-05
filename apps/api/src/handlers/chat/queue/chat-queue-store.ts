@@ -1,9 +1,10 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
   CHAT_QUEUE_LIMIT,
+  CHAT_QUEUE_PER_SENDER_LIMIT,
   CHAT_QUEUE_PREVIEW_MAX_CHARS,
   type ChatQueueHoldReason,
 } from "@stll/api-contract/chat-queue";
@@ -22,10 +23,16 @@ import {
   type QueuedChatSend,
   queuedChatSendSchema,
 } from "@/api/handlers/chat/chat-schema";
+import {
+  chatThreadWriterColumns,
+  chatThreadWriterOf,
+  readableChatThreadPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { wasSentOnTx } from "@/api/lib/db/chat-queue-gate";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import { isRecord } from "@/api/lib/type-guards";
 import { isUserFileUrl } from "@/api/lib/user-files/types";
@@ -41,6 +48,8 @@ export type ChatQueueItem = {
   /** Whether it goes anonymized; a client hands a running turn only a
    *  message queued to be sent raw. */
   sendMode: QueuedChatSend["sendMode"];
+  /** Who queued it, set by the server: it runs as them when sent. */
+  senderUserId: string;
   createdAt: Date;
 };
 
@@ -85,6 +94,7 @@ const itemOfRow = (row: {
   position: number;
   revision: number;
   request: unknown;
+  userId: string;
   createdAt: Date;
 }): ChatQueueItem => {
   const send = parseQueuedChatSend(row.request);
@@ -97,6 +107,7 @@ const itemOfRow = (row: {
     attachmentCount: send.message.parts.filter(isChatAttachmentPart).length,
     runTarget: send.runTarget ?? null,
     sendMode: send.sendMode,
+    senderUserId: row.userId,
     createdAt: row.createdAt,
   };
 };
@@ -115,6 +126,7 @@ const QUEUE_ROW_COLUMNS = {
   position: chatQueuedMessages.position,
   revision: chatQueuedMessages.revision,
   request: chatQueuedMessages.request,
+  userId: chatQueuedMessages.userId,
   createdAt: chatQueuedMessages.createdAt,
 } as const;
 
@@ -155,6 +167,7 @@ export type EnqueueOutcome =
   | { type: "queued"; item: ChatQueueItem }
   | { type: "already-queued"; item: ChatQueueItem }
   | { type: "full" }
+  | { type: "sender-full" }
   | { type: "sent" };
 
 /**
@@ -166,12 +179,15 @@ export type EnqueueOutcome =
 export const enqueueChatMessageOnTx = async ({
   id,
   send,
+  senderUserId,
   threadId,
   tx,
   uploadedFileIds,
 }: {
   id: SafeId<"chatMessage">;
   send: QueuedChatSend;
+  /** Who queues it: the thread's owner or a co-worker; it is sent as them. */
+  senderUserId: SafeId<"user">;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
   uploadedFileIds: readonly SafeId<"userFile">[];
@@ -194,20 +210,27 @@ export const enqueueChatMessageOnTx = async ({
   if (await wasSentOnTx({ id, threadId, tx })) {
     return { type: "sent" };
   }
-  const [{ queued } = { queued: 0 }] = await tx
-    .select({ queued: count() })
+  const [{ queued, bySender } = { queued: 0, bySender: 0 }] = await tx
+    .select({
+      queued: count(),
+      bySender: count(
+        sql`CASE WHEN ${chatQueuedMessages.userId} = ${senderUserId} THEN 1 END`,
+      ),
+    })
     .from(chatQueuedMessages)
     .where(eq(chatQueuedMessages.threadId, threadId));
   if (queued >= CHAT_QUEUE_LIMIT) {
     return { type: "full" };
   }
-  // Owner columns come from the thread, so the row proves the same
-  // ownership the thread does (RLS checks the pair).
+  if (bySender >= CHAT_QUEUE_PER_SENDER_LIMIT) {
+    return { type: "sender-full" };
+  }
+  // Tenant columns come from the thread, so the row proves the same
+  // scope the thread does (RLS checks the pair); the sender is the caller.
   const thread = (
     await tx
       .select({
         organizationId: chatThreads.organizationId,
-        userId: chatThreads.userId,
         workspaceId: chatThreads.workspaceId,
       })
       .from(chatThreads)
@@ -223,7 +246,7 @@ export const enqueueChatMessageOnTx = async ({
     .values({
       id,
       organizationId: thread.organizationId,
-      userId: thread.userId,
+      userId: senderUserId,
       workspaceId: thread.workspaceId,
       threadId,
       position: queued + 1,
@@ -416,12 +439,19 @@ export const moveQueuedChatMessageOnTx = async ({
   return "moved";
 };
 
+/** A thread whose queue the caller may change, and who owns it. */
+export type QueueThread = {
+  workspaceId: SafeId<"workspace"> | null;
+  ownerUserId: SafeId<"user">;
+};
+
 /**
- * Lock the member's own thread for a queue change (the `chatThread`
- * aggregate, the row the thread's turns lock too), so it serializes with
- * them; undefined when the thread is not theirs.
+ * Lock a thread the member may send into (their own, or one they co-work
+ * in) for a queue change: the `chatThread` aggregate, the row the thread's
+ * turns lock too, so it serializes with them. Undefined when they may not
+ * write it (not theirs, or shared with them to view only).
  */
-export const lockOwnQueueThreadOnTx = async ({
+export const lockQueueThreadOnTx = async ({
   organizationId,
   threadId,
   tx,
@@ -431,24 +461,75 @@ export const lockOwnQueueThreadOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
   userId: SafeId<"user">;
-}): Promise<{ workspaceId: SafeId<"workspace"> | null } | undefined> => {
+}): Promise<QueueThread | undefined> => {
+  const reader = { organizationId, userId };
+  const readWriter = async () => {
+    const row = (
+      await tx
+        .select({
+          workspaceId: chatThreads.workspaceId,
+          ...chatThreadWriterColumns(reader),
+        })
+        .from(chatThreads)
+        .where(
+          and(
+            eq(chatThreads.id, threadId),
+            readableChatThreadPredicate(reader),
+          ),
+        )
+        .limit(1)
+    ).at(0);
+    return row === undefined || Result.isError(chatThreadWriterOf(row, userId))
+      ? undefined
+      : row;
+  };
+  // The first read names the owner the lock is keyed by. A share change
+  // holds that lock, so the caller writes only as the read after it says.
+  const unlocked = await readWriter();
+  if (unlocked === undefined) {
+    return undefined;
+  }
   await withAggregateLock({
     aggregate: "chatThread",
     mode: "update",
     tx,
-    id: { id: threadId, organizationId, userId },
+    id: {
+      id: threadId,
+      organizationId,
+      userId: brandPersistedUserId(unlocked.ownerUserId),
+    },
   });
-  return (
+  const row = await readWriter();
+  return row === undefined
+    ? undefined
+    : {
+        workspaceId: row.workspaceId,
+        ownerUserId: brandPersistedUserId(row.ownerUserId),
+      };
+};
+
+/**
+ * Who queued message `id` in the thread, or undefined when it is not queued.
+ * The caller holds the thread lock.
+ */
+export const queuedMessageSenderOnTx = async ({
+  id,
+  threadId,
+  tx,
+}: {
+  id: SafeId<"chatMessage">;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<string | undefined> =>
+  (
     await tx
-      .select({ workspaceId: chatThreads.workspaceId })
-      .from(chatThreads)
+      .select({ userId: chatQueuedMessages.userId })
+      .from(chatQueuedMessages)
       .where(
         and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.organizationId, organizationId),
-          eq(chatThreads.userId, userId),
+          eq(chatQueuedMessages.id, id),
+          eq(chatQueuedMessages.threadId, threadId),
         ),
       )
       .limit(1)
-  ).at(0);
-};
+  ).at(0)?.userId;

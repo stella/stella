@@ -379,7 +379,7 @@ export const ENUM_COLUMNS = {
   chat_limit_reminders: ["on_reset"],
   chat_queue_holds: ["reason"],
   chat_secrets: ["decision"],
-  chat_thread_shares: ["target_kind"],
+  chat_thread_shares: ["role", "target_kind"],
   chat_threads: ["chat_cloud_approvals", "chat_reasoning_effort"],
   chat_tool_grants: ["scope"],
   chat_turns: [
@@ -601,6 +601,7 @@ export const ENUM_COLUMNS = {
   search_history_entries: ["kind"],
   search_history_tombstones: ["kind"],
   search_projection_repair_queue: ["kind"],
+  security_email_log: ["kind", "outcome"],
   session: ["refresh_mode"],
   session_sign_ins: ["location_kind", "review"],
   signal_events: ["type"],

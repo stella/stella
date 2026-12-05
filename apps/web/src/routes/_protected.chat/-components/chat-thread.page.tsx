@@ -93,6 +93,21 @@ import {
 } from "@/features/chat/thread-active-skill-store";
 import { useMarkChatThreadReadWhileOpen } from "@/features/chat/thread-reader-state";
 import {
+  ChatSharedContextNotice,
+  ChatThreadReaderFooter,
+  ChatThreadReaderHeader,
+  ChatThreadShareEnded,
+} from "@/features/chat/thread-shares/chat-thread-reader";
+import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
+import { withOlderAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
+import { scopeLockedWayOut } from "@/features/chat/thread-shares/thread-cowork.logic";
+import {
+  type ChatThreadSeat,
+  sharedChatEnded,
+} from "@/features/chat/thread-shares/thread-share-reader.logic";
+import { useChatThreadSeat } from "@/features/chat/thread-shares/use-chat-thread-seat";
+import { useContinueInOwnChat } from "@/features/chat/thread-shares/use-continue-in-own-chat";
+import {
   useMakeSkillFromChat,
   useSaveDraftedSkill,
 } from "@/features/chat/use-make-skill-from-chat";
@@ -251,6 +266,21 @@ export const ChatThreadPage = ({
     context: { allowMissingThread: true },
   });
   const { data } = useSuspenseQuery(threadQueryOptions);
+  // Set when someone else shared this chat with the member: they follow it,
+  // or co-work in it. The seat decides every control below (`useChatThreadSeat`).
+  const {
+    ownerOnly,
+    writerOnly,
+    viewOnly,
+    participantOnly,
+    readOnly,
+    viewer,
+    shared,
+    seat,
+    sendsAs,
+    composerPlaceholder,
+  } = useChatThreadSeat({ access: data.access, authorship: data.authorship });
+  const continueInOwnChat = useContinueInOwnChat(threadRef);
   const selectedContextMatterIds = resolveChatContextMatterIds(
     threadRef,
     contextMatterIds ?? data.contextMatterIds,
@@ -261,12 +291,16 @@ export const ChatThreadPage = ({
   // The skill is known only after the read above, and the cache key never
   // depends on it, so this context addresses the same entry the page reads.
   // Read at send time, so a turn carries the target the menu shows then.
-  const composerModels = useChatComposerModels({
-    activeOrganizationId,
-    threadRef,
-    stored: data,
-    queryKey: threadQueryOptions.queryKey,
-  });
+  // The model menu is the owner's setting: a co-worker's composer has none.
+  const composerModels = composerModelsFor(
+    seat,
+    useChatComposerModels({
+      activeOrganizationId,
+      threadRef,
+      stored: data,
+      queryKey: threadQueryOptions.queryKey,
+    }),
+  );
   const { getRunTarget } = composerModels;
   const chatThreadContext = {
     allowMissingThread: true,
@@ -308,6 +342,7 @@ export const ChatThreadPage = ({
     messages,
     refreshAnswers,
     loadOlder,
+    olderAuthors,
     olderCursor,
     isLoadingOlder,
     loadOlderError,
@@ -360,6 +395,11 @@ export const ChatThreadPage = ({
     turnAwaitsMember,
   } = useChatSession({
     exceptionScope: { type: "handler", handlerId: "chat-session.thread-page" },
+    sendRefusalAction: scopeLockedWayOut({
+      seat,
+      label: t("chat.share.continueInOwnChat"),
+      continueInOwnChat: continueInOwnChat.mutate,
+    }),
     chat,
     timingSurface: "chat-thread",
     conversationId: threadRef.threadId,
@@ -450,6 +490,7 @@ export const ChatThreadPage = ({
     }
   };
   const controller = useChatEditor({
+    placeholder: composerPlaceholder,
     sentMessageHistory,
     threadRef,
   });
@@ -722,6 +763,10 @@ export const ChatThreadPage = ({
       await handleSubmit(CHAT_MEMBER_SEND_ACTION.queue, draft),
   );
 
+  if (sharedChatEnded(data)) {
+    return <ChatThreadShareEnded />;
+  }
+
   return (
     <RenderStormRegion name="chat-thread-page">
       <ChatMattersContext value={{ createDocumentMattersView }}>
@@ -759,10 +804,28 @@ export const ChatThreadPage = ({
               headerActions={
                 <ChromeHeaderActions>
                   <ChatThreadFilesButton attachedFiles={data.attachedFiles} />
-                  <MoveToSideButton
-                    className={CHAT_THREAD_MOVE_TO_SIDE_CLASS}
-                    onClick={moveToSide}
-                  />
+                  {ownerOnly(
+                    <>
+                      {/* The side pane hosts a chat with its composer, which
+                          only the owner has. */}
+                      <MoveToSideButton
+                        className={CHAT_THREAD_MOVE_TO_SIDE_CLASS}
+                        onClick={moveToSide}
+                      />
+                      <ChatThreadShareButton
+                        access={data.access}
+                        labelClassName={CHAT_THREAD_NEW_CHAT_LABEL_CLASS}
+                        threadExists={data.threadExists}
+                        threadRef={threadRef}
+                      />
+                    </>,
+                  )}
+                  {participantOnly((access) => (
+                    <ChatThreadReaderHeader
+                      access={access}
+                      threadRef={threadRef}
+                    />
+                  ))}
                   <NewChatButton
                     hasMessages={messages.length > 0}
                     threadRef={threadRef}
@@ -816,18 +879,22 @@ export const ChatThreadPage = ({
                         >
                           <ChatThreadMessages
                             activitySession={activitySession}
-                            onAnswerEdited={refreshAnswers}
+                            authorship={withOlderAuthors(
+                              data.authorship,
+                              olderAuthors,
+                            )}
+                            onAnswerEdited={writerOnly(refreshAnswers)}
                             answerRewriteAvailability={
                               data.usedAnonymization
                                 ? "anonymized"
                                 : "available"
                             }
-                            branchSource={{
+                            branchSource={ownerOnly({
                               contextMatterIds: selectedContextMatterIds,
                               threadRef,
-                            }}
+                            })}
                             error={error}
-                            followUps={{
+                            followUps={writerOnly({
                               analyticsSurface: "chat-thread",
                               messageId: lastMessageId,
                               onSelect: (prompt) => {
@@ -860,14 +927,16 @@ export const ChatThreadPage = ({
                               },
                               prompts: suggestedFollowupPrompts,
                               threadId: threadRef.threadId,
-                            }}
+                            })}
                             hasOlderMessages={olderCursor !== null}
                             isGenerating={isGenerating}
                             isLoadingOlder={isLoadingOlder}
                             loadOlderError={loadOlderError}
                             messages={messages}
                             onLoadOlder={loadOlder}
-                            onAskUserEditAndRerun={handleAskUserEditAndRerun}
+                            onAskUserEditAndRerun={writerOnly(
+                              handleAskUserEditAndRerun,
+                            )}
                             onAskUserEditingChange={handleAskUserEditingChange}
                             onAskUserSubmit={handleAskUserSubmit}
                             onCreateDocumentResolve={
@@ -878,18 +947,22 @@ export const ChatThreadPage = ({
                             }
                             onOpenCreatedDocument={handleOpenCreatedDocument}
                             onOpenPlaybook={handleOpenPlaybook}
-                            onContinuePausedTurn={handleContinuePausedTurn}
-                            onResend={resendLatestMessage}
-                            onSendWithoutAnonymization={
-                              sendWithoutAnonymization
-                            }
-                            queue={queue}
+                            onContinuePausedTurn={writerOnly(
+                              handleContinuePausedTurn,
+                            )}
+                            onResend={writerOnly(resendLatestMessage)}
+                            onSendWithoutAnonymization={writerOnly(
+                              sendWithoutAnonymization,
+                            )}
+                            queue={writerOnly(queue)}
+                            readOnly={readOnly}
+                            viewer={viewer}
                             stickyUserMessages
                             streamdownComponents={streamdownComponents}
                             computerWait={computerWait}
                             threadRef={threadRef}
                             turnSentAt={turnSentAt}
-                            userMessageEdit={userMessageEdit}
+                            userMessageEdit={writerOnly(userMessageEdit)}
                             workspaceId={workspaceId}
                           />
                         </ChatLocalRunQuestionContext>
@@ -897,15 +970,17 @@ export const ChatThreadPage = ({
                           generationActive={isGenerating}
                           threadId={threadRef.threadId}
                         />
-                        <ChatThreadRecap
-                          activeOrganizationId={activeOrganizationId}
-                          isGenerating={isGenerating}
-                          lastActivityAt={data.lastActivityAt}
-                          lastMessageId={messages.at(-1)?.id ?? null}
-                          lastMessageRole={messages.at(-1)?.role ?? null}
-                          messageCount={messages.length}
-                          threadRef={threadRef}
-                        />
+                        {ownerOnly(
+                          <ChatThreadRecap
+                            activeOrganizationId={activeOrganizationId}
+                            isGenerating={isGenerating}
+                            lastActivityAt={data.lastActivityAt}
+                            lastMessageId={messages.at(-1)?.id ?? null}
+                            lastMessageRole={messages.at(-1)?.role ?? null}
+                            messageCount={messages.length}
+                            threadRef={threadRef}
+                          />,
+                        )}
                       </>
                     )}
                   </ConversationContent>
@@ -952,94 +1027,107 @@ export const ChatThreadPage = ({
               // height, so transcript clearance and the scroll button's
               // offset track the change automatically.
               composerBlockRef={observeComposerBlock}
-              fileDrop={{
+              fileDrop={writerOnly({
                 onDragOver: controller.handleDragOver,
                 onDrop: controller.handleDrop,
-              }}
-              aboveComposer={
+              })}
+              aboveComposer={writerOnly(
                 <>
                   {env.VITE_FEATURE_USAGE && <UsageFallbackNotice />}
                   <McpReconnectNotice editor={controller.editor} />
-                </>
-              }
+                </>,
+              )}
               composer={
-                <ChatInputSurface
-                  sendDisabled={availability !== "available"}
-                  anonymized={anonymized}
-                  autoFocus
-                  context={{ activeOrganizationId, threadRef }}
-                  controller={controller}
-                  guideAnchorsEnabled
-                  isGenerating={isGenerating}
-                  mcpOrganizationId={activeOrganizationId}
-                  models={composerModels.models}
-                  reservedCommands={{
-                    hasPersistedThread: messages.length > 0,
-                  }}
-                  skillChat={{
-                    contextMatterIds: selectedContextMatterIds,
-                    document: null,
-                    runTarget: composerModels.runTarget,
-                    threadRef,
-                    webSearch: {
-                      available: data.webSearchAvailable,
-                      enabled: data.webSearchEnabled,
-                    },
-                  }}
-                  skillsOrganizationId={activeOrganizationId}
-                  onNewThread={messages.length > 0 ? startNewThread : null}
-                  dock={
-                    <ChatComposerDock
-                      data={data}
-                      guideAnchorsEnabled
-                      models={composerModels.models}
-                      leadingContext={
-                        <>
-                          {activeSkill && (
-                            <ChatActiveSkillLabel skill={activeSkill} />
-                          )}
-                          <ChatMatterPicker
-                            matterIds={selectedContextMatterIds}
-                            onChange={(matterIds) =>
-                              setContextMatterIds(
-                                resolveChatContextMatterIds(
-                                  threadRef,
-                                  matterIds,
-                                ),
-                              )
-                            }
-                          />
-                        </>
-                      }
-                      // The header's labelled New chat is this page's one
-                      // way to start a chat; the bar under the composer
-                      // does not repeat it.
-                      onNewThread={null}
-                      status="ready"
+                // A viewer of a shared chat gets no composer at all: nothing
+                // to send, stop, queue or attach, only what they can do here.
+                <>
+                  {viewOnly((access) => (
+                    <ChatThreadReaderFooter
+                      owner={access.owner}
                       threadRef={threadRef}
                     />
-                  }
-                  onStop={() => {
-                    stop();
-                  }}
-                  stopping={stopPending}
-                  onFocusChange={setComposerFocused}
-                  onSubmit={handleSend}
-                  onQueue={handleQueue}
-                  // A turn waiting on the member holds a sent message in the
-                  // queue until it runs again, so only a working turn is
-                  // named as taking it now.
-                  sendSteers={
-                    !turnAwaitsMember &&
-                    isChatSendSteering(
-                      composerSendState({
+                  ))}
+                  {writerOnly(
+                    <ChatInputSurface
+                      sendDisabled={availability !== "available"}
+                      anonymized={anonymized}
+                      autoFocus
+                      context={{ activeOrganizationId, threadRef }}
+                      controller={controller}
+                      guideAnchorsEnabled
+                      isGenerating={isGenerating}
+                      // Connectors act with their member's own connections and
+                      // skills with the thread's stored one, so both menus,
+                      // and the "/" menu with them, are the owner's.
+                      mcpOrganizationId={ownerOnly(activeOrganizationId)}
+                      models={composerModels.models}
+                      reservedCommands={{
+                        hasPersistedThread: messages.length > 0,
+                      }}
+                      skillChat={{
+                        contextMatterIds: selectedContextMatterIds,
+                        document: null,
+                        runTarget: composerModels.runTarget,
+                        threadRef,
+                        webSearch: {
+                          available: data.webSearchAvailable,
+                          enabled: data.webSearchEnabled,
+                        },
+                      }}
+                      skillsOrganizationId={ownerOnly(activeOrganizationId)}
+                      onNewThread={messages.length > 0 ? startNewThread : null}
+                      dock={
+                        <ChatComposerDock
+                          data={composerDockDataFor(seat, data)}
+                          guideAnchorsEnabled
+                          models={composerModels.models}
+                          leadingContext={
+                            <>
+                              {activeSkill && (
+                                <ChatActiveSkillLabel skill={activeSkill} />
+                              )}
+                              <ChatMatterPicker
+                                matterIds={selectedContextMatterIds}
+                                onChange={(matterIds) =>
+                                  setContextMatterIds(
+                                    resolveChatContextMatterIds(
+                                      threadRef,
+                                      matterIds,
+                                    ),
+                                  )
+                                }
+                              />
+                            </>
+                          }
+                          // The header's labelled New chat is this page's one
+                          // way to start a chat; the bar under the composer
+                          // does not repeat it.
+                          onNewThread={null}
+                          status="ready"
+                          threadRef={threadRef}
+                        />
+                      }
+                      onStop={() => {
+                        stop();
+                      }}
+                      stopping={stopPending}
+                      onFocusChange={setComposerFocused}
+                      onSubmit={handleSend}
+                      onQueue={handleQueue}
+                      sendSteers={composerSendSteers({
                         isGenerating,
                         turnAwaitsMember,
                         steering: turnSteering,
-                      }),
-                    )
-                  }
-                />
+                      })}
+                    />,
+                  )}
+                  {writerOnly(
+                    <ChatSharedContextNotice
+                      sendsAs={sendsAs}
+                      shared={shared}
+                    />,
+                  )}
+                </>
               }
             />
           </ConversationScrollProvider>
@@ -1052,6 +1140,26 @@ export const ChatThreadPage = ({
     </RenderStormRegion>
   );
 };
+
+/**
+ * The composer's model menu: the thread's model and where it runs are its
+ * owner's settings, so a co-worker's composer has none. Sending still reads
+ * the thread's run target through the rest of the composer's models.
+ */
+const composerModelsFor = <T extends { models: unknown }>(
+  seat: ChatThreadSeat,
+  composer: T,
+): T | (Omit<T, "models"> & { models: null }) =>
+  seat.type === "owner" ? composer : { ...composer, models: null };
+
+/**
+ * What the composer's status row reads of the thread. Web research is a
+ * setting of the thread, so a co-worker's row leaves its switch out.
+ */
+const composerDockDataFor = <T extends { webSearchAvailable: boolean }>(
+  seat: ChatThreadSeat,
+  data: T,
+): T => (seat.type === "owner" ? data : { ...data, webSearchAvailable: false });
 
 /**
  * What the composer knows of the thread when it names its send: a
@@ -1072,6 +1180,16 @@ const composerSendState = ({
   }
   return isGenerating ? { type: "working", steering } : { type: "idle" };
 };
+
+/**
+ * Whether the composer names its send as taking the running turn now. A turn
+ * waiting on the member holds a sent message in the queue until it runs
+ * again, so only a working turn is named as taking it.
+ */
+const composerSendSteers = (
+  state: Parameters<typeof composerSendState>[0],
+): boolean =>
+  !state.turnAwaitsMember && isChatSendSteering(composerSendState(state));
 
 type ChatWebSearchSeedProps = {
   threadRef: ChatThreadRef;

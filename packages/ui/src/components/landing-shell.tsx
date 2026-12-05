@@ -95,7 +95,7 @@ export const LandingLayout = ({
               heading out of view. They never shrink below a heading and a
               couple of rows: when a grown hero leaves less than that, the
               page scrolls instead of the columns collapsing. */}
-            <div className="grid w-full shrink-0 gap-8 pb-6 @2xl:min-h-48 @2xl:flex-1 @2xl:auto-rows-fr @2xl:grid-cols-3">
+            <div className="grid w-full shrink-0 grid-cols-1 gap-8 pb-6 @2xl:min-h-48 @2xl:flex-1 @2xl:auto-rows-fr @2xl:grid-cols-3">
               {children}
             </div>
             {footer !== undefined && (

@@ -9,9 +9,10 @@ import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatQueuedMessages } from "@/api/db/schema";
 import { isChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
 import {
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
   parseQueuedChatSend,
 } from "@/api/handlers/chat/queue/chat-queue-store";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -206,7 +207,7 @@ export const createSteeredQueue = ({
   ): Promise<Result<void, SafeDbError>> => {
     const id = steeredMessageIdOf(inputId);
     const settled = await safeDb(async (tx) => {
-      const thread = await lockOwnQueueThreadOnTx({
+      const thread = await lockQueueThreadOnTx({
         organizationId,
         threadId,
         tx,
@@ -235,7 +236,12 @@ export const createSteeredQueue = ({
       return Result.err(settled.error);
     }
     if (settled.value === "taken") {
-      announceChatQueueChange({ organizationId, userId });
+      await announceChatQueueChange({
+        organizationId,
+        roles: QUEUE_READING_ROLES,
+        threadIds: [threadId],
+        userId,
+      });
     }
     return Result.ok(undefined);
   },

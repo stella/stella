@@ -32,6 +32,7 @@ import { readScannedBilingualDocx } from "@/api/lib/file-scan/document-parsers";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 const config = {
+  effect: "write",
   contract: "patch",
   // The run is queued here; its worker takes a background slot.
   actionAdmission: { type: "handler", actionKind: "bilingual.start" },

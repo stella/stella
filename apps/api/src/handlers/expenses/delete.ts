@@ -14,6 +14,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 const deleteExpenseBodySchema = v.object({ id: resourceIdSchema("expense") });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Delete an expense: a draft expense is permanently deleted, and any other " +

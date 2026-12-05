@@ -228,6 +228,7 @@ test.each(["plain", "status"] as const)(
   async (shape) => {
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { workspace: ["read"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -333,7 +334,7 @@ test("money permissions preserve operation grants and require both credential re
   ).toBe(true);
   for (const args of [
     { matter_id: "00000000-0000-4000-8000-000000000001" },
-    { invoice_id: "00000000-0000-4000-8000-000000000002" },
+    { ids: ["00000000-0000-4000-8000-000000000002"], detail: "full" },
   ]) {
     expect(
       await BILLING_TOOL_HANDLERS.list_invoices({ context, args }),

@@ -855,6 +855,7 @@
       "instructionsEmpty": "لا توجد تعليمات مخصصة",
       "instructionsPlaceholder": "مثل: استخدم أسماء مجلدات بالإنجليزية، وجمّع حسب الطرف المقابل، وضع السنة قبل التواريخ.",
       "instructionsTitle": "تعليمات الذكاء الاصطناعي",
+      "nameOnly": "{count, plural, zero {لم يُقيَّم أي ملف بالاسم فقط} one {ملف واحد قُيّم بالاسم فقط} two {ملفان قُيّما بالاسم فقط} few {# ملفات قُيّمت بالاسم فقط} many {# ملفًا قُيّم بالاسم فقط} other {# ملف قُيّم بالاسم فقط}}",
       "newClientHint": "سيتم إنشاء جهة اتصال جديدة عند التطبيق.",
       "newMatterFromDocuments": "ملف قانوني جديد من المستندات",
       "noChangesToApply": "لا توجد ملفات أو مجلدات لتنظيمها.",
@@ -868,7 +869,21 @@
       "wasNamed": "كان باسم {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "تعذّر تحميل قائمة المحاكم.",
+      "description": "ابحث عن قضية في سجل المحاكم التشيكي. تظهر بيانات السجل باللغة التشيكية.",
+      "events": "الإجراءات المسجّلة",
+      "fileNumber": "رقم ملف القضية",
+      "fileNumberExample": "مثال: ‎21 C 123/2024",
+      "hearings": "جلسات المحكمة",
+      "importAndTrack": "استيراد ومتابعة",
+      "importFailed": "تعذّر استيراد المواعيد والإجراءات. حاول مجددًا.",
+      "imported": "أُضيف: {created}. موجود بالفعل في الملف القانوني: {skipped}.",
+      "lookupFailed": "تعذّر البحث عن القضية. تحقّق من رقم الملف وحاول مجددًا.",
+      "lookupRequired": "اختر المحكمة وأدخل رقم ملف القضية.",
+      "notFound": "لم يُعثر على قضية بهذا الرقم في المحكمة المحدّدة.",
+      "relatedCases": "القضايا المرتبطة",
+      "title": "InfoSoud",
+      "trackingDescription": "استورد المواعيد والإجراءات من سجل المحكمة إلى هذا الملف القانوني وتابع تحديثاتها عبر InfoSoud."
     },
     "justification": "المبرر:",
     "kanban": {
@@ -1424,7 +1439,10 @@
         "week": "الأسبوع"
       },
       "useTemplate": "استخدام الإعداد المسبق…",
-      "viewSettings": "إعدادات العرض"
+      "viewSettings": "إعدادات العرض",
+      "viewSettingsFiltersActive": "إعدادات العرض، عوامل التصفية نشطة",
+      "viewSettingsFiltersAndSortActive": "إعدادات العرض، عوامل التصفية والفرز نشطة",
+      "viewSettingsSortActive": "إعدادات العرض، الفرز نشط"
     },
     "visibility": {
       "adminsAndAssigned": "المسؤولون والمُسنَدون",

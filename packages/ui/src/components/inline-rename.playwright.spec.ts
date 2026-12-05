@@ -301,3 +301,38 @@ for (const { fallback, rtl } of [
     expect(Math.abs(fieldTop - rowTop)).toBeLessThanOrEqual(TOLERANCE_PX);
   });
 }
+
+for (const rtl of [false, true]) {
+  test(`a field's text keeps the chrome's inline start whatever its direction (rtl=${String(rtl)})`, async ({
+    page,
+  }) => {
+    await page.goto(`${fixturePath}?fill=true&rtl=${String(rtl)}`);
+    const input = await openEditor(page);
+    // Latin text in an Arabic UI and Arabic text in an English one.
+    await input.fill(rtl ? "Contract" : "مراجعة");
+    expect(
+      await input.evaluate((element) => {
+        const { direction, textAlign } = getComputedStyle(element);
+        return { direction, textAlign };
+      }),
+    ).toEqual(
+      rtl
+        ? { direction: "ltr", textAlign: "right" }
+        : { direction: "rtl", textAlign: "left" },
+    );
+  });
+}
+
+test("a field inside a left-to-right region of a right-to-left page aligns left", async ({
+  page,
+}) => {
+  await page.goto(`${fixturePath}?fill=true&rtl=true`);
+  await page
+    .locator("[data-title-container]")
+    .evaluate((element) => element.setAttribute("dir", "ltr"));
+  const input = await openEditor(page);
+  await input.fill("Contract");
+  expect(
+    await input.evaluate((element) => getComputedStyle(element).textAlign),
+  ).toBe("left");
+});

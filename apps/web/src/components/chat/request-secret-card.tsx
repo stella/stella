@@ -70,7 +70,7 @@ const RequestSecretCredentialFields = ({
   const t = useTranslations();
   return (
     <>
-      <Field className="items-stretch">
+      <Field>
         <FieldLabel>{t("chat.requestSecret.valueLabel")}</FieldLabel>
         <SecretInput
           autoComplete="off"
@@ -80,7 +80,7 @@ const RequestSecretCredentialFields = ({
           value={value}
         />
       </Field>
-      <Field className="min-h-11 flex-row items-center gap-2">
+      <Field className="min-h-11" layout="inline">
         <Checkbox
           checked={saveForFuture}
           disabled={disabled}
@@ -89,7 +89,7 @@ const RequestSecretCredentialFields = ({
         <FieldLabel>{t("chat.requestSecret.saveForFuture")}</FieldLabel>
       </Field>
       {saveForFuture && responseDisposition === "normal" ? (
-        <Field className="min-h-11 flex-row items-center gap-2">
+        <Field className="min-h-11" layout="inline">
           <Checkbox
             checked={normalConnectionAction === "replace-with-receipt-only"}
             disabled={disabled}

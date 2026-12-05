@@ -19,6 +19,7 @@ import { lockAssignmentCapacity } from "@/api/lib/usage/assignment-capacity";
  */
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

@@ -45,6 +45,7 @@ const bodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   realtime: legalListVerificationRealtimeUpdates,
   actionAdmission: {

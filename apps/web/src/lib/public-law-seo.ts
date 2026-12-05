@@ -3,6 +3,7 @@ import { createTranslator } from "use-intl/core";
 import { resolveUiLocale, toLanguageCode } from "@stll/locales";
 
 import { loadLocaleMessages } from "@/i18n/i18n-store";
+import { intlErrorHandlers } from "@/i18n/intl-errors";
 import type { TranslationKey } from "@/i18n/types";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
 import { isPublicLawCrawlAllowed } from "@/lib/public-law-launch";
@@ -135,6 +136,7 @@ export const createCaseLawDecisionJsonLd = async ({
   const t = createTranslator({
     locale,
     messages: await loadLocaleMessages(locale),
+    ...intlErrorHandlers(locale),
   });
   const publishedDate = dateToIsoDate(decisionDate);
   const modifiedDate = dateToIsoDate(updatedAt ?? null);

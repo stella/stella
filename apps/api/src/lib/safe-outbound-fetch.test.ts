@@ -15,6 +15,7 @@ import {
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { fetchStreamFollowingRedirects } from "@/api/lib/redirect-fetch";
 import {
+  isOutboundResponseTooLarge,
   OUTBOUND_IPV6_POLICY,
   OUTBOUND_USER_AGENT,
   parseSafeOutboundUrl,
@@ -107,6 +108,7 @@ describe("bounded metadata transfers", () => {
           expect(result.error.message).toBe(
             "Response body exceeded size limit",
           );
+          expect(isOutboundResponseTooLarge(result.error)).toBe(true);
         }
       },
     );
@@ -584,6 +586,30 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
+  test("rejects an oversized streaming response once", async () => {
+    await withHttpServer(
+      (_request, response) => {
+        response.writeHead(200);
+        response.end("oversized");
+      },
+      async (port) => {
+        const result = await fetchStreamWithResolvedAddress({
+          permit: grantThirdPartyOutboundPermit(),
+          addresses: [{ address: "127.0.0.1", family: 4 }],
+          maxBytes: 2,
+          timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          url: new URL(`http://example.test:${port}/events`),
+        });
+        const reader = result.unwrap().body.getReader();
+        const read = await Result.tryPromise(async () => await reader.read());
+        expect(read).toMatchObject({
+          error: { cause: { message: "Response body exceeded size limit" } },
+        });
+        reader.releaseLock();
+      },
+    );
+  });
+
   test("streams through a reachable fallback address", async () => {
     await withHttpServer(
       (_request, response) => {
@@ -1012,14 +1038,30 @@ describe("outbound request authority", () => {
   });
 
   test("issued identities reach request validation", async () => {
-    for (const request of requests) {
-      const result = await request({
-        addresses: [],
-        maxBytes: 1024,
-        permit: grantThirdPartyOutboundPermit(),
-        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
-        url: new URL("file:///fixture"),
-      });
+    const options = {
+      maxBytes: 1024,
+      permit: grantThirdPartyOutboundPermit(),
+      url: new URL("file:///fixture"),
+    };
+    const {
+      safeOutboundFetchStreamWithHeadersTimeout,
+      ...numericTimeoutRequests
+    } = outboundPermitContract;
+    const results = await Promise.all([
+      ...Object.values(numericTimeoutRequests).map(
+        async (request) =>
+          await request({
+            ...options,
+            addresses: [],
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          }),
+      ),
+      safeOutboundFetchStreamWithHeadersTimeout({
+        ...options,
+        timeout: { type: "headers", ms: HAPPY_PATH_TIMEOUT_MS },
+      }),
+    ]);
+    for (const result of results) {
       expect(result.isErr()).toBe(true);
       if (result.isErr()) {
         expect(result.error.message).toMatch(

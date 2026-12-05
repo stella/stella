@@ -2,7 +2,7 @@ import { Result } from "better-result";
 
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import {
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
   readQueuedChatSendOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
@@ -14,6 +14,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -29,7 +30,7 @@ const readQueuedChatMessage = createSafeRootHandler(
   async function* ({ params: { messageId, threadId }, safeDb, session, user }) {
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
-        const thread = await lockOwnQueueThreadOnTx({
+        const thread = await lockQueueThreadOnTx({
           organizationId: session.activeOrganizationId,
           threadId,
           tx,

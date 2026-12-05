@@ -122,6 +122,7 @@ test("canonical country refusals are fixed points of public error projection", (
 });
 
 const publicConfig = {
+  effect: "read",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "health_infra" },

@@ -36,6 +36,7 @@ import {
 } from "@/api/lib/views/utils";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

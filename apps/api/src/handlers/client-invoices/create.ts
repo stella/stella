@@ -39,6 +39,7 @@ import {
 
 const createClientInvoice = createSafeRootHandler(
   {
+    effect: "write",
     moneyResponse: invoiceTotalMoneyResponse,
     contract: "patch",
     idempotency: { type: "replay" },

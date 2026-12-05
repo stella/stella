@@ -58,6 +58,7 @@ import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
 import removeChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-remove";
 import setChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-set";
 import removeChatThreadParticipant from "@/api/handlers/chat/thread-shares/remove";
+import changeChatThreadParticipantRole from "@/api/handlers/chat/thread-shares/role";
 import shareChatThread from "@/api/handlers/chat/thread-shares/share";
 import readBackgroundTasks from "@/api/handlers/chat/threads/background-tasks";
 import deleteThread from "@/api/handlers/chat/threads/delete";
@@ -130,6 +131,7 @@ export const chatRoute = routes(
       POST: shareChatThread,
     },
     "/threads/:threadId/shares/members/:userId": {
+      PATCH: changeChatThreadParticipantRole,
       DELETE: removeChatThreadParticipant,
     },
     "/threads/:threadId/shares/matter": {

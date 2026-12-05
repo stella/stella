@@ -26,7 +26,7 @@ import {
   CHAT_RUN_TARGET_KIND,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
-import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
+import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-shares";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -214,6 +214,11 @@ import {
   storedRestorationsOf,
 } from "@/api/handlers/chat/third-party-boundary";
 import {
+  refuseComputerWhileCoworking,
+  sharedScopeRefusalOf,
+} from "@/api/handlers/chat/thread-shares/access";
+import { refuseHistoryRewriteByCoworker } from "@/api/handlers/chat/thread-shares/actor";
+import {
   createToolReadScopeRecorder,
   recordToolReadScope,
 } from "@/api/handlers/chat/tool-read-scope";
@@ -311,7 +316,10 @@ import {
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { CONTENT_DELIVERY_AUDIT_ACTION } from "@/api/lib/audited-download";
-import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import {
+  type AccessibleWorkspace,
+  usableWorkspaceIds,
+} from "@/api/lib/auth/accessible-workspace";
 import { loadFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import type { ServerStartedChatTurn } from "@/api/lib/auth/member-caller";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -343,6 +351,7 @@ import {
   storedChatRunTarget,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
+import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import {
   type ChatThreadNamesRead,
   readChatThreadNames,
@@ -378,6 +387,7 @@ import {
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import type { ExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { brandPersistedChatMessageId } from "@/api/lib/safe-id-boundaries";
 import {
   extractFileTextResult,
@@ -456,6 +466,7 @@ const normalizeOptionalArray = <T>(value: T[] | undefined): T[] => {
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",
@@ -468,19 +479,6 @@ const config = {
   body: agUiSendMessageBodySchema,
   requiresUsage: { actionType: "chat", laneRouting: true },
 } satisfies HandlerConfig;
-
-/** IDs of workspaces the chat may touch; deleting workspaces are excluded. */
-const usableWorkspaceIds = (
-  workspaces: readonly AccessibleWorkspace[],
-): AccessibleWorkspace["id"][] => {
-  const ids: AccessibleWorkspace["id"][] = [];
-  for (const workspace of workspaces) {
-    if (workspaceIsVisible(workspace.status)) {
-      ids.push(workspace.id);
-    }
-  }
-  return ids;
-};
 
 /**
  * One warning for a send that carried context its thread does not run with: a
@@ -1321,6 +1319,49 @@ const createTurnVisualOrigin = ({
  * thread that runs on stella. A cloud turn on a thread that runs on the
  * member's computer leaves the thread's choice as it is.
  */
+/**
+ * Stores the pins a send names on its thread. In a shared thread a pin that
+ * someone it is shared with cannot open is refused as the shared scope lock
+ * (`sharedScopeRefusalOf`).
+ */
+const storeSendPins = async ({
+  next,
+  previous,
+  recordAuditEvent,
+  safeDb,
+  threadId,
+  workspaceId,
+}: {
+  next: readonly SafeId<"workspace">[];
+  previous: readonly SafeId<"workspace">[];
+  recordAuditEvent: AuditRecorder;
+  safeDb: SafeDb;
+  threadId: SafeId<"chatThread">;
+  workspaceId: SafeId<"workspace"> | null;
+}) => {
+  const pinned = await safeDb(async (tx) => {
+    await tx
+      .update(chatThreads)
+      .set({ contextMatterIds: [...next] })
+      .where(eq(chatThreads.id, threadId));
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
+      resourceId: threadId,
+      workspaceId,
+      changes: { contextMatterIds: { old: [...previous], new: [...next] } },
+    });
+  });
+  return Result.isError(pinned)
+    ? Result.err(
+        await sharedScopeRefusalOf(pinned.error, {
+          addedMatterIds: next.filter((id) => !previous.includes(id)),
+          safeDb,
+        }),
+      )
+    : Result.ok(undefined);
+};
+
 const keepThreadRunTarget = async ({
   organizationId,
   recordAuditEvent,
@@ -1824,13 +1865,21 @@ const acceptIncomingTurn = async ({
           isEdit || isExplicitRegeneration
             ? CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite
             : CHAT_MEMBER_MESSAGE_PLACEMENT.append,
+        plannedContextMode: thread.data.writeAccess.contextMode,
         plannedOnHistory,
         ...(isEdit ? { refuseTurn: refuseChatUserMessageEditTurn } : {}),
         turnAcceptance,
         command,
       });
       if (Result.isError(persistenceResult)) {
-        return Result.err(persistenceResult.error);
+        return Result.err(
+          await sharedScopeRefusalOf(persistenceResult.error, {
+            addedMatterIds: incomingMessageWorkspaceIds.filter(
+              (id) => !thread.data.dataWorkspaceIds.includes(id),
+            ),
+            safeDb,
+          }),
+        );
       }
       ({ execution: turnExecution, superseded } = persistenceResult.value);
     }
@@ -2358,24 +2407,13 @@ const prepareValidatedIncomingMessage = async ({
       )
     ) {
       yield* Result.await(
-        safeDb(async (tx) => {
-          await tx
-            .update(chatThreads)
-            .set({ contextMatterIds: effectiveContextMatterIds })
-            .where(eq(chatThreads.id, body.threadId));
-
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.UPDATE,
-            resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-            resourceId: body.threadId,
-            workspaceId,
-            changes: {
-              contextMatterIds: {
-                old: [...thread.data.contextMatterIds],
-                new: [...effectiveContextMatterIds],
-              },
-            },
-          });
+        storeSendPins({
+          next: effectiveContextMatterIds,
+          previous: thread.data.contextMatterIds,
+          recordAuditEvent,
+          safeDb,
+          threadId: body.threadId,
+          workspaceId,
         }),
       );
     }
@@ -2889,6 +2927,16 @@ export const createSendMessage = (
           thread: validationThreadState.runTarget,
         }),
       };
+      yield* refuseComputerWhileCoworking(
+        body.runTarget,
+        validationThreadState.writeAccess,
+      );
+      yield* refuseHistoryRewriteByCoworker(
+        requestedBody.turnIntent !== undefined ||
+          requestedBody.truncateAfterMessageId !== undefined,
+        validationThreadState.writeAccess,
+        user.id,
+      );
       // Validation only builds tool schemas and never shows the model a ref;
       // the registry that does is built once this request owns the turn.
       const validationRefRegistry = createChatRefRegistry(
@@ -3056,13 +3104,18 @@ export const createSendMessage = (
                 session.activeOrganizationId,
               ),
             readBrowserSiteGrants: async () =>
-              (
-                await loadBrowserSiteGrants({
-                  organizationId: session.activeOrganizationId,
-                  safeDb,
-                  userId: user.id,
-                })
-              ).map((grants) => grants.map(({ origin }) => origin)),
+              personalContextAllowed(
+                thread.data.writeAccess.contextMode,
+                "browser",
+              )
+                ? (
+                    await loadBrowserSiteGrants({
+                      organizationId: session.activeOrganizationId,
+                      safeDb,
+                      userId: user.id,
+                    })
+                  ).map((grants) => grants.map(({ origin }) => origin))
+                : Result.ok([]),
             steeredQueue: createSteeredQueue({
               organizationId: session.activeOrganizationId,
               recordAuditEvent,
@@ -3379,6 +3432,7 @@ export const createSendMessage = (
         );
         const chatToolContext = {
           calendarTools,
+          contextMode: thread.data.writeAccess.contextMode,
           visualTools,
           appTools: { origin: visualOrigin },
           featureAccessSnapshot,
@@ -3490,6 +3544,7 @@ export const createSendMessage = (
           activeStatute: body.activeStatute,
           activeTemplate: body.activeTemplate,
           contextMatterIds: effectiveContextMatterIds,
+          contextMode: thread.data.writeAccess.contextMode,
           skillBindingScope,
           hasReachableMatter: toolWorkspaceIds.length > 0,
           messageWindow: messagesForContext.messages,
@@ -3549,6 +3604,7 @@ export const createSendMessage = (
         )
           ? await loadStreamingToolSources({
               chatThreadId: body.threadId,
+              contextMode: thread.data.writeAccess.contextMode,
               externalMcpToolsLoader,
               organizationId: session.activeOrganizationId,
               safeDb,
@@ -3588,6 +3644,7 @@ export const createSendMessage = (
           grants: chatToolGrants,
           tools: getChatTools({
             ...chatToolContext,
+            downloadSource: callerDownloadSource(session),
             sourceScopes,
             mentionedEntities: chatContext.mentionedEntities,
             externalConnectors,
@@ -3970,19 +4027,25 @@ const NO_STREAMING_TOOL_SOURCES: StreamingToolSources = {
 /** The user's connector tools and the stored grants that apply to them. */
 const loadStreamingToolSources = async ({
   chatThreadId,
+  contextMode,
   externalMcpToolsLoader,
   organizationId,
   safeDb,
   userId,
 }: {
   chatThreadId: SafeId<"chatThread">;
+  /** A shared thread loads no connector: they act with the sender's own connections. */
+  contextMode: ChatThreadContextMode;
   externalMcpToolsLoader: LazyExternalMcpToolsLoader;
   organizationId: SafeId<"organization">;
   safeDb: SafeDb;
   userId: SafeId<"user">;
 }): Promise<Result<StreamingToolSources, HandlerError | SafeDbError>> => {
   const externalMcpTools = await Result.tryPromise({
-    try: async () => await externalMcpToolsLoader.getExternalMcpTools(),
+    try: async () =>
+      personalContextAllowed(contextMode, "externalConnectors")
+        ? await externalMcpToolsLoader.getExternalMcpTools()
+        : undefined,
     catch: (cause) =>
       new HandlerError({
         status: 500,
@@ -4005,7 +4068,10 @@ const loadStreamingToolSources = async ({
   }
   return Result.ok({
     chatToolGrants: chatToolGrants.value,
-    externalConnectors: externalMcpTools.value.connectors,
+    externalConnectors:
+      externalMcpTools.value === undefined
+        ? []
+        : externalMcpTools.value.connectors,
     externalMcpTools: externalMcpTools.value,
   });
 };
@@ -4026,6 +4092,8 @@ const turnRunModeOf = (
   body.runTarget?.kind === "local" ? CHAT_RUN_MODE.agent : body.runMode;
 
 type PrepareChatContextProps = {
+  /** What the turn may draw on that is one person's own. */
+  contextMode: ChatThreadContextMode;
   caseLawDb?: SendMessageDependencies["caseLawDb"];
   legislationDb?: SendMessageDependencies["legislationDb"];
   copiesFilesToComputer: boolean;
@@ -4147,6 +4215,7 @@ const prepareChatContext = async ({
   activeStatute,
   activeTemplate,
   contextMatterIds,
+  contextMode,
   skillBindingScope,
   hasReachableMatter,
   messageWindow,
@@ -4193,6 +4262,7 @@ const prepareChatContext = async ({
         activeStatute,
         activeTemplate,
         contextMatterIds,
+        contextMode,
         hasReachableMatter,
         offeredToolNamesForSkills,
         organizationId,

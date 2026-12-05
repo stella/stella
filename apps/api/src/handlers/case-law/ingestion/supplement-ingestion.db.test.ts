@@ -55,6 +55,7 @@ import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/su
 import { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import { DOCUMENT_SUPPLEMENTS_METADATA_KEY } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
+import { discoverDecisionSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-holder-discovery";
 import { withdrawCaseLawDecisionDocument } from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -1901,4 +1902,29 @@ test("a jurisdiction keyed by publisher document takes no docket-keyed supplemen
       .from(caseLawDecisionSupplements)
       .where(eq(caseLawDecisionSupplements.sourceId, fixture.sourceId)),
   ).toEqual([]);
+});
+
+test("snapshot discovery and erasure discover the same composed fixture holder", async () => {
+  const fixture = await newSource();
+  await ingestSupplement(fixture, supplementOf(REASONS));
+  await ingestDecision(fixture, decisionOf(RULING));
+  const absorbed = await decisionBy(fixture.sourceId, "339001");
+  const ruling = await decisionBy(fixture.sourceId, "339002");
+  const discovered = await discoverDecisionSupplementHolders({
+    decisionId: absorbed.id,
+    scopedDb,
+    consistency: "snapshot",
+  });
+  expect(discovered.map((row) => row.id)).toEqual([ruling.id]);
+  await advanceSourceCounter(fixture.sourceId);
+  const erased = await redactCaseLawDecisionWithSupplementHolders({
+    decisionId: absorbed.id,
+    scopedDb,
+    readStoredRaw,
+    reparseStoredRaw,
+    leaseWaitMs: 0,
+  });
+  expect(
+    Result.isOk(erased) && erased.value.holders.map((row) => row.judgmentId),
+  ).toEqual(discovered.map((row) => row.id));
 });

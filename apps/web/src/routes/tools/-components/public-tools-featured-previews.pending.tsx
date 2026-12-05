@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { Building2Icon } from "@stll/ui/icons";
+import { BusinessRegistryIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { PendingText, type PendingTextKey } from "@/components/pending-text";
@@ -87,7 +87,7 @@ export const CompanyRegistryPreview = ({
   <PreviewFrame>
     <div aria-hidden="true" className="flex items-center gap-3">
       <div className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg">
-        <Building2Icon className="text-muted-foreground size-4" />
+        <BusinessRegistryIcon className="text-muted-foreground size-4" />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <span className="bg-foreground/10 h-2 w-3/4 rounded-full" />

@@ -3,6 +3,7 @@ import type { ReservedSQL, SQL } from "bun";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+import { rejectionCause } from "@stll/errors/rejection-cause";
 import { systemClock } from "@stll/test-kit";
 
 import { buildBetterAuthOAuthResources } from "@/api/mcp/resource-policy-contract";
@@ -1378,7 +1379,7 @@ const SEEDS = {
   document_processing_runs_kind_values_check: noRowSeed(
     "document_processing_runs",
     "document_processing_runs_kind_values_check",
-    `INSERT INTO document_processing_runs (id, organization_id, workspace_id, entity_id, entity_version_id, field_id, source_file_id, source_sha256_hex, kind, request_source, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ENTITY_ID}', '${ID_2}', '${ID_3}', '${ID}', repeat('a', 64), 'structure', 'repair', 'open')`,
+    `INSERT INTO document_processing_runs (id, organization_id, workspace_id, entity_id, entity_version_id, field_id, source_file_id, source_sha256_hex, kind, request_source, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ENTITY_ID}', '${ID_2}', '${ID_3}', '${ID}', repeat('a', 64), 'description', 'manual', 'open')`,
   ),
   document_review_runs_entity_workspace_fk: noRowSeed(
     "document_review_runs",
@@ -1708,7 +1709,7 @@ const runTimedRepair = async ({
   if (result.isOk()) {
     return result.value;
   }
-  if (result.error instanceof TimeoutError) {
+  if (rejectionCause(result.error) instanceof TimeoutError) {
     // The deadline does not cancel SQL; release its locks before draining the writer.
     const terminated = await Result.tryPromise(
       async () => await terminateReserved(session),

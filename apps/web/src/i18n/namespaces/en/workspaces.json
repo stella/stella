@@ -855,6 +855,7 @@
       "instructionsEmpty": "No custom instructions",
       "instructionsPlaceholder": "e.g. Use English folder names, group by counterparty, prefix dates with year.",
       "instructionsTitle": "AI instructions",
+      "nameOnly": "{count, plural, one {# file judged by name only} other {# files judged by name only}}",
       "newClientHint": "A new contact is created when you apply.",
       "newMatterFromDocuments": "New matter from documents",
       "noChangesToApply": "There are no files or folders to organize.",
@@ -868,7 +869,21 @@
       "wasNamed": "was {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Could not load the court list.",
+      "description": "Look up a proceeding in the Czech court register. Case details are shown in Czech.",
+      "events": "Recorded events",
+      "fileNumber": "Court file number",
+      "fileNumberExample": "e.g. 21 C 123/2024",
+      "hearings": "Hearings",
+      "importAndTrack": "Import and track",
+      "importFailed": "Could not import the case agenda. Try again.",
+      "imported": "Added: {created}. Already in this matter: {skipped}.",
+      "lookupFailed": "Could not look up the case. Check the file number and try again.",
+      "lookupRequired": "Choose a court and enter the court file number.",
+      "notFound": "No case found for this court and file number.",
+      "relatedCases": "Related cases",
+      "title": "InfoSoud",
+      "trackingDescription": "Import the case agenda into this matter and keep it up to date from InfoSoud."
     },
     "justification": "Justification:",
     "kanban": {
@@ -1424,7 +1439,10 @@
         "week": "Week"
       },
       "useTemplate": "Use preset…",
-      "viewSettings": "View settings"
+      "viewSettings": "View settings",
+      "viewSettingsFiltersActive": "View settings, filters active",
+      "viewSettingsFiltersAndSortActive": "View settings, filters and sorting active",
+      "viewSettingsSortActive": "View settings, sorting active"
     },
     "visibility": {
       "adminsAndAssigned": "Admins and assigned",

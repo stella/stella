@@ -238,6 +238,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // Sign-in locations and review state: auth data read and written only by
   // the owner connection, scoped to the authenticated user in each query.
   "session_sign_ins",
+  // Metadata-only security email dispatch log: auth data read and written only
+  // by the owner connection, scoped to the authenticated user in each query.
+  "security_email_log",
   // Work-identifier aliases are served through the public-law reader; the
   // request role has no direct access to this ingestion-owned relation.
   "legislation_work_identifiers",

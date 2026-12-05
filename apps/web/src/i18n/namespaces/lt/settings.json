@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Pranešimų kol kas nėra",
+    "emptyUnread": "Neskaitytų pranešimų nėra",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Darbo eiga <bdi>{flowName}</bdi> laukia jūsų patvirtinimo",
@@ -100,6 +101,23 @@
       "apiKeyPlaceholder": "Įveskite savo API raktą",
       "apiKeySaved": "Išsaugotas raktas {key}",
       "apiKeyUpdatePlaceholder": "Įveskite naują raktą, kad atnaujintumėte",
+      "azure": {
+        "addDeployment": "Pridėti diegimą",
+        "chooseDeployments": "Skiltyje „Išplėstiniai nustatymai“ kiekvienam privalomam režimui pasirinkite Azure diegimą.",
+        "chooseFamily": "Pirmiausia pasirinkite diegimo modelių šeimą.",
+        "deploymentDuplicate": "{deployment} jau yra sąraše.",
+        "deploymentInvalid": "Diegimo pavadinimas prasideda raide arba skaitmeniu ir jame gali būti tik raidės, skaitmenys, taškai, brūkšneliai ir pabraukimo brūkšniai, iki 64 simbolių.",
+        "deploymentLimit": "Sąrašas pilnas. Pašalinkite diegimą, kad galėtumėte pridėti kitą.",
+        "deployments": "Diegimai",
+        "deploymentsHint": "Įveskite kiekvieno diegimo pavadinimą tiksliai taip, kaip jis rodomas Azure.",
+        "endpointHint": "Išteklio arba Foundry projekto galinis taškas, kaip rodoma Azure portale. Diegimai visada kviečiami per patį išteklių, Claude diegimai per jo Foundry prieglobą.",
+        "family": "Modelių šeima",
+        "familyFor": "Diegimo {deployment} modelių šeima",
+        "needsValidation": "Iš naujo įveskite šio išteklio galinį tašką ir diegimus ir išsaugokite, kad jie būtų patikrinti. Iki tol DI užklausos per Azure nepavyks.",
+        "noDeployments": "Diegimų dar nenurodyta.",
+        "removeDeployment": "Pašalinti {deployment}",
+        "scope": "Kiekvienam diegimui pasirinkite, ar jis naudoja OpenAI modelį, ar Claude modelį. Claude diegimai aptarnauja ir PDF režimą. Kiti Foundry modeliai, pvz., Mistral, Llama ar DeepSeek, nepalaikomi."
+      },
       "azureModelNotEnabled": "Patikrinkite, ar modelio diegimas yra pasirinktame Azure ištekliuje ir regione ir ar šis raktas turi prieigą prie jo.",
       "baseUrl": "Bazinis URL",
       "bedrockModelNotEnabled": "Patikrinkite modelio prieinamumą pasirinktame AWS regione, prieigą prie modelio ir savo IAM teises. Įjunkite modelį arba pasirinkite prieinamą modelį ir bandykite dar kartą.",
@@ -400,6 +418,25 @@
         "deviceActions": "Daugiau veiksmų: {device}",
         "devicesDescription": "Vietos yra apytikslės, pagal IP adresą. Užveskite žymeklį ant vietos arba ją pasirinkite, kad pamatytumėte žemėlapyje.",
         "devicesTitle": "Prisijungę įrenginiai",
+        "emails": {
+          "description": "Pastarieji saugos el. laiškai, kuriuos stella išsiuntė jūsų paskyrai. Atidarykite šį sąrašą tiesiogiai stella, kad patikrintumėte, ar saugos el. laiškas tikrai buvo išsiųstas mūsų.",
+          "empty": "Per pastarąsias {days} d. saugos el. laiškų neužfiksuota.",
+          "kind": {
+            "newDeviceSignIn": "Pranešimas apie prisijungimą iš naujo įrenginio",
+            "organizationRoleElevated": "Organizacijos vaidmuo atnaujintas",
+            "signInMethodUnlinked": "Prisijungimo būdas pašalintas",
+            "twoFactorBackupCodesRegenerated": "Atsarginiai kodai sugeneruoti iš naujo",
+            "twoFactorDisabled": "Dviejų veiksnių autentifikavimas išjungtas",
+            "twoFactorEnabled": "Dviejų veiksnių autentifikavimas įjungtas"
+          },
+          "outcome": {
+            "accepted": "Perduota",
+            "acceptedUntracked": "Išsiųsta (nesekama)",
+            "failed": "Nepavyko išsiųsti",
+            "skipped": "Neišsiųsta"
+          },
+          "title": "Saugos el. laiškai"
+        },
         "mapLabel": "Žemėlapis: {place}",
         "navReviewCount": "{count, plural, one {# prisijungimas patikrinti} few {# prisijungimai patikrinti} many {# prisijungimo patikrinti} other {# prisijungimų patikrinti}}",
         "newBadge": "Naujas · patikrinti",
@@ -830,6 +867,7 @@
           "requireConfirm": "Reikalauti SSO",
           "requireConfirmBody": "Nariai galės pasiekti organizaciją tik prisijungę per tapatybės teikėją. SSO galima reikalauti, kai kiekvienas narys bent kartą prisijungė per SSO.",
           "requireConfirmTitle": "Reikalauti SSO?",
+          "requiredBlocked": "Nariai, dar neprisijungę per SSO: {count}. Kad SSO būtų galima reikalauti, kiekvienas turi bent kartą per jį prisijungti.",
           "requiredDescription": "Norint pasiekti organizaciją, būtina prisijungti per tapatybės teikėją. Teikėjui išjungus nario paskyrą, prieiga baigiasi pasibaigus dabartinei sesijai, o naudojant automatinį narių valdymą (SCIM) iškart.",
           "requiredTitle": "Tik SSO",
           "requirementDescription": "Taikoma visiems organizacijos nariams.",
@@ -860,11 +898,14 @@
           "certificateLoaded": "Įkeltas",
           "clientIdLabel": "Kliento ID",
           "clientSecretLabel": "Kliento slaptasis raktas",
+          "connectionCheck": "Jūsų tapatybės teikėjas turi turėti būtent šias reikšmes. Jose yra šio ryšio ID, kurį išlaiko iš kito administratoriaus nuorodos tęsiama sąranka.",
+          "connectionIdLabel": "Ryšio ID",
           "discoveryEndpointLabel": "Discovery adresas (neprivaloma)",
           "discoveryFailed": "Nepavyko patvirtinti OpenID Connect discovery dokumento",
           "discoverySuccess": "OpenID Connect discovery dokumentas patvirtintas",
           "discoveryVerifiedDetail": "Patvirtintas išdavėjas: {issuer}",
           "domainMissing": "Pasirinkite bent vieną domeną.",
+          "domainNotVerified": "Patvirtinkite domeną, kad išsaugotumėte ryšį.",
           "domainsDescription": "Nariai, kurių el. pašto adresas priklauso šiems patvirtintiems domenams, prisijungia per šį teikėją.",
           "domainsLabel": "Domenai",
           "entityId": "Entity ID",
@@ -992,6 +1033,7 @@
           "spValuesRail": "Reikšmių kopijavimas į Okta",
           "spValuesTitle": "Nukopijuokite programos stella reikšmes į Okta"
         },
+        "organizationLine": "Organizacija: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Pasirinkti teikėją",
           "domainDescription": "Patvirtinimas įrodo, kad jūsų organizacija valdo domeno el. pašto adresus. SSO galima naudoti tik patvirtintiems domenams.",
@@ -1009,6 +1051,10 @@
         },
         "picker": {
           "back": "Atgal į SSO",
+          "continueAction": "Atidaryti sąranką",
+          "continueInvalid": "Įklijuokite sąrankos nuorodą iš programos stella arba ryšio ID, prasidedantį sso_.",
+          "continueLabel": "Tęsiate jums atsiųstą sąranką? Įklijuokite jos nuorodą arba ryšio ID",
+          "continueWithId": "Žemiau pasirinkite tapatybės teikėją. Jo sąranka tęsis su ryšiu {connection}.",
           "description": "Pasirinkite paslaugą, kurioje jūsų organizacija valdo naudotojų paskyras. Naudojant Microsoft 365, tai yra Microsoft Entra ID.",
           "entraHint": "Microsoft 365, anksčiau Azure Active Directory",
           "googleHint": "Jūsų organizacijos valdomos Google paskyros",

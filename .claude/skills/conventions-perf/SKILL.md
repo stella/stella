@@ -22,14 +22,19 @@ up as a reviewable diff in the PR. The guards include:
   `scripts/bundle-baseline.json`):
   blocking in the web-build CI job, on the build's Start manifest and hidden
   sourcemaps. The initial graph is the manifest's `__root__` preloads, which
-  carry the route tree and every route file. Four gates: its gzip may grow at
+  carry the route tree and every route file. Five gates: its gzip may grow at
   most 8 KiB over the committed budget; `*.pending.tsx` views in it stay under
   6 KiB minified each and within 1 KiB of the committed `pending` total
   together; it holds no page code (`*.page.tsx` or route-local `-*-page.tsx`
   modules, `?tsr-shared=1` modules, or route-file code only the route's
   `component` reaches); and every page a route loads
   with `import()` is in that route's manifest preloads, so a cold load never
-  waits an extra hop. No offender is exempt. Per-group gzip sizes (entry,
+  waits an extra hop; and no message catalog but the English `core` domain is
+  in it (catalogs load by domain through the loader table
+  `packages/scripts/src/i18n-namespaces.ts` generates). No offender is exempt.
+  When main has already drifted past a budget, the job builds the merge base
+  and fails a change only on its own growth; one that adds nothing passes with
+  a warning until main shrinks or rebaselines. Per-group gzip sizes (entry,
   `vendor-*`, routes) stay a report in the default mode.
 - **React Compiler bailout guard** (`scripts/rc-bailouts.ts` +
   `scripts/react-compiler-bailouts.json`): tracks every component the compiler
@@ -92,8 +97,24 @@ and transaction counts stay equal, and response bytes per returned row stay with
 Censuses walk the real mounted route or curated tool registry, or the owning file
 inventory for file-based surfaces. A new surface without a measurement fails the
 census. Do not infer API coverage from source regexes or MCP coverage from name
-prefixes. Every exemption carries a concrete reason in a shrink-only ledger;
-entries can be removed as coverage lands, never added to silence a new failure.
+prefixes. A route is a read or a write by the `effect` its config declares
+(required on every route), never by its HTTP method: a `POST` search is a
+read. `read` must be proven (`tests/read-scaling/route-effect.test.ts`): no
+write in the config, no metering, admission, model call or account deletion
+reached, and a read-only run in a route test or the request work gate. An
+unproven route is `unverified`, whatever its method: censuses measure it as
+a read, and anything about safety treats it as a write. A public route may
+be `unverified` only on `tests/read-scaling/unverified-reads.json`, which
+only shrinks. The owner walk reads the API source only: it does not see
+package internals, dynamic imports, or functions a route receives through
+its request context (the audit recorder, for one), so a write that arrives
+that way needs a declared `write`. Every exemption carries a typed reason the census checks, in a
+shrink-only ledger; a reason that stops holding fails until its entry
+changes. Entries can be removed as coverage lands, never added to silence a
+new failure. A public-read surface (a route the public corpus policy classes,
+or a tool one exposes) may not wait in any unmeasured ledger beyond its
+shrink-only baseline (`tests/read-scaling/public-read-unmeasured.json`);
+an entry leaves once its surface is measured.
 `pendingWriteHarness` records the current mutating surfaces until their harness
 lands. Existing entries are shrink-only. A write route that the same change
 adds may enter with its reason (`withNewWriteRoutes` in
@@ -224,6 +245,10 @@ offender with its minified bytes.
   `lazyRouteComponent(() => import(...))` or `await import(...)`, which the
   manifest cannot preload. Import the page statically from the route file's
   `component` and let the router split it. [check: scripts/bundle-baseline.ts]
+- **Message catalog at startup.** A production module imports a merged
+  `langs/<locale>.json` or a domain catalog directly. Load it through
+  `loadLocaleMessages` in `@/i18n/i18n-store`; `no-eager-message-catalog`
+  reports the import before the build does. [check: scripts/bundle-baseline.ts]
 - **Pending layer over budget.** The loading views grew past the committed
   `pending` total. Trim them, or re-anchor with `--write-baseline` and state
   in the pull request why every cold visit should pay for it.

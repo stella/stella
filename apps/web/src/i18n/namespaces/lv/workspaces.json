@@ -855,6 +855,7 @@
       "instructionsEmpty": "Nav pielāgotu norādījumu",
       "instructionsPlaceholder": "piem., izmanto latviešu mapju nosaukumus, grupē pēc pretpuses, datumus sāc ar gadu.",
       "instructionsTitle": "AI norādījumi",
+      "nameOnly": "{count, plural, zero {# failu novērtēja tikai pēc nosaukuma} one {# fails novērtēts tikai pēc nosaukuma} other {# faili novērtēti tikai pēc nosaukuma}}",
       "newClientHint": "Piemērojot tiks izveidota jauna kontaktpersona.",
       "newMatterFromDocuments": "Jauna lieta no dokumentiem",
       "noChangesToApply": "Nav kārtojamu failu vai mapju.",
@@ -868,7 +869,21 @@
       "wasNamed": "iepriekš {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Neizdevās ielādēt tiesu sarakstu.",
+      "description": "Meklējiet lietu Čehijas tiesu reģistrā. Reģistra dati tiek rādīti čehu valodā.",
+      "events": "Reģistrētie notikumi",
+      "fileNumber": "Tiesas lietas numurs",
+      "fileNumberExample": "piem., 21 C 123/2024",
+      "hearings": "Tiesas sēdes",
+      "importAndTrack": "Importēt un sekot",
+      "importFailed": "Neizdevās importēt sēdes un notikumus. Mēģiniet vēlreiz.",
+      "imported": "Pievienots: {created}. Jau bija lietā: {skipped}.",
+      "lookupFailed": "Neizdevās sameklēt lietu. Pārbaudiet lietas numuru un mēģiniet vēlreiz.",
+      "lookupRequired": "Izvēlieties tiesu un ievadiet lietas numuru.",
+      "notFound": "Atlasītajā tiesā lieta ar šādu numuru nav atrasta.",
+      "relatedCases": "Saistītās tiesas lietas",
+      "title": "InfoSoud",
+      "trackingDescription": "Pievienojiet tiesas sēdes un notikumus šai lietai un sekojiet izmaiņām sistēmā InfoSoud."
     },
     "justification": "Pamatojums:",
     "kanban": {
@@ -1424,7 +1439,10 @@
         "week": "Nedēļa"
       },
       "useTemplate": "Lietot iepriekšiestatījumu…",
-      "viewSettings": "Skata iestatījumi"
+      "viewSettings": "Skata iestatījumi",
+      "viewSettingsFiltersActive": "Skata iestatījumi, filtri ir aktīvi",
+      "viewSettingsFiltersAndSortActive": "Skata iestatījumi, filtri un kārtošana ir aktīvi",
+      "viewSettingsSortActive": "Skata iestatījumi, kārtošana ir aktīva"
     },
     "visibility": {
       "adminsAndAssigned": "Administratori un piešķirtie",

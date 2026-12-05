@@ -77,7 +77,7 @@ default scopes are `openid profile email offline_access stella:read stella:searc
   exit code, and read the `error:`/`hint:` lines for the human-readable message.
 - **Finding and reading text**: `stella search matters --query '<q>'` returns
   matching documents with their entity ids, and
-  `stella document content --entity-id <id>` prints one document's text
+  `stella document content --document-id <id>` prints one document's text
   (windowed, so follow `--cursor`).
 - **MCP resources**: `stella reference list` enumerates static server resources;
   `stella reference show <name>` prints one.
@@ -116,6 +116,7 @@ requires (request it at `stella auth login --scopes`).
 | contact | `stella contact read` | read |  |
 | contact | `stella contact save` | matters_write | destructive (needs `--yes` off a TTY) |
 | document | `stella document compare` | documents_write |  |
+| document | `stella document compare-download` | read |  |
 | document | `stella document comparison prepare` | documents_write |  |
 | document | `stella document comparison prepare-from-links` | documents_write |  |
 | document | `stella document content` | read | paginated; windowed text |
@@ -124,6 +125,7 @@ requires (request it at `stella auth login --scopes`).
 | document | `stella document list` | read | paginated |
 | document | `stella document properties list` | read | paginated |
 | document | `stella document read` | read |  |
+| document | `stella document read-delivery-text` | read |  |
 | document | `stella document save` | documents_write | destructive (needs `--yes` off a TTY) |
 | feedback | `stella feedback prepare` | feedback |  |
 | feedback | `stella feedback submit` | feedback |  |
@@ -140,6 +142,7 @@ requires (request it at `stella auth login --scopes`).
 | matter | `stella matter delete` | matters_write | destructive (needs `--yes` off a TTY) |
 | matter | `stella matter link-contact` | matters_write | destructive (needs `--yes` off a TTY) |
 | matter | `stella matter list` | read | paginated |
+| matter | `stella matter lookup-court-proceeding` | read |  |
 | matter | `stella matter remove-member` | matters_write | destructive (needs `--yes` off a TTY) |
 | matter | `stella matter save` | matters_write | destructive (needs `--yes` off a TTY) |
 | organization | `stella organization create` | organization_create |  |
@@ -160,6 +163,7 @@ requires (request it at `stella auth login --scopes`).
 | template | `stella template list` | templates | paginated |
 | template | `stella template preview-conditions` | templates |  |
 | template | `stella template reformat` | documents_write + templates + read |  |
+| template | `stella template reformat-download` | read + templates |  |
 | template | `stella template save-filled new-document` | documents_write + templates | destructive (needs `--yes` off a TTY) |
 | template | `stella template save-filled new-version` | documents_write + templates | destructive (needs `--yes` off a TTY) |
 | time-entry | `stella time-entry delete` | billing_write | destructive (needs `--yes` off a TTY) |
@@ -190,7 +194,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - via `--input` only: change
   - change: type="body": body:string; type="color": color:"yellow" | "green" | "sky" | "violet" | "red"; type="style": style:string; type="visibility": visibility:"private" | "shared". Example: `--input '{"change":{"type":"body","body":"x"}}'`
 - `stella audit-log list`
-  - optional: --matter-id, --action, --resource-type, --resource-id, --user-id, --performer (people|automations), --from, --to
+  - optional: --matter-id, --action, --resource-type, --resource-id, --user-id, --performer (people|automations), --date-from, --date-to
 - `stella capability describe`
   - `--capability` — Capability id to describe, as returned by list_capabilities (e.g. "time-entries.create"). (string)
 - `stella capability list`
@@ -214,7 +218,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --paragraphs
 - `stella case-law read`
   - `--decision-ids` — Decisions, max 20/call; each id answered independently, including unknown ids. (string-array, repeatable)
-  - optional: --max-chars, --page, --full, --text-version, --preferred-language, --query, --resume-after, --section (court_reasoning), --include (details|metadata|textFields|source|citations|outline)
+  - optional: --max-chars, --page, --full, --text-version, --preferred-language, --query, --matches-cursor, --section (court_reasoning), --include (details|metadata|textFields|source|citations|outline)
 - `stella case-law resolve`
   - `--country` — Court country: alpha-2/alpha-3/name. Unknown or unsupported: country_unavailable. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read. (string)
   - `--identifier` — Docket (sheet if known) or ECLI; CZ/SK court name/alias constrains it. For descriptions: search_case_law. (string)
@@ -227,12 +231,13 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella clause delete`
   - `--clause-id` — Clause id to delete (string)
 - `stella clause list`
-  - optional: --clause-id, --version-id, --category-id, --query, --include-categories
+  - optional: --ids, --detail (summary|full), --version-id, --category-id, --query, --include-categories
 - `stella clause save`
   - optional: --clause-id, --title, --category-id, --language, --description, --usage-notes, --snapshot-version
   - via `--input` only: body, expected_body, metadata
 - `stella contact check-counterparty`
-  - `--check` — cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. sanctions: all EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized. (enum: cz-insolvency, cz-vat-reliability, sanctions)
+  - `--check` — cz-insolvency: ISIR proceedings, company ID or person with full birth date. cz-vat-reliability: unreliable payer and bank accounts, tax ID or derived CZ+IČO. pl-vat-status: Polish domestic VAT registration for a NIP supplied as a tax ID. sk-vat-status, sk-tax-reliability, sk-tax-arrears: Slovak company IČO with country SK. sanctions: supported EU, UN and national lists; company ID, organization name, or person with any known birth date and nationalities. Use an advertised value; case and surrounding whitespace are normalized. (enum: cz-insolvency, cz-vat-reliability, pl-vat-status, sk-vat-status, sk-tax-reliability, sk-tax-arrears, sanctions)
+  - optional: --as-of
   - via `--input` only: subject
   - subject: type="company-id": company_id:string; type="tax-id": tax_id:string; type="person": first_name:string, last_name:string, date_of_birth?:{precision="year"|"month"|"day"}, nationality_codes?:string[]; type="organization": name:string. Example: `--input '{"subject":{"type":"company-id","company_id":"x"}}'`
 - `stella contact delete`
@@ -240,9 +245,9 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella contact list`
   - optional: --query, --type (person|organization)
 - `stella contact lookup-registry`
-  - `--registry` — Business register to query (enum: ares, brreg, companies-house, denue, edgar, gcis, krs, orsr, prh, recherche-entreprises, rpo, vies)
-  - `--query` — Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified) (string)
-  - optional: --detail (standard|full)
+  - `--registry` — Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). (enum: ares, brreg, companies-house, denue, edgar, gcis, gleif, krs, orsr, prh, recherche-entreprises, rpo, us-fdic, vies)
+  - `--query` — Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified (string)
+  - optional: --legal-jurisdiction, --location, --detail (standard|full)
 - `stella contact read`
   - `--contact-id` — Contact ID (string)
 - `stella contact save`
@@ -252,8 +257,13 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella document compare`
   - `--base-tracked-changes` — Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text. (enum: keep, accept, reject)
   - `--target-tracked-changes` — Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text. (enum: keep, accept, reject)
-  - `--output-mode` — preview compares without writing. download returns each redline as a temporary link and saves nothing to the document. version saves each redline as a derived version and needs a stored-version source. (enum: preview, download, version)
-  - optional: --mode (strict|best-effort), --granularity (word|character)
+  - optional: --mode (strict|best-effort), --granularity (word|character), --include-text, --output-mode (download|preview|version)
+  - via `--input` only: source
+  - source: type="versions": document_id:string, base_version_id:string, target_version_ids:string[]; type="previous": document_id:string, target_version_id:string; type="uploads": base_upload_id:string, target_upload_id:string. Example: `--input '{"source":{"type":"versions","document_id":"00000000-0000-4000-8000-000000000000","base_version_id":"00000000-0000-4000-8000-000000000000","target_version_ids":["00000000-0000-4000-8000-000000000000"]}}'`
+- `stella document compare-download`
+  - `--base-tracked-changes` — Tracked changes the base version already carries: accept compares its final text, keep leaves them in place, reject compares its original text. (enum: keep, accept, reject)
+  - `--target-tracked-changes` — Tracked changes the target version already carries: accept compares its final text, keep leaves them in place, reject compares its original text. (enum: keep, accept, reject)
+  - optional: --mode (strict|best-effort), --granularity (word|character), --include-text
   - via `--input` only: source
   - source: type="versions": document_id:string, base_version_id:string, target_version_ids:string[]; type="previous": document_id:string, target_version_id:string; type="uploads": base_upload_id:string, target_upload_id:string. Example: `--input '{"source":{"type":"versions","document_id":"00000000-0000-4000-8000-000000000000","base_version_id":"00000000-0000-4000-8000-000000000000","target_version_ids":["00000000-0000-4000-8000-000000000000"]}}'`
 - `stella document comparison prepare`
@@ -268,12 +278,12 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--target.url` — HTTPS link the server downloads the .docx from. A share link that opens a web page is not the file; use the direct-download form. (string)
   - optional: --base.name, --target.name
 - `stella document content`
-  - `--entity-id` — Entity ID (string)
+  - `--document-id` — Document ID (string)
 - `stella document delete`
-  - `--entity-id` — Document entity ID to delete (string)
+  - `--document-id` — Document ID to delete (string)
   - optional: --version-id
 - `stella document field set`
-  - `--entity-id` — Document entity ID whose cell to set (string)
+  - `--document-id` — Document ID whose cell to set (string)
   - `--property-id` — Property ID, as returned by list_properties (string)
   - via `--input` only: content
   - content: type="text": value:string; type="single-select": value:string|null; type="multi-select": value:string[]; type="date": value:string|null; type="int": value:integer|null, currency?:string|null. Example: `--input '{"content":{"type":"text","value":"xxxxx"}}'`
@@ -283,10 +293,13 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella document properties list`
   - `--matter-id` — Matter ID to list properties for. (string)
 - `stella document read`
-  - `--entity-id` — Document entity ID (string)
+  - `--document-id` — Document ID (string)
   - optional: --version-id, --compare-with-version-id, --include-versions, --versions-cursor
+- `stella document read-delivery-text`
+  - `--download-url` — The downloadUrl returned by a stella file tool. Use it before expiresAt. (string)
+  - `--text-cursor` — Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning. (int 0..9007199254740991)
 - `stella document save`
-  - optional: --entity-id, --matter-id, --name, --parent-id, --kind (document|folder), --move-to-root, --version-id, --label, --description
+  - optional: --download-url, --document-id, --matter-id, --name, --parent-id, --kind (document|folder), --move-to-root, --version-id, --label, --description
 - `stella feedback prepare`
   - `--kind` — bug (it behaved wrongly), idea (it could be better), missing_capability (there is no way to do this), docs (the reference or description is wrong or missing). (enum: bug, idea, missing_capability, docs)
   - `--area` — Which part of stella the report is about. (enum: matters, documents, templates, case_law, legislation, contacts, tasks, billing, chat, mcp_cli, web_app, desktop, other)
@@ -301,12 +314,12 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--approval-token` — From prepare_feedback; covers only that report. (string)
   - optional: --expected, --steps, --evidence, --context.client (mcp|cli|web|desktop|other), --context.client-version, --context.request-id, --context.route, --context.error-reference
 - `stella guidance read`
-  - `--document-id` — Guidance document id, as search_guidance returns it in documentId (string)
+  - `--guidance-id` — Guidance id, as search_guidance returns it in guidanceId (string)
 - `stella guidance search`
   - `--query` — Words to find in the guidance title or text (string)
   - optional: --authority, --jurisdiction, --kind (methodology|recommendation|opinion|faq|guideline|position|statement|inspection_report|annual_report|other), --date-from, --date-to
 - `stella invoice list`
-  - optional: --matter-id, --invoice-id, --document-type (invoice|advance|credit_note)
+  - optional: --matter-id, --ids, --detail (summary|full), --document-type (invoice|advance|credit_note)
 - `stella legislation boe-search`
   - optional: --query, --title, --department-code, --legal-range-code, --matter-code, --date-from, --date-to, --law-id, --block-id, --relation-type (modifies|modifiedBy|derogates|derogatedBy|all), --full-text
 - `stella legislation history`
@@ -336,7 +349,9 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--matter-id` — Matter ID (string)
   - optional: --contact-id, --role (opposing_party|opposing_counsel|co_counsel|witness|expert_witness|third_party|judge|mediator|other), --matter-contact-id
 - `stella matter list`
-  - optional: --matter-id, --status (active|all)
+  - optional: --ids, --detail (summary|full), --status (active|all)
+- `stella matter lookup-court-proceeding` — no flags; pass `--input` with source
+  - source: type="cz-infosoud": court:string, file_number:string; type="cz-isir": file_number:string. Example: `--input '{"source":{"type":"cz-isir","file_number":"x"}}'`
 - `stella matter remove-member`
   - `--matter-id` — Matter ID (string)
   - `--user-id` — Matter member ID (string)
@@ -350,7 +365,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella organization update-settings`
   - optional: --matter-number-pattern, --matter-number-padding, --matter-numbering-enabled, --prompt-caching-enabled, --document-processing-mode (off|searchable-text), --time-minimum-unit-minutes, --time-edit-window-days, --time-locked-through-month, --time-narrative-required, --time-zone
 - `stella playbook list`
-  - optional: --playbook-id
+  - optional: --ids, --detail (summary|full)
 - `stella playbook run`
   - `--matter-id` — Matter ID to run the playbook over. (string)
   - `--playbook-id` — Playbook id to run (string)
@@ -372,7 +387,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella task delete`
   - `--task-id` — Task entity ID to delete (string)
 - `stella task list`
-  - optional: --matter-id, --task-id, --assignee (me|any|unassigned), --date-from, --date-to, --status
+  - optional: --matter-id, --ids, --detail (summary|full), --assignee (me|any|unassigned), --date-from, --date-to, --status
 - `stella task save`
   - optional: --task-id, --matter-id, --name, --status (open|in_progress|in_review|done|cancelled), --priority (none|urgent|high|medium|low), --item-type (task|fact|issue|requirement|event), --list-id, --list-section-id, --description, --due-date, --workflow-reason, --assignee, --remove-assignee-user-id, --link-entity-id, --unlink-link-id
 - `stella template configure-fields`
@@ -382,16 +397,20 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --template-id, --name, --docx-base64, --file.download-url, --file.file-id, --file.mime-type, --file.file-name, --file <path>
 - `stella template fill`
   - `--template-id` — Template id, as returned by list_templates (string)
-  - optional: --allow-unused-values, --completion-mode (require_complete|allow_partial), --output-mode (text|docx)
+  - optional: --allow-unused-values, --completion-mode (require_complete|allow_partial), --include-text, --output-mode (text|docx)
   - via `--input` only: values
 - `stella template list`
-  - optional: --template-id
+  - optional: --ids, --detail (summary|full)
 - `stella template preview-conditions`
   - `--template-id` — Template whose AI-decided conditions to ask about, as returned by list_templates (string)
   - via `--input` only: values
 - `stella template reformat`
-  - `--entity-id` — Document entity ID to reformat (string)
+  - `--document-id` — Document ID to reformat (string)
   - optional: --version-id, --template-id, --numbering (keep_source|house_scheme), --accept-suggested-decisions, --ask-role-questions, --tracked-changes (keep|accept|reject)
+  - via `--input` only: role_decisions
+- `stella template reformat-download`
+  - `--document-id` — Document ID to reformat (string)
+  - optional: --version-id, --template-id, --numbering (keep_source|house_scheme), --accept-suggested-decisions, --ask-role-questions, --tracked-changes (keep|accept|reject), --include-text
   - via `--input` only: role_decisions
 - `stella template save-filled new-document`
   - `--template-id` — Template id, as returned by list_templates (string)
@@ -403,15 +422,15 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--template-id` — Template id, as returned by list_templates (string)
   - `--matter-id` — Matter receiving the filled DOCX. (string)
   - `--idempotency-key` — Unique retry key for this save operation; reuse it only to recover the same timed-out request (string)
-  - `--entity-id` — Existing document entity id; required only for create_version (string)
+  - `--document-id` — Existing document id; required only for create_version (string)
   - optional: --name, --completion-mode (require_complete|allow_partial)
   - via `--input` only: values
 - `stella time-entry delete`
   - `--time-entry-id` — Time entry ID to delete or write off (string)
 - `stella time-entry list`
-  - optional: --matter-id, --time-entry-id, --entity-id, --user-id, --date-from, --date-to, --status (draft|submitted|approved|billed|written_off)
+  - optional: --matter-id, --ids, --detail (summary|full), --document-id, --user-id, --date-from, --date-to, --status (draft|submitted|approved|billed|written_off)
 - `stella time-entry save`
-  - optional: --time-entry-id, --matter-id, --entity-id, --date-worked, --timezone-id, --duration-minutes, --narrative, --narrative-language, --invoice-narrative, --billable, --no-charge, --task-code, --activity-code
+  - optional: --time-entry-id, --matter-id, --document-id, --date-worked, --timezone-id, --duration-minutes, --narrative, --narrative-language, --invoice-narrative, --billable, --no-charge, --task-code, --activity-code
 - `stella usage get` — no arguments
 
 ## Exit codes

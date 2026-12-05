@@ -28,7 +28,11 @@ import {
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
-const buildCzUohsDecision = guardParser(uncheckedBuildCzUohsDecision);
+const buildCzUohsAssembly = guardParser(uncheckedBuildCzUohsDecision);
+/** A record whose every document read completed. */
+const buildCzUohsDecision = async (
+  ...args: Parameters<typeof uncheckedBuildCzUohsDecision>
+) => (await buildCzUohsAssembly(...args)).unwrap();
 const testFetchState = createTestFetch();
 const reparse = czUohsAdapter.reparseStoredRaw ?? panic("ÚOHS replay required");
 
@@ -145,6 +149,25 @@ describe("ÚOHS stored document replay", () => {
     // A row already under the printed number vouches for nothing.
     const current = await reparse(replayInput(decision));
     expect(current).not.toHaveProperty("legacyCaseNumber");
+  });
+
+  test("a record whose listing names no document rebuilds from its listing alone, without a request", async () => {
+    const listed =
+      parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
+      panic("Missing test record");
+    const record = { ...listed, dokument: [] };
+    rejectPublisherReads();
+    const decision = await buildCzUohsDecision(record);
+    expect(JSON.stringify(decision.metadata["documentAbsence"])).toBe(
+      JSON.stringify("no-document-published"),
+    );
+    const replay = await reparse(replayInput(decision));
+    if (replay.type !== "parsed") {
+      throw new Error(
+        `expected a rebuilt record, got ${JSON.stringify(replay)}`,
+      );
+    }
+    expect(JSON.stringify(replay.result)).toBe(JSON.stringify(decision));
   });
 
   test("an envelope without document objects is metadata-only and never refetches", async () => {

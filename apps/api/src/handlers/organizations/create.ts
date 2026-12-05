@@ -18,6 +18,7 @@ import { newOrganizationEvaluation } from "@/api/lib/usage/organization-access-s
 
 const createOrganization = createSafeSessionHandler(
   {
+    effect: "write",
     accountAccess: ACCOUNT_ACCESS.accountControl,
     accountScope: ORGANIZATION_CREATE_SCOPE,
     contract: "patch",

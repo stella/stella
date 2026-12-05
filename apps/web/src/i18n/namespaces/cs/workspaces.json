@@ -855,6 +855,7 @@
       "instructionsEmpty": "Žádné vlastní pokyny",
       "instructionsPlaceholder": "např. Používej české názvy složek, sdružuj podle protistrany, datum uvádět s rokem na začátku.",
       "instructionsTitle": "Pokyny pro AI",
+      "nameOnly": "{count, plural, one {# soubor posouzen jen podle názvu} few {# soubory posouzeny jen podle názvu} many {# souboru posouzeno jen podle názvu} other {# souborů posouzeno jen podle názvu}}",
       "newClientHint": "Při použití se vytvoří nový kontakt.",
       "newMatterFromDocuments": "Nový spis z dokumentů",
       "noChangesToApply": "Nejsou zde soubory ani složky k uspořádání.",
@@ -868,7 +869,21 @@
       "wasNamed": "původně {name}"
     },
     "infosoud": {
-      "title": "InfoSoud"
+      "courtsFailed": "Seznam soudů se nepodařilo načíst.",
+      "description": "Vyhledejte řízení v české soudní evidenci. Údaje z evidence se zobrazují česky.",
+      "events": "Zaznamenané události",
+      "fileNumber": "Spisová značka",
+      "fileNumberExample": "např. 21 C 123/2024",
+      "hearings": "Jednání",
+      "importAndTrack": "Importovat a sledovat",
+      "importFailed": "Údaje ze spisu se nepodařilo importovat. Zkuste to znovu.",
+      "imported": "Přidáno: {created}. Již ve spisu: {skipped}.",
+      "lookupFailed": "Řízení se nepodařilo vyhledat. Zkontrolujte spisovou značku a zkuste to znovu.",
+      "lookupRequired": "Vyberte soud a zadejte spisovou značku.",
+      "notFound": "U tohoto soudu nebylo řízení s touto spisovou značkou nalezeno.",
+      "relatedCases": "Související řízení",
+      "title": "InfoSoud",
+      "trackingDescription": "Přidejte termíny a události z InfoSoudu do tohoto spisu a průběžně je aktualizujte."
     },
     "justification": "Odůvodnění:",
     "kanban": {
@@ -1424,7 +1439,10 @@
         "week": "Týden"
       },
       "useTemplate": "Použít předvolbu…",
-      "viewSettings": "Nastavení zobrazení"
+      "viewSettings": "Nastavení zobrazení",
+      "viewSettingsFiltersActive": "Nastavení zobrazení, filtry jsou aktivní",
+      "viewSettingsFiltersAndSortActive": "Nastavení zobrazení, filtry a řazení jsou aktivní",
+      "viewSettingsSortActive": "Nastavení zobrazení, řazení je aktivní"
     },
     "visibility": {
       "adminsAndAssigned": "Administrátoři a přiřazení",

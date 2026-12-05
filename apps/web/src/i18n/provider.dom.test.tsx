@@ -23,6 +23,7 @@ const {
   applyClientDocumentLocale,
   initializeRenderedLocale,
   loadLocaleMessages,
+  selectLoadedLang,
   useI18nStore,
 } = await import("./i18n-store");
 const { defaultPresentationPrefs, parseVisitorPresentationPrefs } =
@@ -52,7 +53,7 @@ test("a late boundary hydrates the visitor snapshot before showing the live acco
     if (hydrationGate !== undefined) {
       use(hydrationGate);
     }
-    const locale = useI18nStore((state) => state.loadedLang);
+    const locale = useI18nStore(selectLoadedLang);
     return <output aria-label="late locale">{locale}</output>;
   };
   const tree = (hydrationGate?: Promise<undefined>) => (

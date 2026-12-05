@@ -52,18 +52,35 @@ export const executeIngestionCycle = async ({
   }
   const result = execution.value;
   recordPages(result.pagesProcessed);
+  const holdCheckpoint =
+    result.outcome === CYCLE_OUTCOME.COMPLETED
+      ? result.holdCheckpoint
+      : undefined;
+  const progressCursor =
+    holdCheckpoint === undefined
+      ? result.nextCursor
+      : holdCheckpoint.cursorBefore;
   const counts = {
     inserted: result.inserted,
     skipped: result.skipped,
     pagesProcessed: result.pagesProcessed,
-    cursorAdvanced: result.nextCursor !== cursorBefore,
+    ...(result.escalatedListingStopKind === undefined
+      ? {}
+      : { escalatedListingStopKind: result.escalatedListingStopKind }),
+    cursorAdvanced: progressCursor !== cursorBefore,
   };
   switch (result.outcome) {
     case CYCLE_OUTCOME.COMPLETED:
       return {
         result,
         errorMessage: null,
-        cycle: { ...counts, outcome: CYCLE_OUTCOME.COMPLETED },
+        cycle: {
+          ...counts,
+          outcome: CYCLE_OUTCOME.COMPLETED,
+          ...(holdCheckpoint === undefined
+            ? {}
+            : { holdCheckpointStopKind: holdCheckpoint.stopKind }),
+        },
       };
     case CYCLE_OUTCOME.PAUSED:
       return {

@@ -10,11 +10,13 @@ import type {
 import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type { SourceDatePolicy } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import type { SourceRetention } from "@/api/handlers/case-law/ingestion/retention/retention-sources";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
+import type { RawSourceUploadAdmission } from "@/api/lib/legal-search/raw-source-storage";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 export const CONTENTION_RECONCILIATION = {
@@ -174,6 +176,8 @@ export type DecisionRecoveryFence = {
   sourceRawS3Key: string | null;
   sourceObservationOrder: bigint | null;
   rowFingerprint: string;
+  /** Match this quarantined listing instead of a published decision. */
+  quarantineCaseNumber?: string;
 };
 
 /** A fresh observation or the exact immutable object a stored parse consumed. */
@@ -188,9 +192,13 @@ export type DecisionInputProvenance =
 
 export type ProcessDecisionAttemptOptions = {
   inputProvenance: DecisionInputProvenance;
+  /** The source's registry key (`SourceContract`). */
+  adapterKey: string;
+  rawUploadAdmission?: RawSourceUploadAdmission;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   metadataUrlSchema?: unknown;
+  datePolicy?: SourceDatePolicy | undefined;
   statedEcliIdentity: StatedEcliIdentity;
   /** See `HeldDecisionAttachment`; null for a source that does not declare one. */
   heldDecisionAttachment: HeldDecisionAttachment<string> | null;
@@ -232,12 +240,14 @@ export type ProcessDecisionAttemptOptions = {
 
 export type ProcessDecisionOptions = Omit<
   ProcessDecisionAttemptOptions,
+  | "adapterKey"
   | "inputProvenance"
   | "contentionReconciliation"
   | "corpus"
   | "judges"
   | "refresh"
   | "metadataUrlSchema"
+  | "datePolicy"
   | "statedEcliIdentity"
   | "heldDecisionAttachment"
   | "retention"

@@ -6,15 +6,19 @@ import { stopChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import { stopLocalChatTurnRun } from "@/api/handlers/chat/chat-turn-run";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import {
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
   moveQueuedChatMessageOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   chatQueuedMessageParams,
   chatThreadNotFound,
+  notQueuedMessageSender,
   queuedMessageNotFound,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
+import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
+import { othersTurnStopAuditEvent } from "@/api/handlers/chat/thread-shares/shared";
 import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -27,6 +31,7 @@ import {
 } from "@/api/lib/db/chat-queue-gate";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -54,12 +59,18 @@ type SendNowPlan =
 
 const sendQueuedChatMessageNow = createSafeRootHandler(
   config,
-  async function* ({ params: { messageId, threadId }, safeDb, session, user }) {
+  async function* ({
+    params: { messageId, threadId },
+    recordAuditEvent,
+    safeDb,
+    session,
+    user,
+  }) {
     const outcome = yield* Result.await(
       withChatRunPings(
         async (pings) =>
           await safeDb(async (tx) => {
-            const thread = await lockOwnQueueThreadOnTx({
+            const thread = await lockQueueThreadOnTx({
               organizationId: session.activeOrganizationId,
               threadId,
               tx,
@@ -69,7 +80,10 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
               return { type: "no-thread" } as const;
             }
             const queued = await tx
-              .select({ id: chatQueuedMessages.id })
+              .select({
+                id: chatQueuedMessages.id,
+                userId: chatQueuedMessages.userId,
+              })
               .from(chatQueuedMessages)
               .where(
                 and(
@@ -82,6 +96,17 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
               return (await wasSentOnTx({ id: messageId, threadId, tx }))
                 ? ({ type: "sent" } as const)
                 : ({ type: "not-found" } as const);
+            }
+            // Only its sender sends a queued message ahead: it stops the
+            // running turn, which may be someone else's.
+            if (
+              !mayActOnChatThread("sendQueuedNow", {
+                authorId: queued.at(0)?.userId ?? null,
+                callerId: user.id,
+                ownerUserId: thread.ownerUserId,
+              })
+            ) {
+              return { type: "not-sender" } as const;
             }
             const first = (
               await tx
@@ -128,6 +153,19 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
               tx,
               turnId: active.id,
             });
+            const entry =
+              stop.type === "not-found"
+                ? null
+                : othersTurnStopAuditEvent({
+                    senderUserId: stop.senderUserId,
+                    stoppedBy: user.id,
+                    threadId,
+                    turnId: active.id,
+                    workspaceId: stop.workspaceId,
+                  });
+            if (entry !== null) {
+              await recordAuditEvent(tx, entry);
+            }
             const plan: SendNowPlan = {
               type: "stop",
               executionId: stop.type === "requested" ? stop.executionId : null,
@@ -143,6 +181,8 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
         return Result.err(queuedMessageNotFound());
       case "sent":
         return Result.err(queuedMessageSent());
+      case "not-sender":
+        return Result.err(notQueuedMessageSender());
       case "planned":
         break;
       default:
@@ -150,8 +190,10 @@ const sendQueuedChatMessageNow = createSafeRootHandler(
         return panic("Unhandled send-now outcome");
     }
     // The message moved first and the hold went, whatever the turn does.
-    announceChatQueueChange({
+    await announceChatQueueChange({
       organizationId: session.activeOrganizationId,
+      roles: QUEUE_READING_ROLES,
+      threadIds: [threadId],
       userId: user.id,
     });
     const { plan } = outcome;

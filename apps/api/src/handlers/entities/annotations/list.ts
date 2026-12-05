@@ -19,6 +19,7 @@ import { listMatterDocumentAnnotations } from "@/api/lib/legal-search/reader-ann
 import { LIMITS } from "@/api/lib/limits";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "List the highlights and comments on a matter document's PDF that the " +

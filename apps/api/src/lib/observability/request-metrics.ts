@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 
-import type { AIProvider, TanStackAIProvider } from "@stll/ai-catalog";
+import type { AIProvider, OrganizationAIProvider } from "@stll/ai-catalog";
 import type { TranscriptionModelId } from "@stll/ai-catalog/transcription";
 import type {
   CaseLawResearchAnswerFailureReason,
@@ -165,8 +165,8 @@ export const emitReasoningReplayDroppedMetric = ({
   count,
   ...dimensions
 }: {
-  fromProvider: TanStackAIProvider | "unknown";
-  toProvider: TanStackAIProvider;
+  fromProvider: OrganizationAIProvider | "unknown";
+  toProvider: OrganizationAIProvider;
   reason:
     | "missing-provenance"
     | "incompatible-provenance"
@@ -623,12 +623,15 @@ export const buildCorpusProjectionUnservedMetric = ({
   countBound,
 });
 
+// `download` fetches a whole document from an outside source before it
+// answers, so its duration is measured apart from the crud latency SLO.
 export const REQUEST_CLASSES = [
   "ai",
   "crud",
   "search",
   "batch",
   "stream",
+  "download",
 ] as const;
 export type RequestClass = (typeof REQUEST_CLASSES)[number];
 
@@ -772,7 +775,7 @@ type PromptCacheMetricInput = {
   cachedInputTokens: number;
   /** Every input token of the call: uncached, cache reads and cache writes. */
   inputTokens: number;
-  provider: TanStackAIProvider;
+  provider: OrganizationAIProvider;
   surface: PromptCacheMetricSurface;
 };
 

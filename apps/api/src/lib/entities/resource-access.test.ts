@@ -77,6 +77,7 @@ test("generic handlers return the same missing response before resource details"
   let lookups = 0;
   const endpoint = createSafeRootHandler(
     {
+      effect: "read",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       permissions: { workspace: ["read"] },
@@ -112,7 +113,14 @@ test("generic handlers return the same missing response before resource details"
 test("native task schemas retain visibility annotations without publishing them", async () => {
   const { getStaticMcpToolDefinition } =
     await import("@/api/mcp/static-tool-definitions");
-  for (const name of ["list_tasks", "save_task", "delete_task"]) {
+  const taskId = "00000000-0000-4000-8000-000000000001";
+  // Each tool names the task by the input it takes: a list read by `ids`.
+  const taskInputs = {
+    list_tasks: { ids: [taskId] },
+    save_task: { task_id: taskId },
+    delete_task: { task_id: taskId },
+  };
+  for (const [name, value] of Object.entries(taskInputs)) {
     const definition = getStaticMcpToolDefinition(name);
     expect(definition).toBeDefined();
     if (definition === undefined) {
@@ -133,7 +141,7 @@ test("native task schemas retain visibility annotations without publishing them"
         inputs: [
           {
             schema: input,
-            value: { task_id: "00000000-0000-4000-8000-000000000001" },
+            value,
           },
         ],
         scopedDb: missing.scopedDb,
@@ -146,7 +154,7 @@ test("native task schemas retain visibility annotations without publishing them"
         inputs: [
           {
             schema: definition.inputSchema,
-            value: { task_id: "00000000-0000-4000-8000-000000000001" },
+            value,
           },
         ],
         scopedDb: missing.scopedDb,

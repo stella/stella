@@ -1,0 +1,11 @@
+{
+  "id": "public-read-measured",
+  "type": "full",
+  "check": [
+    "bun",
+    "--cwd=apps/api",
+    "run",
+    "test",
+    "src/tests/read-scaling/census.test.ts"
+  ]
+}

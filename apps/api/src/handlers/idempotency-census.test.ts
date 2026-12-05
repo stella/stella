@@ -334,6 +334,11 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // Setting the role a share already holds changes nothing.
+  "PATCH /v1/chat/threads/:threadId/shares/members/:userId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/chat/threads/:threadId/shares/members/:userId": {
     type: "non-replay",
     reason: "current-state",
@@ -661,6 +666,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/contacts/business-registries/checks": {
     type: "non-replay",
     reason: "read",
+  },
+  "POST /v1/contacts/business-registries/filings/deliveries": {
+    type: "non-replay",
+    reason: "external-effect",
   },
   "POST /v1/contacts/extract-from-procuracao": {
     type: "non-replay",
@@ -1805,7 +1814,7 @@ test("the create census rejects missing, unrelated and disabled replay declarati
   }
   expect(
     hasReplayConfig(`
-    const config = { idempotency: { type: "replay" } } satisfies HandlerConfig;
+    const config = { effect: "read", idempotency: { type: "replay" } } satisfies HandlerConfig;
     createSafeRootHandler(config, handler);
   `),
   ).toBe(true);
@@ -1819,7 +1828,7 @@ test("the create census rejects direct response and stream replay", () => {
   ]) {
     expect(
       hasReplayConfig(`
-      createSafeRootHandler({ idempotency: { type: "replay" } }, () => ${result});
+      createSafeRootHandler({ effect: "read", idempotency: { type: "replay" } }, () => ${result});
     `),
     ).toBe(false);
   }
@@ -1830,7 +1839,7 @@ test("the create census rejects replay of generated credentials", () => {
     expect(() =>
       hasReplayConfig(`
       const access = { type: "internal", reason: "provider_secret" };
-      const config = {
+      const config = { effect: "read",
         idempotency: { type: "replay" },
         mcp: access,
       } satisfies HandlerConfig;

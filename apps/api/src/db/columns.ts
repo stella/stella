@@ -10,30 +10,35 @@ import type { SealedTextScope } from "@/api/lib/db/sealed-text";
 import { openText, sealText } from "@/api/lib/db/sealed-text";
 
 /**
+ * How a sealed column parses its plaintext into the branded `T` it holds.
+ * `read` parses what a reader gets back: a value it refuses fails the read,
+ * and it must still admit every row stored under older rules. `write` parses
+ * a new or rewritten value: everything `read` requires, and any invariant
+ * added since that older rows may break and readers handle.
+ */
+export type SealedTextAdmission<T extends string> = {
+  read: (plaintext: string) => Result<T, Error>;
+  write: (plaintext: string) => Result<T, Error>;
+};
+
+/**
  * A text column holding a secret sealed under `scope`: every write through
  * Drizzle seals the value and every read opens it, so the database never
  * receives the plaintext and no reader can skip the envelope. A value that
  * cannot be sealed or opened fails the statement; select this column only
- * where the secret is needed. `admit` checks the plaintext on both sides:
- * a value it refuses is neither stored nor handed to a reader. `admitWrite`
- * adds checks for new writes only, for an invariant rows stored before it
- * may break and readers handle.
+ * where the secret is needed. `admission` parses the plaintext on both sides,
+ * so the column holds only the `T` its parser produces, and a value written
+ * around the types (an untyped adapter write) is refused at run time too.
  */
-export const sealedText = (
+export const sealedText = <T extends string>(
   scope: SealedTextScope,
-  {
-    admit = Result.ok,
-    admitWrite = Result.ok,
-  }: {
-    admit?: (plaintext: string) => Result<string, Error>;
-    admitWrite?: (plaintext: string) => Result<string, Error>;
-  } = {},
+  admission: SealedTextAdmission<T>,
 ) =>
-  customType<{ data: string; driverData: string }>({
+  customType<{ data: T; driverData: string }>({
     dataType: () => "text",
     toDriver: (value) => {
-      const sealed = admit(value)
-        .andThen(admitWrite)
+      const sealed = admission
+        .write(value)
         .andThen((admitted) => sealText(scope, admitted));
       if (Result.isError(sealed)) {
         throw sealed.error;
@@ -41,7 +46,7 @@ export const sealedText = (
       return sealed.value;
     },
     fromDriver: (value) => {
-      const opened = openText(scope, value).andThen(admit);
+      const opened = openText(scope, value).andThen(admission.read);
       if (Result.isError(opened)) {
         throw opened.error;
       }

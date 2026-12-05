@@ -140,6 +140,7 @@ describe("handler content delivery", () => {
           });
           const endpoint = createSafePublicHandler(
             {
+              effect: "read",
               contract: "patch",
               accountAccess: ACCOUNT_ACCESS.sandbox,
               cache: { kind: "none" },
@@ -212,6 +213,7 @@ describe("handler content delivery", () => {
           });
           const endpoint = createSafePublicHandler(
             {
+              effect: "read",
               contract: "patch",
               accountAccess: ACCOUNT_ACCESS.sandbox,
               cache: { kind: "none" },
@@ -275,6 +277,7 @@ describe("handler content delivery", () => {
         for (const receipt of ["recorded", "missing"] as const) {
           const endpoint = createSafePublicHandler(
             {
+              effect: "read",
               contract: "patch",
               accountAccess: ACCOUNT_ACCESS.sandbox,
               cache: { kind: "none" },

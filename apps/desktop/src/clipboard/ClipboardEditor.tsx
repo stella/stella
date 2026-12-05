@@ -47,6 +47,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
@@ -554,7 +555,7 @@ const RichTextArea = memo(
       return (
         <div
           aria-label={label}
-          className="clipboard-rich-editor clipboard-html bg-card ring-border focus:ring-ring min-h-0 flex-1 overflow-y-auto rounded-[22px] p-5 text-sm leading-6 tab-4 ring-1 outline-none ring-inset focus:ring-2"
+          className="clipboard-rich-editor clipboard-html bg-card ring-border focus:ring-ring min-h-0 flex-1 overflow-y-auto rounded-[22px] p-5 text-sm leading-6 wrap-anywhere tab-4 ring-1 outline-none ring-inset focus:ring-2"
           contentEditable
           dir="auto"
           onInput={onInput}
@@ -700,10 +701,11 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
     const stopListening = subscribeDesktopEvent({
       event: CLIPBOARD_HISTORY_CHANGED_EVENT,
       handler: loadContext,
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorRead,
+          ...rejectionReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
         });
       },
@@ -1293,10 +1295,11 @@ const ClipboardEditorWindow = () => {
         }
         setSession(payload);
       },
-      onError: () => {
+      onError: (rejection) => {
         reportDesktopError({
           code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
           operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorRead,
+          ...rejectionReason(rejection),
           window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
         });
       },

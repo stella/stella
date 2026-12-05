@@ -18,6 +18,7 @@ import {
  */
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "Read the calling user's current usage budget state: which budget " +

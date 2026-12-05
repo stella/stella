@@ -16,6 +16,7 @@ cd apps/api
 bun run eval:create-document
 bun run eval:create-document -- --models claude-haiku-4-5-20251001,openrouter::google/gemini-2.5-flash --runs 3
 bun run eval:create-document -- --scenario en-nda --json /tmp/out.json --sources-dir /tmp/sources
+bun run eval:playbook-builder -- --models gpt-5.6-luna --scenario 'discovery@*'
 ```
 
 Model ids take the `provider::modelId` form or a bare id resolved through
@@ -47,27 +48,42 @@ await runEvalCli({
 ```
 
 Every harness eval takes `--models a,b`, `--runs n` (1 to 20), `--scenario
-id` and `--json path`. An eval that needs a flag of its own declares it
-(`flags: ["sources-dir"]`) and reads the value in `run`; an eval with no
-default models runs only with an explicit `--models` list. The JSON holds one
+id` and `--json path`. A `*` in the scenario id stands for any text and
+selects a group (`--scenario '*@chat'`); quote it so the shell leaves it
+alone. An eval that needs a flag of its own declares it
+(`flags: ["sources-dir"]`) and reads the value in `run`; `checkFlags` rejects
+a bad value once, before any run starts. An eval with no
+default models runs only with an explicit `--models` list. An eval that
+defines `rescore` also takes `--rescore path`: the harness reads a file
+`--json` wrote and has the eval score each recorded run again, with no model
+call, so a change to the scoring or to the code under test can be measured
+against runs already paid for. Only files the shared harness wrote are read:
+a `--json` file a template-authoring run wrote before it moved onto the
+harness is not accepted and the eval must be run again. The JSON holds one
 record per run in the same shape for every eval (`evalId`, `modelId`,
 `scenarioId`, `repeat`, `outcome`, `issues`, `latencyMs`, `usage`, `detail`)
-plus a per-model summary. A run that could not be scored exits non-zero.
+plus a per-model summary. Stdout carries only the report; progress and
+anything a library logs go to stderr. A run that could not be scored exits
+non-zero.
 
 A scenario is data, and scoring is code in the eval: a scenario holds only
 values JSON can hold (a pattern is its source and flags, not a `RegExp`), and
 the eval's `run` function decides what they mean. The compiler holds `detail`
-to the same rule.
+to the same rule. Three evals keep code beside their scenarios. The
+`playbook-builder.ts` scenarios carry their scripted answers and checks as
+functions (`lib/playbook-builder-scenarios.ts`). The `agent-orientation.ts`
+and `template-authoring.ts` scenarios hold only an id; the task behind it, with
+its request and its argument checks, is code in the eval file.
 
 Resolve models with `resolveModelTargets` (`lib/org-model-targets.ts`) when
 the code under test picks its model by role, or `resolveChatModelTargets`
 (`lib/chat-model-targets.ts`) when the eval calls `chat()` itself. Both read
 the provider keys in `.env` and accept the same model ids.
 
-On the harness so far: `extraction.ts`, `suggest-changes-precision.ts`,
-`graph-tools.ts`, `template-fill.ts` and `create-document-drafting.ts`. The
-other evals still carry their own command line (`--task` instead of
-`--scenario`).
+On the harness: `extraction.ts`, `suggest-changes-precision.ts`,
+`graph-tools.ts`, `template-fill.ts`, `create-document-drafting.ts`,
+`playbook-clause-extraction.ts`, `playbook-authoring.ts`,
+`playbook-builder.ts`, `template-authoring.ts` and `agent-orientation.ts`.
 
 Outside the harness for good: the `-local` evals, which call no provider (a
 person runs the prompts through a local agent and the script scores the
@@ -112,23 +128,31 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   `configure_template_fields`: the right `{{markers}}` in the right
   paragraphs, one configuration entry per field, and no grammar trap
   (unprefixed item paths, `this.`, bracket indexing, per-language path
-  variants, inline block markers)? Scores the four steps separately.
+  variants, inline block markers)? Scores the four steps separately; a run
+  passes when all four hold and nothing else is wrong, and its issues name
+  each defect list that is not empty. One more scenario, `syntax-quiz`, asks
+  the grammar questions with no document. `--rescore` replays the recorded
+  tool calls of an earlier run through the same save, configure and fill
+  path.
 - `playbook-authoring.ts`: can a model drive `save_playbook` from its schema
   and description alone: the tier ladder, `extract` versus `graded`, severity
   values, `source_id` to change a position and its absence to add one, sending
   only what changed, and recovering from a duplicate-issue refusal and a stale
   `expected_updated_at`? Calls run through the production tool pipeline over an
-  in-memory store. Run a small model beside a large one. Its behavior tier
-  (`--tier behavior`) activates the shipped `playbook-builder` skill and
-  answers `ask-user` from a script: does the model ask side, governing law,
+  in-memory store. Run a small model beside a large one. A run passes when
+  all four steps hold: accepted, saved, minimal, untouched.
+- `playbook-builder.ts`: with the shipped `playbook-builder` skill active and
+  `ask-user` answered from a script, does the model ask side, governing law,
   and language before drafting, search only matters the user named, read only
   the contracts the user confirmed, ask only where the contracts disagree,
   set `scope.perspective` only for a side that maps to one, save one
   position first and later ones in groups of at most five, and never resend
   an unchanged position? A scenario's follow-up messages run as later turns
   over the conversation so far, so a user who declines contracts and asks for
-  their matters mid-flow is scored too. Each scenario runs on two surfaces
-  (`--surface mcp|chat`): the matter reads as direct MCP tools, and as the
+  their matters mid-flow is scored too. Each scenario runs on two surfaces,
+  as `<scenario>@mcp` and `<scenario>@chat` (`--scenario 'discovery@*'` for
+  one scenario on both, `--scenario '*@chat'` for one surface): the matter
+  reads as direct MCP tools, and as the
   chat surface, where they are `external_*` functions inside the real
   `execute_typescript` and `discover_tools` tools, the reads the skill's
   frontmatter documents are stubbed up front as chat stubs them, the
@@ -147,8 +171,9 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   least one, and a scenario with nothing to pick (no contracts, or attached
   ones, which have no document id) stores none. On the chat surface the
   playbook read and the save run through chat's ref mediation, so a source is
-  a document ref there and an id on the MCP surface. The
-  behavior tier is a pass criterion on `gpt-5.6-luna` and `gpt-6-sol`;
+  a document ref there and an id on the MCP surface. A run
+  passes when it has no defects. The eval is a pass criterion on
+  `gpt-5.6-luna` and `gpt-6-sol`;
   `gpt-5.4-mini` stays in the default set to track the floor, not to gate.
 - `extraction.ts`: does the structured-extraction path (`generateWorkflowData`)
   match ground truth across text, date, int, and select fields, and does it
@@ -157,8 +182,10 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   the extraction, to the verdict, does a model-graded position get the expected
   verdict from an answer that covers every term of its rules, does a term the
   contract never states come back empty rather than as prose, and does a
-  constraint position still read a number? Scored on `gpt-5.6-luna` and
-  `gpt-6-sol`.
+  constraint position still read a number? A scenario is one contract: a run
+  extracts every case of that contract in one request, as a production run
+  does, and passes when every case passes; the per-case scores are in the
+  JSON record. Scored on `gpt-5.6-luna` and `gpt-6-sol`.
 - `e2e/playbook-journey.ts`: the same path end to end, through the HTTP API of a
   running stack. It saves a playbook with a position per check kind, runs it
   from the table and from the review panel on two fixture contracts (a long
@@ -192,7 +219,11 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   built from real material, and every result, outside the repository.
 - `agent-orientation.ts`: given stella's MCP tool list or CLI skill, does a
   model pick the right tool or command and arguments for a natural-language
-  task, scored without executing anything?
+  task, scored without executing anything? Each task runs on two surfaces, as
+  `<task>@mcp` and `<task>@cli` (`--scenario '*@mcp'` for one surface); a task
+  that only exists on the MCP connection has no `@cli` scenario. A run
+  passes when the call is right, or when the model correctly says the surface
+  cannot do the task; the verdict column says which.
 - `site-notes-local.ts`: can an agent keep its research-website notes through
   `read_site_notes` and `save_site_notes`: read before the first step on a
   website with notes, confirm a note that worked, replace or remove one the

@@ -5,6 +5,7 @@ import { createTimeEntryHandler } from "@/api/lib/billing/time-entry-insert";
 
 const createTimeEntry = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     idempotency: { type: "replay" },
     description:

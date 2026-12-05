@@ -3,12 +3,18 @@
 //!
 //! Ported from screenpipe's crates/screenpipe-a11y/src/incognito/titles.rs at commit 892199f7 (MIT, see NOTICE).
 //! Ported from screenpipe's crates/screenpipe-a11y/src/tree/macos.rs at commit 892199f7 (MIT, see NOTICE).
-use crate::{activity::ActivityDetailsAccess, foreground_app::ForegroundApp};
+use crate::{
+  activity::ActivityDetailsAccess,
+  activity_scoped_exclusions::{self, ScopedExclusion},
+  foreground_app::ForegroundApp,
+};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Ordered so that combining decisions keeps the strictest one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CapturedWindowPrivacy {
   #[default]
   Ordinary,
+  ScopedExclusion,
   Private,
 }
 
@@ -254,6 +260,7 @@ fn is_private_window_identifier(owner: WindowOwner, identifier: &str) -> bool {
       .any(|marker| identifier.contains(marker))
 }
 
+#[cfg(test)]
 const PRIVATE: WindowDetails = WindowDetails {
   privacy: CapturedWindowPrivacy::Private,
   window_title: None,
@@ -266,23 +273,58 @@ pub(crate) fn sanitized_details(
   title: Option<String>,
   document: Option<String>,
 ) -> WindowDetails {
+  finish_capture(
+    owner,
+    window_privacy(owner, title.as_deref(), None, "", &[]),
+    title,
+    document,
+    None,
+  )
+}
+
+fn window_privacy(
+  owner: WindowOwner,
+  raw_title: Option<&str>,
+  window_identifier: Option<&str>,
+  app_identifier: &str,
+  rules: &[ScopedExclusion],
+) -> CapturedWindowPrivacy {
   if owner == WindowOwner::PasswordManager {
-    return WindowDetails::default();
+    return CapturedWindowPrivacy::Ordinary;
   }
-  // Check the complete caption before truncating it: a privacy marker can be
-  // beyond the storage limit. No URL is accepted as a document by the wrapper.
-  if title
-    .as_deref()
-    .is_some_and(|title| is_private_window(owner, title))
+  if raw_title.is_some_and(|title| is_private_window(owner, title))
+    || window_identifier
+      .is_some_and(|identifier| is_private_window_identifier(owner, identifier))
   {
-    return PRIVATE;
+    return CapturedWindowPrivacy::Private;
+  }
+  if activity_scoped_exclusions::hides_details(
+    rules,
+    app_identifier,
+    raw_title.filter(|title| !title.trim().is_empty()),
+  ) {
+    return CapturedWindowPrivacy::ScopedExclusion;
+  }
+  CapturedWindowPrivacy::Ordinary
+}
+
+fn finish_capture(
+  owner: WindowOwner,
+  privacy: CapturedWindowPrivacy,
+  title: Option<String>,
+  document: Option<String>,
+  browser_host: Option<String>,
+) -> WindowDetails {
+  if privacy != CapturedWindowPrivacy::Ordinary || owner == WindowOwner::PasswordManager
+  {
+    return WindowDetails {
+      privacy,
+      ..WindowDetails::default()
+    };
   }
   WindowDetails {
-    privacy: CapturedWindowPrivacy::Ordinary,
-    // Kept in the comparable form, so a changed unread count or unsaved
-    // marker neither splits the segment nor is stored, then scrubbed of
-    // credentials and account numbers before the storage limit, so none is
-    // cut into a part that no longer reads as one.
+    privacy,
+    // Clean decorations and scrub credentials before applying the storage cap.
     window_title: title.as_deref().and_then(|value| {
       crate::activity_scrub::kept_title(&crate::activity_titles::normalized_title(
         owner, value,
@@ -291,20 +333,23 @@ pub(crate) fn sanitized_details(
     document: document
       .as_deref()
       .and_then(crate::activity_scrub::kept_document),
-    browser_host: None,
+    browser_host,
   }
 }
 
 #[cfg(any(test, target_os = "macos", target_os = "windows"))]
-fn browser_window_allows_page(title: Option<&str>, identifier: Option<&str>) -> bool {
-  title.is_some_and(|title| !is_private_window(WindowOwner::Browser, title))
-    && !identifier
-      .is_some_and(|id| is_private_window_identifier(WindowOwner::Browser, id))
+fn allows_metadata(
+  owner: WindowOwner,
+  privacy: CapturedWindowPrivacy,
+  title: Option<&str>,
+) -> bool {
+  privacy == CapturedWindowPrivacy::Ordinary
+    && (owner != WindowOwner::Browser || title.is_some())
 }
 
 /// The title and privacy classification for consumers such as dictation.
 pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
-  read_window(owner, process_id, true, false).unwrap_or_default()
+  read_window(owner, process_id, false, "", &[]).unwrap_or_default()
 }
 
 /// The window within bounded platform calls, or `None` if it did not answer.
@@ -322,27 +367,32 @@ pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetai
 fn read_window(
   owner: WindowOwner,
   process_id: i64,
-  titles_allowed: bool,
   read_document_metadata: bool,
+  app_identifier: &str,
+  rules: &[ScopedExclusion],
 ) -> Option<WindowDetails> {
   #[cfg(any(target_os = "macos", target_os = "windows"))]
   {
+    // Only a browser's identifier can name a private window, so no other
+    // app's window pays for the extra read. A password manager's window is
+    // never read.
+    let mut privacy = CapturedWindowPrivacy::Ordinary;
     let details = stella_desktop_macos::capture_activity_window(
       process_id,
-      titles_allowed && owner != WindowOwner::PasswordManager,
-      read_document_metadata,
-      (owner == WindowOwner::Browser).then_some(browser_window_allows_page),
+      owner != WindowOwner::PasswordManager,
+      owner == WindowOwner::Browser,
+      |title, identifier| {
+        privacy = window_privacy(owner, title, identifier, app_identifier, rules);
+        read_document_metadata && allows_metadata(owner, privacy, title)
+      },
     )?;
-    if details
-      .window_identifier
-      .as_deref()
-      .is_some_and(|identifier| is_private_window_identifier(owner, identifier))
-    {
-      return Some(PRIVATE);
-    }
-    let mut captured = sanitized_details(owner, details.window_title, details.document);
-    captured.browser_host = details.browser_host;
-    Some(captured)
+    Some(finish_capture(
+      owner,
+      privacy,
+      details.window_title,
+      details.document,
+      details.browser_host,
+    ))
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
   Some(WindowDetails::default())
@@ -351,31 +401,45 @@ fn read_window(
 /// The foreground app's window details, or `None` when the read failed.
 pub fn capture(
   foreground: &ForegroundApp,
-  include_details: bool,
   browser_titles_enabled: bool,
+  app_identifier: &str,
+  rules: &[ScopedExclusion],
 ) -> Option<WindowDetails> {
+  let owner = WindowOwner::of(
+    foreground.identifier.as_deref().unwrap_or(""),
+    &foreground.name,
+  );
+  if !browser_titles_enabled && owner == WindowOwner::Browser {
+    return Some(WindowDetails::default());
+  }
   #[cfg(any(target_os = "macos", target_os = "windows"))]
-  {
-    let owner = if include_details {
-      WindowOwner::of(
-        foreground.identifier.as_deref().unwrap_or(""),
-        &foreground.name,
-      )
-    } else {
-      WindowOwner::Other
-    };
-    read_window(
-      owner,
-      i64::from(foreground.process_id),
-      include_details && (browser_titles_enabled || owner != WindowOwner::Browser),
-      true,
-    )
-  }
+  let process_id = i64::from(foreground.process_id);
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+  let process_id = 0;
+  hide_unreadable_details(
+    read_window(owner, process_id, true, app_identifier, rules),
+    app_identifier,
+    rules,
+  )
+}
+
+fn hide_unreadable_details(
+  details: Option<WindowDetails>,
+  app_identifier: &str,
+  rules: &[ScopedExclusion],
+) -> Option<WindowDetails> {
+  if details.as_ref().is_none_or(|details| {
+    details.privacy == CapturedWindowPrivacy::Ordinary && details.window_title.is_none()
+  }) && activity_scoped_exclusions::hides_details(rules, app_identifier, None)
   {
-    let _ = (foreground, include_details, browser_titles_enabled);
-    Some(WindowDetails::default())
+    // An answered, app-only sample prevents the recorder from carrying
+    // earlier details for the same window into this one.
+    return Some(WindowDetails {
+      privacy: CapturedWindowPrivacy::ScopedExclusion,
+      ..WindowDetails::default()
+    });
   }
+  details
 }
 
 pub fn access_status(enabled: bool) -> ActivityDetailsAccess {
@@ -435,16 +499,114 @@ mod tests {
 
   #[test]
   fn page_reads_require_a_title_and_reject_private_titles_and_identifiers() {
-    assert!(browser_window_allows_page(Some("Matter list"), None));
-    assert!(!browser_window_allows_page(None, None));
-    assert!(!browser_window_allows_page(
-      Some("Matter list — Incognito"),
-      None
-    ));
-    assert!(!browser_window_allows_page(
+    let allows = |title, identifier| {
+      let owner = WindowOwner::Browser;
+      allows_metadata(
+        owner,
+        window_privacy(owner, title, identifier, "", &[]),
+        title,
+      )
+    };
+    assert!(allows(Some("Matter list"), None));
+    assert!(!allows(None, None));
+    assert!(!allows(Some("Matter list — Incognito"), None));
+    assert!(!allows(
       Some("Matter list"),
       Some("bigIncognitoBrowserWindow-2"),
     ));
+  }
+
+  #[test]
+  fn scoped_exclusions_gate_metadata_and_drop_all_detail_before_cleanup_and_scrubbing()
+  {
+    let path = "/Spisy/Plna_moc_rc_855210-1239.docx";
+    for (app, owner, raw_title, keyword, document, host) in [
+      (
+        "winword.exe",
+        WindowOwner::Word,
+        "Dodatek - Word",
+        "- Word",
+        Some(path),
+        None,
+      ),
+      (
+        "com.apple.safari",
+        WindowOwner::Browser,
+        "Osobni\u{301} (3) - Pošta",
+        "OSOBNÍ (3)",
+        None,
+        Some("mail.invalid"),
+      ),
+      (
+        "chrome.exe",
+        WindowOwner::Browser,
+        "[4] RČ 855210/1239 - Pošta",
+        "855210/1239",
+        None,
+        Some("mail.invalid"),
+      ),
+    ] {
+      let rule = ScopedExclusion::new(
+        &crate::foreground_app::AppExclusion::new(app, app).unwrap(),
+        keyword,
+      )
+      .unwrap();
+      let ordinary = finish_capture(
+        owner,
+        CapturedWindowPrivacy::Ordinary,
+        Some(raw_title.into()),
+        document.map(str::to_owned),
+        host.map(str::to_owned),
+      );
+      assert!(ordinary.window_title.is_some());
+      assert_eq!(ordinary.browser_host.as_deref(), host);
+      if document.is_some() {
+        assert_eq!(
+          ordinary.document.as_deref(),
+          Some("/Spisy/Plna_moc_rc_[redacted].docx")
+        );
+      }
+      assert!(!activity_scoped_exclusions::hides_details(
+        std::slice::from_ref(&rule),
+        app,
+        ordinary.window_title.as_deref()
+      ));
+      let privacy = window_privacy(owner, Some(raw_title), None, app, &[rule]);
+      assert_eq!(privacy, CapturedWindowPrivacy::ScopedExclusion);
+      assert!(!allows_metadata(owner, privacy, Some(raw_title)));
+      assert_eq!(
+        finish_capture(
+          owner,
+          privacy,
+          Some(raw_title.into()),
+          document.map(str::to_owned),
+          host.map(str::to_owned)
+        ),
+        WindowDetails {
+          privacy: CapturedWindowPrivacy::ScopedExclusion,
+          ..WindowDetails::default()
+        },
+      );
+    }
+  }
+
+  #[test]
+  fn scoped_exclusions_make_an_unreadable_title_an_app_only_sample() {
+    let app =
+      crate::foreground_app::AppExclusion::new("com.apple.safari", "Safari").unwrap();
+    let rules = [ScopedExclusion::new(&app, "Osobní").unwrap()];
+    let owner = WindowOwner::Browser;
+    let privacy = window_privacy(owner, None, None, &app.identifier, &rules);
+    assert_eq!(privacy, CapturedWindowPrivacy::ScopedExclusion);
+    assert!(!allows_metadata(owner, privacy, None));
+
+    let protected = hide_unreadable_details(None, &app.identifier, &rules)
+      .expect("an unreadable title is answered with an app-only sample");
+    assert_eq!(protected.privacy, CapturedWindowPrivacy::ScopedExclusion);
+    assert!(protected.window_title.is_none());
+    assert!(protected.document.is_none());
+    assert!(protected.browser_host.is_none());
+    assert!(hide_unreadable_details(None, "com.google.chrome", &rules).is_none());
   }
 
   #[test]

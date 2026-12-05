@@ -240,6 +240,9 @@ export const acquireSourceRawArtifact = async ({
         });
   } catch (error) {
     signal?.throwIfAborted();
+    if (rawWrites.window.admission !== undefined) {
+      throw error;
+    }
     return rawWriteFailed(error);
   }
 };

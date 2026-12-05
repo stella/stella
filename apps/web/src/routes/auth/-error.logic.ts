@@ -4,7 +4,7 @@ import type { PendingTextKey } from "@/components/pending-text";
 
 /** Sign-in errors the page answers by signing in with an emailed code. */
 const CODE_RECOVERY_TITLES = {
-  account_not_linked: "auth.signIn",
+  account_not_linked: "session.signIn",
   [AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE]: "auth.emailConfirmation.title",
 } as const satisfies Record<string, PendingTextKey>;
 

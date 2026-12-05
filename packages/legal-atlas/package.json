@@ -75,6 +75,10 @@
       "types": "./src/runners/registry.ts",
       "import": "./src/runners/registry.ts"
     },
+    "./provision-path-schema": {
+      "types": "./src/provision-path-schema.ts",
+      "import": "./src/provision-path-schema.ts"
+    },
     "./sk-provision-citation-profile": {
       "types": "./src/sk-provision-citation-profile.ts",
       "import": "./src/sk-provision-citation-profile.ts"
@@ -122,6 +126,10 @@
     "./link-recall": {
       "types": "./src/link-recall.ts",
       "import": "./src/link-recall.ts"
+    },
+    "./reference-blob": {
+      "types": "./src/reference-blob.ts",
+      "import": "./src/reference-blob.ts"
     }
   },
   "scripts": {
@@ -139,6 +147,7 @@
     "@stll/errors": "workspace:*",
     "@stll/legal-ast": "workspace:*",
     "@stll/locales": "workspace:*",
+    "@stll/sha256": "workspace:^",
     "@stll/text-normalize": "workspace:*",
     "@stll/time": "0.4.3",
     "better-result": "catalog:",
@@ -146,7 +155,6 @@
   },
   "devDependencies": {
     "@stll/property-testing": "workspace:*",
-    "@stll/sha256": "workspace:^",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:",
     "fast-check": "catalog:"

@@ -13,6 +13,7 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description: "Create a document number series in the active organization.",
   permissions: { organizationSettings: ["update"] },

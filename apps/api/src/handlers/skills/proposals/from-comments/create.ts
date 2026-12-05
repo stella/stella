@@ -65,6 +65,7 @@ const fromCommentsBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: {
     type: "handler",

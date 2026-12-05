@@ -15,7 +15,7 @@ covered by one, or through `read_capability` or
 A capability id is its handler path under `apps/api/src/handlers/`, joined
 with `.`: `<domain>[.<resource>…].<action>`. The action is one word:
 a canonical verb (`list`, `get`, `create`, `update`, `delete`)
-or a domain verb (`add`, `approve`, `archive`, `cancel`, `check`, `clear`, `clip`, `clone`, `compare`, `confirm`, `convert`, `copy`, `count`, `diff`, `discover`, `discard`, `download`, `duplicate`, `export`, `fill`, `generate`, `import`, `install`, `link`, `lookup`, `move`, `pause`, `place`, `prefill`, `prepare`, `preview`, `release`, `remove`, `rename`, `reorder`, `replace`, `resolve`, `return`, `restore`, `resume`, `retry`, `revert`, `review`, `revoke`, `rewrite`, `run`, `search`, `split`, `start`, `stop`, `suggest`, `summarize`, `sync`, `transcribe`, `transition`, `unarchive`, `unlink`, `upload`, `upsert`, `void`).
+or a domain verb (`add`, `approve`, `archive`, `cancel`, `check`, `clear`, `clip`, `clone`, `compare`, `confirm`, `convert`, `copy`, `count`, `diff`, `discover`, `discard`, `download`, `duplicate`, `export`, `fill`, `generate`, `import`, `install`, `link`, `lookup`, `move`, `pause`, `place`, `prefill`, `prepare`, `preview`, `release`, `remove`, `rename`, `reorder`, `replace`, `resolve`, `return`, `restore`, `resume`, `retry`, `revert`, `review`, `revoke`, `rewrite`, `run`, `search`, `split`, `start`, `stop`, `suggest`, `summarize`, `sync`, `transcribe`, `transition`, `translate`, `unarchive`, `unlink`, `upload`, `upsert`, `void`).
 A compound action is a nested resource: `clauses.categories.create`, not
 `clauses.categories-create`.
 
@@ -131,6 +131,8 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | --- | --- | --- | --- | --- |
 | `contacts.bulk.delete` | write, destructive | stella:contacts_write | — | generic invoke → `stella capability contacts bulk-delete` |
 | `contacts.business-registries.check` | read | stella:read | — | curated tool `check_counterparty` |
+| `contacts.business-registries.filings.deliveries.create` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-deliveries-create` |
+| `contacts.business-registries.filings.list` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-list` |
 | `contacts.business-registries.lookup` | read | stella:read | — | curated tool `lookup_business_registry` |
 | `contacts.create` | write | stella:contacts_write | — | curated tool `save_contact` |
 | `contacts.delete` | write, destructive | stella:contacts_write | — | curated tool `delete_contact` |
@@ -385,6 +387,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `matters.anonymization-terms.list` | read | stella:read | — | generic invoke → `stella capability matters anonymization-terms-list` |
 | `matters.archive` | write | stella:matters_write | — | covered by `save_matter` |
 | `matters.cells.retry` | write | stella:matters_write | — | generic invoke → `stella capability matters cells-retry` |
+| `matters.cells.translate` | write | stella:documents_write | — | generic invoke → `stella capability matters cells-translate` |
 | `matters.contacts.create` | write | stella:matters_write | — | curated tool `link_matter_contact` |
 | `matters.contacts.delete` | write, destructive | stella:matters_write | — | covered by `link_matter_contact` |
 | `matters.contacts.list` | read | stella:read | — | covered by `list_matters` |
@@ -725,7 +728,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `templates.fields.suggest` | write | stella:templates | — | generic invoke → `stella capability templates fields-suggest` |
 | `templates.fill` | write | stella:templates | — | curated tool `fill_template` |
 | `templates.fills.create` | write | stella:documents_write, stella:templates | — | covered by `save_filled_template` |
-| `templates.fills.download` | write | stella:templates | — | covered by `fill_template` |
+| `templates.fills.download` | read | stella:templates | — | covered by `fill_template` |
 | `templates.fills.preview` | read | stella:templates | — | covered by `fill_template` |
 | `templates.from-style-set.create` | write | stella:templates | — | generic invoke → `stella capability templates from-style-set-create` |
 | `templates.from-styles.create` | write | stella:templates | — | not runnable over the generic transport: requires a file in `styleSource`, which JSON cannot carry. style-sets.from-editor.create then templates.from-style-set.create covers part of this: the styles must be declared as settings rather than extracted from a DOCX |
@@ -851,12 +854,12 @@ mechanics, and similar), not gaps in coverage.
 
 | Reason | Count |
 | --- | --- |
-| account_lifecycle | 6 |
+| account_lifecycle | 7 |
 | agent_autonomy_ceiling | 2 |
 | assistant_chat | 28 |
 | auth_plumbing | 54 |
 | billing_ui | 1 |
-| chat_thread_ui | 40 |
+| chat_thread_ui | 41 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 27 |
@@ -873,5 +876,5 @@ mechanics, and similar), not gaps in coverage.
 | search_ui | 23 |
 | session_token_exchange | 23 |
 | ui_navigation_state | 14 |
-| upload_mechanics | 38 |
+| upload_mechanics | 39 |
 | url_preview | 2 |

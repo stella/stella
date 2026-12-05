@@ -41,6 +41,7 @@ import {
 } from "@/api/lib/sse";
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "none",
@@ -150,6 +151,7 @@ const createResumeHandler = (
       safeDb(async (tx) => {
         const [storedTurn] = await tx
           .select({
+            senderUserId: chatTurns.userId,
             ownerUserId: chatThreads.userId,
             workspaceId: chatThreads.workspaceId,
             runId: chatTurns.runId,
@@ -202,9 +204,10 @@ const createResumeHandler = (
       persistedWorkspaceId: record.workspaceId,
       scope,
     });
-    // A reader follows the answer; what the owner's session resumes or
-    // answers (pending approvals, owner-only events) stays the owner's.
-    const readerView = record.ownerUserId !== user.id;
+    // A reader follows the answer; what the turn's sender resumes or answers
+    // (pending approvals, sender-only events) stays theirs: the owner too
+    // follows a co-worker's turn as a reader.
+    const readerView = record.senderUserId !== user.id;
     if (
       record.status === "accepted" ||
       (record.status === "running" && record.runId === null)
@@ -292,11 +295,13 @@ const createResumeHandler = (
           abortController: new AbortController(),
         }),
         memberSessionStreamBinding({ session, user }),
-        readerView
-          ? {
+        // Anyone who follows it through a share, a co-worker on their own
+        // turn too, keeps the stream only while they still read the thread.
+        record.ownerUserId === user.id
+          ? null
+          : {
               holds: readerStillReads(liveReaderDb(reader), reader, threadId),
-            }
-          : null,
+            },
       ),
     );
   };

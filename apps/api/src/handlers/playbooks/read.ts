@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
@@ -136,17 +136,24 @@ type ListPlaybookDefinitionsProps = {
     limit?: number;
     cursor?: string;
   };
+  /** Keep the page to these playbooks. */
+  ids?: readonly SafeId<"playbookDefinition">[] | undefined;
 };
 
 export const listPlaybookDefinitionsHandler = async function* ({
   safeDb,
   organizationId,
   query,
+  ids,
 }: ListPlaybookDefinitionsProps) {
   const limit = normalizeTenantPageLimit(
     query.limit ?? LIMITS.playbookDefinitionsPageSizeDefault,
   );
   const conditions = [eq(playbookDefinitions.organizationId, organizationId)];
+
+  if (ids !== undefined) {
+    conditions.push(inArray(playbookDefinitions.id, [...ids]));
+  }
 
   if (query.cursor) {
     const cursor = decodePlaybookDefinitionCursor(query.cursor);

@@ -11,25 +11,30 @@ import {
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { readChatTurnView } from "@/api/handlers/chat/chat-turn-persistence";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
-import { lockOwnQueueThreadOnTx } from "@/api/handlers/chat/queue/chat-queue-store";
+import { lockQueueThreadOnTx } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   clearSteeredQueuedMessageOnTx,
   markSteeredQueuedMessageOnTx,
   steeredMessageIdOf,
 } from "@/api/handlers/chat/queue/steered-message";
+import { steerTextOf } from "@/api/handlers/chat/turns/steer-text";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { usableWorkspaceIds } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Hand a message to a turn of one of your chat threads while it runs on " +
     "your computer, so the turn goes on with it instead of stopping. " +
-    "Idempotent on `inputId`. `queued`: the computer was handed the " +
+    "Idempotent on `inputId`. `text` is read the way a sent message's " +
+    "text is, and the turn is handed what it reads as; text that reads " +
+    "as nothing is a 422. `queued`: the computer was handed the " +
     "message, and the turn's stream says whether its harness took it. " +
     "`source`: `composer` for a message just written, or `queued` with " +
     "the `revision` read for the queued message `inputId`, which leaves " +
@@ -90,7 +95,7 @@ const markQueuedSteer = async ({
       return Result.ok("unqueued");
     case CHAT_LOCAL_RUN_STEER_SOURCE.queued:
       return await safeDb(async (tx) =>
-        (await lockOwnQueueThreadOnTx({
+        (await lockQueueThreadOnTx({
           organizationId,
           threadId,
           tx,
@@ -117,7 +122,14 @@ const markQueuedSteer = async ({
  */
 const steerChatTurn = createSafeRootHandler(
   config,
-  async function* ({ body, params, safeDb, session, user }) {
+  async function* ({
+    body,
+    getAccessibleWorkspaces,
+    params,
+    safeDb,
+    session,
+    user,
+  }) {
     const { threadId, turnId } = params;
     const turn = yield* Result.await(
       readChatTurnView({ safeDb, threadId, turnId, userId: user.id }),
@@ -134,6 +146,16 @@ const steerChatTurn = createSafeRootHandler(
     if (turn.status !== "running") {
       return answer({ type: "refused", reason: "turn_not_running" });
     }
+    // Read before anything is marked, so words the turn cannot be handed
+    // leave the queued message as it was.
+    const text = yield* steerTextOf(
+      body.text,
+      usableWorkspaceIds(
+        yield* Result.await(
+          Result.tryPromise(async () => await getAccessibleWorkspaces()),
+        ),
+      ),
+    );
     const organizationId = session.activeOrganizationId;
     const id = steeredMessageIdOf(body.inputId);
     const marked = yield* Result.await(
@@ -165,7 +187,7 @@ const steerChatTurn = createSafeRootHandler(
       owner: { userId: user.id, organizationId },
       chat: { threadId, turnId },
       inputId: body.inputId,
-      text: body.text,
+      text,
     });
     // A refused steer reached no computer, so no report settles its mark. A
     // store failure may still have queued the command; its report does.
@@ -177,7 +199,7 @@ const steerChatTurn = createSafeRootHandler(
       yield* Result.await(
         safeDb(async (tx) => {
           if (
-            (await lockOwnQueueThreadOnTx({
+            (await lockQueueThreadOnTx({
               organizationId,
               threadId,
               tx,

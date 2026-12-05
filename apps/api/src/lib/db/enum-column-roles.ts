@@ -213,6 +213,7 @@ export const ENUM_COLUMN_ROLES = {
     chat_reasoning_effort: ATTRIBUTE,
   },
   chat_thread_shares: {
+    role: ATTRIBUTE,
     target_kind: ATTRIBUTE,
   },
   chat_tool_grants: {
@@ -707,6 +708,10 @@ export const ENUM_COLUMN_ROLES = {
   },
   search_projection_repair_queue: {
     kind: ATTRIBUTE,
+  },
+  security_email_log: {
+    kind: ATTRIBUTE,
+    outcome: ATTRIBUTE,
   },
   session: {
     refresh_mode: ATTRIBUTE,

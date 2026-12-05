@@ -65,6 +65,7 @@ const listTemplatePacksQuerySchema = v.object({
 });
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   description:
     "List the template packs bundled with this deployment, ranked for the " +

@@ -53,7 +53,16 @@ describe("CopyButton", () => {
         onCopy={copy}
       />,
     );
-    expect(markup).toContain('class="hidden sm:grid"');
+    expect(markup).toContain(
+      'class="justify-items-start text-start hidden sm:grid"',
+    );
+  });
+
+  test("keeps the shorter label beside the glyph, at the cell's inline start", () => {
+    const markup = renderToStaticMarkup(
+      <CopyButton copiedLabel="Copied" label="Copy the link" onCopy={copy} />,
+    );
+    expect(markup).toContain('class="grid justify-items-start text-start"');
   });
 });
 

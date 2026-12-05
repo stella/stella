@@ -3,11 +3,13 @@ import * as v from "valibot";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
-import { secureDocumentResponse } from "@/api/lib/secure-document-response";
+import { fileDeliveryTextQuery } from "@/api/lib/file-delivery/delivery";
+import { callerDownloadSource } from "@/api/lib/s3-presign";
 import { fillByIdLogic } from "@/api/lib/templates/fill-by-id-logic";
-import { OCTET_STREAM_MIME_TYPE } from "@/api/mime-types";
+import { deliverTemplateFill } from "@/api/lib/templates/fill-delivery";
 
 const fillByIdBodySchema = v.object({
   values: jsonObjectSchema,
@@ -18,6 +20,7 @@ const fillByIdBodySchema = v.object({
 
 const fillByIdQuerySchema = v.object({
   format: v.exactOptional(v.picklist(["docx", "pdf"])),
+  ...fileDeliveryTextQuery,
 });
 
 const fillByIdParamsSchema = v.object({
@@ -25,12 +28,13 @@ const fillByIdParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
   contentDelivery: { type: "audited" },
   description:
-    "Fill a stored template and return the finished document as DOCX (the " +
-    "default) or PDF. values is an object mapping each field path to its value; " +
+    "Fill a stored template and return an expiring download for the finished DOCX (the " +
+    "default) or PDF, plus fill diagnostics. values maps each field path to its value; " +
     "clauseOverrides replaces a clause slot's body for this fill only. " +
     "Registry lookups, formulas, composite fields, AI-drafted fields, and " +
     "conditional sections resolve server-side. Use " +
@@ -38,19 +42,8 @@ const config = {
     "of downloading it, and templates.fills.preview to see the text without " +
     "producing a file.",
   permissions: { template: ["use"] },
-  access: "write",
-  mcp: { type: "covered", by: "fill_template" },
-  transport: {
-    type: "file-response",
-    // Octet-stream on the wire regardless of the rendered format; see
-    // OCTET_STREAM_MIME_TYPE.
-    response: { mediaTypes: [OCTET_STREAM_MIME_TYPE] },
-    alternative: {
-      type: "complete",
-      via: ["templates.fills.create"],
-      note: "same stored template and values, with the filled document saved into a matter and its entity id returned instead of the bytes",
-    },
-  },
+  access: "read",
+  mcp: { type: "covered", by: "fill_template", readClass: "tenant" },
   params: fillByIdParamsSchema,
   body: fillByIdBodySchema,
   query: fillByIdQuerySchema,
@@ -67,13 +60,8 @@ const fillTemplateById = createSafeRootHandler(
     body,
     query,
     recordAuditEvent,
+    request,
   }) {
-    // fillByIdLogic returns the resolved document as data (body, content
-    // type, filename), not a Response: the capability-catalog exporter
-    // statically scans each handler module's own source for a file-like
-    // construction, so the actual secureDocumentResponse(...) call — the
-    // thing that makes this endpoint's declared file-response transport
-    // true — has to live here, not in the delegated lib module.
     const filled = yield* yield* fillByIdLogic({
       safeDb,
       scopedDb,
@@ -84,7 +72,20 @@ const fillTemplateById = createSafeRootHandler(
       query,
       recordAuditEvent,
     });
-    return Result.ok(secureDocumentResponse(filled));
+    const delivered = yield* Result.await(
+      deliverTemplateFill({
+        filled,
+        organizationId: session.activeOrganizationId,
+        readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+        scopedDb,
+        signal: request.signal,
+        source: callerDownloadSource(session),
+        userId: user.id,
+        includeText: query.include_text,
+        textCursor: query.text_cursor,
+      }),
+    );
+    return Result.ok(delivered);
   },
 );
 

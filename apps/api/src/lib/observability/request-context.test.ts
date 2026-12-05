@@ -78,7 +78,7 @@ const createReceiptServer = ({
         "/ping": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async () => {
               if (beforeRequest !== undefined) {
                 await beforeRequest();

@@ -79,47 +79,54 @@ const getDevApiOrigin = (port: number | undefined): string => {
   return `http://127.0.0.1:${String(port)}`;
 };
 
-const seedStatusEndpoint = defineEndpoint.member({}, () => seedStatus);
+const seedStatusEndpoint = defineEndpoint.member(
+  { effect: "unverified" },
+  () => seedStatus,
+);
 
-const startSeed = defineEndpoint.member({}, ({ session, user }) => {
-  const orgId = session.activeOrganizationId;
-  const userId = user.id;
-  if (!seedInFlight) {
-    const startedAt = Temporal.Now.instant().toString({
-      fractionalSecondDigits: 3,
-    });
-    seedStatus = { status: "running", startedAt };
-    seedInFlight = (async () => {
-      try {
-        const { seed } = await import("../../../scripts/seed-dev");
-        await seed(orgId, userId);
-        seedStatus = {
-          status: "succeeded",
-          startedAt,
-          finishedAt: Temporal.Now.instant().toString({
-            fractionalSecondDigits: 3,
-          }),
-        };
-      } catch (error: unknown) {
-        seedStatus = {
-          status: "failed",
-          startedAt,
-          finishedAt: Temporal.Now.instant().toString({
-            fractionalSecondDigits: 3,
-          }),
-          message: getErrorMessage(error),
-        };
-      } finally {
-        seedInFlight = null;
-      }
-    })();
-  }
+const startSeed = defineEndpoint.member(
+  { effect: "write" },
+  ({ session, user }) => {
+    const orgId = session.activeOrganizationId;
+    const userId = user.id;
+    if (!seedInFlight) {
+      const startedAt = Temporal.Now.instant().toString({
+        fractionalSecondDigits: 3,
+      });
+      seedStatus = { status: "running", startedAt };
+      seedInFlight = (async () => {
+        try {
+          const { seed } = await import("../../../scripts/seed-dev");
+          await seed(orgId, userId);
+          seedStatus = {
+            status: "succeeded",
+            startedAt,
+            finishedAt: Temporal.Now.instant().toString({
+              fractionalSecondDigits: 3,
+            }),
+          };
+        } catch (error: unknown) {
+          seedStatus = {
+            status: "failed",
+            startedAt,
+            finishedAt: Temporal.Now.instant().toString({
+              fractionalSecondDigits: 3,
+            }),
+            message: getErrorMessage(error),
+          };
+        } finally {
+          seedInFlight = null;
+        }
+      })();
+    }
 
-  return seedStatus;
-});
+    return seedStatus;
+  },
+);
 
 const firmKnowledgeStatus = defineEndpoint.member(
   {
+    effect: "unverified",
     query: v.object({
       jobId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
     }),
@@ -137,6 +144,7 @@ const firmKnowledgeStatus = defineEndpoint.member(
 // upload path to get derivatives and extraction.
 const startFirmKnowledgeSeed = defineEndpoint.member(
   {
+    effect: "write",
     body: v.optional(
       v.object({
         incompleteMatterMode: v.optional(
@@ -258,7 +266,7 @@ const startFirmKnowledgeSeed = defineEndpoint.member(
 );
 
 const cleanOrganization = defineEndpoint.member(
-  {},
+  { effect: "write" },
   async ({ scopedDb, session }) => {
     const orgId = session.activeOrganizationId;
 
@@ -312,13 +320,16 @@ const cleanOrganization = defineEndpoint.member(
   },
 );
 
-const rebuildSearch = defineEndpoint.member({}, async ({ session }) => {
-  await getSearchMaintenance().rebuildIndex(session.activeOrganizationId);
-  await rebuildSupplementalSearchIndex(session.activeOrganizationId);
-  return { ok: true };
-});
+const rebuildSearch = defineEndpoint.member(
+  { effect: "write" },
+  async ({ session }) => {
+    await getSearchMaintenance().rebuildIndex(session.activeOrganizationId);
+    await rebuildSupplementalSearchIndex(session.activeOrganizationId);
+    return { ok: true };
+  },
+);
 
-const clearCache = defineEndpoint.member({}, () => {
+const clearCache = defineEndpoint.member({ effect: "write" }, () => {
   rmSync(VITE_CACHE_DIR, { recursive: true, force: true });
   return { ok: true };
 });
@@ -335,8 +346,14 @@ export const devRoute = routes(
     "/rebuild-search": { POST: rebuildSearch },
     "/clear-cache": { POST: clearCache },
     "/public-law-connection": {
-      GET: defineEndpoint.member({}, readPublicLawConnection),
-      POST: defineEndpoint.member({}, startPublicLawConnection),
+      GET: defineEndpoint.member(
+        { effect: "unverified" },
+        readPublicLawConnection,
+      ),
+      POST: defineEndpoint.member(
+        { effect: "write" },
+        startPublicLawConnection,
+      ),
     },
   },
   { prefix: "/dev", deployment: { type: "local-dev" } },
@@ -346,7 +363,10 @@ export const devRoute = routes(
 // flow needs them). server.ts registers them only when local development
 // access is open; the gate answers 404 for any other caller of the module.
 const lastOtp = defineEndpoint.public(
-  { query: v.object({ email: v.pipe(v.string(), v.maxLength(320)) }) },
+  {
+    effect: "unverified",
+    query: v.object({ email: v.pipe(v.string(), v.maxLength(320)) }),
+  },
   ({ query }) => {
     const otp = readDevOtp(query.email);
     if (!otp) {

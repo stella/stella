@@ -243,13 +243,16 @@ pub use shell_windows::is_transient_shell_window_class;
 #[cfg(target_os = "macos")]
 mod activation;
 #[cfg(target_os = "macos")]
-pub use activation::{ActivationReturn, return_activation};
+pub use activation::{
+  ActivationRequest, ActivationReturn, EditingWindow, EditingWindowActivation,
+  InputActivationMonitor, install_input_activation, return_activation,
+};
 
 #[cfg(target_os = "macos")]
 mod park;
 #[cfg(target_os = "macos")]
 pub use park::{
-  disable_occlusion_detection, is_panel_presented, observe_panel_deactivation,
-  park_window, prepare_transient_overlay, present_activating_window, present_key_panel,
-  present_passive_overlay,
+  disable_occlusion_detection, editing_window_activation, is_panel_presented,
+  observe_panel_deactivation, park_window, prepare_transient_overlay,
+  present_activating_window, present_key_panel, present_passive_overlay,
 };

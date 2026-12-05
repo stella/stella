@@ -30,6 +30,7 @@ export {
   buildCourtMapFromEntries,
   classifyCourtCode,
   isCourtCode,
+  isPragueDistrictCourtsGroup,
   normalizeCourtQuery,
   resolveCourtCodeAlias,
   resolveCourtCode,
@@ -72,6 +73,7 @@ export {
   formatSpisZnCompact,
   parseSpisZn,
   splitSpisZnAndCourtQuery,
+  SPIS_ZN_WITHOUT_COURT_PATTERN,
   toInfoSoudRequestBody,
 } from "./spis-zn.js";
 export { parseInfoSoudDate, parseInfoSoudDateTime } from "./temporal.js";

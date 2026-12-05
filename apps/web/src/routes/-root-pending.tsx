@@ -8,7 +8,12 @@ import {
   DefaultPendingComponent,
   PENDING_STATUS_PROPS,
 } from "@/components/route-components";
-import { useI18nStore } from "@/i18n/i18n-store";
+import {
+  selectLoadedLang,
+  selectRenderedMessages,
+  useI18nStore,
+} from "@/i18n/i18n-store";
+import { intlErrorHandlers } from "@/i18n/intl-errors";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { matchedAppFrameScope } from "@/routes/-app-frame-scope";
 import { selectAppFrame } from "@/routes/-app-frame.logic";
@@ -27,10 +32,15 @@ import {
 // The request-local message snapshot is also restored before the browser
 // hydrates, so wrapping labels have the same geometry on both first paints.
 const LocalizedStandalonePending = ({ view }: { view: RouteComponent }) => {
-  const locale = useI18nStore((state) => state.loadedLang);
-  const messages = useI18nStore((state) => state.messages);
+  const locale = useI18nStore(selectLoadedLang);
+  const messages = useI18nStore(selectRenderedMessages);
   return (
-    <IntlProvider locale={locale} messages={messages} timeZone="UTC">
+    <IntlProvider
+      locale={locale}
+      messages={messages}
+      timeZone="UTC"
+      {...intlErrorHandlers(locale)}
+    >
       <PendingTextIntlScope formattingLocale={locale}>
         <PendingViewOf view={view} />
       </PendingTextIntlScope>

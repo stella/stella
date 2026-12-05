@@ -454,6 +454,7 @@ const TABLE_CLASSIFICATIONS = {
   searchHistoryOwners: FORMAT_SCOPE_EXCLUSION,
   searchHistoryTombstones: FORMAT_SCOPE_EXCLUSION,
   searchProjectionRepairQueue: FORMAT_SCOPE_EXCLUSION,
+  securityEmailLog: FORMAT_SCOPE_EXCLUSION,
   sellerProfiles: "included",
   serviceOAuthClients: FORMAT_SCOPE_EXCLUSION,
   sharepointConnections: FORMAT_SCOPE_EXCLUSION,

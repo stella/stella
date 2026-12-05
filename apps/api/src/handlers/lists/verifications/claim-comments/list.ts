@@ -21,6 +21,7 @@ import { listReaderAnnotationsHandler } from "@/api/lib/legal-search/reader-anno
 import { LIMITS } from "@/api/lib/limits";
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },
   description:

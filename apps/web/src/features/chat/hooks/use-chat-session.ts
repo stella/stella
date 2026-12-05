@@ -115,6 +115,7 @@ import type {
   UserMessageEditOutcome,
 } from "@/components/chat/user-message-edit.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
+import type { OlderPageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import { queryView } from "@/lib/query-view.logic";
 import "@/components/chat/create-document-draft-inspector";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -251,8 +252,19 @@ type CreateDocumentMatterSuccess = Extract<
   { entityId: string }
 >;
 
+/** The way out a refused send offers on its notice, if the refusal has one. */
+export type ChatSendRefusalAction = (
+  refusal: APIError,
+) => { label: string; onClick: () => void } | undefined;
+
 type UseChatSessionOptions = {
   exceptionScope: HandlerExceptionScope;
+  /**
+   * A refused send's way out, beside its notice: a shared chat's co-worker
+   * offered "Continue in my own chat" when the send would bring in a matter
+   * someone in the chat cannot open.
+   */
+  sendRefusalAction?: ChatSendRefusalAction | undefined;
   chat: ChatRuntime;
   conversationId: string;
   getDocxEditRepresentation?:
@@ -391,6 +403,7 @@ export const useChatSession = ({
   threadRef,
   timingSurface,
   workspaceId,
+  sendRefusalAction,
 }: UseChatSessionOptions) => {
   const t = useTranslations();
   const { activeOrganizationId: organizationId, id: userId } =
@@ -673,6 +686,9 @@ export const useChatSession = ({
   // auto-trigger is suppressed (see ChatThreadMessages) so a still-visible
   // sentinel cannot loop the request. Cleared on a manual retry or a re-seed.
   const [loadOlderError, setLoadOlderError] = useState(false);
+  // Who wrote each older page loaded since the last seed, for a shared
+  // thread: the thread read names only its newest page.
+  const [olderAuthors, setOlderAuthors] = useState<OlderPageAuthors>([]);
   const [seededChat, setSeededChat] = useState(chat);
   const isLoadingOlderRef = useRef(false);
   const olderCursorRef = useRef(olderCursor);
@@ -686,6 +702,7 @@ export const useChatSession = ({
   const seededChatRef = useRef(chat);
   if (seededChat !== chat) {
     setSeededChat(chat);
+    setOlderAuthors([]);
     setOlderCursor(initialOlderCursor);
     setIsLoadingOlder(false);
     setLoadOlderError(false);
@@ -781,6 +798,10 @@ export const useChatSession = ({
         messages: prepend,
       });
       setMessages([...prepend, ...current]);
+    }
+    if (older.authorship.type === "shared") {
+      const { authors } = older.authorship;
+      setOlderAuthors((known) => [...authors, ...known]);
     }
     olderCursorRef.current = older.olderCursor;
     setOlderCursor(older.olderCursor);
@@ -968,14 +989,21 @@ export const useChatSession = ({
       const refusal = chatRefusal(refused);
       const copy = chatErrorTranslationKey(refused);
       if (refusal !== null) {
-        notifyUserError(refusal, refusal.message);
+        const action = sendRefusalAction?.(refusal);
+        notifyUserError(
+          refusal,
+          refusal.message,
+          action === undefined
+            ? {}
+            : { action: { label: action.label, onClick: action.onClick } },
+        );
       } else if (copy === "chat.sendError") {
         notifyUserError(refused, t(copy));
       } else {
         notifyUserProblem(t(copy));
       }
     },
-    [t],
+    [sendRefusalAction, t],
   );
 
   // A new chat's first message was sent before the page existed (the landing
@@ -2565,6 +2593,7 @@ export const useChatSession = ({
     error,
     messages,
     loadOlder,
+    olderAuthors,
     olderCursor,
     isLoadingOlder,
     loadOlderError,

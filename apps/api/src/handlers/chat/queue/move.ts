@@ -3,14 +3,18 @@ import * as v from "valibot";
 
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import {
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
   moveQueuedChatMessageOnTx,
+  queuedMessageSenderOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   chatQueuedMessageParams,
   chatThreadNotFound,
+  notQueuedMessageSender,
   queuedMessageNotFound,
 } from "@/api/handlers/chat/queue/shared";
+import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
@@ -18,6 +22,7 @@ import { ringChatQueue } from "@/api/lib/chat/chat-queue-doorbell";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -44,20 +49,37 @@ const moveQueuedChatMessage = createSafeRootHandler(
   }) {
     const moved = yield* Result.await(
       safeDb(async (tx) => {
-        const thread = await lockOwnQueueThreadOnTx({
+        const thread = await lockQueueThreadOnTx({
           organizationId: session.activeOrganizationId,
           threadId,
           tx,
           userId: user.id,
         });
-        return thread === undefined
-          ? undefined
-          : await moveQueuedChatMessageOnTx({
-              beforeId,
-              id: messageId,
-              threadId,
-              tx,
-            });
+        if (thread === undefined) {
+          return undefined;
+        }
+        // Its sender or the thread's owner moves a queued message.
+        const sender = await queuedMessageSenderOnTx({
+          id: messageId,
+          threadId,
+          tx,
+        });
+        if (
+          sender !== undefined &&
+          !mayActOnChatThread("moveQueued", {
+            authorId: sender,
+            callerId: user.id,
+            ownerUserId: thread.ownerUserId,
+          })
+        ) {
+          return "not-sender" as const;
+        }
+        return await moveQueuedChatMessageOnTx({
+          beforeId,
+          id: messageId,
+          threadId,
+          tx,
+        });
       }),
     );
     if (moved === undefined) {
@@ -66,8 +88,13 @@ const moveQueuedChatMessage = createSafeRootHandler(
     if (moved === "not-found") {
       return Result.err(queuedMessageNotFound());
     }
-    announceChatQueueChange({
+    if (moved === "not-sender") {
+      return Result.err(notQueuedMessageSender());
+    }
+    await announceChatQueueChange({
       organizationId: session.activeOrganizationId,
+      roles: QUEUE_READING_ROLES,
+      threadIds: [threadId],
       userId: user.id,
     });
     ringChatQueue(threadId);

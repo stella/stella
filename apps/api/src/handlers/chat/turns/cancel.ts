@@ -7,6 +7,7 @@ import {
 } from "@/api/handlers/chat/chat-turn-persistence";
 import { stopLocalChatTurnRun } from "@/api/handlers/chat/chat-turn-run";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
+import { othersTurnStopAuditEvent } from "@/api/handlers/chat/thread-shares/shared";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
@@ -20,9 +21,11 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 const LOCAL_STOP_SETTLE_WAIT_MS = 10_000;
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
-    "Stop a turn of one of your chat threads. Idempotent: the answer is the " +
+    "Stop a turn of a chat thread you own or work in, whoever sent it. " +
+    "Idempotent: the answer is the " +
     "turn as it now stands. 200 when the turn is settled, by this request or " +
     "before it (a turn that completed first stays completed); 202 when the " +
     "turn still runs and its owner will settle it as stopped. A turn outside " +
@@ -61,14 +64,41 @@ const STOP_ACCEPTED_STATUS = 202;
 
 const cancelChatTurn = createSafeRootHandler(
   config,
-  async function* ({ params: { threadId, turnId }, safeDb, set, user }) {
+  async function* ({
+    params: { threadId, turnId },
+    recordAuditEvent,
+    safeDb,
+    set,
+    user,
+  }) {
+    // Whoever may write the thread may stop its turn, its owner or any
+    // co-worker, whoever's message started it; the stop is recorded with
+    // who asked for it when it ends someone else's turn.
     const stop = yield* Result.await(
       withChatRunPings(
         async (pings) =>
-          await safeDb(
-            async (tx) =>
-              await stopChatTurnOnTx({ pings, threadId, tx, turnId }),
-          ),
+          await safeDb(async (tx) => {
+            const stopped = await stopChatTurnOnTx({
+              pings,
+              threadId,
+              tx,
+              turnId,
+            });
+            const entry =
+              stopped.type === "not-found"
+                ? null
+                : othersTurnStopAuditEvent({
+                    senderUserId: stopped.senderUserId,
+                    stoppedBy: user.id,
+                    threadId,
+                    turnId,
+                    workspaceId: stopped.workspaceId,
+                  });
+            if (entry !== null) {
+              await recordAuditEvent(tx, entry);
+            }
+            return stopped;
+          }),
       ),
     );
     switch (stop.type) {
@@ -87,7 +117,12 @@ const cancelChatTurn = createSafeRootHandler(
           localRun === null
             ? stop.turn
             : yield* Result.await(
-                readChatTurnView({ safeDb, threadId, turnId, userId: user.id }),
+                readChatTurnView({
+                  safeDb,
+                  threadId,
+                  turnId,
+                  userId: stop.senderUserId,
+                }),
               );
         if (turn === null) {
           return Result.err(turnNotFound());

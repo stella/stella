@@ -1,16 +1,35 @@
-import type { RouteBreadcrumb } from "@/routes/-route-presentation";
+import type {
+  RouteBreadcrumb,
+  RouteSearchView,
+} from "@/routes/-route-presentation";
 
 type BreadcrumbMatch = {
   routeId: string;
+  /** The match's validated search; only a search view reads it. */
+  search?: unknown;
   staticData: {
     presentation?: {
       breadcrumb: RouteBreadcrumb;
       parent?: Extract<RouteBreadcrumb, { type: "label" }>;
+      searchView?: RouteSearchView;
     };
   };
 };
 
-export const declaredBreadcrumbs = (matches: readonly BreadcrumbMatch[]) =>
+/** A crumb the trail draws: a route's declared crumb, or its open view. */
+export type DeclaredBreadcrumb =
+  | Exclude<RouteBreadcrumb, { type: "inherit" } | { type: "none" }>
+  | { type: "search-view"; view: RouteSearchView["view"] };
+
+/** Whether the match's search holds the param that opens its view. */
+const searchViewOpen = (search: unknown, param: string): boolean =>
+  typeof search === "object" &&
+  search !== null &&
+  Reflect.get(search, param) !== undefined;
+
+export const declaredBreadcrumbs = (
+  matches: readonly BreadcrumbMatch[],
+): { decision: DeclaredBreadcrumb; key: string }[] =>
   matches.flatMap((match) => {
     const presentation = match.staticData.presentation;
     if (presentation === undefined) {
@@ -20,11 +39,19 @@ export const declaredBreadcrumbs = (matches: readonly BreadcrumbMatch[]) =>
     if (decision.type === "inherit" || decision.type === "none") {
       return [];
     }
+    const searchView = presentation.searchView;
+    const openView: DeclaredBreadcrumb | null =
+      searchView !== undefined && searchViewOpen(match.search, searchView.param)
+        ? { type: "search-view", view: searchView.view }
+        : null;
     return [
       ...(presentation.parent === undefined
         ? []
         : [{ decision: presentation.parent, key: `${match.routeId}:parent` }]),
       { decision, key: match.routeId },
+      ...(openView === null
+        ? []
+        : [{ decision: openView, key: `${match.routeId}:search-view` }]),
     ];
   });
 

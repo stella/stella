@@ -2,7 +2,12 @@ import type { DragEvent, ReactNode, Ref } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { HistoryIcon, MoveToSideIcon, NewChatIcon } from "@stll/ui/icons";
+import {
+  HistoryIcon,
+  MoveToSideIcon,
+  NewChatIcon,
+  UsersIcon,
+} from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { ConversationPending } from "@/components/ai-elements/conversation.pending";
@@ -33,7 +38,10 @@ export const CHAT_THREAD_TRANSCRIPT_CLASS = cn(
 /** The header's "move to side" control, which narrow screens leave out. */
 export const CHAT_THREAD_MOVE_TO_SIDE_CLASS = "hidden md:inline-flex";
 
-/** The header's "new chat" label: read aloud on narrow screens, shown on wide. */
+/**
+ * The label of a labelled header button ("share", "new chat"): read aloud on
+ * narrow screens, shown on wide.
+ */
 export const CHAT_THREAD_NEW_CHAT_LABEL_CLASS = "sr-only md:not-sr-only";
 
 type ChatThreadShellProps = {
@@ -119,7 +127,8 @@ export const ChatThreadShell = ({
           No bottom padding: the block hugs the pane bottom so the glass
           veil behind the tray reaches the bottom edge with no unblurred
           strip of transcript beneath the status row. The tray's `p-2`
-          keeps the composer breathing inside the veil. */}
+          keeps the composer breathing inside the veil; on a phone the
+          status row sits closer to the bottom edge. */}
       <div
         className={cn(
           CHAT_COMPOSER_COLUMN_CLASS_NAME,
@@ -130,7 +139,7 @@ export const ChatThreadShell = ({
         {aboveComposer}
         {/* The shared glass veil fills this `relative isolate` tray, so the
             floating status-row text stays readable over the transcript. */}
-        <div className="relative isolate p-2">
+        <div className="relative isolate p-2 max-md:pb-1" data-composer-tray="">
           <ComposerVeil />
           {composer}
         </div>
@@ -151,6 +160,12 @@ const ChatThreadHeaderActionsPending = () => (
     </ButtonFace>
     <ButtonFace size="icon-sm" variant="ghost">
       <HistoryIcon className="size-4" />
+    </ButtonFace>
+    <ButtonFace size="sm" variant="ghost">
+      <UsersIcon />
+      <span className={CHAT_THREAD_NEW_CHAT_LABEL_CLASS}>
+        <PendingText barClassName="w-10" id="chat.share.action" />
+      </span>
     </ButtonFace>
     <ButtonFace size="sm" variant="ghost">
       <NewChatIcon />

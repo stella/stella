@@ -1,4 +1,3 @@
-import { Temporal } from "temporal-polyfill/full";
 // Shared HTTP scaffold for registry adapters.
 //
 // Every adapter's client hand-rolled the same three mechanical steps:
@@ -21,6 +20,7 @@ import {
   observeRegistryRequest,
   type RegistryRequestObservation,
 } from "./request-observer.js";
+import { parseRetryAfterMs } from "./retry-after.js";
 
 /** Default per-request timeout. Every adapter used 10s. */
 export const DEFAULT_REGISTRY_TIMEOUT_MS = 10_000;
@@ -177,35 +177,6 @@ export const registryFetch = async <T>(
     wrapParseError: (cause) => options.wrapParseError(response, cause),
     wrapShapeError: () => options.wrapShapeError(response),
   });
-};
-
-/**
- * Parse a `Retry-After` header into milliseconds. Supports both the
- * delta-seconds form (`Retry-After: 120`) and the HTTP-date form
- * (`Retry-After: Wed, 21 Oct 2026 07:28:00 GMT`). Returns `null` when
- * the header is absent or unparseable, and never returns a negative
- * value.
- *
- * Single-homed here so a future retry layer (see
- * `RegistryRateLimitedError.retryAfterMs`) has one place to read the
- * budget; no adapter retries today.
- */
-export const parseRetryAfterMs = (response: Response): number | null => {
-  const header = response.headers.get("retry-after");
-  if (!header) {
-    return null;
-  }
-  const trimmed = header.trim();
-  if (/^\d+$/u.test(trimmed)) {
-    return Number(trimmed) * 1000;
-  }
-  // HTTP-date is IMF-fixdate rather than an ISO Temporal grammar. Date is the
-  // platform parser for this legacy protocol form.
-  const dateMs = new Date(trimmed).getTime();
-  if (Number.isNaN(dateMs)) {
-    return null;
-  }
-  return Math.max(dateMs - Temporal.Now.instant().epochMilliseconds, 0);
 };
 
 export type RateLimitedErrorOptions = {

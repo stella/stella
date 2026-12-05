@@ -108,6 +108,7 @@ export const discoverHandler = async ({
 };
 
 const config = {
+  effect: "unverified",
   contract: "patch",
   contentDelivery: {
     type: "none",

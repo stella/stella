@@ -106,22 +106,57 @@ export const AI_PROVIDERS = [
 
 export type AIProvider = (typeof AI_PROVIDERS)[number];
 
-const AI_PROVIDER_ADAPTER_KIND = {
-  google: "tanstack",
-  openrouter: "tanstack",
-  openai: "tanstack",
-  azure_foundry: "custom",
-  anthropic: "tanstack",
-  bedrock: "tanstack",
-  mistral: "tanstack",
-  openai_compatible: "custom",
-  huggingface: "custom",
-} as const satisfies Record<AIProvider, "custom" | "tanstack">;
+/**
+ * Providers stella stores and lists but runs nothing on. The list only
+ * shrinks: the `ai-providers-without-runtime` ratchet metric counts its
+ * entries, so adding one needs a reviewed allowance. A member leaves it by
+ * gaining a runtime (its row in `AI_PROVIDER_RUNTIME`) or by leaving
+ * `AI_PROVIDERS`.
+ */
+export const AI_PROVIDERS_WITHOUT_RUNTIME = [
+  "openai_compatible",
+  "huggingface",
+] as const;
+
+export type AIProviderWithoutRuntime =
+  (typeof AI_PROVIDERS_WITHOUT_RUNTIME)[number];
+
+/**
+ * How stella runs each provider, total over `AI_PROVIDERS`. `catalog`
+ * providers serve the curated model catalog below. `deployment` providers run
+ * the organization's own deployments, validated when the organization saves
+ * them: the catalog offers, prices and describes none of them by name.
+ * `without-runtime` is legal only for the members of
+ * `AI_PROVIDERS_WITHOUT_RUNTIME`, so deleting a provider's runtime fails here
+ * until the provider leaves `AI_PROVIDERS` or enters that ratcheted list.
+ */
+export const AI_PROVIDER_RUNTIME = {
+  google: "catalog",
+  openrouter: "catalog",
+  openai: "catalog",
+  azure_foundry: "deployment",
+  anthropic: "catalog",
+  bedrock: "catalog",
+  mistral: "catalog",
+  openai_compatible: "without-runtime",
+  huggingface: "without-runtime",
+} as const satisfies {
+  [TProvider in AIProvider]: TProvider extends AIProviderWithoutRuntime
+    ? "without-runtime"
+    : "catalog" | "deployment";
+};
+
+export type AIProviderRuntime = (typeof AI_PROVIDER_RUNTIME)[AIProvider];
+
+export const isAIProviderWithoutRuntime = (
+  provider: AIProvider,
+): provider is AIProviderWithoutRuntime =>
+  AI_PROVIDERS_WITHOUT_RUNTIME.some((candidate) => candidate === provider);
 
 export type TanStackAIProvider = {
   [
     TProvider in AIProvider
-  ]: (typeof AI_PROVIDER_ADAPTER_KIND)[TProvider] extends "tanstack"
+  ]: (typeof AI_PROVIDER_RUNTIME)[TProvider] extends "catalog"
     ? TProvider
     : never;
 }[AIProvider];
@@ -141,6 +176,48 @@ type MissingTanStackAIProvider = Exclude<
 >;
 
 true satisfies MissingTanStackAIProvider extends never ? true : never;
+
+export type TanStackDeploymentAIProvider = {
+  [
+    TProvider in AIProvider
+  ]: (typeof AI_PROVIDER_RUNTIME)[TProvider] extends "deployment"
+    ? TProvider
+    : never;
+}[AIProvider];
+
+/** Providers whose model ids are the organization's validated deployments. */
+export const TANSTACK_DEPLOYMENT_AI_PROVIDERS = [
+  "azure_foundry",
+] as const satisfies readonly TanStackDeploymentAIProvider[];
+
+type MissingTanStackDeploymentAIProvider = Exclude<
+  TanStackDeploymentAIProvider,
+  (typeof TANSTACK_DEPLOYMENT_AI_PROVIDERS)[number]
+>;
+
+true satisfies MissingTanStackDeploymentAIProvider extends never ? true : never;
+
+/**
+ * Azure AI Foundry limits the settings form and the API both enforce: Azure's
+ * deployment-name rule (letters, digits, `.`, `_`, `-`, at most 64) and how
+ * many deployments one organization registers.
+ */
+export const AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN =
+  "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$";
+export const AZURE_FOUNDRY_MAX_DEPLOYMENTS = 16;
+
+export const isTanStackDeploymentAIProvider = (
+  provider: string,
+): provider is TanStackDeploymentAIProvider =>
+  TANSTACK_DEPLOYMENT_AI_PROVIDERS.some((candidate) => candidate === provider);
+
+/** Every provider an organization can configure and run models on. */
+export const ORGANIZATION_AI_PROVIDERS = [
+  ...TANSTACK_AI_PROVIDERS,
+  ...TANSTACK_DEPLOYMENT_AI_PROVIDERS,
+] as const;
+
+export type OrganizationAIProvider = (typeof ORGANIZATION_AI_PROVIDERS)[number];
 
 export const MODEL_CATALOG_PROVIDER_KIND = {
   google: "first-party",

@@ -10632,6 +10632,92 @@
       "version": "0.6.0"
     },
     {
+      "bom-ref": "pkg:cargo/icu_casemap@2.4.0",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1a6f143e9349267b80ae071a6ec25d4797c45756d8b2671a8b24b7b25b81ab94"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Unicode-3.0"
+          }
+        }
+      ],
+      "name": "icu_casemap",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/icu_casemap@2.4.0",
+      "type": "library",
+      "version": "2.4.0"
+    },
+    {
+      "bom-ref": "pkg:cargo/icu_casemap_data@2.4.0",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "71a5c321208537711696af55bc2ab5dad939e4f6e0aef92dd6a2555deceedf3a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Unicode-3.0"
+          }
+        }
+      ],
+      "name": "icu_casemap_data",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/icu_casemap_data@2.4.0",
+      "type": "library",
+      "version": "2.4.0"
+    },
+    {
       "bom-ref": "pkg:cargo/icu_collections@2.4.0",
       "evidence": {
         "identity": [
@@ -36871,8 +36957,26 @@
     },
     {
       "dependsOn": [
+        "pkg:cargo/icu_casemap_data@2.4.0",
+        "pkg:cargo/icu_collections@2.4.0",
+        "pkg:cargo/icu_locale_core@2.4.0",
+        "pkg:cargo/icu_properties@2.4.0",
+        "pkg:cargo/icu_provider@2.4.0",
+        "pkg:cargo/potential_utf@0.1.6",
+        "pkg:cargo/writeable@0.6.4",
+        "pkg:cargo/zerovec@0.11.9"
+      ],
+      "ref": "pkg:cargo/icu_casemap@2.4.0"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:cargo/icu_casemap_data@2.4.0"
+    },
+    {
+      "dependsOn": [
         "pkg:cargo/displaydoc@0.2.7",
         "pkg:cargo/potential_utf@0.1.6",
+        "pkg:cargo/serde@1.0.229",
         "pkg:cargo/utf8_iter@1.1.0",
         "pkg:cargo/yoke@0.8.4",
         "pkg:cargo/zerofrom@0.1.8",
@@ -36884,6 +36988,7 @@
       "dependsOn": [
         "pkg:cargo/displaydoc@0.2.7",
         "pkg:cargo/litemap@0.8.3",
+        "pkg:cargo/serde@1.0.229",
         "pkg:cargo/tinystr@0.8.5",
         "pkg:cargo/writeable@0.6.4",
         "pkg:cargo/zerovec@0.11.9"
@@ -36925,6 +37030,8 @@
       "dependsOn": [
         "pkg:cargo/displaydoc@0.2.7",
         "pkg:cargo/icu_locale_core@2.4.0",
+        "pkg:cargo/serde@1.0.229",
+        "pkg:cargo/stable_deref_trait@1.2.1",
         "pkg:cargo/writeable@0.6.4",
         "pkg:cargo/yoke@0.8.4",
         "pkg:cargo/zerofrom@0.1.8",
@@ -38032,6 +38139,8 @@
     },
     {
       "dependsOn": [
+        "pkg:cargo/serde_core@1.0.229",
+        "pkg:cargo/writeable@0.6.4",
         "pkg:cargo/zerovec@0.11.9"
       ],
       "ref": "pkg:cargo/potential_utf@0.1.6"
@@ -38758,6 +38867,9 @@
         "pkg:cargo/futures-util@0.3.34",
         "pkg:cargo/hex@0.4.3",
         "pkg:cargo/icns@0.5.0",
+        "pkg:cargo/icu_casemap@2.4.0",
+        "pkg:cargo/icu_normalizer@2.4.0",
+        "pkg:cargo/icu_properties@2.4.0",
         "pkg:cargo/image@0.25.10",
         "pkg:cargo/keyring-core@1.1.0",
         "pkg:cargo/minisign-verify@0.3.0",
@@ -38768,6 +38880,7 @@
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/opener@0.9.0",
         "pkg:cargo/plist@1.10.4",
+        "pkg:cargo/regex@1.13.2",
         "pkg:cargo/reqwest@0.13.5",
         "pkg:cargo/ring@0.17.14",
         "pkg:cargo/rustix@1.1.6",
@@ -39663,6 +39776,7 @@
     {
       "dependsOn": [
         "pkg:cargo/displaydoc@0.2.7",
+        "pkg:cargo/serde_core@1.0.229",
         "pkg:cargo/zerovec@0.11.9"
       ],
       "ref": "pkg:cargo/tinystr@0.8.5"
@@ -40713,12 +40827,14 @@
       "dependsOn": [
         "pkg:cargo/displaydoc@0.2.7",
         "pkg:cargo/yoke@0.8.4",
-        "pkg:cargo/zerofrom@0.1.8"
+        "pkg:cargo/zerofrom@0.1.8",
+        "pkg:cargo/zerovec@0.11.9"
       ],
       "ref": "pkg:cargo/zerotrie@0.2.5"
     },
     {
       "dependsOn": [
+        "pkg:cargo/serde@1.0.229",
         "pkg:cargo/yoke@0.8.4",
         "pkg:cargo/zerofrom@0.1.8",
         "pkg:cargo/zerovec-derive@0.11.7"

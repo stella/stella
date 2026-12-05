@@ -35,6 +35,7 @@ use crate::{
   activity_pause::{AccountPause, Pause, PauseDuration},
   activity_sampler_health::{self, Phase, SamplerHealth},
   activity_schedule::{SampleSchedule, SampleTrigger},
+  activity_scoped_exclusions::{self, ScopedExclusion},
   activity_store::ActivityStore,
   config::APP_DATA_DIR_NAME,
   feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
@@ -139,6 +140,8 @@ pub struct ActivitySettings {
   pub app_name_only_apps: Vec<AppExclusion>,
   #[serde(default)]
   pub browser_title_apps: Vec<AppExclusion>,
+  #[serde(default)]
+  pub scoped_exclusions: Vec<ScopedExclusion>,
   /// Calls are detected unless the user turned it off.
   #[serde(default)]
   pub ignore_calls: bool,
@@ -756,6 +759,7 @@ pub struct ActivitySettingsSnapshot {
   capture_details: bool,
   detect_calls: bool,
   app_name_only_apps: Vec<AppExclusion>,
+  scoped_exclusions: Vec<ScopedExclusion>,
   details_access: ActivityDetailsAccess,
   browser_title_apps: Vec<AppExclusion>,
   /// Managed policy keeps every browser to its app name, whatever the user
@@ -788,6 +792,7 @@ impl ActivitySettingsSnapshot {
       ]
       .into_iter()
       .flatten()
+      .chain(self.scoped_exclusions.iter().map(|rule| &rule.app))
       .map(|app| app.identifier.as_str()),
     );
   }
@@ -1806,6 +1811,31 @@ impl ActivityManager {
     })
   }
 
+  pub(crate) fn set_scoped_exclusion(
+    &mut self,
+    rule: ScopedExclusion,
+    enabled: bool,
+    now: DateTime<Utc>,
+  ) -> Result<(), String> {
+    self.require_writable()?;
+    let rules = &self.settings.scoped_exclusions;
+    if enabled == rules.iter().any(|saved| saved.same_rule(&rule)) {
+      return Ok(());
+    }
+    if enabled && rules.len() >= MAX_EXCLUSIONS {
+      return Err("activity title rule limit reached".into());
+    }
+    self.stop(now)?;
+    self.update_settings(|settings| {
+      let rules = &mut settings.scoped_exclusions;
+      if enabled {
+        rules.push(rule);
+      } else {
+        rules.retain(|saved| !saved.same_rule(&rule));
+      }
+    })
+  }
+
   pub fn set_browser_title_capture(
     &mut self,
     identifier: &str,
@@ -2020,23 +2050,26 @@ impl ActivityManager {
     };
     // Keep the call's site across a day partition boundary while its app
     // stays in the background. The call arm applies this sample's gates.
-    let background_call_host = (continues_call
+    let background_call = if continues_call
       && matches!(
         observation,
         Observation::Call {
           in_background: true,
           ..
         }
-      ))
-    .then(|| {
-      self
-        .open
-        .as_ref()
-        .and_then(|open| open.segment.browser_host.as_ref())
-        .filter(|host| crate::activity_calls::browser_call_service(host).is_some())
-        .cloned()
-    })
-    .flatten();
+      ) {
+      self.open.as_ref().map(|open| {
+        let host = open
+          .segment
+          .browser_host
+          .as_ref()
+          .filter(|host| crate::activity_calls::browser_call_service(host).is_some())
+          .cloned();
+        (host, open.privacy)
+      })
+    } else {
+      None
+    };
     if !continues_call && self.open.as_ref().is_some_and(|open| open.segment.call) {
       closed |= self.close_open_at_last_sample();
     }
@@ -2153,20 +2186,22 @@ impl ActivityManager {
         } else {
           WindowDetails::default()
         };
-        let ordinary = privacy == CapturedWindowPrivacy::Ordinary
-          && details.privacy == CapturedWindowPrivacy::Ordinary;
+        let (background_host, background_privacy) = background_call.unwrap_or_default();
+        let privacy = privacy.max(details.privacy).max(background_privacy);
+        let ordinary = privacy == CapturedWindowPrivacy::Ordinary;
         let window_title = ordinary.then_some(details.window_title).flatten();
         let browser_host = if include_details
           && ordinary
           && crate::activity_details::is_browser(&identifier, &name)
         {
-          browser_host.or(background_call_host)
+          browser_host.or(background_host)
         } else {
           None
         };
         if continues_call
           && let Some(open) = self.open.as_mut()
           && open.segment.browser_host == browser_host
+          && open.privacy == privacy
         {
           open.segment.end = now;
           open.last_seen = now;
@@ -2206,6 +2241,9 @@ impl ActivityManager {
         window,
         read,
       } => {
+        if self.is_excluded(&identifier) {
+          return closed | self.close_open(now);
+        }
         let include_details = details_enabled(
           &self.settings,
           DetailCaptureApp {
@@ -2222,13 +2260,7 @@ impl ActivityManager {
         } else {
           WindowDetails::default()
         };
-        let privacy = if privacy == CapturedWindowPrivacy::Private
-          || details.privacy == CapturedWindowPrivacy::Private
-        {
-          CapturedWindowPrivacy::Private
-        } else {
-          CapturedWindowPrivacy::Ordinary
-        };
+        let privacy = privacy.max(details.privacy);
         let browser_host = (include_details
           && privacy == CapturedWindowPrivacy::Ordinary
           && crate::activity_details::is_browser(&identifier, &name))
@@ -2239,9 +2271,6 @@ impl ActivityManager {
         } else {
           (None, None)
         };
-        if self.is_excluded(&identifier) {
-          return closed | self.close_open(now);
-        }
         // A window that did not answer keeps what it last said, but only
         // the same window of the same process: a title never moves to
         // another window, and an unknown window keeps nothing.
@@ -3350,6 +3379,32 @@ impl ActivityManager {
     (segments, unreadable)
   }
 
+  pub(crate) fn scoped_exclusion_preview(
+    &self,
+    date: NaiveDate,
+    rule: &ScopedExclusion,
+  ) -> Result<usize, String> {
+    let (segments, unreadable) = self.day_segments_with_allowed_details(date);
+    if unreadable {
+      return Err("activity preview day could not be read".into());
+    }
+    let rules = std::slice::from_ref(rule);
+    Ok(
+      segments
+        .iter()
+        .filter(|segment| {
+          segment.window_title.as_deref().is_some_and(|title| {
+            activity_scoped_exclusions::hides_details(
+              rules,
+              &segment.app_identifier,
+              Some(title),
+            )
+          })
+        })
+        .count(),
+    )
+  }
+
   pub(crate) fn matter_rule_preview_day(
     &self,
     date: NaiveDate,
@@ -3514,6 +3569,7 @@ impl ActivityManager {
       capture_details: self.settings.records_details(),
       detect_calls: !self.settings.ignore_calls,
       app_name_only_apps: self.settings.app_name_only_apps.clone(),
+      scoped_exclusions: self.settings.scoped_exclusions.clone(),
       details_access,
       browser_title_apps: self.settings.effective_browser_title_apps(),
       browser_titles_managed: browser_titles_managed(),
@@ -3549,6 +3605,7 @@ impl ActivityManager {
         .app_name_only_apps
         .iter()
         .chain(&self.settings.excluded_apps)
+        .chain(self.settings.scoped_exclusions.iter().map(|rule| &rule.app))
         .filter(|app| crate::activity_details::is_browser(&app.identifier, &app.name))
         .cloned(),
     );
@@ -4072,8 +4129,9 @@ fn observe_now(
     let window = foreground_app::front_window(&foreground);
     let details = crate::activity_details::capture(
       &foreground,
-      true,
       settings.records_browser_titles(&identifier),
+      &identifier,
+      &settings.scoped_exclusions,
     );
     // A read speaks for a window only if that window stayed in front
     // throughout it: another window of the same app may have come forward
@@ -4097,10 +4155,7 @@ fn observe_now(
     }
     (details, window)
   } else {
-    (
-      crate::activity_details::capture(&foreground, false, false),
-      None,
-    )
+    (Some(WindowDetails::default()), None)
   };
   let read = if details.is_some() {
     DetailsRead::Answered
@@ -5280,7 +5335,14 @@ mod tests {
     manager.observe(at(5), active_details("mail"));
     manager.observe(at(10), active_details("word"));
     manager.observe(at(25), active_details("word"));
-    manager.stop(at(25)).unwrap();
+    let mail = AppExclusion::new("mail", "MAIL").unwrap();
+    manager
+      .set_scoped_exclusion(
+        ScopedExclusion::new(&mail, "Osobní").unwrap(),
+        true,
+        at(25),
+      )
+      .unwrap();
     let snapshot = manager.settings_snapshot(
       local_date(at(0)),
       at(25),
@@ -5295,6 +5357,10 @@ mod tests {
         { "identifier": "word", "name": "WORD" },
         { "identifier": "mail", "name": "MAIL" },
       ])
+    );
+    assert_eq!(
+      value["scopedExclusions"],
+      serde_json::json!([{ "app": { "identifier": "mail", "name": "MAIL" }, "keyword": "Osobní" }]),
     );
     assert_eq!(value["otherAccountHistoryDays"], 2);
     assert_eq!(value["deletionStatus"], "available");
@@ -5328,6 +5394,7 @@ mod tests {
         "persistence",
         "recordingStatus",
         "retention",
+        "scopedExclusions",
         "sourceAppVisuals",
         "stoppedReason",
         "today",
@@ -6126,6 +6193,100 @@ mod tests {
         }
       }
     }
+  }
+
+  #[test]
+  fn scoped_exclusions_preserve_old_segments_and_preview_only_available_titles() {
+    let mut manager = recording_manager();
+    let app = AppExclusion::new("outlook.exe", "Microsoft Outlook").unwrap();
+    let rule = ScopedExclusion::new(&app, "OSOBNI").unwrap();
+    let sample = |identifier: &str, title: Option<&str>, privacy| Observation::Active {
+      identifier: identifier.into(),
+      name: identifier.into(),
+      window_title: title.map(str::to_owned),
+      document: None,
+      browser_host: None,
+      privacy,
+      window: None,
+      read: DetailsRead::Answered,
+    };
+    let ordinary = CapturedWindowPrivacy::Ordinary;
+    for (time, identifier, title) in [
+      (0, "outlook.exe", "Osobní – Pošta"),
+      (5, "outlook.exe", "Osobní – Pošta"),
+      (10, "outlook.exe", "Osobní – Kalendář"),
+      (15, "outlook.exe", "Osobní – Kalendář"),
+      (20, "winword.exe", "Osobní – příloha"),
+      (25, "winword.exe", "Osobní – příloha"),
+    ] {
+      manager.observe(at(time), sample(identifier, Some(title), ordinary));
+    }
+    let day = local_date(at(0));
+    assert_eq!(manager.scoped_exclusion_preview(day, &rule), Ok(2));
+
+    let generation = manager.observation_generation;
+    manager
+      .set_scoped_exclusion(rule.clone(), true, at(25))
+      .unwrap();
+    assert!(!manager.accepts_observation(generation, true));
+    let same_rule = ScopedExclusion::new(&app, "osobní").unwrap();
+    manager
+      .set_scoped_exclusion(same_rule, true, at(25))
+      .unwrap();
+    assert_eq!(
+      manager.settings.scoped_exclusions.as_slice(),
+      std::slice::from_ref(&rule),
+    );
+
+    for time in [30, 35] {
+      manager.observe(
+        at(time),
+        sample("outlook.exe", None, CapturedWindowPrivacy::ScopedExclusion),
+      );
+    }
+    assert_eq!(manager.scoped_exclusion_preview(day, &rule), Ok(2));
+    let (day_segments, _) = manager.day_segments(day);
+    let hidden = day_segments.last().unwrap();
+    assert_eq!(hidden.app_identifier, "outlook.exe");
+    assert_eq!((hidden.end - hidden.start).num_seconds(), 5);
+    assert!(hidden.window_title.is_none());
+    manager
+      .set_app_detail_capture(
+        &app.identifier,
+        &app.name,
+        ActivityAppDetailCapture::AppNameOnly,
+        at(35),
+      )
+      .unwrap();
+    assert_eq!(manager.scoped_exclusion_preview(day, &rule), Ok(0));
+    assert!(manager.day_segments(day).0[0].window_title.is_some());
+  }
+
+  #[test]
+  fn scoped_exclusions_cannot_override_recording_nothing() {
+    let mut manager = recording_manager();
+    let app = AppExclusion::new("outlook.exe", "Microsoft Outlook").unwrap();
+    manager
+      .set_scoped_exclusion(ScopedExclusion::new(&app, "Osobní").unwrap(), true, at(0))
+      .unwrap();
+    manager
+      .exclude_app(&app.identifier, &app.name, ActivityHistoryDisposition::Keep)
+      .unwrap();
+    for time in [0, 5] {
+      let observation = Observation::Active {
+        identifier: app.identifier.clone(),
+        name: app.name.clone(),
+        window_title: None,
+        document: None,
+        browser_host: None,
+        privacy: CapturedWindowPrivacy::ScopedExclusion,
+        window: None,
+        read: DetailsRead::Answered,
+      };
+      manager.observe(at(time), observation);
+    }
+    assert!(manager.day_segments(local_date(at(0))).0.is_empty());
+    assert!(manager.open.is_none());
   }
 
   #[test]
@@ -8983,6 +9144,76 @@ mod tests {
       .flatten()
       .map(|segment| segment.call)
       .collect()
+  }
+
+  #[test]
+  fn scoped_exclusions_cut_off_call_metadata_without_losing_call_time() {
+    let mut manager = recording_manager();
+    let app = "chrome.exe";
+    manager
+      .set_browser_title_capture(app, app, true, at(0))
+      .unwrap();
+    for (time, title, host, privacy, in_background) in [
+      (
+        0,
+        Some("Smlouva – Hovor"),
+        Some("meet.google.com"),
+        CapturedWindowPrivacy::Ordinary,
+        false,
+      ),
+      (
+        5,
+        Some("Smlouva – Hovor"),
+        Some("meet.google.com"),
+        CapturedWindowPrivacy::Ordinary,
+        false,
+      ),
+      (
+        10,
+        None,
+        None,
+        CapturedWindowPrivacy::ScopedExclusion,
+        false,
+      ),
+      (15, None, None, CapturedWindowPrivacy::Ordinary, true),
+      (
+        20,
+        Some("Porada"),
+        None,
+        CapturedWindowPrivacy::Ordinary,
+        false,
+      ),
+      (
+        25,
+        Some("Porada"),
+        None,
+        CapturedWindowPrivacy::Ordinary,
+        false,
+      ),
+    ] {
+      manager.observe(
+        at(time),
+        Observation::Call {
+          identifier: app.into(),
+          name: "Google Chrome".into(),
+          window_title: title.map(str::to_owned),
+          browser_host: host.map(str::to_owned),
+          in_background,
+          privacy,
+        },
+      );
+    }
+    let (segments, _) = manager.day_segments(local_date(at(0)));
+    assert_eq!(segments.len(), 3);
+    assert_eq!(segments[0].browser_host.as_deref(), Some("meet.google.com"));
+    assert_eq!(segments[2].window_title.as_deref(), Some("Porada"));
+    let hidden = &segments[1];
+    assert!(hidden.call);
+    assert_eq!((hidden.start, hidden.end), (at(10), at(20)));
+    assert_eq!(
+      (&hidden.window_title, &hidden.document, &hidden.browser_host),
+      (&None, &None, &None)
+    );
   }
 
   #[test]

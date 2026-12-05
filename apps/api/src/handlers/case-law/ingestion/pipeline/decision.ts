@@ -60,6 +60,10 @@ import {
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import {
+  applySourceDatePolicy,
+  sourceDatePolicyNeedsWrite,
+} from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import { sourceFingerprintFromStoredRaw as readSourceFingerprintFromStoredRaw } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import {
   CONTENTION_RECONCILIATION,
@@ -364,6 +368,14 @@ const finishAppliedDecision = async ({
   observation,
   writeStatus,
 }: FinishAppliedDecisionOptions) => {
+  if (
+    writeStatus === DECISION_ROW_WRITE_STATUS.APPLIED &&
+    !write.shape.preservesExistingDetail &&
+    !write.rawArtifact.s3UploadFailed &&
+    write.rawArtifact.sourceRawS3Key !== null
+  ) {
+    write.rawWrites.window.admission?.onAttached?.();
+  }
   const settled = await settleRowWriteStatus({
     scopedDb,
     sourceId: write.sourceId,
@@ -483,6 +495,85 @@ const resolveAttemptIdentity = async (
   }
 };
 
+/** Prepare the source's date projection before any payload or metadata plan. */
+const prepareAttemptObservation = (
+  {
+    datePolicy,
+    metadataUrlSchema,
+    refresh,
+    inputProvenance,
+  }: Pick<
+    ProcessDecisionAttemptOptions,
+    "datePolicy" | "metadataUrlSchema" | "refresh" | "inputProvenance"
+  >,
+  { existing, composition }: DecisionIdentity,
+  incoming: ObservedDecision,
+) => {
+  const observation = applySourceDatePolicy({
+    policy: datePolicy,
+    storedDate: existing?.decisionDate ?? null,
+    observation: incoming,
+    provenance: inputProvenance,
+  });
+  const composedSupplements =
+    composition === null ? [] : composition.supplements;
+  const result = composeDecisionWithSupplements({
+    judgment: observation.observed,
+    supplements: composedSupplements,
+    metadataUrlSchema,
+  });
+  const shape = classifyObservation({ result, existing });
+  return {
+    observation,
+    composedSupplements,
+    result,
+    shape,
+    refreshPolicy: sourceDatePolicyNeedsWrite({
+      policy: datePolicy,
+      effective: observation,
+      storedMetadata: existing?.metadata ?? null,
+    })
+      ? DECISION_REFRESH.ALWAYS
+      : refresh,
+    datePolicyWrite:
+      datePolicy === undefined || shape.preservesExistingDetail
+        ? {}
+        : { datePolicyBasis: { storedDate: existing?.decisionDate ?? null } },
+  };
+};
+
+type PrepareAttemptRawOptions = Pick<
+  ProcessDecisionAttemptOptions,
+  "sourceId" | "inputProvenance" | "scopedDb"
+> & {
+  signal: AbortSignal | undefined;
+  s3Policy: ProcessDecisionAttemptOptions["s3Policy"] | undefined;
+};
+
+const prepareAttemptRawOptions = (
+  {
+    signal,
+    s3Policy,
+    sourceId,
+    inputProvenance,
+    scopedDb,
+  }: PrepareAttemptRawOptions,
+  prepared: ReturnType<typeof prepareAttemptObservation>,
+  { existing, decisionId }: DecisionIdentity,
+  rawWrites: RawWriteState,
+) => ({
+  ...(signal === undefined ? {} : { signal }),
+  ...(s3Policy === undefined ? {} : { s3Policy }),
+  result: prepared.result,
+  existing,
+  sourceId,
+  decisionId,
+  rawWrites,
+  preservesExistingDetail: prepared.shape.preservesExistingDetail,
+  inputProvenance,
+  scopedDb,
+});
+
 /**
  * One pass over a decision: resolve its identity, settle what an existing
  * row makes of it, store its raw payload, plan and write its row, then queue
@@ -492,12 +583,14 @@ const resolveAttemptIdentity = async (
  */
 const runDecisionAttempt = async (
   {
+    adapterKey,
     metadataUrlSchema,
     heldDecisionAttachment,
     heldDecisionPayloadWriter,
     retention,
     statedEcliIdentity,
     inputProvenance,
+    datePolicy,
     judges,
     sourceId,
     scopedDb,
@@ -512,20 +605,21 @@ const runDecisionAttempt = async (
     graphTurn = takeGraphTurnAlone,
     signal,
     s3Policy,
+    rawUploadAdmission,
   }: ProcessDecisionAttemptOptions,
-  observation: ObservedDecision,
+  incomingObservation: ObservedDecision,
 ): Promise<Result<AttemptStep, unknown>> => {
   // Opened before the read below that proves the decision is not erased, so
   // every raw write this attempt makes starts within the window of that
   // read, and an erasure's settled sweep comes after all of them.
   const rawWrites: RawWriteState = {
-    window: openRawSourceWriteWindow(),
+    window: openRawSourceWriteWindow(rawUploadAdmission),
     attempted: false,
   };
 
   const identity = await resolveAttemptIdentity(
     { scopedDb, sourceId, statedEcliIdentity, inputProvenance },
-    observation,
+    incomingObservation,
   );
   if (identity.type === SETTLED_BEFORE_WRITE) {
     return Result.ok(identity.step);
@@ -536,30 +630,21 @@ const runDecisionAttempt = async (
     return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
   }
 
-  const composedSupplements =
-    composition === null ? [] : composition.supplements;
-  const result = composeDecisionWithSupplements({
-    judgment: observation.observed,
-    supplements: composedSupplements,
-    metadataUrlSchema,
-  });
-  const shape = classifyObservation({ result, existing });
+  const prepared = prepareAttemptObservation(
+    { datePolicy, metadataUrlSchema, refresh, inputProvenance },
+    identity,
+    incomingObservation,
+  );
   if (!storedInputMatchesDecision(inputProvenance, existing)) {
     return Result.ok(RECONCILE_CONTENTION);
   }
 
-  const rawOptions = {
-    ...(signal === undefined ? {} : { signal }),
-    ...(s3Policy === undefined ? {} : { s3Policy }),
-    result,
-    existing,
-    sourceId,
-    decisionId,
+  const rawOptions = prepareAttemptRawOptions(
+    { signal, s3Policy, sourceId, inputProvenance, scopedDb },
+    prepared,
+    identity,
     rawWrites,
-    preservesExistingDetail: shape.preservesExistingDetail,
-    inputProvenance,
-    scopedDb,
-  };
+  );
   const abandonRawWrite = async () => await recordAbandonedRawWrite(rawOptions);
   const archiveOutcome = await archivePreservedObservationRaw(rawOptions);
   if (archiveOutcome !== null) {
@@ -568,10 +653,11 @@ const runDecisionAttempt = async (
 
   const existingPolicyOutcome = await resolveExistingDecisionPolicy({
     ...rawOptions,
-    shape,
+    ...prepared.datePolicyWrite,
+    shape: prepared.shape,
     observedAt,
     observationOrder,
-    refresh,
+    refresh: prepared.refreshPolicy,
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw,
   });
@@ -599,14 +685,15 @@ const runDecisionAttempt = async (
       const planned = await planDecisionWrite({
         ...(signal === undefined ? {} : { signal }),
         ...(s3Policy === undefined ? {} : { s3Policy }),
+        adapterKey,
         metadataUrlSchema,
-        result,
+        result: prepared.result,
         existing,
         decisionId,
         sourceId,
         scopedDb,
         corpus,
-        incomingCarriesDocument: shape.incomingCarriesDocument,
+        incomingCarriesDocument: prepared.shape.incomingCarriesDocument,
         polarityRules,
       });
       if (planned.isErr()) {
@@ -620,7 +707,7 @@ const runDecisionAttempt = async (
       const ownPart = await stageOwnPartForAttempt({
         raw: rawOptions,
         declaration: heldDecisionAttachment,
-        observation,
+        observation: prepared.observation,
         payloadWriter: heldDecisionPayloadWriter,
       });
       if (Result.isError(ownPart)) {
@@ -639,24 +726,28 @@ const runDecisionAttempt = async (
         heldDecisionCheck:
           heldDecisionAttachment === null
             ? undefined
-            : { declaration: heldDecisionAttachment, observation },
+            : {
+                declaration: heldDecisionAttachment,
+                observation: prepared.observation,
+              },
         ...(signal === undefined ? {} : { signal }),
         ...(s3Policy === undefined ? {} : { s3Policy }),
         existing,
         composition,
         persistedSourceDocumentId: identity.persistedSourceDocumentId,
         ecliIdentity: identity.ecliIdentity,
-        persistedDecisionDate: observation.persistedDecisionDate,
-        storageIdentity: observation.storageIdentity,
+        persistedDecisionDate: prepared.observation.persistedDecisionDate,
+        ...prepared.datePolicyWrite,
+        storageIdentity: prepared.observation.storageIdentity,
         sourceId,
         decisionId,
         result: plan.preparedResult,
-        composedSupplements,
+        composedSupplements: prepared.composedSupplements,
         observedAt,
         observationOrder,
         sourceFingerprintVersion,
         inputProvenance,
-        shape,
+        shape: prepared.shape,
         plan,
         rawArtifact,
         rawWrites,
@@ -699,7 +790,7 @@ const runDecisionAttempt = async (
     ...(corpusBatch === undefined ? {} : { corpusBatch }),
     ...(signal === undefined ? {} : { signal }),
     write,
-    observation,
+    observation: prepared.observation,
   });
 };
 
@@ -841,20 +932,24 @@ const processDecisionFromInput = async (
   ),
 ): Promise<Result<ProcessResult, unknown>> => {
   const {
+    adapterKey,
     metadataUrlSchema,
     retention,
     sourceFingerprintVersion,
     statedEcliIdentity,
     heldDecisionAttachment,
+    datePolicy,
   } = await resolveSourceContract(options.sourceId);
   const attempted = await processDecisionAttempt({
     ...options,
+    adapterKey,
     metadataUrlSchema,
     retention,
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw: readStoredFingerprint,
     statedEcliIdentity,
     heldDecisionAttachment,
+    ...(datePolicy === undefined ? {} : { datePolicy }),
     contentionReconciliation: CONTENTION_RECONCILIATION.INITIAL,
     refresh,
     corpus,
@@ -914,7 +1009,7 @@ export const processStoredDecision = async (
     resolveSourceContract,
   );
 
-/** Fresh publisher bytes, admitted only by the selected observation's atomic row fence. */
+/** A recovery observation admitted only by the selected row's atomic fence. */
 export const processRecoveredDecision = async (
   {
     fence,

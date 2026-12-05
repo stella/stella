@@ -1,15 +1,11 @@
 import { Result } from "better-result";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { agentInputNormalizationMetadata } from "@stll/agent-input";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import {
-  entities,
-  entityVersionAiSummaries,
-  searchDocuments,
-} from "@/api/db/schema";
+import { entities } from "@/api/db/schema";
 import { resolveCaching } from "@/api/lib/ai-config";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
@@ -28,27 +24,33 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import {
+  awaitDocumentDescriptions,
+  ensureDocumentUnderstanding,
+} from "@/api/lib/document-understanding/ensure";
+import { readDocumentDescriptions } from "@/api/lib/document-understanding/read-record";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { requestDocumentDescriptionRunsAsOwner } from "@/api/lib/search/process-extraction";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import {
-  getTanStackTextModelInfoForTask,
-  requireTanStackAIAvailableForTask,
-} from "@/api/lib/tanstack-ai-models";
-import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
+import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
 import {
   matterSuggestionAISchema,
   normalizeMatterSuggestion,
 } from "./matter-suggestion";
-import { hashSummarySource } from "./summary-source-hash";
 
 const MAX_ORGANIZE_FILES = 100;
 const MAX_EXISTING_FOLDERS = 500;
 const MAX_USER_INSTRUCTIONS_CHARS = 1500;
-const SUMMARY_PROMPT_VERSION = 1;
-const SUMMARY_SOURCE_MAX_CHARS = 12_000;
+/**
+ * How long a request waits for the descriptions it asked for. A description
+ * is one small-model call per file, run by the processing worker; most land
+ * within seconds, and past this bound the suggestions are made with the file
+ * names of the rest rather than keeping the member waiting.
+ */
+const PLACEMENT_DESCRIPTION_WAIT_MS = 20_000;
 
 const organizeFileInputSchema = v.object({
   entityId: resourceIdSchema("entity"),
@@ -97,17 +99,6 @@ type OrganizeSuggestionsBody = v.InferOutput<
   typeof organizeSuggestionsBodySchema
 >;
 
-const generatedSummaryAISchema = v.strictObject({
-  entityId: v.string(),
-  summary: v.string(),
-  language: v.nullable(v.string()),
-});
-
-/** Read by the structured-output role contract test. @public */
-export const generatedSummariesAISchema = v.strictObject({
-  summaries: v.array(generatedSummaryAISchema),
-});
-
 const suggestionAIOutputSchema = v.strictObject({
   entityId: v.string(),
   folderPath: v.string(),
@@ -145,17 +136,8 @@ type EntitySummaryContext = {
   entityId: SafeId<"entity">;
   entityVersionId: SafeId<"entityVersion">;
   originalName: string;
-  indexedTitle: string;
-  textExcerpt: string;
-  sourceTextHash: string;
+  /** The file's description, or null when it is judged by its name only. */
   summary: string | null;
-  language: string | null;
-};
-
-type GeneratedSummary = {
-  entityId: string;
-  summary: string;
-  language: string | null;
 };
 
 type GeneratedSuggestion = {
@@ -177,14 +159,6 @@ type GeneratedFolderDeletion = {
   folderPath: string;
   reason: string;
 };
-
-const SUMMARY_SYSTEM_PROMPT = `You summarize legal matter files for downstream AI workflows.
-
-Return one concise summary per input file.
-Use only the provided filename, indexed title, and text excerpt.
-If the text excerpt is missing or weak, summarize what can be inferred from the filename and say that the content is not available.
-Include document type, relevant dates, parties, obligations, procedural posture, and subject matter only when visible in the input.
-Do not invent facts.`;
 
 const ORGANIZE_SYSTEM_PROMPT = `You organize files in a legal matter.
 
@@ -223,7 +197,7 @@ const organizeSuggestionsHandler = async function* ({
   });
 
   const contexts = yield* Result.await(
-    loadSummaryContexts({ safeDb, workspaceId, organizationId, body }),
+    loadSummaryContexts({ safeDb, workspaceId, body }),
   );
 
   if (contexts.length !== body.files.length) {
@@ -239,54 +213,16 @@ const organizeSuggestionsHandler = async function* ({
     loadEmptyFolderContexts({ safeDb, workspaceId, body }),
   );
 
-  const missingContexts = contexts.filter(
-    (context) => context.summary === null,
+  yield* Result.await(
+    describeContexts({
+      contexts,
+      organizationId,
+      safeDb,
+      signal: admission.signal,
+      userId,
+      workspaceId,
+    }),
   );
-  if (missingContexts.length > 0) {
-    const summaries = yield* Result.await(
-      generateMissingSummaries({
-        contexts: missingContexts,
-        organizationId,
-        admission,
-        workspaceId,
-        orgAIConfig,
-        managedAIResidency,
-        promptCachingEnabled,
-        safeDb,
-        userId,
-      }),
-    );
-
-    const generatedByEntityId = new Map(
-      summaries.map((summary) => [summary.entityId, summary]),
-    );
-
-    for (const context of missingContexts) {
-      const generated = generatedByEntityId.get(context.entityId);
-      if (!generated) {
-        return Result.err(
-          new HandlerError({
-            status: 502,
-            code: "internal_error",
-            message: "Failed to generate document summaries",
-          }),
-        );
-      }
-      context.summary = generated.summary;
-      context.language = generated.language;
-    }
-
-    yield* Result.await(
-      persistGeneratedSummaries({
-        safeDb,
-        organizationId,
-        workspaceId,
-        orgAIConfig,
-        modelTier: admission.modelTier,
-        contexts: missingContexts,
-      }),
-    );
-  }
 
   const aiAnalytics = createTanStackAIAnalyticsCallbacks({
     dataClass: "customer",
@@ -345,7 +281,6 @@ const organizeSuggestionsHandler = async function* ({
           files: contexts.map((context) => ({
             entityId: context.entityId,
             originalName: context.originalName,
-            language: context.language,
             summary: context.summary,
           })),
         }),
@@ -443,6 +378,13 @@ const finishSuggestions = ({
     suggestions,
     deleteFolders,
     matter: normalizeMatterSuggestion(matter),
+    // What each file was judged by: its description, or its name alone while
+    // the description is still being written (or the file has no text).
+    coverage: contexts.map((context) => ({
+      entityId: context.entityId,
+      basis:
+        context.summary === null ? ("name" as const) : ("description" as const),
+    })),
   });
 };
 
@@ -685,14 +627,12 @@ const loadEmptyFolderContexts = async ({
 type LoadSummaryContextsOptions = {
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
-  organizationId: SafeId<"organization">;
   body: OrganizeSuggestionsBody;
 };
 
 const loadSummaryContexts = async ({
   safeDb,
   workspaceId,
-  organizationId,
   body,
 }: LoadSummaryContextsOptions) => {
   const entityIds = [...new Set(body.files.map((file) => file.entityId))];
@@ -705,34 +645,8 @@ const loadSummaryContexts = async ({
       .select({
         entityId: entities.id,
         currentVersionId: entities.currentVersionId,
-        indexedTitle: searchDocuments.title,
-        textExcerpt: sql<
-          string | null
-        >`left(${searchDocuments.searchableText}, ${SUMMARY_SOURCE_MAX_CHARS})`,
-        searchDocumentUpdatedAt: searchDocuments.updatedAt,
-        summary: entityVersionAiSummaries.summary,
-        summaryLanguage: entityVersionAiSummaries.language,
-        sourceTextHash: entityVersionAiSummaries.sourceTextHash,
       })
       .from(entities)
-      .leftJoin(
-        searchDocuments,
-        and(
-          eq(searchDocuments.entityId, entities.id),
-          eq(searchDocuments.organizationId, organizationId),
-        ),
-      )
-      .leftJoin(
-        entityVersionAiSummaries,
-        and(
-          eq(
-            entityVersionAiSummaries.entityVersionId,
-            entities.currentVersionId,
-          ),
-          eq(entityVersionAiSummaries.promptVersion, SUMMARY_PROMPT_VERSION),
-          eq(entityVersionAiSummaries.organizationId, organizationId),
-        ),
-      )
       .where(
         and(
           eq(entities.workspaceId, workspaceId),
@@ -740,203 +654,94 @@ const loadSummaryContexts = async ({
         ),
       );
 
-    const contexts: EntitySummaryContext[] = [];
-    for (const row of rows) {
+    return rows.flatMap((row): EntitySummaryContext[] => {
       const originalName = originalNameByEntityId.get(row.entityId);
-      if (!originalName || !row.currentVersionId) {
-        continue;
-      }
-
-      const indexedTitle = row.indexedTitle ?? "";
-      const textExcerpt = row.textExcerpt ?? "";
-      const sourceTextHash = hashSummarySource({
-        entityVersionId: row.currentVersionId,
-        originalName,
-        indexedTitle,
-        searchDocumentUpdatedAt: row.searchDocumentUpdatedAt,
-      });
-      const summary =
-        row.summary && row.sourceTextHash === sourceTextHash
-          ? row.summary
-          : null;
-
-      contexts.push({
-        entityId: row.entityId,
-        entityVersionId: row.currentVersionId,
-        originalName,
-        indexedTitle,
-        textExcerpt,
-        sourceTextHash,
-        summary,
-        language: summary ? row.summaryLanguage : null,
-      });
-    }
-
-    return contexts;
+      return originalName && row.currentVersionId
+        ? [
+            {
+              entityId: row.entityId,
+              entityVersionId: row.currentVersionId,
+              originalName,
+              summary: null,
+            },
+          ]
+        : [];
+    });
   });
 };
 
-type GenerateMissingSummariesOptions = {
+type DescribeContextsOptions = {
   contexts: EntitySummaryContext[];
   organizationId: SafeId<"organization">;
-  admission: ModelDispatchAdmission;
-  workspaceId: SafeId<"workspace">;
-  orgAIConfig: OrgAIConfig | null;
-  managedAIResidency: ManagedAIResidency;
-  promptCachingEnabled: boolean;
   safeDb: SafeDb;
+  signal: AbortSignal;
   userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace">;
 };
 
-const generateMissingSummaries = async ({
+/**
+ * Give each file its description: ask for the missing ones as the member,
+ * wait for them at most `PLACEMENT_DESCRIPTION_WAIT_MS`, and leave a file
+ * whose description is not ready by then (or that has none to give) to be
+ * judged by its name.
+ */
+const describeContexts = async ({
   contexts,
   organizationId,
-  admission,
-  workspaceId,
-  orgAIConfig,
-  managedAIResidency,
-  promptCachingEnabled,
   safeDb,
+  signal,
   userId,
-}: GenerateMissingSummariesOptions): Promise<
-  Result<GeneratedSummary[], HandlerError>
-> => {
-  const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-    dataClass: "customer",
-    usageMetering: {
-      actionType: "chat",
-      organizationId,
-      safeDb,
-      serviceTier: "flex",
-      userId,
-      workspaceId,
-    },
-    feature: "entities.version-summary",
-    modelTask: "short-text",
-    orgAIConfig,
-    modelTier: admission.modelTier,
-    properties: {
-      file_count: String(contexts.length),
-      organization_id: organizationId,
-      workspace_id: workspaceId,
-    },
-    traceId: Bun.randomUUIDv7(),
-  });
-
-  const result = await Result.tryPromise({
-    try: async () =>
-      await generateTanStackObjectForTask({
-        userId,
-        dataClass: "customer",
-        task: "short-text",
-        serviceTier: "flex",
-        orgAIConfig,
-        managedAIResidency,
-        organizationId,
-        admission,
-        tenantWorkspaceIds: [workspaceId],
-        analytics: aiAnalytics,
-        caching: resolveCaching({
-          promptCachingEnabled,
-          task: "short-text",
-          scopeKey: `${organizationId}:${workspaceId}:summaries`,
-        }),
-        system: SUMMARY_SYSTEM_PROMPT,
-        prompt: JSON.stringify({
-          files: contexts.map((context) => ({
-            entityId: context.entityId,
-            originalName: context.originalName,
-            indexedTitle: context.indexedTitle,
-            textExcerpt: context.textExcerpt,
-          })),
-        }),
-        outputSchema: generatedSummariesAISchema,
-        // Summaries can run longer than the suggestion JSON; allow a
-        // bigger budget here. ~120 tokens per summary at 100 files puts
-        // us around 12 200 tokens.
-        maxOutputTokens: Math.min(24_000, 200 + contexts.length * 300),
-        deadlineMs: 60_000,
-      }),
-    catch: (error: unknown) => error,
-  });
-
-  if (Result.isError(result)) {
-    aiAnalytics.captureError(result.error);
-    captureError(
-      result.error,
-      handlerErrorContext("placements.generateMissingSummaries.result_error", {
-        feature: "entities.version-summary",
-        workspaceId,
-        organizationId,
-      }),
-    );
-    return Result.err(
-      aiHandlerError(result.error, {
-        status: 502,
-        message: "Failed to generate document summaries",
-      }),
-    );
-  }
-
-  const summariesByEntityId = normalizeSummaries({
-    summaries: result.value.summaries,
-    contexts,
-  });
-
-  const summaries: GeneratedSummary[] = [];
-  for (const context of contexts) {
-    const summary = summariesByEntityId.get(context.entityId);
-    if (!summary) {
-      return Result.err(
-        new HandlerError({
-          status: 502,
-          code: "internal_error",
-          message: "Failed to generate document summaries",
-        }),
+  workspaceId,
+}: DescribeContextsOptions) => {
+  const entityVersionIds = contexts.map((context) => context.entityVersionId);
+  const readRecords = async (versionIds: readonly SafeId<"entityVersion">[]) =>
+    (
+      await safeDb(
+        async (tx) =>
+          await readDocumentDescriptions({
+            entityVersionIds: versionIds,
+            tx,
+            workspaceId,
+          }),
+      )
+    ).unwrap("A member who may read the files may read their descriptions");
+  return await Result.tryPromise({
+    try: async () => {
+      const ensured = await ensureDocumentUnderstanding({
+        entityVersionIds,
+        layers: ["description"],
+        member: { organizationId, userId },
+        readRecords,
+        requestRuns: async (requests) =>
+          await requestDocumentDescriptionRunsAsOwner(requests),
+      });
+      const records = await awaitDocumentDescriptions({
+        ensured,
+        readRecords,
+        entityVersionIds,
+        timeoutMs: PLACEMENT_DESCRIPTION_WAIT_MS,
+        signal,
+      });
+      const summaryByVersion = new Map(
+        records.flatMap((record) =>
+          record.description.state === "ready" &&
+          record.description.content.summary.length > 0
+            ? [[record.entityVersionId, record.description.content.summary]]
+            : [],
+        ),
       );
-    }
-    summaries.push(summary);
-  }
-
-  return Result.ok(summaries);
-};
-
-type NormalizeSummariesOptions = {
-  summaries: readonly {
-    entityId: string;
-    summary: string;
-    language: string | null;
-  }[];
-  contexts: readonly EntitySummaryContext[];
-};
-
-const normalizeSummaries = ({
-  summaries,
-  contexts,
-}: NormalizeSummariesOptions): Map<string, GeneratedSummary> => {
-  const expectedIds = new Set<string>(
-    contexts.map((context) => context.entityId),
-  );
-  const normalized = new Map<string, GeneratedSummary>();
-
-  for (const summary of summaries) {
-    if (!expectedIds.has(summary.entityId)) {
-      continue;
-    }
-
-    const text = summary.summary.trim();
-    if (text.length === 0) {
-      continue;
-    }
-
-    normalized.set(summary.entityId, {
-      entityId: summary.entityId,
-      summary: text,
-      language: normalizeLanguage(summary.language),
-    });
-  }
-
-  return normalized;
+      for (const context of contexts) {
+        context.summary = summaryByVersion.get(context.entityVersionId) ?? null;
+      }
+    },
+    catch: (cause: unknown) =>
+      new HandlerError({
+        status: 502,
+        code: "internal_error",
+        message: "Failed to read the files' descriptions",
+        cause,
+      }),
+  });
 };
 
 type NormalizeSuggestionsOptions = {
@@ -1041,14 +846,6 @@ const normalizeSuggestions = ({
   return normalized;
 };
 
-const normalizeLanguage = (language: string | null): string | null => {
-  const trimmed = language?.trim();
-  if (!trimmed || trimmed.length < 2 || trimmed.length > 10) {
-    return null;
-  }
-  return trimmed;
-};
-
 const normalizeAiFolderPath = (value: string): string =>
   value
     .split("/")
@@ -1066,78 +863,8 @@ const normalizeIsoDate = (value: string | null): string | null => {
   return trimmed;
 };
 
-type PersistGeneratedSummariesOptions = {
-  safeDb: SafeDb;
-  organizationId: SafeId<"organization">;
-  workspaceId: SafeId<"workspace">;
-  orgAIConfig: OrgAIConfig | null;
-  /** The tier the summaries were generated on, so the recorded model matches. */
-  modelTier: ManagedModelTier;
-  contexts: EntitySummaryContext[];
-};
-
-const persistGeneratedSummaries = async ({
-  safeDb,
-  organizationId,
-  workspaceId,
-  orgAIConfig,
-  modelTier,
-  contexts,
-}: PersistGeneratedSummariesOptions) => {
-  const modelInfo = getTanStackTextModelInfoForTask("short-text", orgAIConfig, {
-    dataClass: "customer",
-    organizationId,
-    modelTier,
-  });
-  const values = contexts.flatMap((context) => {
-    if (context.summary === null) {
-      return [];
-    }
-    return [
-      {
-        organizationId,
-        workspaceId,
-        entityId: context.entityId,
-        entityVersionId: context.entityVersionId,
-        promptVersion: SUMMARY_PROMPT_VERSION,
-        sourceTextHash: context.sourceTextHash,
-        summary: context.summary,
-        language: context.language,
-        modelProvider: modelInfo.provider,
-        modelId: modelInfo.modelId,
-        generatedAt: new Date(),
-      },
-    ];
-  });
-
-  if (values.length === 0) {
-    return Result.ok(undefined);
-  }
-
-  return await safeDb(async (tx) => {
-    // audit: skip — derived AI summary cache keyed by source text hash;
-    // recomputable from version content, never surfaces to users directly
-    await tx
-      .insert(entityVersionAiSummaries)
-      .values(values)
-      .onConflictDoUpdate({
-        target: [
-          entityVersionAiSummaries.entityVersionId,
-          entityVersionAiSummaries.promptVersion,
-        ],
-        set: {
-          sourceTextHash: sql`excluded.source_text_hash`,
-          summary: sql`excluded.summary`,
-          language: sql`excluded.language`,
-          modelProvider: sql`excluded.model_provider`,
-          modelId: sql`excluded.model_id`,
-          generatedAt: sql`excluded.generated_at`,
-        },
-      });
-  });
-};
-
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: {
     type: "handler",
@@ -1152,8 +879,10 @@ const config = {
     "moved, renamed, or deleted, so apply what you want with entities.move " +
     "and entities.rename. With suggestMatter it also proposes a matter name " +
     "and the client's name and type, read from the documents, for turning " +
-    "a personal matter into a client matter. Per-document summaries are generated and cached " +
-    "where missing, and the call consumes AI usage.",
+    "a personal matter into a client matter. It requests a description, as " +
+    "the caller, of each eligible file that lacks one (each description one " +
+    "metered AI action) and waits briefly for them; coverage says which " +
+    "files were judged by name alone.",
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {

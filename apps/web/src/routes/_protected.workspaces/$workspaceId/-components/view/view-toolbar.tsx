@@ -99,6 +99,7 @@ import { isTableView, mergeLayout } from "@/lib/workspaces/view-layout";
 import { ExistingFileOrganizerDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog";
 import { ExtractionRunProgress } from "@/routes/_protected.workspaces/$workspaceId/-components/extraction-run-progress";
 import { ExportReportControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog";
+import { TranslateAnswersControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/translate-answers-control";
 import { admitsOnlyTaskKind } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 import { ViewToolbarSearch } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-search";
 import { SortChips } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-sorts";
@@ -307,6 +308,27 @@ export const ViewToolbar = ({
           />
           <TableContentModeControl viewId={view.id} workspaceId={workspaceId} />
           <TableExportMenu view={view} workspaceId={workspaceId} />
+          <TranslateAnswersControl
+            entityIds={
+              selectedEntities !== undefined && selectedEntities.length > 0
+                ? selectedEntities
+                    .filter(
+                      (entity) => entity.kind !== "folder" && !entity.readOnly,
+                    )
+                    .map((entity) => entity.entityId)
+                : undefined
+            }
+            language={view.layout.answerLanguage}
+            onLanguageChange={(answerLanguage, startedViewId) => {
+              // The toolbar may now show another view; that one keeps its own language.
+              if (startedViewId === view.id) {
+                handleUpdate({ answerLanguage });
+              }
+            }}
+            propertyIds={aiProperties.map((property) => property.id)}
+            viewId={view.id}
+            workspaceId={workspaceId}
+          />
           <RunPlaybookControl workspaceId={workspaceId} />
           <BulkAddColumns
             target={{ kind: "workspace", workspaceId }}

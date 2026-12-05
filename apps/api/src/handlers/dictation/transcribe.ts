@@ -117,6 +117,7 @@ export const readRetainingModelsDecision = async ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Transcribe one audio chunk. stella stores neither the audio nor the transcript; a provider the models list marks retainsData may retain them. Upload file, an optional modelId (absent: the cheapest model offered in the organization's region), optional ISO 639-1 language, a JSON array of vocabulary terms, an optional matterId, and labels=1 only when the client showed the models list's outsideRegion and retainsData labels where the model was chosen. Available through REST multipart upload; generic JSON capability transports cannot upload audio.",

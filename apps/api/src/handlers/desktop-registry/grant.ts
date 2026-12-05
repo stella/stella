@@ -11,6 +11,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 // document actions and registry operations keep their own resource permissions.
 export default createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     permissions: DESKTOP_ACCOUNT_PERMISSION,
     accountAccess: ACCOUNT_ACCESS.sandbox,

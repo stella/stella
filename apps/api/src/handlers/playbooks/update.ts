@@ -10,6 +10,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",
