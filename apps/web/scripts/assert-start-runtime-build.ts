@@ -221,6 +221,7 @@ const requiredFiles = [
   "dist/runtime.js",
   "dist/server/server.js",
   "dist/client/prepaint-init.js",
+  "dist/client/session-prefetch-init.js",
 ] as const;
 const contractErrors: string[] = [];
 

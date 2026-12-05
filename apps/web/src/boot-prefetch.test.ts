@@ -1,243 +1,197 @@
-import { describe, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { runInNewContext } from "node:vm";
 
-import {
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
+
+const {
+  bootSessionScriptProps,
   discardBootPrefetch,
-  resolveRequestMethod,
-  startBootPrefetch,
+  documentBootSessionScript,
+  sessionReadUrl,
   takeBootPrefetch,
-} from "@/boot-prefetch";
+} = await import("@/boot-prefetch");
+const { fetchSession } = await import("@/lib/auth-queries");
+const { browserAuthBaseUrl } = await import("@/lib/api-origins");
 
 /**
- * The prefetch's staleness guards are what make it safe to serve a cached
- * auth response: a bug in any of them silently hands post-sign-in code a
- * pre-sign-in session (or vice versa), which no type check or lint catches.
- * Each guard gets one test; the happy path rides along. The member-role
- * chain gate matters the same way: fired without a session it produces a
- * browser-visible 401 on every anonymous page load.
+ * The document's early session read stands in for the auth client's own
+ * request, so a stale or foreign response must never reach a session read
+ * that would not have received it. Each guard gets a test against the real
+ * auth client and the script the document runs.
  */
 
-const SIGNED_IN_SESSION = {
-  session: { activeOrganizationId: "org_1" },
-  user: { id: "user_1" },
-};
+const SCRIPT = readFileSync(
+  path.join(import.meta.dir, "..", "public", "session-prefetch-init.js"),
+  "utf-8",
+);
+const SESSION = { session: { id: "session-1" }, user: { id: "user-1" } };
 
-const jsonResponse = (body: unknown) =>
-  new Response(JSON.stringify(body), {
-    headers: { "content-type": "application/json" },
-  });
+type SentRequest = { url: string; init: RequestInit | undefined };
 
-const sessionFetch = (sessionBody: unknown) => {
-  const requested: string[] = [];
-  const fetchImpl = async (input: string): Promise<Response> => {
-    requested.push(input);
-    return await Promise.resolve(
-      new URL(input).pathname.endsWith("/get-session")
-        ? jsonResponse(sessionBody)
-        : jsonResponse({ role: "member" }),
-    );
-  };
-  return { fetchImpl, requested };
-};
+let sent: SentRequest[] = [];
+let respond: (request: SentRequest) => Promise<Response> = async () =>
+  await Promise.resolve(Response.json(SESSION));
 
-const failingFetch = () => async (): Promise<Response> =>
-  await Promise.reject(new Error("network down"));
+const originalFetch = globalThis.fetch;
+globalThis.fetch = Object.assign(
+  async (input: string | URL | Request, init?: RequestInit) => {
+    const request = {
+      url: input instanceof Request ? input.url : String(input),
+      init,
+    };
+    sent.push(request);
+    return await respond(request);
+  },
+  { preconnect: () => undefined },
+);
 
-describe("boot prefetch", () => {
-  test("bypasses the cookie cache", async () => {
-    const requests: URL[] = [];
-    startBootPrefetch({
-      fetchImpl: async (input) => {
-        requests.push(new URL(input));
-        return jsonResponse(null);
+afterEach(() => {
+  discardBootPrefetch();
+  globalThis.hasStellaHandoff = undefined;
+  sent = [];
+  respond = async () => await Promise.resolve(Response.json(SESSION));
+});
+
+afterAll(async () => {
+  globalThis.fetch = originalFetch;
+  await unregisterDomEnvironment();
+});
+
+const dataset = (props: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(props).flatMap(([name, value]) =>
+      name.startsWith("data-")
+        ? [
+            [
+              name
+                .slice("data-".length)
+                .replaceAll(/-([a-z])/gu, (_, letter: string) =>
+                  letter.toUpperCase(),
+                ),
+              value,
+            ],
+          ]
+        : [],
+    ),
+  );
+
+/** Runs the document's script as the browser would, after handoff-init.js. */
+const runDocumentScript = () => {
+  runInNewContext(SCRIPT, {
+    window: globalThis,
+    document: {
+      currentScript: {
+        dataset: dataset(
+          bootSessionScriptProps({
+            sessionUrl: sessionReadUrl(browserAuthBaseUrl()),
+            acceptLanguage: "en",
+          }),
+        ),
       },
-    });
-    await takeBootPrefetch("/api/auth/get-session");
-    expect(requests).toHaveLength(1);
-    const request = requests.at(0);
-    expect(request?.searchParams.get("disableCookieCache")).toBe("true");
-    discardBootPrefetch();
+    },
+    fetch: globalThis.fetch,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+  });
+};
+
+/** The parts of a request the network sees. */
+const onTheWire = ({ url, init }: SentRequest) => ({
+  url,
+  method: init?.method ?? "GET",
+  credentials: init?.credentials,
+  cache: init?.cache,
+  mode: init?.mode,
+  redirect: init?.redirect,
+  // No body either way: better-fetch passes null, the script leaves it out.
+  body: init?.body ?? null,
+  // A Headers iterator yields lowercased names in sorted order.
+  headers: [...new Headers(init?.headers)],
+});
+
+describe("boot session read", () => {
+  test("the document sends the auth client's own session request", async () => {
+    await fetchSession();
+    runDocumentScript();
+
+    expect(sent).toHaveLength(2);
+    const [client, early] = sent.map(onTheWire);
+    expect(early).toEqual(client);
+    expect(early?.credentials).toBe("include");
   });
 
-  test("serves each prefetched response exactly once", async () => {
-    startBootPrefetch({ fetchImpl: sessionFetch(SIGNED_IN_SESSION).fetchImpl });
+  test("the first session read takes the early response, once", async () => {
+    runDocumentScript();
 
-    const first = await takeBootPrefetch("/api/auth/get-session");
-    expect(first).toBeInstanceOf(Response);
-
-    // Consume-once: the second read must fall through to a real fetch.
-    expect(await takeBootPrefetch("/api/auth/get-session")).toBeNull();
-
-    // The sibling slot is independent of the session slot's consumption.
-    expect(
-      await takeBootPrefetch("/api/auth/organization/get-active-member-role"),
-    ).toBeInstanceOf(Response);
+    expect((await fetchSession())?.user.id).toBe(SESSION.user.id);
+    expect(sent).toHaveLength(1);
+    expect((await fetchSession())?.user.id).toBe(SESSION.user.id);
+    expect(sent).toHaveLength(2);
   });
 
-  test("matches on path suffix, ignores everything else", async () => {
-    startBootPrefetch({ fetchImpl: sessionFetch(SIGNED_IN_SESSION).fetchImpl });
-
-    expect(await takeBootPrefetch("/v1/workspaces")).toBeNull();
-    // Suffix match covers both the bare auth mount and the /api/auth mount.
-    expect(await takeBootPrefetch("/get-session")).toBeInstanceOf(Response);
-    discardBootPrefetch();
-  });
-
-  // Each variant runs through the shared module-level slots, so the checks
-  // are sequential by construction (helper awaited per variant, no loop).
-  const expectNoMemberRoleRequest = async (sessionBody: unknown) => {
-    const { fetchImpl, requested } = sessionFetch(sessionBody);
-    startBootPrefetch({ fetchImpl });
-
-    // The gate resolves the slot to null (consumer falls back to its own
-    // fetch, which the app only issues once signed in)...
-    expect(
-      await takeBootPrefetch("/api/auth/organization/get-active-member-role"),
-    ).toBeNull();
-    // ...and the request never left the browser: anonymous boots must not
-    // produce a console-visible 401/400.
-    expect(requested).toEqual([expect.stringContaining("/get-session")]);
-    discardBootPrefetch();
-  };
-
-  test("no member-role request without a session with an active org", async () => {
-    await expectNoMemberRoleRequest(null);
-    await expectNoMemberRoleRequest({ session: null });
-    await expectNoMemberRoleRequest({
-      session: { activeOrganizationId: null },
-    });
-  });
-
-  test("member-role prefetch fires for a session with an active org", async () => {
-    const { fetchImpl, requested } = sessionFetch(SIGNED_IN_SESSION);
-    startBootPrefetch({ fetchImpl });
-
-    expect(
-      await takeBootPrefetch("/api/auth/organization/get-active-member-role"),
-    ).toBeInstanceOf(Response);
-    expect(requested).toHaveLength(2);
-
-    // The chain reads a clone; the session slot's own body must survive it.
-    const session = await takeBootPrefetch("/api/auth/get-session");
-    expect(await session?.json()).toEqual(SIGNED_IN_SESSION);
-    discardBootPrefetch();
-  });
-
-  test("an expired slot is ignored", async () => {
-    startBootPrefetch({
-      fetchImpl: sessionFetch(SIGNED_IN_SESSION).fetchImpl,
-      // Slot older than the 30s TTL.
-      now: () => Date.now() - 31_000,
-    });
-
-    expect(await takeBootPrefetch("/api/auth/get-session")).toBeNull();
-    discardBootPrefetch();
-  });
-
-  test("discardBootPrefetch drops every pending slot", async () => {
-    startBootPrefetch({ fetchImpl: sessionFetch(SIGNED_IN_SESSION).fetchImpl });
-
-    discardBootPrefetch();
-
-    expect(await takeBootPrefetch("/api/auth/get-session")).toBeNull();
-    expect(
-      await takeBootPrefetch("/api/auth/organization/get-active-member-role"),
-    ).toBeNull();
-  });
-
-  test("invalidates a response already being consumed when an auth mutation starts", async () => {
-    let resolveSession: ((response: Response) => void) | undefined;
-    const signals: AbortSignal[] = [];
-    const requested: string[] = [];
-    const fetchImpl = async (
-      input: string,
-      init?: RequestInit,
-    ): Promise<Response> => {
-      requested.push(input);
-      if (init?.signal) {
-        signals.push(init.signal);
-      }
-      if (new URL(input).pathname.endsWith("/get-session")) {
-        return await new Promise<Response>((resolve) => {
-          resolveSession = resolve;
-        });
-      }
-      return jsonResponse({ role: "member" });
+  test("a failed early read falls back to the session request", async () => {
+    respond = async () => {
+      respond = async () => await Promise.resolve(Response.json(SESSION));
+      return await Promise.reject(new TypeError("Network unavailable"));
     };
+    runDocumentScript();
 
-    startBootPrefetch({ fetchImpl });
-    const consumingSession = takeBootPrefetch("/api/auth/get-session");
-
-    // A POST clears auth state while the GET has already claimed the slot.
-    // The old implementation only cleared the map, letting this waiter still
-    // receive the stale response once its network request completed.
-    discardBootPrefetch();
-    resolveSession?.(jsonResponse(SIGNED_IN_SESSION));
-
-    expect(await consumingSession).toBeNull();
-    expect(signals.at(0)?.aborted).toBe(true);
-    expect(requested).toEqual([expect.stringContaining("/get-session")]);
+    expect((await fetchSession())?.user.id).toBe(SESSION.user.id);
+    expect(sent).toHaveLength(2);
   });
 
-  test("a failed prefetch resolves to null instead of rejecting", async () => {
-    startBootPrefetch({ fetchImpl: failingFetch() });
+  test("a pending handoff sends nothing", () => {
+    globalThis.hasStellaHandoff = () => true;
+    runDocumentScript();
 
-    expect(await takeBootPrefetch("/api/auth/get-session")).toBeNull();
+    expect(sent).toHaveLength(0);
+    expect(globalThis.stellaBootSession).toBeUndefined();
+  });
+
+  test("a cookie-cache bypass sends its own request and voids the early read", async () => {
+    runDocumentScript();
+    const early = globalThis.stellaBootSession;
+
+    await fetchSession({ bypassCookieCache: true });
+    expect(sent).toHaveLength(2);
     expect(
-      await takeBootPrefetch("/api/auth/organization/get-active-member-role"),
-    ).toBeNull();
-    discardBootPrefetch();
+      new URL(sent.at(1)?.url ?? "").searchParams.get("disableCookieCache"),
+    ).toBe("true");
+    expect(early?.controller.signal.aborted).toBe(true);
+
+    await fetchSession();
+    expect(sent).toHaveLength(3);
   });
 
-  test("falls back when failure reporting fails", async () => {
-    startBootPrefetch({
-      fetchImpl: failingFetch(),
-      reportError: async () =>
-        await Promise.reject(new Error("telemetry down")),
-    });
+  test("an auth mutation voids a session read waiting on the early response", async () => {
+    let answerEarly: ((response: Response) => void) | undefined;
+    respond = async () =>
+      await new Promise<Response>((resolve) => {
+        answerEarly = resolve;
+      });
+    runDocumentScript();
 
-    expect(await takeBootPrefetch("/api/auth/get-session")).toBeNull();
+    // Taking the slot is synchronous; the read then waits on the response.
+    const reading = takeBootPrefetch(sessionReadUrl(browserAuthBaseUrl()));
     discardBootPrefetch();
+    answerEarly?.(Response.json(SESSION));
+
+    expect(await reading).toBeNull();
   });
 
-  test("every prefetch request carries an abort-timeout signal", async () => {
-    // `takeBootPrefetch` awaits the slot promise directly, bypassing the
-    // auth client's fetchWithTimeout fallback; an unbounded prefetch would
-    // hang the first protected-route auth read on a stalled connection.
-    const signals: (AbortSignal | null | undefined)[] = [];
-    const fetchImpl = async (
-      input: string,
-      init?: RequestInit,
-    ): Promise<Response> => {
-      signals.push(init?.signal);
-      return await Promise.resolve(
-        new URL(input).pathname.endsWith("/get-session")
-          ? jsonResponse(SIGNED_IN_SESSION)
-          : jsonResponse({ role: "member" }),
-      );
-    };
-    startBootPrefetch({ fetchImpl });
-
-    await takeBootPrefetch("/api/auth/organization/get-active-member-role");
-    expect(signals).toHaveLength(2);
-    for (const signal of signals) {
-      expect(signal).toBeInstanceOf(AbortSignal);
-    }
-    discardBootPrefetch();
-  });
-
-  test("resolveRequestMethod reads the method off a Request input", () => {
-    // A POST arriving as a bare `Request` must still be classified as a
-    // mutation, or it slips past the discard fence and a later GET can
-    // consume stale pre-mutation data.
-    const post = new Request("http://localhost/api/auth/sign-out", {
-      method: "POST",
-    });
-    expect(resolveRequestMethod(post, undefined)).toBe("POST");
-    // init wins over the Request when both are present.
-    expect(resolveRequestMethod(post, { method: "PATCH" })).toBe("PATCH");
-    expect(resolveRequestMethod("/api/auth/get-session", undefined)).toBe(
-      "GET",
-    );
-    expect(resolveRequestMethod("/x", { method: "delete" })).toBe("DELETE");
+  test("public documents and a cross-origin auth API start no read", () => {
+    expect(
+      documentBootSessionScript({ pathname: "/law", acceptLanguage: "en" }),
+    ).toBeUndefined();
+    // The test deployment calls the API on its own origin, not the app's.
+    expect(
+      documentBootSessionScript({ pathname: "/chat", acceptLanguage: "en" }),
+    ).toBeUndefined();
   });
 });

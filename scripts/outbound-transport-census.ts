@@ -644,13 +644,6 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:WebSocket", "global:fetch"],
   },
   {
-    path: "apps/web/src/boot-prefetch.ts",
-    class: "operator-configured-infrastructure",
-    reason:
-      "Prefetches authentication state from the configured API with the boot cancellation policy.",
-    transports: ["global:fetch"],
-  },
-  {
     path: "apps/web/src/testing/dom-network-guard.ts",
     class: "package-owned-client",
     reason:

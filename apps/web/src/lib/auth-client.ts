@@ -70,18 +70,6 @@ const defineBetterAuthClientPlugin = <TPlugin extends BetterAuthClientPlugin>(
   plugin: TPlugin,
 ): TPlugin => plugin;
 
-/** Pathname of a fetch input, tolerant of relative URLs (resolved against a
- *  placeholder origin: only the path is consumed). */
-const requestPathname = (input: string | URL | Request): string => {
-  if (typeof input === "string") {
-    return new URL(input, "http://relative.invalid").pathname;
-  }
-  if (input instanceof URL) {
-    return input.pathname;
-  }
-  return new URL(input.url, "http://relative.invalid").pathname;
-};
-
 const withOauthQueryFromHash = (ctx: {
   body?: unknown;
   headers: Headers;
@@ -214,18 +202,17 @@ const customFetchImpl = async (
     });
   }
   if (method === "GET") {
-    // Serve the boot-time prefetch (see `boot-prefetch.ts`) for the
-    // first session/role read so route entry does not wait for the main
-    // graph to boot before these leave the browser. Consume-once + TTL +
-    // the mutation fence below keep a stale response from ever
-    // satisfying a post-auth-change read.
-    const prefetched = await takeBootPrefetch(requestPathname(input));
+    // Serve the session read the document started (see `boot-prefetch.ts`)
+    // so route entry does not wait for the auth modules to load before it
+    // leaves the browser. Same request only, consume-once and the mutation
+    // fence below keep a stale response from satisfying a later read.
+    const prefetched = await takeBootPrefetch(input);
     if (prefetched !== null) {
       return prefetched;
     }
   } else {
     // Any auth mutation (sign-in/out, org switch, 2FA) invalidates
-    // whatever the boot prefetch captured before it.
+    // the session read the document started before it.
     discardBootPrefetch();
   }
   return await fetchWithTimeout(input, {

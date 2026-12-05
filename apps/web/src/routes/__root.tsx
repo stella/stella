@@ -21,6 +21,7 @@ import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
 import { AppProviders } from "@/app-providers";
+import { documentBootSessionScript } from "@/boot-prefetch";
 import { ApiVersionMismatchProvider } from "@/components/api-version-mismatch-refresh";
 import {
   DefaultErrorComponent,
@@ -268,6 +269,10 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
     select: (state) => state.location.pathname,
   });
   preloadDocumentBootChain({ pathname, nonce });
+  const bootSessionScript = documentBootSessionScript({
+    pathname,
+    acceptLanguage: interfaceLocale,
+  });
 
   // Synchronize later language changes and navigations with the document.
   const catalogReady = readyCatalog !== null;
@@ -297,6 +302,9 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
 
           <script nonce={nonce} src="/handoff-init.js" />
           <script nonce={nonce} src="/prepaint-init.js" />
+          {bootSessionScript === undefined ? null : (
+            <script nonce={nonce} {...bootSessionScript} />
+          )}
         </head>
         <body>
           <RouteErrorLifecycleProvider controller={routeErrorLifecycle}>
