@@ -1,5 +1,6 @@
-//! Desktop HTTP identity has one owner. Clippy rejects raw clients outside
-//! this module, including constructors reached through imports or aliases.
+//! Desktop HTTP identity and TLS have one owner. Clippy rejects raw clients
+//! outside this module, including constructors reached through imports or
+//! aliases.
 
 #![allow(
   clippy::disallowed_types,
@@ -15,6 +16,20 @@ const LOCAL_CLIENT_IDENTITY: &str = concat!("desktop/", env!("CARGO_PKG_VERSION"
 /// connection after this long, so no request waits on an unreachable host
 /// forever.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The TLS provider of every desktop connection: aws-lc-rs, which with
+/// `prefer-post-quantum` offers the hybrid X25519MLKEM768 key share first.
+pub(crate) fn tls_provider() -> rustls::crypto::CryptoProvider {
+  rustls::crypto::aws_lc_rs::default_provider()
+}
+
+/// Makes `tls_provider` the process default before any client exists:
+/// reqwest builds every client, the updater's included, on that default.
+pub(crate) fn install_tls_provider() {
+  if tls_provider().install_default().is_err() {
+    tracing::error!("a TLS provider was installed before the desktop's own");
+  }
+}
 
 /// The identity every desktop request carries, for the one connection that
 /// is not made through reqwest: the runner's WebSocket upgrade.
@@ -198,5 +213,55 @@ mod tests {
       }
     }
     server.abort();
+  }
+
+  #[tokio::test]
+  async fn clients_offer_post_quantum_key_exchange_first() {
+    install_tls_provider();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    // Bounded on both sides: a client sent elsewhere (a proxy from the
+    // environment) or one that hangs up fails the test instead of hanging it.
+    let server = std::thread::spawn(move || {
+      listener.set_nonblocking(true).unwrap();
+      let deadline = std::time::Instant::now() + Duration::from_secs(10);
+      let mut stream = loop {
+        match listener.accept() {
+          Ok((stream, _)) => break stream,
+          Err(error)
+            if error.kind() == std::io::ErrorKind::WouldBlock
+              && std::time::Instant::now() < deadline =>
+          {
+            std::thread::sleep(Duration::from_millis(10));
+          }
+          Err(error) => panic!("no client reached the listener: {error}"),
+        }
+      };
+      stream.set_nonblocking(false).unwrap();
+      stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+      let mut acceptor = rustls::server::Acceptor::default();
+      loop {
+        let read = acceptor.read_tls(&mut stream).unwrap();
+        assert_ne!(read, 0, "the client hung up before its ClientHello");
+        if let Some(accepted) = acceptor.accept().unwrap() {
+          return accepted.client_hello().named_groups().map(<[_]>::to_vec);
+        }
+      }
+    });
+    let client = DesktopHttpClient::new(HttpClientOptions {
+      timeout: Some(Duration::from_secs(10)),
+      redirect: reqwest::redirect::Policy::none(),
+    })
+    .unwrap();
+    // The server reads the ClientHello and hangs up.
+    assert!(client.get(&url).send().await.is_err());
+    let groups = server.join().unwrap().unwrap();
+    assert_eq!(
+      groups.first(),
+      Some(&rustls::NamedGroup::X25519MLKEM768),
+      "{groups:?}"
+    );
   }
 }
