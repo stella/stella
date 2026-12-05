@@ -707,6 +707,7 @@ const SURFACE_SHOWS = {
     const threadId = await seedThread();
     const [first, second] = chatMessagesOf(TRANSCRIPT);
     await generateThreadTitle({
+      completionDeps: cloudOnlyCompletionDeps,
       indexThread: async () => await Promise.resolve(),
       initialTitle: INITIAL_TITLE,
       messages: [

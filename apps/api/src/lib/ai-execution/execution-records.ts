@@ -133,7 +133,7 @@ export const readAIExecution = async (
 export const AI_EXECUTION_RECORD_RETENTION_MS = 90 * DAY_IN_MS;
 
 /** A stored result's record is missing although it was stored with one. */
-export class AIExecutionRecordMissingError extends TaggedError(
+class AIExecutionRecordMissingError extends TaggedError(
   "AIExecutionRecordMissingError",
 )<{
   message: string;

@@ -112,6 +112,7 @@ import type {
   WebChatClient,
   WebChatContext,
 } from "@/api/tests/helpers/chat-web-client";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { findTranscriptViolations } from "@/api/tests/helpers/provider-request-transcript";
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -462,6 +463,8 @@ export const createApprovalHarness = ({
       return await startExecutionAdmission(options);
     },
     indexThread: async () => await Promise.resolve(undefined),
+    // A new thread's title is generated in the cloud, not on a computer.
+    titleCompletionDeps: cloudOnlyCompletionDeps,
     // Delayed tools rebuild live authority from this test's database, not the
     // shared pools.
     resolveCurrentExecutionContext: async ({

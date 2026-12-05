@@ -2533,6 +2533,10 @@ export type SendMessageDependencies = {
   resolveCurrentExecutionContext?: ResolveCurrentChatExecutionContext;
   rollbackSideEffects: typeof rollbackUnpersistedChatSideEffects;
   streamResponse: typeof streamChat;
+  /** Where a new thread's title is generated; this process's own by default. */
+  titleCompletionDeps?: Parameters<
+    typeof generateThreadTitle
+  >[0]["completionDeps"];
   uploadMessageFiles: typeof uploadMessageFilesWithRollback;
 };
 
@@ -3800,6 +3804,7 @@ export const createSendMessage = (
           ) {
             const title = async () =>
               await generateThreadTitle({
+                completionDeps: dependencies.titleCompletionDeps,
                 indexThread: dependencies.indexThread,
                 initialTitle: initialThreadTitle,
                 messages: [parsedMessage.message, resolvedResponseMessage],

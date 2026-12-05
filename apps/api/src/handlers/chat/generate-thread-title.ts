@@ -77,6 +77,13 @@ type GenerateThreadTitleProps = {
   threadId: SafeId<"chatThread">;
   threadWorkspaceId: SafeId<"workspace"> | null;
   userId: SafeId<"user">;
+  /** Where the title is generated; the running service's own by default. */
+  completionDeps?:
+    | ((
+        safeDb: SafeDb,
+      ) => CustomerCompletionDeps &
+        Partial<Pick<CustomerTextDeps, "generateText">>)
+    | undefined;
 };
 
 export const generateAdmittedThreadTitle = async ({
@@ -98,10 +105,6 @@ export const generateAdmittedThreadTitle = async ({
   userId,
 }: GenerateThreadTitleProps & {
   generateTextForTask?: typeof generateTanStackTextForTask;
-  /** Where the title is generated; the running service's own by default. */
-  completionDeps?: (
-    safeDb: SafeDb,
-  ) => CustomerCompletionDeps & Partial<Pick<CustomerTextDeps, "generateText">>;
   admissionSignal: AbortSignal;
   modelAdmission: ModelDispatchAdmission;
 }): Promise<void> => {

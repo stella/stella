@@ -252,6 +252,7 @@ export const TAGGED_FAILURE_REASON = {
   DocumentProcessingJobError: "tagged_failure",
   DocumentProcessingRunSettledError: "tagged_failure",
   DocumentStructureMissingError: "tagged_failure",
+  AIExecutionRecordMissingError: "tagged_failure",
   DocumentPackageError: "request_invalid",
   DocumentPropertiesParseError: "tagged_failure",
   DocumentRunReconcileError: "tagged_failure",
