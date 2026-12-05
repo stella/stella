@@ -50,10 +50,6 @@ const NON_UUID_ID_INPUTS: Record<string, string> = {
     "House-style paragraph handles are local to the document.",
   "reformat_into_template.role_decisions[].block_id":
     "formatter paragraph id from a returned role question",
-  "read_business_registry_filing.filing_id":
-    "public provider-scoped filing reference validated by the registry adapter",
-  "read_business_registry_filing.attachment_id":
-    "public provider-scoped attachment choice validated by the registry adapter",
   // National business and tax IDs sent to a public register, never to SQL;
   // their checksums are validated before the request.
   "check_counterparty.subject.company_id": "national business identifier",

@@ -57,8 +57,6 @@ type LongByDesignTool = Extract<
   | "search_boe_legislation"
   | "search_across_matters"
   | "lookup_business_registry"
-  | "list_business_registry_filings"
-  | "read_business_registry_filing"
   | "read_case_law_decision"
   | "preview_template_conditions"
   | "read_content_across_matters"
@@ -101,16 +99,6 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
   lookup_business_registry: {
     budgetMs: SEARCH_BUDGET_MS,
     reason: "Queries a public business registry over the network.",
-  },
-  list_business_registry_filings: {
-    budgetMs: 25_000,
-    reason:
-      "A cold listing reads two register pages with ten-second request deadlines.",
-  },
-  read_business_registry_filing: {
-    budgetMs: 125_000,
-    reason:
-      "Resolves the current register attachment, downloads it and stores the original bytes for delivery.",
   },
   read_case_law_decision: {
     budgetMs: SEARCH_BUDGET_MS,

@@ -2230,6 +2230,13 @@
       }
     },
     {
+      "id": "GET /v1/contacts/business-registries/filings",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Lists public register filings; its one write is the caller's expiring file delivery when a filing is fetched."
+      }
+    },
+    {
       "id": "GET /v1/contacts/export",
       "reason": {
         "type": "awaits-write-harness",

@@ -114,8 +114,6 @@ requires (request it at `stella auth login --scopes`).
 | contact | `stella contact list` | read | paginated |
 | contact | `stella contact lookup-registry` | read |  |
 | contact | `stella contact read` | read |  |
-| contact | `stella contact registry-filings list` | read | paginated |
-| contact | `stella contact registry-filings read` | read |  |
 | contact | `stella contact save` | matters_write | destructive (needs `--yes` off a TTY) |
 | document | `stella document compare` | documents_write |  |
 | document | `stella document compare-download` | read |  |
@@ -252,13 +250,6 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --legal-jurisdiction, --location, --detail (standard|full)
 - `stella contact read`
   - `--contact-id` — Contact ID (string)
-- `stella contact registry-filings list`
-  - `--registry` — Business register to query. (enum: cz-sbirka-listin)
-  - `--query` — Czech company number (IČO), including any leading zero. (string)
-  - optional: --type, --year
-- `stella contact registry-filings read`
-  - `--filing-id` — The filing id returned by list_business_registry_filings. (string)
-  - optional: --attachment-id, --include-text
 - `stella contact save`
   - optional: --prefix, --middle-name, --suffix, --color, --registration-number, --tax-id, --vat-id, --vat-payer, --default-hourly-rate, --currency, --payment-term-days, --invoice-language (ar|cs|de|en|es|et|fr|hu|lt|lv|pl|pt-BR|sk), --originating-attorney-id, --responsible-attorney-id, --contact-id, --type (person|organization), --display-name, --first-name, --last-name, --organization-name, --notes, --nationality-codes, --external.source, --external.id
   - via `--input` only: emails, phones, addresses, metadata, tags, bank_accounts, billing_address, date_of_birth

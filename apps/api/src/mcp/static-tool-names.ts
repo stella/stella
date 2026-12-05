@@ -58,8 +58,6 @@ export const MCP_STATIC_TOOL_NAMES = [
   "delete_contact",
   "lookup_business_registry",
   "lookup_court_proceeding",
-  "list_business_registry_filings",
-  "read_business_registry_filing",
   "check_counterparty",
   "list_tasks",
   "save_task",

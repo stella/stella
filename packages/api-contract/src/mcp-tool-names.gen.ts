@@ -60,8 +60,6 @@ export const STELLA_MCP_TOOL_NAMES = [
   "save_task",
   "delete_task",
   "link_matter_contact",
-  "list_business_registry_filings",
-  "read_business_registry_filing",
   "list_clauses",
   "save_clause",
   "delete_clause",

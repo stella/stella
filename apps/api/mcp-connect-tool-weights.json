@@ -182,14 +182,6 @@
       "estimatedTokens": 517
     },
     {
-      "name": "list_business_registry_filings",
-      "nameChars": 30,
-      "descriptionChars": 362,
-      "inputSchemaChars": 1055,
-      "totalChars": 1447,
-      "estimatedTokens": 571
-    },
-    {
       "name": "list_capabilities",
       "nameChars": 17,
       "descriptionChars": 602,
@@ -380,14 +372,6 @@
       "inputSchemaChars": 435,
       "totalChars": 910,
       "estimatedTokens": 340
-    },
-    {
-      "name": "read_business_registry_filing",
-      "nameChars": 29,
-      "descriptionChars": 405,
-      "inputSchemaChars": 546,
-      "totalChars": 980,
-      "estimatedTokens": 373
     },
     {
       "name": "read_capability",
@@ -735,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 159269,
-    "estimatedTokens": 63270
+    "characters": 156842,
+    "estimatedTokens": 62326
   }
 }

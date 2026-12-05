@@ -61,8 +61,6 @@ const SCRIPT_READ_AREA = {
   list_templates: "other",
   list_time_entries: "matters",
   lookup_business_registry: "registers",
-  list_business_registry_filings: "registers",
-  read_business_registry_filing: "registers",
   mint_web_handoff: "other",
   open_case_law_decision: "caseLaw",
   open_document_version_upload: "other",

@@ -58,13 +58,6 @@ export const MCP_ERROR_CODES = [
   "rate_limited",
   /** A named external dependency is temporarily unavailable; retry is safe. */
   "upstream_unavailable",
-  /** Czech Collection of Deeds outcomes with distinct recovery paths. */
-  "company_not_found",
-  "no_filings",
-  "no_digital_copy",
-  "unsupported_format",
-  "filing_too_large",
-  "attachment_required",
   /**
    * The public corpus read (a database statement or a search index request)
    * exceeded its statement budget or the tool call's latency budget; narrow

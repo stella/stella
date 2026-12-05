@@ -67,8 +67,6 @@ export const CHAT_READ_SCRIPT_POLICY = {
   read_guidance: "script",
   search_boe_legislation: "direct-only",
   lookup_business_registry: "direct-only",
-  list_business_registry_filings: "direct-only",
-  read_business_registry_filing: "direct-only",
 } as const satisfies ChatReadScriptPolicyMap;
 
 type DirectOnlyChatReadToolName = {
@@ -86,8 +84,6 @@ type DirectOnlyChatReadToolName = {
 export const DIRECT_ONLY_CHAT_READ_TOOLS = {
   search_boe_legislation: "boe_search_legislation",
   lookup_business_registry: "business_registry_lookup",
-  list_business_registry_filings: "list_business_registry_filings",
-  read_business_registry_filing: "read_business_registry_filing",
 } as const satisfies Record<DirectOnlyChatReadToolName, string>;
 
 const CHAT_READ_SCRIPT_POLICY_BY_NAME: Readonly<

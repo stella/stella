@@ -231,20 +231,6 @@
     "title": "Check counterparty"
   },
   {
-    "access": "read",
-    "command": ["contact", "registry-filings", "list"],
-    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO. Use lookup_business_registry to find the company identifier. Optionally filter by filing type and filing year. Returns references, types, dates, pages, and digital-copy availability. Pass a returned id as filing_id to read_business_registry_filing. Continue with nextCursor and the same filters.",
-    "name": "list_business_registry_filings",
-    "title": "List Czech business registry filings"
-  },
-  {
-    "access": "read",
-    "command": ["contact", "registry-filings", "read"],
-    "description": "Read an original Collection of Deeds attachment using the filing_id from list_business_registry_filings. When several attachments are available, choose an attachment_id from the response and call again. Returns an expiring download and the embedded PDF text layer when available. Use read_file_delivery_text for more text pages. To file it into a matter, pass downloadUrl as download_url to save_document.",
-    "name": "read_business_registry_filing",
-    "title": "Read Czech business registry filing"
-  },
-  {
     "access": "destructive",
     "command": ["organization", "set-jurisdictions"],
     "description": "Set the practice jurisdictions for the user's stella organization. Call this when the org's practice jurisdictions are empty (e.g., the user signed up via an OAuth client and skipped onboarding). Pass an array of {country_code, is_primary}; exactly one entry should be primary.",

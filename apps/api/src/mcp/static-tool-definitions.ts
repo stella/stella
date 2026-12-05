@@ -5,7 +5,6 @@ import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-exec
 
 import { unreachable } from "@/api/lib/errors/tagged-errors";
 import { BILLING_TOOL_SET } from "@/api/mcp/billing-tools";
-import { BUSINESS_REGISTRY_FILING_TOOL_SET } from "@/api/mcp/business-registry-filing-tools";
 import { CAPABILITY_TOOL_SET } from "@/api/mcp/capability-tools";
 import { CASE_LAW_COURT_CATALOG_TOOL_SET } from "@/api/mcp/case-law-court-catalog-tool";
 import { LAW_COMPAT_TOOL_SET } from "@/api/mcp/compat-law-tools";
@@ -64,7 +63,6 @@ type DefaultMcpToolSets = readonly [
   typeof TEMPLATE_TOOL_SET,
   typeof DOCUMENT_TOOL_SET,
   typeof MATTER_TOOL_SET,
-  typeof BUSINESS_REGISTRY_FILING_TOOL_SET,
   typeof KNOWLEDGE_TOOL_SET,
   typeof READER_ANNOTATION_TOOL_SET,
   typeof SITE_NOTES_TOOL_SET,
@@ -87,7 +85,6 @@ export const DEFAULT_MCP_TOOL_SETS: DefaultMcpToolSets = [
   TEMPLATE_TOOL_SET,
   DOCUMENT_TOOL_SET,
   MATTER_TOOL_SET,
-  BUSINESS_REGISTRY_FILING_TOOL_SET,
   KNOWLEDGE_TOOL_SET,
   READER_ANNOTATION_TOOL_SET,
   SITE_NOTES_TOOL_SET,
@@ -119,7 +116,6 @@ export const DEFAULT_MCP_TOOL_DEFINITIONS: readonly RegisteredMcpToolDefinition[
     ...TEMPLATE_TOOL_SET.definitions,
     ...DOCUMENT_TOOL_SET.definitions,
     ...MATTER_TOOL_SET.definitions,
-    ...BUSINESS_REGISTRY_FILING_TOOL_SET.definitions,
     ...KNOWLEDGE_TOOL_SET.definitions,
     ...READER_ANNOTATION_TOOL_SET.definitions,
     ...SITE_NOTES_TOOL_SET.definitions,

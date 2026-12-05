@@ -6,7 +6,6 @@ import * as v from "valibot";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import { GLOBAL_SEARCH_RESULT_LIMIT } from "@stll/api-contract/search";
-import { sha256Base64Url } from "@stll/sha256/bun";
 
 import { CONTACT_DISPLAY_NAME_MAX_LENGTH } from "@/api/handlers/contacts/list-query";
 import { encodeVersionCursor } from "@/api/handlers/entities/version-cursor";
@@ -147,11 +146,6 @@ const cursorFixtures: Readonly<Record<string, string | number>> = {
   "advanced.reformat_into_template_download.download.text.nextCursor":
     deliveryTextCursor,
   "advanced.read_file_delivery_text.text.nextCursor": deliveryTextCursor,
-  "advanced.read_business_registry_filing.text.nextCursor": deliveryTextCursor,
-  "advanced.list_business_registry_filings.nextCursor": encodePaginationCursor([
-    sha256Base64Url("filings fixture"),
-    30,
-  ]),
   "advanced.read_statute_provisions.items[].nextTextCursor":
     provisionTextCursor,
   "advanced.read_provision_history.items[].nextTextCursor": provisionTextCursor,

@@ -15,10 +15,6 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { mcpPublicReadCallerKey } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { isRecord } from "@/api/lib/type-guards";
 import { BILLING_TOOL_HANDLERS } from "@/api/mcp/billing-tools";
-import {
-  handleListBusinessRegistryFilings,
-  handleReadBusinessRegistryFiling,
-} from "@/api/mcp/business-registry-filing-tools";
 import { CAPABILITY_TOOL_HANDLERS } from "@/api/mcp/capability-tools";
 import { CASE_LAW_COURT_CATALOG_TOOL_SET } from "@/api/mcp/case-law-court-catalog-tool";
 import { COMPAT_TOOL_HANDLERS } from "@/api/mcp/compat-tools";
@@ -108,8 +104,6 @@ export const REGISTRY_READ_TOOL_HANDLERS = {
   list_properties: DOCUMENT_TOOL_HANDLERS.list_properties,
   list_tasks: MATTER_TOOL_HANDLERS.list_tasks,
   lookup_business_registry: MATTER_TOOL_HANDLERS.lookup_business_registry,
-  list_business_registry_filings: handleListBusinessRegistryFilings,
-  read_business_registry_filing: handleReadBusinessRegistryFiling,
   // Non-projectable: chat uses its hand-written counterparty check tool.
   check_counterparty: MATTER_TOOL_HANDLERS.check_counterparty,
   lookup_court_proceeding: MATTER_TOOL_HANDLERS.lookup_court_proceeding,

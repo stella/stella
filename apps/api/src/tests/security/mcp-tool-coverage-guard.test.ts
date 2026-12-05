@@ -62,8 +62,6 @@ const MCP_TOOL_COVERAGE_EXEMPTIONS: Record<string, McpToolExemptionReason> = {
   // External public register tools
   lookup_business_registry: MCP_TOOL_EXEMPTION_REASON.publicRegister,
   lookup_court_proceeding: MCP_TOOL_EXEMPTION_REASON.publicRegister,
-  list_business_registry_filings: MCP_TOOL_EXEMPTION_REASON.publicRegister,
-  read_business_registry_filing: MCP_TOOL_EXEMPTION_REASON.publicRegister,
   check_counterparty: MCP_TOOL_EXEMPTION_REASON.publicRegister,
 
   // Capability gateway meta-tools

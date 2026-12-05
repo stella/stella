@@ -31,7 +31,7 @@ import { createBoeTools } from "@/api/handlers/chat/tools/boe-tools";
 import { createBrowserControlTool } from "@/api/handlers/chat/tools/browser-control-tool";
 import { createBrowserSiteNotesTools } from "@/api/handlers/chat/tools/browser-site-notes-tools";
 import {
-  createBusinessRegistryFilingReadTools,
+  createBusinessRegistryFilingTools,
   createBusinessRegistryTools,
 } from "@/api/handlers/chat/tools/business-registry-tools";
 import { createChatHistoryTools } from "@/api/handlers/chat/tools/chat-history-tools";
@@ -350,6 +350,9 @@ type ChatExecutionTools = ChatCodeModeToolMap;
 type SkillTools = ReturnType<typeof createSkillTools>;
 type SkillPackageTools = ReturnType<typeof createSkillPackageTools>;
 type BusinessRegistryTools = ReturnType<typeof createBusinessRegistryTools>;
+type BusinessRegistryFilingTools = ReturnType<
+  typeof createBusinessRegistryFilingTools
+>;
 type CounterpartyCheckTools = ReturnType<typeof createCounterpartyCheckTools>;
 type BoeTools = ReturnType<typeof createBoeTools>;
 type BrowserControlTools = ReturnType<typeof createBrowserControlTool>;
@@ -421,7 +424,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   SkillPackageTools &
   CurrentSkillEditTools &
   BusinessRegistryTools &
-  ReturnType<typeof createBusinessRegistryFilingReadTools> &
+  BusinessRegistryFilingTools &
   CounterpartyCheckTools &
   BoeTools &
   BrowserControlTools &
@@ -1012,6 +1015,23 @@ const nativeSourceTools = ({
       : {},
 });
 
+/**
+ * The Czech Collection of Deeds rides on the Czech company register: an
+ * organization without it pays no tokens. Filings name people and carry whole
+ * documents, so anonymized or source-scoped turns never see them.
+ */
+const businessRegistryFilingToolsForTurn = ({
+  sourceScopes,
+  thirdPartyBoundary,
+  ...options
+}: Parameters<typeof createBusinessRegistryFilingTools>[0] & {
+  sourceScopes: readonly ChatSourceScope[];
+  thirdPartyBoundary: ChatThirdPartyBoundary;
+}) =>
+  thirdPartyBoundary.type === "raw" && sourceScopes.length === 0
+    ? createBusinessRegistryFilingTools(options)
+    : {};
+
 type CreateConnectorToolsForTurnProps = Pick<
   GetChatToolsProps,
   | "delegationDepth"
@@ -1278,6 +1298,15 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       webSearchProviders,
     ),
     scopeCall: businessRegistryCallScope(registryScope),
+  });
+  const businessRegistryFilingTools = businessRegistryFilingToolsForTurn({
+    enabledHandlers: businessRegistryHandlers,
+    organizationId,
+    userId,
+    scopedDb,
+    refRegistry,
+    sourceScopes,
+    thirdPartyBoundary,
   });
   // Findings name natural persons with birth dates and identifiers, which the
   // anonymization boundary cannot redact, so anonymized chat never sees them.
@@ -1549,9 +1578,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   // write permissions gate its registration; handlers keep their
   // input-specific role checks. Real per-workspace statuses are threaded through so the
   // handlers' `ensureActiveWorkspace` gate keeps archived matters read-only.
-  const allowFilingTools =
-    thirdPartyBoundary.type === "raw" && sourceScopes.length === 0;
-  const registryContextDeps = {
+  const registryWriteTools = buildChatWriteTools({
     featureAccessSnapshot,
     testDependencies,
     memberRole,
@@ -1569,14 +1596,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     userId,
     userEmail,
     workspaceStatusById,
-  };
-  const registryWriteTools = buildChatWriteTools(registryContextDeps);
-  const filingReadTools = allowFilingTools
-    ? createBusinessRegistryFilingReadTools({
-        contextDeps: registryContextDeps,
-        refRegistry,
-      })
-    : {};
+  });
 
   // Delegation is capped at one level: a subagent's own toolset (built by
   // re-invoking `getChatTools` at `delegationDepth + 1`) never registers
@@ -1632,7 +1652,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...skillTools,
       ...skillPackageTools,
       ...businessRegistryTools,
-      ...filingReadTools,
+      ...businessRegistryFilingTools,
       ...counterpartyCheckTools,
       ...boeTools,
       ...browserControlTools,

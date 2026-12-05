@@ -132,8 +132,6 @@ const TOOL_COVERAGE = {
   delete_task: RUN,
   list_tasks: RUN,
   lookup_business_registry: excluded(UPSTREAM),
-  list_business_registry_filings: excluded(UPSTREAM),
-  read_business_registry_filing: excluded(UPSTREAM),
   check_counterparty: excluded(UPSTREAM),
   lookup_court_proceeding: excluded(UPSTREAM),
   list_clauses: RUN,

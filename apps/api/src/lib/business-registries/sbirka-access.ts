@@ -1,5 +1,4 @@
 import { Result } from "better-result";
-import { Temporal } from "temporal-polyfill/full";
 
 import { PUBLIC_SITE_ORIGIN } from "@stll/api-contract/public-site";
 import {
@@ -32,6 +31,7 @@ import {
 } from "@stll/business-registries/shared/request-observer";
 import { BoundedLruCache } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
+import { Temporal } from "@stll/time";
 
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import {
