@@ -4668,8 +4668,9 @@ describe("a model request's failure is recorded once, after its last send", () =
     },
   );
 
-  // The engine refuses the run before any hook runs (two tools share a
-  // name): the request still ends, failed, and no model call is recorded.
+  // The engine refuses the run before it calls the provider (two tools
+  // share a name): the request sent nothing and ends failed outside any
+  // run, as a request that never reached its model does.
   test("a request the engine refuses before its run starts records its failure once", async () => {
     const family = requestAnalytics();
     const duplicateTool = () =>
@@ -4698,11 +4699,10 @@ describe("a model request's failure is recorded once, after its last send", () =
     expect(requestEvents()).toEqual([
       {
         event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
-        failure_origin: "model_run",
-        attempts: 1,
+        failure_origin: "outside_run",
       },
     ]);
-    expect(callRecords()).toEqual([]);
+    expect(callRecords()).toEqual([{ failed: true, inputTokens: undefined }]);
   });
 
   // A chat run's reader reports a failure the generation layer rebuilt
@@ -5539,9 +5539,9 @@ describe("a model request's failure is recorded once, after its last send", () =
   );
 
   // The deadline falls while a request waits on its dispatch check, its
-  // model resolved and nothing sent: the caller's catch records nothing, and
-  // the request records one end, before any send if the check refuses, from
-  // the cut send if it admits.
+  // model resolved and nothing sent: whatever the check decides, the run
+  // never reaches the provider, so the request records one end before any
+  // send, a deadline failure, and the caller's catch records nothing.
   test.each(["refuses", "admits"] as const)(
     "a generation deadline during a request's dispatch check ends it once (check %s)",
     async (verdict) => {
@@ -5583,18 +5583,20 @@ describe("a model request's failure is recorded once, after its last send", () =
       await Promise.allSettled(requests);
       family.captureError(failureOf(outcome));
 
+      expect(providerRequests).toHaveLength(0);
       expect(requestEvents()).toEqual([
-        verdict === "refuses"
-          ? {
-              event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
-              failure_origin: "outside_run",
-            }
-          : {
-              event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
-              failure_origin: "model_run",
-              attempts: 1,
-            },
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          failure_origin: "outside_run",
+        },
       ]);
+      expect(
+        analytics.events.flatMap((captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+            ? [captured.properties.failure_kind]
+            : [],
+        ),
+      ).toEqual(["deadline_exceeded"]);
     },
   );
 

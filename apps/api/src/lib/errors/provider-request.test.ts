@@ -24,7 +24,9 @@ class ReaderInterruptError extends TaggedError("ReaderInterruptError")<{
 const observedRequest = <T>(open: () => AsyncIterable<T>) => {
   const verdicts: ProviderAttemptVerdict[] = [];
   const stream = streamProviderRequest(unrecordedRequestScope(), (request) => {
-    request.send().onVerdict((verdict) => {
+    const send = request.send();
+    send.dispatch();
+    send.attempt.onVerdict((verdict) => {
       verdicts.push(verdict);
     });
     return open();

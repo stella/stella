@@ -112,6 +112,7 @@ import {
   bindFailureToRequest,
   derivedFailure,
   type GenerationHandle,
+  type ProviderAttempt,
   type ProviderRequest,
   type ProviderRequestScope,
   streamProviderRequest,
@@ -612,7 +613,7 @@ export type ProviderRetryOptions = {
  *
  * It runs inside `request`'s scope, which its caller opened before the
  * request's model resolved; the wait honours that request's signal. `run`
- * opens each send on `request` (`request.send()`) right before dispatching
+ * opens each send on `request` (`sendThrough`) as it dispatches
  * it, so a send's telemetry learns whether its failure was retried or ended
  * the request.
  */
@@ -647,7 +648,7 @@ export const withProviderRetryWait = async <T>(
 
 type ProviderStreamRetryOptions<T> = ProviderRetryOptions & {
   /** Opens the stream; called once per attempt, and opens its send on
-   *  `request` (`request.send()`) as it dispatches it. */
+   *  `request` (`sendThrough`) as it dispatches it. */
   open: (request: ProviderRequest) => AsyncIterable<T>;
   /**
    * Items a stream opens with before it carries any output (a run's
@@ -862,6 +863,65 @@ export const streamTanStackTextForTask = async function* (
   );
 };
 
+type SentRun = {
+  /** The send, for the run's telemetry. */
+  attempt: ProviderAttempt;
+  /** The adapter the run must call the provider through. */
+  adapter: AnyTextAdapter;
+};
+
+/**
+ * One run's send of `request` through `adapter`. The send opens as the run
+ * first calls the provider, so a run that ends before that call (cut by its
+ * signal, or failed before it reached the model) sent nothing, and its
+ * request ends as one that did not send. Every other member is the
+ * adapter's own, its methods bound to it.
+ */
+export const sendThrough = (
+  request: ProviderRequest,
+  adapter: AnyTextAdapter,
+): SentRun => {
+  const { attempt, dispatch } = request.send();
+  const chatStream: AnyTextAdapter["chatStream"] = (options) => {
+    dispatch();
+    return adapter.chatStream(options);
+  };
+  const structuredOutput: AnyTextAdapter["structuredOutput"] = async (
+    options,
+  ) => {
+    dispatch();
+    return await adapter.structuredOutput(options);
+  };
+  const rawStructuredStream = adapter.structuredOutputStream;
+  const structuredOutputStream: AnyTextAdapter["structuredOutputStream"] =
+    rawStructuredStream === undefined
+      ? undefined
+      : (options) => {
+          dispatch();
+          return rawStructuredStream.call(adapter, options);
+        };
+  const sending = new Proxy(adapter, {
+    get: (wrapped, key) => {
+      if (key === "chatStream") {
+        return chatStream;
+      }
+      if (key === "structuredOutput") {
+        return structuredOutput;
+      }
+      if (key === "structuredOutputStream") {
+        return structuredOutputStream;
+      }
+      const value: unknown = Reflect.get(wrapped, key, wrapped);
+      if (typeof value !== "function") {
+        return value;
+      }
+      const bound: unknown = value.bind(wrapped);
+      return bound;
+    },
+  });
+  return { attempt, adapter: sending };
+};
+
 /**
  * Text only: a truncated structured response is unusable however the caller
  * grades completeness, so structured-output methods remain untouched.
@@ -1005,7 +1065,7 @@ export const withProviderChatRunRetry = <TChunk extends PublicStreamChunk>({
   scope: ProviderRequestScope;
   model: ResolvedTanStackTextModel;
   /** Opens the run with `retryGuard` among its middleware, and its send on
-   *  `request` (`request.send()`); called once per attempt. */
+   *  `request` (`sendThrough`); called once per attempt. */
   open: (
     retryGuard: ChatRunMiddleware,
     request: ProviderRequest,
@@ -1048,12 +1108,14 @@ const retriedChatRunChunks = (
     model: admitted.model,
     open: (retryGuard, request) => {
       const options = admittedChatRunOptions(admitted);
+      const run = sendThrough(request, options.adapter);
       const sent =
         admitted.analytics === undefined
           ? []
-          : [admitted.analytics.middlewareFor(request.send())];
+          : [admitted.analytics.middlewareFor(run.attempt)];
       return streamChatChunks({
         ...options,
+        adapter: run.adapter,
         middleware:
           options.middleware === undefined
             ? [...sent, retryGuard]
@@ -1194,10 +1256,11 @@ const streamTanStackTextDeltas = async function* ({
           },
     stream: (requestedServiceTier, request) => {
       finish = { kind: "unfinished" };
-      return afterDispatchCheck(beforeEachDispatch, () =>
-        streamChatChunks({
+      return afterDispatchCheck(beforeEachDispatch, () => {
+        const run = sendThrough(request, textAdapterWithNormalizedStops(model));
+        return streamChatChunks({
           threadId,
-          adapter: textAdapterWithNormalizedStops(model),
+          adapter: run.adapter,
           messages,
           ...systemPromptsPatch({ caching, model, system }),
           modelOptions: mergeGenerationOptions({
@@ -1208,11 +1271,11 @@ const streamTanStackTextDeltas = async function* ({
             temperature,
           }),
           ...(modelAnalytics
-            ? { middleware: [modelAnalytics.middlewareFor(request.send())] }
+            ? { middleware: [modelAnalytics.middlewareFor(run.attempt)] }
             : {}),
           ...(abortController ? { abortController } : {}),
-        }),
-      );
+        });
+      });
     },
     onChunk: (chunk) => {
       if (chunk.type === EventType.RUN_FINISHED) {
@@ -2092,9 +2155,10 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
           serviceTier: options.serviceTier,
           run: async (serviceTier, request) => {
             await checkBeforeDispatch(options.beforeEachDispatch);
+            const sent = sendThrough(request, requestModel.adapter);
             return await generateChatObject({
               threadId,
-              adapter: requestModel.adapter,
+              adapter: sent.adapter,
               messages,
               outputSchema: tanStackOutputSchema,
               tools: options.tools,
@@ -2112,7 +2176,7 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
                 temperature: options.temperature,
               }),
               ...(analytics
-                ? { middleware: [analytics.middlewareFor(request.send())] }
+                ? { middleware: [analytics.middlewareFor(sent.attempt)] }
                 : {}),
               ...(abortController ? { abortController } : {}),
             });
@@ -2359,10 +2423,11 @@ const streamTanStackStructuredOutput = async function* <
       request: scopeRequest,
       model,
       serviceTier,
-      stream: (requestedServiceTier, request) =>
-        streamChatObjectWithManagedErrors({
+      stream: (requestedServiceTier, request) => {
+        const sent = sendThrough(request, model.adapter);
+        return streamChatObjectWithManagedErrors({
           threadId,
-          adapter: model.adapter,
+          adapter: sent.adapter,
           messages,
           outputSchema: tanStackOutputSchema,
           ...systemPromptsPatch({
@@ -2378,10 +2443,11 @@ const streamTanStackStructuredOutput = async function* <
             temperature,
           }),
           ...(analytics
-            ? { middleware: [analytics.middlewareFor(request.send())] }
+            ? { middleware: [analytics.middlewareFor(sent.attempt)] }
             : {}),
           ...(abortController ? { abortController } : {}),
-        }),
+        });
+      },
       onChunk: (chunk) => {
         if (
           chunk.type === EventType.TEXT_MESSAGE_CONTENT ||
@@ -3260,12 +3326,14 @@ export const generateTanStackChatObject = async <
           // The caller's model options carry its tier; nothing falls back here.
           serviceTier: "standard",
           run: async (_serviceTier, request) => {
+            const sentRun = sendThrough(request, options.adapter);
             const sent =
               analytics === undefined
                 ? []
-                : [analytics.middlewareFor(request.send())];
+                : [analytics.middlewareFor(sentRun.attempt)];
             return await generateChatObject({
               ...options,
+              adapter: sentRun.adapter,
               middleware:
                 options.middleware === undefined
                   ? sent

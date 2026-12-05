@@ -1682,11 +1682,17 @@ const createFamilyMember = (
         onAfterToolCall: (ctx) => {
           sendRun(ctx).toolCount += 1;
         },
+        // A run that ends before it calls the provider opened no send and
+        // made no model call: its request records that end from its scope.
         onAbort: (ctx, { duration }) => {
+          const run = takeSendRun(ctx);
+          if (!attempt.dispatched()) {
+            return;
+          }
           endSendByAbort({
             durationMs: duration,
             reason: ctx.signal?.reason,
-            run: takeSendRun(ctx),
+            run,
           });
         },
         onError: (ctx, { duration, error }) => {
@@ -1694,6 +1700,9 @@ const createFamilyMember = (
           // The SDK rethrows this error to the caller, whose catch reports
           // it.
           bindFailureToRequest(error, attempt.request);
+          if (!attempt.dispatched()) {
+            return;
+          }
           // The SDK routes a rejection the abort caused (an adapter call the
           // signal cut) here and skips `onAbort`: it ends the send as the
           // abort does.
@@ -1723,6 +1732,10 @@ const createFamilyMember = (
         },
         onFinish: (ctx, { usage }) => {
           const run = runs.get(ctx.runId);
+          if (!attempt.dispatched()) {
+            runs.delete(ctx.runId);
+            return;
+          }
           if (run) {
             flushPendingGeneration(run);
             recordAnsweredCall(run);

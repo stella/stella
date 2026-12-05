@@ -340,6 +340,7 @@ import type { SseStreamBinding } from "@/api/lib/sse";
 import {
   providerRequestScope,
   resolveTanStackTextModel,
+  sendThrough,
   withProviderChatRunRetry,
 } from "@/api/lib/tanstack-ai-generate";
 import {
@@ -2356,12 +2357,13 @@ const runChatAttempt = async function* (
         analytics,
         generation: undefined,
       }),
-      (providerRequest) =>
-        streamChatChunks({
-          adapter: withRunToolCallIds(
-            withProviderStreamContract(adapter),
-            toolCallIds,
-          ),
+      (providerRequest) => {
+        const run = sendThrough(
+          providerRequest,
+          withRunToolCallIds(withProviderStreamContract(adapter), toolCallIds),
+        );
+        return streamChatChunks({
+          adapter: run.adapter,
           messages: preparedMessages,
           agentLoopStrategy: CHAT_TURN_LOOP_STRATEGY,
           abortController,
@@ -2370,7 +2372,7 @@ const runChatAttempt = async function* (
           ...(parentRunId === undefined ? {} : { parentRunId }),
           ...(resume === undefined ? {} : { resume }),
           middleware: [
-            analytics.middlewareFor(providerRequest.send()),
+            analytics.middlewareFor(run.attempt),
             createChatRuntimeMiddleware({
               abortSignal,
               baseSystem,
@@ -2393,7 +2395,8 @@ const runChatAttempt = async function* (
             sandboxMiddleware,
             turnBudget.middleware,
           ],
-        }),
+        });
+      },
     );
     return;
   }
@@ -2407,17 +2410,20 @@ const runChatAttempt = async function* (
       generation: undefined,
     }),
     model,
-    open: (retryGuard, providerRequest) =>
-      streamChatChunks({
-        ...chatAttemptRequestOptions({
-          caching,
-          model,
-          modelTools,
-          task,
-          system: baseSystem,
-          systemLayers,
-          toolCallIds,
-        }),
+    open: (retryGuard, providerRequest) => {
+      const attemptOptions = chatAttemptRequestOptions({
+        caching,
+        model,
+        modelTools,
+        task,
+        system: baseSystem,
+        systemLayers,
+        toolCallIds,
+      });
+      const run = sendThrough(providerRequest, attemptOptions.adapter);
+      return streamChatChunks({
+        ...attemptOptions,
+        adapter: run.adapter,
         messages: preparedMessages,
         ...(externalMcpToolSource
           ? {
@@ -2441,7 +2447,7 @@ const runChatAttempt = async function* (
         ...(resume === undefined ? {} : { resume }),
         ...browseWebSubagents(props),
         middleware: [
-          analytics.middlewareFor(providerRequest.send()),
+          analytics.middlewareFor(run.attempt),
           createChatRuntimeMiddleware({
             abortSignal,
             baseSystem,
@@ -2464,7 +2470,8 @@ const runChatAttempt = async function* (
           turnBudget.middleware,
           retryGuard,
         ],
-      }),
+      });
+    },
   });
 
   for await (const chunk of stream) {

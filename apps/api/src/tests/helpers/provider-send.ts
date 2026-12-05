@@ -30,7 +30,8 @@ type TestSend = {
 
 /**
  * One send of a request a test drives by hand, its hooks called directly:
- * the request stays open, so it records no end, until `end` settles it.
+ * the send is open, and the request stays open, so it records no end,
+ * until `end` settles it.
  */
 export const openTestSend = (abortSignal?: AbortSignal): TestSend => {
   const ending = Promise.withResolvers<TestRequestEnd>();
@@ -38,7 +39,9 @@ export const openTestSend = (abortSignal?: AbortSignal): TestSend => {
   const settled = withProviderRequest(
     unrecordedRequestScope(abortSignal),
     async (request) => {
-      attempt = request.send();
+      const send = request.send();
+      send.dispatch();
+      attempt = send.attempt;
       const end = await ending.promise;
       switch (end.type) {
         case "returned":

@@ -189,11 +189,25 @@ export type ProviderAttempt = {
   /** This send's position in its request, from 1. */
   readonly number: number;
   /**
+   * Whether the send opened: its run called the provider adapter. A run cut
+   * before that call sent nothing, and its request ends as one that did not
+   * send.
+   */
+  readonly dispatched: () => boolean;
+  /**
    * Runs `listener` with this send's verdict: at once if the request has
    * decided, otherwise when the next send opens (`retried`) or the request
-   * ends (`final`, or `abandoned` while it waited to resend).
+   * ends (`final`, or `abandoned` while it waited to resend). A send that
+   * never opened has no verdict.
    */
   readonly onVerdict: (listener: ProviderAttemptListener) => void;
+};
+
+/** A send prepared for one run: `dispatch` opens it as the run first calls
+ *  the provider adapter, and again is a no-op. */
+export type ProviderSend = {
+  readonly attempt: ProviderAttempt;
+  readonly dispatch: () => void;
 };
 
 type OpenAttempt = {
@@ -201,10 +215,15 @@ type OpenAttempt = {
   settle: (verdict: ProviderAttemptVerdict) => void;
 };
 
-const openAttempt = (
-  request: ProviderRequestIdentity,
-  number: number,
-): OpenAttempt => {
+const openAttempt = ({
+  request,
+  number,
+  dispatched,
+}: {
+  request: ProviderRequestIdentity;
+  number: number;
+  dispatched: () => boolean;
+}): OpenAttempt => {
   let verdict: ProviderAttemptVerdict | undefined;
   const listeners: ProviderAttemptListener[] = [];
   return {
@@ -212,6 +231,7 @@ const openAttempt = (
       [attemptOwner]: true,
       request,
       number,
+      dispatched,
       onVerdict: (listener) => {
         if (verdict === undefined) {
           listeners.push(listener);
@@ -236,10 +256,10 @@ const openAttempt = (
 export type ProviderRequest = {
   readonly identity: ProviderRequestIdentity;
   /**
-   * Opens the next send, right before its run is dispatched; the send before
-   * it, if any, was retried.
+   * Prepares the next send for a run; it opens when the run calls the
+   * provider adapter, and the send before it, if any, was then retried.
    */
-  readonly send: () => ProviderAttempt;
+  readonly send: () => ProviderSend;
   /**
    * Marks the open send as one the request sends again after a wait: should
    * the request end before the next send opens, it ended in that wait. A
@@ -274,13 +294,31 @@ const openRequest = ({
     request: {
       identity,
       send: () => {
-        if (ended) {
-          return panic("A provider request sends nothing after it ends");
-        }
-        current?.attempt.settle({ type: "retried" });
-        sends += 1;
-        current = { attempt: openAttempt(identity, sends), phase: "sending" };
-        return current.attempt.attempt;
+        let dispatched = false;
+        const number = sends + 1;
+        const prepared = openAttempt({
+          request: identity,
+          number,
+          dispatched: () => dispatched,
+        });
+        return {
+          attempt: prepared.attempt,
+          dispatch: () => {
+            if (dispatched) {
+              return;
+            }
+            if (ended) {
+              panic("A provider request sends nothing after it ends");
+            }
+            if (number !== sends + 1) {
+              panic("A provider request opens its sends in order");
+            }
+            dispatched = true;
+            current?.attempt.settle({ type: "retried" });
+            sends = number;
+            current = { attempt: prepared, phase: "sending" };
+          },
+        };
       },
       awaitResend: () => {
         if (current !== undefined) {

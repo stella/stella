@@ -29,6 +29,7 @@ import {
   streamChatObject,
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import { withProviderRequest } from "@/api/lib/errors/provider-request";
+import { sendThrough } from "@/api/lib/tanstack-ai-generate";
 import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import {
@@ -1329,21 +1330,20 @@ describe("createTanStackAIAnalyticsCallbacks", () => {
         await rejectionOf(
           // Sent within a request scope, as the generation layer sends it:
           // the failure the caller catches names the request.
-          withProviderRequest(
-            unrecordedRequestScope(),
-            async (request) =>
-              await generateChatObject({
-                threadId: "test-thread",
-                adapter,
-                messages: [{ role: "user", content: "Return JSON" }],
-                outputSchema: {
-                  type: "object",
-                  properties: { value: { type: "string" } },
-                  required: ["value"],
-                },
-                middleware: [callbacks.middlewareFor(request.send())],
-              }),
-          ).catch((error: unknown) => {
+          withProviderRequest(unrecordedRequestScope(), async (request) => {
+            const run = sendThrough(request, adapter);
+            return await generateChatObject({
+              threadId: "test-thread",
+              adapter: run.adapter,
+              messages: [{ role: "user", content: "Return JSON" }],
+              outputSchema: {
+                type: "object",
+                properties: { value: { type: "string" } },
+                required: ["value"],
+              },
+              middleware: [callbacks.middlewareFor(run.attempt)],
+            });
+          }).catch((error: unknown) => {
             callbacks.captureError(error);
             throw error;
           }),
@@ -2318,8 +2318,10 @@ describe("a failed generation is recorded once per callbacks family", () => {
     await rejectionOf(
       withProviderRequest(unrecordedRequestScope(), async (request) => {
         const failure = providerFailure();
+        const send = request.send();
+        send.dispatch();
         await member
-          .middlewareFor(request.send())
+          .middlewareFor(send.attempt)
           .onError?.(createMiddlewareContext({ runId }), {
             duration: 50,
             error: failure,
