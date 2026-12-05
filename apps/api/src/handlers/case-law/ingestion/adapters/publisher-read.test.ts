@@ -15,7 +15,10 @@ import {
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
-import { upstreamReadEvidenceOf } from "@stll/errors";
+import {
+  type UpstreamReadEvidence,
+  upstreamReadEvidenceOf,
+} from "@stll/errors";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -343,7 +346,7 @@ describe("readPublisherText", () => {
         contentType: { type: "known", value: "application/json" },
         bytesRead: { type: "known", value: 3 },
         transportErrorName,
-      };
+      } satisfies UpstreamReadEvidence;
       expect(upstreamReadEvidenceOf(error)).toEqual(evidence);
       if (transport instanceof Error) {
         expect(upstreamReadEvidenceOf(transport)).toEqual(evidence);
