@@ -1,5 +1,19 @@
 # @stll/ui
 
+## 0.105.0
+
+### Minor Changes
+
+- [#9998](https://github.com/stella/stella/pull/9998) [`1b87efd`](https://github.com/stella/stella/commit/1b87efdc44a8b9138cd2c0dd1257012de345d040) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `@stll/ui/sideways-scroller` with the attribute that marks a box built to scroll sideways; tab strips and the subgroup kanban board carry it. A list group's header action wraps under its heading, and its controls wrap within the row, when they do not fit beside it.
+
+### Patch Changes
+
+- [#10149](https://github.com/stella/stella/pull/10149) [`1074ab7`](https://github.com/stella/stella/commit/1074ab73335a8bc9931f90afaafadd17521e3987) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `InlineRenameInput` keeps its text at the interface's inline start whatever the text's direction, so a Latin name in a right-to-left interface stays where the title it replaces sat.
+
+- [#10159](https://github.com/stella/stella/pull/10159) [`2836e2c`](https://github.com/stella/stella/commit/2836e2c155d11d5ecd4d780cc9fdfdab930bd54b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Depend on `@stll/docx-core` 0.52.2 and `lucide-react` 1.78.0.
+
+- [#9782](https://github.com/stella/stella/pull/9782) [`45b674c`](https://github.com/stella/stella/commit/45b674c629061f313f5c499d9c04e222dd97f584) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Install lucide-react 1.80.0.
+
 ## 0.104.0
 
 ### Minor Changes
