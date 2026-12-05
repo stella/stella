@@ -1,23 +1,9 @@
 import { panic } from "better-result";
 import { afterAll, afterEach, beforeAll, beforeEach } from "bun:test";
 
+import { checkEnvWrite } from "./env-write-guard";
+
 const activeFiles = new Set<string>();
-
-// One per process, registered by a preload once the environment is in place:
-// a later fixture write reaches only code that reads `process.env` per call,
-// so the check refuses every key it does not know such a reader for.
-let envWriteCheck: ((key: string) => void) | undefined;
-
-/**
- * Checks every fixture write to `process.env` (`Bun.env` is the same object)
- * before it is made, whichever helper makes it.
- */
-export const guardEnvWrites = (check: (key: string) => void) => {
-  if (envWriteCheck !== undefined) {
-    panic("Register one environment write guard per process");
-  }
-  envWriteCheck = check;
-};
 
 type TestStateOptions<Config extends object> = {
   file: string;
@@ -122,7 +108,7 @@ export const createTestState = <Config extends object>({
     });
   };
   const setEnv = (key: string, value: string) => {
-    envWriteCheck?.(key);
+    checkEnvWrite(key);
     captureEnv(key);
     process.env[key] = value;
   };
@@ -130,7 +116,7 @@ export const createTestState = <Config extends object>({
   const forConfig = <Target extends object>(target: Target) => {
     const checkWrite = (key: PropertyKey) => {
       if (target === process.env) {
-        envWriteCheck?.(String(key));
+        checkEnvWrite(String(key));
       }
     };
     return {
@@ -212,13 +198,13 @@ export const createTestState = <Config extends object>({
     setEnv,
     setEnvIfAbsent: (key: string, value: string) => {
       assertOpen();
-      envWriteCheck?.(key);
+      checkEnvWrite(key);
       if (process.env[key] === undefined) {
         setEnv(key, value);
       }
     },
     deleteEnv: (key: string) => {
-      envWriteCheck?.(key);
+      checkEnvWrite(key);
       captureEnv(key);
       if (!Reflect.deleteProperty(process.env, key)) {
         panic(`Could not delete test environment key ${key}`);

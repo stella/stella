@@ -10,6 +10,7 @@ import path from "node:path";
 import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
 import { createTestState } from "@stll/test-state";
 
+import { API_TEST_PRELOADS } from "../../scripts/test-preloads";
 import { WRITABLE_ENVIRONMENT_KEYS } from "./env-write-guard";
 
 const state = createTestState({ file: import.meta.path, config: {} });
@@ -266,5 +267,57 @@ describe("environment write guard", () => {
         target.patchConfig({ AI_PROVIDER: "openai" });
       }).toThrow(refused);
     }
+  });
+});
+
+describe("the test environment preload", () => {
+  const preload = path.join(apiRoot, API_TEST_PRELOADS.environment);
+
+  // Scripts outside `bun test` (`bun --preload <it> script.ts`) load it too.
+  test("imports nothing from bun:test", async () => {
+    const build = await Bun.build({
+      entrypoints: [preload],
+      target: "bun",
+      metafile: true,
+      throw: false,
+    });
+
+    expect(build.logs).toEqual([]);
+    const { inputs } =
+      build.metafile ?? panic("Bun.build returns a metafile when asked");
+    expect(
+      Object.entries(inputs).flatMap(([file, { imports }]) =>
+        imports.some(({ path: imported }) => imported === "bun:test")
+          ? [file]
+          : [],
+      ),
+    ).toEqual([]);
+  });
+
+  test("runs under a plain bun --preload", () => {
+    const child = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        "--preload",
+        preload,
+        "-e",
+        'console.log("PRELOADED", process.env.VITE_API_URL)',
+      ],
+      cwd: apiRoot,
+      env: process.env,
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 60_000,
+    });
+
+    expect({
+      exitCode: child.exitCode,
+      stderr: child.stderr.toString(),
+      stdout: child.stdout.toString().trim().split("\n").at(-1),
+    }).toEqual({
+      exitCode: 0,
+      stderr: "",
+      stdout: `PRELOADED ${process.env["VITE_API_URL"] ?? panic("setup-env.ts sets VITE_API_URL")}`,
+    });
   });
 });

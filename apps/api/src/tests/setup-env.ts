@@ -1,4 +1,4 @@
-import { guardEnvWrites } from "@stll/test-state";
+import { guardEnvWrites } from "@stll/test-state/env-write-guard";
 
 import { envApiServerSchema } from "../env-schema";
 import { panicOnUnlistedEnvironmentWrite } from "./env-write-guard";

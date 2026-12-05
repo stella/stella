@@ -3,14 +3,12 @@ import {
   type ESTree,
   type Variable,
 } from "@oxlint/plugins";
-import { panic } from "better-result";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
-import { API_TEST_PRELOADS } from "../apps/api/scripts/test-preloads.ts";
+import { apiTestPreloadFiles } from "../apps/api/scripts/test-preloads.ts";
 import { canonicalModuleId } from "./module-id.ts";
 import {
   type FilenameContext,
@@ -53,52 +51,9 @@ const apiTestTreePath = (filename: string) => {
   return start === -1 ? null : filename.slice(start);
 };
 
-/**
- * The `[test]` preloads a bunfig lists. A list this reader cannot parse
- * panics: skipping it would ban writes in a preload the runner loads.
- */
-const bunfigTestPreloads = (source: string): string[] => {
-  const lines = source.split("\n").map((line) => {
-    const comment = line.indexOf("#");
-    return (comment === -1 ? line : line.slice(0, comment)).trim();
-  });
-  const start = lines.indexOf("[test]");
-  if (start === -1) {
-    return [];
-  }
-  const end = lines.findIndex(
-    (line, index) => index > start && line.startsWith("["),
-  );
-  const section = lines.slice(start + 1, end === -1 ? undefined : end);
-  const key = section.findIndex((line) => line.startsWith("preload"));
-  if (key === -1) {
-    return [];
-  }
-  const value = section.slice(key).join("\n");
-  const open = value.indexOf("[");
-  const close = value.indexOf("]");
-  if (open === -1 || close < open) {
-    return panic(
-      `${API_ROOT}/bunfig.toml lists [test] preloads this rule cannot read`,
-    );
-  }
-  return Array.from(
-    value.slice(open + 1, close).matchAll(/"(?<entry>[^"]+)"/gu),
-    (match) => match.groups?.entry ?? panic("A matched preload has an entry"),
-  );
-};
-
 // A preload runs before any module parses the environment, so its writes are
-// the setup every test then reads. Derived from bunfig and the runners' own
-// preload registry, so a new preload is exempt where it is registered.
-const API_TEST_PRELOAD_FILES: ReadonlySet<string> = new Set(
-  [
-    ...bunfigTestPreloads(
-      readFileSync(path.join(REPO_ROOT, API_ROOT, "bunfig.toml"), "utf-8"),
-    ),
-    ...Object.values(API_TEST_PRELOADS),
-  ].map((entry) => path.posix.join(API_ROOT, entry)),
-);
+// the setup every test then reads.
+const API_TEST_PRELOAD_FILES = apiTestPreloadFiles();
 // `Bun.env` is `process.env`; either global, or its module, owns `env`.
 const ENVIRONMENT_HOSTS = new Set(["process", "Bun"]);
 const ENVIRONMENT_HOST_MODULES = new Set(["node:process", "process", "bun"]);

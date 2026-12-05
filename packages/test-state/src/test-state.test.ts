@@ -9,6 +9,7 @@ const runLifecycleFixture = (source: string | readonly string[]) => {
   const existingKey = `STELLA_TEST_STATE_EXISTING_${token}`;
   const absentKey = `STELLA_TEST_STATE_ABSENT_${token}`;
   const helper = path.join(import.meta.dir, "test-state.ts");
+  const guard = path.join(import.meta.dir, "env-write-guard.ts");
   try {
     writeFileSync(
       path.join(directory, "shared-state.ts"),
@@ -20,7 +21,8 @@ const runLifecycleFixture = (source: string | readonly string[]) => {
       writeFileSync(
         file,
         `import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createTestState, guardEnvWrites } from ${JSON.stringify(helper)};
+import { createTestState } from ${JSON.stringify(helper)};
+import { guardEnvWrites } from ${JSON.stringify(guard)};
 import { shared } from "./shared-state.ts";
 const existingKey = ${JSON.stringify(existingKey)};
 const absentKey = ${JSON.stringify(absentKey)};
