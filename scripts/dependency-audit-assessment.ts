@@ -42,12 +42,17 @@ export type AuditDisposition =
     }
   | { status: "accepted"; acceptance: BaselineEntry };
 
+export type CopyCandidates = { copyPath: string; versions: readonly string[] };
+
 export type AdvisoryAssessment = {
   advisory: Advisory;
   disposition: AuditDisposition;
   acceptance: BaselineEntry | undefined;
   affectedPaths: string[];
   copies: { path: string; version: string }[];
+  // Each affected copy's selectable patches. The disposition lists their
+  // union; a release in it can still be one a given copy rejects.
+  copyCandidates: CopyCandidates[];
   resolutionPaths: {
     copyPath: string;
     resolution: string;
@@ -385,32 +390,33 @@ const dependencyResolutionPaths = ({
       });
       return governing.length === 0
         ? owners.flatMap((parent) => {
-            for (const field of parent.fields) {
-              const dependencies = parent.details[field];
-              const requirement = record(dependencies)
-                ? dependencies[packageName]
-                : undefined;
-              if (
-                typeof requirement === "string" &&
-                resolvedKey({
-                  parent: parent.key,
-                  dependency: packageName,
-                  keys,
-                }) === node.key
-              ) {
-                const parentPackage = packages.find(
-                  ({ key }) => key === parent.key,
-                )?.name;
-                return [
-                  {
-                    copyPath: node.key,
-                    resolution: `${parentPackage ?? parent.key}/${packageName}`,
-                    requirement,
-                  },
-                ];
-              }
+            if (
+              resolvedKey({
+                parent: parent.key,
+                dependency: packageName,
+                keys,
+              }) !== node.key
+            ) {
+              return [];
             }
-            return [];
+            const resolution = `${packages.find(({ key }) => key === parent.key)?.name ?? parent.key}/${packageName}`;
+            // An owner can list the package in several fields, and each
+            // range constrains the copy.
+            return [
+              ...new Set(
+                parent.fields.flatMap((field) => {
+                  const dependencies = parent.details[field];
+                  const requirement = record(dependencies)
+                    ? dependencies[packageName]
+                    : undefined;
+                  return typeof requirement === "string" ? [requirement] : [];
+                }),
+              ),
+            ].map((requirement) => ({
+              copyPath: node.key,
+              resolution,
+              requirement,
+            }));
           })
         : governing.map((resolution) => ({
             copyPath: node.key,
@@ -491,6 +497,74 @@ const hasPackageWideResolution = (
     }),
   );
 
+type CombineSelectionsOptions = {
+  overridden: boolean;
+  copyPaths: readonly string[];
+  sharedVersions: readonly string[];
+  patchedVersions: readonly string[];
+  nodeSelections: readonly NodeSelection[];
+};
+
+type NodeSelection = {
+  copyPath: string;
+  label: string;
+  versions: readonly string[];
+};
+
+type CombinedSelection = {
+  versions: string[];
+  blockers: string[];
+  copyCandidates: CopyCandidates[];
+};
+
+const sameMajor = (version: string, locked: string): boolean =>
+  version.split(".").at(0) === locked.split(".").at(0);
+
+// An override pins every copy to one release, so its copies must share one
+// patch. Otherwise each copy moves within its own requirements, and only a
+// copy left without any selectable patch blocks the fix.
+const combineSelections = ({
+  overridden,
+  copyPaths,
+  sharedVersions,
+  patchedVersions,
+  nodeSelections,
+}: CombineSelectionsOptions): CombinedSelection => {
+  const unselectableNodes = nodeSelections
+    .filter(({ versions }) => versions.length === 0)
+    .map(({ label }) => label);
+  if (overridden) {
+    return {
+      versions: [...sharedVersions],
+      copyCandidates: copyPaths.map((copyPath) => ({
+        copyPath,
+        versions: sharedVersions,
+      })),
+      blockers:
+        sharedVersions.length === 0
+          ? [
+              "no single patched release satisfies every affected resolution path",
+            ]
+          : [],
+    };
+  }
+  return {
+    versions: patchedVersions.filter((version) =>
+      nodeSelections.some(({ versions }) => versions.includes(version)),
+    ),
+    copyCandidates: nodeSelections.map(({ copyPath, versions }) => ({
+      copyPath,
+      versions,
+    })),
+    blockers:
+      unselectableNodes.length > 0
+        ? [
+            `no patched release satisfies every requirement of ${unselectableNodes.join(", ")}`,
+          ]
+        : [],
+  };
+};
+
 export const assessAdvisories = ({
   advisories,
   accepted,
@@ -560,7 +634,8 @@ export const assessAdvisories = ({
       keys,
       repositoryResolutions: resolutions,
     });
-    let selectableVersions = patchedVersions;
+    let sharedVersions = patchedVersions;
+    const nodeSelections: NodeSelection[] = [];
     const overridden = hasPackageWideResolution(sources, advisory.package);
     for (const node of vulnerable) {
       const nodePatches = upgradesFrom(node.version);
@@ -585,7 +660,7 @@ export const assessAdvisories = ({
             `${node.key}@${node.version}: no forward patched release`,
           );
         }
-        selectableVersions = selectableVersions.filter((version) =>
+        sharedVersions = sharedVersions.filter((version) =>
           selectableForNode.includes(version),
         );
         continue;
@@ -638,37 +713,37 @@ export const assessAdvisories = ({
         }
       }
       // A copy nothing requires can still move within its major.
-      if (
-        parents.length === 0 &&
-        !nodePatches.some(
-          (version) =>
-            version.split(".").at(0) === node.version.split(".").at(0),
-        )
-      ) {
-        blockers.push(
-          `${node.key}@${node.version}: no patched release in resolved major`,
-        );
-      }
       if (parents.length === 0) {
-        selectableForNode = selectableForNode.filter(
-          (version) =>
-            version.split(".").at(0) === node.version.split(".").at(0),
+        if (!nodePatches.some((version) => sameMajor(version, node.version))) {
+          blockers.push(
+            `${node.key}@${node.version}: no patched release in resolved major`,
+          );
+        }
+        selectableForNode = selectableForNode.filter((version) =>
+          sameMajor(version, node.version),
         );
       }
-      selectableVersions = selectableVersions.filter((version) =>
-        selectableForNode.includes(version),
-      );
+      nodeSelections.push({
+        copyPath: node.key,
+        label: `${node.key}@${node.version}`,
+        versions: selectableForNode,
+      });
     }
+    const selection = combineSelections({
+      overridden,
+      copyPaths: vulnerable.map(({ key }) => key),
+      sharedVersions,
+      patchedVersions,
+      nodeSelections,
+    });
     if (
-      selectableVersions.length === 0 &&
       patchedVersions.length > 0 &&
       pins.size === 0 &&
       blockers.length === 0
     ) {
-      blockers.push(
-        "no single patched release satisfies every affected resolution path",
-      );
+      blockers.push(...selection.blockers);
     }
+    const selectableVersions = selection.versions;
     const disposition = selectDisposition({
       advisory,
       acceptance,
@@ -687,6 +762,7 @@ export const assessAdvisories = ({
       copies: packages
         .filter(({ name }) => name === advisory.package)
         .map(({ key: path, version }) => ({ path, version })),
+      copyCandidates: selection.copyCandidates,
       resolutionPaths,
       action,
     };

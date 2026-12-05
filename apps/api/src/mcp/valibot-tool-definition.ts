@@ -299,13 +299,11 @@ export const deriveMcpOutputSchema = (
           },
         },
   );
-  const projected = compactMcpOutputSchema(
-    simplifyMcpOutputSchema(projectSchemaKeywords(jsonSchema), {
-      compaction,
-      objectUnionDisposition,
-    }),
-    { objectUnionDisposition },
-  );
+  const source = simplifyMcpOutputSchema(projectSchemaKeywords(jsonSchema), {
+    compaction,
+    objectUnionDisposition,
+  });
+  const projected = compactMcpOutputSchema(source, { objectUnionDisposition });
   const acceptsObject =
     projected["type"] === "object" ||
     ["anyOf", "allOf"].some((keyword) => {
@@ -321,10 +319,34 @@ export const deriveMcpOutputSchema = (
   if (!acceptsObject) {
     return panic("A native MCP tool output schema must accept an object root");
   }
-  return tolerateOutputWidening(
+  const published = tolerateOutputWidening(
     compaction === "equivalent" ? nullableAsTypeArray(projected) : projected,
   );
+  outputSchemaSources.set(published, source);
+  return published;
 };
+
+const outputSchemaSources = new WeakMap<object, Record<string, unknown>>();
+
+/**
+ * The schema a published output schema was compacted from: every nested
+ * field, where the published one widens what lies deep.
+ */
+export const mcpOutputSchemaSource = (
+  published: object,
+): Record<string, unknown> | undefined => outputSchemaSources.get(published);
+
+/**
+ * A part of an output schema's source, published as it would be `depth`
+ * levels below a response's root.
+ */
+export const publishMcpOutputSchemaPart = (
+  part: Record<string, unknown>,
+  depth: number,
+): Record<string, unknown> =>
+  tolerateOutputWidening(
+    nullableAsTypeArray(compactMcpOutputSchema(part, { depth })),
+  );
 
 const isSchemaRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

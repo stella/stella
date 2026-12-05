@@ -145,7 +145,7 @@ test("API test ownership follows transitive imports and fails when its derived p
     expect(
       (await apiTypecheckInputIssues(root)).map(({ message }) => message),
     ).toContain(
-      "@stll/api#typecheck:src cache inputs must cover the native resolved program and workspace discovery; regenerate API test partition",
+      "@stll/api#typecheck:src cache inputs must cover the native resolved program and workspace discovery; regenerate with `bun packages/scripts/src/api-typecheck-regenerate.ts`",
     );
     original.inputs = saved;
     writeTasks();

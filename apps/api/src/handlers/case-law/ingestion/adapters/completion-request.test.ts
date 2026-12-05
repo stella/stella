@@ -31,7 +31,7 @@ const fixture = (failCooldown = false) => {
     redis: () => ({
       send: (_command: string, args: string[]) => {
         if (args.at(2)?.endsWith(":cooldown")) {
-          if (args.length === 5) {
+          if (args.at(3) !== undefined) {
             if (failCooldown) {
               throw new TypeError("fixture cooldown unavailable");
             }
@@ -299,7 +299,7 @@ describe("completion request boundary", () => {
     expect(requests).toBe(1);
     expect(state.charges()).toBe(1);
     expect(state.refused()).toBeGreaterThanOrEqual(7_200_000);
-    expect(state.cooldown()).toBeLessThanOrEqual(15 * 60_000);
+    expect(state.cooldown()).toBe(7_200_000);
   });
   test("publisher-backoff preserves refusal redirects before the redirect can be followed", async () => {
     const state = fixture();

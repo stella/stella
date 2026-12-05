@@ -825,7 +825,7 @@ export const caseLawSearchPlan = ({
     ? sql`AND d.decision_date <= ${body.dateTo}`
     : sql``;
   const typeFilter = body.decisionType
-    ? sql`AND ${decisionTypeFilterSql(sql`d.decision_type`, body.decisionType)}`
+    ? sql`AND ${decisionTypeFilterSql(sql`d.decision_type`, body.decisionType, body.country)}`
     : sql``;
   const sourceFilter = body.sourceId
     ? sql`AND d.source_id = ${body.sourceId}`
@@ -1068,7 +1068,7 @@ export const caseLawSearchPlan = ({
   // kind here, not summing per spelling, keeps a judgment whose language
   // versions state the kind differently from being counted twice.
   const decisionTypeFacetQuery = sql`
-    SELECT ${decisionTypeKindSql(sql`d.decision_type`)} AS value,
+    SELECT ${decisionTypeKindSql(sql`d.decision_type`, body.country)} AS value,
            ${judgmentCountSql} AS count
     ${facetFrom}
     WHERE ${matchPredicate}
@@ -1322,6 +1322,7 @@ const presentPostgresSearchPage = async ({
       decisionType: toNullableString(row["decision_type"]),
       decisionTypeKind: classifiedDecisionTypeKind(
         toNullableString(row["decision_type"]),
+        String(row["country"]),
       ),
       sourceUrl: toNullableString(row["source_url"]),
       textAvailability: readSearchDocumentPresence(row["has_document"])
@@ -2035,6 +2036,7 @@ const caseLawNonProvisionRowFilters = (
       decisionTypeFilterSql(
         publishedCaseLawDecisions.decisionType,
         body.decisionType,
+        body.country,
       ),
     );
   }
@@ -3236,7 +3238,10 @@ export const decisionHitsPage = ({
         ),
         decisionDate: row.decisionDate,
         decisionType: row.decisionType,
-        decisionTypeKind: classifiedDecisionTypeKind(row.decisionType),
+        decisionTypeKind: classifiedDecisionTypeKind(
+          row.decisionType,
+          row.country,
+        ),
         sourceUrl: row.sourceUrl,
         textAvailability: row.hasDocument
           ? DECISION_TEXT_AVAILABILITY.AVAILABLE
@@ -3504,7 +3509,10 @@ const readCaseLawSearchFacets = async ({
               court: courtFacets,
               courtYear,
               year,
-              decisionType: foldStatedDecisionTypeBuckets(decisionType),
+              decisionType: foldStatedDecisionTypeBuckets(
+                decisionType,
+                body.country,
+              ),
               source: labelSourceBuckets(
                 source.map(({ value, label, count }) => ({
                   value,
@@ -4400,6 +4408,7 @@ export const searchCorpusIndexDecisions = async (
   const scopeOf = (scoped: SearchDecisionsBody): string =>
     caseLawCorpusFilterClauses(
       caseLawCorpusFiltersOf({ body: scoped, contract, jurisdictionClause }),
+      scoped.country,
     ).join(" AND ");
   // The decision-level search's requests, built in one place so the
   // passage path reads every branch below as "no ranking". Its own function:
@@ -4421,6 +4430,7 @@ export const searchCorpusIndexDecisions = async (
       ),
       filterClauses: caseLawCorpusFilterClauses(
         caseLawCorpusFiltersOf({ body, contract, jurisdictionClause }),
+        body.country,
       ),
     });
     // The excerpt is cut from the decision's passage that best matches any

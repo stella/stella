@@ -97,6 +97,7 @@ const EXPECTED_CASE_LAW_ROUTES = {
   case_law_v5: {
     AUT: "aut",
     BRA: "bra",
+    COE: "coe",
     CZE: "cs_sk",
     EU: "eu",
     GBR: "gbr",
@@ -108,6 +109,7 @@ const EXPECTED_CASE_LAW_ROUTES = {
   case_law_v6: {
     AUT: "aut",
     BRA: "bra",
+    COE: "coe",
     CZE: "cs_sk",
     EU: "eu",
     GBR: "gbr",
@@ -119,6 +121,7 @@ const EXPECTED_CASE_LAW_ROUTES = {
   case_law_v7: {
     AUT: "aut",
     BRA: "bra",
+    COE: "coe",
     CZE: "cs_sk",
     EU: "eu",
     GBR: "gbr",
@@ -130,6 +133,7 @@ const EXPECTED_CASE_LAW_ROUTES = {
   case_law_v8: {
     AUT: "aut",
     BRA: "bra",
+    COE: "coe",
     CZE: "cs_sk",
     EU: "eu",
     GBR: "gbr",
@@ -142,6 +146,7 @@ const EXPECTED_CASE_LAW_ROUTES = {
   case_law_v10: {
     AUT: "aut",
     BRA: "bra",
+    COE: "coe",
     CZE: "cze",
     EU: "eu",
     GBR: "gbr",
@@ -153,6 +158,7 @@ const EXPECTED_CASE_LAW_ROUTES = {
   case_law_v11: {
     AUT: "aut",
     BRA: "bra",
+    COE: "coe",
     CZE: "cze",
     EU: "eu",
     GBR: "gbr",

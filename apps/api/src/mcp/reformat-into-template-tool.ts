@@ -1,13 +1,12 @@
 /**
- * `reformat_into_template`: a stored document carried onto one of the
- * organisation's templates, saved as a new document beside it. The rules and
- * the verification are the house-style library's (`reformatDocxOntoTemplate`);
+ * Reformat a stored document using one of the organisation's templates.
+ * The rules and verification belong to `reformatDocxOntoTemplate`;
  * this tool owns the agent-facing contract: which document and version, which
  * template (named, or chosen from the templates tagged as a house style),
- * where the output goes, and the refusal a person can act on.
+ * the result, and the refusal a person can act on.
  *
- * The source is only read. A refusal saves nothing, so a document that could
- * not be reformatted without changing its text never reaches the matter.
+ * Saving a delivered document into a matter is a separate save_document call.
+ * The legacy tool still saves the result in the source matter.
  */
 
 import { panic, Result } from "better-result";
@@ -16,8 +15,12 @@ import * as v from "valibot";
 
 import { templates } from "@/api/db/schema";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import type { SafeId } from "@/api/lib/branded-types";
-import { REFORMAT_INTO_TEMPLATE_PROJECTION } from "@/api/lib/chat/projections";
+import {
+  REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION,
+  REFORMAT_INTO_TEMPLATE_PROJECTION,
+} from "@/api/lib/chat/projections";
 import {
   documentWriteRefusalHandlerError,
   DocumentWriteRefusedError,
@@ -26,6 +29,15 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { readEntityVersionFile } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
+import { fileDeliveryTextInput } from "@/api/lib/file-delivery/delivery";
+import {
+  FILE_DELIVERY_LEGACY_PATHS,
+  fileDeliveryOutputAliases,
+} from "@/api/lib/file-delivery/output-aliases";
+import {
+  FileDeliveryCapacityError,
+  storeFileDelivery,
+} from "@/api/lib/file-delivery/store";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { getScanWarnings } from "@/api/lib/file-scan/warnings";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
@@ -38,9 +50,17 @@ import {
   brandPersistedTemplateId,
   brandPersistedUserFileId,
 } from "@/api/lib/safe-id-boundaries";
-import { DOCX_EXT_RE } from "@/api/lib/sanitize-filename";
+import {
+  DOCX_EXT_RE,
+  sanitizeFilenamePreservingExtension,
+} from "@/api/lib/sanitize-filename";
 import type { TemplatePlanEngine } from "@/api/lib/templates/house-style/folio-contract";
 import { folioTemplatePlanEngine } from "@/api/lib/templates/house-style/folio-engine";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+  templateUse,
+} from "@/api/lib/templates/library-usage/record";
 import { recordTemplateUse } from "@/api/lib/templates/record-use";
 import {
   CHANGES_NOT_KEEPABLE_REASON,
@@ -70,6 +90,7 @@ import type {
 import {
   bindWorkspaceRecorder,
   ensureActiveWorkspace,
+  ensureWorkspaceAccess,
   errorResult,
   internalFailureResult,
   notFoundResult,
@@ -94,77 +115,85 @@ const refusalHint = (
   details: readonly { reason: string }[],
 ): string => {
   if (code !== "tracked_changes") {
-    return "Tell the user the document was not reformatted and why; nothing was saved.";
+    return "Tell the user why the document could not be reformatted.";
   }
   return details.some(({ reason }) => reason === CHANGES_NOT_KEEPABLE_REASON)
     ? "Ask the user whether to accept or reject the tracked changes instead, then call again with tracked_changes set to accept or reject."
     : "Ask the user whether to keep the tracked changes as tracked changes, accept them or reject them, then call again with tracked_changes set to keep, accept or reject.";
 };
 
+const reformatIntoTemplateInput = {
+  document_id: uuidInputSchema("Document ID to reformat"),
+  version_id: v.optional(
+    uuidInputSchema("Reformat this version instead of the current one"),
+  ),
+  template_id: v.optional(
+    uuidInputSchema(
+      `Template ID from list_templates; omit to use the organisation's template tagged "${HOUSE_STYLE_TEMPLATE_TAG}" that fits the document`,
+    ),
+  ),
+  numbering: v.optional(
+    v.pipe(
+      v.picklist(REFORMAT_NUMBERING_MODES),
+      v.description(
+        "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme",
+      ),
+    ),
+  ),
+  accept_suggested_decisions: v.optional(
+    v.pipe(
+      v.boolean(),
+      v.description(
+        "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text",
+      ),
+    ),
+  ),
+  ask_role_questions: v.optional(
+    v.pipe(
+      v.boolean(),
+      v.description(
+        "Also return the paragraphs whose role was uncertain, with the roles each may take",
+      ),
+    ),
+  ),
+  role_decisions: v.optional(
+    v.pipe(
+      v.array(
+        v.strictObject({
+          block_id: v.pipe(
+            v.string(),
+            v.maxLength(LIMITS.reformatRoleBlockIdMaxLength),
+            v.description("blockId of a role question"),
+          ),
+          role: v.pipe(
+            v.picklist(REFORMAT_PARAGRAPH_ROLES),
+            v.description("One of the roles the question offered"),
+          ),
+        }),
+      ),
+      v.maxLength(LIMITS.reformatRoleDecisionsMax),
+      v.description(
+        "Answers to the role questions of an earlier call; any other answer is ignored",
+      ),
+    ),
+  ),
+  tracked_changes: v.optional(
+    v.pipe(
+      v.picklist(REFORMAT_TRACKED_CHANGES),
+      v.description(
+        "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose",
+      ),
+    ),
+  ),
+};
+
 const reformatIntoTemplateArgsSchema = nullAsAbsent(
+  v.strictObject(reformatIntoTemplateInput),
+);
+const reformatIntoTemplateDownloadArgsSchema = nullAsAbsent(
   v.strictObject({
-    entity_id: uuidInputSchema("Document entity ID to reformat"),
-    version_id: v.optional(
-      uuidInputSchema("Reformat this version instead of the current one"),
-    ),
-    template_id: v.optional(
-      uuidInputSchema(
-        `Template ID from list_templates; omit to use the organisation's template tagged "${HOUSE_STYLE_TEMPLATE_TAG}" that fits the document`,
-      ),
-    ),
-    numbering: v.optional(
-      v.pipe(
-        v.picklist(REFORMAT_NUMBERING_MODES),
-        v.description(
-          "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme",
-        ),
-      ),
-    ),
-    accept_suggested_decisions: v.optional(
-      v.pipe(
-        v.boolean(),
-        v.description(
-          "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text",
-        ),
-      ),
-    ),
-    ask_role_questions: v.optional(
-      v.pipe(
-        v.boolean(),
-        v.description(
-          "Also return the paragraphs whose role was uncertain, with the roles each may take",
-        ),
-      ),
-    ),
-    role_decisions: v.optional(
-      v.pipe(
-        v.array(
-          v.strictObject({
-            block_id: v.pipe(
-              v.string(),
-              v.maxLength(LIMITS.reformatRoleBlockIdMaxLength),
-              v.description("blockId of a role question"),
-            ),
-            role: v.pipe(
-              v.picklist(REFORMAT_PARAGRAPH_ROLES),
-              v.description("One of the roles the question offered"),
-            ),
-          }),
-        ),
-        v.maxLength(LIMITS.reformatRoleDecisionsMax),
-        v.description(
-          "Answers to the role questions of an earlier call; any other answer is ignored",
-        ),
-      ),
-    ),
-    tracked_changes: v.optional(
-      v.pipe(
-        v.picklist(REFORMAT_TRACKED_CHANGES),
-        v.description(
-          "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose",
-        ),
-      ),
-    ),
+    ...reformatIntoTemplateInput,
+    include_text: fileDeliveryTextInput.include_text,
   }),
 );
 
@@ -182,7 +211,7 @@ export const REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
     "without changing its text (a number the template would not show) is " +
     "refused and nothing is saved. Returns the new " +
     "document and a formatting note: counts, what stayed text, template " +
-    "findings.",
+    `findings. Deprecated. Use ${FILE_DELIVERY_LEGACY_PATHS.reformat.replacement} then save_document.`,
   inputSchema: reformatIntoTemplateArgsSchema,
   annotations: {
     title: "Reformat into template",
@@ -206,7 +235,7 @@ export const REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION = defineValibotMcpTool({
   // The note quotes the source, so reading it takes the read grant too.
   additionalScopes: ["stella:templates", "stella:read"],
   anonymized: { exposure: "excluded", reason: "write" },
-  name: "reformat_into_template",
+  name: FILE_DELIVERY_LEGACY_PATHS.reformat.tool,
   scope: "stella:documents_write",
 });
 
@@ -215,6 +244,50 @@ export const REFORMAT_INTO_TEMPLATE_OUTPUT_CONTRACT =
 
 type ReformatIntoTemplateOutput = v.InferInput<
   typeof REFORMAT_INTO_TEMPLATE_PROJECTION
+>;
+
+export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION =
+  defineValibotMcpTool({
+    consumesServices: true,
+    description:
+      "Apply an organisation template's house style to a stored DOCX. " +
+      "The text is carried over verbatim: styles, numbering, headers and " +
+      "footers come from the template, and a cross-reference whose target is " +
+      "certain becomes a field. " +
+      "Omit template_id to use the matching template tagged " +
+      `"${HOUSE_STYLE_TEMPLATE_TAG}". A document with tracked changes needs ` +
+      "tracked_changes (ask the user). A document that cannot be reformatted " +
+      "without changing its text (a number the template would not show) is " +
+      "refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template " +
+      "to populate a template from field values. To file the reformatted DOCX " +
+      "into a matter, pass download.downloadUrl as download_url to save_document.",
+    inputSchema: reformatIntoTemplateDownloadArgsSchema,
+    annotations: {
+      title: "Download reformatted document",
+      destructiveHint: false,
+      openWorldHint: false,
+      readOnlyHint: true,
+    },
+    access: "read",
+    readClass: "tenant",
+    permissions: {
+      type: "all",
+      permissions: {
+        template: ["use"],
+        workspace: ["read"],
+      },
+    },
+    additionalScopes: ["stella:templates"],
+    anonymized: { exposure: "excluded", reason: "dynamic_tenant_payload" },
+    name: FILE_DELIVERY_LEGACY_PATHS.reformat.replacement,
+    scope: "stella:read",
+  });
+
+export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_CONTRACT =
+  defineChatProjectionMcpToolOutput(REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION);
+
+type ReformatIntoTemplateDownloadOutput = v.InferInput<
+  typeof REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION
 >;
 
 /** The version a reformat reads, with its one DOCX file. */
@@ -316,7 +389,7 @@ const loadSourceDocument = async ({
           : "This version holds no readable DOCX file",
         issues: [
           {
-            path: versionId === undefined ? "entity_id" : "version_id",
+            path: versionId === undefined ? "document_id" : "version_id",
             message:
               "Reformat a document version that holds exactly one unencrypted .docx file",
           },
@@ -395,21 +468,23 @@ const listHouseStyleTemplates = async (
 
 export type ReformatIntoTemplateDependencies = {
   engine: TemplatePlanEngine;
+  createEntityFromBuffer: typeof createEntityFromBuffer;
   loadSourceDocument: typeof loadSourceDocument;
   listHouseStyleTemplates: typeof listHouseStyleTemplates;
   loadStoredTemplateSource: typeof loadStoredTemplateSource;
   scanFile: typeof scanFile;
-  createEntityFromBuffer: typeof createEntityFromBuffer;
+  storeFileDelivery: typeof storeFileDelivery;
 };
 
 const DEFAULT_REFORMAT_INTO_TEMPLATE_DEPENDENCIES: ReformatIntoTemplateDependencies =
   {
     engine: folioTemplatePlanEngine,
+    createEntityFromBuffer,
     loadSourceDocument,
     listHouseStyleTemplates,
     loadStoredTemplateSource,
     scanFile,
-    createEntityFromBuffer,
+    storeFileDelivery,
   };
 
 /** The output's name: the source's, followed by the template's. */
@@ -418,6 +493,7 @@ const outputFileName = (sourceFileName: string, templateName: string) =>
 
 const templateChoiceResult = (
   selection: TemplateSelection<HouseStyleCandidate>,
+  toolName: "reformat_into_template" | "reformat_into_template_download",
 ): InternalToolErrorResult | HouseStyleCandidate => {
   switch (selection.status) {
     case "selected":
@@ -431,7 +507,7 @@ const templateChoiceResult = (
       return structuredErrorResult({
         code: "validation_error",
         message: "Several house-style templates fit this document",
-        hint: "Ask which template to use, then call reformat_into_template again with template_id.",
+        hint: `Ask which template to use, then call ${toolName} again with template_id.`,
         issues: selection.candidates.map(({ id, name }) => ({
           path: "template_id",
           message: `${id} is the "${name}" template`,
@@ -454,8 +530,8 @@ type SavedDocument =
   | { status: "error"; response: InternalToolErrorResult };
 
 /**
- * Checks the engine's output as any server-built document is checked, then
- * files it beside the source, recording the template's use and an audit
+ * Persists the legacy tool's checked output beside the source, recording
+ * the template's use and an audit
  * event naming both documents in the same transaction.
  */
 const saveReformattedDocument = async ({
@@ -466,6 +542,7 @@ const saveReformattedDocument = async ({
   numbering,
   source,
   templateId,
+  scanWarnings,
 }: {
   context: AuthorizedMcpRequestContext;
   dependencies: ReformatIntoTemplateDependencies;
@@ -474,41 +551,8 @@ const saveReformattedDocument = async ({
   numbering: (typeof REFORMAT_NUMBERING_MODES)[number];
   source: SourceDocument;
   templateId: SafeId<"template">;
+  scanWarnings: ReturnType<typeof getScanWarnings>;
 }): Promise<SavedDocument> => {
-  const validation = await validateDocxBuffer(docx);
-  if (!validation.valid) {
-    return {
-      status: "error",
-      response: internalFailureResult(
-        new Error(validation.error),
-        "mcp.handleReformatIntoTemplateTool.validation_error",
-      ),
-    };
-  }
-  const scanned = await dependencies.scanFile({
-    buffer: docx,
-    declaredMimeType: DOCX_MIME_TYPE,
-    fileName,
-  });
-  if (Result.isError(scanned)) {
-    return {
-      status: "error",
-      response: internalFailureResult(
-        scanned.error,
-        "mcp.handleReformatIntoTemplateTool.scan_error",
-      ),
-    };
-  }
-  if (scanned.value.verdict === "reject") {
-    return {
-      status: "error",
-      response: structuredErrorResult({
-        code: "validation_error",
-        message: "The reformatted document did not pass the security scan",
-      }),
-    };
-  }
-
   const { workspaceId } = source;
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
   const created = await dependencies.createEntityFromBuffer({
@@ -523,7 +567,7 @@ const saveReformattedDocument = async ({
     mimeType: DOCX_MIME_TYPE,
     encryption: serverBuiltFileEncryption(),
     parentId: source.parentId,
-    scanWarnings: getScanWarnings(scanned.value) ?? undefined,
+    scanWarnings: scanWarnings ?? undefined,
     afterCreate: async (tx, persisted) => {
       await recordTemplateUse({ tx, templateId });
       await recordAuditEvent(tx, {
@@ -539,6 +583,17 @@ const saveReformattedDocument = async ({
           entityId: persisted.entityId,
           entityVersionId: persisted.entityVersionId,
         },
+      });
+      await recordLibraryUses({
+        tx,
+        organizationId: context.organizationId,
+        userId: context.userId,
+        uses: [
+          templateUse(
+            templateId,
+            libraryUseOperationKey("entity-version", persisted.entityVersionId),
+          ),
+        ],
       });
     },
   });
@@ -562,31 +617,31 @@ const saveReformattedDocument = async ({
   };
 };
 
-export const handleReformatIntoTemplateTool = async (
-  {
-    args,
-    context,
-  }: { args: Record<string, unknown>; context: AuthorizedMcpRequestContext },
-  dependencies: ReformatIntoTemplateDependencies = DEFAULT_REFORMAT_INTO_TEMPLATE_DEPENDENCIES,
-): Promise<TypedMcpToolResponse<ReformatIntoTemplateOutput>> => {
-  const parsed = v.safeParse(reformatIntoTemplateArgsSchema, args);
-  if (!parsed.success) {
-    return validationErrorResult(parsed.issues);
-  }
-  const input = parsed.output;
+type ReformatInput = v.InferOutput<
+  typeof reformatIntoTemplateDownloadArgsSchema
+>;
 
-  if (
-    !hasEffectiveAuthority(context, {
-      template: ["use"],
-      entity: ["create"],
-      workspace: ["read"],
-    })
-  ) {
+const renderReformat = async ({
+  input,
+  context,
+  mode,
+  dependencies,
+}: {
+  input: ReformatInput;
+  context: AuthorizedMcpRequestContext;
+  mode: "persist" | "download";
+  dependencies: ReformatIntoTemplateDependencies;
+}) => {
+  const permissions =
+    mode === "persist"
+      ? REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION.permissions.permissions
+      : REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION.permissions.permissions;
+  if (!hasEffectiveAuthority(context, permissions)) {
     return errorResult("Forbidden");
   }
   const owner = await resolveEntityWorkspace({
     context,
-    entityId: brandPersistedEntityId(input.entity_id),
+    entityId: brandPersistedEntityId(input.document_id),
   });
   if (owner.status !== "ok") {
     return documentEntityNotAvailable(owner);
@@ -594,17 +649,18 @@ export const handleReformatIntoTemplateTool = async (
   if (owner.kind !== "document") {
     return errorResult("Not a document entity");
   }
-  const workspaceId = ensureActiveWorkspace({
-    context,
-    workspaceId: owner.workspaceId,
-  });
+  const workspaceId =
+    mode === "persist"
+      ? ensureActiveWorkspace({ context, workspaceId: owner.workspaceId })
+      : (ensureWorkspaceAccess({ context, workspaceId: owner.workspaceId }) ??
+        notFoundResult("Matter not found or not accessible"));
   if (typeof workspaceId !== "string") {
     return workspaceId;
   }
 
   const loaded = await dependencies.loadSourceDocument({
     context,
-    entityId: brandPersistedEntityId(input.entity_id),
+    entityId: brandPersistedEntityId(input.document_id),
     versionId: input.version_id,
     workspaceId,
   });
@@ -622,6 +678,9 @@ export const handleReformatIntoTemplateTool = async (
         // that happens to say "docx".
         documentName: `${owner.name} ${source.fileName.replace(DOCX_EXT_RE, "")}`,
       }),
+      mode === "persist"
+        ? REFORMAT_INTO_TEMPLATE_TOOL_DEFINITION.name
+        : REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION.name,
     );
     if ("status" in picked) {
       return picked;
@@ -703,30 +762,175 @@ export const handleReformatIntoTemplateTool = async (
   }
   const { docx, note } = reformatted.value.value;
 
+  const fileName = outputFileName(source.fileName, template.value.name);
+  const validation = await validateDocxBuffer(docx);
+  if (!validation.valid) {
+    return internalFailureResult(
+      new Error(validation.error),
+      "mcp.handleReformatIntoTemplateTool.validation_error",
+    );
+  }
+  const scanned = await dependencies.scanFile({
+    buffer: docx,
+    declaredMimeType: DOCX_MIME_TYPE,
+    fileName,
+  });
+  if (Result.isError(scanned)) {
+    return internalFailureResult(
+      scanned.error,
+      "mcp.handleReformatIntoTemplateTool.scan_error",
+    );
+  }
+  if (scanned.value.verdict === "reject") {
+    return structuredErrorResult({
+      code: "validation_error",
+      message: "The reformatted document did not pass the security scan",
+    });
+  }
+
+  return {
+    status: "rendered" as const,
+    source,
+    docx,
+    fileName,
+    template: {
+      templateId: chosen.id,
+      name: template.value.name,
+      selection: chosen.selection,
+    },
+    numbering,
+    note,
+    scanWarnings: getScanWarnings(scanned.value),
+  };
+};
+
+export const handleReformatIntoTemplateTool = async (
+  {
+    args,
+    context,
+  }: { args: Record<string, unknown>; context: AuthorizedMcpRequestContext },
+  dependencies: ReformatIntoTemplateDependencies = DEFAULT_REFORMAT_INTO_TEMPLATE_DEPENDENCIES,
+): Promise<TypedMcpToolResponse<ReformatIntoTemplateOutput>> => {
+  const parsed = v.safeParse(reformatIntoTemplateArgsSchema, args);
+  if (!parsed.success) {
+    return validationErrorResult(parsed.issues);
+  }
+  const rendered = await renderReformat({
+    context,
+    input: parsed.output,
+    mode: "persist",
+    dependencies,
+  });
+  if (rendered.status !== "rendered") {
+    return rendered;
+  }
   const saved = await saveReformattedDocument({
     context,
     dependencies,
-    docx,
-    fileName: outputFileName(source.fileName, template.value.name),
-    numbering,
-    source,
-    templateId: chosen.id,
+    docx: rendered.docx,
+    fileName: rendered.fileName,
+    numbering: rendered.numbering,
+    source: rendered.source,
+    templateId: rendered.template.templateId,
+    scanWarnings: rendered.scanWarnings,
   });
   if (saved.status === "error") {
     return saved.response;
   }
-  const created = saved;
-
   return toolDataResult(
     projectionPayload(REFORMAT_INTO_TEMPLATE_PROJECTION, {
-      entityId: created.entityId,
-      entityVersionId: created.entityVersionId,
-      fileName: created.fileName,
-      template: {
-        templateId: chosen.id,
-        name: template.value.name,
-        selection: chosen.selection,
-      },
+      entityId: saved.entityId,
+      entityVersionId: saved.entityVersionId,
+      fileName: saved.fileName,
+      template: rendered.template,
+      note: rendered.note,
+    }),
+  );
+};
+
+export const handleReformatIntoTemplateDownloadTool = async (
+  {
+    args,
+    context,
+  }: { args: Record<string, unknown>; context: AuthorizedMcpRequestContext },
+  dependencies: ReformatIntoTemplateDependencies = context.testDependencies
+    ?.reformatIntoTemplateDownload ??
+    DEFAULT_REFORMAT_INTO_TEMPLATE_DEPENDENCIES,
+): Promise<TypedMcpToolResponse<ReformatIntoTemplateDownloadOutput>> => {
+  const parsed = v.safeParse(reformatIntoTemplateDownloadArgsSchema, args);
+  if (!parsed.success) {
+    return validationErrorResult(parsed.issues);
+  }
+  const input = parsed.output;
+  const rendered = await renderReformat({
+    context,
+    input,
+    mode: "download",
+    dependencies,
+  });
+  if (rendered.status !== "rendered") {
+    return rendered;
+  }
+  const { source, template, note, numbering } = rendered;
+  const { workspaceId } = source;
+  const stored = await dependencies.storeFileDelivery({
+    bytes: rendered.docx,
+    contentType: DOCX_MIME_TYPE,
+    fileName: sanitizeFilenamePreservingExtension(rendered.fileName),
+    kind: "delivery",
+    organizationId: context.organizationId,
+    readSessionAuthority: ownerSyntheticSessionAuthorityReader,
+    scopedDb: context.scopedDb,
+    signal: context.request?.signal ?? AbortSignal.any([]),
+    source: { kind: "background", reason: "MCP template reformat" },
+    sourceWorkspaceId: workspaceId,
+    userId: context.userId,
+    includeText: input.include_text,
+  });
+  if (Result.isError(stored)) {
+    if (stored.error.cause instanceof FileDeliveryCapacityError) {
+      return structuredErrorResult({
+        code: "rate_limited",
+        message: stored.error.cause.message,
+        hint: "Wait for an earlier download to expire, then try again.",
+        retryable: true,
+      });
+    }
+    return internalFailureResult(
+      stored.error.cause,
+      "mcp.handleReformatIntoTemplateTool.delivery_error",
+    );
+  }
+  const recorded = await Result.tryPromise(
+    async () =>
+      await context.scopedDb(async (tx) => {
+        await recordTemplateUse({ tx, templateId: template.templateId });
+        await context.recordAuditEvent(tx, {
+          action: AUDIT_ACTION.EXECUTE,
+          resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
+          resourceId: template.templateId,
+          workspaceId,
+          metadata: {
+            operation: "reformat",
+            numbering,
+            sourceEntityId: source.entityId,
+            sourceVersionId: source.versionId,
+          },
+        });
+      }),
+  );
+  if (Result.isError(recorded)) {
+    return internalFailureResult(
+      recorded.error,
+      "mcp.handleReformatIntoTemplateTool.audit_error",
+    );
+  }
+
+  return toolDataResult(
+    projectionPayload(REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION, {
+      download: stored.value.delivery,
+      ...fileDeliveryOutputAliases.fileName.project(stored.value.delivery),
+      template,
       note,
     }),
   );
@@ -734,3 +938,4 @@ export const handleReformatIntoTemplateTool = async (
 
 /** The handler's extra dependency argument is optional, so it still is one. */
 handleReformatIntoTemplateTool satisfies TypedMcpToolHandler<ReformatIntoTemplateOutput>;
+handleReformatIntoTemplateDownloadTool satisfies TypedMcpToolHandler<ReformatIntoTemplateDownloadOutput>;

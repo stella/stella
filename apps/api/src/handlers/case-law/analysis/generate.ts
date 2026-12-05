@@ -372,6 +372,40 @@ type AnalysisGenerator = (options: {
   deadlineMs: number;
 }) => Promise<AnalysisOutput>;
 
+// The usage metering of one decision's analysis run.
+const analysisAnalytics = ({
+  admission,
+  country,
+  decisionId,
+  input,
+  orgAIConfig,
+  organizationId,
+}: Pick<
+  RunGenerationOptions,
+  | "admission"
+  | "country"
+  | "decisionId"
+  | "input"
+  | "orgAIConfig"
+  | "organizationId"
+>) =>
+  createTanStackAIAnalyticsCallbacks({
+    dataClass: "public_corpus",
+    feature: "case-law.analysis",
+    modelTask: "short-text",
+    organizationId,
+    orgAIConfig,
+    modelTier: admission.modelTier,
+    properties: {
+      decision_id: decisionId,
+      jurisdiction: country,
+      language: input.language,
+      organization_id: organizationId,
+    },
+    sessionId: decisionId,
+    traceId: Bun.randomUUIDv7(),
+  });
+
 export const runGeneration = async ({
   admission,
   anchorIds,
@@ -393,21 +427,13 @@ export const runGeneration = async ({
   store,
 }: RunGenerationOptions) => {
   // audit: skip — background AI analysis output
-  const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-    dataClass: "public_corpus",
-    feature: "case-law.analysis",
-    modelTask: "short-text",
-    organizationId,
+  const aiAnalytics = analysisAnalytics({
+    admission,
+    country,
+    decisionId,
+    input,
     orgAIConfig,
-    modelTier: admission.modelTier,
-    properties: {
-      decision_id: decisionId,
-      jurisdiction: country,
-      language: input.language,
-      organization_id: organizationId,
-    },
-    sessionId: decisionId,
-    traceId: Bun.randomUUIDv7(),
+    organizationId,
   });
 
   let analysis: DecisionAnalysis;
@@ -467,53 +493,57 @@ export const runGeneration = async ({
     const runStartedAt = nowMs();
     const streamed = await Result.tryPromise({
       try: async () =>
-        await withGenerationDeadline(generationOptions, async (abortSignal) => {
-          const events =
-            streamAnalysis === undefined
-              ? streamTanStackObjectForTask({
-                  ...generationOptions,
-                  abortSignal,
-                })
-              : streamAnalysis({ abortSignal });
-          for await (const event of events) {
-            switch (event.type) {
-              case "complete":
-                return event.object;
-              case "delta":
-                continue;
-              case "partial":
-                break;
-              default:
-                event satisfies never;
-                return panic("Unknown structured analysis event");
-            }
-            const headings = event.partial.headings;
-            if (!Array.isArray(headings)) {
-              continue;
-            }
-            // The last array member is still being written. A following member
-            // proves every member before it is complete.
-            const completeCount = Math.max(0, headings.length - 1);
-            for (const heading of headings.slice(
-              processedCount,
-              completeCount,
-            )) {
-              const parsed = v.safeParse(analysisHeadingInputSchema, heading);
-              if (parsed.success) {
-                partialTree.push(
-                  ...buildPartialAnalysisTree({
-                    headings: [parsed.output],
-                    language: input.language,
-                  }),
-                );
-                unpublished = true;
+        await withGenerationDeadline(
+          generationOptions,
+          async (abortSignal, _deadlineAt, generation) => {
+            const events =
+              streamAnalysis === undefined
+                ? streamTanStackObjectForTask({
+                    ...generationOptions,
+                    abortSignal,
+                    generation,
+                  })
+                : streamAnalysis({ abortSignal });
+            for await (const event of events) {
+              switch (event.type) {
+                case "complete":
+                  return event.object;
+                case "delta":
+                  continue;
+                case "partial":
+                  break;
+                default:
+                  event satisfies never;
+                  return panic("Unknown structured analysis event");
               }
+              const headings = event.partial.headings;
+              if (!Array.isArray(headings)) {
+                continue;
+              }
+              // The last array member is still being written. A following member
+              // proves every member before it is complete.
+              const completeCount = Math.max(0, headings.length - 1);
+              for (const heading of headings.slice(
+                processedCount,
+                completeCount,
+              )) {
+                const parsed = v.safeParse(analysisHeadingInputSchema, heading);
+                if (parsed.success) {
+                  partialTree.push(
+                    ...buildPartialAnalysisTree({
+                      headings: [parsed.output],
+                      language: input.language,
+                    }),
+                  );
+                  unpublished = true;
+                }
+              }
+              processedCount = Math.max(processedCount, completeCount);
+              await publishIfDue();
             }
-            processedCount = Math.max(processedCount, completeCount);
-            await publishIfDue();
-          }
-          return undefined;
-        }),
+            return undefined;
+          },
+        ),
       catch: (error) => error,
     });
     if (Result.isOk(streamed)) {

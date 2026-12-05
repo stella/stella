@@ -106,6 +106,7 @@
   },
   "adapterVocabularyNote": "Values an adapter's closed vocabulary can state that the index held none of on 2026-10-05, kept so a mapped spelling is accounted for before it is first stored.",
   "adapterVocabulary": {
+    "COE": ["arrêt", "decision", "décision", "judgment"],
     "AUT": [
       "bescheid",
       "bescheidbeschwerde - einzel - erkenntnis",

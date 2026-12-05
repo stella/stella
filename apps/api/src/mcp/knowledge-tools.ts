@@ -37,12 +37,7 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   DELETED_TRUE_PROJECTION,
-  LIST_CLAUSES_DETAIL_PROJECTION,
-  LIST_CLAUSES_LIST_PROJECTION,
   LIST_CLAUSES_PROJECTION,
-  LIST_CLAUSES_VERSION_PROJECTION,
-  LIST_PLAYBOOKS_DETAIL_PROJECTION,
-  LIST_PLAYBOOKS_LIST_PROJECTION,
   LIST_PLAYBOOKS_PROJECTION,
   RUN_PLAYBOOK_PROJECTION,
   SAVE_CLAUSE_PROJECTION,
@@ -57,7 +52,10 @@ import {
   normalizeClauseBody,
 } from "@/api/lib/clauses/types";
 import { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
-import { openPlaybookRun } from "@/api/lib/document-review/open-playbook-run";
+import {
+  openPlaybookRun,
+  playbookRunUse,
+} from "@/api/lib/document-review/open-playbook-run";
 import { playbookRunFailureDetails } from "@/api/lib/document-review/playbook-run-refusal";
 import {
   PLAYBOOK_RUN_START_OUTCOME,
@@ -76,6 +74,7 @@ import {
   brandPersistedEntityId,
   brandPersistedPlaybookDefinitionId,
 } from "@/api/lib/safe-id-boundaries";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import {
   positionSourceEntityIds,
@@ -98,6 +97,12 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  fullReadPage,
+  listDetailInput,
+  listIdsInput,
+  resolveListSelection,
+} from "@/api/mcp/list-selection";
+import {
   mergePlaybookPositions,
   playbookPositionInputSchema,
 } from "@/api/mcp/playbook-position-input";
@@ -111,10 +116,10 @@ import {
   runTextFieldSpecs,
 } from "@/api/mcp/text-field-spec";
 import type {
+  McpStructuredTextField,
   McpToolDefinition,
   McpToolHandler,
   TypedMcpToolHandler,
-  TypedMcpToolResponse,
 } from "@/api/mcp/tool-types";
 import { defineMcpToolSet } from "@/api/mcp/tool-types";
 import {
@@ -123,6 +128,7 @@ import {
   errorResult,
   internalFailureResult,
   MCP_INTERNAL_ERROR_HINT,
+  notFoundResult,
   structuredEgressPlan,
   structuredErrorResult,
   toolDataResult,
@@ -143,87 +149,64 @@ import {
   clauseCoreTextFieldSpecs,
   clauseListTextFieldSpecs,
   LIST_CLAUSES_TEXT_FIELD_PATHS,
-  playbookDetailTextFieldSpecs,
   playbookListTextFieldSpecs,
+  playbookPageDetailTextFieldSpecs,
   variantLabelTextFieldSpecs,
 } from "./knowledge-tools-text-fields";
 
 // --- list_clauses -------------------------------------------------------
 
 const listClausesArgsSchema = nullAsAbsent(
-  v.pipe(
-    v.strictObject({
-      clause_id: v.optional(
-        uuidInputSchema("Clause id to read in detail; omit to list"),
+  v.strictObject({
+    ids: listIdsInput(),
+    detail: listDetailInput(),
+    version_id: v.optional(
+      uuidInputSchema("With detail full: this version's body, as `version`"),
+    ),
+    category_id: v.optional(
+      uuidInputSchema("List only clauses filed under this category"),
+    ),
+    query: v.optional(
+      v.pipe(
+        nonEmptyStringSchema,
+        v.description("Filter clauses by a text query over title and body"),
       ),
-      version_id: v.optional(
-        uuidInputSchema(
-          "With clause_id, return this version's body instead of the current clause",
-        ),
+    ),
+    include_categories: v.optional(
+      v.pipe(
+        v.boolean(),
+        v.description("Also return the organization's clause categories"),
       ),
-      category_id: v.optional(
-        uuidInputSchema(
-          "List only clauses filed under this category (list mode)",
-        ),
+    ),
+    limit: v.optional(
+      v.pipe(
+        positiveIntegerSchema(LIMITS.mcpListPageSizeMax),
+        v.description("Max clauses to return"),
       ),
-      query: v.optional(
-        v.pipe(
-          nonEmptyStringSchema,
-          v.description(
-            "Filter clauses by a text query over title and body (list mode)",
-          ),
-        ),
-      ),
-      include_categories: v.optional(
-        v.pipe(
-          v.boolean(),
-          v.description(
-            "Also return the organization's clause categories (list mode)",
-          ),
-        ),
-      ),
-      limit: v.optional(
-        v.pipe(
-          positiveIntegerSchema(LIMITS.mcpListPageSizeMax),
-          v.description("Max clauses to return"),
-        ),
-      ),
-      cursor: cursorInput({
-        description:
-          "Opaque cursor from a previous list_clauses call to fetch the next page",
-      }),
+    ),
+    cursor: cursorInput({
+      description: "nextCursor from the previous page",
     }),
-    // version_id selects one version of a specific clause, so it needs clause_id.
-    v.forward(
-      v.partialCheck(
-        [["clause_id"], ["version_id"]],
-        ({ clause_id, version_id }) =>
-          version_id === undefined || clause_id !== undefined,
-        "version_id requires clause_id",
-      ),
-      ["version_id"],
-    ),
-    // The list-only filters have no meaning in detail mode (a single clause_id).
-    v.partialCheck(
-      [
-        ["clause_id"],
-        ["category_id"],
-        ["query"],
-        ["include_categories"],
-        ["limit"],
-        ["cursor"],
-      ],
-      (i) =>
-        i.clause_id === undefined ||
-        (i.category_id === undefined &&
-          i.query === undefined &&
-          i.include_categories === undefined &&
-          i.limit === undefined &&
-          i.cursor === undefined),
-      "category_id, query, include_categories, limit, and cursor apply to list mode; drop clause_id to list",
-    ),
-  ),
+  }),
 );
+
+type ListedClause = v.InferInput<
+  typeof LIST_CLAUSES_PROJECTION
+>["clauses"][number];
+
+/** What a full read adds to its one clause, and the fields to redact in it. */
+type ClauseFullRead =
+  | {
+      ok: true;
+      value: Pick<ListedClause, "detail" | "version">;
+      textFields: McpStructuredTextField[];
+    }
+  | {
+      ok: false;
+      refusal: ReturnType<
+        typeof internalFailureResult | typeof structuredErrorResult
+      >;
+    };
 
 const readClauseDetail = async ({
   clauseId,
@@ -233,9 +216,7 @@ const readClauseDetail = async ({
   clauseId: SafeId<"clause">;
   context: AuthorizedMcpRequestContext;
   versionId: string | undefined;
-}): Promise<
-  TypedMcpToolResponse<v.InferInput<typeof LIST_CLAUSES_PROJECTION>>
-> => {
+}): Promise<ClauseFullRead> => {
   const organizationId = context.organizationId;
 
   if (versionId !== undefined) {
@@ -248,25 +229,22 @@ const readClauseDetail = async ({
       }),
     );
     if (Result.isError(result)) {
-      return internalFailureResult(result.error, "mcp.readClauseVersion");
+      return {
+        ok: false,
+        refusal: internalFailureResult(result.error, "mcp.readClauseVersion"),
+      };
     }
     const rawVersion = result.value;
     // Fail-closed (P7): a malformed version body aborts before any push runs,
     // exactly the Wave 4 fix — kept as inline control flow, unchanged.
     if (!isClauseBody(rawVersion.body)) {
-      return structuredErrorResult({
-        code: "validation_error",
-        message: "Clause body has an unrecognized format",
-        issues: [
-          { path: "body", message: "Clause body has an unrecognized format" },
-        ],
-      });
+      return { ok: false, refusal: unrecognizedClauseBody() };
     }
     const version = {
       ...rawVersion,
       body: rawVersion.body,
       createdAt: rawVersion.createdAt.toISOString(),
-    } satisfies v.InferInput<typeof LIST_CLAUSES_VERSION_PROJECTION>["version"];
+    } satisfies ListedClause["version"];
     const textFields = runTextFieldSpecs(
       [
         clauseBodyTextFieldSpec({
@@ -278,38 +256,26 @@ const readClauseDetail = async ({
       ],
       { version },
     );
-    return structuredEgressPlan({
-      payload: projectionPayload(LIST_CLAUSES_VERSION_PROJECTION, { version }),
-      textFields,
-    });
+    return { ok: true, value: { version }, textFields };
   }
 
   const result = await Result.gen(() =>
     getClauseHandler({ safeDb: context.safeDb, organizationId, clauseId }),
   );
   if (Result.isError(result)) {
-    return internalFailureResult(result.error, "mcp.readClause");
+    return {
+      ok: false,
+      refusal: internalFailureResult(result.error, "mcp.readClause"),
+    };
   }
   const { metadata: _metadata, ...rawClause } = result.value;
   if (!isClauseBody(rawClause.body)) {
-    return structuredErrorResult({
-      code: "validation_error",
-      message: "Clause body has an unrecognized format",
-      issues: [
-        { path: "body", message: "Clause body has an unrecognized format" },
-      ],
-    });
+    return { ok: false, refusal: unrecognizedClauseBody() };
   }
   const variants = [];
   for (const rawVariant of rawClause.variants) {
     if (!isClauseBody(rawVariant.body)) {
-      return structuredErrorResult({
-        code: "validation_error",
-        message: "Clause body has an unrecognized format",
-        issues: [
-          { path: "body", message: "Clause body has an unrecognized format" },
-        ],
-      });
+      return { ok: false, refusal: unrecognizedClauseBody() };
     }
     variants.push({
       ...rawVariant,
@@ -326,7 +292,7 @@ const readClauseDetail = async ({
     versions: rawClause.versions.map(({ createdAt, ...version }) =>
       Object.assign(version, { createdAt: createdAt.toISOString() }),
     ),
-  } satisfies v.InferInput<typeof LIST_CLAUSES_DETAIL_PROJECTION>["clause"];
+  } satisfies ListedClause["detail"];
   const textFields = runTextFieldSpecs(
     clauseCoreTextFieldSpecs(organizationId),
     { clause },
@@ -362,11 +328,17 @@ const readClauseDetail = async ({
       ),
     );
   }
-  return structuredEgressPlan({
-    payload: projectionPayload(LIST_CLAUSES_DETAIL_PROJECTION, { clause }),
-    textFields,
-  });
+  return { ok: true, value: { detail: clause }, textFields };
 };
+
+const unrecognizedClauseBody = () =>
+  structuredErrorResult({
+    code: "validation_error",
+    message: "Clause body has an unrecognized format",
+    issues: [
+      { path: "body", message: "Clause body has an unrecognized format" },
+    ],
+  });
 
 const handleListClausesTool: TypedMcpToolHandler<
   v.InferInput<typeof LIST_CLAUSES_PROJECTION>
@@ -380,27 +352,53 @@ const handleListClausesTool: TypedMcpToolHandler<
     return validationErrorResult(parsed.issues);
   }
   const input = parsed.output;
-
-  // Detail mode.
-  if (input.clause_id !== undefined) {
-    return await readClauseDetail({
-      clauseId: brandPersistedClauseId(input.clause_id),
-      context,
-      versionId: input.version_id,
+  const selection = resolveListSelection(input);
+  if (!selection.ok) {
+    return selection.refusal;
+  }
+  if (input.version_id !== undefined && selection.full === undefined) {
+    // version_id names one version of one clause, so it needs that clause.
+    const message =
+      'version_id reads one version of one clause: pass that clause in ids with detail "full"';
+    return structuredErrorResult({
+      code: "validation_error",
+      message,
+      issues: [{ path: "version_id", message }],
+      hint: 'Pass ids with the one clause id and detail "full", or drop version_id to list.',
     });
   }
 
-  // List mode.
+  let full: Extract<ClauseFullRead, { ok: true }> | undefined;
+  // What a full read collects for redaction; a listing adds no detail.
+  let detailTextFields: readonly McpStructuredTextField[] = [];
+  if (selection.full !== undefined) {
+    const read = await readClauseDetail({
+      clauseId: brandPersistedClauseId(selection.full),
+      context,
+      versionId: input.version_id,
+    });
+    if (!read.ok) {
+      return read.refusal;
+    }
+    full = read;
+    detailTextFields = read.textFields;
+  }
+
   const organizationId = context.organizationId;
   const listed = await Result.gen(() =>
     listClausesHandler({
       safeDb: context.safeDb,
       organizationId,
+      ids: selection.ids?.map((id) => brandPersistedClauseId(id)),
       query: {
-        ...(input.category_id === undefined
+        // A full read names its clause, so what narrows a listing does not
+        // apply to it.
+        ...(input.category_id === undefined || full !== undefined
           ? {}
           : { categoryId: brandPersistedClauseCategoryId(input.category_id) }),
-        ...(input.query === undefined ? {} : { q: input.query }),
+        ...(input.query === undefined || full !== undefined
+          ? {}
+          : { q: input.query }),
         ...(input.limit === undefined ? {} : { limit: input.limit }),
         ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
       },
@@ -412,13 +410,21 @@ const handleListClausesTool: TypedMcpToolHandler<
       "mcp.handleListClausesTool.listed_error",
     );
   }
-  const clauses = listed.value.items.map(
+  let clauses: ListedClause[] = listed.value.items.map(
     ({ createdAt, updatedAt, ...clause }) =>
       Object.assign(clause, {
         createdAt: createdAt.toISOString(),
         updatedAt: updatedAt.toISOString(),
       }),
   );
+  if (full !== undefined && selection.full !== undefined) {
+    // A full read answers the one clause it names, or says it is not there.
+    const found = fullReadPage(clauses, selection.full);
+    if (found === undefined) {
+      return notFoundResult("Clause not found");
+    }
+    clauses = [{ ...found[0], ...full.value }];
+  }
 
   // Sequential await, not Promise.all: a single safeDb client cannot multiplex
   // the clause and category queries concurrently.
@@ -448,13 +454,15 @@ const handleListClausesTool: TypedMcpToolHandler<
         )
       : undefined;
 
-  const payload = projectionPayload(LIST_CLAUSES_LIST_PROJECTION, {
+  const payload = projectionPayload(LIST_CLAUSES_PROJECTION, {
     clauses,
     ...(categories ? { categories } : {}),
     nextCursor: listed.value.nextCursor,
   });
   const textFields = [
     ...runTextFieldSpecs(clauseListTextFieldSpecs(organizationId), payload),
+    // Collected from the very objects now placed on the page's one record.
+    ...detailTextFields,
     ...(categories
       ? runTextFieldSpecs(categoryListTextFieldSpecs(organizationId), {
           categories,
@@ -917,35 +925,26 @@ const handleDeleteClauseTool: TypedMcpToolHandler<
 // --- list_playbooks -----------------------------------------------------
 
 const listPlaybooksArgsSchema = nullAsAbsent(
-  v.pipe(
-    v.strictObject({
-      playbook_id: v.optional(
-        uuidInputSchema(
-          "Playbook id to read in detail; omit to list playbooks",
-        ),
+  v.strictObject({
+    ids: listIdsInput(),
+    detail: listDetailInput(),
+    limit: v.optional(
+      v.pipe(
+        positiveIntegerSchema(LIMITS.playbookDefinitionsPageSizeMax),
+        v.description("Max playbooks to return"),
       ),
-      limit: v.optional(
-        v.pipe(
-          positiveIntegerSchema(LIMITS.playbookDefinitionsPageSizeMax),
-          v.description("Max playbooks to return"),
-        ),
-      ),
-      cursor: cursorInput({
-        description:
-          "Opaque cursor from a previous list_playbooks call to fetch the next page",
-      }),
-    }),
-    // limit/cursor page the list; they have no meaning for a single playbook_id.
-    v.partialCheck(
-      [["playbook_id"], ["limit"], ["cursor"]],
-      (i) =>
-        i.playbook_id === undefined ||
-        (i.limit === undefined && i.cursor === undefined),
-      "limit and cursor apply to list mode; drop playbook_id to list",
     ),
-  ),
+    cursor: cursorInput({
+      description: "nextCursor from the previous page",
+    }),
+  }),
 );
 
+type ListedPlaybook = v.InferInput<
+  typeof LIST_PLAYBOOKS_PROJECTION
+>["items"][number];
+
+/** What a full read adds to its one playbook: the whole definition. */
 const readPlaybookDetail = async ({
   context,
   playbookId,
@@ -953,7 +952,12 @@ const readPlaybookDetail = async ({
   context: AuthorizedMcpRequestContext;
   playbookId: SafeId<"playbookDefinition">;
 }): Promise<
-  TypedMcpToolResponse<v.InferInput<typeof LIST_PLAYBOOKS_PROJECTION>>
+  | {
+      ok: true;
+      value: NonNullable<ListedPlaybook["detail"]>;
+      textFields: McpStructuredTextField[];
+    }
+  | { ok: false; refusal: ReturnType<typeof internalFailureResult> }
 > => {
   const organizationId = context.organizationId;
   const result = await Result.gen(() =>
@@ -964,10 +968,13 @@ const readPlaybookDetail = async ({
     }),
   );
   if (Result.isError(result)) {
-    return internalFailureResult(
-      result.error,
-      "mcp.readPlaybookDetail.result_error",
-    );
+    return {
+      ok: false,
+      refusal: internalFailureResult(
+        result.error,
+        "mcp.readPlaybookDetail.result_error",
+      ),
+    };
   }
   // Remove the sources the caller cannot read before the payload is used
   // anywhere else. Chat creates a ref for each source, and a ref adds the
@@ -980,12 +987,18 @@ const readPlaybookDetail = async ({
     accessibleWorkspaceIds: context.accessibleWorkspaceIds,
   });
   if (Result.isError(readableSources)) {
-    return internalFailureResult(
-      readableSources.error,
-      "mcp.readPlaybookDetail.readableSources_error",
-    );
+    return {
+      ok: false,
+      refusal: internalFailureResult(
+        readableSources.error,
+        "mcp.readPlaybookDetail.readableSources_error",
+      ),
+    };
   }
-  const playbook = {
+  // The definition is forwarded verbatim, so a bare `satisfies` gets no
+  // excess-property check below the top level: a field added to
+  // `positionSchema` would typecheck here and fail the strict parse in chat.
+  const value = {
     ...result.value,
     positions: {
       version: result.value.positions.version,
@@ -995,19 +1008,15 @@ const readPlaybookDetail = async ({
       ),
     },
   };
-
-  const textFields = runTextFieldSpecs(
-    playbookDetailTextFieldSpecs(organizationId),
-    { playbook },
-  );
-
-  // `playbook` is forwarded verbatim, so a bare `satisfies` gets no
-  // excess-property check below the top level: a field added to
-  // `positionSchema` would typecheck here and fail the strict parse in chat.
-  return structuredEgressPlan({
-    payload: projectionPayload(LIST_PLAYBOOKS_DETAIL_PROJECTION, { playbook }),
-    textFields,
-  });
+  return {
+    ok: true,
+    value,
+    // Collected from the very object the page's one record then carries.
+    textFields: runTextFieldSpecs(
+      playbookPageDetailTextFieldSpecs(organizationId),
+      { items: [{ detail: value }] },
+    ),
+  };
 };
 
 const handleListPlaybooksTool: TypedMcpToolHandler<
@@ -1022,12 +1031,23 @@ const handleListPlaybooksTool: TypedMcpToolHandler<
     return validationErrorResult(parsed.issues);
   }
   const input = parsed.output;
+  const selection = resolveListSelection(input);
+  if (!selection.ok) {
+    return selection.refusal;
+  }
 
-  if (input.playbook_id !== undefined) {
-    return await readPlaybookDetail({
+  let detail: ListedPlaybook["detail"];
+  let detailTextFields: McpStructuredTextField[] = [];
+  if (selection.full !== undefined) {
+    const read = await readPlaybookDetail({
       context,
-      playbookId: brandPersistedPlaybookDefinitionId(input.playbook_id),
+      playbookId: brandPersistedPlaybookDefinitionId(selection.full),
     });
+    if (!read.ok) {
+      return read.refusal;
+    }
+    detail = read.value;
+    detailTextFields = read.textFields;
   }
 
   const organizationId = context.organizationId;
@@ -1035,6 +1055,7 @@ const handleListPlaybooksTool: TypedMcpToolHandler<
     listPlaybookDefinitionsHandler({
       safeDb: context.safeDb,
       organizationId,
+      ids: selection.ids?.map((id) => brandPersistedPlaybookDefinitionId(id)),
       query: {
         ...(input.limit === undefined ? {} : { limit: input.limit }),
         ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
@@ -1047,16 +1068,39 @@ const handleListPlaybooksTool: TypedMcpToolHandler<
       "mcp.handleListPlaybooksTool.listed_error",
     );
   }
-  const items = listed.value.items;
+  let items: ListedPlaybook[] = listed.value.items.map((item) => ({
+    ...item,
+  }));
+  if (selection.full !== undefined) {
+    // A full read answers the one playbook it names, or says it is not there.
+    const found = fullReadPage(items, selection.full);
+    if (found === undefined || detail === undefined) {
+      return notFoundResult("Playbook not found");
+    }
+    // The row is the detail's own snapshot. The listing runs as a later
+    // query, so its updatedAt can be newer than the positions the detail
+    // holds, and a save checked against it would pass over the edit between.
+    items = [
+      {
+        id: detail.id,
+        name: detail.name,
+        description: detail.description,
+        status: detail.status,
+        createdAt: detail.createdAt,
+        updatedAt: detail.updatedAt,
+        detail,
+      },
+    ];
+  }
 
-  const payload = projectionPayload(LIST_PLAYBOOKS_LIST_PROJECTION, {
+  const payload = projectionPayload(LIST_PLAYBOOKS_PROJECTION, {
     items,
     nextCursor: listed.value.nextCursor,
   });
-  const textFields = runTextFieldSpecs(
-    playbookListTextFieldSpecs(organizationId),
-    payload,
-  );
+  const textFields = [
+    ...runTextFieldSpecs(playbookListTextFieldSpecs(organizationId), payload),
+    ...detailTextFields,
+  ];
 
   return structuredEgressPlan({ payload, textFields });
 };
@@ -1157,7 +1201,7 @@ const savePlaybookArgsSchema = nullAsAbsent(
         ({ playbook_id, expected_updated_at }) =>
           playbook_id === undefined || expected_updated_at !== undefined,
         "expected_updated_at is required to update a playbook; read it with " +
-          "list_playbooks and playbook_id",
+          'list_playbooks, ids and detail "full"',
       ),
       ["expected_updated_at"],
     ),
@@ -1227,14 +1271,14 @@ const NO_POSITION_INPUTS: readonly PlaybookPositionInput[] = [];
 const NO_SOURCE_IDS: readonly string[] = [];
 
 const SAVE_PLAYBOOK_REREAD_HINT =
-  "Call list_playbooks with playbook_id to read the current positions and " +
+  'Call list_playbooks with ids and detail "full" to read the current positions and ' +
   "updatedAt, then call save_playbook again with that updatedAt as " +
   "expected_updated_at and only the positions you are changing.";
 
 /** Total: a new refusal cannot land without the next step it tells a model. */
 const PLAYBOOK_MERGE_ISSUE_HINTS = {
   unknown_source_id:
-    "Read the playbook with list_playbooks and playbook_id, and copy the " +
+    'Read the playbook with list_playbooks, ids and detail "full", and copy the ' +
     "position's sourceId; omit source_id to add a new position.",
   duplicate_source_id:
     "Send each stored position at most once per call, with all of its changes.",
@@ -1755,6 +1799,14 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
     return workflowStartFailureResult();
   }
 
+  // Counted once the review is started, as the HTTP route counts it.
+  const use = playbookRunUse(playbookId, outcome.tableRuns);
+  await recordLibraryUsesAfterCommit({
+    safeDb: context.safeDb,
+    organizationId,
+    userId: context.userId,
+    uses: use === null ? [] : [use],
+  });
   return toolDataResult(
     projectionPayload(RUN_PLAYBOOK_PROJECTION, {
       runPropertyCount: outcome.materializedPropertyIds.length,
@@ -1772,21 +1824,13 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List the clause library for this organization, or read one clause in " +
-      "detail. Pass clause_id to get a clause's body, description, usage notes, " +
+      "List the clause library for this organization (newest first), " +
+      "optionally filtered by category_id or a text query; set " +
+      "include_categories to also return the category tree. " +
+      'detail "full" adds the clause\'s body, usage notes, ' +
       "variants, and version history; add version_id to read one version's " +
-      "body. Otherwise list clauses (newest first), optionally filtered by " +
-      "category_id or a text query, and set include_categories to also return " +
-      "the category tree. Returns each clause's id, title, category, language, " +
-      "and current version.",
+      "body instead.",
     inputSchema: listClausesArgsSchema,
-    jsonSchemaProjectionWaiver: {
-      ignoreActions: ["partial_check"],
-      reason:
-        "The CLI trust boundary does not interpret the clause_id/version_id " +
-        "dependency or the list-mode-only filters; both remain authoritative " +
-        "in the runtime schema.",
-    },
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },
     readClass: "tenant",
@@ -1865,19 +1909,10 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List the review playbooks in this organization, or read one in detail. " +
-      "Pass playbook_id to get a playbook's positions (the issues it reviews, " +
-      "their questions, tiered rules, and ideal language), scope, and " +
-      "description. " +
-      "Otherwise list playbooks (newest first). Returns each playbook's id, " +
-      "name, and description.",
+      "List the review playbooks in this organization (newest first). " +
+      'detail "full" adds the playbook\'s positions (the issues it ' +
+      "reviews, their questions, tiered rules, and ideal language) and scope.",
     inputSchema: listPlaybooksArgsSchema,
-    jsonSchemaProjectionWaiver: {
-      ignoreActions: ["partial_check"],
-      reason:
-        "The CLI trust boundary does not interpret the list-mode-only " +
-        "pagination dependency; it remains authoritative in the runtime schema.",
-    },
     access: "read",
     permissions: { type: "all", permissions: { workspace: ["read"] } },
     readClass: "tenant",
@@ -1885,7 +1920,7 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
       exposure: "anonymize",
       textFields: [
         ...deriveTextFieldPaths(playbookListTextFieldSpecs("")),
-        ...deriveTextFieldPaths(playbookDetailTextFieldSpecs("")),
+        ...deriveTextFieldPaths(playbookPageDetailTextFieldSpecs("")),
       ],
     },
     name: "list_playbooks",

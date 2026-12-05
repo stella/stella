@@ -2,12 +2,14 @@
  * Hand-reviewed mapping from every offered model to the exact Text Arena
  * (LMArena) leaderboard rows that measured it.
  *
- * Map only exact model identity. LMArena names are API-style ids with an
- * optional effort suffix: `claude-opus-5-high` is Claude Opus 5 at `high`,
- * and a name without a suffix was measured at the provider's default effort
- * (`reasoningEffort: null`). An empty array is an explicit "no measured
- * variant", never a gap to fill with a sibling, a preview, or a floating
- * alias.
+ * Map only exact model identity. A source id is the leaderboard's
+ * `model_name` verbatim: a display name with an optional parenthesised
+ * effort, so `Claude Opus 5 (High)` is Claude Opus 5 at `high`, and a name
+ * without an effort was measured at the provider's default effort
+ * (`reasoningEffort: null`). A parenthesised date or thinking budget is part
+ * of the identity (`Claude Sonnet 4.5 (20250929)`). An empty array is an
+ * explicit "no measured variant", never a gap to fill with a sibling, a
+ * preview, or a floating alias.
  *
  * `benchmarks.gen.ts` holds the ratings for every source id referenced here;
  * regenerate it with `bun --filter @stll/ai-catalog gen:benchmarks`.
@@ -33,10 +35,10 @@ type ModelEfforts<TModelId extends OfferedBYOKModelId> =
     : never;
 
 /**
- * A suffix-less row was measured at the provider's own default. A route that
- * publishes a concrete named default (OpenRouter) sends that named effort for
- * "default", which is not what the row measured, so such routes cannot map a
- * `null` effort.
+ * A row without an effort was measured at the provider's own default. A
+ * route that publishes a concrete named default (OpenRouter) sends that named
+ * effort for "default", which is not what the row measured, so such routes
+ * cannot map a `null` effort.
  */
 type ProviderDefaultEffort<TModelId extends OfferedBYOKModelId> =
   (typeof MODEL_DEFAULT_REASONING_EFFORTS)[TModelId] extends null
@@ -63,23 +65,23 @@ export const MODEL_BENCHMARK_SOURCES = {
   "gemini-4-carbon": [],
   "gemini-4-argon": [],
   "gemini-3.8-flash": [
-    { sourceModelId: "gemini-3.8-flash-high", reasoningEffort: "high" },
+    { sourceModelId: "Gemini 3.8 Flash (High)", reasoningEffort: "high" },
   ],
   "gemini-3.7-flash": [
-    { sourceModelId: "gemini-3.7-flash-high", reasoningEffort: "high" },
+    { sourceModelId: "Gemini 3.7 Flash (High)", reasoningEffort: "high" },
   ],
   "gemini-3.6-flash": [
-    { sourceModelId: "gemini-3.6-flash-high", reasoningEffort: "high" },
+    { sourceModelId: "Gemini 3.6 Flash (High)", reasoningEffort: "high" },
   ],
   "gemini-3.5-flash-lite": [
-    { sourceModelId: "gemini-3.5-flash-lite", reasoningEffort: null },
+    { sourceModelId: "Gemini 3.5 Flash-Lite", reasoningEffort: null },
   ],
   "gemini-3.1-pro-preview": [
-    { sourceModelId: "gemini-3.1-pro-preview", reasoningEffort: null },
+    { sourceModelId: "Gemini 3.1 Pro Preview", reasoningEffort: null },
   ],
   "gemini-3.5-flash": [
-    { sourceModelId: "gemini-3.5-flash-medium", reasoningEffort: "medium" },
-    { sourceModelId: "gemini-3.5-flash-high", reasoningEffort: "high" },
+    { sourceModelId: "Gemini 3.5 Flash (Medium)", reasoningEffort: "medium" },
+    { sourceModelId: "Gemini 3.5 Flash (High)", reasoningEffort: "high" },
   ],
   // Only the preview snapshot is ranked; the offered GA release may differ.
   "gemini-3.1-flash-lite": [],
@@ -88,148 +90,151 @@ export const MODEL_BENCHMARK_SOURCES = {
   "openai/gpt-6.1-sol": [],
   "openai/gpt-6.1-terra": [],
   "openai/gpt-6-astra": [
-    { sourceModelId: "gpt-6-astra-max", reasoningEffort: "max" },
+    { sourceModelId: "GPT-6 Astra (Max)", reasoningEffort: "max" },
   ],
   "openai/gpt-6-sol": [
-    { sourceModelId: "gpt-6-sol-max", reasoningEffort: "max" },
+    { sourceModelId: "GPT-6 Sol (Max)", reasoningEffort: "max" },
   ],
   "openai/gpt-6-luna": [
-    { sourceModelId: "gpt-6-luna-max", reasoningEffort: "max" },
+    { sourceModelId: "GPT-6 Luna (Max)", reasoningEffort: "max" },
   ],
   "openai/gpt-5.6-sol": [
-    { sourceModelId: "gpt-5.6-sol-xhigh", reasoningEffort: "xhigh" },
+    { sourceModelId: "GPT-5.6 Sol (xHigh)", reasoningEffort: "xhigh" },
   ],
   "openai/gpt-5.6-terra": [
-    { sourceModelId: "gpt-5.6-terra-xhigh", reasoningEffort: "xhigh" },
+    { sourceModelId: "GPT-5.6 Terra (xHigh)", reasoningEffort: "xhigh" },
   ],
   "openai/gpt-5.6-luna": [
-    { sourceModelId: "gpt-5.6-luna-xhigh", reasoningEffort: "xhigh" },
+    { sourceModelId: "GPT-5.6 Luna (xHigh)", reasoningEffort: "xhigh" },
   ],
   "google/gemini-4-neon": [],
   "google/gemini-4-hydrogen": [],
   "google/gemini-4-carbon": [],
   "google/gemini-4-argon": [],
   "google/gemini-3.8-flash": [
-    { sourceModelId: "gemini-3.8-flash-high", reasoningEffort: "high" },
+    { sourceModelId: "Gemini 3.8 Flash (High)", reasoningEffort: "high" },
   ],
   "google/gemini-3.7-flash": [
-    { sourceModelId: "gemini-3.7-flash-high", reasoningEffort: "high" },
+    { sourceModelId: "Gemini 3.7 Flash (High)", reasoningEffort: "high" },
   ],
   "google/gemini-3.6-flash": [
-    { sourceModelId: "gemini-3.6-flash-high", reasoningEffort: "high" },
+    { sourceModelId: "Gemini 3.6 Flash (High)", reasoningEffort: "high" },
   ],
-  // Suffix-less rows cannot map to a route whose default is a named effort.
+  // A row without an effort cannot map to a route with a named default.
   "google/gemini-3.5-flash-lite": [],
   "google/gemini-3.1-pro-preview": [],
   "google/gemini-3.5-flash": [
-    { sourceModelId: "gemini-3.5-flash-medium", reasoningEffort: "medium" },
-    { sourceModelId: "gemini-3.5-flash-high", reasoningEffort: "high" },
+    { sourceModelId: "Gemini 3.5 Flash (Medium)", reasoningEffort: "medium" },
+    { sourceModelId: "Gemini 3.5 Flash (High)", reasoningEffort: "high" },
   ],
   "google/gemini-3.1-flash-lite": [],
   "anthropic/claude-sonnet-5.5": [],
   "anthropic/claude-sonnet-5": [
-    { sourceModelId: "claude-sonnet-5-high", reasoningEffort: "high" },
+    { sourceModelId: "Claude Sonnet 5 (High)", reasoningEffort: "high" },
   ],
   "anthropic/claude-opus-5": [
-    { sourceModelId: "claude-opus-5-high", reasoningEffort: "high" },
-    { sourceModelId: "claude-opus-5-max", reasoningEffort: "max" },
+    { sourceModelId: "Claude Opus 5 (High)", reasoningEffort: "high" },
+    { sourceModelId: "Claude Opus 5 (Max)", reasoningEffort: "max" },
   ],
   "anthropic/claude-opus-4.8": [
-    { sourceModelId: "claude-opus-4-8-high", reasoningEffort: "high" },
+    { sourceModelId: "Claude Opus 4.8 (High)", reasoningEffort: "high" },
   ],
-  // Only a suffix-less row exists; this route's default is a named effort.
+  // Only a row without an effort exists; this route has a named default.
   "anthropic/claude-sonnet-4.6": [],
   "openai/gpt-5.5": [
-    { sourceModelId: "gpt-5.5-high", reasoningEffort: "high" },
+    { sourceModelId: "GPT-5.5 (High)", reasoningEffort: "high" },
   ],
   "openai/gpt-5.4-mini": [
-    { sourceModelId: "gpt-5.4-mini-high", reasoningEffort: "high" },
+    { sourceModelId: "GPT-5.4 mini (High)", reasoningEffort: "high" },
   ],
   "gpt-6.2-astra": [],
   "gpt-6.2-sol": [],
   "gpt-6.1-sol": [],
   "gpt-6.1-terra": [],
-  "gpt-6-astra": [{ sourceModelId: "gpt-6-astra-max", reasoningEffort: "max" }],
-  "gpt-6-sol": [{ sourceModelId: "gpt-6-sol-max", reasoningEffort: "max" }],
-  "gpt-6-luna": [{ sourceModelId: "gpt-6-luna-max", reasoningEffort: "max" }],
+  "gpt-6-astra": [
+    { sourceModelId: "GPT-6 Astra (Max)", reasoningEffort: "max" },
+  ],
+  "gpt-6-sol": [{ sourceModelId: "GPT-6 Sol (Max)", reasoningEffort: "max" }],
+  "gpt-6-luna": [{ sourceModelId: "GPT-6 Luna (Max)", reasoningEffort: "max" }],
   // OpenAI serves GPT-5.6 Sol under the bare `gpt-5.6` alias.
-  "gpt-5.6": [{ sourceModelId: "gpt-5.6-sol-xhigh", reasoningEffort: "xhigh" }],
+  "gpt-5.6": [
+    { sourceModelId: "GPT-5.6 Sol (xHigh)", reasoningEffort: "xhigh" },
+  ],
   "gpt-5.6-terra": [
-    { sourceModelId: "gpt-5.6-terra-xhigh", reasoningEffort: "xhigh" },
+    { sourceModelId: "GPT-5.6 Terra (xHigh)", reasoningEffort: "xhigh" },
   ],
   "gpt-5.6-luna": [
-    { sourceModelId: "gpt-5.6-luna-xhigh", reasoningEffort: "xhigh" },
+    { sourceModelId: "GPT-5.6 Luna (xHigh)", reasoningEffort: "xhigh" },
   ],
   "gpt-5.5": [
-    { sourceModelId: "gpt-5.5", reasoningEffort: null },
-    { sourceModelId: "gpt-5.5-high", reasoningEffort: "high" },
+    { sourceModelId: "GPT-5.5", reasoningEffort: null },
+    { sourceModelId: "GPT-5.5 (High)", reasoningEffort: "high" },
   ],
   "gpt-5.4": [
-    { sourceModelId: "gpt-5.4", reasoningEffort: null },
-    { sourceModelId: "gpt-5.4-high", reasoningEffort: "high" },
+    { sourceModelId: "GPT-5.4", reasoningEffort: null },
+    { sourceModelId: "GPT-5.4 (High)", reasoningEffort: "high" },
   ],
   "gpt-5.4-mini": [
-    { sourceModelId: "gpt-5.4-mini-high", reasoningEffort: "high" },
+    { sourceModelId: "GPT-5.4 mini (High)", reasoningEffort: "high" },
   ],
   "gpt-5.4-nano": [
-    { sourceModelId: "gpt-5.4-nano-high", reasoningEffort: "high" },
+    { sourceModelId: "GPT-5.4 nano (High)", reasoningEffort: "high" },
   ],
   "gpt-5.2": [
-    { sourceModelId: "gpt-5.2", reasoningEffort: null },
-    { sourceModelId: "gpt-5.2-high", reasoningEffort: "high" },
+    { sourceModelId: "GPT-5.2", reasoningEffort: null },
+    { sourceModelId: "GPT-5.2 (High)", reasoningEffort: "high" },
   ],
   "claude-sonnet-5-5": [],
   "claude-sonnet-5": [
-    { sourceModelId: "claude-sonnet-5-high", reasoningEffort: "high" },
+    { sourceModelId: "Claude Sonnet 5 (High)", reasoningEffort: "high" },
   ],
   "claude-fable-5-2": [],
   "claude-fable-5-1": [
-    { sourceModelId: "claude-fable-5.1-max", reasoningEffort: "max" },
+    { sourceModelId: "Claude Fable 5.1 (Max)", reasoningEffort: "max" },
   ],
   "claude-fable-5": [
-    { sourceModelId: "claude-fable-5-high", reasoningEffort: "high" },
+    { sourceModelId: "Claude Fable 5 (High)", reasoningEffort: "high" },
   ],
-  // Arena ranks `claude-opus-5.5-high` with a dotted version.
   "claude-opus-5-5": [
-    { sourceModelId: "claude-opus-5.5-high", reasoningEffort: "high" },
+    { sourceModelId: "Claude Opus 5.5 (High)", reasoningEffort: "high" },
   ],
   "claude-opus-5": [
-    { sourceModelId: "claude-opus-5-high", reasoningEffort: "high" },
-    { sourceModelId: "claude-opus-5-max", reasoningEffort: "max" },
+    { sourceModelId: "Claude Opus 5 (High)", reasoningEffort: "high" },
+    { sourceModelId: "Claude Opus 5 (Max)", reasoningEffort: "max" },
   ],
   "claude-opus-4-8": [
-    { sourceModelId: "claude-opus-4-8", reasoningEffort: null },
-    { sourceModelId: "claude-opus-4-8-high", reasoningEffort: "high" },
+    { sourceModelId: "Claude Opus 4.8", reasoningEffort: null },
+    { sourceModelId: "Claude Opus 4.8 (High)", reasoningEffort: "high" },
   ],
   "claude-opus-4-7": [
-    { sourceModelId: "claude-opus-4-7", reasoningEffort: null },
-    { sourceModelId: "claude-opus-4-7-high", reasoningEffort: "high" },
+    { sourceModelId: "Claude Opus 4.7", reasoningEffort: null },
+    { sourceModelId: "Claude Opus 4.7 (High)", reasoningEffort: "high" },
   ],
   "claude-sonnet-4-6": [
-    { sourceModelId: "claude-sonnet-4-6", reasoningEffort: null },
+    { sourceModelId: "Claude Sonnet 4.6", reasoningEffort: null },
   ],
   "claude-opus-4-6": [
-    { sourceModelId: "claude-opus-4-6", reasoningEffort: null },
-    { sourceModelId: "claude-opus-4-6-high", reasoningEffort: "high" },
+    { sourceModelId: "Claude Opus 4.6", reasoningEffort: null },
+    { sourceModelId: "Claude Opus 4.6 (High)", reasoningEffort: "high" },
   ],
   "claude-haiku-4-5-20251001": [
-    { sourceModelId: "claude-haiku-4-5-20251001", reasoningEffort: null },
+    { sourceModelId: "Claude Haiku 4.5 (20251001)", reasoningEffort: null },
   ],
-  // The `-high-32k` row is a thinking budget this route does not expose.
+  // The `(High, 32K, ...)` row is a thinking budget this route does not expose.
   "us.anthropic.claude-sonnet-4-5-20250929-v1:0": [
-    { sourceModelId: "claude-sonnet-4-5-20250929", reasoningEffort: null },
+    { sourceModelId: "Claude Sonnet 4.5 (20250929)", reasoningEffort: null },
   ],
   "us.anthropic.claude-haiku-4-5-20251001-v1:0": [
-    { sourceModelId: "claude-haiku-4-5-20251001", reasoningEffort: null },
+    { sourceModelId: "Claude Haiku 4.5 (20251001)", reasoningEffort: null },
   ],
   "us.amazon.nova-pro-v1:0": [
-    { sourceModelId: "amazon-nova-pro-v1.0", reasoningEffort: null },
+    { sourceModelId: "Amazon Nova Pro 1.0", reasoningEffort: null },
   ],
   "us.amazon.nova-lite-v1:0": [
-    { sourceModelId: "amazon-nova-lite-v1.0", reasoningEffort: null },
+    { sourceModelId: "Amazon Nova Lite 1.0", reasoningEffort: null },
   ],
   "us.amazon.nova-micro-v1:0": [
-    { sourceModelId: "amazon-nova-micro-v1.0", reasoningEffort: null },
+    { sourceModelId: "Amazon Nova Micro 1.0", reasoningEffort: null },
   ],
   "openai.gpt-oss-120b-1:0": [
     { sourceModelId: "gpt-oss-120b", reasoningEffort: null },
@@ -249,7 +254,7 @@ export const MODEL_UNRATED_REASONS = [
   "too_new",
   /** Arena ranks only a preview snapshot, which may differ from the release. */
   "preview_only",
-  /** Only a suffix-less row exists and this route's default is a named effort. */
+  /** Only a row without an effort exists and this route has a named default. */
   "named_default_effort",
   /** A `-latest` alias that moves between the pinned releases Arena ranks. */
   "floating_alias",

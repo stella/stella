@@ -28,6 +28,18 @@ const ORDERED_MATCHERS = new Set([
   "toBeWithin",
 ]);
 
+// Ordering matchers that pass only while the actual value lies after the
+// expected one: a wall-clock read inside the expected argument is taken after
+// the value was set, so the assertion loses the race on a slow run.
+const AFTER_MATCHERS = new Set(["toBeGreaterThan", "toBeGreaterThanOrEqual"]);
+const TEMPORAL_SOURCES = /^(?:@stll\/time|temporal-polyfill)(?:\/.*)?$/u;
+// Temporal instants expose their epoch as properties, not methods.
+const EPOCH_PROPERTIES = new Set([
+  "epochMilliseconds",
+  "epochNanoseconds",
+  "epochSeconds",
+]);
+
 type Timing = "instant" | "elapsed" | "ratio" | null;
 
 type BinaryTimingOptions = { left: Timing; right: Timing; operator: unknown };
@@ -66,7 +78,14 @@ const rule = createTestDeterminismRule({
   message:
     "Wall-clock assertions depend on machine load. Count the work for performance assertions; use @stll/test-kit createTestClock, settledWithin, or waitFor for deterministic timing.",
   createDetector(context) {
-    const { isAmbientRead } = createTimeResolver(context);
+    const { isAmbientRead } = createTimeResolver(context, {
+      // Tests import Temporal from the shared time package or the polyfill,
+      // not the global; both read the same wall clock.
+      importedPaths: ({ source, imported }) =>
+        imported === "Temporal" && TEMPORAL_SOURCES.test(source)
+          ? ["Temporal"]
+          : [],
+    });
     const timing = (input: unknown, seen = new Set<Variable>()): Timing => {
       const node = unwrapExpression(input);
       if (isAmbientRead(node)) {
@@ -107,6 +126,13 @@ const rule = createTestDeterminismRule({
           return "instant";
         }
       }
+      if (
+        node?.type === "MemberExpression" &&
+        EPOCH_PROPERTIES.has(memberPropertyName(node) ?? "") &&
+        timing(node.object, new Set(seen)) === "instant"
+      ) {
+        return "instant";
+      }
       if (node?.type === "UnaryExpression" && node.operator === "+") {
         return timing(node.argument, new Set(seen));
       }
@@ -116,6 +142,41 @@ const rule = createTestDeterminismRule({
       const left = timing(node.left, new Set(seen));
       const right = timing(node.right, new Set(seen));
       return binaryTiming({ left, right, operator: node.operator });
+    };
+    // An instant read in place, not one captured earlier: a captured instant
+    // (or a pinned fixture clock) is the deterministic form of the same check.
+    const readsClockInPlace = (input: unknown): boolean => {
+      const node = unwrapExpression(input);
+      if (isAmbientRead(node)) {
+        return true;
+      }
+      if (node?.type === "MemberExpression") {
+        return (
+          EPOCH_PROPERTIES.has(memberPropertyName(node) ?? "") &&
+          readsClockInPlace(node.object)
+        );
+      }
+      if (
+        node?.type === "CallExpression" &&
+        Array.isArray(node.arguments) &&
+        node.arguments.length === 0
+      ) {
+        const callee = unwrapExpression(node.callee);
+        return (
+          callee?.type === "MemberExpression" &&
+          ["getTime", "valueOf"].includes(memberPropertyName(callee) ?? "") &&
+          readsClockInPlace(callee.object)
+        );
+      }
+      if (node?.type === "UnaryExpression" && node.operator === "+") {
+        return readsClockInPlace(node.argument);
+      }
+      return (
+        node?.type === "BinaryExpression" &&
+        (node.operator === "+" || node.operator === "-") &&
+        (readsClockInPlace(node.left) ||
+          (node.operator === "+" && readsClockInPlace(node.right)))
+      );
     };
     const isExpect = (input: unknown, seen = new Set<Variable>()): boolean => {
       const node = unwrapExpression(input);
@@ -179,17 +240,27 @@ const rule = createTestDeterminismRule({
       ) {
         return false;
       }
+      const matcher = memberPropertyName(callee) ?? "";
+      let negated = false;
       let subject = unwrapExpression(callee.object);
       while (subject?.type === "MemberExpression") {
+        negated ||= memberPropertyName(subject) === "not";
         subject = unwrapExpression(subject.object);
       }
+      if (
+        subject?.type !== "CallExpression" ||
+        !Array.isArray(subject.arguments) ||
+        !isExpect(subject.callee)
+      ) {
+        return false;
+      }
       return (
-        subject?.type === "CallExpression" &&
-        Array.isArray(subject.arguments) &&
-        isExpect(subject.callee) &&
         [subject.arguments.at(0), ...node.arguments].some(
           (argument) => timing(argument) === "elapsed",
-        )
+        ) ||
+        (!negated &&
+          AFTER_MATCHERS.has(matcher) &&
+          node.arguments.some((argument) => readsClockInPlace(argument)))
       );
     };
   },

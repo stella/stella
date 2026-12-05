@@ -334,6 +334,11 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  // Setting the role a share already holds changes nothing.
+  "PATCH /v1/chat/threads/:threadId/shares/members/:userId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/chat/threads/:threadId/shares/members/:userId": {
     type: "non-replay",
     reason: "current-state",
@@ -661,6 +666,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/contacts/business-registries/checks": {
     type: "non-replay",
     reason: "read",
+  },
+  "POST /v1/contacts/business-registries/filings/deliveries": {
+    type: "non-replay",
+    reason: "external-effect",
   },
   "POST /v1/contacts/extract-from-procuracao": {
     type: "non-replay",

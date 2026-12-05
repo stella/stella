@@ -61,7 +61,7 @@ export const GatedChatComposer = (props: FileChatPlaceholderSource) => {
               size="sm"
             >
               <CircleUserRoundIcon aria-hidden="true" className="size-3.5" />
-              {t("auth.signIn")}
+              {t("session.signIn")}
             </Button>
           }
         />

@@ -134,6 +134,7 @@ export const FREE_WITHOUT_OWN_KEY = {
   "case-law.search-expand": "counts",
   "case-law.research-answers": "counts",
   "documents.bounding-boxes": "counts",
+  "documents.describe": "counts",
   "documents.scan-deadlines": "counts",
   "documents.suggest-name": "counts",
   "document-reviews.parties": "counts",

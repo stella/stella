@@ -724,6 +724,8 @@ type S3ObjectWrite = {
   signal?: AbortSignal;
   contentType?: string | undefined;
   data: Uint8Array | string;
+  /** Persist a full-object S3 checksum for callers that report exact digests. */
+  checksumAlgorithm?: "SHA256";
   /**
    * Must be deterministic for the bytes written — a content-addressed key, or
    * one derived from the record's stable identity. A timed-out attempt cannot
@@ -746,14 +748,15 @@ export type S3ObjectWriteCertainty =
   (typeof S3_OBJECT_WRITE_CERTAINTY)[keyof typeof S3_OBJECT_WRITE_CERTAINTY];
 
 const writeViaClient: S3ObjectWriter = async ({
+  checksumAlgorithm,
   contentType,
   data,
   key,
   signal,
   s3Policy,
 }) => {
-  if (s3Policy !== undefined) {
-    const writeSignal = signal ?? s3Policy.signal;
+  if (s3Policy !== undefined || checksumAlgorithm !== undefined) {
+    const writeSignal = signal ?? panic("SDK object writes require a deadline");
     writeSignal.throwIfAborted();
     return await documentsCredentials.run(
       async () =>
@@ -763,6 +766,7 @@ const writeViaClient: S3ObjectWriter = async ({
             Bucket: envBase.S3_BUCKET,
             ContentType: contentType,
             Key: key,
+            ChecksumAlgorithm: checksumAlgorithm,
           }),
           { abortSignal: writeSignal },
         ),
@@ -839,7 +843,10 @@ export const writeS3ObjectWithRetry = async (
         await withTimeout(
           async (signal) =>
             await write(
-              operationSignal === undefined ? object : { ...object, signal },
+              operationSignal === undefined &&
+                object.checksumAlgorithm === undefined
+                ? object
+                : { ...object, signal },
             ),
           {
             signal: operationSignal,
@@ -1230,17 +1237,33 @@ export const putS3ObjectWithSignal = async (
 };
 
 /**
+ * The full-object SHA-256 of bytes the API hashed while producing them. The
+ * store verifies it against the body and keeps it, so a download reads the
+ * digest from the object's head.
+ */
+export type StoredObjectDigest = { sha256Base64: string };
+
+type TemporaryObjectWrite = {
+  key: string;
+  bytes: Uint8Array | Blob;
+  mimeType: string;
+  signal: AbortSignal;
+  digest?: StoredObjectDigest | undefined;
+};
+
+/**
  * The same publish, tagged so the bucket's lifecycle expires the object even
  * if the row that names it is never swept. Presigned client uploads carry the
  * tag through `tagAsTemporaryUpload`; a server-written object that is equally
  * short-lived has to carry it too, or the backstop covers only half the pair.
  */
-export const putTemporaryS3ObjectWithSignal = async (
-  key: string,
-  bytes: Uint8Array | Blob,
-  mimeType: string,
-  signal: AbortSignal,
-): Promise<void> => {
+export const putTemporaryS3Object = async ({
+  key,
+  bytes,
+  mimeType,
+  signal,
+  digest,
+}: TemporaryObjectWrite): Promise<void> => {
   await documentsCredentials.run(
     async () =>
       await getAbortableS3().send(
@@ -1253,6 +1276,12 @@ export const putTemporaryS3ObjectWithSignal = async (
           ContentType: mimeType,
           Key: key,
           Tagging: TEMP_UPLOAD_TAGGING,
+          ...(digest === undefined
+            ? {}
+            : {
+                ChecksumAlgorithm: "SHA256",
+                ChecksumSHA256: digest.sha256Base64,
+              }),
         }),
         { abortSignal: signal },
       ),

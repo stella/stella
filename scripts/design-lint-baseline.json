@@ -511,7 +511,6 @@
     "apps/api/src/scripts/seed-migration-rehearsal-plan.ts": 1
   },
   "require-polite-publisher-fetch/require-polite-publisher-fetch": {
-    "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-throttle.ts": 1,
     "scripts/check-api-deployment.ts": 1,
     "scripts/check-public-law-pages.ts": 1,
     "scripts/check-railway-smoke.ts": 1,
@@ -574,7 +573,6 @@
     "apps/api/src/handlers/work-obligations/update.ts": 1,
     "apps/api/src/lib/document-processing-request.ts": 1,
     "apps/api/src/lib/document-translation/run-queue.ts": 1,
-    "apps/api/src/lib/docx/lookup-fields.ts": 1,
     "apps/api/src/lib/entities/query-entities.ts": 1,
     "apps/api/src/lib/entity-versions/write-file-version.ts": 1,
     "apps/api/src/lib/observability/failure-evidence.ts": 1,

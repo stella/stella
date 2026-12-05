@@ -193,8 +193,8 @@ const PREPARE_FEEDBACK_OUTPUT_SCHEMA = v.strictObject({
   report: REPORT_WIRE_SCHEMA,
   approval_token: v.string(),
   redactions: v.pipe(v.number(), v.integer()),
-  redacted_fields: v.array(v.string()),
-  next_step: v.string(),
+  redactedFields: v.array(v.string()),
+  nextStep: v.string(),
 });
 
 const SUBMIT_FEEDBACK_OUTPUT_SCHEMA = v.strictObject({
@@ -210,7 +210,7 @@ const SUBMIT_FEEDBACK_OUTPUT_SCHEMA = v.strictObject({
   ),
   stored: v.literal(true),
   warning: v.optional(v.string()),
-  next_step: v.string(),
+  nextStep: v.string(),
 });
 
 /**
@@ -416,8 +416,8 @@ const handlePrepareFeedbackTool: McpToolHandler<
         userId: context.userId,
       }),
       redactions,
-      redacted_fields: redactedFields.map((field) => MCP_FIELD_NAME[field]),
-      next_step:
+      redactedFields: redactedFields.map((field) => MCP_FIELD_NAME[field]),
+      nextStep:
         "Show this report to the human verbatim and ask whether to send it. " +
         "Only once they approve, call submit_feedback with exactly this " +
         "report, this approval_token, and confirm: true. Nothing has been " +
@@ -498,7 +498,7 @@ const handleSubmitFeedbackTool: McpToolHandler<
       deliveries,
       stored: true,
       ...(warning === undefined ? {} : { warning }),
-      next_step: deduplicated
+      nextStep: deduplicated
         ? `Tell the human this report was already filed as ${receipt}; nothing was sent again.`
         : `Tell the human the report is filed as ${receipt} and give them that receipt.`,
     }),

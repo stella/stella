@@ -16,6 +16,7 @@ const slice = (
 ): CensusSlice => ({
   slice: "2026",
   year: 2026,
+  basis: "decision",
   outcome: "publisher-count",
   observedAt: "2026-10-16T00:00:00Z",
   evidenceRef: "https://publisher.example/count",
@@ -204,6 +205,7 @@ test("unproven court identity cannot establish a missing decision or completenes
   const observation = {
     slice: "2026",
     year: 2026,
+    basis: "decision",
     outcome: "identity-unproven",
     publisher: 1,
     stored: 0,

@@ -27,6 +27,7 @@ import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingest
 import {
   decodeSourceRawEnvelope,
   listingIdentityKey,
+  PUBLISHER_REQUEST,
   SOURCE_DOCUMENT_ID_MAX_LENGTH,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -308,6 +309,23 @@ const searchPage = ({
   ${withScript ? scriptBlock(scriptParams) : ""}
 </body></html>`;
 
+// The count and pagination script of a recorded NSS search response.
+const RECORDED_COUNTED_SEARCH_PAGE = `<html><body>
+<h6>Počet nalezených záznamů: 14939
+<script>
+  var currParams = '${CURR_PARAMS_CODELIST_JSON}';
+  var currSort = ' order by  zvht38.Hodnota NOOR , zvhdt1.Hodnota DESC , zvht2.Hodnota ASC , zvcp7.Nazev NOOR , zvcp8.Nazev NOOR , zvcp9.Nazev NOOR , zvht13.Hodnota NOOR , zvht34.Hodnota NOOR , zvht35.Hodnota NOOR ';
+  var currViewId = '1';
+</script>
+</body></html>`;
+
+const UNCOUNTED_SEARCH_PAGE = RECORDED_COUNTED_SEARCH_PAGE.replace(
+  "Počet nalezených záznamů: 14939",
+  "",
+);
+
+const MAINTENANCE_PAGE = "<html><body><h1>Probíhá údržba</h1></body></html>";
+
 /** The landing page, which only hands out an antiforgery token. */
 const SESSION_PAGE = `<html><body><form>
   <input type="hidden" name="__RequestVerificationToken" value="token-for-tests" />
@@ -373,6 +391,8 @@ const detailPage = ({
 type RecordedRequest = { method: string; url: string; body: string };
 
 type StubOptions = {
+  /** Landing response before the search is submitted. */
+  landing?: () => Response;
   /** Search responses, one per POST /Home/Index, last one repeats. */
   search?: readonly Response[];
   /** Continuation responses, one per POST /Home/MyResTRowsCont. */
@@ -389,10 +409,14 @@ type StubOptions = {
   citation?: string | undefined;
 };
 
-const htmlResponse = (body: string, status = 200): Response =>
+const htmlResponse = (
+  body: string,
+  status = 200,
+  headers?: Record<string, string>,
+): Response =>
   new Response(body, {
     status,
-    headers: { "Content-Type": "text/html; charset=utf-8" },
+    headers: { "Content-Type": "text/html; charset=utf-8", ...headers },
   });
 
 /** The plain-text endpoint serves UTF-16, which is what the adapter decodes. */
@@ -405,6 +429,7 @@ const installStub = ({
   documentStatus = 200,
   detailStatus = documentStatus,
   htmlDocumentStatus = documentStatus,
+  landing = () => htmlResponse(SESSION_PAGE),
   legalSentence,
   search = [],
 }: StubOptions): { requests: RecordedRequest[]; timeouts: number[] } => {
@@ -469,7 +494,7 @@ const installStub = ({
           );
         }
         if (url.pathname === "/") {
-          return htmlResponse(SESSION_PAGE);
+          return landing();
         }
         return htmlResponse(`unexpected request: ${url.toString()}`, 500);
       };
@@ -1024,8 +1049,35 @@ describe("cz-nss listSlicePage", () => {
     const error = await rejectionOf(
       reconciliation.listSlicePage({ slice: SLICE, page: 0 }),
     );
-    expect(error).toBeInstanceOf(Error);
-    expect(String(error)).toContain("carried 2 of the 40 rows");
+    expect(error).toMatchObject({
+      name: "PublisherPageError",
+      stopKind: "adapter_error",
+      message: expect.stringContaining("carried 2 of the 40 rows"),
+    });
+  });
+
+  test("classifies a short continuation as unusable before settling the slice", async () => {
+    installStub({
+      search: [
+        htmlResponse(
+          searchPage({
+            statedCount: CZ_NSS_FIRST_PAGE_ROWS + 2,
+            rows: fullPageRows(CZ_NSS_FIRST_PAGE_ROWS),
+          }),
+        ),
+      ],
+      continuation: [htmlResponse(rowBlock(REGIONAL_ROW))],
+    });
+
+    expect(
+      await rejectionOf(
+        reconciliation.listSlicePage({ slice: SLICE, page: 1 }),
+      ),
+    ).toMatchObject({
+      name: "PublisherPageError",
+      stopKind: "adapter_error",
+      message: expect.stringContaining("carried 1 of the 2 rows"),
+    });
   });
 
   test("refuses a continuation page the endpoint answered empty", async () => {
@@ -1161,17 +1213,61 @@ describe("cz-nss listSlicePage", () => {
     ).toBeInstanceOf(Error);
   });
 
-  test("a page stating no count throws rather than reporting an empty day", async () => {
-    // What the portal serves when the search silently no-ops: the form again,
-    // with no record count on it.
-    installStub({ search: [htmlResponse(SESSION_PAGE)] });
+  test("a recorded results page with its count removed holds the day", async () => {
+    installStub({ search: [htmlResponse(UNCOUNTED_SEARCH_PAGE)] });
 
     const error = await rejectionOf(
       reconciliation.listSlicePage({ slice: SLICE, page: 0 }),
     );
-    expect(error).toBeInstanceOf(Error);
-    expect(String(error)).toContain("stated no result count");
+    expect(error).toMatchObject({
+      name: "PublisherPageError",
+      diagnostic: "missing-result-count",
+      message: expect.stringContaining("stated no result count"),
+      stopKind: "adapter_error",
+    });
   });
+
+  test.each([
+    [
+      "challenge body",
+      '<script src="/_Incapsula_Resource"></script>',
+      {},
+      "publisher_refusal",
+    ],
+    [
+      "challenge header",
+      "",
+      { "cf-mitigated": "challenge" },
+      "publisher_refusal",
+    ],
+    ["maintenance", MAINTENANCE_PAGE, {}, "source_unreachable"],
+    [
+      "search form without its token",
+      SESSION_PAGE.replace(' value="token-for-tests"', ""),
+      {},
+      "adapter_error",
+    ],
+  ] as const)(
+    "classifies a landing %s before submitting any search",
+    async (_label, body, headers, stopKind) => {
+      setSystemTime(new Date("2100-01-01T00:00:00Z"));
+      try {
+        const { requests } = installStub({
+          landing: () => htmlResponse(body, 200, headers),
+        });
+        expect(
+          await rejectionOf(
+            reconciliation.listSlicePage({ slice: SLICE, page: 0 }),
+          ),
+        ).toMatchObject({ name: "PublisherPageError", stopKind });
+        expect(requests.map(({ method, url }) => ({ method, url }))).toEqual([
+          { method: "GET", url: `${BASE_URL}/` },
+        ]);
+      } finally {
+        setSystemTime();
+      }
+    },
+  );
 
   test("a page contradicting its own count throws", async () => {
     installStub({
@@ -1238,26 +1334,44 @@ describe("cz-nss fetchPage", () => {
     setSystemTime();
   });
 
-  test("an uncounted search checkpoints its retry and refreshes the session", async () => {
+  test("an uncounted search checkpoints a retry at the saved page and refreshes the session", async () => {
     const { requests } = installStub({
       search: [
-        htmlResponse(SESSION_PAGE),
+        htmlResponse(UNCOUNTED_SEARCH_PAGE),
         htmlResponse(
           searchPage({ statedCount: 0, rows: [], withScript: false }),
         ),
       ],
     });
     const cursor = `${SLICE}:0`;
-    const failed = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
-    expect(JSON.parse(failed.nextCursor ?? "")).toEqual({
-      date: SLICE,
-      page: 0,
-      missingCountAttempts: 1,
+    const recording = installRecordingLogger();
+    const retry = (
+      await czNssAdapter.fetchPage(cursor, {}).finally(recording.restore)
+    ).unwrap();
+    expect(recording.at("WARN")).toContainEqual(
+      expect.objectContaining({
+        message: "case_law.ingestion.nss_count_retry",
+        attributes: expect.objectContaining({
+          date: SLICE,
+          page: 0,
+          attempts: 1,
+        }),
+      }),
+    );
+    expect(retry).toEqual({
+      decisions: [],
+      holdCheckpoint: { stopKind: "adapter_error" },
+      publisherRequest: PUBLISHER_REQUEST.FAILED,
+      nextCursor: JSON.stringify({
+        date: SLICE,
+        page: 0,
+        missingCountAttempts: 1,
+      }),
     });
     const sessionReads = requests.filter(
       ({ method }) => method === "GET",
     ).length;
-    const retried = await czNssAdapter.fetchPage(failed.nextCursor, {});
+    const retried = await czNssAdapter.fetchPage(retry.nextCursor, {});
     expect(Result.isError(retried)).toBe(false);
     expect(Result.isError(retried) ? null : retried.value.nextCursor).toBe(
       "2026-06-11:0",
@@ -1267,69 +1381,211 @@ describe("cz-nss fetchPage", () => {
     );
   });
 
-  test("persistent uncounted days reset their durable budget and return to plain cursors", async () => {
-    const recording = installRecordingLogger();
-    try {
-      installStub({
-        search: Array.from({ length: 7 }, () => htmlResponse(SESSION_PAGE)),
-      });
-      const cursor: { current: string | null } = { current: `${SLICE}:0` };
-      for (const attempt of [1, 2]) {
-        const result = (
-          await czNssAdapter.fetchPage(cursor.current, {})
-        ).unwrap();
-        cursor.current = result.nextCursor;
-        expect(JSON.parse(cursor.current ?? "")).toEqual({
-          date: SLICE,
-          page: 0,
-          missingCountAttempts: attempt,
-        });
-      }
-      const skipped = (
-        await czNssAdapter.fetchPage(cursor.current, {})
-      ).unwrap();
-      expect(skipped.nextCursor).toBe("2026-06-11:0");
-      expect(skipped.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
-      });
-      cursor.current = skipped.nextCursor;
-      for (const attempt of [1, 2]) {
-        const result = (
-          await czNssAdapter.fetchPage(cursor.current, {})
-        ).unwrap();
-        cursor.current = result.nextCursor;
-        expect(JSON.parse(cursor.current ?? "")).toEqual({
-          date: "2026-06-11",
-          page: 0,
-          missingCountAttempts: attempt,
-        });
-      }
-      const nextDaySkipped = (
-        await czNssAdapter.fetchPage(cursor.current, {})
-      ).unwrap();
-      expect(nextDaySkipped.nextCursor).toBe("2026-06-12:0");
-      expect(
-        recording.records.filter(
-          ({ message }) => message === "case_law.ingestion.nss_unsettled_day",
+  test("after the count budget an uncounted day fails visibly and stays at the same page", async () => {
+    const { requests } = installStub({
+      search: [
+        htmlResponse(UNCOUNTED_SEARCH_PAGE),
+        htmlResponse(UNCOUNTED_SEARCH_PAGE),
+        htmlResponse(UNCOUNTED_SEARCH_PAGE),
+        htmlResponse(UNCOUNTED_SEARCH_PAGE),
+        htmlResponse(
+          searchPage({ statedCount: 0, rows: [], withScript: false }),
         ),
-      ).toHaveLength(2);
-      // The plain checkpoint remains usable after the retry budget resets.
+      ],
+    });
+    const start = `${SLICE}:1`;
+    const first = (await czNssAdapter.fetchPage(start, {})).unwrap();
+    expect(first.holdCheckpoint).toEqual({ stopKind: "adapter_error" });
+    expect(first.nextCursor).toBe(
+      JSON.stringify({ date: SLICE, page: 1, missingCountAttempts: 1 }),
+    );
+    const second = (
+      await czNssAdapter.fetchPage(first.nextCursor, {})
+    ).unwrap();
+    expect(second.holdCheckpoint).toEqual({ stopKind: "adapter_error" });
+    expect(second.nextCursor).toBe(
+      JSON.stringify({ date: SLICE, page: 1, missingCountAttempts: 2 }),
+    );
+    for (const searchCount of [3, 4]) {
+      const held = await czNssAdapter.fetchPage(second.nextCursor, {});
+      expect(held.isErr() && held.error).toMatchObject({
+        name: "PublisherPageError",
+        diagnostic: "missing-result-count",
+        message: expect.stringContaining(
+          `${SLICE} (page 1) still stated no result count after 3 attempts`,
+        ),
+        cursor: start,
+        stopKind: "adapter_error",
+      });
+      expect(requests.filter(({ method }) => method === "POST")).toHaveLength(
+        searchCount,
+      );
+    }
+
+    const recovered = (
+      await czNssAdapter.fetchPage(second.nextCursor, {})
+    ).unwrap();
+    expect(recovered.nextCursor).toBe("2026-06-11:0");
+  });
+
+  test.each([
+    ["uncounted listing", UNCOUNTED_SEARCH_PAGE, "adapter_error", 2],
+    ["search form without listing", SESSION_PAGE, "source_unreachable", 0],
+    ["maintenance page", MAINTENANCE_PAGE, "source_unreachable", 0],
+    [
+      "contradictory listing",
+      searchPage({ statedCount: 0, rows: [MUNICIPAL_ROW] }),
+      "adapter_error",
+      0,
+    ],
+    [
+      "contradictory listing with an unparseable row",
+      searchPage({
+        statedCount: 0,
+        rows: [{ ...MUNICIPAL_ROW, displayedCaseNumber: "X".repeat(101) }],
+      }),
+      "adapter_error",
+      0,
+    ],
+    [
+      "publisher challenge",
+      '<script src="/_Incapsula_Resource"></script>',
+      "publisher_refusal",
+      0,
+    ],
+  ])(
+    "holds a saved day after %s",
+    async (_label, html, stopKind, missingCountAttempts) => {
       installStub({
         search: [
+          htmlResponse(html),
           htmlResponse(
             searchPage({ statedCount: 0, rows: [], withScript: false }),
           ),
         ],
       });
-      const empty = (
-        await czNssAdapter.fetchPage(nextDaySkipped.nextCursor, {})
-      ).unwrap();
-      expect(empty.nextCursor).toBe("2026-06-13:0");
-    } finally {
-      recording.restore();
-    }
+      const cursor = JSON.stringify({
+        date: SLICE,
+        page: 0,
+        missingCountAttempts,
+      });
+      const result = await czNssAdapter.fetchPage(cursor, {});
+      expect(
+        Result.isError(result)
+          ? result.error.stopKind
+          : result.value.nextCursor,
+      ).toBe(stopKind);
+      const recovered = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
+      expect(recovered.nextCursor).toBe("2026-06-11:0");
+    },
+  );
+
+  test.each([
+    ["Retry-After on a counted zero", { "Retry-After": "60" }, 0, []],
+    [
+      "challenge header on a counted listing",
+      { "cf-mitigated": "challenge" },
+      1,
+      [MUNICIPAL_ROW],
+    ],
+  ] as const)(
+    "refuses %s without settling the day",
+    async (_label, headers, statedCount, rows) => {
+      const { requests } = installStub({
+        search: [htmlResponse(searchPage({ statedCount, rows }), 200, headers)],
+      });
+      const result = await czNssAdapter.fetchPage(`${SLICE}:0`, {});
+      expect(result.isErr() && result.error.stopKind).toBe("publisher_refusal");
+      expect(requests.filter(({ method }) => method === "POST")).toHaveLength(
+        1,
+      );
+    },
+  );
+
+  test("a challenge header on an uncounted listing does not consume the count budget", async () => {
+    installStub({
+      search: [
+        htmlResponse(UNCOUNTED_SEARCH_PAGE, 200, {
+          "cf-mitigated": "challenge",
+        }),
+      ],
+    });
+    const result = await czNssAdapter.fetchPage(`${SLICE}:0`, {});
+    expect(result.isErr() && result.error).toMatchObject({
+      stopKind: "publisher_refusal",
+      diagnostic: undefined,
+    });
   });
+
+  test("a caught-up day still returns its decisions at the current cursor", async () => {
+    installStub({
+      search: [
+        htmlResponse(searchPage({ statedCount: 1, rows: [MUNICIPAL_ROW] })),
+      ],
+    });
+    const cursor = "2026-08-11:0";
+    const page = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
+    expect(page.nextCursor).toBe(cursor);
+    expect(
+      page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
+    ).toEqual([MUNICIPAL_ROW.documentId]);
+    expect(page.orderedDocumentHold).toBeUndefined();
+  });
+
+  test("accepts a counted non-empty listing carrying Retry-After", async () => {
+    installStub({
+      search: [
+        htmlResponse(
+          searchPage({ statedCount: 1, rows: [MUNICIPAL_ROW] }),
+          200,
+          {
+            "Retry-After": "60",
+          },
+        ),
+      ],
+    });
+    const page = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
+    expect(
+      page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
+    ).toEqual([MUNICIPAL_ROW.documentId]);
+    expect(page.nextCursor).toBe("2026-06-11:0");
+  });
+
+  test("holds the cursor when a counted listing supplies no readable rows", async () => {
+    installStub({
+      search: [htmlResponse(searchPage({ statedCount: 1, rows: [] }))],
+    });
+
+    const result = await czNssAdapter.fetchPage(`${SLICE}:0`, {});
+    expect(result.isErr() && result.error.stopKind).toBe("adapter_error");
+  });
+
+  test.each([
+    ["a maintenance page", MAINTENANCE_PAGE, "source_unreachable"],
+    [
+      "an unparseable result fragment",
+      rowBlock({ ...MUNICIPAL_ROW, displayedCaseNumber: "X".repeat(101) }),
+      "adapter_error",
+    ],
+  ] as const)(
+    "holds a continuation when it receives %s",
+    async (_label, html, stopKind) => {
+      installStub({
+        search: [
+          htmlResponse(
+            searchPage({
+              statedCount: CZ_NSS_FIRST_PAGE_ROWS + 1,
+              rows: fullPageRows(CZ_NSS_FIRST_PAGE_ROWS),
+            }),
+          ),
+        ],
+        continuation: [htmlResponse(html)],
+      });
+
+      const result = await czNssAdapter.fetchPage(`${SLICE}:1`, {});
+      expect(result.isErr() && result.error.stopKind).toBe(stopKind);
+    },
+  );
 
   test("short parsed pages account for their gaps and advance across the whole stated day", async () => {
     const recording = installRecordingLogger();
@@ -1485,6 +1741,28 @@ describe("cz-nss fetchPage", () => {
 
     expect(Result.isError(page)).toBe(false);
   }, 30_000);
+
+  test.each([
+    ["maintenance page", MAINTENANCE_PAGE, {}, "source_unreachable"],
+    [
+      "empty with Retry-After",
+      "",
+      { "Retry-After": "60" },
+      "publisher_refusal",
+    ],
+  ] as const)(
+    "holds a page past the last counted record when it gets %s",
+    async (_label, body, headers, stopKind) => {
+      installStub({
+        search: [
+          htmlResponse(searchPage({ statedCount: 1, rows: [MUNICIPAL_ROW] })),
+        ],
+        continuation: [htmlResponse(body, 200, headers)],
+      });
+      const page = await czNssAdapter.fetchPage(`${SLICE}:1`, {});
+      expect(page.isErr() && page.error.stopKind).toBe(stopKind);
+    },
+  );
 });
 
 // ── Per-item build ───────────────────────────────────────

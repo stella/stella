@@ -10,6 +10,7 @@ import { GLOBAL_SEARCH_RESULT_LIMIT } from "@stll/api-contract/search";
 import { CONTACT_DISPLAY_NAME_MAX_LENGTH } from "@/api/handlers/contacts/list-query";
 import { encodeVersionCursor } from "@/api/handlers/entities/version-cursor";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import { pageFileDeliveryText } from "@/api/lib/file-delivery/text";
 import { CORPUS_INDEX_RANKING_MODES } from "@/api/lib/legal-search/corpus-ranking-policy";
 import {
   CORPUS_CURSOR_GROUP_TOKEN_CHARS,
@@ -37,6 +38,7 @@ import {
   encodeReaderCursor,
   readerVersion,
 } from "@/api/mcp/decision-reader.logic";
+import { READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION } from "@/api/mcp/file-delivery-text-tool";
 import capabilityCatalog from "@/api/mcp/generated/capability-catalog";
 import { cursorInput } from "@/api/mcp/input-schemas";
 import {
@@ -132,7 +134,18 @@ const provisionTextCursor =
       panic("Missing provision cursor"))
     : panic("Invalid provision fixture");
 
-const cursorFixtures: Readonly<Record<string, string>> = {
+const deliveryTextPage = pageFileDeliveryText("x".repeat(20_001), 0);
+const deliveryTextCursor =
+  deliveryTextPage.status === "available" &&
+  deliveryTextPage.nextCursor !== null
+    ? deliveryTextPage.nextCursor
+    : panic("Fixture must issue a file delivery text cursor");
+
+const cursorFixtures: Readonly<Record<string, string | number>> = {
+  "advanced.fill_template.download.text.nextCursor": deliveryTextCursor,
+  "advanced.reformat_into_template_download.download.text.nextCursor":
+    deliveryTextCursor,
+  "advanced.read_file_delivery_text.text.nextCursor": deliveryTextCursor,
   "advanced.read_statute_provisions.items[].nextTextCursor":
     provisionTextCursor,
   "advanced.read_provision_history.items[].nextTextCursor": provisionTextCursor,
@@ -173,7 +186,7 @@ const cursorFixtures: Readonly<Record<string, string>> = {
   ]),
   "advanced.list_templates.nextCursor": idCursor,
   "advanced.list_documents.nextCursor": timestampCursor,
-  "advanced.read_document.versionsNextCursor": encodeVersionCursor({
+  "advanced.read_document.nextVersionsCursor": encodeVersionCursor({
     versionNumber: 2_147_483_647,
     id: brandPersistedEntityVersionId(UUID),
   }),
@@ -228,7 +241,7 @@ const outputCursorPaths = (schema: unknown, prefix = ""): string[] => {
 type CursorAcceptanceOptions = {
   schema: v.GenericSchema;
   property: string;
-  cursor: string;
+  cursor: string | number;
 };
 
 const acceptsCursor = ({
@@ -290,25 +303,31 @@ describe("every registered pagination envelope fits its own next-call input", ()
           failures.push(`${site}: missing real producer fixture`);
           continue;
         }
+        const isDeliveryText = path.endsWith("text.nextCursor");
+        const nextDefinition = isDeliveryText
+          ? READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION
+          : definition;
         let property = "cursor";
-        if (path.endsWith("nextTextCursor")) {
+        if (isDeliveryText) {
+          property = "text_cursor";
+        } else if (path.endsWith("nextTextCursor")) {
           property =
             definition.name === "read_statute_provisions"
               ? "items[].text_cursor"
               : "text_cursor";
-        } else if (path === "versionsNextCursor") {
+        } else if (path === "nextVersionsCursor") {
           property = "versions_cursor";
         }
         if (
-          !("inputSchemaSource" in definition) ||
+          !("inputSchemaSource" in nextDefinition) ||
           !acceptsCursor({
-            schema: definition.inputSchemaSource,
+            schema: nextDefinition.inputSchemaSource,
             property,
             cursor,
           })
         ) {
           failures.push(
-            `${site}: its ${cursor.length}-character cursor is rejected by ${property}`,
+            `${site}: its ${typeof cursor} cursor is rejected by ${property}`,
           );
         }
       }

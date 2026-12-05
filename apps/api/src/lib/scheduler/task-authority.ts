@@ -277,6 +277,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "statute-sitemap-shard-refresh.ts",
     "Public legal corpus sitemap.",
   ),
+  "library.recountUsage": platform(
+    "library-usage-recount.ts",
+    "Derives library usage counts from usage rows and purges expired ones; reads ids, kinds and times only.",
+  ),
   "listVerifications.reconcileQueuedRuns": platform(
     "list-verification-run-reconcile.ts",
     "Fails stuck runs and hands queued runs back to their queue, whose worker resolves the requester's run actor.",

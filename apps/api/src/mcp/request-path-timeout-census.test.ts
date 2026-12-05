@@ -407,7 +407,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/mcp/file-comparison-run.ts#DOCUMENT_COMPARE_READ_TIMEOUT_MS",
     path: "request",
-    tools: ["compare_documents"],
+    tools: ["compare_documents", "compare_documents_download"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "Reads an uploaded comparison file back from storage.",
@@ -431,7 +431,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/mcp/reformat-into-template-tool.ts#REFORMAT_INTO_TEMPLATE_TIMEOUT_MS",
     path: "request",
-    tools: ["reformat_into_template"],
+    tools: ["reformat_into_template", "reformat_into_template_download"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "Applies the template to the document, retries included, before the output is saved.",
@@ -522,6 +522,35 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Reads retained collection snapshots within the request's remaining budget; past it the decision answers without the collection body, marked unavailable.",
   },
   {
+    site: "apps/api/src/handlers/case-law/decisions/get.ts#requestBoundedTimeoutMs(2000)",
+    path: "request",
+    tools: [
+      "fetch",
+      "read_case_law_decision",
+      "read_case_law_decision_blocks",
+      "open_case_law_decision",
+    ],
+    http: ["browse"],
+    bound: "request",
+    onExpiry: "degrades",
+    why: "Reads one plaintext fallback for a top-matter-only AST within the remaining request budget; expiry preserves metadata and marks the body unreadable.",
+  },
+  {
+    site: "apps/api/src/handlers/case-law/decisions/get.ts#timeoutMs",
+    path: "request",
+    tools: [
+      "fetch",
+      "read_case_law_decision",
+      "read_case_law_decision_blocks",
+      "open_case_law_decision",
+    ],
+    http: ["browse"],
+    bound: "request",
+    budgetMs: 2000,
+    onExpiry: "degrades",
+    why: "Forwards the request-clamped plaintext fallback timeout into the corpus text reader; the unchanged main body read uses the corpus reader's default.",
+  },
+  {
     site: "apps/api/src/handlers/case-law/decisions/dev-reparse.ts#FETCH_TIMEOUT_MS",
     path: "off-request",
     why: "A local-development route, not mounted in deployments.",
@@ -555,7 +584,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/handlers/documents/compare.ts#DOCUMENT_COMPARE_TIMEOUT_MS",
     path: "request",
-    tools: ["compare_documents"],
+    tools: ["compare_documents", "compare_documents_download"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "One comparison service call.",
@@ -563,7 +592,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/handlers/documents/compare.ts#DOCUMENT_COMPARE_READ_TIMEOUT_MS",
     path: "request",
-    tools: ["compare_documents"],
+    tools: ["compare_documents", "compare_documents_download"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "Reads a compared document's bytes from storage.",
@@ -571,7 +600,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/handlers/documents/compare.ts#DOCUMENT_COMPARE_DEADLINE_MS",
     path: "request",
-    tools: ["compare_documents"],
+    tools: ["compare_documents", "compare_documents_download"],
     bound: "own",
     onExpiry: "fails-fast",
     why: "The whole comparison run, inside the route's request deadline.",

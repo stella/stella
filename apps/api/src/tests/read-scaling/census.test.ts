@@ -20,6 +20,7 @@ import {
 import { accountExportDownloadScalingScenario } from "./account-exports";
 import apiLedger from "./api-scaling-ledger.json";
 import { asicPreviewScalingScenario } from "./asic-preview";
+import { businessRegistryFilingsScalingScenario } from "./business-registry-filings";
 import { cadesPreviewScalingScenario } from "./cades-preview";
 import {
   browseCalendarScalingScenario,
@@ -72,6 +73,7 @@ import {
 import { eInvoicePreviewScalingScenario } from "./e-invoice";
 import { emailReadingScalingScenario } from "./email-reading";
 import { fileContentScalingScenario } from "./file-content";
+import { fileDeliveryScalingScenario } from "./file-delivery";
 import { filePartListScalingScenario } from "./file-part-list";
 import { graphToolsScalingScenarios } from "./graph-tools";
 import { invoicePaymentScalingScenarios } from "./invoice-payments";
@@ -144,12 +146,14 @@ const measuredApiScenarios = [
   matterVocabularyScalingScenario,
   verifyQuoteApiScalingScenario,
   citationCheckApiScalingScenario,
+  businessRegistryFilingsScalingScenario,
   ...readScalingScenarios,
   ...writeScalingScenarios,
   memberBillingScalingScenario,
   exactIconScalingScenario,
   decisionSummaryScalingScenario,
   fileContentScalingScenario,
+  fileDeliveryScalingScenario,
   decisionAnchorRedirectsScalingScenario,
   decisionFilterValidationScalingScenario,
   browseCalendarScalingScenario,

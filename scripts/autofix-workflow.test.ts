@@ -29,6 +29,10 @@ const RESOLUTION_SCRIPTS = [
   "scripts/json-text-edit.ts",
   "scripts/resolution-ranges.ts",
 ] as const;
+const PATCH_SCRIPTS = [
+  "scripts/check-patched-dependencies.ts",
+  "scripts/fix-patched-dependencies.ts",
+] as const;
 const RESOLUTION_SOURCE_URLS = RESOLUTION_SCRIPTS.map(
   (script) => new URL(script.replace("scripts/", ""), import.meta.url),
 );
@@ -261,6 +265,61 @@ describe("Dependabot Bun autofix boundary", () => {
       `bun --no-install --no-env-file scripts/check-resolutions-only-change.ts --ref "$HEAD_SHA"`,
     );
     expect(workflow).toContain("git diff --check -- bun.lock package.json");
+  });
+
+  test("carries a patched dependency's patch to its bumped version inside the boundary", async () => {
+    const workflow = await Bun.file(WORKFLOW_URL).text();
+    const trustedSourcesStep = workflow.indexOf(
+      "- name: Verify trusted autofix sources",
+    );
+    const patchStep = workflow.indexOf(
+      "- name: Carry dependency patches to bumped versions",
+    );
+    const restrictionStep = workflow.indexOf(
+      "- name: Restrict generated changes",
+    );
+
+    for (const script of PATCH_SCRIPTS) {
+      expect(workflow.indexOf(script)).toBeGreaterThan(trustedSourcesStep);
+      expect(workflow.indexOf(script)).toBeLessThan(patchStep);
+    }
+    expect(patchStep).toBeGreaterThan(trustedSourcesStep);
+    expect(restrictionStep).toBeGreaterThan(patchStep);
+
+    const step = workflow.slice(patchStep, restrictionStep);
+    expect(step).toContain("id: patches");
+    // The scratch installs fetch from the registry.
+    expect(step).toContain("timeout-minutes: 5");
+    expect(step).toContain(
+      "bun --no-install --no-env-file scripts/fix-patched-dependencies.ts",
+    );
+    const fixer = await Bun.file(
+      new URL("fix-patched-dependencies.ts", import.meta.url),
+    ).text();
+    expect(fixer).toContain(`"--ignore-scripts"`);
+    expect(fixer).toContain(`"install", "--lockfile-only", "--ignore-scripts"`);
+
+    // Only the patch files the fixer reports may change, and the manifest
+    // boundary ties them to the moved keys.
+    const restriction = workflow.slice(restrictionStep);
+    expect(restriction).toContain(
+      `PATCHES_ALLOWED: \${{ steps.patches.outputs.allowed }}`,
+    );
+    expect(restriction).toContain(
+      'patch_excludes+=(":(exclude,literal)$path")',
+    );
+    expect(restriction).toContain(
+      `":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${tauri_excludes[@]}" "\${patch_excludes[@]}")"`,
+    );
+    expect(restriction).toContain(
+      `git ls-files --others --exclude-standard -- . ":(exclude)$DEPENDABOT_CHANGESET_PATH" "\${patch_excludes[@]}")"`,
+    );
+
+    for (const url of PATCH_SCRIPTS.map(
+      (script) => new URL(script.replace("scripts/", ""), import.meta.url),
+    )) {
+      expect(await Bun.file(url).text()).not.toContain('from "better-result"');
+    }
   });
 
   test("adds a deterministic changeset for published dependency updates and verifies it before pushing", async () => {

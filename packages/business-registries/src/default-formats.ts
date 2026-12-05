@@ -43,12 +43,15 @@ export const REGISTRY_FORMAT_SLUGS: readonly [
   "companies-house",
   "denue",
   "edgar",
+  "eru",
   "gcis",
+  "gleif",
   "krs",
   "orsr",
   "prh",
   "recherche-entreprises",
   "rpo",
+  "us-fdic",
   "vies",
 ] = [
   "ares",
@@ -56,12 +59,15 @@ export const REGISTRY_FORMAT_SLUGS: readonly [
   "companies-house",
   "denue",
   "edgar",
+  "eru",
   "gcis",
+  "gleif",
   "krs",
   "orsr",
   "prh",
   "recherche-entreprises",
   "rpo",
+  "us-fdic",
   "vies",
 ];
 
@@ -146,11 +152,24 @@ export const BUSINESS_REGISTRY_FORMAT_CAPABILITIES: Readonly<
       "**[company name]**, SEC CIK [registry number], EIN [EIN], [address]",
     resultShape: "full-record",
   },
+  // A licence record names its holder and seat; the reference cites the
+  // licence the Energy Regulatory Office granted, not a company registration.
+  eru: {
+    type: "registry-reference",
+    defaultFormat:
+      "**[company name]**, se sídlem [address], licence ERÚ č. [registry number]",
+    resultShape: "full-record",
+  },
   gcis: {
     type: "company-specification",
     defaultFormat:
       "**[company name]**，統一編號 [registry number]，公司所在地 [address]，登記機關 [registering authority]",
     resultShape: "full-record",
+  },
+  gleif: {
+    type: "registry-reference",
+    defaultFormat: "**[company name]**, LEI [registry number], [address]",
+    resultShape: "search-result",
   },
   krs: {
     type: "registry-reference",
@@ -179,6 +198,12 @@ export const BUSINESS_REGISTRY_FORMAT_CAPABILITIES: Readonly<
     defaultFormat:
       "**[company name]**, [legal form], sídlo: [address], IČO: [registry number]",
     resultShape: "full-record",
+  },
+  "us-fdic": {
+    type: "registry-reference",
+    defaultFormat:
+      "**[company name]**, FDIC certificate [registry number], [address]",
+    resultShape: "search-result",
   },
   vies: {
     type: "registry-reference",
@@ -209,8 +234,11 @@ const NON_CLAUSE_DRIVEN_REGISTRY_SLUGS = [
   "ares",
   "denue",
   "edgar",
+  "eru",
   "gcis",
+  "gleif",
   "rpo",
+  "us-fdic",
   "vies",
 ] as const;
 

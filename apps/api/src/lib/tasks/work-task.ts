@@ -12,3 +12,10 @@ export const workTask = (table: WorkTaskTable) =>
     eq(table.kind, "task"),
     or(isNull(table.listItemType), eq(table.listItemType, LIST_ITEM_TYPE.TASK)),
   )}`;
+
+/**
+ * Any entry of a Legal List: a to-do or a reference entry. Whether a caller
+ * sees the reference entries is the database scope's decision.
+ */
+export const listItem = (table: Pick<typeof entities, "kind">) =>
+  eq(table.kind, "task");

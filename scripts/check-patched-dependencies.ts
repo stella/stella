@@ -16,6 +16,11 @@
  *   under the package that depends on it, with a reason. A declaration that
  *   no longer matches bun.lock fails too.
  *
+ * A stale key is reported with the version it can move to and the commands
+ * that move it; `scripts/fix-patched-dependencies.ts` carries the patch over
+ * when bun can still apply it. This module also owns the re-key text edit and
+ * the shape the Dependabot autofix boundary accepts.
+ *
  * Anything that does not parse fails closed.
  *
  * Needs no dependency install: node builtins and Bun APIs only.
@@ -25,13 +30,38 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { parseBunLockText } from "./bun-lock-text";
+import {
+  applyReplacements,
+  directPropertyEntry,
+  directPropertyValue,
+  type JsonTextReplacement,
+  rootObjectStart,
+  stringTokenAt,
+} from "./json-text-edit";
 
 export const UNPATCHED_COPIES_FILE = "scripts/unpatched-dependency-copies.json";
 
+export const FIX_PATCHED_DEPENDENCIES_COMMAND =
+  "bun scripts/fix-patched-dependencies.ts";
+
 const NO_LONGER_APPLIES =
   "the patch no longer applies to the installed version: re-key it to the new version (bun patch) or hold the package";
+
+const MANIFEST_LABEL = "package.json";
+
+// A local error class instead of better-result: the Dependabot autofix job
+// runs this module without an install.
+class PatchedDependenciesError extends Error {
+  readonly _tag = "PatchedDependenciesError";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "PatchedDependenciesError";
+  }
+}
 
 type PatchKey = { name: string; version: string };
 
@@ -210,20 +240,186 @@ const resolvedCopies = (
   return resolved;
 };
 
+/** bun's file name for a `name@version` patch: a scope's `/` becomes `%2F`. */
+export const patchFileFor = (name: string, version: string): string =>
+  `patches/${name.replace("/", "%2F")}@${version}.patch`;
+
+// A patch file an autofix may read, write or delete: one file directly under
+// patches/. Names and versions come from the pull request's package.json and
+// bun.lock, so a path built from them is checked before it is touched.
+const AUTOFIX_PATCH_FILE = /^patches\/[^/]+\.patch$/u;
+
+export const isAutofixPatchFile = (file: string): boolean =>
+  AUTOFIX_PATCH_FILE.test(file);
+
+export type PatchRekey = {
+  readonly name: string;
+  readonly from: string;
+  readonly to: string;
+  /** The patch file package.json names for `name@from`. */
+  readonly fromFile: string;
+  readonly toFile: string;
+};
+
+type StalePatchSubject = {
+  readonly name: string;
+  readonly from: string;
+  readonly fromFile: string;
+  /** Every version bun.lock resolves the package at. */
+  readonly resolvedVersions: readonly string[];
+};
+
+/**
+ * A package.json patch key whose version bun.lock no longer resolves. It can
+ * move only to a resolved version that no other patch covers and no
+ * unpatched-copy declaration accounts for; exactly one such version is a
+ * mechanical re-key, none or several is a decision.
+ */
+export type StalePatch =
+  | { readonly status: "rekey"; readonly rekey: PatchRekey }
+  | ({ readonly status: "no-target" } & StalePatchSubject)
+  | ({
+      readonly status: "ambiguous";
+      readonly candidates: readonly string[];
+    } & StalePatchSubject);
+
+type PatchState = {
+  readonly manifestPatches: ReadonlyMap<string, string>;
+  readonly lockPatches: ReadonlyMap<string, string>;
+  readonly patchedVersions: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly resolved: ReadonlyMap<string, readonly ResolvedCopy[]>;
+  readonly copies: readonly UnpatchedCopy[];
+};
+
+const declarationKey = (parent: string, ident: string) =>
+  `${parent} > ${ident}`;
+
+const declaredCopies = (copies: readonly UnpatchedCopy[]) =>
+  new Set(
+    copies.flatMap((copy) =>
+      copy.parents.map((parent) => declarationKey(parent, copy.package)),
+    ),
+  );
+
+const stalePatch = ({
+  state,
+  patch,
+  fromFile,
+}: {
+  state: PatchState;
+  patch: PatchKey;
+  fromFile: string;
+}): StalePatch => {
+  const entries = state.resolved.get(patch.name) ?? [];
+  const patched = state.patchedVersions.get(patch.name) ?? new Set<string>();
+  const declared = declaredCopies(state.copies);
+  const candidates = [
+    ...new Set(
+      entries
+        .filter((entry) => {
+          if (patched.has(entry.version)) {
+            return false;
+          }
+          const parent = nestingParent(entry.key, patch.name);
+          return (
+            parent === undefined ||
+            !declared.has(
+              declarationKey(parent, `${patch.name}@${entry.version}`),
+            )
+          );
+        })
+        .map((entry) => entry.version),
+    ),
+  ].toSorted();
+  const subject = {
+    name: patch.name,
+    from: patch.version,
+    fromFile,
+    resolvedVersions: [
+      ...new Set(entries.map((entry) => entry.version)),
+    ].toSorted(),
+  };
+  const [only, ...rest] = candidates;
+  if (only === undefined) {
+    return { status: "no-target", ...subject };
+  }
+  if (rest.length > 0) {
+    return { status: "ambiguous", candidates, ...subject };
+  }
+  return {
+    status: "rekey",
+    rekey: {
+      name: patch.name,
+      from: patch.version,
+      to: only,
+      fromFile,
+      toFile: patchFileFor(patch.name, only),
+    },
+  };
+};
+
+/** The commands that port a patch to another version by hand. */
+export const portPatchCommands = ({
+  name,
+  from,
+  to,
+  fromFile,
+}: Omit<PatchRekey, "toFile">): string =>
+  [
+    `  bun patch ${name}@${to}`,
+    `  # re-apply the changes in ${fromFile} to the folder bun prepared, then:`,
+    `  bun patch --commit 'node_modules/${name}'`,
+    `  # and delete ${fromFile} and the "${name}@${from}" entry in package.json patchedDependencies`,
+  ].join("\n");
+
+const resolvedPhrase = ({ name, resolvedVersions }: StalePatchSubject) =>
+  resolvedVersions.length > 0
+    ? `bun.lock resolves ${name} only at ${resolvedVersions.join(", ")}`
+    : `bun.lock does not resolve ${name} at all`;
+
+/** What to do about a stale patch key: the same text in CI and in the fixer. */
+export const stalePatchMessage = (stale: StalePatch): string => {
+  switch (stale.status) {
+    case "rekey": {
+      const { name, from, to, fromFile } = stale.rekey;
+      return [
+        `${name}: package.json patches ${name}@${from}, but bun.lock no longer resolves that version; its unpatched copy is at ${to}. Run \`${FIX_PATCHED_DEPENDENCIES_COMMAND}\` to carry ${fromFile} to ${to}; if it reports that the patch no longer applies, port it by hand or hold ${name} at ${from}:`,
+        portPatchCommands(stale.rekey),
+      ].join("\n");
+    }
+    case "no-target":
+      return `${stale.name}: package.json patches ${stale.name}@${stale.from}, but ${resolvedPhrase(stale)}, and no unpatched copy is left to carry the patch to; delete ${stale.fromFile} and the "${stale.name}@${stale.from}" entry in package.json patchedDependencies, or hold ${stale.name} at ${stale.from}.`;
+    case "ambiguous":
+      return [
+        `${stale.name}: package.json patches ${stale.name}@${stale.from}, but ${resolvedPhrase(stale)}; unpatched copies at ${stale.candidates.join(", ")} could each take the patch, so port it by hand to every version it must cover or hold ${stale.name} at ${stale.from}:`,
+        ...stale.candidates.map((to) =>
+          portPatchCommands({
+            name: stale.name,
+            from: stale.from,
+            to,
+            fromFile: stale.fromFile,
+          }),
+        ),
+      ].join("\n");
+    default:
+      stale satisfies never;
+      throw new PatchedDependenciesError(
+        `Unhandled stale patch: ${String(stale)}`,
+      );
+  }
+};
+
 /** Each package.json patch key resolves, and bun.lock records the same patches. */
 const checkPatchKeys = ({
-  manifestPatches,
-  lockPatches,
-  resolved,
+  state,
   patchFileExists,
   errors,
 }: {
-  manifestPatches: ReadonlyMap<string, string>;
-  lockPatches: ReadonlyMap<string, string>;
-  resolved: ReadonlyMap<string, readonly ResolvedCopy[]>;
+  state: PatchState;
   patchFileExists: (file: string) => boolean;
   errors: string[];
 }) => {
+  const { manifestPatches, lockPatches, resolved } = state;
   for (const [key, file] of manifestPatches) {
     const patch = splitIdent(key);
     if (patch === undefined) {
@@ -233,12 +429,8 @@ const checkPatchKeys = ({
       (entry) => entry.version,
     );
     if (!versions.includes(patch.version)) {
-      const found =
-        versions.length > 0
-          ? `bun.lock resolves ${patch.name} only at ${[...new Set(versions)].toSorted().join(", ")}`
-          : `bun.lock does not resolve ${patch.name} at all`;
       errors.push(
-        `${patch.name}: package.json patches ${key}, but ${found}; ${NO_LONGER_APPLIES}.`,
+        stalePatchMessage(stalePatch({ state, patch, fromFile: file })),
       );
       continue;
     }
@@ -267,21 +459,13 @@ const checkPatchKeys = ({
 
 /** A copy at a version no patch covers installs unpatched. */
 const checkUnpatchedCopies = ({
-  patchedVersions,
-  resolved,
-  copies,
+  state: { patchedVersions, resolved, copies },
   errors,
 }: {
-  patchedVersions: ReadonlyMap<string, ReadonlySet<string>>;
-  resolved: ReadonlyMap<string, readonly ResolvedCopy[]>;
-  copies: readonly UnpatchedCopy[];
+  state: PatchState;
   errors: string[];
 }) => {
-  const declared = new Set(
-    copies.flatMap((copy) =>
-      copy.parents.map((parent) => `${parent} > ${copy.package}`),
-    ),
-  );
+  const declared = declaredCopies(copies);
   const usedDeclarations = new Set<string>();
   for (const [name, entries] of resolved) {
     const versions = patchedVersions.get(name) ?? new Set<string>();
@@ -293,7 +477,7 @@ const checkUnpatchedCopies = ({
       const declaration =
         parent === undefined
           ? undefined
-          : `${parent} > ${name}@${entry.version}`;
+          : declarationKey(parent, `${name}@${entry.version}`);
       if (declaration !== undefined && declared.has(declaration)) {
         usedDeclarations.add(declaration);
         continue;
@@ -312,33 +496,35 @@ const checkUnpatchedCopies = ({
   }
 };
 
-/** Every error the patched dependencies have; empty when they all apply. */
-export const checkPatchedDependencies = (
-  inputs: PatchedDependencyInputs,
-): string[] => {
-  const errors: string[] = [];
+type PatchStateInputs = Omit<PatchedDependencyInputs, "patchFileExists">;
 
+const readPatchState = (
+  inputs: PatchStateInputs,
+  errors: string[],
+): PatchState | undefined => {
   const manifest = parseJson(
     inputs.manifestText,
-    "package.json",
+    MANIFEST_LABEL,
     JSON.parse,
     errors,
   );
   const lock = parseJson(inputs.lockText, "bun.lock", parseBunLockText, errors);
   const copies = readUnpatchedCopies(inputs.unpatchedCopiesText, errors);
   if (errors.length > 0) {
-    return errors;
+    return undefined;
   }
   if (!isRecord(manifest)) {
-    return ["package.json must be an object"];
+    errors.push("package.json must be an object");
+    return undefined;
   }
   if (!isRecord(lock) || !isRecord(lock["packages"])) {
-    return ["bun.lock has no packages map"];
+    errors.push("bun.lock has no packages map");
+    return undefined;
   }
 
   const manifestPatches = readPatchMap(
     manifest["patchedDependencies"],
-    "package.json",
+    MANIFEST_LABEL,
     errors,
   );
   const lockPatches = readPatchMap(
@@ -347,21 +533,193 @@ export const checkPatchedDependencies = (
     errors,
   );
   if (manifestPatches === undefined || lockPatches === undefined || !copies) {
-    return errors;
+    return undefined;
   }
 
   const patchedVersions = groupPatchedVersions(manifestPatches, errors);
   const resolved = resolvedCopies(lock["packages"], patchedVersions, errors);
-  checkPatchKeys({
-    manifestPatches,
-    lockPatches,
-    resolved,
-    patchFileExists: inputs.patchFileExists,
-    errors,
-  });
-  checkUnpatchedCopies({ patchedVersions, resolved, copies, errors });
+  return { manifestPatches, lockPatches, patchedVersions, resolved, copies };
+};
 
+/** Every error the patched dependencies have; empty when they all apply. */
+export const checkPatchedDependencies = (
+  inputs: PatchedDependencyInputs,
+): string[] => {
+  const errors: string[] = [];
+  const state = readPatchState(inputs, errors);
+  if (state === undefined) {
+    return errors;
+  }
+  checkPatchKeys({ state, patchFileExists: inputs.patchFileExists, errors });
+  checkUnpatchedCopies({ state, errors });
   return errors;
+};
+
+export type StalePatchPlan =
+  | { readonly status: "planned"; readonly stale: readonly StalePatch[] }
+  | { readonly status: "invalid"; readonly errors: readonly string[] };
+
+/** Every package.json patch key whose version bun.lock no longer resolves. */
+export const planStalePatches = (inputs: PatchStateInputs): StalePatchPlan => {
+  const errors: string[] = [];
+  const state = readPatchState(inputs, errors);
+  if (state === undefined || errors.length > 0) {
+    return { status: "invalid", errors };
+  }
+  const stale: StalePatch[] = [];
+  for (const [key, fromFile] of state.manifestPatches) {
+    const patch = splitIdent(key);
+    if (patch === undefined) {
+      continue;
+    }
+    const resolvedHere = (state.resolved.get(patch.name) ?? []).some(
+      (entry) => entry.version === patch.version,
+    );
+    if (!resolvedHere) {
+      stale.push(stalePatch({ state, patch, fromFile }));
+    }
+  }
+  return { status: "planned", stale };
+};
+
+/**
+ * Moves each re-keyed entry of the root `patchedDependencies` to its new
+ * version and patch file in place, changing no other byte, so the autofix
+ * boundary can replay the edit and compare texts.
+ */
+export const applyPatchRekeys = (
+  manifestText: string,
+  rekeys: readonly PatchRekey[],
+): string => {
+  if (rekeys.length === 0) {
+    return manifestText;
+  }
+  const patchesStart = directPropertyValue({
+    label: MANIFEST_LABEL,
+    missingMessage: "package.json has no patchedDependencies object",
+    objectStart: rootObjectStart(manifestText, MANIFEST_LABEL),
+    property: "patchedDependencies",
+    text: manifestText,
+  });
+  if (manifestText[patchesStart] !== "{") {
+    throw new PatchedDependenciesError(
+      "package.json patchedDependencies must be an object",
+    );
+  }
+  const replacements: JsonTextReplacement[] = rekeys.flatMap(
+    ({ name, from, to, toFile }) => {
+      const entry = directPropertyEntry({
+        label: MANIFEST_LABEL,
+        missingMessage: `package.json patchedDependencies has no entry for ${name}@${from}`,
+        objectStart: patchesStart,
+        property: `${name}@${from}`,
+        text: manifestText,
+      });
+      const file = stringTokenAt(manifestText, entry.valueStart);
+      return [
+        {
+          start: entry.key.start,
+          end: entry.key.end,
+          value: JSON.stringify(`${name}@${to}`),
+        },
+        { start: file.start, end: file.end, value: JSON.stringify(toFile) },
+      ];
+    },
+  );
+  return applyReplacements(manifestText, replacements);
+};
+
+export type PatchRekeyVerdict =
+  | { readonly status: "unchanged" }
+  | {
+      readonly status: "rekeyed";
+      readonly rekeys: readonly PatchRekey[];
+      /** `before` with only the re-keys applied. */
+      readonly replayed: string;
+    }
+  | { readonly status: "rejected"; readonly reason: string };
+
+const patchEntries = (text: string): [string, unknown][] | string => {
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    return "package.json is not JSON";
+  }
+  if (!isRecord(manifest)) {
+    return "package.json is not a JSON object";
+  }
+  const patches = manifest["patchedDependencies"];
+  if (patches === undefined) {
+    return [];
+  }
+  return isRecord(patches)
+    ? Object.entries(patches)
+    : "package.json patchedDependencies is not an object";
+};
+
+/**
+ * The autofix boundary for `patchedDependencies`: every changed entry must be
+ * the same package moved in place to another version and that version's bun
+ * patch file. `replayed` lets the caller prove no other byte moved.
+ */
+export const inspectPatchRekeys = (
+  before: string,
+  after: string,
+): PatchRekeyVerdict => {
+  const beforeEntries = patchEntries(before);
+  const afterEntries = patchEntries(after);
+  if (typeof beforeEntries === "string") {
+    return { status: "rejected", reason: beforeEntries };
+  }
+  if (typeof afterEntries === "string") {
+    return { status: "rejected", reason: afterEntries };
+  }
+  if (isDeepStrictEqual(beforeEntries, afterEntries)) {
+    return { status: "unchanged" };
+  }
+  if (beforeEntries.length !== afterEntries.length) {
+    return {
+      status: "rejected",
+      reason: "patchedDependencies entries were added or removed",
+    };
+  }
+  const rekeys: PatchRekey[] = [];
+  for (const [index, [beforeKey, fromFile]] of beforeEntries.entries()) {
+    const [afterKey, toFile] = afterEntries[index] ?? [];
+    if (beforeKey === afterKey && fromFile === toFile) {
+      continue;
+    }
+    const from = splitIdent(beforeKey);
+    const to = afterKey === undefined ? undefined : splitIdent(afterKey);
+    if (
+      from === undefined ||
+      to === undefined ||
+      from.name !== to.name ||
+      from.version === to.version ||
+      typeof fromFile !== "string" ||
+      !isAutofixPatchFile(fromFile) ||
+      toFile !== patchFileFor(to.name, to.version) ||
+      !isAutofixPatchFile(toFile)
+    ) {
+      return {
+        status: "rejected",
+        reason: `patchedDependencies "${beforeKey}" changed other than by moving to another version and its bun patch file`,
+      };
+    }
+    rekeys.push({
+      name: from.name,
+      from: from.version,
+      to: to.version,
+      fromFile,
+      toFile,
+    });
+  }
+  return {
+    status: "rekeyed",
+    rekeys,
+    replayed: applyPatchRekeys(before, rekeys),
+  };
 };
 
 const main = () => {

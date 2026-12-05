@@ -49,7 +49,7 @@ import {
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { useUserStorageState } from "@/lib/account/use-user-storage-state";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -116,6 +116,8 @@ type OrganizerCache = {
   rows: ExistingOrganizerRow[];
   deleteFolders: FolderDeletionSuggestion[];
   matter: OrganizerMatterDraft | null;
+  /** Files the suggestions judged by name alone. */
+  nameOnlyCount: number;
 };
 
 type FolderPreviewNode = {
@@ -249,7 +251,7 @@ const ExistingFileOrganizerBody = ({
   );
   const t = useTranslations();
   // organize-suggestions caps locale at 16 chars; send the base language.
-  const locale = useI18nStore((s) => s.loadedLang);
+  const locale = useI18nStore(selectLoadedLang);
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
   const { value: userInstructions, setValue: setUserInstructions } =
@@ -268,6 +270,10 @@ const ExistingFileOrganizerBody = ({
   const [deleteFolders, setDeleteFolders] = useState<
     FolderDeletionSuggestion[]
   >(() => (cachedForFiles === null ? [] : cachedForFiles.deleteFolders));
+  // Files the suggestions judged by name alone.
+  const [nameOnlyCount, setNameOnlyCount] = useState(
+    () => cachedForFiles?.nameOnlyCount ?? 0,
+  );
   const suggestionRequestTokenRef = useRef(0);
 
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
@@ -640,6 +646,7 @@ const ExistingFileOrganizerBody = ({
     setCachedSuggestions(null);
     setRows(initialRows);
     setDeleteFolders([]);
+    setNameOnlyCount(0);
     setMatterDraft(null);
     setSuggestionStatus("generating");
 
@@ -744,12 +751,17 @@ const ExistingFileOrganizerBody = ({
 
       setRows(nextRows);
       setDeleteFolders(nextDeleteFolders);
+      const nextNameOnlyCount = data.coverage.filter(
+        (file) => file.basis === "name",
+      ).length;
+      setNameOnlyCount(nextNameOnlyCount);
       setMatterDraft(nextMatterDraft);
       setCachedSuggestions({
         key: requestKey,
         rows: nextRows,
         deleteFolders: nextDeleteFolders,
         matter: nextMatterDraft,
+        nameOnlyCount: nextNameOnlyCount,
       });
       setSuggestionStatus("ready");
     } catch (error) {
@@ -799,6 +811,11 @@ const ExistingFileOrganizerBody = ({
       </DialogHeader>
       <DialogPanel className="pt-0">
         <SummaryBar isGenerating={isGeneratingSuggestions} summary={summary} />
+        {!isGeneratingSuggestions && nameOnlyCount > 0 && (
+          <p className="text-muted-foreground text-sm">
+            {t("workspaces.importOrganizer.nameOnly", { count: nameOnlyCount })}
+          </p>
+        )}
         <UserInstructionsSection
           disabled={false}
           expanded={showInstructions}
@@ -1161,7 +1178,7 @@ const OrganizerTreePreview = ({
   onRenameFolder,
 }: OrganizerTreePreviewProps) => {
   const t = useTranslations();
-  const locale = useI18nStore((s) => s.loadedLang);
+  const locale = useI18nStore(selectLoadedLang);
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
   const root = useMemo(() => buildOrganizerTree(rows, locale), [rows, locale]);
   const containerRef = useRef<HTMLDivElement>(null);

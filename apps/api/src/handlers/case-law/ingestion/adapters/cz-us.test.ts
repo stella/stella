@@ -31,6 +31,7 @@ import {
   TEXT_ABSENCE_REASON,
   TEXT_FIELD_TYPE,
 } from "@/api/lib/case-law/decision-text";
+import { publicationMonthKey } from "@/api/lib/case-law/publication-ranges";
 import {
   isReadRefusal,
   isStoredReadUnavailable,
@@ -552,6 +553,27 @@ describe("czUsAdapter.fetchPage", () => {
 
     const verified = unwrap(await czUsAdapter.fetchPage(page.nextCursor, {}));
     expect(verified.nextCursor).toBe(historicalCursor(1994));
+  });
+
+  test("a publication range uses both availability bounds across decision years", async () => {
+    let submitted: URLSearchParams | undefined;
+    installSearchMock({
+      empty: true,
+      onPost: (form) => {
+        submitted = form;
+      },
+    });
+
+    const listing = await requireReconciliation(czUsAdapter).listSlicePage({
+      slice: `${publicationMonthKey("2024-02")}-last`,
+      page: 0,
+    });
+    expect(listing).toEqual({ items: [], totalPages: 0 });
+    expect(submitted?.get("ctl00$MainContent$availableFrom")).toBe("16.2.2024");
+    expect(submitted?.get("ctl00$MainContent$availableTo")).toBe("29.2.2024");
+    expect(submitted?.has("ctl00$MainContent$decidedFrom")).toBe(false);
+    expect(submitted?.has("ctl00$MainContent$decidedTo")).toBe(false);
+    expect(submitted?.get("ctl00$MainContent$resultsPageSize")).toBe("80");
   });
 
   test("asks the search form for a page size it offers", async () => {
@@ -2252,7 +2274,10 @@ describe("czUsAdapter.fetchPage", () => {
     if (!Result.isError(result)) {
       throw new TypeError("a 429 must not produce a page");
     }
-    expect(result.error).toMatchObject({ httpStatus: 429 });
+    expect(result.error).toMatchObject({
+      httpStatus: 429,
+      stopKind: "publisher_refusal",
+    });
     expect(result.error.message).toContain("rate limit");
   });
 

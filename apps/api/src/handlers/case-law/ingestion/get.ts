@@ -1,7 +1,24 @@
 import { panic, Result } from "better-result";
-import { and, count, desc, eq, gte, inArray, lte, max, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  like,
+  lte,
+  max,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import {
+  ADAPTER_KEYS,
   CASE_LAW_SOURCE_ROWS_BOUND,
   CASE_LAW_SOURCE_ROWS_INVARIANT,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -26,7 +43,14 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  PUBLICATION_OPEN_MARKERS,
+  PUBLICATION_RANGE_FAILURE,
+  PUBLICATION_RANGE_PREFIX,
+} from "@/api/lib/case-law/publication-ranges";
 import { boundedAll } from "@/api/lib/db/bounded-all";
+import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
+import { escapeLike } from "@/api/lib/escape-like";
 import { removalReconciliationCountsQuery } from "@/api/lib/legal-search/removal-reconciliation-store";
 import {
   createUnrecognizedSourceReporter,
@@ -48,7 +72,7 @@ type SourceReconciliationStatus = {
   slices: number;
   /** Of those, slices holding fewer identities than the publisher listed. */
   shortSlices: number;
-  /** Of those, slices whose last listing walk failed; retried daily. */
+  /** Active slices whose last listing walk failed, including unsurveyed ones. */
   failedSlices: number;
   /** Listed decisions awaiting another attempt. */
   parked: number;
@@ -269,6 +293,7 @@ export const reconciliationCountsQuery = (
   db: Transaction,
   sourceIds: SafeId<"caseLawSource">[],
 ) => {
+  const splits = alias(caseLawCoverageSlices, "retry_publication_splits");
   const counts = db
     .select({
       parked:
@@ -281,7 +306,31 @@ export const reconciliationCountsQuery = (
         ),
     })
     .from(caseLawReconciliationItems)
-    .where(eq(caseLawReconciliationItems.sourceId, caseLawSources.id))
+    .leftJoin(
+      splits,
+      and(
+        eq(splits.sourceId, caseLawReconciliationItems.sourceId),
+        eq(
+          splits.slice,
+          sql`${caseLawReconciliationItems.slice} || ${`:${PUBLICATION_RANGE_FAILURE.split}`}`,
+        ),
+      ),
+    )
+    .where(
+      and(
+        eq(caseLawReconciliationItems.sourceId, caseLawSources.id),
+        or(
+          ne(caseLawSources.adapterKey, ADAPTER_KEYS.CZ_US),
+          and(
+            like(
+              caseLawReconciliationItems.slice,
+              `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+            ),
+            isNull(splits.slice),
+          ),
+        ),
+      ),
+    )
     .as("reconciliation_counts");
 
   const removalCounts = removalReconciliationCountsQuery(db, sourceIds).as(
@@ -346,16 +395,41 @@ const readSourceParks = async (
   }
 };
 
+type ReconciliationCountsRow = Awaited<
+  ReturnType<typeof reconciliationCountsQuery>
+>[number];
+
+/** One source's standing reconciliation counts onto its aggregate. */
+const applyReconciliationCounts = (
+  aggregate: SourceAggregate,
+  row: ReconciliationCountsRow,
+) => {
+  aggregate.parked = row.parked;
+  aggregate.terminal = row.terminal;
+  aggregate.pendingRemovals = row.pendingRemovals;
+  aggregate.unprobeable = row.unprobeable;
+  aggregate.nextErasureRetryAt = row.nextErasureRetryAt?.toISOString() ?? null;
+  aggregate.withdrawnDecisions = row.withdrawnDecisions;
+  aggregate.unownedWithdrawals = row.unownedWithdrawals;
+  aggregate.staleWithdrawalHolds = row.staleWithdrawalHolds;
+  aggregate.pendingWithdrawalHolds = row.pendingWithdrawalHolds;
+  aggregate.cannotRebuildWithdrawalHolds = row.cannotRebuildWithdrawalHolds;
+  aggregate.nextAbsorptionRetryAt =
+    row.nextAbsorptionRetryAt?.toISOString() ?? null;
+};
+
 const readSourceAggregates = async ({
   db,
   oneDayAgo,
   oneHourAgo,
   sourceIds,
+  publicationSourceIds,
 }: {
   db: Transaction;
   oneDayAgo: Date;
   oneHourAgo: Date;
   sourceIds: SafeId<"caseLawSource">[];
+  publicationSourceIds: SafeId<"caseLawSource">[];
 }): Promise<SourceAggregates> => {
   if (sourceIds.length === 0) {
     return new Map();
@@ -430,22 +504,89 @@ const readSourceAggregates = async ({
     .limit(sourceIds.length * TOP_ERROR_TYPES_PER_SOURCE);
 
   const lastEventRows = await latestIngestionEventsQuery(db, sourceIds);
+  const splits = alias(caseLawCoverageSlices, "publication_splits");
+  const proofs = alias(caseLawCoverageSlices, "publication_proofs");
+  const suffix = sql<string>`split_part(${caseLawCoverageSlices.slice}, ':', 3)`;
+  const failureMarker = and(
+    like(
+      caseLawCoverageSlices.slice,
+      `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+    ),
+    inArray(
+      suffix,
+      Object.values(PUBLICATION_OPEN_MARKERS).map(
+        ({ suffix: marker }) => marker,
+      ),
+    ),
+  );
+  const recheck = eq(suffix, PUBLICATION_OPEN_MARKERS.recheck.suffix);
+  const range = sql`case when ${failureMarker}
+    then split_part(${caseLawCoverageSlices.slice}, ':', 1) || ':' || split_part(${caseLawCoverageSlices.slice}, ':', 2)
+    else ${caseLawCoverageSlices.slice} end`;
 
   const coverageRows = await db
     .select({
       sourceId: caseLawCoverageSlices.sourceId,
       // Surveyed means listed at least once; a row that only ever failed
       // is counted under `failedSlices` alone.
-      slices: sql<number>`coalesce(sum(case when ${caseLawCoverageSlices.reported} is not null then 1 else 0 end), 0)::int`,
-      shortSlices: sql<number>`coalesce(sum(case when ${caseLawCoverageSlices.collected} < ${caseLawCoverageSlices.reported} then 1 else 0 end), 0)::int`,
-      failedSlices: sql<number>`coalesce(sum(case when ${caseLawCoverageSlices.walkError} is not null then 1 else 0 end), 0)::int`,
-      // `max()` rather than raw SQL: drizzle then decodes the column with its
-      // own timestamp mapper instead of handing back whatever the driver
-      // returns for an untyped expression.
-      lastCheckedAt: max(caseLawCoverageSlices.checkedAt),
+      slices: sql<number>`count(*) filter (where not (${failureMarker}) and ${caseLawCoverageSlices.reported} is not null)::int`,
+      shortSlices: sql<number>`count(*) filter (where not (${failureMarker}) and ${caseLawCoverageSlices.collected} < ${caseLawCoverageSlices.reported})::int`,
+      failedSlices: sql<number>`count(distinct ${range}) filter (where ${failureMarker} or ${caseLawCoverageSlices.walkError} is not null)::int`,
+      lastCheckedAt: max(sql`case when ${recheck}
+        then coalesce(${caseLawCoverageSlices.proofObservedAt}, ${caseLawCoverageSlices.checkedAt})
+        else ${caseLawCoverageSlices.checkedAt} end`).mapWith(
+        caseLawCoverageSlices.checkedAt,
+      ),
     })
     .from(caseLawCoverageSlices)
-    .where(inArray(caseLawCoverageSlices.sourceId, sourceIds))
+    .leftJoin(
+      splits,
+      and(
+        eq(splits.sourceId, caseLawCoverageSlices.sourceId),
+        eq(
+          splits.slice,
+          sql`${range} || ${`:${PUBLICATION_RANGE_FAILURE.split}`}`,
+        ),
+      ),
+    )
+    .leftJoin(
+      proofs,
+      and(
+        failureMarker,
+        eq(proofs.sourceId, caseLawCoverageSlices.sourceId),
+        eq(proofs.slice, range),
+      ),
+    )
+    .where(
+      and(
+        inArray(caseLawCoverageSlices.sourceId, sourceIds),
+        publicationSourceIds.length === 0
+          ? undefined
+          : or(
+              notInArray(caseLawCoverageSlices.sourceId, publicationSourceIds),
+              and(
+                like(
+                  caseLawCoverageSlices.slice,
+                  `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+                ),
+                or(
+                  sql`${suffix} = ''`,
+                  and(
+                    failureMarker,
+                    or(
+                      isNull(proofs.reported),
+                      gte(
+                        caseLawCoverageSlices.checkedAt,
+                        sql`${timestampCasToken(proofs.checkedAt)}::timestamptz`,
+                      ),
+                    ),
+                  ),
+                ),
+                isNull(splits.slice),
+              ),
+            ),
+      ),
+    )
     .groupBy(caseLawCoverageSlices.sourceId);
 
   const reconciliationCounts = await reconciliationCountsQuery(db, sourceIds);
@@ -487,20 +628,7 @@ const readSourceAggregates = async ({
     aggregate.lastCheckedAt = row.lastCheckedAt?.toISOString() ?? null;
   }
   for (const row of reconciliationCounts) {
-    const aggregate = requireAggregate(aggregates, row.sourceId);
-    aggregate.parked = row.parked;
-    aggregate.terminal = row.terminal;
-    aggregate.pendingRemovals = row.pendingRemovals;
-    aggregate.unprobeable = row.unprobeable;
-    aggregate.nextErasureRetryAt =
-      row.nextErasureRetryAt?.toISOString() ?? null;
-    aggregate.withdrawnDecisions = row.withdrawnDecisions;
-    aggregate.unownedWithdrawals = row.unownedWithdrawals;
-    aggregate.staleWithdrawalHolds = row.staleWithdrawalHolds;
-    aggregate.pendingWithdrawalHolds = row.pendingWithdrawalHolds;
-    aggregate.cannotRebuildWithdrawalHolds = row.cannotRebuildWithdrawalHolds;
-    aggregate.nextAbsorptionRetryAt =
-      row.nextAbsorptionRetryAt?.toISOString() ?? null;
+    applyReconciliationCounts(requireAggregate(aggregates, row.sourceId), row);
   }
 
   return aggregates;
@@ -545,6 +673,9 @@ export const getIngestionStatus = async (
       oneDayAgo,
       oneHourAgo,
       sourceIds: sources.map((source) => source.id),
+      publicationSourceIds: sources
+        .filter(({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_US)
+        .map(({ id }) => id),
     });
     await readSourceParks(db, aggregates, now);
 
@@ -557,6 +688,7 @@ export const getIngestionStatus = async (
       const aggregate = requireAggregate(aggregates, source.id);
       const reconciliation: SourceReconciliationStatus | null =
         aggregate.slices === 0 &&
+        aggregate.failedSlices === 0 &&
         aggregate.parked === 0 &&
         aggregate.terminal === 0 &&
         aggregate.pendingRemovals === 0 &&

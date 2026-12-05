@@ -2,11 +2,16 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
+import {
+  type AresTradeLicence,
+  parseResRecord,
+} from "@stll/business-registries/ares";
 import type { EntityCheckResult } from "@stll/business-registries/entity-checks";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { Temporal } from "@stll/time";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { toSafeId } from "@/api/lib/branded-types";
 import type { BusinessRegistryHit } from "@/api/lib/business-registries/dispatch";
 import type { DataSourceTool } from "@/api/lib/data-sources/contract";
 import { runDataSourceTool } from "@/api/lib/data-sources/run";
@@ -14,6 +19,8 @@ import type { FilledToolInput } from "@/api/lib/data-sources/run";
 import { createCzAresLookupTool } from "@/api/lib/data-sources/tools/cz-ares-lookup";
 import { createCzCnbRateTool } from "@/api/lib/data-sources/tools/cz-cnb-rate";
 import { createCzIsirProceedingsTool } from "@/api/lib/data-sources/tools/cz-isir-proceedings";
+
+const TEST_ORGANIZATION_ID = toSafeId<"organization">("org_1");
 
 // No network: every source answers from a fixture or a recorded shape.
 
@@ -30,6 +37,7 @@ const run = async (
     context: {
       permit: grantThirdPartyOutboundPermit(),
       observer,
+      organizationId: TEST_ORGANIZATION_ID,
       signal: new AbortController().signal,
     },
     now: NOW,
@@ -81,6 +89,56 @@ describe("cz.ares.lookup", () => {
           name: "Example a.s.",
           address: "Náměstí 1, 110 00 Praha 1",
           status: null,
+        },
+      },
+    });
+  });
+
+  test("exposes the trade-register outcome and active licence subjects", async () => {
+    const company = parseResRecord({
+      ico: ICO,
+      obchodniJmeno: hit.name,
+      primarniZaznam: true,
+    });
+    const tradeLicence = {
+      subject: "Obráběčství",
+      kindCode: "R",
+      status: "active",
+      startsOn: "1992-12-12",
+      endsOn: null,
+      validTo: null,
+      activities: [],
+      interruptions: [],
+      suspensions: [],
+      responsibleRepresentatives: [],
+      establishments: [],
+    } satisfies AresTradeLicence;
+    const tool = createCzAresLookupTool({
+      lookup: async () => ({
+        ...hit,
+        details: {
+          registry: "ares",
+          company: {
+            ...company,
+            rzp: {
+              status: "complete",
+              asOf: "2026-12-02",
+              licences: [tradeLicence],
+            },
+          },
+        },
+      }),
+    });
+    const cell = (
+      await run(tool, { values: { companyId: ICO }, uncertainKeys: [] })
+    ).unwrap();
+    expect(cell.state).toMatchObject({
+      status: "resolved",
+      result: {
+        kind: "one",
+        record: {
+          tradeRegisterStatus: "complete",
+          activeTradeLicences: "Obráběčství",
         },
       },
     });

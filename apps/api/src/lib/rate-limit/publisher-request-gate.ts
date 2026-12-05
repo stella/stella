@@ -1,3 +1,4 @@
+// parser-output-unchanged: The HUDOC timeout label only identifies gate reservation failures.
 // parser-output-unchanged: Polish VAT and KRS reserve new source-specific request slots. Existing case-law adapters keep their request budgets and parse the same payloads.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -11,6 +12,8 @@
 // parser-output-unchanged: request scheduling and scoped fixture dependencies only; parsed response output is unchanged.
 // parser-output-unchanged: checked coordination clients and bounded immediate gate checks; response parsing and stored output are unchanged.
 // parser-output-unchanged: isolate default test gate state through a lightweight runner signal; production requests and parsed output are unchanged.
+// parser-output-unchanged: the Companies House gate label applies only to its own request scheduling.
+// parser-output-unchanged: the GLEIF and FDIC gate labels apply only to their own request scheduling.
 import { panic, Result, TaggedError } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -39,6 +42,9 @@ import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
 
 const PUBLISHER_GATE_COMMAND_TIMEOUT_MS = 5000;
 const PUBLISHER_GATE_TIMEOUT_LABEL = {
+  "gb-companies-house": "gb-companies-house publisher gate reservation",
+  gleif: "gleif publisher gate reservation",
+  "us-fdic": "us-fdic publisher gate reservation",
   "uoou-cz": "uoou-cz publisher gate reservation",
   "uohs-cz": "uohs-cz publisher gate reservation",
   "edpb-eu": "edpb-eu publisher gate reservation",
@@ -67,6 +73,7 @@ const PUBLISHER_GATE_TIMEOUT_LABEL = {
   "birosag-hu": "birosag-hu publisher gate reservation",
   "eureka-mf": "eureka-mf publisher gate reservation",
   "cellar-eu": "cellar-eu publisher gate reservation",
+  "hudoc-echr": "hudoc-echr publisher gate reservation",
   "bfdi-de": "bfdi-de publisher gate reservation",
   "fcl-uk": "fcl-uk publisher gate reservation",
   "tjdft-jus-br": "tjdft-jus-br publisher gate reservation",
@@ -420,11 +427,16 @@ export const createPublisherRequestSlot = (
       ]);
       return deadline === 0 ? null : deadline;
     },
-    defer: async (durationMs: number, signal?: AbortSignal) =>
-      await commandWait(
+    defer: async (
+      durationMs: number,
+      signal?: AbortSignal,
+    ): Promise<number | null> => {
+      const deadline = await commandWait(
         [COOLDOWN_SCRIPT, "1", cooldownKey, String(durationMs)],
         { signal },
-      ),
+      );
+      return deadline > 0 ? deadline : null;
+    },
   });
 };
 

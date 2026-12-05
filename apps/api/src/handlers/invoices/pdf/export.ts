@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import * as v from "valibot";
 
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
 import { withBillingRead } from "@stll/permissions";
@@ -22,6 +23,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  deliverFile,
+  fileDeliveryTextQuery,
+} from "@/api/lib/file-delivery/delivery";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
@@ -56,7 +61,7 @@ const config = {
   contract: "patch",
   contentDelivery: { type: "audited" },
   description:
-    "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns a short-lived downloadUrl, fileName and expiresAt; hand the URL to the user without reading the file bytes.",
+    "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
   permissions: withBillingRead({ workspace: ["read"] }),
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },
@@ -67,6 +72,7 @@ const config = {
     consumesServices: false,
   },
   params: workspaceParams({ invoiceId: resourceIdSchema("invoice") }),
+  query: v.object(fileDeliveryTextQuery),
   realtime: noResourceSetUpdates(
     "Stores a generated PDF download; nothing a web view lists changes.",
   ),
@@ -81,6 +87,7 @@ export const createInvoicePdfExport = (
   createSafeHandler(
     config,
     async function* ({
+      query: { include_text, text_cursor },
       safeDb,
       workspaceId,
       session,
@@ -176,13 +183,24 @@ export const createInvoicePdfExport = (
           }),
         );
       }
-      return Result.ok({
-        downloadUrl,
-        fileName,
-        expiresAt: Temporal.Now.instant()
-          .add({ seconds: EXPORT_URL_TTL_SECONDS })
-          .toString(),
-      });
+      return Result.ok(
+        await deliverFile({
+          downloadUrl,
+          fileName,
+          owner: {
+            organizationId: session.activeOrganizationId,
+            userId: user.id,
+            source: { type: "stored", workspaceId, key, keyspace: "exports" },
+          },
+          contentType: PDF_MIME_TYPE,
+          bytes: body,
+          includeText: include_text,
+          textCursor: text_cursor,
+          expiresAt: Temporal.Now.instant()
+            .add({ seconds: EXPORT_URL_TTL_SECONDS })
+            .toString(),
+        }),
+      );
     },
   );
 

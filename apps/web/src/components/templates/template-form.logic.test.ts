@@ -1,102 +1,13 @@
-import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type { ResolvedField } from "./template-discover-types";
 import {
   buildInitialValues,
   groupFieldsByPrefix,
-  readAiFieldErrorPaths,
-  readClauseWarnings,
-  readUndecidedConditionLabels,
   runLeadingSingleFlight,
   savedFillNotices,
   visibleItemFields,
 } from "./template-form.logic";
-
-describe("download AI diagnostics", () => {
-  test("preserves field paths across URI-encoded JSON, including multilingual paths", () => {
-    const paths = ["pełnomocnictwo.zakres", "مهمة", "scope,english"];
-    const headers = new Headers({
-      "X-Ai-Field-Errors": encodeURIComponent(
-        JSON.stringify(
-          paths.map((fieldPath) => ({ fieldPath, error: "failed" })),
-        ),
-      ),
-    });
-    const result = readAiFieldErrorPaths(headers);
-    expect(Result.isOk(result)).toBe(true);
-    if (Result.isOk(result)) {
-      expect(result.value).toEqual(paths);
-    }
-  });
-
-  test("an absent diagnostic header means no failed drafts", () => {
-    const result = readAiFieldErrorPaths(new Headers());
-    expect(Result.isOk(result) && result.value).toEqual([]);
-  });
-
-  test.each([
-    "%",
-    "not-json",
-    "null",
-    "{}",
-    '[{"fieldPath":1}]',
-    '[{"fieldPath":""}]',
-  ])("rejects malformed diagnostics: %s", (encoded) => {
-    expect(
-      Result.isError(
-        readAiFieldErrorPaths(
-          new Headers({
-            "X-Ai-Field-Errors": encoded,
-          }),
-        ),
-      ),
-    ).toBe(true);
-  });
-});
-
-describe("download undecided AI conditions", () => {
-  test("names each condition by its label, falling back to its path", () => {
-    const headers = new Headers({
-      "X-Undecided-Conditions": encodeURIComponent(
-        JSON.stringify([
-          {
-            path: "smlouva.spotřebitel",
-            label: "Spotřebitelská smlouva — ano/ne",
-            reason: "no-backend",
-          },
-          { path: "has_penalty", label: "", reason: "failed" },
-        ]),
-      ),
-    });
-    const result = readUndecidedConditionLabels(headers);
-    expect(Result.isOk(result) && result.value).toEqual([
-      "Spotřebitelská smlouva — ano/ne",
-      "has_penalty",
-    ]);
-  });
-
-  test("an absent header means every condition was decided", () => {
-    const result = readUndecidedConditionLabels(new Headers());
-    expect(Result.isOk(result) && result.value).toEqual([]);
-  });
-
-  test.each([
-    "%",
-    "not-json",
-    "{}",
-    '[{"path":"x","label":"x","reason":"unknown"}]',
-    '[{"path":"","label":"x","reason":"failed"}]',
-  ])("rejects malformed diagnostics: %s", (encoded) => {
-    expect(
-      Result.isError(
-        readUndecidedConditionLabels(
-          new Headers({ "X-Undecided-Conditions": encoded }),
-        ),
-      ),
-    ).toBe(true);
-  });
-});
 
 describe("notices for a fill saved into a matter", () => {
   const complete = {
@@ -239,36 +150,6 @@ describe("fill-form grouping", () => {
     expect(groupFieldsByPrefix([field("a"), field("b")])).toEqual([
       { kind: "ungrouped", fields: [field("a"), field("b")] },
     ]);
-  });
-});
-
-describe("download clause diagnostics", () => {
-  test.each([0, 1, 10_000, 4_294_967_295])(
-    "reads the bounded warning count %s",
-    (count) => {
-      const result = readClauseWarnings(
-        new Headers({ "X-Clause-Warnings": String(count) }),
-      );
-      expect(result.isOk() && result.value).toBe(count);
-      expect(String(count).length).toBeLessThanOrEqual(10);
-    },
-  );
-  test("an absent header means no clause warnings", () => {
-    const result = readClauseWarnings(new Headers());
-    expect(result.isOk() && result.value).toBe(0);
-  });
-  test.each([
-    "%",
-    "null",
-    "-1",
-    "1.5",
-    "01",
-    "10000000000",
-    '[{"clauseName":"Terms"}]',
-  ])("rejects malformed warning counts %s", (encoded) => {
-    expect(
-      readClauseWarnings(new Headers({ "X-Clause-Warnings": encoded })).isErr(),
-    ).toBe(true);
   });
 });
 

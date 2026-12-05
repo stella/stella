@@ -119,6 +119,7 @@
       "censusSliceMemberships": "Skaits summēts pa daļām; viens nolēmums var būt ieskaitīts vairākas reizes.",
       "completeness": "Pilnīgums",
       "completenessHelp": "Saglabāto nolēmumu skaits attiecībā pret izdevēja norādīto kopskaitu, tā sarakstu vai reģistrētu kopskaitu. Izdevēja sarakstā iekļautie nolēmumi, kuru trūkumu atklāja salīdzināšana, netiek ieskaitīti.",
+      "councilOfEurope": "Eiropas Padome",
       "countryNavigation": "Pāriet uz valsti",
       "courtsHeading": "Pēc tiesas",
       "decisionYears": "Nolēmumu gadi",
@@ -463,6 +464,7 @@
       "createDocx": "Izveido Word dokumentus no tērzēšanas ar formatējumu, tabulām, galvenēm un iegultiem stiliem. Rezultātu var lejupielādēt un rediģēt programmās Word, LibreOffice un Pages.",
       "denue": "Meksikas uzņēmējdarbības vietu un saimniecisko vienību meklēšana pēc DENUE vietas identifikatora, nosaukuma vai juridiskā nosaukuma INEGI oficiālajā DENUE API. DENUE ir uzņēmējdarbības vietu katalogs, nevis uzņēmumu tiesību reģistrs Registro Público de Comercio. Nepieciešama bezmaksas INEGI API pilnvara.",
       "edgar": "ASV biržā kotētu uzņēmumu meklēšana pēc Central Index Key (CIK) SEC EDGAR iesniegumu API.",
+      "eru": "Čehijas enerģētikas licenču meklēšana pēc licences numura, turētāja IČO vai nosaukuma vai licencētā objekta atrašanās vietas Čehijas enerģētikas regulatora publiskajā licenču reģistrā (informatīvs izraksts).",
       "gcis": "Taivānas uzņēmumu meklēšana pēc 統一編號 (tongbian, nodokļu identifikators) vai nosaukuma Ekonomikas lietu ministrijas (MoEA) portāla Commerce Industrial Services atvērto datu API.",
       "infosoud": "Čehijas tiesas lietu meklēšana un tiesas sēžu kalendārs no infosoud.gov.cz. Meklējiet pēc lietas numura, tiesas vai puses, lai iegūtu sēžu datumus un lietas statusu.",
       "krs": "Polijas uzņēmumu meklēšana pēc KRS numura Tieslietu ministrijas Krajowy Rejestr Sądowy (KRS) atvērtajā API. Aptver Rejestr Przedsiębiorców (komercsabiedrības) un Rejestr Stowarzyszeń (biedrības un nodibinājumi).",
@@ -476,6 +478,7 @@
     "toolNames": {
       "anonymize": "Anonimizēt",
       "createDocx": "Izveidot DOCX",
+      "eru": "ERÚ licenču reģistrs",
       "gcis": "GCIS uzņēmumu reģistrs",
       "vies": "ES PVN numura pārbaude (VIES)",
       "webSearch": "Tīmekļa meklēšana"

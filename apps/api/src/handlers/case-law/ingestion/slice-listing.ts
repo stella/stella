@@ -4,7 +4,7 @@
  * the census derives its distinct court-qualified observations from it.
  */
 
-import { Result } from "better-result";
+import { Err, Ok, Result } from "better-result";
 
 import type {
   CensusListingIdentity,
@@ -44,6 +44,8 @@ export type ListedSlice = {
   publisherCount?: number | undefined;
   /** Page requests the listing made, the first included. */
   pages: number;
+  /** The adapter returned a placeholder rather than a verified empty listing. */
+  standIn?: true;
 };
 
 /**
@@ -73,7 +75,11 @@ type SliceListingProof =
 type ListReconciliationSliceOptions = {
   adapterKey: string;
   proof: SliceListingProof;
-  listSlicePage: SourceReconciliation["listSlicePage"];
+  /** Use the more recent payload once both passes have proved the same identities. */
+  useVerifiedPayload?: boolean | undefined;
+  listSlicePage: (
+    ...args: Parameters<SourceReconciliation["listSlicePage"]>
+  ) => Promise<SlicePage | Result<SlicePage, AdapterFetchError>>;
   slice: string;
   /** Pause before every page after the first. */
   pageDelayMs: number;
@@ -82,6 +88,8 @@ type ListReconciliationSliceOptions = {
   sleep: (ms: number) => Promise<void>;
   signal?: AbortSignal | undefined;
 };
+
+type SlicePage = Awaited<ReturnType<SourceReconciliation["listSlicePage"]>>;
 
 /** One pass over every page of a slice, keyed as the ingest keys it. */
 const listSlicePass = async ({
@@ -110,7 +118,7 @@ const listSlicePass = async ({
       signal?.throwIfAborted();
     }
     const timeoutSignal = AbortSignal.timeout(pageTimeoutMs);
-    const listed = await listSlicePage({
+    const response = await listSlicePage({
       slice,
       page,
       signal:
@@ -118,6 +126,10 @@ const listSlicePass = async ({
           ? timeoutSignal
           : AbortSignal.any([signal, timeoutSignal]),
     });
+    if (response instanceof Err) {
+      return Result.err(response.error);
+    }
+    const listed = response instanceof Ok ? response.value : response;
     if (listed.publisherCount !== undefined) {
       if (
         !Number.isSafeInteger(listed.publisherCount) ||
@@ -154,6 +166,9 @@ const listSlicePass = async ({
       listing.keyed.set(identityKey, item);
     }
     if (page + 1 >= listed.totalPages) {
+      if (listed.totalPages === 0 && listing.publisherCount !== 0) {
+        listing.standIn = true;
+      }
       return Result.ok(listing);
     }
     if (page + 1 >= MAX_SLICE_PAGES) {
@@ -186,6 +201,7 @@ const sameCensusEvidence = (
 
 const sameIdentities = (first: ListedSlice, second: ListedSlice): boolean =>
   first.publisherCount === second.publisherCount &&
+  first.standIn === second.standIn &&
   first.unidentifiable === second.unidentifiable &&
   sameCensusEvidence(first.censusIdentities, second.censusIdentities) &&
   first.keyed.size === second.keyed.size &&
@@ -227,13 +243,14 @@ export const listReconciliationSlice = async (
   if (Result.isError(verification)) {
     return verification;
   }
-  return sameIdentities(first.value, verification.value)
-    ? first
-    : Result.err(
-        new AdapterFetchError({
-          message: `Slice ${slice} changed while it was listed: ${String(first.value.keyed.size)} identities, then ${String(verification.value.keyed.size)}`,
-          adapterKey,
-          cursor: slice,
-        }),
-      );
+  if (sameIdentities(first.value, verification.value)) {
+    return options.useVerifiedPayload === true ? verification : first;
+  }
+  return Result.err(
+    new AdapterFetchError({
+      message: `Slice ${slice} changed while it was listed: ${String(first.value.keyed.size)} identities, then ${String(verification.value.keyed.size)}`,
+      adapterKey,
+      cursor: slice,
+    }),
+  );
 };

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
+import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import {
-  DECISION_DOCKET_GRAMMARS,
+  DECISION_DOCKET_GRAMMAR_UNAVAILABLE,
   decisionDocketGrammarForJurisdiction,
 } from "@stll/api-contract/decision-docket-grammar";
 import { parsePlainDate, Temporal } from "@stll/time";
@@ -28,9 +29,10 @@ describe("case-law adapter manifests", () => {
   test("carry valid bounded source facts", () => {
     for (const manifest of Object.values(ADAPTER_MANIFESTS)) {
       expect(manifest.name.trim().length).toBeGreaterThan(0);
-      expect(manifest.identifierGrammar).toBe(
-        DECISION_DOCKET_GRAMMARS[manifest.country],
-      );
+      expect(
+        manifest.identifierGrammar ===
+          decisionDocketGrammarForJurisdiction(manifest.country),
+      ).toBe(true);
       expect(decisionDocketGrammarForCountry(manifest.country)).toBe(
         manifest.identifierGrammar,
       );
@@ -124,7 +126,7 @@ describe("docket grammar readers agree", () => {
     const jurisdictions = [
       ...new Set([
         ...Object.values(ADAPTER_MANIFESTS).map(({ country }) => country),
-        ...Object.keys(DECISION_DOCKET_GRAMMARS),
+        ...CASE_LAW_JURISDICTIONS,
       ]),
     ];
     expect(jurisdictions.length).toBeGreaterThan(0);
@@ -132,9 +134,10 @@ describe("docket grammar readers agree", () => {
     for (const jurisdiction of jurisdictions) {
       const fromManifest = decisionDocketGrammarForCountry(jurisdiction);
       const fromContract = decisionDocketGrammarForJurisdiction(jurisdiction);
-      expect(fromManifest, `${jurisdiction} has no manifest grammar`).not.toBe(
-        null,
-      );
+      expect(
+        fromManifest === null,
+        `${jurisdiction} grammar availability`,
+      ).toBe(Object.hasOwn(DECISION_DOCKET_GRAMMAR_UNAVAILABLE, jurisdiction));
       // Deep rather than identity: a grammar copied instead of shared is still
       // correct, and a rule changed on one side is what this has to catch.
       expect(fromContract, `${jurisdiction} has no contract grammar`).toEqual(

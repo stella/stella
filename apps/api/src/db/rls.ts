@@ -257,6 +257,28 @@ const chatThreadShareCheck = (
     )
 )`;
 
+// A share of the thread that lets the writer send into it: a `cowork` share
+// naming them, or the thread's `cowork` matter share. The matter share
+// covers only a writer who passes the workspace check for the thread's
+// matter, which every caller applies to the row it guards.
+const chatThreadCoworkShareCheck = (
+  threadIdSql: SQL,
+  threadWorkspaceIdSql: SQL,
+) => sql`EXISTS (
+  SELECT 1 FROM chat_thread_shares cts
+  WHERE cts.thread_id = ${threadIdSql}
+    AND cts.organization_id = (SELECT current_setting(
+      '${sql.raw(SETTING_ORGANIZATION_ID)}', true
+    ))
+    AND cts.role = 'cowork'
+    AND (
+      (cts.target_kind = 'member' AND cts.user_id = (SELECT current_setting(
+        '${sql.raw(SETTING_USER_ID)}', true
+      )))
+      OR (cts.target_kind = 'matter' AND cts.workspace_id = ${threadWorkspaceIdSql})
+    )
+)`;
+
 // The matters the owner pinned to the thread. A reader the thread is shared
 // with must be able to open every one of them too: the thread names them in
 // its settings, so a pin to a matter the reader cannot open would hand them
@@ -266,14 +288,50 @@ const chatThreadPinnedScopeCheck = sql`(
   OR ${workspaceArrayCheck(sql`context_matter_ids`)}
 )`;
 
+// Who may write the conversation of the `chat_threads` row aliased `ct`: its
+// owner, or a co-worker (a `cowork` share covers them) who also reaches every
+// matter pinned to it, as a reader must. Every row written under this check
+// still names its writer where the table records one, and the thread's
+// organization, matter and embedded-data checks apply under the writer's own
+// access. Rename, delete, settings and shares stay the owner's.
+const chatThreadWriterCheck = sql`(
+  ct.user_id = (SELECT current_setting(
+    '${sql.raw(SETTING_USER_ID)}', true
+  ))
+  OR (
+    ${chatThreadCoworkShareCheck(sql`ct.id`, sql`ct.workspace_id`)}
+    AND (
+      cardinality(ct.context_matter_ids) = 0
+      OR ${workspaceArrayCheck(sql`ct.context_matter_ids`)}
+    )
+  )
+)`;
+
 // Reading a thread: its owner, a named participant, or anyone who can open
 // its matter when it is shared with the matter. Each reader is held to the
 // same organization, matter and embedded-data scope under their own access,
 // and a reader through a share also to every pinned matter, so a participant
-// who cannot open a matter the thread names does not see the thread. Every
-// write stays owner-only (`chatThreadScopeCheck`).
+// who cannot open a matter the thread names does not see the thread. Writing
+// is the owner's or a co-worker's (`chatThreadWriterCheck`,
+// `chatThreadUpdateCheck`); creating and deleting the thread
+// (`chatThreadScopeCheck`), renaming it, its settings, run target and shares
+// stay the owner's.
 const chatThreadReadCheck = sql`(
   (${userCheck} OR (${chatThreadShareCheck(sql`chat_threads.id`, sql`chat_threads.workspace_id`)} AND ${chatThreadPinnedScopeCheck})) AND
+  ${organizationCheck} AND
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  ${chatThreadDataScopeCheck}
+)`;
+
+// Changing a thread: its owner, or a co-worker whose send moves what a turn
+// moves (its turn number, data scope and pins, compaction schedule, adoption
+// token). Columns only the owner may change (title, settings, run target,
+// matter, ownership, the owner's own read and pin state) are refused to
+// anyone else by `chat_threads_participant_update_guard`, and a turn that
+// widens a shared thread's matters is held to every participant's access by
+// `chat_threads_shared_scope_lock`.
+const chatThreadUpdateCheck = sql`(
+  (${userCheck} OR (${chatThreadCoworkShareCheck(sql`chat_threads.id`, sql`chat_threads.workspace_id`)} AND ${chatThreadPinnedScopeCheck})) AND
   ${organizationCheck} AND
   (workspace_id IS NULL OR ${workspaceCheck}) AND
   ${chatThreadDataScopeCheck}
@@ -296,7 +354,8 @@ const chatMessageThreadScopeCheck = sql`EXISTS (
   )`;
 
 // The thread join above is readable by the thread's shares too, so a write
-// also proves the writer owns the thread.
+// also proves the writer owns the thread or co-works in it. A message names
+// its writer: who sent it, or for an answer who asked for it.
 const chatMessageScopeCheck = sql`(
   ${userCheck} AND
   (workspace_id IS NULL OR ${workspaceCheck}) AND
@@ -304,9 +363,43 @@ const chatMessageScopeCheck = sql`(
   EXISTS (
     SELECT 1 FROM chat_threads ct
     WHERE ct.id = chat_messages.thread_id
-      AND ct.user_id = (SELECT current_setting(
-        '${sql.raw(SETTING_USER_ID)}', true
-      ))
+      AND ${chatThreadWriterCheck}
+  )
+)`;
+
+// Changing a stored message: anyone who may write the thread, since whoever
+// stops a turn waiting on its sender settles that turn's answer; the handlers
+// keep editing a message to the people allowed to.
+const chatMessageUpdateCheck = sql`(
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  ${chatMessageThreadScopeCheck} AND
+  EXISTS (
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = chat_messages.thread_id
+      AND ${chatThreadWriterCheck}
+  )
+)`;
+
+// Deleting a stored message: its writer while they may still write the
+// thread, or the thread's owner, whose history edits rewrite every later
+// message whoever wrote it.
+const chatMessageChangeCheck = sql`(
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  ${chatMessageThreadScopeCheck} AND
+  EXISTS (
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = chat_messages.thread_id
+      AND (
+        ct.user_id = (SELECT current_setting(
+          '${sql.raw(SETTING_USER_ID)}', true
+        ))
+        OR (
+          chat_messages.user_id = (SELECT current_setting(
+            '${sql.raw(SETTING_USER_ID)}', true
+          ))
+          AND ${chatThreadWriterCheck}
+        )
+      )
   )
 )`;
 
@@ -367,6 +460,8 @@ const chatMessageRevisionWriteCheck = sql`(
 // Turn rows carry the message-like ownership columns needed for constant-time
 // tenant filters, then prove that those discriminators match the owning thread.
 // The thread join also applies the embedded-data scope, exactly as messages do.
+// A turn names whose message started it, and runs as them: a new turn is its
+// writer's, in a thread they own or co-work in.
 const chatTurnScopeCheck = sql`(
   ${userCheck} AND
   ${organizationCheck} AND
@@ -374,30 +469,46 @@ const chatTurnScopeCheck = sql`(
   EXISTS (
     SELECT 1 FROM chat_threads ct
     WHERE ct.id = chat_turns.thread_id
-      AND ct.user_id = chat_turns.user_id
       AND ct.organization_id = chat_turns.organization_id
       AND ct.workspace_id IS NOT DISTINCT FROM chat_turns.workspace_id
       AND (
         cardinality(ct.data_workspace_ids) = 0
         OR ${workspaceArrayCheck(sql`ct.data_workspace_ids`)}
       )
+      AND ${chatThreadWriterCheck}
   )
 )`;
 
-// Reading a turn's state (which turn runs, its run, its timing): whoever may
-// read its thread, so a reader can follow the running answer. The ownership
-// columns must still match the thread, and every write stays the turn
-// owner's (`chatTurnScopeCheck`). A turn carries its thread's matter, so a
-// matter share matches it on the turn row; a reader through a share must
-// also reach every matter pinned to the thread, as for the thread itself.
-const chatTurnReadCheck = sql`(
-  (${userCheck} OR ${chatThreadShareCheck(sql`chat_turns.thread_id`, sql`chat_turns.workspace_id`)}) AND
+// Changing a turn: anyone who may write its thread, since any of them may
+// stop the running one; steering it and answering its questions stay its
+// sender's (the handlers read the turn as the caller's own first).
+const chatTurnChangeCheck = sql`(
   ${organizationCheck} AND
   (workspace_id IS NULL OR ${workspaceCheck}) AND
   EXISTS (
     SELECT 1 FROM chat_threads ct
     WHERE ct.id = chat_turns.thread_id
-      AND ct.user_id = chat_turns.user_id
+      AND ct.organization_id = chat_turns.organization_id
+      AND ct.workspace_id IS NOT DISTINCT FROM chat_turns.workspace_id
+      AND (
+        cardinality(ct.data_workspace_ids) = 0
+        OR ${workspaceArrayCheck(sql`ct.data_workspace_ids`)}
+      )
+      AND ${chatThreadWriterCheck}
+  )
+)`;
+
+// Reading a turn's state (which turn runs, its run, its timing): whoever may
+// read its thread, so a reader can follow the running answer. The ownership
+// columns must still match the thread. A turn carries its thread's matter,
+// so a matter share matches it on the turn row; a reader through a share
+// must also reach every matter pinned to the thread, as for the thread itself.
+const chatTurnReadCheck = sql`(
+  ${organizationCheck} AND
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  EXISTS (
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = chat_turns.thread_id
       AND ct.organization_id = chat_turns.organization_id
       AND ct.workspace_id IS NOT DISTINCT FROM chat_turns.workspace_id
       AND (
@@ -405,33 +516,43 @@ const chatTurnReadCheck = sql`(
         OR ${workspaceArrayCheck(sql`ct.data_workspace_ids`)}
       )
       AND (
-        chat_turns.user_id = (SELECT current_setting(
+        ct.user_id = (SELECT current_setting(
           '${sql.raw(SETTING_USER_ID)}', true
         ))
-        OR cardinality(ct.context_matter_ids) = 0
-        OR ${workspaceArrayCheck(sql`ct.context_matter_ids`)}
+        OR (
+          ${chatThreadShareCheck(sql`chat_turns.thread_id`, sql`chat_turns.workspace_id`)}
+          AND (
+            cardinality(ct.context_matter_ids) = 0
+            OR ${workspaceArrayCheck(sql`ct.context_matter_ids`)}
+          )
+        )
       )
   )
 )`;
 
-// Queue rows mirror the turn rows' ownership columns and prove they match
-// the owning thread, with the thread's embedded-data scope, as turns do.
+// A thread's queue is one for everyone who may write the thread: each of
+// them sees it, and moving or sending a message rewrites the others'
+// positions. A queued message is added only as its writer's own; changing
+// its request is its sender's and removing it its sender's or the owner's
+// (`chat-queue-store.ts`). The rows prove their tenant columns match the
+// thread, with the thread's embedded-data scope, as turns do.
 const chatQueueScopeCheck = (
   table: "chat_queued_messages" | "chat_queue_holds",
+  { insert }: { insert: boolean },
 ) => sql`(
-  ${userCheck} AND
+  ${insert ? sql`${userCheck} AND` : sql``}
   ${organizationCheck} AND
   (workspace_id IS NULL OR ${workspaceCheck}) AND
   EXISTS (
     SELECT 1 FROM chat_threads ct
     WHERE ct.id = ${sql.raw(table)}.thread_id
-      AND ct.user_id = ${sql.raw(table)}.user_id
       AND ct.organization_id = ${sql.raw(table)}.organization_id
       AND ct.workspace_id IS NOT DISTINCT FROM ${sql.raw(table)}.workspace_id
       AND (
         cardinality(ct.data_workspace_ids) = 0
         OR ${workspaceArrayCheck(sql`ct.data_workspace_ids`)}
       )
+      AND ${chatThreadWriterCheck}
   )
 )`;
 
@@ -503,9 +624,29 @@ const chatDerivedThreadReadCheck = (threadIdSql: SQL) => sql`(
   )
 )`;
 
+// Derived chat state a send itself writes and reads back (the files a
+// message carries, the names its history holds, its compaction checkpoint):
+// whoever may write the thread, its owner or a co-worker, under the thread's
+// own matter and embedded-data scope.
+const chatDerivedThreadWriteCheck = (threadIdSql: SQL) => sql`(
+  EXISTS (
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = ${threadIdSql}
+      AND ct.organization_id = (SELECT current_setting(
+        '${sql.raw(SETTING_ORGANIZATION_ID)}', true
+      ))
+      AND (ct.workspace_id IS NULL OR ${workspaceAccessCheck(sql`ct.workspace_id`)})
+      AND (
+        cardinality(ct.data_workspace_ids) = 0
+        OR ${workspaceArrayCheck(sql`ct.data_workspace_ids`)}
+      )
+      AND ${chatThreadWriterCheck}
+  )
+)`;
+
 const userFileScopeCheck = sql`(
   ${userCheck} AND
-  ${chatDerivedThreadScopeCheck(sql`user_files.thread_id`)}
+  ${chatDerivedThreadWriteCheck(sql`user_files.thread_id`)}
 )`;
 
 // A chat file is read with its thread: by the thread's owner and by whoever a
@@ -1044,6 +1185,50 @@ export const userOrganizationPolicies = () => [
   }),
 ];
 
+/**
+ * A library item's usage counts. The request role reads the organization's
+ * counts and marks an item for recounting when it records a use; only the
+ * owning role (the scheduled recount, account and item deletion) writes the
+ * counts or deletes a row, which the column grants in the migration enforce.
+ */
+export const libraryUsageItemPolicies = () => [
+  p.pgPolicy("library_usage_items_organization_select", {
+    for: "select",
+    to: stella,
+    using: organizationCheck,
+  }),
+  p.pgPolicy("library_usage_items_organization_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: organizationCheck,
+  }),
+  p.pgPolicy("library_usage_items_organization_update", {
+    for: "update",
+    to: stella,
+    using: organizationCheck,
+    withCheck: organizationCheck,
+  }),
+  p.pgPolicy("library_usage_items_no_stella_delete", {
+    as: "restrictive",
+    for: "delete",
+    to: stella,
+    using: sql`false`,
+  }),
+];
+
+/**
+ * One person's use of a library item. The request role only appends a use of
+ * its own, in its own organization; nothing it runs can read who used what.
+ * The owning role counts, expires and erases them.
+ */
+export const libraryUsageEventPolicies = () => [
+  p.pgPolicy("library_usage_events_user_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: userOrganizationCheck,
+  }),
+];
+
 // A notification that points into a matter is visible, and can be marked
 // read, only while the recipient can still access that matter. Rows with no
 // matter pointer keep the plain recipient and organization pins.
@@ -1485,7 +1670,7 @@ export const sharepointOAuthStatePolicies = () => [
 // forced, so the owner role used by member offboarding has its own policy.
 const outboundActionCheck = sql`(
   ${organizationCheck} AND ${userCheck} AND
-  ${chatDerivedThreadScopeCheck(sql`outbound_actions.chat_thread_id`)}
+  ${chatDerivedThreadWriteCheck(sql`outbound_actions.chat_thread_id`)}
 )`;
 const outboundActionOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.outbound_actions'::regclass)`;
 
@@ -2149,7 +2334,7 @@ export const chatThreadPolicies = () => [
   p.pgPolicy("chat_thread_update", {
     for: "update",
     to: stella,
-    using: chatThreadScopeCheck,
+    using: chatThreadUpdateCheck,
   }),
   p.pgPolicy("chat_thread_delete", {
     for: "delete",
@@ -2227,12 +2412,12 @@ export const chatMessagePolicies = () => [
   p.pgPolicy("chat_message_update", {
     for: "update",
     to: stella,
-    using: chatMessageScopeCheck,
+    using: chatMessageUpdateCheck,
   }),
   p.pgPolicy("chat_message_delete", {
     for: "delete",
     to: stella,
-    using: chatMessageScopeCheck,
+    using: chatMessageChangeCheck,
   }),
 ];
 
@@ -2263,17 +2448,22 @@ export const chatTurnPolicies = () => [
   p.pgPolicy("chat_turn_update", {
     for: "update",
     to: stella,
-    using: chatTurnScopeCheck,
-    withCheck: chatTurnScopeCheck,
+    using: chatTurnChangeCheck,
+    withCheck: chatTurnChangeCheck,
   }),
   p.pgPolicy("chat_turn_delete", {
     for: "delete",
     to: stella,
-    using: chatTurnScopeCheck,
+    using: chatTurnChangeCheck,
   }),
 ];
 
-const queuedMessageScopeCheck = chatQueueScopeCheck("chat_queued_messages");
+const queuedMessageScopeCheck = chatQueueScopeCheck("chat_queued_messages", {
+  insert: false,
+});
+const queuedMessageInsertCheck = chatQueueScopeCheck("chat_queued_messages", {
+  insert: true,
+});
 
 export const chatQueuedMessagePolicies = () => [
   p.pgPolicy("chat_queued_message_select", {
@@ -2284,7 +2474,7 @@ export const chatQueuedMessagePolicies = () => [
   p.pgPolicy("chat_queued_message_insert", {
     for: "insert",
     to: stella,
-    withCheck: queuedMessageScopeCheck,
+    withCheck: queuedMessageInsertCheck,
   }),
   p.pgPolicy("chat_queued_message_update", {
     for: "update",
@@ -2299,7 +2489,12 @@ export const chatQueuedMessagePolicies = () => [
   }),
 ];
 
-const queueHoldScopeCheck = chatQueueScopeCheck("chat_queue_holds");
+const queueHoldScopeCheck = chatQueueScopeCheck("chat_queue_holds", {
+  insert: false,
+});
+const queueHoldInsertCheck = chatQueueScopeCheck("chat_queue_holds", {
+  insert: true,
+});
 
 export const chatQueueHoldPolicies = () => [
   p.pgPolicy("chat_queue_hold_select", {
@@ -2310,7 +2505,7 @@ export const chatQueueHoldPolicies = () => [
   p.pgPolicy("chat_queue_hold_insert", {
     for: "insert",
     to: stella,
-    withCheck: queueHoldScopeCheck,
+    withCheck: queueHoldInsertCheck,
   }),
   p.pgPolicy("chat_queue_hold_update", {
     for: "update",
@@ -2327,14 +2522,15 @@ export const chatQueueHoldPolicies = () => [
 
 // A receipt names its thread and is seen only with it: the thread's own
 // policy decides the matter and data scope, so the receipt keeps no copy of
-// the thread's workspace that could go stale.
+// the thread's workspace that could go stale. A receipt is its sender's own,
+// in a thread they own or co-work in.
 const commandReceiptScopeCheck = sql`(
   ${userCheck} AND ${organizationCheck} AND
   EXISTS (
     SELECT 1 FROM chat_threads ct
     WHERE ct.id = chat_command_receipts.thread_id
       AND ct.organization_id = chat_command_receipts.organization_id
-      AND ct.user_id = chat_command_receipts.user_id
+      AND ${chatThreadWriterCheck}
   )
 )`;
 
@@ -2491,10 +2687,12 @@ export const chatThreadPreviewPassagePolicies = () => [
 ];
 
 export const chatMessageSearchDocumentPolicies = () => [
+  // Read as the thread's messages are, by its owner and the readers its
+  // shares cover; writes stay the owner's.
   p.pgPolicy("chat_message_search_document_select", {
     for: "select",
     to: stella,
-    using: chatDerivedThreadScopeCheck(
+    using: chatDerivedThreadReadCheck(
       sql`chat_message_search_documents.thread_id`,
     ),
   }),
@@ -2525,24 +2723,24 @@ export const chatThreadCompactionPolicies = () => [
   p.pgPolicy("chat_thread_compaction_select", {
     for: "select",
     to: stella,
-    using: chatDerivedThreadScopeCheck(sql`chat_thread_compactions.thread_id`),
+    using: chatDerivedThreadWriteCheck(sql`chat_thread_compactions.thread_id`),
   }),
   p.pgPolicy("chat_thread_compaction_insert", {
     for: "insert",
     to: stella,
-    withCheck: chatDerivedThreadScopeCheck(
+    withCheck: chatDerivedThreadWriteCheck(
       sql`chat_thread_compactions.thread_id`,
     ),
   }),
   p.pgPolicy("chat_thread_compaction_update", {
     for: "update",
     to: stella,
-    using: chatDerivedThreadScopeCheck(sql`chat_thread_compactions.thread_id`),
+    using: chatDerivedThreadWriteCheck(sql`chat_thread_compactions.thread_id`),
   }),
   p.pgPolicy("chat_thread_compaction_delete", {
     for: "delete",
     to: stella,
-    using: chatDerivedThreadScopeCheck(sql`chat_thread_compactions.thread_id`),
+    using: chatDerivedThreadWriteCheck(sql`chat_thread_compactions.thread_id`),
   }),
 ];
 
@@ -2555,12 +2753,12 @@ export const chatThreadNamePolicies = () => [
   p.pgPolicy("chat_thread_name_select", {
     for: "select",
     to: stella,
-    using: chatDerivedThreadScopeCheck(sql`chat_thread_names.thread_id`),
+    using: chatDerivedThreadWriteCheck(sql`chat_thread_names.thread_id`),
   }),
   p.pgPolicy("chat_thread_name_insert", {
     for: "insert",
     to: stella,
-    withCheck: chatDerivedThreadScopeCheck(sql`chat_thread_names.thread_id`),
+    withCheck: chatDerivedThreadWriteCheck(sql`chat_thread_names.thread_id`),
   }),
 ];
 

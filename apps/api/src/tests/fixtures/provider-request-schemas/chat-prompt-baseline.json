@@ -96,6 +96,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 38857
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 39103
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 39811
       }
     ],
     "anthropic/extended": [
@@ -194,6 +202,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 39347
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 39594
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 40300
       }
     ],
     "bedrock/default": [
@@ -288,6 +304,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 39123
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 39369
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 40087
       }
     ],
     "bedrock/extended": [
@@ -382,6 +406,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 39611
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 39858
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 40575
       }
     ],
     "google/default": [
@@ -472,6 +504,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 37838
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 38085
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 38791
       }
     ],
     "google/extended": [
@@ -558,6 +598,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 38316
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 38562
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 39270
       }
     ],
     "mistral/default": [
@@ -652,6 +700,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 40488
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 40745
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41530
       }
     ],
     "mistral/extended": [
@@ -746,6 +802,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 41014
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 41271
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 42055
       }
     ],
     "openai/default": [
@@ -840,6 +904,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 40059
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 40309
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41083
       }
     ],
     "openai/extended": [
@@ -934,6 +1006,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 40574
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 40825
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41598
       }
     ],
     "openrouter-anthropic/default": [
@@ -1028,6 +1108,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 40421
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 40671
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41431
       }
     ],
     "openrouter-anthropic/extended": [
@@ -1122,6 +1210,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 40933
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 41183
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41942
       }
     ],
     "openrouter/default": [
@@ -1216,6 +1312,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 40421
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 40671
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41431
       }
     ],
     "openrouter/extended": [
@@ -1310,6 +1414,14 @@
       {
         "reason": "Advertise the Czech court proceeding lookup alongside the Polish registry updates.",
         "tokens": 40933
+      },
+      {
+        "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
+        "tokens": 41183
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41942
       }
     ]
   },

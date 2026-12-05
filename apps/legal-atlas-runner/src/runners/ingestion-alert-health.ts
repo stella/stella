@@ -7,9 +7,9 @@ import { DAY_IN_MS } from "@stll/time";
 
 import {
   cycleMadeProgress,
-  type CycleResult,
   cycleStopKind,
   INITIAL_STALL_ALERT,
+  type RecordableCycleResult,
   type StallAlertState,
   stepAdapterCycleHealth,
 } from "./cycle-progress";
@@ -38,7 +38,7 @@ export const createIngestionAlertHealth = ({
   const episodes = new Map<string, AlertEpisode>();
   const stalledAdapters = new Map<string, IngestionStopKind>();
 
-  const step = (adapterKey: string, cycle: CycleResult) => {
+  const step = (adapterKey: string, cycle: RecordableCycleResult) => {
     if (cycle.outcome === CYCLE_OUTCOME.PAUSED) {
       episodes.delete(adapterKey);
       stalledAdapters.delete(adapterKey);

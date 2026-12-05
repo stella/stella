@@ -113,7 +113,7 @@ const auditRangeBoundSchema = v.pipe(
   v.check(isRangeBound, "Expected an ISO date-time or a YYYY-MM-DD date"),
 );
 
-/** Widen a date-only bound to the edge of its UTC day so `to: 2026-09-05` includes that day. */
+/** Widen a date-only bound to the edge of its UTC day so `date_to: 2026-09-05` includes that day. */
 const widenDateOnlyBound = (bound: string, edge: "start" | "end"): string =>
   DATE_ONLY_BOUND.test(bound)
     ? `${bound}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}Z`
@@ -145,7 +145,7 @@ const listAuditLogArgsSchema = nullAsAbsent(
           v.description("Members and their agents, or services"),
         ),
       ),
-      from: v.optional(
+      date_from: v.optional(
         v.pipe(
           auditRangeBoundSchema,
           v.description(
@@ -153,7 +153,7 @@ const listAuditLogArgsSchema = nullAsAbsent(
           ),
         ),
       ),
-      to: v.optional(
+      date_to: v.optional(
         v.pipe(
           auditRangeBoundSchema,
           v.description(
@@ -318,8 +318,7 @@ const searchBoeLegislationArgsSchema = nullAsAbsent(
         ),
       ),
       cursor: cursorInput({
-        description:
-          "Opaque cursor from a previous search_boe_legislation call for the next page",
+        description: "nextCursor from the previous page",
         // The one surface not paginated by a base64 codec: the BOE numbers its
         // own pages, so the offset it issued is what a continuation echoes.
         // The offset's own width lives in the reader rather than in a declared
@@ -653,12 +652,12 @@ const handleListAuditLogTool: McpToolHandler<
       ? {}
       : { userId: brandPersistedUserId(input.user_id) }),
     ...(input.performer === undefined ? {} : { performer: input.performer }),
-    ...(input.from === undefined
+    ...(input.date_from === undefined
       ? {}
-      : { from: widenDateOnlyBound(input.from, "start") }),
-    ...(input.to === undefined
+      : { from: widenDateOnlyBound(input.date_from, "start") }),
+    ...(input.date_to === undefined
       ? {}
-      : { to: widenDateOnlyBound(input.to, "end") }),
+      : { to: widenDateOnlyBound(input.date_to, "end") }),
     ...(input.limit === undefined ? {} : { limit: input.limit }),
     ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
   };

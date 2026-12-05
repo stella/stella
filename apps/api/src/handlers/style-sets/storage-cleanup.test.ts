@@ -20,6 +20,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import { expectDigestFromHead } from "@/api/tests/helpers/stored-file-digest";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 type CleanupClaim = { delayMs?: number; s3Key: string; styleSetId: string };
@@ -100,5 +101,6 @@ describe("style set package cleanup durability", () => {
     expect(fake.objects.get(`${bucket}/${writtenKey}`)?.bytes).toEqual(
       new TextEncoder().encode("style set"),
     );
+    await expectDigestFromHead(fake, writtenKey);
   });
 });

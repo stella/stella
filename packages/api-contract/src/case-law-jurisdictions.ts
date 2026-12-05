@@ -16,8 +16,8 @@ import { PUBLIC_COUNTRIES } from "./public-country-capability";
  * jurisdiction is a series of decisions, and the compiler is what enumerates
  * them rather than a checklist someone has to remember.
  *
- * ISO 3166-1 alpha-3, plus `EU` for the Court of Justice, which is
- * supranational rather than a country. The pseudo-code is deliberate: it makes
+ * ISO 3166-1 alpha-3 and supranational codes: `EU` for the Court of Justice and
+ * `COE` for the Council of Europe. Each code makes
  * "which decisions may a citation from here reach" a per-jurisdiction
  * declaration instead of a special case in the resolver.
  */
@@ -39,14 +39,13 @@ export const isCaseLawJurisdiction = (
   CASE_LAW_JURISDICTIONS.some((jurisdiction) => jurisdiction === value);
 
 /**
- * Each jurisdiction as CLDR names it: ISO 3166-1 alpha-2, and `EU`, which
- * CLDR knows as a region. Total, so a jurisdiction the corpus reports on
- * (a coverage page lists them all, admitted or not) cannot reach a reader
- * as its bare code.
+ * The CLDR region used for each jurisdiction, or null when the jurisdiction
+ * has its own translated display name.
  */
 export const CASE_LAW_REGION_BY_JURISDICTION = {
   AUT: "AT",
   BRA: "BR",
+  COE: null,
   CZE: "CZ",
   EU: "EU",
   GBR: "GB",
@@ -54,4 +53,4 @@ export const CASE_LAW_REGION_BY_JURISDICTION = {
   POL: "PL",
   SVK: "SK",
   USA: "US",
-} as const satisfies Record<CaseLawJurisdiction, string>;
+} as const satisfies Record<CaseLawJurisdiction, string | null>;

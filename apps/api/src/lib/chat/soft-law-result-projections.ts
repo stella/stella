@@ -9,7 +9,7 @@ import {
 import { contentText, passthroughId, publicUrl } from "./projection-fields";
 
 const servedGuidanceFields = {
-  documentId: passthroughId(),
+  guidanceId: passthroughId(),
   // Fixed value: states on every result that this is guidance, not case law.
   documentClass: v.literal(SOFT_LAW_DOCUMENT_CLASS),
   notice: v.string(),

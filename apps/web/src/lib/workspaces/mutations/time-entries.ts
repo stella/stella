@@ -6,7 +6,7 @@ import {
 
 import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -74,7 +74,7 @@ export const useApproveTimeEntries = () => {
         fingerprintKey: "useApproveTimeEntries:failure",
         scope: { type: "handler", handlerId: "useApproveTimeEntries:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -104,7 +104,7 @@ export const useReturnTimeEntries = () => {
         fingerprintKey: "useReturnTimeEntries:failure",
         scope: { type: "handler", handlerId: "useReturnTimeEntries:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -145,7 +145,7 @@ export const useCreateTimeEntry = () => {
       if (APIError.is(error) && error.code === TIME_ENTRY_RATE_REQUIRED_CODE) {
         return;
       }
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -191,7 +191,7 @@ export const useUpdateTimeEntry = () => {
       if (APIError.is(error) && error.code === TIME_ENTRY_RATE_REQUIRED_CODE) {
         return;
       }
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -230,7 +230,7 @@ export const useDecideTimeSuggestion = () => {
           handlerId: "useDecideTimeSuggestion:failure",
         },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };
@@ -253,7 +253,7 @@ export const useDeleteTimeEntry = () => {
         fingerprintKey: "useDeleteTimeEntry:failure",
         scope: { type: "handler", handlerId: "useDeleteTimeEntry:failure" },
       });
-      notifyUserError(error, getTranslator()("errors.actionFailed"));
+      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
     },
   });
 };

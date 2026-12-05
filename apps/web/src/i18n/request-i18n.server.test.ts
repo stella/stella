@@ -27,27 +27,29 @@ test("concurrent server renders keep their locale catalogues isolated", async ()
           const messages = await loadLocaleMessages(locale);
           initializeRequestI18n({
             ...baseline,
-            lang: locale,
-            loadedLang: locale,
-            messages,
-            isLoaded: true,
-            hasLoadedOnce: true,
+            catalog: { status: "ready", lang: locale, messages },
           });
           initialized += 1;
           if (initialized === renders.length) {
             bothInitialized.resolve(undefined);
           }
           await bothInitialized.promise;
-          const state = getRequestI18nStore()?.getInitialState();
-          expect(state?.loadedLang).toBe(locale);
-          expect(state?.messages).toBe(messages);
-          return state?.loadedLang;
+          const catalog = getRequestI18nStore()?.getInitialState().catalog;
+          expect(catalog).toEqual({ status: "ready", lang: locale, messages });
+          return catalog?.status === "ready" ? catalog.lang : null;
         }),
     ),
   );
   expect(results).toEqual([...renders]);
   expect(getRequestI18nStore()).toBeUndefined();
   expect(useI18nStore.getState()).toBe(baseline);
+});
+
+test("a request locale initialized outside a request scope fails loudly", () => {
+  expect(() => initializeRequestI18n(useI18nStore.getState())).toThrow(
+    "The request locale was initialized outside `withRequestI18n`",
+  );
+  expect(getRequestI18nStore()).toBeUndefined();
 });
 
 // timeout: child startup, all shipped catalogues and suspended streams share this budget.

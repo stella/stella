@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import type { RecordValue } from "@stll/api-contract/record-schema";
 
+import { activeAresLicencesText } from "@/api/lib/business-registries/ares-licences";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
 import type {
   DataSourceCallContext,
@@ -12,6 +13,7 @@ import {
   textInput,
 } from "@/api/lib/data-sources/contract";
 import { checkCzCompanyIdInput } from "@/api/lib/data-sources/tools/cz-company-id";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const CZ_ARES_LOOKUP_TOOL_ID = "cz.ares.lookup";
 
@@ -72,6 +74,18 @@ export const createCzAresLookupTool = ({
           nullable: true,
         },
         {
+          key: "tradeRegisterStatus",
+          label: "Trade register status",
+          type: "text",
+          nullable: true,
+        },
+        {
+          key: "activeTradeLicences",
+          label: "Active trade licences",
+          type: "text",
+          nullable: true,
+        },
+        {
           key: "registryUrl",
           label: "Register entry",
           type: "url",
@@ -79,14 +93,23 @@ export const createCzAresLookupTool = ({
         },
       ],
     },
-    version: 1,
+    version: 2,
   },
   match: "exact",
   cacheTtl: { hours: 24 },
-  call: async (input, { observer, permit }: DataSourceCallContext) => {
+  call: async (
+    input,
+    { observer, organizationId, permit }: DataSourceCallContext,
+  ) => {
     const companyId = textInput(input, "companyId");
     const looked = await Result.tryPromise({
-      try: async () => await lookup(companyId, { observer, permit }),
+      try: async () =>
+        await lookup(companyId, {
+          observer,
+          organizationId,
+          permit,
+          detail: "full",
+        }),
       catch: (cause) =>
         new DataSourceUnavailableError({
           message: "ARES did not answer the lookup",
@@ -99,12 +122,23 @@ export const createCzAresLookupTool = ({
       return Result.err(looked.error);
     }
     const hit = looked.value;
+    if (HandlerError.is(hit)) {
+      return Result.err(
+        new DataSourceUnavailableError({
+          message: hit.message,
+          toolId: CZ_ARES_LOOKUP_TOOL_ID,
+          reason: "source-error",
+          cause: hit,
+        }),
+      );
+    }
     const url = `${ARES_PUBLIC_URL}?ico=${companyId}`;
     if (hit === null) {
       return Result.ok({ type: "not-found", url });
     }
     const company =
       hit.details?.registry === "ares" ? hit.details.company : null;
+    const rzp = company?.rzp;
     const record: RecordValue = {
       companyId: hit.id,
       name: hit.name,
@@ -112,6 +146,11 @@ export const createCzAresLookupTool = ({
       status: company?.status ?? null,
       address: hit.address?.textAddress ?? null,
       established: company?.dateEstablished ?? null,
+      tradeRegisterStatus: rzp?.status ?? null,
+      activeTradeLicences:
+        rzp?.status === "complete"
+          ? activeAresLicencesText(rzp.licences)
+          : null,
       registryUrl: hit.registryUrl,
     };
     return Result.ok({

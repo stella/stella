@@ -139,7 +139,7 @@ export const ChatThreadShell = ({
         {aboveComposer}
         {/* The shared glass veil fills this `relative isolate` tray, so the
             floating status-row text stays readable over the transcript. */}
-        <div className="relative isolate p-2 max-md:pb-1">
+        <div className="relative isolate p-2 max-md:pb-1" data-composer-tray="">
           <ComposerVeil />
           {composer}
         </div>

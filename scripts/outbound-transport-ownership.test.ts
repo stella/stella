@@ -15,6 +15,9 @@ import {
   isOutboundProductionModule,
   outboundTransportReferences,
   readOutboundProductionSources,
+  readTransportFreeSubpaths,
+  type RepositoryReader,
+  repositoryTransportFreeSubpaths,
   validateOutboundTransportCensus,
   validateOutboundTransportModulePaths,
 } from "./outbound-transport-ownership";
@@ -782,5 +785,466 @@ describe("outbound transport ownership", () => {
 
     expect(errors.length).toBeGreaterThan(0);
     expect(errors.join("\n")).toContain(API_SOURCE);
+  });
+});
+
+describe("registry package subpaths", () => {
+  const PACKAGE = "packages/business-registries";
+  const NAME = "@stll/business-registries";
+  // A tree held in memory: files by path, directories derived from them.
+  const treeReader = (files: Record<string, string>): RepositoryReader => ({
+    read: (file) => files[file],
+    list: (directory) => [
+      ...new Set(
+        Object.keys(files).flatMap((file) => {
+          const prefix = directory === "" ? "" : `${directory}/`;
+          return file.startsWith(prefix)
+            ? [file.slice(prefix.length).split("/").at(0) ?? ""]
+            : [];
+        }),
+      ),
+    ],
+  });
+  const manifest = (exports: unknown, dependencies = {}) =>
+    JSON.stringify({ name: NAME, exports, dependencies });
+  const subpaths = (names: readonly string[]) =>
+    Object.fromEntries(
+      names.map((name) => [`./${name}`, `./src/${name}.ts`] as const),
+    );
+  const inPackage = (files: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(files).map(([file, text]) => [`${PACKAGE}/${file}`, text]),
+    );
+  const CLIENT = {
+    "src/shared/http.ts": "export const request = (url: string) => fetch(url);",
+    "src/client.ts":
+      'import { request } from "./shared/http.js";\nexport const lookup = request;',
+    "src/strings.ts": "export const trim = (text: string) => text.trim();",
+  };
+  const free = (
+    files: Record<string, string>,
+    exports: unknown,
+    dependencies = {},
+    rest: Record<string, string> = {},
+  ) =>
+    readTransportFreeSubpaths(
+      treeReader({
+        ...inPackage({
+          ...CLIENT,
+          ...files,
+          "package.json": manifest(exports, dependencies),
+        }),
+        ...rest,
+      }),
+    );
+  const isFree = (
+    file: string,
+    dependencies = {},
+    rest: Record<string, string> = {},
+  ) =>
+    free({ "src/entry.ts": file }, subpaths(["entry"]), dependencies, rest).has(
+      `${NAME}/entry`,
+    );
+
+  test("a subpath whose graph reaches no transport is free", () => {
+    expect(
+      isFree('import { trim } from "./strings.js";\nexport const x = trim;'),
+    ).toBe(true);
+    expect(
+      isFree(
+        'import type { request } from "./shared/http.js";\nexport type R = typeof request;',
+      ),
+    ).toBe(true);
+    expect(
+      isFree(
+        'import { type lookup } from "./client.js";\nexport type L = lookup;',
+      ),
+    ).toBe(true);
+  });
+
+  test("a subpath reaching the transport file, directly or not, is a transport", () => {
+    for (const entry of [
+      'export { request } from "./shared/http.js";',
+      'export { lookup } from "./client.js";',
+      'import { type request, lookup } from "./client.js";\nexport const x = lookup;',
+      'import "./client.js";',
+      'export const load = () => import("./client.js");',
+      'const { lookup } = require("./client.js");\nexport const x = lookup;',
+    ]) {
+      expect(isFree(entry), entry).toBe(false);
+    }
+  });
+
+  test("a cycle is read to its end whichever way the barrel lists it", () => {
+    for (const barrel of [
+      'export * from "./helper.js";\nexport * from "./client.js";',
+      'export * from "./client.js";\nexport * from "./helper.js";',
+    ]) {
+      const read = free(
+        {
+          "src/index.ts": barrel,
+          "src/helper.ts":
+            'import { lookup } from "./index.js";\nexport const helper = lookup;',
+        },
+        { ".": "./src/index.ts", "./helper": "./src/helper.ts" },
+      );
+      expect(read.has(`${NAME}/helper`), barrel).toBe(false);
+      expect(read.has(NAME), barrel).toBe(false);
+    }
+  });
+
+  test("a self-reference is followed through the exports it names", () => {
+    const read = free(
+      {
+        "src/pure.ts": 'export { trim } from "./strings.js";',
+        "src/self-pure.ts": `export { trim } from "${NAME}/pure";`,
+        "src/self-client.ts": `export { lookup } from "${NAME}/client";`,
+        "src/self-unexported.ts": `export { trim } from "${NAME}/strings";`,
+      },
+      subpaths([
+        "pure",
+        "self-pure",
+        "client",
+        "self-client",
+        "self-unexported",
+      ]),
+    );
+    expect(read.has(`${NAME}/self-pure`)).toBe(true);
+    expect(read.has(`${NAME}/self-client`)).toBe(false);
+    expect(read.has(`${NAME}/self-unexported`)).toBe(false);
+  });
+
+  test("a subpath that cannot be followed is a transport", () => {
+    for (const entry of [
+      "export const load = (name: string) => import(name);",
+      'export { trim } from "./missing.js";',
+      'export { value } from "#internal";',
+      'export { value } from "@/lib/value";',
+      'export { value } from "~/value";',
+      'export { value } from "/abs/value.js";',
+      'export { value } from "undeclared-lib";',
+      'export { value } from "@stll/fetch";',
+      'export { value } from "node:crypto";',
+    ]) {
+      expect(isFree(entry), entry).toBe(false);
+    }
+    // A relative path that leaves the package, to a file that is there.
+    expect(
+      isFree(
+        'export { trim } from "../../strings/src/index.js";',
+        {},
+        {
+          "packages/strings/src/index.ts": "export const trim = String;",
+        },
+      ),
+    ).toBe(false);
+  });
+
+  // A workspace package in the tree, with the files its exports name.
+  const workspacePackage = (
+    directory: string,
+    name: string,
+    files: Record<string, string>,
+  ) => ({
+    [`packages/${directory}/package.json`]: JSON.stringify({
+      name,
+      exports: Object.fromEntries(
+        Object.keys(files).map((file) => [
+          `./${file.replace(/\.ts$/u, "")}`,
+          `./src/${file}`,
+        ]),
+      ),
+    }),
+    ...Object.fromEntries(
+      Object.entries(files).map(([file, text]) => [
+        `packages/${directory}/src/${file}`,
+        text,
+      ]),
+    ),
+  });
+  const entry = (module: string) =>
+    `import { value } from "${module}";\nexport const x = value;`;
+
+  test("a workspace subpath is free only when its own graph is", () => {
+    const tree = {
+      ...workspacePackage("codes", "@stll/codes", {
+        "pure.ts":
+          'import { ok } from "better-result";\nexport const value = ok;',
+        "remote.ts": 'export { value } from "@stll/relay/remote";',
+        "missing.ts": 'export { value } from "@stll/relay/absent";',
+      }),
+      ...workspacePackage("relay", "@stll/relay", {
+        "remote.ts":
+          'import { client } from "@stll/fetch";\nexport const value = client;',
+      }),
+    };
+    expect(isFree(entry("@stll/codes/pure"), {}, tree)).toBe(true);
+    // @stll/fetch two packages down.
+    expect(isFree(entry("@stll/codes/remote"), {}, tree)).toBe(false);
+    expect(isFree(entry("@stll/codes/missing"), {}, tree)).toBe(false);
+    // A workspace package that exports no such subpath cannot be followed.
+    expect(isFree(entry("@stll/codes/unexported"), {}, tree)).toBe(false);
+  });
+
+  test("a cycle across packages is read to its end", () => {
+    const read = free(
+      {
+        "src/pure.ts": 'export { value } from "@stll/codes/loop";',
+        "src/leaky.ts": 'export { value } from "@stll/codes/leak";',
+        "src/client-entry.ts": 'export { lookup as value } from "./client.js";',
+      },
+      subpaths(["pure", "leaky", "client-entry"]),
+      {},
+      workspacePackage("codes", "@stll/codes", {
+        "loop.ts": `export { value } from "${NAME}/pure";\nexport const own = 1;`,
+        "leak.ts": `export { value } from "${NAME}/client-entry";\nexport { value as again } from "${NAME}/leaky";`,
+      }),
+    );
+    expect(read.has(`${NAME}/pure`)).toBe(true);
+    expect(read.has(`${NAME}/leaky`)).toBe(false);
+  });
+
+  test("a module from outside the workspace is free only by its exact specifier", () => {
+    expect(isFree(entry("better-result"))).toBe(true);
+    expect(isFree(entry("@stll/stdnum/cz/ico"))).toBe(true);
+    // The package root fetches; its slim entry only parses.
+    expect(isFree(entry("cheerio/slim"))).toBe(true);
+    expect(isFree(entry("cheerio"))).toBe(false);
+    expect(isFree(entry("temporal-polyfill/full"))).toBe(true);
+    expect(isFree(entry("temporal-polyfill"))).toBe(false);
+    expect(isFree(entry("@stll/stdnum"))).toBe(false);
+  });
+
+  test("an export that names no single file is a transport", () => {
+    const pure = { "src/pure.ts": 'export { trim } from "./strings.js";' };
+    expect(free(pure, { "./*": "./src/*.ts" }).has(`${NAME}/pure`)).toBe(false);
+    expect(
+      free(pure, { "./pure": { import: "./src/pure.ts" } }).has(`${NAME}/pure`),
+    ).toBe(false);
+    // Two keys that an importer's specifier cannot tell apart.
+    const colliding = free(pure, {
+      "./pure": "./src/pure.ts",
+      "./pure.js": "./src/client.ts",
+    });
+    expect(colliding.has(`${NAME}/pure`)).toBe(false);
+    // A string `exports` is the package root.
+    expect(free(pure, "./src/pure.ts").has(NAME)).toBe(true);
+  });
+
+  test("a subpath a tsconfig maps to another file is a transport", () => {
+    const pure = {
+      "src/pure.ts": 'export { trim } from "./strings.js";',
+      "src/pure/index.ts": 'export { lookup } from "../client.js";',
+    };
+    const tsconfig = (target: string) => ({
+      "apps/api/tsconfig.json": `{
+        // comments are allowed in a tsconfig
+        "compilerOptions": { "paths": { "${NAME}/*": ["${target}"] } },
+      }`,
+    });
+    expect(
+      free(
+        pure,
+        subpaths(["pure"]),
+        {},
+        tsconfig(`../../${PACKAGE}/src/*/index.ts`),
+      ).has(`${NAME}/pure`),
+    ).toBe(false);
+    expect(
+      free(
+        pure,
+        subpaths(["pure"]),
+        {},
+        tsconfig(`../../${PACKAGE}/src/*.ts`),
+      ).has(`${NAME}/pure`),
+    ).toBe(true);
+  });
+
+  test("a self-import of a subpath a tsconfig maps elsewhere is a transport", () => {
+    const files = {
+      "src/pure.ts": 'export { trim } from "./strings.js";',
+      "src/other.ts": 'export { lookup } from "./client.js";',
+      "src/self-pure.ts": `export { trim } from "${NAME}/pure";`,
+    };
+    const exports = subpaths(["pure", "self-pure"]);
+    expect(free(files, exports).has(`${NAME}/self-pure`)).toBe(true);
+    const read = free(
+      files,
+      exports,
+      {},
+      {
+        "apps/api/tsconfig.json": JSON.stringify({
+          compilerOptions: {
+            paths: { [`${NAME}/pure`]: [`../../${PACKAGE}/src/other.ts`] },
+          },
+        }),
+      },
+    );
+    expect(read.has(`${NAME}/self-pure`)).toBe(false);
+    expect(read.has(`${NAME}/pure`)).toBe(false);
+  });
+
+  test("a tsconfig maps through what it extends", () => {
+    const pure = {
+      "src/pure.ts": 'export { trim } from "./strings.js";',
+      "src/pure/index.ts": 'export { lookup } from "../client.js";',
+    };
+    const isPure = (rest: Record<string, string>) =>
+      free(pure, subpaths(["pure"]), {}, rest).has(`${NAME}/pure`);
+    const elsewhere = JSON.stringify({
+      compilerOptions: {
+        baseUrl: ".",
+        paths: { [`${NAME}/*`]: [`${PACKAGE}/src/*/index.ts`] },
+      },
+    });
+    const extending = (target: string) =>
+      JSON.stringify({ extends: target, compilerOptions: { strict: true } });
+    // Paths a parent states, relative to its baseUrl.
+    expect(
+      isPure({
+        "tsconfig.base.json": elsewhere,
+        "apps/api/tsconfig.json": extending("../../tsconfig.base.json"),
+      }),
+    ).toBe(false);
+    // A workspace config package, named the way a manifest names it.
+    expect(
+      isPure({
+        "packages/typescript-config/package.json": JSON.stringify({
+          name: "@stll/typescript-config",
+        }),
+        "packages/typescript-config/base.json": elsewhere.replace(
+          '"."',
+          '"../.."',
+        ),
+        "apps/api/tsconfig.json": extending(
+          "@stll/typescript-config/base.json",
+        ),
+      }),
+    ).toBe(false);
+    // A chain that maps nothing, or ends in a preset known to map nothing.
+    expect(
+      isPure({
+        "tsconfig.base.json": JSON.stringify({ compilerOptions: {} }),
+        "apps/api/tsconfig.json": extending("../../tsconfig.base.json"),
+        "apps/mobile/tsconfig.json": extending("expo/tsconfig.base"),
+      }),
+    ).toBe(true);
+    // The API typecheck generator's file lists are not in the tree.
+    expect(
+      isPure({
+        "apps/api/tsconfig.src.json": JSON.stringify({
+          extends: [
+            "./tsconfig.json",
+            "./.cache/typecheck-declarations/src.json",
+          ],
+        }),
+        "apps/api/tsconfig.json": JSON.stringify({ compilerOptions: {} }),
+      }),
+    ).toBe(true);
+    // A config whose chain cannot be read may map the subpath anywhere.
+    for (const target of [
+      "../../missing.json",
+      "unknown-preset/tsconfig.json",
+      "@stll/unknown-config/base.json",
+    ]) {
+      expect(
+        isPure({ "apps/api/tsconfig.json": extending(target) }),
+        target,
+      ).toBe(false);
+    }
+    // A cycle in `extends` cannot be settled either.
+    expect(
+      isPure({
+        "apps/api/tsconfig.json": extending("./tsconfig.other.json"),
+        "apps/api/tsconfig.other.json": extending("./tsconfig.json"),
+      }),
+    ).toBe(false);
+  });
+
+  test("a manifest or tsconfig that does not parse is a transport, not a throw", () => {
+    const tree = workspacePackage("codes", "@stll/codes", {
+      "pure.ts": "export const value = 1;",
+    });
+    expect(isFree(entry("@stll/codes/pure"), {}, tree)).toBe(true);
+    expect(
+      isFree(
+        entry("@stll/codes/pure"),
+        {},
+        {
+          ...tree,
+          "packages/codes/package.json": "invalid JSON",
+        },
+      ),
+    ).toBe(false);
+    expect(
+      isFree(
+        entry("@stll/codes/pure"),
+        {},
+        {
+          ...tree,
+          "apps/api/tsconfig.json": "{ invalid",
+        },
+      ),
+    ).toBe(false);
+    expect(
+      free(
+        { "src/entry.ts": "export const x = 1;" },
+        subpaths(["entry"]),
+        {},
+        {},
+      ).size,
+    ).toBe(1);
+    expect(
+      readTransportFreeSubpaths(
+        treeReader({ [`${PACKAGE}/package.json`]: "invalid JSON" }),
+      ).size,
+    ).toBe(0);
+  });
+
+  test("an import counts by the subpath it names", () => {
+    const text = [
+      `import { form } from "${NAME}/legal-forms";`,
+      `import { lookup } from "${NAME}/client";`,
+      `import { other } from "${NAME}/not-exported";`,
+      "export const all = [form, lookup, other];",
+    ].join("\n");
+    expect(
+      outboundTransportReferences({
+        file: API_SOURCE,
+        text,
+        transportFreeSubpaths: new Set([`${NAME}/legal-forms`]),
+      }),
+    ).toEqual([`module:${NAME}/client`, `module:${NAME}/not-exported`]);
+  });
+
+  test("this tree's pure registry helpers are free and its clients are transports", () => {
+    const tree = repositoryTransportFreeSubpaths();
+    for (const subpath of [
+      "ares/legal-forms",
+      "ares/court-names",
+      "default-formats",
+      "format-clauses",
+      "krs/number",
+      "vies/validation",
+    ]) {
+      expect(tree).toContain(`${NAME}/${subpath}`);
+    }
+    for (const subpath of ["", "/ares", "/krs", "/vies", "/entity-checks"]) {
+      expect(tree).not.toContain(`${NAME}${subpath}`);
+    }
+    const sources = readOutboundProductionSources(
+      path.resolve(import.meta.dir, ".."),
+    );
+    const read = (file: string) =>
+      outboundTransportReferences({
+        file,
+        text: sources.get(file) ?? panic(`${file} is not in the census scope`),
+      });
+    expect(
+      read("apps/web/src/components/templates/registry-format-config.ts"),
+    ).toEqual([]);
+    expect(read("apps/api/src/lib/docx/lookup-fields.ts")).toContain(
+      `module:${NAME}/ares`,
+    );
   });
 });

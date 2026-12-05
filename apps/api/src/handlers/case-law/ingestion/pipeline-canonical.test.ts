@@ -1,7 +1,16 @@
 import { Result } from "better-result";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
+import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -23,6 +32,7 @@ import {
   caseLawSources,
   corpusIndexGenerations,
 } from "@/api/db/schema";
+import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
 import { runIngestionPipeline as runIngestionPipelineWithDependencies } from "@/api/handlers/case-law/ingestion/pipeline";
 import { caseLawCanonicalPayload } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
@@ -1120,6 +1130,42 @@ describe("processDecision — a refresh whose raw-source write failed", () => {
     expect(updatedDecisionRows).toEqual([]);
     expect(events).not.toContain("intent-reserve");
   });
+});
+
+test("the HUDOC crawl reports the publisher hold with its persisted deadline", async () => {
+  const heldUntilMs = Date.parse("2100-01-01T00:00:00Z");
+  const source = caseLawSourceRow({
+    id: SOURCE_ID,
+    adapterKey: ADAPTER_KEYS.COE_ECHR,
+    config: { reconciliationPublisherRefusedUntil: heldUntilMs },
+  });
+  const fetchPage = spyOn(coeEchrAdapter, "fetchPage").mockImplementation(
+    async () =>
+      Result.err(
+        new AdapterFetchError({
+          message: "Unexpected fixture fetch",
+          adapterKey: source.adapterKey,
+          cursor: null,
+        }),
+      ),
+  );
+  try {
+    const outcome = await runIngestionPipeline({
+      acquireStoredTotalAdmission: async () => "held",
+      source,
+      sourceLease: testSourceLease(source),
+      scopedDb,
+    });
+    expect(outcome).toMatchObject({
+      outcome: "held",
+      heldUntilMs,
+      nextCursor: source.syncCursor,
+      pagesProcessed: 0,
+    });
+    expect(fetchPage).not.toHaveBeenCalled();
+  } finally {
+    fetchPage.mockRestore();
+  }
 });
 
 describe("runIngestionPipeline — canonical corpus write failure", () => {

@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { MCP_LIST_ITEM_DETAIL } from "@stll/api-contract/mcp-deprecated-aliases";
 import { isSafeIdValue } from "@stll/api-contract/safe-id";
 
 import { captureError } from "@/api/lib/analytics/capture";
@@ -777,13 +779,25 @@ const scrubUnenumerated = (
 };
 
 /** Read the first scalar a (non-array) dotted path resolves to in `raw`. */
-const readRawScalar = (ctx: ProjectWalkContext, path: string): unknown => {
-  let cursor: unknown = ctx.raw;
+const readRawScalar = (ctx: ProjectWalkContext, path: string): unknown =>
+  readOutputPath(ctx.raw, path);
+
+/**
+ * What an `outputPath` workspace source names in a raw payload. A numeric
+ * segment is a position in an array (`tasks.0.matterId`), for a page that
+ * serves one record in full.
+ */
+export const readOutputPath = (root: unknown, path: string): unknown => {
+  let cursor: unknown = root;
   for (const key of path.split(".")) {
-    if (!isRecord(cursor)) {
+    if (Array.isArray(cursor)) {
+      const index = parseIntegerToken(key, { sign: "unsigned" }).unwrapOr(null);
+      cursor = index === null ? undefined : cursor.at(index);
+    } else if (isRecord(cursor)) {
+      cursor = cursor[key];
+    } else {
       return undefined;
     }
-    cursor = cursor[key];
   }
   return cursor;
 };
@@ -1296,7 +1310,14 @@ const renderObjectShape = (
   }
   const fields: RenderedField[] = [];
   for (const [key, child] of Object.entries(entries)) {
-    const rendered = renderFieldShape(child, depth, false);
+    // What a full read adds to a listed record is the answer the read is
+    // made for, so it is rendered as a top-level answer is: collapsed at the
+    // record's depth, the model would not see the keys it then reads.
+    const rendered = renderFieldShape(
+      child,
+      key === MCP_LIST_ITEM_DETAIL ? 0 : depth,
+      false,
+    );
     if (rendered.render) {
       fields.push({ key, optional: rendered.optional, shape: rendered.shape });
     }

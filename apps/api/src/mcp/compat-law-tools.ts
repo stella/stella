@@ -60,8 +60,7 @@ const lawCompatSearchArgsSchema = nullAsAbsent(
     ),
     cursor: cursorInput({
       maxLength: LAW_COMPAT_SEARCH_CURSOR_MAX_LENGTH,
-      description:
-        "Opaque cursor from a previous search call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -72,8 +71,7 @@ const lawCompatFetchArgsSchema = nullAsAbsent(
       `Result id from search. ${COMPAT_CORPUS_ID_VOCABULARY}`,
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous fetch call to read the next window of text",
+      description: "nextCursor from the previous window",
     }),
   }),
 );

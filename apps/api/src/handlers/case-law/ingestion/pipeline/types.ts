@@ -10,6 +10,7 @@ import type {
 import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type { SourceDatePolicy } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import type { SourceRetention } from "@/api/handlers/case-law/ingestion/retention/retention-sources";
 import type { AbsorptionWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
@@ -228,10 +229,13 @@ export type ProcessDecisionAttemptOptions = {
   inputProvenance: DecisionInputProvenance;
   /** Set only by a withdrawal's own owner (`OwnWithdrawalEnd`). */
   endsWithdrawal?: OwnWithdrawalEnd | undefined;
+  /** The source's registry key (`SourceContract`). */
+  adapterKey: string;
   rawUploadAdmission?: RawSourceUploadAdmission;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   metadataUrlSchema?: unknown;
+  datePolicy?: SourceDatePolicy | undefined;
   statedEcliIdentity: StatedEcliIdentity;
   /** See `HeldDecisionAttachment`; null for a source that does not declare one. */
   heldDecisionAttachment: HeldDecisionAttachment<string> | null;
@@ -273,12 +277,14 @@ export type ProcessDecisionAttemptOptions = {
 
 export type ProcessDecisionOptions = Omit<
   ProcessDecisionAttemptOptions,
+  | "adapterKey"
   | "inputProvenance"
   | "contentionReconciliation"
   | "corpus"
   | "judges"
   | "refresh"
   | "metadataUrlSchema"
+  | "datePolicy"
   | "statedEcliIdentity"
   | "heldDecisionAttachment"
   | "retention"

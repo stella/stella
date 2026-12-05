@@ -6,15 +6,19 @@ import { numberFromString } from "@stll/api-contract/http-input";
 
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import {
-  lockOwnQueueThreadOnTx,
+  lockQueueThreadOnTx,
   parseQueuedChatSend,
+  queuedMessageSenderOnTx,
 } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   chatQueuedMessageParams,
   chatThreadNotFound,
+  notQueuedMessageSender,
   queuedMessageChanged,
   queuedMessageSent,
 } from "@/api/handlers/chat/queue/shared";
+import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
+import { QUEUE_READING_ROLES } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
   deleteChatFilesOnTx,
   handOffChatFileCleanup,
@@ -65,7 +69,7 @@ const cancelQueuedChatMessage = createSafeRootHandler(
   }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        const thread = await lockOwnQueueThreadOnTx({
+        const thread = await lockQueueThreadOnTx({
           organizationId: session.activeOrganizationId,
           threadId,
           tx,
@@ -74,6 +78,24 @@ const cancelQueuedChatMessage = createSafeRootHandler(
         if (thread === undefined) {
           return undefined;
         }
+        // Its sender or the thread's owner removes a queued message; the
+        // files its enqueue stored are the sender's, removed only by them.
+        const sender = await queuedMessageSenderOnTx({
+          id: messageId,
+          threadId,
+          tx,
+        });
+        if (
+          sender !== undefined &&
+          !mayActOnChatThread("removeQueued", {
+            authorId: sender,
+            callerId: user.id,
+            ownerUserId: thread.ownerUserId,
+          })
+        ) {
+          return "not-sender" as const;
+        }
+        const removesOwnFiles = sender === user.id;
         const removed = await removeQueuedChatMessageOnTx({
           id: messageId,
           revision,
@@ -95,7 +117,7 @@ const cancelQueuedChatMessage = createSafeRootHandler(
         // its own.
         const deletion = await deleteChatFilesOnTx({
           fileIds:
-            files === QUEUED_MESSAGE_FILES_ON_REMOVE.delete
+            removesOwnFiles && files === QUEUED_MESSAGE_FILES_ON_REMOVE.delete
               ? removed.uploadedFileIds
               : [],
           organizationId: session.activeOrganizationId,
@@ -111,6 +133,9 @@ const cancelQueuedChatMessage = createSafeRootHandler(
     if (result === undefined) {
       return Result.err(chatThreadNotFound());
     }
+    if (result === "not-sender") {
+      return Result.err(notQueuedMessageSender());
+    }
     if (result.deletion.type === "deleted") {
       await handOffChatFileCleanup(result.deletion.cleanup);
     }
@@ -118,8 +143,10 @@ const cancelQueuedChatMessage = createSafeRootHandler(
     switch (outcome.type) {
       case "removed":
       case "not-found": {
-        announceChatQueueChange({
+        await announceChatQueueChange({
           organizationId: session.activeOrganizationId,
+          roles: QUEUE_READING_ROLES,
+          threadIds: [threadId],
           userId: user.id,
         });
         // Removing the head, or the last message with its hold, may let

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
@@ -9,6 +10,8 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { probeUkFclRemoval } from "./uk-fcl-removal";
 
 const testFetchState = createTestFetch();
+const JUDGMENT =
+  '<?xml version="1.0" encoding="UTF-8"?><akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"><judgment/></akomaNtoso>';
 
 afterEach(() => {
   testFetchState.restore();
@@ -20,9 +23,8 @@ for (const status of [200, 204, 401, 403, 404, 410, 451] as const) {
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
         urls.push(input instanceof Request ? input.url : input.toString());
-        return new Response(status === 204 ? null : "synthetic response", {
-          status,
-        });
+        const body = status === 200 ? JUDGMENT : "synthetic response";
+        return new Response(status === 204 ? null : body, { status });
       }),
     );
     const outcome = (
@@ -46,6 +48,84 @@ for (const status of [200, 204, 401, 403, 404, 410, 451] as const) {
     expect(outcome.type).toBe(status === 200 ? "present" : "unavailable");
   });
 }
+
+test.each([
+  {
+    label: "a challenge mislabeled as XML",
+    body: '<html><script src="/_Incapsula_Resource"></script></html>',
+    headers: new Headers({ "Content-Type": "application/xml" }),
+  },
+  {
+    label: "a refusal header on an empty body",
+    body: null,
+    headers: new Headers({ "CF-Mitigated": "challenge" }),
+  },
+  {
+    label: "Retry-After without a document",
+    body: "",
+    headers: new Headers({ "Retry-After": "30" }),
+  },
+])(
+  "pauses the sweep after one request for $label",
+  async ({ body, headers }) => {
+    let requests = 0;
+    testFetchState.set(
+      asFetchMock(async () => {
+        requests++;
+        return new Response(body, { headers });
+      }),
+    );
+
+    const observed = await probeUkFclRemoval(
+      "uksc/2024/1",
+      new AbortController().signal,
+    );
+
+    expect(observed.isErr() && observed.error).toBeInstanceOf(
+      PublisherPageError,
+    );
+    expect(observed.isErr() && observed.error.stopKind).toBe(
+      INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+    );
+    expect(requests).toBe(1);
+  },
+);
+
+test("a document with Retry-After still confirms presence", async () => {
+  let requests = 0;
+  testFetchState.set(
+    asFetchMock(async () => {
+      requests++;
+      return new Response(JUDGMENT, { headers: { "Retry-After": "30" } });
+    }),
+  );
+
+  expect(
+    (
+      await probeUkFclRemoval("uksc/2024/1", new AbortController().signal)
+    ).unwrap(),
+  ).toEqual({ type: "present", value: null });
+  expect(requests).toBe(1);
+});
+
+test("a successful maintenance page does not determine document presence", async () => {
+  let requests = 0;
+  testFetchState.set(
+    asFetchMock(async () => {
+      requests++;
+      return new Response("<html><h1>Service unavailable</h1></html>", {
+        headers: { "Content-Type": "application/xml" },
+      });
+    }),
+  );
+
+  expect(
+    (
+      await probeUkFclRemoval("uksc/2024/1", new AbortController().signal)
+    ).unwrap(),
+  ).toEqual({ type: "unavailable", cause: { kind: "status", status: 200 } });
+  expect(requests).toBe(1);
+});
 
 test("an invalid publisher identity performs no request", async () => {
   let calls = 0;

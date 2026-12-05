@@ -38,7 +38,7 @@ type Participant = {
   userId: string;
   name: string;
   email: string;
-  role: "view";
+  role: "view" | "cowork";
   invitedByUserId: string;
   createdAt: string;
 };
@@ -74,10 +74,13 @@ const server: {
   shares: ServerShares;
   /** The refusal the next share answers with, as the API sends one. */
   refuseNextShare: Refusal | null;
+  /** The refusal the next role change answers with. */
+  refuseNextRoleChange: Refusal | null;
   writes: string[];
 } = {
   shares: { participants: [], matterShare: null },
   refuseNextShare: null,
+  refuseNextRoleChange: null,
   writes: [],
 };
 
@@ -131,6 +134,33 @@ globalThis.fetch = Object.assign(
         role: "view",
         createdAt: CREATED_AT,
       });
+    }
+    if (request.method === "PATCH" && rest.startsWith("/members/")) {
+      const refusal = server.refuseNextRoleChange;
+      if (refusal !== null) {
+        server.refuseNextRoleChange = null;
+        return Response.json(
+          { code: refusal.code, message: refusal.message },
+          { status: refusal.status },
+        );
+      }
+      const userId = rest.slice("/members/".length);
+      const body: unknown = await request.json();
+      const role =
+        typeof body === "object" &&
+        body !== null &&
+        "role" in body &&
+        body.role === "cowork"
+          ? "cowork"
+          : "view";
+      server.writes[server.writes.length - 1] += ` ${role}`;
+      server.shares.participants = server.shares.participants.map(
+        (participant) =>
+          participant.userId === userId
+            ? { ...participant, role }
+            : participant,
+      );
+      return Response.json({ userId, role, changed: true });
     }
     if (request.method === "DELETE" && rest.startsWith("/members/")) {
       const userId = rest.slice("/members/".length);
@@ -287,6 +317,7 @@ afterEach(async () => {
   testing.cleanup();
   server.shares = { participants: [], matterShare: null };
   server.refuseNextShare = null;
+  server.refuseNextRoleChange = null;
   server.writes = [];
 });
 
@@ -435,5 +466,73 @@ describe("removing access", () => {
       expect(server.writes).toEqual([`DELETE /members/${ASSOCIATE.userId}`]),
     );
     await testing.waitFor(() => expect(dialogText()).toContain(share.onlyYou));
+  });
+});
+
+describe("roles", () => {
+  const roleFor = () =>
+    share.roleFor.replace("{name}", () => ASSOCIATE.user.name);
+
+  // The role picker opens on a press and picks on a pointer press, as the
+  // members page's tests drive it.
+  const chooseCowork = async (trigger: HTMLElement) => {
+    await testing.act(async () => {
+      testing.fireEvent.mouseDown(trigger, { button: 0 });
+    });
+    const option = (await testing.screen.findAllByRole("option")).find(
+      (candidate) =>
+        testing.within(candidate).queryByText(share.roleCowork, {
+          exact: true,
+        }) !== null,
+    );
+    if (option === undefined) {
+      throw new Error("Expected the co-work option");
+    }
+    await testing.act(async () => {
+      testing.fireEvent.pointerDown(option, {
+        pointerType: "mouse",
+        button: 0,
+      });
+      testing.fireEvent.click(option);
+    });
+  };
+
+  test("lets a colleague co-work in the chat", async () => {
+    server.shares.participants = [participantOf(ASSOCIATE)];
+    renderDialog(GLOBAL_THREAD);
+    const trigger = await testing.screen.findByRole("combobox", {
+      name: roleFor(),
+    });
+
+    await chooseCowork(trigger);
+
+    await testing.waitFor(() =>
+      expect(server.writes).toEqual([
+        `PATCH /members/${ASSOCIATE.userId} cowork`,
+      ]),
+    );
+    await testing.waitFor(() =>
+      expect(
+        testing.screen.getByRole("combobox", { name: roleFor() }).textContent,
+      ).toContain(share.roleCowork),
+    );
+  });
+
+  test("a chat that runs on a computer refuses co-work in plain words", async () => {
+    server.shares.participants = [participantOf(ASSOCIATE)];
+    server.refuseNextRoleChange = {
+      status: 409,
+      code: CHAT_THREAD_SHARE_REFUSAL_CODE.coworkUnavailableForLocalRun,
+      message: "This chat runs on a computer.",
+    };
+    renderDialog(GLOBAL_THREAD);
+    await chooseCowork(
+      await testing.screen.findByRole("combobox", { name: roleFor() }),
+    );
+
+    const alert = await testing.screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      messages.errors.apiCodes.chatShareCoworkUnavailableForLocalRun,
+    );
   });
 });

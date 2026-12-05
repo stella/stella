@@ -1045,7 +1045,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-auth-model
@@ -1076,7 +1076,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-ai-catalog
@@ -1107,7 +1107,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-text-normalize
@@ -1140,7 +1140,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-anonymize-chat
@@ -1171,7 +1171,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-ui
@@ -1202,7 +1202,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-html
@@ -1239,7 +1239,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-chat
@@ -1270,7 +1270,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-country-codes
@@ -1301,7 +1301,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-conditions
@@ -1334,7 +1334,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-template-conditions
@@ -1365,7 +1365,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-docx-utils
@@ -1396,7 +1396,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-start-runtime
@@ -1427,7 +1427,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-ssr-kit
@@ -1458,7 +1458,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-ssr-testkit
@@ -1489,7 +1489,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-money
@@ -1522,7 +1522,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-calculations
@@ -1557,7 +1557,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-workspace-model
@@ -1596,7 +1596,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-workspace-ui
@@ -1627,7 +1627,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-stable-stringify
@@ -1664,7 +1664,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-agent-input
@@ -1695,7 +1695,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-fetch
@@ -1712,6 +1712,7 @@ jobs:
       - release-trigger
       - pack
       - release-text-normalize
+      - release-html
       - release-country-codes
       - release-agent-input
       - release-fetch
@@ -1727,6 +1728,7 @@ jobs:
       && (github.event_name == 'push' || inputs.publish)))
       && contains(fromJSON(needs.pack.outputs.packages), 'business-registries')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'text-normalize') || needs.release-text-normalize.result == 'success')
+      && (!contains(fromJSON(needs.pack.outputs.packages), 'html') || needs.release-html.result == 'success')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'country-codes') || needs.release-country-codes.result == 'success')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'agent-input') || needs.release-agent-input.result == 'success')
       && (!contains(fromJSON(needs.pack.outputs.packages), 'fetch') || needs.release-fetch.result == 'success')
@@ -1734,7 +1736,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-business-registries
@@ -1767,7 +1769,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-mcp-kit
@@ -1800,7 +1802,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-scan-engine
@@ -1835,7 +1837,7 @@ jobs:
       actions: read
       contents: write
       id-token: write
-    uses: stella/.github/.github/workflows/npm-independent-release.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # release job environment input
+    uses: stella/.github/.github/workflows/npm-independent-release.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # release job environment input
     with:
       environment: release-app
       artifact-pattern: npm-tarball-cli

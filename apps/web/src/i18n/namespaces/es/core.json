@@ -475,16 +475,24 @@
       "aiUnknown": "La solicitud de IA ha fallado. Inténtalo de nuevo.",
       "alreadyOrganizationMember": "Esta persona ya es miembro de esta organización.",
       "browserSiteGrantLimitReached": "Puede permitir como máximo 100 sitios web. Quite primero uno en Configuración, Conexiones.",
+      "chatQueueSenderFull": "Ya tienes en este chat tantos mensajes en espera como puede tener una persona. Espera a que se envíen algunos.",
       "chatShareAlreadyParticipant": "Este chat ya está compartido con esta persona.",
+      "chatShareCoworkUnavailableForLocalRun": "Este chat se ejecuta en un ordenador, así que solo se puede compartir para lectura. Ejecútalo en la nube para trabajar en él juntos.",
       "chatShareInviteeIsOwner": "Este chat ya es tuyo. Elige a una persona con quien compartirlo.",
       "chatShareInviteeLacksMatterAccess": "Esta persona no puede abrir un asunto del que se nutre este chat. Dale acceso a ese asunto primero y luego comparte el chat.",
       "chatShareInviteeNotMember": "Esta persona no es miembro de tu organización, por lo que no se puede compartir el chat con ella.",
       "chatShareLimitReached": "Este chat ya está compartido con el máximo de personas posible. Retira a alguien antes de añadir a otra persona.",
+      "chatShareLocalRunUnavailableWhileCoworking": "Hay personas colaborando en este chat, así que no puede ejecutarse en un ordenador. Cambia antes su acceso a lectura o continúa en tu propio chat.",
       "chatShareMatterShareCannotBeLeft": "Ves este chat porque está compartido con todas las personas de su asunto. Solo la persona propietaria puede dejar de compartirlo.",
       "chatShareNotParticipant": "Esta persona ya no tiene acceso a este chat.",
+      "chatShareNotQueuedMessageSender": "Otra persona puso este mensaje en la cola, así que solo ella puede cambiarlo.",
       "chatShareNotSharedWithMatter": "Este chat ya no está compartido con su asunto.",
       "chatShareOwnerOnly": "Solo la persona propietaria de este chat puede hacer esto.",
+      "chatShareScopeLocked": "Este mensaje incorporaría asuntos que alguien de este chat no puede abrir. Pide a su propietario que quite a esa persona del chat o continúa en tu propio chat.",
+      "chatShareScopeLockedMatters": "No todos en este chat pueden abrir {matters}. Pide a su propietario que quite del chat a quien no pueda abrirlos o continúa en tu propio chat.",
       "chatShareThreadHasNoMatter": "Este chat no pertenece a ningún asunto, por lo que no se puede compartir con uno. Compártelo con personas concretas.",
+      "chatShareTurnRunning": "Todavía hay una respuesta en curso en este chat. Compártelo cuando termine.",
+      "chatShareViewOnly": "Puedes leer este chat, pero no enviar mensajes en él. Continúa en tu propio chat o pide a su propietario que te deje colaborar.",
       "clauseDirectivesInvalid": "Una cláusula vinculada contiene directivas no válidas. Corrija la cláusula antes de rellenar la plantilla.",
       "clauseDirectivesInvalidDetails": "La cláusula {clauseName} en el campo {slotName} contiene directivas no válidas. Abra el editor de cláusulas, corrija los párrafos indicados y vuelva a rellenar la plantilla.",
       "clauseDirectivesOverrideInvalidDetails": "La sustitución de la cláusula {clauseName} en el campo {slotName} contiene directivas no válidas. Corrija la sustitución de este formulario antes de volver a rellenarlo.",
@@ -662,6 +670,7 @@
   "navigation": {
     "chat": "Chat",
     "contacts": "Contactos",
+    "goToMatters": "Ir a asuntos",
     "inbox": "Bandeja de entrada",
     "knowledge": "Inteligencia",
     "openClipboardHistory": "Abrir el historial del portapapeles",
@@ -748,7 +757,12 @@
     "registryCredentialUserAgent": "Datos de contacto para la SEC",
     "registryCredentialUserAgentHint": "Introduzca el nombre de la organización y un correo electrónico de contacto. Se guardarán de forma segura para toda su organización.",
     "registryDetails": {
-      "enrichmentUnavailable": "Los datos del registro mercantil no están disponibles temporalmente"
+      "enrichmentUnavailable": "Los datos del registro mercantil no están disponibles temporalmente",
+      "informationalExtract": "El registro publica este extracto solo a título informativo; el extracto no es un documento oficial.",
+      "licenceNumber": "Número de licencia",
+      "tradeLicence": "Licencia de actividad",
+      "tradeLicencesAbsent": "ARES no recoge ninguna licencia de actividad.",
+      "tradeRegisterUnavailable": "Los datos del registro de licencias de actividad no están disponibles temporalmente."
     },
     "registryKrsHint": "KRS busca por número de registro, no por nombre de empresa. Introduzca un número KRS de 10 dígitos, incluidos los ceros iniciales (p. ej., 0000006865).",
     "registryNameSearchNotFound": "Ninguna empresa verificada coincide con ese nombre. Se descartaron los siguientes candidatos:",
@@ -786,6 +800,18 @@
       "month": "Últimos 30 días",
       "week": "Últimos 7 días",
       "year": "Último año"
+    }
+  },
+  "session": {
+    "expired": "Su sesión ha caducado",
+    "expiredDescription": "Inicie sesión en una pestaña nueva. Lo que ha escrito se mantiene en esta página.",
+    "rateLimitExceeded": "Demasiados intentos. Inténtelo de nuevo más tarde.",
+    "reauthenticationRequired": "Vuelva a iniciar sesión para continuar con esta acción.",
+    "signIn": "Iniciar sesión",
+    "sso": {
+      "continueWithSso": "Continuar con SSO",
+      "signInRequiredDescription": "Esta organización requiere iniciar sesión mediante el proveedor de identidad correspondiente. Tus sesiones en otras organizaciones siguen activas.",
+      "signInRequiredTitle": "Se requiere inicio de sesión con SSO"
     }
   },
   "success": {

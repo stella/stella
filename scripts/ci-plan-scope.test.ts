@@ -1097,6 +1097,8 @@ test("web_build_required skips non-runtime test, fixture, and doc edits while re
     "packages/ui/src/button.tsx",
     "packages/template-packs/src/content/packs/default/templates/advisor-agreement/README.md",
     "scripts/bundle-baseline.json",
+    "scripts/ci/web-startup-bundle-gates.sh",
+    ".github/actions/build-e2e-web/build.sh",
   ]) {
     expect(planWebBuild(file), file).toBe("true");
   }

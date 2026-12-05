@@ -7,6 +7,7 @@ import {
   type DesktopRegistryConfig,
   type DesktopRegistryDefaultFormat,
   type DesktopRegistrySearchResponse,
+  desktopTradeRegisterPreviewSchema,
 } from "@stll/api-contract/desktop-registry";
 import type {
   DesktopAccountIdentity,
@@ -118,6 +119,7 @@ const desktopRegistrySearchResponseSchema = v.object({
             v.maxLength(DESKTOP_REGISTRY_RENDERED_TEXT_MAX_LENGTH),
           ),
         ),
+        tradeRegister: v.optional(desktopTradeRegisterPreviewSchema),
       }),
     ),
     v.maxLength(100),

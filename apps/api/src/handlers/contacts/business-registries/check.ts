@@ -65,7 +65,7 @@ const bodySchema = v.object({
     v.pipe(
       v.picklist(SANCTIONS_COMPANY_ID_COUNTRIES),
       v.description(
-        "Country that issued the company ID: CZ (default), SK or PL. Use SK for Slovak tax checks. Supply taxId for Polish VAT.",
+        "Country that issued the company ID: CZ (default), SK, PL or GB. Use SK for Slovak tax checks. Supply taxId for Polish VAT.",
       ),
     ),
   ),

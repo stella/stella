@@ -148,6 +148,11 @@ const RECORDS: [Record; 9] = [
         Leaves::Never,
       ),
       field(
+        "scopedExclusions",
+        "Apps and title keywords that keep future matching windows at app name only.",
+        Leaves::Never,
+      ),
+      field(
         "ignoreCalls",
         "The member's choice not to detect calls.",
         Leaves::Never,
@@ -525,6 +530,13 @@ fn samples(kind: RecordKind) -> Vec<Value> {
       capture_details: true,
       app_name_only_apps: app("com.example.terminal", "Terminal"),
       browser_title_apps: app("com.google.chrome", "Chrome"),
+      scoped_exclusions: vec![
+        crate::activity_scoped_exclusions::ScopedExclusion::new(
+          &AppExclusion::new("com.microsoft.outlook", "Microsoft Outlook").unwrap(),
+          "Osobní",
+        )
+        .unwrap(),
+      ],
       ignore_calls: true,
       calendar_source: ActivityCalendarSource::Microsoft365,
       extra: std::collections::BTreeMap::new(),

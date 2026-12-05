@@ -1,0 +1,144 @@
+{
+  "items": [
+    {
+      "kind": "searchresults#company",
+      "description_identifier": [
+        "incorporated-on"
+      ],
+      "company_status": "active",
+      "date_of_creation": "1950-01-02",
+      "company_type": "plc",
+      "company_number": "99000001",
+      "address": {
+        "address_line_1": "Mercer Way",
+        "country": "United Kingdom",
+        "locality": "Linchester",
+        "postal_code": "ZZ99 1AA",
+        "premises": "Fenwick House, 1 Tanner Street"
+      },
+      "title": "HALLOWBY TRADING PLC",
+      "address_snippet": "Fenwick House, 1 Tanner Street, Mercer Way, Linchester, United Kingdom, ZZ99 1AA",
+      "description": "99000001 - Incorporated on 2 January 1950",
+      "links": {
+        "self": "/company/99000001"
+      },
+      "snippet": "HALLOWBY STORES (HOLDINGS) PUBLIC LIMITED COMPANY",
+      "matches": {
+        "snippet": []
+      }
+    },
+    {
+      "kind": "searchresults#company",
+      "description_identifier": [
+        "dissolved-on"
+      ],
+      "company_status": "dissolved",
+      "date_of_creation": "2021-03-08",
+      "date_of_cessation": "2024-09-17",
+      "company_type": "ltd",
+      "company_number": "99000004",
+      "address": {
+        "address_line_1": "4 Tanner Street",
+        "country": "England",
+        "locality": "Brindlecombe",
+        "postal_code": "ZZ99 2AA",
+        "premises": "Mercer Building"
+      },
+      "title": "99000004 LTD",
+      "address_snippet": "Mercer Building, 4 Tanner Street, Brindlecombe, England, ZZ99 2AA",
+      "description": "99000004 - Dissolved on 17 September 2024",
+      "links": {
+        "self": "/company/99000004"
+      },
+      "snippet": "HALLOWBY TRADING INTERNATIONAL LTD",
+      "matches": {
+        "snippet": []
+      }
+    },
+    {
+      "kind": "searchresults#company",
+      "description_identifier": [
+        "dissolved-on"
+      ],
+      "company_status": "dissolved",
+      "date_of_creation": "2004-05-12",
+      "date_of_cessation": "2023-02-28",
+      "company_type": "ltd",
+      "company_number": "99000005",
+      "address": {
+        "address_line_1": "Linden Place",
+        "locality": "Corringford",
+        "postal_code": "ZZ99 3AA",
+        "premises": "5"
+      },
+      "title": "HALLOWBY TRADING (FINANCE) LIMITED",
+      "address_snippet": "5 Linden Place, Corringford, ZZ99 3AA",
+      "description": "99000005 - Dissolved on 28 February 2023",
+      "links": {
+        "self": "/company/99000005"
+      },
+      "snippet": "",
+      "matches": {
+        "snippet": []
+      }
+    },
+    {
+      "kind": "searchresults#company",
+      "description_identifier": [
+        "closed"
+      ],
+      "company_status": "closed",
+      "date_of_creation": "2007-10-01",
+      "company_type": "uk-establishment",
+      "company_number": "BR999001",
+      "address": {
+        "locality": "Brindleford",
+        "postal_code": "ZZ99 4AA",
+        "premises": "Fenwick Branch House",
+        "region": "Fennel Road"
+      },
+      "title": "HALLOWBY TRADING (BRANCH) LIMITED",
+      "address_snippet": "Fenwick Branch House, Brindleford, Fennel Road, ZZ99 4AA",
+      "description": "BR999001 - Closed",
+      "links": {
+        "self": "/company/BR999001"
+      },
+      "snippet": "",
+      "matches": {
+        "snippet": []
+      }
+    },
+    {
+      "kind": "searchresults#company",
+      "description_identifier": [
+        "incorporated-on"
+      ],
+      "company_status": "active",
+      "date_of_creation": "2011-04-19",
+      "company_type": "ltd",
+      "company_number": "99000006",
+      "address": {
+        "address_line_1": "Mercer Way",
+        "country": "United Kingdom",
+        "locality": "Linchester",
+        "postal_code": "ZZ99 1AA",
+        "premises": "Fenwick House, 1 Tanner Street"
+      },
+      "title": "HALLOWBY TRADING PROPERTIES LIMITED",
+      "address_snippet": "Fenwick House, 1 Tanner Street, Mercer Way, Linchester, United Kingdom, ZZ99 1AA",
+      "description": "99000006 - Incorporated on 19 April 2011",
+      "links": {
+        "self": "/company/99000006"
+      },
+      "snippet": "",
+      "matches": {
+        "snippet": []
+      }
+    }
+  ],
+  "kind": "search#companies",
+  "page_number": 1,
+  "items_per_page": 20,
+  "total_results": 42,
+  "start_index": 0
+}

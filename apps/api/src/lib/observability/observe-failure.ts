@@ -88,6 +88,7 @@ export const FAILURE_CONTEXT_KEYS = [
   "step",
   "threadId",
   "tool",
+  "traceId",
   "userFileId",
   "versionId",
   // Stored vocabulary a reader did not declare (`block-type:sidebar`): parser

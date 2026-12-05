@@ -349,7 +349,6 @@ export const ensureRouteInfiniteQueryData = async <
     async () =>
       await withQueryReadObserver(
         new InfiniteQueryObserver(queryClient, {
-          getNextPageParam: () => undefined,
           ...routeQueryOptions(options),
           enabled: false,
         }),
