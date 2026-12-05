@@ -107,6 +107,10 @@
       "types": "./src/ingestion-cycle.ts",
       "import": "./src/ingestion-cycle.ts"
     },
+    "./unusable-answer": {
+      "types": "./src/unusable-answer.ts",
+      "import": "./src/unusable-answer.ts"
+    },
     "./provision-version-grammar": {
       "types": "./src/provision-version-grammar.ts",
       "import": "./src/provision-version-grammar.ts"
