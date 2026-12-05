@@ -34,6 +34,7 @@ import {
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { isUnusableAnswer } from "@stll/legal-atlas/unusable-answer";
 import { createTestClock } from "@stll/test-kit";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -1863,6 +1864,102 @@ describe("a listed item whose read stays unavailable", () => {
       ],
     ).toMatchObject({ consecutiveCycles: 3 });
   });
+
+  /** A KIO publisher answering the recorded pages, with a detail page per id. */
+  const kioPublisher = async (
+    detailOf: (id: string, recorded: string) => string,
+    contentOf: (id: string) => string | null,
+  ) => {
+    const listing = await fixtureText("pl-kio-listing-2025-09-01-p1.html");
+    const detail = await fixtureText("pl-kio-detail-30308.html");
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        const id = url.pathname.split("/").at(-1) ?? "";
+        if (url.pathname === "/Home/GetResults") {
+          return new Response(listing);
+        }
+        if (url.pathname.startsWith("/Home/Details/")) {
+          return new Response(detailOf(id, detail));
+        }
+        if (url.pathname.startsWith("/Home/ContentHtml/")) {
+          const content = contentOf(id);
+          return content === null
+            ? new Response(null, { status: 404 })
+            : new Response(content);
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+    return readPlKioListing(listing)?.rows ?? panic("Expected the listing");
+  };
+  /** A detail page that links its document but withholds the record's metrics. */
+  const unusableDetail = (recorded: string) =>
+    recorded.replaceAll("details-metrics", "details-withheld");
+  const UNAVAILABLE_DOCUMENT = "<h1>Przerwa techniczna</h1>";
+  /** The unusable-answer verdict a failed cycle carries, if any. */
+  const verdictOf = (
+    cycleResult: Awaited<ReturnType<typeof runSourceCycle>>,
+  ) =>
+    "unusableAnswer" in cycleResult ? cycleResult.unusableAnswer : undefined;
+
+  test.each([
+    { read: "an unusable detail page", unusable: true },
+    { read: "an unavailable document", unusable: false },
+  ])(
+    "a KIO cycle held on $read carries the unusable verdict only for an unusable answer",
+    async ({ unusable }) => {
+      resetPublisherGateFixtures();
+      const cursor = "2025-09:0+0";
+      const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+      await kioPublisher(
+        (_id, recorded) => (unusable ? unusableDetail(recorded) : recorded),
+        () => UNAVAILABLE_DOCUMENT,
+      );
+      const held = await runSourceCycle(sourceId);
+      expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+      const hold = orderedDocumentHoldState(
+        (await sourceState(sourceId)).config,
+      );
+      expect(hold?.marker).toMatchObject({ consecutiveCycles: 1 });
+      expect(hold?.marker.answerClassification).toBe(
+        unusable ? "unusable" : undefined,
+      );
+      expect(isUnusableAnswer(verdictOf(held))).toBe(unusable);
+    },
+  );
+
+  test.each([
+    { read: "an unusable detail page", unusable: true },
+    { read: "an unavailable document", unusable: false },
+  ])(
+    "a KIO canary read answered with $read carries the unusable verdict only for an unusable answer",
+    async ({ unusable }) => {
+      resetPublisherGateFixtures();
+      const cursor = "2025-09:0+0";
+      const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+      const rows = await kioPublisher(
+        (id, recorded) =>
+          unusable && id === "30317" ? unusableDetail(recorded) : recorded,
+        () => UNAVAILABLE_DOCUMENT,
+      );
+      await insertCanary({
+        sourceId,
+        documentId: "30317",
+        payload: rows[9],
+        createdAt: new Date("2025-09-03"),
+      });
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const held = await runSourceCycle(sourceId);
+        expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+        // The held document itself was only unavailable; the canary is read
+        // on the third cycle, and only its answer can be unusable.
+        expect(isUnusableAnswer(verdictOf(held))).toBe(
+          unusable && attempt === 3,
+        );
+      }
+    },
+  );
 
   test("real TK cycles keep an unusable case and escalate only after a stored ruling reads fully", async () => {
     resetPublisherGateFixtures();

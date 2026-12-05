@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { SQL } from "bun";
 import { describe, expect, it } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
@@ -9,9 +10,11 @@ import {
   getPgErrorCode,
   isPgConstraintError,
   isPgError,
+  isPgStatementTimeout,
   isTransientPgConnectionError,
   PG_DRIVER_ERROR,
   PG_ERROR,
+  pgCancellation,
   pgErrorFields,
 } from "./pg-error";
 
@@ -513,5 +516,66 @@ describe("isTransientPgConnectionError", () => {
     expect(lifecycleCodes).toContain(code);
     expect(failure.message).not.toContain("PostgresError");
     expect(isTransientPgConnectionError(failure)).toBe(true);
+  });
+});
+
+describe("pgCancellation", () => {
+  const cancelled = (
+    message: string,
+    errno: string = PG_ERROR.QUERY_CANCELED,
+  ) =>
+    new DrizzleQueryError(
+      "query failed",
+      [],
+      Object.assign(new Error(message), {
+        errno,
+        code: "ERR_POSTGRES_SERVER_ERROR",
+      }),
+    );
+  const TIMEOUT = "canceling statement due to statement timeout";
+  const REQUEST = "canceling statement due to user request";
+
+  it("tells a statement timeout from a cancel by request by the server's diagnostic", () => {
+    expect(pgCancellation(cancelled(TIMEOUT))).toBe("statement_timeout");
+    expect(isPgStatementTimeout(cancelled(TIMEOUT))).toBe(true);
+    expect(pgCancellation(cancelled(REQUEST))).toBe("user_request");
+    expect(isPgStatementTimeout(cancelled(REQUEST))).toBe(false);
+    // A localised or unknown diagnostic is never read as a timeout.
+    expect(pgCancellation(cancelled("Anweisung abgebrochen"))).toBe("unknown");
+    expect(isPgStatementTimeout(cancelled("Anweisung abgebrochen"))).toBe(
+      false,
+    );
+  });
+
+  it("reads the diagnostic below a Result wrapper, and never without 57014", async () => {
+    const wrapped = await Result.tryPromise(async () => {
+      throw cancelled(TIMEOUT);
+    });
+    expect(wrapped.isErr() && isPgStatementTimeout(wrapped.error)).toBe(true);
+    expect(pgCancellation(cancelled(TIMEOUT, PG_ERROR.CHECK_VIOLATION))).toBe(
+      undefined,
+    );
+    expect(isPgStatementTimeout(new Error(TIMEOUT))).toBe(false);
+  });
+
+  it("takes the diagnostic from the error carrying 57014, never a wrapper's text", async () => {
+    // A wrapper that repeats one diagnostic around a driver that reports the
+    // other: the driver decides, in both directions.
+    const timeoutWrappingRequest = new Error(TIMEOUT, {
+      cause: cancelled(REQUEST),
+    });
+    const requestWrappingTimeout = new Error(REQUEST, {
+      cause: cancelled(TIMEOUT),
+    });
+    expect(pgCancellation(timeoutWrappingRequest)).toBe("user_request");
+    expect(isPgStatementTimeout(timeoutWrappingRequest)).toBe(false);
+    expect(pgCancellation(requestWrappingTimeout)).toBe("statement_timeout");
+    expect(isPgStatementTimeout(requestWrappingTimeout)).toBe(true);
+    const wrapped = await Result.tryPromise(async () => {
+      throw timeoutWrappingRequest;
+    });
+    expect(wrapped.isErr() && pgCancellation(wrapped.error)).toBe(
+      "user_request",
+    );
   });
 });

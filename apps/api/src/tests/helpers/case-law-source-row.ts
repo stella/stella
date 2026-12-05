@@ -47,6 +47,8 @@ const defaultCaseLawSourceRow = () =>
     storedTotalNextRefreshAt: null,
     storedTotalHeldSince: null,
     storedTotalWarnedSlot: null,
+    storedTotalLastOutcome: null,
+    storedTotalLastOutcomeSince: null,
     createdAt: FIXED_TIMESTAMP,
     updatedAt: FIXED_TIMESTAMP,
   }) satisfies CaseLawSourceRow;

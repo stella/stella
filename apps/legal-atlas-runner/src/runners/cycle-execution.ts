@@ -101,6 +101,9 @@ export const executeIngestionCycle = async ({
           ...counts,
           outcome: result.outcome,
           stopKind: result.stopKind,
+          ...(result.unusableAnswer === undefined
+            ? {}
+            : { unusableAnswer: result.unusableAnswer }),
         },
       };
     default:

@@ -1,3 +1,4 @@
+// parser-output-unchanged: A held document records the page reader's unusable classification on its marker; parsed documents are unchanged.
 // parser-output-unchanged: Ordered document holds only annotate listing-only observations.
 import { Result } from "better-result";
 
@@ -10,7 +11,10 @@ import {
 } from "./adapter-fetch-error";
 import type { IngestionResult, OrderedDocumentHold } from "./ingestion-types";
 import type { OrderedDocumentHoldState } from "./ordered-document-hold-state";
-import { PublisherPageError } from "./publisher-page";
+import {
+  isUnusablePublisherAnswer,
+  PublisherPageError,
+} from "./publisher-page";
 import { PublisherRateLimitRefusalError } from "./publisher-transport-internal";
 import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "./read-outcome";
 
@@ -98,6 +102,9 @@ export const orderedDocumentFailure = ({
         ...(httpStatus === undefined ? {} : { status: httpStatus }),
         ...(retryAfter === undefined ? {} : { retryAfter }),
         ...(cooldownUntil === undefined ? {} : { cooldownUntil }),
+        ...(isUnusablePublisherAnswer(error)
+          ? { answerClassification: "unusable" as const }
+          : {}),
       },
     },
   };

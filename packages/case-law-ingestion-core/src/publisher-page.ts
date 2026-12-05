@@ -1,4 +1,5 @@
 // parser-output-unchanged: The checked reader classifies missing data and returns valid payload values unchanged.
+// parser-output-unchanged: The unusable-answer check reads the page reader's own classification and changes no read.
 // parser-output-unchanged: The shared classifier preserves accepted payloads and distinguishes failed reads by evidence.
 // parser-output-unchanged: expected payloads survive publisher interstitial markers.
 // parser-output-unchanged: the common publisher page classifier preserves accepted payloads.
@@ -197,6 +198,29 @@ export class PublisherPageError extends AdapterFetchError {
     return this.#classification;
   }
 }
+
+/** How far a wrapped failure is followed to the page reader's own error. */
+const MAX_CAUSE_DEPTH = 8;
+
+/**
+ * Whether the shared page reader read the publisher's answer and classified
+ * it as unusable, through any wrapping the failure gathered on its way. Only
+ * that reader decides; nothing else marks an answer unusable.
+ */
+export const isUnusablePublisherAnswer = (failure: unknown): boolean => {
+  let current = failure;
+  for (
+    let depth = 0;
+    depth < MAX_CAUSE_DEPTH && current instanceof Error;
+    depth += 1
+  ) {
+    if (current instanceof PublisherPageError) {
+      return current.classification === "unusable";
+    }
+    current = current.cause;
+  }
+  return false;
+};
 
 /** Preserve the checked page reason in the listed item's unavailable outcome. */
 export const unavailablePublisherPageCause = (
