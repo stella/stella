@@ -1466,3 +1466,63 @@ describe("MCP OAuth channel literal ownership", () => {
     ).toEqual([1, 2, 3, 4]);
   });
 });
+
+describe("unusable-answer verdict ownership", () => {
+  const owner = "packages/legal-atlas/src/unusable-answer.ts";
+  const specifier = "@stll/legal-atlas/unusable-answer";
+  const verdictEntry = () => {
+    const found = OWNERSHIP.find(({ id }) => id === "unusable-answer");
+    const enforcement = found?.enforcement;
+    if (!found || enforcement?.kind !== "import") {
+      throw new TypeError("The unusable-answer mint must be import-confined");
+    }
+    return { ...found, enforcement };
+  };
+
+  // timeout: Each of seven checks starts oxlint on a fresh temporary tree.
+  test("the real confinement rule rejects an outside import of the mint", async () => {
+    const confined = verdictEntry();
+    const source = [
+      `import { unusableAnswerVerdict } from "${specifier}";`,
+      `import * as verdicts from "${specifier}";`,
+      `export * from "${specifier}";`,
+      `const verdictModule = await import("${specifier}");`,
+    ].join("\n");
+    // The lint harness writes outside the repository: include the owner's
+    // absolute path so a path import resolves like a repository file.
+    const ruleOptionsForRoot = (root: string) => ({
+      entries: [
+        {
+          ...confined,
+          enforcement: {
+            ...confined.enforcement,
+            specifiers: [
+              ...confined.enforcement.specifiers,
+              `${root}/${owner}`,
+            ],
+          },
+        },
+      ],
+    });
+    for (const { path: sourcePath } of confined.enforcement.allowed) {
+      expect(
+        await lintSingleRule("confine-owner", source, {
+          ruleOptionsForRoot,
+          sourcePath,
+        }),
+      ).toEqual([]);
+    }
+    for (const sourcePath of [
+      "apps/legal-atlas-runner/src/runners/cycle-progress.ts",
+      "apps/api/src/handlers/case-law/ingestion/pipeline.ts",
+      "packages/legal-atlas/src/provision-profile-checked.ts",
+    ]) {
+      expect(
+        await lintSingleRule("confine-owner", source, {
+          ruleOptionsForRoot,
+          sourcePath,
+        }),
+      ).toEqual([1, 2, 3, 4]);
+    }
+  }, 60_000);
+});

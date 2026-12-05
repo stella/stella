@@ -278,9 +278,7 @@ const generateFieldText = async (
       serviceTier: "standard",
       temperature: undefined,
     }),
-    ...(input.aiAnalytics
-      ? { middleware: [input.aiAnalytics.middleware] }
-      : {}),
+    analytics: input.aiAnalytics,
     ...(input.skillTools
       ? {
           tools: chatToolMapToArray(input.skillTools),
@@ -316,9 +314,7 @@ const generateFieldObject = async <TSchema extends v.GenericSchema>(
       serviceTier: "standard",
       temperature: undefined,
     }),
-    ...(input.aiAnalytics
-      ? { middleware: [input.aiAnalytics.middleware] }
-      : {}),
+    analytics: input.aiAnalytics,
     ...(input.skillTools
       ? {
           tools: chatToolMapToArray(input.skillTools),

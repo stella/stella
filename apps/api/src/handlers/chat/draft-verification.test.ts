@@ -21,10 +21,10 @@ import {
 } from "@/api/handlers/chat/draft-verification";
 import { createDraftVerifierGenerate } from "@/api/handlers/chat/draft-verification-model";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
-import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { generateTanStackChatObject } from "@/api/lib/tanstack-ai-generate";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { openTestSend } from "@/api/tests/helpers/provider-send";
 import {
   installRecordingLogger,
   type RecordingLogger,
@@ -403,9 +403,11 @@ describe("the draft check's model call", () => {
     const generate = createDraftVerifierGenerate({
       model,
       admission,
-      analytics: asTestRaw<TanStackAIAnalyticsCallbacks>({
-        middleware: usageMiddleware,
-      }),
+      analytics: {
+        captureUnsentEnd: () => undefined,
+        openRequest: () => undefined,
+        middlewareFor: () => usageMiddleware,
+      },
       turnBudget: budgetMiddleware,
       caching: { enabled: false, reason: "org-disabled" },
       tenantWorkspaceIds: [TENANT],
@@ -430,7 +432,10 @@ describe("the draft check's model call", () => {
     expect(call?.model).toBe(model);
     expect(call?.admission).toBe(admission);
     expect(call?.outputSchema).toBe(draftVerifierOutputSchema);
-    expect(call?.middleware).toEqual([usageMiddleware, budgetMiddleware]);
+    expect(call?.analytics?.middlewareFor(openTestSend().attempt)).toBe(
+      usageMiddleware,
+    );
+    expect(call?.middleware).toEqual([budgetMiddleware]);
     // No raw tenant id reaches the provider.
     expect(JSON.stringify(call?.messages)).not.toContain(TENANT);
   });

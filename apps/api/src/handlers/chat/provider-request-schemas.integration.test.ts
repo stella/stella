@@ -217,7 +217,6 @@ const REQUEST_OPTION_COVERAGE = {
     neverSent: "Stella's capability owner sets native modelOptions instead.",
   },
   repairToolInput: { neverSent: NOT_SET_BY_CHAT },
-  retry: { neverSent: NOT_SET_BY_CHAT },
   resume: { covered: "The continuation after the approval." },
   runId: { neverSent: "The engine's own run identity." },
   state: { neverSent: NOT_SET_BY_CHAT },
