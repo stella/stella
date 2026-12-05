@@ -5,7 +5,11 @@ import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
-import { API_TEST_PRELOADS, apiTestPreloadFiles } from "./test-preloads";
+import {
+  API_TEST_PRELOADS,
+  apiTestPreloadFiles,
+  bunfigTestPreloads,
+} from "./test-preloads";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const API_TEST_TREE = "apps/api/src/tests/";
@@ -515,6 +519,29 @@ const preloadFinding = ({
     }
   }
 };
+
+describe("bunfig [test] preloads", () => {
+  test("reads a multi-line array of double-quoted entries", () => {
+    expect(
+      bunfigTestPreloads(
+        '[install]\nauto = "disable"\n\n[test]\n# hooks first\npreload = [\n  "./a.ts", # first\n  "./b.ts",\n]\n',
+      ),
+    ).toEqual(["./a.ts", "./b.ts"]);
+    expect(bunfigTestPreloads('[install]\nauto = "disable"\n')).toEqual([]);
+  });
+
+  test("refuses entries it cannot read rather than dropping them", () => {
+    expect(() => bunfigTestPreloads("[test]\npreload = ['./a.ts']\n")).toThrow(
+      "write it as a plain double-quoted string",
+    );
+    expect(() =>
+      bunfigTestPreloads("[test]\npreload = [\"./a.ts\", './b.ts']\n"),
+    ).toThrow("./b.ts");
+    expect(() => bunfigTestPreloads('[test]\npreload = "./a.ts"\n')).toThrow(
+      "cannot parse",
+    );
+  });
+});
 
 describe("API test preload registry", () => {
   const registered = new Set([

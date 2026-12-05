@@ -28,10 +28,12 @@ export type ApiTestPreload = keyof typeof API_TEST_PRELOADS;
 const API_ROOT = "apps/api";
 
 /**
- * The `[test]` preloads a bunfig lists. A list this reader cannot parse
- * panics: skipping it would ban writes in a preload the runner loads.
+ * The `[test]` preloads a bunfig lists. It reads an array of plain
+ * double-quoted strings and panics on any other TOML form (a literal
+ * `'...'` string, an escape, a bare string): skipping an entry would ban
+ * writes in a preload the runner loads.
  */
-const bunfigTestPreloads = (source: string): string[] => {
+export const bunfigTestPreloads = (source: string): string[] => {
   const lines = source.split("\n").map((line) => {
     const comment = line.indexOf("#");
     return (comment === -1 ? line : line.slice(0, comment)).trim();
@@ -56,10 +58,23 @@ const bunfigTestPreloads = (source: string): string[] => {
       `${API_ROOT}/bunfig.toml lists [test] preloads this reader cannot parse`,
     );
   }
-  return Array.from(
-    value.slice(open + 1, close).matchAll(/"([^"]+)"/gu),
-    ([, entry]) => entry ?? panic("A matched preload has an entry"),
-  );
+  return value
+    .slice(open + 1, close)
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "")
+    .map((entry) => {
+      const inner = entry.slice(1, -1);
+      return entry.length > 2 &&
+        entry.startsWith('"') &&
+        entry.endsWith('"') &&
+        !inner.includes('"') &&
+        !inner.includes("\\")
+        ? inner
+        : panic(
+            `${API_ROOT}/bunfig.toml lists the [test] preload ${entry}, which this reader cannot parse; write it as a plain double-quoted string`,
+          );
+    });
 };
 
 /** Every API test preload, bunfig's and the registry's, repository-relative. */
