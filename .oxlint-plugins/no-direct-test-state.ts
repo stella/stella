@@ -58,6 +58,58 @@ const API_TEST_PRELOAD_FILES = apiTestPreloadFiles();
 const ENVIRONMENT_HOSTS = new Set(["process", "Bun"]);
 const ENVIRONMENT_HOST_MODULES = new Set(["node:process", "process", "bun"]);
 
+type BindingSource = {
+  expression: unknown;
+  /** Property names from `expression` to the binding; null for an array slot. */
+  keys: readonly (string | null)[];
+};
+
+/**
+ * What a binding identifier takes its value from: a default on the way out of
+ * its pattern, then the declaration's or assignment's right-hand side. A
+ * parameter without a default, a loop target or a catch binding has none.
+ */
+const bindingSources = (identifier: ESTree.Node): BindingSource[] => {
+  const sources: BindingSource[] = [];
+  const keys: (string | null)[] = [];
+  let node: ESTree.Node = identifier;
+  for (let parent = node.parent; parent !== null; parent = node.parent) {
+    if (parent.type === "AssignmentPattern") {
+      if (parent.left === node) {
+        sources.push({ expression: parent.right, keys: [...keys] });
+      }
+    } else if (parent.type === "Property" && parent.value === node) {
+      keys.unshift(getPropertyName(parent.key));
+    } else if (parent.type === "ArrayPattern") {
+      keys.unshift(null);
+    } else if (parent.type === "VariableDeclarator") {
+      return parent.id === node
+        ? [...sources, { expression: parent.init, keys }]
+        : sources;
+    } else if (parent.type === "AssignmentExpression") {
+      return parent.left === node
+        ? [...sources, { expression: parent.right, keys }]
+        : sources;
+    } else if (
+      parent.type !== "ObjectPattern" &&
+      parent.type !== "RestElement"
+    ) {
+      return sources;
+    }
+    node = parent;
+  }
+  return sources;
+};
+
+/** Every value a variable is declared or later assigned with. */
+const sourcesOf = (variable: Variable) =>
+  [
+    ...variable.defs.map((definition) => definition.name),
+    ...variable.references
+      .filter((reference) => reference.isWrite())
+      .map((reference) => reference.identifier),
+  ].flatMap((binding) => bindingSources(binding));
+
 const createStateResolver = (context: ScopeContext & FilenameContext) => {
   const variableOf = (node: unknown) =>
     isIdentifierReference(node) ? resolveVariable(context, node) : null;
@@ -88,13 +140,9 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
         return false;
       }
       seen.add(variable);
-      return (
-        isEnvironmentHost(stableInitializer(variable), new Set(seen)) ||
-        variable.references.some(
-          (reference) =>
-            reference.isWrite() &&
-            isEnvironmentHost(reference.writeExpr, new Set(seen)),
-        )
+      return sourcesOf(variable).some(
+        ({ expression, keys }) =>
+          keys.length === 0 && isEnvironmentHost(expression, new Set(seen)),
       );
     }
     const property = memberPropertyName(node);
@@ -133,31 +181,10 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
       return false;
     }
     seen.add(variable);
-    const definition = variable.defs.at(0);
-    if (definition?.node.type !== "VariableDeclarator") {
-      return false;
-    }
-    const declaration = definition.node;
-    if (declaration.id.type === "Identifier") {
-      return (
-        isState(declaration.init, new Set(seen)) ||
-        variable.references.some(
-          (reference) =>
-            reference.isWrite() && isState(reference.writeExpr, new Set(seen)),
-        )
-      );
-    }
-    if (declaration.id.type !== "ObjectPattern") {
-      return false;
-    }
-    return declaration.id.properties.some(
-      (property) =>
-        property.type === "Property" &&
-        isIdentifierReference(property.value) &&
-        property.value.name === node.name &&
-        ((getPropertyName(property.key) === "env" &&
-          isEnvironmentHost(declaration.init)) ||
-          isState(declaration.init, new Set(seen))),
+    return sourcesOf(variable).some(
+      ({ expression, keys }) =>
+        isState(expression, new Set(seen)) ||
+        (keys.at(0) === "env" && isEnvironmentHost(expression)),
     );
   };
 

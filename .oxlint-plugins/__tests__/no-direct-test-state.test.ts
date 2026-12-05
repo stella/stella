@@ -102,6 +102,28 @@ describe(RULE, () => {
     });
   });
 
+  test("follows parameter defaults, destructuring defaults and assignments", async () => {
+    expect(
+      await lint(
+        [
+          "const configure = (environment = process.env) => {",
+          '  environment["DATABASE_URL"] = "x";',
+          "};",
+          "function viaBun(environment = Bun.env) {",
+          '  environment.A = "x";',
+          "}",
+          'const destructured = ({ environment = process.env } = {}) => { environment.A = "x"; };',
+          'const [listed = process.env] = [];\nlisted.A = "x";',
+          'const { nested: { env: deep } = process } = {};\ndeep.A = "x";',
+          'const reassigned = (environment) => { environment = process.env; environment.A = "x"; };',
+          'let later;\n({ env: later } = process);\nlater.A = "x";',
+          'const host = (owner = process) => { owner.env.A = "x"; };',
+          'import { env } from "@/api/env";\nconst parsed = (config = env) => { config.USE_MOCK_AI = true; };',
+        ].join("\n"),
+      ),
+    ).toEqual([2, 5, 7, 9, 11, 12, 15, 16, 18]);
+  });
+
   test("accepts reads, fixture calls, unrelated objects and shadowed names", async () => {
     expect(
       await lint(

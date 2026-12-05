@@ -36,7 +36,7 @@ if (
   delete process.env["DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER"];
 }
 
-configureTestDatabaseEnvironment();
+configureTestDatabaseEnvironment(process.env);
 // The API suites and the tooling that loads the API graph (catalog export,
 // route guards) exercise local development capabilities, which require an
 // explicit runtime opt-in. `bun test` already sets NODE_ENV=test. A test of
