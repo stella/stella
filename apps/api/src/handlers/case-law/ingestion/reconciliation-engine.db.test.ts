@@ -694,11 +694,11 @@ test("a walk dates the whole source's total by when its listing finished", async
     })
     .from(caseLawSources)
     .where(eq(caseLawSources.id, sourceId));
+  const listingDate = listedAt ?? panic("expected the listing to be read");
   // The walk read the clock again after the listing, so a later date was
   // there to take.
-  expect(listedAt).toBeDefined();
   expect(readings).toBeGreaterThan((readingsAtLastPage ?? readings) + 1);
-  expect(row).toEqual({ asOf: listedAt, readAt: listedAt });
+  expect(row).toEqual({ asOf: listingDate, readAt: listingDate });
 });
 
 test("a walk ingests no more than the unit's slice budget and defers the rest", async () => {
