@@ -261,6 +261,44 @@ describe("room authority", () => {
     expect(redis.leases.has(LEASE_KEY)).toBe(false);
   });
 
+  test("a room stopped as its renewal wakes never asks for the lease again", async () => {
+    const clock = createTestClock();
+    const redis = createLeaseRedis();
+    let stopped: Promise<void> | undefined;
+    const authorities = track(
+      createRoomAuthorities({
+        clock: {
+          monotonic: clock.monotonic,
+          // A stop that lands after the renewal wakes, before it is sent.
+          sleep: async (milliseconds, options) => {
+            await clock.sleep(milliseconds, options);
+            if (milliseconds === 30 && stopped === undefined) {
+              stopped = authorities.stop(ROOM.roomName);
+            }
+          },
+        },
+        coordination: redisCoordination(redis),
+        leaseDriftMs: 50,
+        leaseRenewMs: 30,
+        leaseTtlMs: 150,
+      }),
+    );
+
+    const started = await authorities.start({
+      ...ROOM,
+      doc: new Y.Doc(),
+      seedDocx: SEED_DOCX,
+    });
+    expect(started.unwrap()).toBe("serving");
+    await clock.advance(30);
+    await stopped;
+
+    expect(stopped).toBeDefined();
+    expect(redis.calls).toEqual(["acquire", "release"]);
+    expect(redis.leases.has(LEASE_KEY)).toBe(false);
+    expect(clock.pendingSleepers()).toBe(0);
+  });
+
   test("a renewed lease keeps its authority serving", async () => {
     const clock = createTestClock();
     const redis = createLeaseRedis();

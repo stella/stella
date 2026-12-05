@@ -240,6 +240,12 @@ const keepLease = async ({
       );
   };
   const renew = async () => {
+    // Every request for the lease leaves here. A retired room asks no more:
+    // its release may have run already, and a later grant would keep the
+    // lease for a room that no longer runs.
+    if (room.retired.signal.aborted) {
+      return;
+    }
     const requestedAt = clock.monotonic();
     const acquired = await Result.tryPromise({
       try: async () =>
