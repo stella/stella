@@ -1179,21 +1179,28 @@ export const classifyCorpusReadFailure = (
  * Whether a corpus read failed for good: a member the store does not serve,
  * a stored copy that failed validation, or an object the store no longer
  * holds. Reading again gives the same answer until the row is stored again.
+ * Only an error that says so counts: a cause chain that is cyclic or deeper
+ * than the walk follows proves nothing, so it is not permanent.
  */
 export const corpusReadFailureIsPermanent = (error: unknown): boolean => {
-  const failure = classifyCorpusReadFailure(error);
-  if (failure.kind === "unserved" || failure.kind === "invalid") {
-    return true;
-  }
+  const seen = new Set<unknown>();
   let current: unknown = error;
   for (
     let depth = 0;
-    depth < MAX_REJECTION_CAUSE_DEPTH && current !== undefined;
+    depth < MAX_REJECTION_CAUSE_DEPTH &&
+    current !== undefined &&
+    current !== null &&
+    !seen.has(current);
     depth += 1
   ) {
-    if (isMissingCorpusObjectError(current)) {
+    if (
+      CorpusMemberTombstonedError.is(current) ||
+      StoredCorpusValidationError.is(current) ||
+      isMissingCorpusObjectError(current)
+    ) {
       return true;
     }
+    seen.add(current);
     current = causeOf(current);
   }
   return false;

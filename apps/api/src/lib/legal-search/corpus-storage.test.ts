@@ -743,12 +743,25 @@ describe("classifyCorpusReadFailure", () => {
       permanent: false,
     },
     {
-      name: "a defect in the read",
-      error: wrapped(new Error("defect")),
+      name: "an unclassified read failure",
+      error: wrapped(new Error("read failed")),
+      permanent: false,
+    },
+    {
+      name: "a failure behind a cause chain deeper than the walk",
+      error: wrappedTimes(new Error("read failed"), 40),
       permanent: false,
     },
   ])("calls $name permanent: $permanent", ({ error, permanent }) => {
     expect(corpusReadFailureIsPermanent(error)).toBe(permanent);
+  });
+
+  test("a cyclic cause chain is not permanent", () => {
+    const first = new Error("read failed");
+    const second = new Error("read failed again", { cause: first });
+    Object.assign(first, { cause: second });
+    expect(classifyCorpusReadFailure(second).kind).toBe("unserved");
+    expect(corpusReadFailureIsPermanent(second)).toBe(false);
   });
 
   test("a cyclic cause chain is not served", () => {
