@@ -55,6 +55,7 @@ const FIXTURE_COVERAGE: Readonly<
   "cz-uohs": RECORDED,
   "cz-us": RECORDED,
   "eu-ecj": RECORDED,
+  "coe-echr": RECORDED,
   "hu-bhgy": RECORDED,
   "pl-courts": RECORDED,
   "pl-kio": RECORDED,

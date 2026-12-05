@@ -200,6 +200,10 @@ import {
   refreshLegislationFacetsTask,
 } from "@/api/lib/scheduler/tasks/legislation-facet-refresh";
 import {
+  RECOUNT_LIBRARY_USAGE_TASK,
+  recountLibraryUsage,
+} from "@/api/lib/scheduler/tasks/library-usage-recount";
+import {
   RECONCILE_LIST_VERIFICATION_RUNS_TASK,
   reconcileListVerificationRuns,
 } from "@/api/lib/scheduler/tasks/list-verification-run-reconcile";
@@ -301,6 +305,7 @@ const noopTask: SchedulerTask = ({ logger }) => {
 const SCHEDULER_TASKS = {
   [ERASE_HOSTED_CUSTOMERS_TASK]: eraseHostedCustomers,
   [DELETE_KEPT_TRANSCRIPTS_TASK]: deleteKeptTranscripts,
+  [RECOUNT_LIBRARY_USAGE_TASK]: recountLibraryUsage,
   [SWEEP_REQUEST_RECEIPTS_TASK]: sweepRequestReceipts,
   [RECONCILE_CLAIMED_ERASURES_TASK]: reconcileClaimedErasuresTask,
   [RECONCILE_PUBLISHER_REMOVALS_TASK]: reconcilePublisherRemovalsTask,

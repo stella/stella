@@ -1,3 +1,4 @@
+// parser-output-unchanged: The HUDOC publisher gate leaves the existing publishers' pacing policies unchanged.
 // parser-output-unchanged: Polish VAT and KRS reserve new source-specific request slots. Existing case-law adapters keep their request budgets and parse the same payloads.
 // parser-output-unchanged: the Finanční správa and Ministry of the Interior gate entries are new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -335,6 +336,11 @@ export const PUBLISHER_GATES = {
     publisher: "EUREKA",
     intervalMs: 1000,
     hosts: ["eureka.mf.gov.pl"],
+  },
+  "hudoc-echr": {
+    publisher: "HUDOC",
+    intervalMs: 3000,
+    hosts: ["hudoc.echr.coe.int"],
   },
   /** publications.europa.eu, both the SPARQL endpoint and Cellar. */
   "cellar-eu": {

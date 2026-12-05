@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import * as v from "valibot";
 
+import { parseCaseLawDecisionPath } from "@stll/api-contract/case-law-decision-route";
+import { searchHistoryPathCountry } from "@stll/api-contract/search-history-identity";
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 
@@ -10,6 +13,8 @@ import { toSafeId } from "@/api/lib/branded-types";
 import {
   canonicalSearchHistoryEntry,
   prepareSearchHistoryRows,
+  searchHistoryCountrySchema,
+  searchHistoryEntryInputSchema,
   toSearchHistoryEntryResponse,
 } from "./entries";
 
@@ -23,6 +28,30 @@ const owner = {
 };
 
 describe("search history normalization", () => {
+  test("rejects a corpus jurisdiction that search history cannot store", () => {
+    expect(v.is(searchHistoryCountrySchema, "EU")).toBe(true);
+    expect(v.is(searchHistoryCountrySchema, "COE")).toBe(false);
+    expect(
+      v.is(searchHistoryEntryInputSchema, {
+        kind: "search",
+        query: "access to court",
+        country: "COE",
+      }),
+    ).toBe(false);
+
+    const path = "/law/coe/cases/echr/veleris-metallurgie-v-france";
+    expect(parseCaseLawDecisionPath(path)?.country).toBe("coe");
+    expect(searchHistoryPathCountry(path)).toBeNull();
+    expect(
+      canonicalSearchHistoryEntry({
+        kind: "decision",
+        documentId: "001-274632",
+        title: "Veleris Métallurgie v. France",
+        path,
+      }),
+    ).toBeNull();
+  });
+
   test("case, canonical Unicode, and whitespace variants deduplicate", () => {
     const accented = "Řízení\u00a0 O   NÁHRADĚ  ŠKODY";
     const decomposed = normalizeUnicode("  řízení o náhradě škody  ", "NFD");

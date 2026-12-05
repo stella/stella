@@ -1,0 +1,5 @@
+{
+  "add-column": "Two nullable columns without defaults on case_law_sources, a table of a few dozen source rows: catalog-only additions that rewrite no rows, under a one-second lock timeout and a five-second statement timeout.",
+  "add-constraint": "The outcome CHECKs on case_law_sources and the widened pause-reason CHECK on case_law_ingestion_events are added NOT VALID, so neither scans a row; each takes its brief lock under a one-second lock timeout and a five-second statement timeout.",
+  "drop-constraint": "The pause-reason CHECK on case_law_ingestion_events is dropped and re-added NOT VALID in the same statement, a catalog-only change under a one-second lock timeout and a five-second statement timeout."
+}

@@ -214,8 +214,8 @@ const pricedAnalytics = (
     const bound = inner.forModel(model);
     return {
       ...pricedAnalytics(bound, phase, startedAt),
-      middleware: {
-        ...bound.middleware,
+      middlewareFor: (attempt) => ({
+        ...bound.middlewareFor(attempt),
         onUsage: (ctx, usage: TokenUsage) => {
           const prompt = normalizeProviderPromptTokens({
             provider: model.provider,
@@ -243,7 +243,7 @@ const pricedAnalytics = (
           // Not passed on: production's hook meters usage into the
           // database, which this eval does not have; it prices it above.
         },
-      },
+      }),
     };
   },
 });

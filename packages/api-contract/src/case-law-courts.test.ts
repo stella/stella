@@ -9,6 +9,7 @@ import type { RegisteredCourt } from "./case-law-courts";
 import { SK_COURT_TIERS } from "./sk-court-tiers";
 
 const COUNTRY_BY_ECLI_JURISDICTION = new Map([
+  ["CE", "COE"],
   ["CZ", "CZE"],
   ["SK", "SVK"],
   ["EU", "EU"],

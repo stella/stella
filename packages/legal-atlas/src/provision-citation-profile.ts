@@ -122,6 +122,11 @@ export const PROVISION_CITATION_ADMISSION = {
     reason: "BRA: no provision citation profile has been written.",
     statedOn: "2026-12-01",
   },
+  COE: {
+    state: "no-profile",
+    reason: "COE: no provision citation profile has been written.",
+    statedOn: "2026-12-02",
+  },
   CZE: { state: "admitted", statedOn: "2026-12-01" },
   EU: {
     state: "no-profile",

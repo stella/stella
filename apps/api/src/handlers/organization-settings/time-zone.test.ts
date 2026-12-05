@@ -41,6 +41,8 @@ type StoredSettings = {
 type Capture = {
   safeDb: SafeDb;
   writes: () => Record<string, unknown>[];
+  /** Updates outside the settings upsert: usage counts marked due. */
+  usageMarks: () => number;
 };
 
 /**
@@ -49,8 +51,16 @@ type Capture = {
  */
 const capturingDb = (stored: StoredSettings): Capture => {
   const writes: Record<string, unknown>[] = [];
+  let usageMarks = 0;
   const rows = [stored];
   const tx = asTestRaw<Transaction>({
+    update: () => ({
+      set: () => ({
+        where: async () => {
+          usageMarks += 1;
+        },
+      }),
+    }),
     select: settingsSelectFixture(() =>
       rows.map((row) => ({ organizationId, ...row })),
     ),
@@ -71,6 +81,7 @@ const capturingDb = (stored: StoredSettings): Capture => {
   return {
     safeDb: async (operation) => Result.ok(await operation(tx)),
     writes: () => writes,
+    usageMarks: () => usageMarks,
   };
 };
 
@@ -98,7 +109,7 @@ const updateOverRest = async ({
       ...(now === undefined ? {} : { now }),
     }),
   );
-  return { result, writes: db.writes(), audits };
+  return { result, writes: db.writes(), usageMarks: db.usageMarks(), audits };
 };
 
 const mcpContext = (
@@ -160,13 +171,15 @@ const updateOverMcp = async ({
 
 describe("organization time zone setting", () => {
   test("stores the tz database's spelling and audits the change", async () => {
-    const { result, writes, audits } = await updateOverRest({
+    const { result, writes, usageMarks, audits } = await updateOverRest({
       body: { timeZone: " europe/prague " },
     });
 
     const echoed: Record<string, unknown> = result.unwrap();
     expect(echoed).toEqual({ timeZone: "Europe/Prague" });
     expect(writes).toEqual([{ timeZone: "Europe/Prague" }]);
+    // The zone decides every usage count's window: they are marked due.
+    expect(usageMarks).toBe(1);
     expect(audits).toMatchObject([
       { changes: { timeZone: { old: null, new: "Europe/Prague" } } },
     ]);

@@ -20,7 +20,8 @@ describe("turn prompt source requirements", () => {
       const result = await loadTurnPromptSources({
         requestedSkills: {
           type: "required",
-          load: async () => Result.ok("Requested skill content"),
+          load: async () =>
+            Result.ok({ section: "Requested skill content", uses: [] }),
         },
         connectorCatalog: {
           type: "optional",
@@ -34,7 +35,7 @@ describe("turn prompt source requirements", () => {
       });
       expect(result).toEqual(
         Result.ok({
-          requestedSkillsPrompt: "Requested skill content",
+          requestedSkills: { section: "Requested skill content", uses: [] },
           connectableConnectors: undefined,
         }),
       );

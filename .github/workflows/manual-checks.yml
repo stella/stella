@@ -52,14 +52,14 @@ jobs:
           fi
 
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           fetch-depth: 0
           persist-credentials: false
           submodules: true
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -85,7 +85,7 @@ jobs:
           fi
 
       - name: Turbo remote cache
-        uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e # v2.5.2
+        uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
 

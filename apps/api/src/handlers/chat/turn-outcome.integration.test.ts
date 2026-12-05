@@ -21,7 +21,7 @@ import { env } from "@/api/env";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { CHAT_TURN_INTERACTION_TYPES } from "@/api/handlers/chat/chat-turn-state";
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
-import getSuggestedPrompts from "@/api/handlers/chat/get-suggested-prompts";
+import { createGetSuggestedPrompts } from "@/api/handlers/chat/get-suggested-prompts";
 import { runSubagent } from "@/api/handlers/chat/subagent-runner";
 import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { generateThreadRecapText } from "@/api/handlers/chat/thread-recap";
@@ -51,6 +51,7 @@ import type { OracleViolation } from "@/api/tests/helpers/chat-oracles";
 import { createPromptPrefixLedger } from "@/api/tests/helpers/chat-prompt-prefix";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
 import { TURN_STATUS_CLAIM } from "@/api/tests/helpers/chat-turn-outcome";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -111,6 +112,9 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import { withQueryLogger } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+// The cloud answers: these tests drive what a call site sends to it.
+const getSuggestedPrompts = createGetSuggestedPrompts(cloudOnlyCompletionDeps);
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -703,6 +707,7 @@ const SURFACE_SHOWS = {
     const threadId = await seedThread();
     const [first, second] = chatMessagesOf(TRANSCRIPT);
     await generateThreadTitle({
+      completionDeps: cloudOnlyCompletionDeps,
       indexThread: async () => await Promise.resolve(),
       initialTitle: INITIAL_TITLE,
       messages: [
@@ -728,6 +733,7 @@ const SURFACE_SHOWS = {
   },
   "thread-recap": async (orgAIConfig) => {
     const outcome = await generateThreadRecapText({
+      completion: cloudOnlyCompletionDeps(),
       messages: chatMessagesOf(TRANSCRIPT),
       organizationId: ids.orgA,
       admission: testModelAdmission(ids.orgA),

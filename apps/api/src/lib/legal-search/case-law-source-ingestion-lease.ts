@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 
 import { sleep } from "@stll/concurrency/sleep";
 import { Temporal } from "@stll/time";
@@ -103,28 +103,16 @@ export const acquireCaseLawSourceIngestionLease = async ({
     return null;
   }
 
-  const renewLeaseTx = async (tx: Transaction) => {
-    // audit: skip — renews ephemeral ownership without domain mutation
-    const renewed = await tx
-      .update(caseLawSources)
-      .set({
-        ingestionLeaseExpiresAt: nextLeaseExpiry(),
-        updatedAt: sql`${caseLawSources.updatedAt}`,
-      })
-      .where(
-        and(
-          eq(caseLawSources.id, sourceId),
-          eq(caseLawSources.ingestionLeaseToken, leaseToken),
-          eq(caseLawSources.ingestionLeasePurpose, purpose),
-          sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
-        ),
-      )
-      .returning({ id: caseLawSources.id });
-    return renewed.at(0);
-  };
-
   const beforeDatabaseMark = async (): Promise<void> => {
-    const renewed = await scopedDb(renewLeaseTx);
+    const renewed = await scopedDb(
+      async (tx) =>
+        await writeCaseLawSourceLeaseRenewal(tx, {
+          sourceId,
+          leaseToken,
+          purpose,
+          action: "renew",
+        }),
+    );
     if (!renewed) {
       throw new ConcurrentModificationError({
         message: SOURCE_LEASE_LOSS_MESSAGE.rejected,
@@ -187,6 +175,46 @@ export const withCaseLawSourceIngestionLease = async <T>(
   }
 };
 
+/**
+ * Write lease bookkeeping with the unexpired token. A fenced recovery can
+ * spend the listing proof here without changing the heartbeat's expiry.
+ */
+export const writeCaseLawSourceLeaseRenewal = async (
+  tx: Transaction,
+  {
+    sourceId,
+    leaseToken,
+    purpose,
+    action,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    leaseToken: SafeId<"caseLawSourceIngestionLease">;
+    purpose: CaseLawSourceLeasePurpose;
+    action: "renew" | "consume-listing-proof";
+  },
+): Promise<boolean> => {
+  const consume = action === "consume-listing-proof";
+  // audit: skip — renews ownership or spends internal recovery bookkeeping
+  const updated = await tx
+    .update(caseLawSources)
+    .set({
+      ingestionLeaseExpiresAt: consume ? undefined : nextLeaseExpiry(),
+      lastCompleteListingAt: consume ? null : undefined,
+      updatedAt: consume ? undefined : sql`${caseLawSources.updatedAt}`,
+    })
+    .where(
+      and(
+        eq(caseLawSources.id, sourceId),
+        eq(caseLawSources.ingestionLeaseToken, leaseToken),
+        eq(caseLawSources.ingestionLeasePurpose, purpose),
+        sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
+        consume ? isNotNull(caseLawSources.lastCompleteListingAt) : undefined,
+      ),
+    )
+    .returning({ id: caseLawSources.id });
+  return updated.length === 1;
+};
+
 const SOURCE_LEASE_RENEWAL_MARGIN_MS = 60_000;
 const SOURCE_LEASE_RENEWAL_TIMEOUT_MS = 60_000;
 
@@ -208,7 +236,7 @@ type RenewingSourceLeaseOptions = AcquireCaseLawSourceIngestionLeaseOptions & {
 
 export type RenewingCaseLawSourceIngestionLease = Pick<
   CaseLawSourceIngestionLease,
-  "beforeDatabaseMark" | "leaseToken"
+  "beforeDatabaseMark" | "leaseToken" | "source"
 > & {
   beforePublisherRequest: () => Promise<void>;
   fencedDb: ScopedDb;
@@ -384,6 +412,7 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
           sourceId: options.sourceId,
         }),
       leaseToken: claimed.leaseToken,
+      source: claimed.source,
     };
 
     const heartbeat = async (): Promise<void> => {

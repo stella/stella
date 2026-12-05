@@ -1,7 +1,30 @@
-import { convertSchemaToJsonSchema, EventType } from "@tanstack/ai";
-import type { AnyTextAdapter, StreamChunk } from "@tanstack/ai";
-import { Panic, Result, TaggedError, UnhandledException } from "better-result";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  convertSchemaToJsonSchema,
+  EventType,
+  toolDefinition,
+} from "@tanstack/ai";
+import type {
+  AdapterYieldChunk,
+  AnyTextAdapter,
+  StreamChunk,
+  TokenUsage,
+} from "@tanstack/ai";
+import {
+  Panic,
+  panic,
+  Result,
+  TaggedError,
+  UnhandledException,
+} from "better-result";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
@@ -12,20 +35,28 @@ import {
   REASONING_EFFORTS,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
+import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { createTestClock, type TestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
 import type { CachingDecision, OrgAIConfig } from "@/api/lib/ai-config";
 import { classifyAIError, isAnticipatedAIFailure } from "@/api/lib/ai-error";
 import type { AIErrorKind } from "@/api/lib/ai-error";
+import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
+import {
+  createTanStackAIAnalyticsCallbacks,
+  type TanStackAIAnalyticsCallbacks,
+} from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
 import { buildOrganizationAIInstructionsPrompt } from "@/api/lib/chat/organization-ai-instructions";
 import {
   MANAGED_PROVIDER_UNAVAILABLE_CODE,
   managedProviderUnavailable,
 } from "@/api/lib/chat/provider-data-policy";
+import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
 import {
   MODEL_OUTPUT_INCOMPLETE_MESSAGE,
   MODEL_RUN_ERROR_MESSAGE,
@@ -38,6 +69,10 @@ import {
   PROVIDER_ERROR_CODE,
   ProviderCallError,
 } from "@/api/lib/errors/provider-call-error";
+import {
+  type GenerationHandle,
+  withProviderRequest,
+} from "@/api/lib/errors/provider-request";
 import { PROVIDER_REQUEST_ATTEMPTS } from "@/api/lib/errors/provider-retry-policy";
 import {
   ChatEmptyCompletionError,
@@ -53,15 +88,20 @@ import {
 import { StructuredOutputBudgetError } from "@/api/lib/structured-output-budget";
 import {
   chatTurnOutputTokens,
+  collectTanStackTextRun,
   DispatchRefusedError,
+  generateTanStackChatObject,
   generateTanStackObjectForTask,
   generateTanStackTextForTask,
   mergeGenerationOptions,
   outputTokensWithinModelLimit,
+  providerRequestScope,
+  resolveRunModel,
   streamTanStackChatRun,
   streamTanStackObjectForTask,
   streamTanStackTextForTask,
   systemPromptsPatch,
+  withGenerationDeadline,
   withRecoveredProviderStatus,
 } from "@/api/lib/tanstack-ai-generate";
 import {
@@ -72,7 +112,13 @@ import {
   projectSchemaInputJsonSchema,
   toTanStackValibotSchema,
 } from "@/api/lib/tanstack-ai-schema";
+import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import {
+  scriptedAdapterBase,
+  scriptedTurnChunks,
+} from "@/api/tests/helpers/chat-round-trip";
 import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
+import { openTestSend } from "@/api/tests/helpers/provider-send";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -82,6 +128,7 @@ import type {
   RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 testState.setConfig("OPENROUTER_API_KEY", "test-openrouter-instance-key");
@@ -102,6 +149,10 @@ type ProviderRun =
       finish: TextRunFinish;
       /** Cancels the caller's signal once the provider stream is exhausted. */
       abortAfter?: AbortController | undefined;
+      /** The reason `abortAfter` aborts with; the platform default if unset. */
+      abortReason?: unknown;
+      /** What the finish reports the call consumed. */
+      usage?: TokenUsage | undefined;
     }
   | {
       type: "run-error";
@@ -109,15 +160,30 @@ type ProviderRun =
       /** Text the run emitted before the error, as a ceiling stop does. */
       deltas?: string[] | undefined;
       message: string;
+      /** What the failed call reports it consumed. */
+      usage?: TokenUsage | undefined;
+      /** Holds the error back until it settles, as a slow provider does. */
+      heldUntil?: Promise<unknown> | undefined;
+      /** Called once the provider has the request. */
+      onSent?: (() => void) | undefined;
     }
   | { type: "throw"; error: unknown }
-  | { type: "abort-then-throw"; controller: AbortController }
+  | {
+      type: "abort-then-throw";
+      controller: AbortController;
+      /** The reason the controller aborts with; the platform default if unset. */
+      reason?: unknown;
+      /** What the call rejects with; the abort reason if unset. */
+      error?: unknown;
+    }
   | {
       type: "object";
       object: unknown;
       raw: string;
       /** Cancels the caller's signal before the provider answers. */
       abortBefore?: AbortController | undefined;
+      /** What the answer reports the call consumed. */
+      usage?: TokenUsage | undefined;
     };
 
 type ProviderRequestMethod = "chatStream" | "structuredOutput";
@@ -130,6 +196,12 @@ type CapturedProviderRequest = {
   outputSchema: unknown;
   systemPrompts: unknown;
 };
+
+// A transient failure whose stated wait outlasts the test: the request is
+// still waiting when its signal fires.
+const LONG_WAIT_UNAVAILABLE_BODY = JSON.stringify({
+  error: { code: 503, message: "Service unavailable. Please retry in 20s." },
+});
 
 const providerRequests: CapturedProviderRequest[] = [];
 const queuedRuns: ProviderRun[] = [];
@@ -170,26 +242,35 @@ const cancelledTextRun = (
   finish: TextRunFinish = "none",
 ): ProviderRun => ({ type: "text", deltas, finish, abortAfter: controller });
 
-const abortRejectedRun = (controller: AbortController): ProviderRun => ({
-  type: "abort-then-throw",
-  controller,
-});
+const abortRejectedRun = (
+  controller: AbortController,
+  reason?: unknown,
+): ProviderRun => ({ type: "abort-then-throw", controller, reason });
 
 // An adapter reports `code` only when its SDK exception exposes a structured
 // body; leave it out to model the ones that stringify the body into the message.
 const runErrorRun = ({
   code,
   deltas,
+  heldUntil,
   message,
+  onSent,
+  usage,
 }: {
   code?: string | undefined;
   deltas?: string[] | undefined;
+  heldUntil?: Promise<unknown> | undefined;
   message: string;
+  onSent?: (() => void) | undefined;
+  usage?: TokenUsage | undefined;
 }): ProviderRun => ({
   type: "run-error",
   ...(code === undefined ? {} : { code }),
   ...(deltas === undefined ? {} : { deltas }),
+  ...(heldUntil === undefined ? {} : { heldUntil }),
+  ...(onSent === undefined ? {} : { onSent }),
   message,
+  ...(usage === undefined ? {} : { usage }),
 });
 
 const objectRun = (
@@ -269,6 +350,7 @@ const textRunChunks = async function* (
         finishReason: run.finish,
         runId: PROVIDER_RUN_ID,
         threadId: PROVIDER_THREAD_ID,
+        ...(run.usage === undefined ? {} : { usage: run.usage }),
       } satisfies StreamChunk;
       break;
     default:
@@ -276,7 +358,7 @@ const textRunChunks = async function* (
       throw new TypeError(`Unhandled text run finish: ${String(run.finish)}`);
   }
 
-  run.abortAfter?.abort();
+  run.abortAfter?.abort(run.abortReason);
 };
 
 const providerAdapter: AnyTextAdapter = {
@@ -329,17 +411,20 @@ const providerAdapter: AnyTextAdapter = {
             messageId: PROVIDER_MESSAGE_ID,
           } satisfies StreamChunk;
         }
+        run.onSent?.();
+        await run.heldUntil;
         yield {
           type: EventType.RUN_ERROR,
           ...(run.code === undefined ? {} : { code: run.code }),
           message: run.message,
           runId: PROVIDER_RUN_ID,
           threadId: PROVIDER_THREAD_ID,
+          ...(run.usage === undefined ? {} : { usage: run.usage }),
         } satisfies StreamChunk;
         return;
       case "abort-then-throw":
-        run.controller.abort();
-        throw run.controller.signal.reason;
+        run.controller.abort(run.reason);
+        throw run.error ?? run.controller.signal.reason;
       case "throw":
         throw run.error;
       case "object":
@@ -362,7 +447,11 @@ const providerAdapter: AnyTextAdapter = {
     switch (run.type) {
       case "object":
         run.abortBefore?.abort();
-        return { data: run.object, rawText: run.raw };
+        return {
+          data: run.object,
+          rawText: run.raw,
+          ...(run.usage === undefined ? {} : { usage: run.usage }),
+        };
       case "throw":
         throw run.error;
       case "text":
@@ -1782,6 +1871,57 @@ describe("model dispatch within its admitted action", () => {
     ).toHaveProperty("message", expect.stringContaining(outlived));
     expect(providerRequests).toHaveLength(0);
   });
+
+  // The lease ends while a chat run waits to resend its failed send: the
+  // wait ends with it, though the caller passed no signal, and nothing is
+  // sent again.
+  test("a lost admission ends a chat run's wait to resend", async () => {
+    const lease = new AbortController();
+    const sent = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: LONG_WAIT_UNAVAILABLE_BODY,
+        onSent: () => {
+          sent.resolve(undefined);
+        },
+      }),
+    );
+
+    const ended = admitModelDispatch({
+      organizationId,
+      userId: null,
+      actionKind: "document-reviews.background",
+      organizationStateDb: testOrganizationStateDb,
+      signal: lease.signal,
+      run: async (admission) =>
+        await collectTanStackTextRun({
+          threadId: "test-thread",
+          admission,
+          userId: null,
+          model: testModel,
+          adapter: testModel.adapter,
+          messages: [{ role: "user", content: "Hello" }],
+        }),
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    // From the send's failure to the wait is promise work only; the wait
+    // is a timer, so the next turn of the event loop finds the run in it.
+    await sent.promise;
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    lease.abort();
+
+    expect(
+      gradeFailure(
+        readEvidence(await ended),
+        failureSink({ event: "generation.test", expected: [] }),
+      ),
+    ).toMatchObject({ reason: "generation_cancelled" });
+    expect(providerRequests).toHaveLength(1);
+  });
 });
 
 describe("TanStack AI text generation", () => {
@@ -2475,6 +2615,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 class ForeignTaggedError extends TaggedError("ForeignTaggedError")<{
   message: string;
+}> {}
+
+/** A chat run's reader failing on the run error the run yielded in-band. */
+class InBandRunError extends TaggedError("InBandRunError")<{
+  message: string;
+  cause: unknown;
 }> {}
 
 describe("provider status recovery preserves failure ownership", () => {
@@ -3593,5 +3739,2526 @@ describe("an output token budget bounded by the model's catalog limit", () => {
         "An output token budget must be a positive integer",
       );
     }
+  });
+});
+
+describe("a model request's failure is recorded once, after its last send", () => {
+  // A transient answer the retry policy sends again after the stated 1 ms.
+  const SERVICE_UNAVAILABLE_BODY = JSON.stringify({
+    error: {
+      code: 503,
+      message: "Service unavailable. Please retry in 1ms.",
+    },
+  });
+  // What a failed send reports it consumed before failing.
+  const FAILED_SEND_USAGE = {
+    promptTokens: 7,
+    completionTokens: 1,
+    totalTokens: 8,
+  } satisfies TokenUsage;
+  const unavailableRunError = (): ProviderRun =>
+    runErrorRun({
+      message: SERVICE_UNAVAILABLE_BODY,
+      usage: FAILED_SEND_USAGE,
+    });
+  const unavailableThrow = (): ProviderRun =>
+    throwingRun(
+      Object.assign(new Error("Service unavailable"), {
+        status: 503,
+        headers: new Headers({ "retry-after-ms": "1" }),
+      }),
+    );
+
+  // A completed request is recorded from the usage its answer reports.
+  const ANSWER_USAGE = {
+    promptTokens: 12,
+    completionTokens: 3,
+    totalTokens: 15,
+  } satisfies TokenUsage;
+
+  // Every send's reported usage is metered: the ledger rows the request's
+  // calls inserted, in order.
+  let meteredRows: unknown[] = [];
+  // Metering resolves when `meteringSettled` does: the engine holds a run
+  // open until its deferred metering settles.
+  const requestAnalytics = (
+    meteringSettled: Promise<void> = Promise.resolve(),
+    clock?: TestClock,
+  ) => {
+    const { safeDb } = createScopedDbMock({
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [
+              {
+                currentPeriodEnd: new Date("2026-07-01T00:00:00.000Z"),
+                currentPeriodStart: new Date("2026-06-01T00:00:00.000Z"),
+                status: "active",
+              },
+            ],
+            for: async () => [{ id: METERED_WORKSPACE_ID }],
+          }),
+        }),
+      }),
+      insert: () => ({
+        values: (values: unknown) => {
+          meteredRows.push(values);
+          return {
+            onConflictDoNothing: () => ({
+              returning: async () => {
+                await meteringSettled;
+                return [{ id: `usage_event_${meteredRows.length}` }];
+              },
+            }),
+          };
+        },
+      }),
+    });
+    return createTanStackAIAnalyticsCallbacks({
+      clock,
+      dataClass: "customer",
+      feature: "test.request-attempts",
+      modelTier: MANAGED_MODEL_TIER.standard,
+      orgAIConfig: null,
+      traceId: "trace-request-attempts",
+      usageMetering: {
+        actionType: "chat",
+        organizationId: toSafeId<"organization">("org_request_attempts"),
+        safeDb,
+        serviceTier: "standard",
+        userId: toSafeId<"user">("user_request_attempts"),
+        workspaceId: METERED_WORKSPACE_ID,
+      },
+    });
+  };
+  const METERED_WORKSPACE_ID = toSafeId<"workspace">(
+    "workspace_request_attempts",
+  );
+
+  beforeEach(() => {
+    meteredRows = [];
+  });
+
+  type RequestOutcome =
+    { type: "answered" } | { type: "failed"; error: unknown };
+
+  const settle = async (
+    request: () => Promise<unknown>,
+  ): Promise<RequestOutcome> =>
+    await request().then(
+      (): RequestOutcome => ({ type: "answered" }),
+      (error: unknown): RequestOutcome => ({ type: "failed", error }),
+    );
+
+  const expectProviderUnavailable = (failure: unknown) => {
+    expect(classifyAIError(failure)).toBe("provider_unavailable");
+  };
+
+  const failureOf = (outcome: RequestOutcome): unknown => {
+    switch (outcome.type) {
+      case "failed":
+        return outcome.error;
+      case "answered":
+        return panic("Expected the request to fail");
+      default:
+        outcome satisfies never;
+        return panic("Unhandled request outcome");
+    }
+  };
+
+  // Each send's own generation record: whether it failed, and the input
+  // tokens it reported.
+  const callRecords = () =>
+    analytics.events.flatMap((captured) =>
+      captured.event === SERVER_ANALYTICS_EVENTS.aiGeneration
+        ? [
+            {
+              failed: captured.properties["$ai_is_error"] === true,
+              inputTokens: captured.properties["$ai_input_tokens"],
+            },
+          ]
+        : [],
+    );
+
+  // Each path sends through a different retry seam: the streamed text
+  // (in-band run error, retried by the stream loop), the awaited object
+  // (thrown failure, retried by the awaited loop) and a chat run its caller
+  // reads (in-band run error, whose failure hook runs only after the retry
+  // loop has let go of the stream).
+  const PATHS = {
+    text: {
+      failure: unavailableRunError,
+      failureUsage: FAILED_SEND_USAGE,
+      expectFailure: expectProviderUnavailable,
+      answer: (): ProviderRun => ({
+        type: "text",
+        deltas: ["Hello"],
+        finish: "stop",
+        usage: ANSWER_USAGE,
+      }),
+      send: async () =>
+        await generateTextForTestModel({
+          analytics: requestAnalytics(),
+          caching: noCaching,
+          finishPolicy: "require-complete",
+          organizationId: null,
+          userId: null,
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          dataClass: "customer",
+          managedAIResidency: "eu",
+          orgAIConfig: null,
+          prompt: "Say hello.",
+          task: "chat",
+          serviceTier: "standard",
+          tenantWorkspaceIds: [],
+        }),
+    },
+    object: {
+      failure: unavailableThrow,
+      // A thrown failure carries no usage.
+      failureUsage: undefined,
+      expectFailure: expectProviderUnavailable,
+      answer: (): ProviderRun => ({
+        type: "object",
+        object: { answer: "ok" },
+        raw: '{"answer":"ok"}',
+        usage: ANSWER_USAGE,
+      }),
+      send: async () =>
+        await generateObjectForTestModel({
+          analytics: requestAnalytics(),
+          caching: noCaching,
+          organizationId: null,
+          userId: null,
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          dataClass: "customer",
+          managedAIResidency: "eu",
+          orgAIConfig: null,
+          outputSchema: v.strictObject({ answer: v.string() }),
+          prompt: "Extract the answer.",
+          task: "chat",
+          serviceTier: "standard",
+          tenantWorkspaceIds: [],
+        }),
+    },
+    "chat run": {
+      failure: unavailableRunError,
+      failureUsage: FAILED_SEND_USAGE,
+      // A chat run hands its reader the failure in-band.
+      expectFailure: (failure: unknown) => {
+        expect(failure).toBeInstanceOf(InBandRunError);
+        expect(failure).toHaveProperty(
+          "cause",
+          expect.objectContaining({
+            type: EventType.RUN_ERROR,
+            code: "provider_unavailable",
+            usage: FAILED_SEND_USAGE,
+          }),
+        );
+      },
+      answer: (): ProviderRun => ({
+        type: "text",
+        deltas: ["Hello"],
+        finish: "stop",
+        usage: ANSWER_USAGE,
+      }),
+      send: async () => {
+        for await (const chunk of streamTanStackChatRun({
+          threadId: "test-thread",
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          userId: null,
+          model: testModel,
+          adapter: testModel.adapter,
+          messages: [{ role: "user", content: "Hello" }],
+          analytics: requestAnalytics().forModel(testModel),
+        })) {
+          if (chunk.type === EventType.RUN_ERROR) {
+            throw new InBandRunError({
+              message: "The chat run failed",
+              cause: chunk,
+            });
+          }
+        }
+      },
+    },
+  } as const;
+
+  type RequestEvent =
+    | {
+        event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed;
+        attempt: number;
+      }
+    | {
+        event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationCompleted;
+        attempts: number;
+      }
+    | {
+        event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationCancelled;
+        attempts: number;
+      }
+    | ({
+        event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationFailed;
+      } & ReturnType<typeof failureOriginOf>);
+
+  const requestEvents = () =>
+    // Every other captured event (call records, exceptions) is left out.
+    analytics.events.flatMap((captured): RequestEvent[] => {
+      if (
+        captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed
+      ) {
+        return [
+          { event: captured.event, attempt: captured.properties.attempt },
+        ];
+      }
+      if (
+        captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationCompleted ||
+        captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationCancelled
+      ) {
+        return [
+          { event: captured.event, attempts: captured.properties.attempts },
+        ];
+      }
+      if (captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed) {
+        return [{ event: captured.event, ...failureOriginOf(captured) }];
+      }
+      return [];
+    });
+
+  const failureOriginOf = ({
+    properties,
+  }: Extract<
+    (typeof analytics.events)[number],
+    { event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationFailed }
+  >) => {
+    switch (properties.failure_origin) {
+      case "model_run":
+        return {
+          failure_origin: properties.failure_origin,
+          attempts: properties.attempts,
+        };
+      case "outside_run":
+        return { failure_origin: properties.failure_origin };
+      default:
+        properties satisfies never;
+        return panic("Unhandled failure origin");
+    }
+  };
+
+  // Every count of failed sends a request can meet: none, some, and every
+  // attempt the policy allows.
+  const FAILURE_COUNTS = Array.from(
+    { length: PROVIDER_REQUEST_ATTEMPTS + 1 },
+    (_, failures) => failures,
+  );
+
+  const CASES = Object.entries(PATHS).flatMap(([path, sends]) =>
+    FAILURE_COUNTS.map((failures) => ({ path, failures, ...sends })),
+  );
+
+  test.each(CASES)(
+    "$path: $failures failed send(s) record each retried send apart and the request once",
+    async ({
+      failures,
+      failure,
+      failureUsage,
+      expectFailure,
+      answer,
+      send,
+    }) => {
+      for (let sent = 0; sent < failures; sent += 1) {
+        queueRun(failure());
+      }
+      const answered = failures < PROVIDER_REQUEST_ATTEMPTS;
+      if (answered) {
+        queueRun(answer());
+      }
+
+      const outcome = await settle(send);
+
+      const sends = Math.min(failures + 1, PROVIDER_REQUEST_ATTEMPTS);
+      expect(providerRequests).toHaveLength(sends);
+      if (answered) {
+        expect(outcome).toEqual({ type: "answered" });
+      } else {
+        expectFailure(failureOf(outcome));
+      }
+      expect(requestEvents()).toEqual([
+        ...Array.from({ length: sends - 1 }, (_, index) => ({
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed,
+          attempt: index + 1,
+        })),
+        answered
+          ? {
+              event: SERVER_ANALYTICS_EVENTS.aiGenerationCompleted,
+              attempts: sends,
+            }
+          : {
+              event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+              failure_origin: "model_run",
+              attempts: sends,
+            },
+      ]);
+      // Every send keeps its own generation record, a failed one with what
+      // it reported consuming, and every reported usage is metered.
+      const failedSends = answered ? sends - 1 : sends;
+      expect(callRecords()).toEqual([
+        ...Array.from({ length: failedSends }, () => ({
+          failed: true,
+          inputTokens: failureUsage?.promptTokens,
+        })),
+        ...(answered
+          ? [{ failed: false, inputTokens: ANSWER_USAGE.promptTokens }]
+          : []),
+      ]);
+      expect(meteredRows).toHaveLength(
+        (failureUsage === undefined ? 0 : failedSends) + (answered ? 1 : 0),
+      );
+    },
+  );
+
+  // A caller that cancels a request after a send was retried ends it: not a
+  // failure, but the request still records how it ended.
+  test.each([
+    {
+      path: "text",
+      send: async (controller: AbortController) =>
+        await generateTextForTestModel({
+          abortSignal: controller.signal,
+          analytics: requestAnalytics(),
+          caching: noCaching,
+          finishPolicy: "require-complete",
+          organizationId: null,
+          userId: null,
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          dataClass: "customer",
+          managedAIResidency: "eu",
+          orgAIConfig: null,
+          prompt: "Say hello.",
+          task: "chat",
+          serviceTier: "standard",
+          tenantWorkspaceIds: [],
+        }),
+    },
+    {
+      path: "chat run",
+      send: async (controller: AbortController) => {
+        for await (const _chunk of streamTanStackChatRun({
+          threadId: "test-thread",
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          userId: null,
+          model: testModel,
+          adapter: testModel.adapter,
+          messages: [{ role: "user", content: "Hello" }],
+          abortController: controller,
+          analytics: requestAnalytics().forModel(testModel),
+        })) {
+          // Read to the end, as a caller does.
+        }
+      },
+    },
+  ])(
+    "$path: a request cancelled on its retried send records its cancellation once",
+    async ({ send }) => {
+      const controller = new AbortController();
+      queueRun(unavailableRunError());
+      queueRun(cancelledTextRun(["Hel"], controller));
+
+      await settle(async () => await send(controller));
+
+      expect(providerRequests).toHaveLength(2);
+      expect(requestEvents()).toEqual([
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed,
+          attempt: 1,
+        },
+        { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 2 },
+      ]);
+      // Each send records its model call: the failed one with what it
+      // reported, the cancelled one, cut before it reported anything, with
+      // its cancellation.
+      expect(callRecords()).toEqual([
+        { failed: true, inputTokens: FAILED_SEND_USAGE.promptTokens },
+        { failed: true, inputTokens: undefined },
+      ]);
+    },
+  );
+
+  // `callbacks` that settle `ended` when a request they serve lets go of its
+  // last send.
+  const observingEnd = (
+    callbacks: TanStackAIAnalyticsCallbacks,
+    ended: PromiseWithResolvers<undefined>,
+  ): TanStackAIAnalyticsCallbacks => ({
+    ...callbacks,
+    forModel: (model) => observingEnd(callbacks.forModel(model), ended),
+    middlewareFor: (attempt) => {
+      attempt.onVerdict((verdict) => {
+        if (verdict.type !== "retried") {
+          ended.resolve(undefined);
+        }
+      });
+      return callbacks.middlewareFor(attempt);
+    },
+  });
+
+  // `callbacks` that settle `failed` once a send's failure hook has run.
+  const observingFailedSend = (
+    callbacks: TanStackAIAnalyticsCallbacks,
+    failed: PromiseWithResolvers<undefined>,
+  ): TanStackAIAnalyticsCallbacks => ({
+    ...callbacks,
+    forModel: (model) => observingFailedSend(callbacks.forModel(model), failed),
+    middlewareFor: (attempt) => {
+      const middleware = callbacks.middlewareFor(attempt);
+      return {
+        ...middleware,
+        onError: async (ctx, info) => {
+          await middleware.onError?.(ctx, info);
+          failed.resolve(undefined);
+        },
+      };
+    },
+  });
+
+  const BAD_REQUEST_BODY = JSON.stringify({
+    error: { code: 400, message: "Bad request." },
+  });
+
+  const TEXT_REQUEST = {
+    caching: noCaching,
+    finishPolicy: "require-complete",
+    organizationId: null,
+    userId: null,
+    admission: NO_ORGANIZATION_MODEL_DISPATCH,
+    dataClass: "customer",
+    managedAIResidency: "eu",
+    orgAIConfig: null,
+    prompt: "Say hello.",
+    task: "chat",
+    serviceTier: "standard",
+    tenantWorkspaceIds: [],
+  } as const;
+
+  // The generation deadline rejects the caller while the request's failed
+  // send is still settling (the engine awaits the send's deferred
+  // metering): the request records its end once it lets go of the send,
+  // and the caller's catch, reporting the deadline the send ran under,
+  // records nothing more.
+  test("a deadline that cuts a failed send's settling records its failure once", async () => {
+    const metering = Promise.withResolvers<undefined>();
+    const requestAnalyticsFamily = requestAnalytics(
+      metering.promise.then(() => undefined),
+    );
+    const requestEnded = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: JSON.stringify({
+          error: { code: 400, message: "Bad request." },
+        }),
+        usage: FAILED_SEND_USAGE,
+      }),
+    );
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          analytics: observingEnd(requestAnalyticsFamily, requestEnded),
+          caching: noCaching,
+          deadlineMs: 40,
+          finishPolicy: "require-complete",
+          organizationId: null,
+          userId: null,
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          dataClass: "customer",
+          managedAIResidency: "eu",
+          orgAIConfig: null,
+          prompt: "Say hello.",
+          task: "chat",
+          serviceTier: "standard",
+          tenantWorkspaceIds: [],
+        }),
+    );
+    // The caller's own catch, as a deadline-bound caller writes it.
+    requestAnalyticsFamily.captureError(failureOf(outcome));
+    metering.resolve(undefined);
+    await requestEnded.promise;
+
+    expect(failureOf(outcome)).toBeInstanceOf(ModelDeadlineExceededError);
+    expect(providerRequests).toHaveLength(1);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    expect(callRecords()).toEqual([
+      { failed: true, inputTokens: FAILED_SEND_USAGE.promptTokens },
+    ]);
+    expect(meteredRows).toHaveLength(1);
+  });
+
+  // A caller's catch reports its own request: callbacks shared by concurrent
+  // requests (fields drafted in parallel) must not let one request's failure
+  // settle another still running.
+  test("concurrent requests on one family each record their own end", async () => {
+    const family = requestAnalytics();
+    const slowEnded = Promise.withResolvers<undefined>();
+    const slowSent = Promise.withResolvers<undefined>();
+    const slowFails = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: BAD_REQUEST_BODY,
+        usage: FAILED_SEND_USAGE,
+        heldUntil: slowFails.promise,
+        onSent: () => {
+          slowSent.resolve(undefined);
+        },
+      }),
+    );
+    const slow = settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          analytics: observingEnd(family, slowEnded),
+        }),
+    );
+    await slowSent.promise;
+
+    // The other request fails before it sends: its model never resolves.
+    const unresolved = await settle(
+      async () =>
+        await generateTanStackTextForTask({
+          ...TEXT_REQUEST,
+          analytics: family,
+          resolveTextModel: () => {
+            throw new Error("Model resolution failed");
+          },
+        }),
+    );
+    family.captureError(failureOf(unresolved));
+    slowFails.resolve(undefined);
+    const slowOutcome = await slow;
+    family.captureError(failureOf(slowOutcome));
+    await slowEnded.promise;
+
+    expect(providerRequests).toHaveLength(1);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    // Only the sent request made a call: its record comes from its run,
+    // with what the call reported.
+    expect(callRecords()).toEqual([
+      { failed: true, inputTokens: FAILED_SEND_USAGE.promptTokens },
+    ]);
+  });
+
+  // The deadline rejects the caller before a slow provider's failure reaches
+  // the run: the caller's catch records nothing, and the request records its
+  // end, and its send its call, once the cut run settles.
+  test("a deadline that rejects before the send's failure arrives keeps the send's call record", async () => {
+    const family = requestAnalytics();
+    const ended = Promise.withResolvers<undefined>();
+    const providerFails = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: BAD_REQUEST_BODY,
+        usage: FAILED_SEND_USAGE,
+        heldUntil: providerFails.promise,
+      }),
+    );
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          analytics: observingEnd(family, ended),
+          deadlineMs: 40,
+        }),
+    );
+    family.captureError(failureOf(outcome));
+    providerFails.resolve(undefined);
+    await ended.promise;
+
+    expect(failureOf(outcome)).toBeInstanceOf(ModelDeadlineExceededError);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    // One record, the send's own: its hook names the model the send used
+    // and the call's own duration, where the catch knows only the family's
+    // configured model. The deadline cut the provider stream before its
+    // failure arrived, so the call reported no usage.
+    expect(
+      analytics.events.flatMap((captured) =>
+        captured.event === SERVER_ANALYTICS_EVENTS.aiGeneration
+          ? [
+              {
+                failed: captured.properties["$ai_is_error"] === true,
+                model: captured.properties["$ai_model"],
+              },
+            ]
+          : [],
+      ),
+    ).toEqual([{ failed: true, model: testModel.modelId }]);
+  });
+
+  // One deadline bounds two requests (a caller drafting both within one
+  // budget): each request records its own end, whether the caller's catch
+  // reports the deadline before or after the requests let go of their sends.
+  test.each(["catch-first", "run-first"] as const)(
+    "a deadline shared by two requests records each request's end (%s)",
+    async (ordering) => {
+      const family = requestAnalytics();
+      const firstEnded = Promise.withResolvers<undefined>();
+      const secondEnded = Promise.withResolvers<undefined>();
+      const providersFail = Promise.withResolvers<undefined>();
+      const heldFailure = () =>
+        runErrorRun({
+          message: BAD_REQUEST_BODY,
+          usage: FAILED_SEND_USAGE,
+          heldUntil: providersFail.promise,
+        });
+      queueRun(heldFailure());
+      queueRun(heldFailure());
+      const outcome = await settle(
+        async () =>
+          await withGenerationDeadline(
+            { deadlineMs: 40 },
+            async (abortSignal, _deadlineAt, generation) =>
+              await Promise.all(
+                [firstEnded, secondEnded].map(
+                  async (ended) =>
+                    await generateTextForTestModel({
+                      ...TEXT_REQUEST,
+                      abortSignal,
+                      generation,
+                      analytics: observingEnd(family, ended),
+                    }),
+                ),
+              ),
+          ),
+      );
+      const requestsEnd = async () => {
+        providersFail.resolve(undefined);
+        await Promise.all([firstEnded.promise, secondEnded.promise]);
+      };
+      switch (ordering) {
+        case "catch-first":
+          family.captureError(failureOf(outcome));
+          await requestsEnd();
+          break;
+        case "run-first":
+          await requestsEnd();
+          family.captureError(failureOf(outcome));
+          break;
+        default:
+          ordering satisfies never;
+          panic("Unhandled ordering");
+      }
+
+      expect(failureOf(outcome)).toBeInstanceOf(ModelDeadlineExceededError);
+      expect(providerRequests).toHaveLength(2);
+      const cutRequest = {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      } satisfies RequestEvent;
+      expect(requestEvents()).toEqual([cutRequest, cutRequest]);
+      // One record per send, each from its own hook.
+      expect(callRecords().map(({ failed }) => failed)).toEqual([true, true]);
+    },
+  );
+
+  // The deadline falls before the request sends, while its model resolves:
+  // the request's scope records its end, and no call, at the deadline; the
+  // caller's catch and the late resolution record nothing more.
+  test("a deadline that falls before any send fails its request once, from its scope", async () => {
+    const family = requestAnalytics();
+    const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const resolved = Promise.withResolvers<undefined>();
+
+    const outcome = await settle(
+      async () =>
+        await generateTanStackTextForTask({
+          ...TEXT_REQUEST,
+          analytics: family,
+          deadlineMs: 40,
+          resolveTextModel: async () => {
+            const resolvedModel = await model.promise;
+            resolved.resolve(undefined);
+            return resolvedModel;
+          },
+        }),
+    );
+    family.captureError(failureOf(outcome));
+    // Reported again (a caller that wraps and rethrows), it records nothing
+    // more.
+    family.captureError(
+      new HandlerError({
+        status: 502,
+        code: "internal_error",
+        message: "Generation failed",
+        cause: failureOf(outcome),
+      }),
+    );
+    const cutResolution = {
+      event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+      failure_origin: "outside_run",
+    } satisfies RequestEvent;
+    expect(requestEvents()).toEqual([cutResolution]);
+    model.resolve(testModel);
+    await resolved.promise;
+    // The rest of the late resolution is promise work only.
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(failureOf(outcome)).toBeInstanceOf(ModelDeadlineExceededError);
+    expect(providerRequests).toHaveLength(0);
+    expect(requestEvents()).toEqual([cutResolution]);
+    expect(callRecords()).toEqual([]);
+  });
+
+  // The provider answers without reporting usage: the request still
+  // completed.
+  test("a request answered without usage records its completion", async () => {
+    queueRun(textRun(["Hello"], "stop"));
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          analytics: requestAnalytics(),
+        }),
+    );
+
+    expect(outcome).toEqual({ type: "answered" });
+    expect(requestEvents()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCompleted, attempts: 1 },
+    ]);
+    // Its one call record, with no token counts it never reported.
+    expect(callRecords()).toEqual([{ failed: false, inputTokens: undefined }]);
+  });
+
+  // The answer ends at the output ceiling and the caller requires a whole
+  // one: the request fails where it ended, the model call keeps its own
+  // record, and the caller's report of the refusal records nothing more.
+  test("a finish the caller refuses fails its request once", async () => {
+    const family = requestAnalytics();
+    queueRun({
+      type: "text",
+      deltas: ["Hel"],
+      finish: "length",
+      usage: ANSWER_USAGE,
+    });
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({ ...TEXT_REQUEST, analytics: family }),
+    );
+    const failure = failureOf(outcome);
+    family.captureError(failure);
+
+    expect(classifyAIError(failure)).toBe("output_incomplete");
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    expect(
+      analytics.events.flatMap((captured) =>
+        captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+          ? [captured.properties.failure_kind]
+          : [],
+      ),
+    ).toEqual(["output_incomplete"]);
+    expect(callRecords()).toEqual([
+      { failed: false, inputTokens: ANSWER_USAGE.promptTokens },
+    ]);
+  });
+
+  // The signal fires while the request waits to resend its failed send: the
+  // request ends there, as the signal says, and the send stays a retried
+  // attempt.
+  test.each([
+    {
+      signal: "cancellation",
+      reason: () => new DOMException("The caller left", "AbortError"),
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+        attempts: 1,
+      },
+      failureKind: undefined,
+    },
+    {
+      // A reason that is no object reaches the wait's error only as the
+      // innermost cause.
+      signal: "cancellation with a plain reason",
+      reason: () => "caller left",
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+        attempts: 1,
+      },
+      failureKind: undefined,
+    },
+    {
+      signal: "deadline",
+      reason: () => new DOMException("The deadline passed", "TimeoutError"),
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+      failureKind: "deadline_exceeded",
+    },
+  ] as const)(
+    "a $signal during a retry's wait ends the request there",
+    async ({ reason, ending, failureKind }) => {
+      const family = requestAnalytics();
+      const sendFailed = Promise.withResolvers<undefined>();
+      const controller = new AbortController();
+      queueRun(
+        runErrorRun({
+          message: LONG_WAIT_UNAVAILABLE_BODY,
+          usage: FAILED_SEND_USAGE,
+        }),
+      );
+
+      const request = settle(
+        async () =>
+          await generateTextForTestModel({
+            ...TEXT_REQUEST,
+            analytics: observingFailedSend(family, sendFailed),
+            abortSignal: controller.signal,
+          }),
+      );
+      // From the send's failure to the wait is promise work only; the wait
+      // is a timer, so the next turn of the event loop finds the request in it.
+      await sendFailed.promise;
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+      controller.abort(reason());
+      family.captureError(failureOf(await request));
+
+      expect(providerRequests).toHaveLength(1);
+      expect(requestEvents()).toEqual([
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed,
+          attempt: 1,
+        },
+        ending,
+      ]);
+      expect(
+        analytics.events.flatMap((captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+            ? [captured.properties.failure_kind]
+            : [],
+        ),
+      ).toEqual(failureKind === undefined ? [] : [failureKind]);
+      expect(callRecords()).toEqual([
+        { failed: true, inputTokens: FAILED_SEND_USAGE.promptTokens },
+      ]);
+    },
+  );
+
+  // The engine refuses the run before it calls the provider (two tools
+  // share a name): the request sent nothing and ends failed outside any
+  // run, and records no call.
+  test("a request the engine refuses before its run starts records its failure once", async () => {
+    const family = requestAnalytics();
+    const duplicateTool = () =>
+      toolDefinition({ name: "lookup", description: "Look it up" }).server(
+        () => ({ found: false }),
+      );
+
+    const outcome = await settle(
+      async () =>
+        await generateTanStackChatObject({
+          threadId: "test-thread",
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          userId: null,
+          model: testModel,
+          adapter: testModel.adapter,
+          messages: [{ role: "user", content: "Extract the answer." }],
+          tools: [duplicateTool(), duplicateTool()],
+          outputSchema: v.strictObject({ answer: v.string() }),
+          tenantWorkspaceIds: [],
+          analytics: family.forModel(testModel),
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(providerRequests).toHaveLength(0);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+    expect(callRecords()).toEqual([]);
+  });
+
+  // A chat run's reader reports a failure the generation layer rebuilt
+  // from the run's own: the thrown one, and the in-band one it projected.
+  test.each([
+    {
+      failure: "thrown",
+      run: (): ProviderRun => throwingRun(new Error("socket hang up")),
+      inputTokens: undefined,
+    },
+    {
+      failure: "in-band",
+      run: (): ProviderRun =>
+        runErrorRun({ message: BAD_REQUEST_BODY, usage: FAILED_SEND_USAGE }),
+      inputTokens: FAILED_SEND_USAGE.promptTokens,
+    },
+  ])(
+    "a chat run's $failure failure, rebuilt and reported by its reader, records its request once",
+    async ({ run, inputTokens }) => {
+      const family = requestAnalytics();
+      queueRun(run());
+
+      const outcome = await settle(async () => {
+        for await (const chunk of streamTanStackChatRun({
+          threadId: "test-thread",
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          userId: null,
+          model: testModel,
+          adapter: testModel.adapter,
+          messages: [{ role: "user", content: "Hello" }],
+          analytics: family.forModel(testModel),
+        })) {
+          if (chunk.type === EventType.RUN_ERROR) {
+            throw new InBandRunError({
+              message: "The chat run failed",
+              cause: chunk,
+            });
+          }
+        }
+      });
+      family.captureError(failureOf(outcome));
+
+      expect(requestEvents()).toEqual([
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          failure_origin: "model_run",
+          attempts: 1,
+        },
+      ]);
+      expect(callRecords()).toEqual([{ failed: true, inputTokens }]);
+    },
+  );
+
+  // The model answered with a tool call, and the send's signal fired while
+  // the tool ran: the answered call keeps its one record, and the abort
+  // ends the request without recording a model call it did not cut.
+  test.each([
+    {
+      abort: "deadline",
+      reason: () =>
+        new DOMException("The operation timed out.", "TimeoutError"),
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    },
+    {
+      abort: "cancellation",
+      reason: () => new DOMException("The caller left.", "AbortError"),
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+        attempts: 1,
+      },
+    },
+  ] as const)(
+    "a $abort while a tool runs records the answered call once",
+    async ({ reason, ending }) => {
+      const family = requestAnalytics();
+      const controller = new AbortController();
+      const adapter: AnyTextAdapter = {
+        ...scriptedAdapterBase,
+        async *chatStream({ model, runId, threadId }) {
+          yield* scriptedTurnChunks(
+            {
+              type: "step",
+              toolCalls: [
+                { toolCallId: "lookup", toolName: "lookup", arguments: "{}" },
+              ],
+              usage: ANSWER_USAGE,
+            },
+            { index: 0, model, runId: runId ?? "run", threadId },
+          );
+        },
+        structuredOutput: () => panic("No structured output in this test"),
+      };
+      const tool = toolDefinition({
+        name: "lookup",
+        description: "Look it up",
+      }).server(() => {
+        controller.abort(reason());
+        return { found: false };
+      });
+
+      await settle(async () => {
+        for await (const _chunk of streamTanStackChatRun({
+          threadId: "test-thread",
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          userId: null,
+          model: { ...testModel, adapter },
+          adapter,
+          messages: [{ role: "user", content: "Hello" }],
+          tools: [tool],
+          abortController: controller,
+          analytics: family.forModel(testModel),
+        })) {
+          // Read to the end, as a caller does.
+        }
+      });
+
+      expect(requestEvents()).toEqual([ending]);
+      expect(callRecords()).toEqual([
+        { failed: false, inputTokens: ANSWER_USAGE.promptTokens },
+      ]);
+    },
+  );
+
+  // The generation layer is the one place a model request is sent again:
+  // the engine hands a run error that states a wait (a rate limit) to it
+  // after the one call, and refuses a run that could resend a call itself.
+  test("the engine never sends a model call again itself", async () => {
+    let calls = 0;
+    const adapter: AnyTextAdapter = {
+      ...scriptedAdapterBase,
+      async *chatStream({ model, runId, threadId }) {
+        calls += 1;
+        // Chunk times play no part in what is sent.
+        const timestamp = 0;
+        yield {
+          type: EventType.RUN_STARTED,
+          runId: runId ?? "run",
+          threadId,
+          model,
+          timestamp,
+        } satisfies AdapterYieldChunk;
+        yield {
+          type: EventType.RUN_ERROR,
+          message: "Rate limited.",
+          retryAfterMs: 0,
+          usage: FAILED_SEND_USAGE,
+          model,
+          timestamp,
+        } satisfies AdapterYieldChunk;
+      },
+      structuredOutput: () => panic("No structured output in this test"),
+    };
+    const run = {
+      threadId: "test-thread",
+      adapter,
+      messages: [{ role: "user" as const, content: "Hello" }],
+    };
+
+    const types: string[] = [];
+    for await (const chunk of streamChatChunks(run)) {
+      types.push(chunk.type);
+    }
+    expect(calls).toBe(1);
+    expect(types).toContain(EventType.RUN_ERROR);
+
+    // An options object wider than its type still carrying `retry`, and a
+    // middleware that could call `ctx.retry()`, are refused unsent.
+    const withRetry = { ...run, retry: { maxRetries: 1 } };
+    const refusals = [
+      streamChatChunks(withRetry),
+      streamChatChunks({
+        ...run,
+        middleware: [{ onModelError: () => undefined }],
+      }),
+    ];
+    for (const refused of refusals) {
+      expect(
+        await rejectionOf(refused[Symbol.asyncIterator]().next()),
+      ).toBeInstanceOf(Panic);
+    }
+    expect(calls).toBe(1);
+  });
+
+  // A finished request leaves nothing of its signal with the callbacks
+  // that served it, however long they live: any listener they put on it is
+  // gone, and the family keeps requests only in weak collections.
+  test("the callbacks keep no hold on an ended request's signal", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    const added = spyOn(controller.signal, "addEventListener");
+    const removed = spyOn(controller.signal, "removeEventListener");
+    try {
+      const send = openTestSend(controller.signal);
+      family.middlewareFor(send.attempt);
+      await send.end({ type: "returned" });
+
+      const listeners = added.mock.calls.map(([, listener]) => listener);
+      expect(removed.mock.calls.map(([, listener]) => listener)).toEqual(
+        listeners,
+      );
+      expect(requestEvents()).toEqual([
+        { event: SERVER_ANALYTICS_EVENTS.aiGenerationCompleted, attempts: 1 },
+      ]);
+    } finally {
+      mock.restore();
+    }
+  });
+
+  // `AbortSignal.timeout` (a document field's per-call bound) aborts with a
+  // `DOMException` named `TimeoutError`: the server's deadline failed the
+  // request, which its caller did not cancel.
+  test("a platform timeout that cuts a send fails its request as past its deadline", async () => {
+    const family = requestAnalytics();
+    const timer = new AbortController();
+    queueRun({
+      type: "text",
+      deltas: ["Hel"],
+      finish: "none",
+      abortAfter: timer,
+      abortReason: new DOMException("The operation timed out.", "TimeoutError"),
+    });
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal: timer.signal,
+          analytics: family,
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    expect(
+      analytics.events.find(
+        (captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+      )?.properties,
+    ).toMatchObject({ failure_kind: "deadline_exceeded" });
+  });
+
+  const terminalLatencies = () =>
+    analytics.events.flatMap((captured) =>
+      captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed ||
+      captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationCancelled
+        ? [
+            {
+              event: captured.event,
+              latency: captured.properties.latency_bucket,
+            },
+          ]
+        : [],
+    );
+
+  // A model's callbacks serve request after request (a chat run's turns,
+  // fields drafted in parallel): each request's latency runs from its own
+  // start, so a quick end reads as quick however long the callbacks lived
+  // before it.
+  test("a request's latency runs from its own start, not its callbacks'", async () => {
+    const clock = createTestClock();
+    const callbacks = requestAnalytics(Promise.resolve(), clock).forModel(
+      testModel,
+    );
+    const readRun = async (abortController?: AbortController) => {
+      for await (const chunk of streamTanStackChatRun({
+        threadId: "test-thread",
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        userId: null,
+        model: testModel,
+        adapter: testModel.adapter,
+        messages: [{ role: "user", content: "Hello" }],
+        analytics: callbacks,
+        ...(abortController === undefined ? {} : { abortController }),
+      })) {
+        if (chunk.type === EventType.RUN_ERROR) {
+          return;
+        }
+      }
+    };
+    await clock.advance(31_000);
+    queueRun(
+      runErrorRun({ message: BAD_REQUEST_BODY, usage: FAILED_SEND_USAGE }),
+    );
+    await readRun();
+    const controller = new AbortController();
+    queueRun(cancelledTextRun(["Hel"], controller));
+    await settle(async () => {
+      await readRun(controller);
+    });
+
+    expect(terminalLatencies()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed, latency: "0_2s" },
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, latency: "0_2s" },
+    ]);
+  });
+
+  // The same for requests that end before any send: a failure and a
+  // cancellation each measure from their own request's start.
+  test("an unsent request's latency runs from its own start, not its callbacks'", async () => {
+    const clock = createTestClock();
+    const family = requestAnalytics(Promise.resolve(), clock);
+    await clock.advance(31_000);
+    await settle(
+      async () =>
+        await resolveRunModel({
+          abortSignal: undefined,
+          analytics: family,
+          generation: undefined,
+          resolve: async () =>
+            await Promise.reject(new TypeError("No model is available")),
+        }),
+    );
+    const controller = new AbortController();
+    controller.abort();
+    await settle(
+      async () =>
+        await resolveRunModel({
+          abortSignal: controller.signal,
+          analytics: family,
+          generation: undefined,
+          resolve: async () => await Promise.resolve(testModel),
+        }),
+    );
+
+    expect(terminalLatencies()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed, latency: "0_2s" },
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, latency: "0_2s" },
+    ]);
+  });
+
+  // `callbacks` whose sends' signal fires, with `reason`, once the send's
+  // finish hook has run.
+  const abortingAfterFinish = (
+    callbacks: TanStackAIAnalyticsCallbacks,
+    controller: AbortController,
+    reason: unknown,
+  ): TanStackAIAnalyticsCallbacks => ({
+    ...callbacks,
+    forModel: (model) =>
+      abortingAfterFinish(callbacks.forModel(model), controller, reason),
+    middlewareFor: (attempt) => {
+      const middleware = callbacks.middlewareFor(attempt);
+      return {
+        ...middleware,
+        onFinish: async (ctx, info) => {
+          await middleware.onFinish?.(ctx, info);
+          controller.abort(reason);
+        },
+      };
+    },
+  });
+
+  const deadlineReason = () =>
+    new DOMException("The deadline passed", "TimeoutError");
+
+  // The deadline fires after the send finished, before its request let go
+  // of it: the request completed, and no deadline failure is described.
+  test("a deadline after a request's answer leaves its completion alone", async () => {
+    const controller = new AbortController();
+    queueRun(textRun(["Hello"], "stop"));
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal: controller.signal,
+          analytics: abortingAfterFinish(
+            requestAnalytics(),
+            controller,
+            deadlineReason(),
+          ),
+        }),
+    );
+
+    expect(outcome).toEqual({ type: "answered" });
+    expect(requestEvents()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCompleted, attempts: 1 },
+    ]);
+    expect(
+      logs.records.filter(
+        ({ message }) => message === "tanstack_ai.generation.failed",
+      ),
+    ).toEqual([]);
+  });
+
+  // The caller refuses the finish while the deadline fires: the refusal,
+  // which the deadline did not cause, is what failed the request.
+  test("a failure the deadline did not cause keeps its own kind", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    queueRun({
+      type: "text",
+      deltas: ["Hel"],
+      finish: "length",
+      usage: ANSWER_USAGE,
+    });
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal: controller.signal,
+          analytics: abortingAfterFinish(family, controller, deadlineReason()),
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    expect(
+      analytics.events.flatMap((captured) =>
+        captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+          ? [captured.properties.failure_kind]
+          : [],
+      ),
+    ).toEqual(["output_incomplete"]);
+  });
+
+  // The signal cuts the adapter's call, which rejects with the abort: the
+  // engine reports that through its failure hook, never its abort hook. The
+  // send still ends as its abort says.
+  test.each([
+    {
+      signal: "cancellation",
+      reason: () => new DOMException("The caller left", "AbortError"),
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+        attempts: 1,
+      },
+      failureKinds: [],
+    },
+    {
+      signal: "deadline",
+      reason: deadlineReason,
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+      failureKinds: ["deadline_exceeded"],
+    },
+  ] as const)(
+    "a $signal that rejects the adapter's call ends the request as the abort says",
+    async ({ reason, ending, failureKinds }) => {
+      const family = requestAnalytics();
+      const controller = new AbortController();
+      queueRun(abortRejectedRun(controller, reason()));
+
+      const outcome = await settle(
+        async () =>
+          await generateTextForTestModel({
+            ...TEXT_REQUEST,
+            abortSignal: controller.signal,
+            analytics: family,
+          }),
+      );
+      family.captureError(failureOf(outcome));
+
+      expect(requestEvents()).toEqual([ending]);
+      expect(
+        analytics.events.flatMap((captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+            ? [captured.properties.failure_kind]
+            : [],
+        ),
+      ).toEqual([...failureKinds]);
+    },
+  );
+
+  // The signal fires while the request's model resolves: the request ends
+  // there, as its reason says, with its one end recorded, and a resolution
+  // that arrives later opens no send. The caller's report of the failure
+  // records nothing more.
+  test.each([
+    {
+      signal: "cancellation",
+      reason: () => new DOMException("The caller left", "AbortError"),
+      failureReason: "generation_cancelled",
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+        attempts: 0,
+      },
+      failureKinds: [],
+    },
+    {
+      signal: "deadline",
+      reason: deadlineReason,
+      failureReason: "model_deadline_exceeded",
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+      failureKinds: ["deadline_exceeded"],
+    },
+  ] as const)(
+    "a $signal while a request's model resolves ends it once, before any send",
+    async ({ reason, failureReason, ending, failureKinds }) => {
+      const family = requestAnalytics();
+      const controller = new AbortController();
+      const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+
+      const outcome = settle(
+        async () =>
+          await Array.fromAsync(
+            streamTanStackTextForTask({
+              ...TEXT_REQUEST,
+              abortSignal: controller.signal,
+              analytics: family,
+              resolveTextModel: async () => await model.promise,
+            }),
+          ),
+      );
+      controller.abort(reason());
+      model.resolve(testModel);
+      const failure = failureOf(await outcome);
+      family.captureError(failure);
+
+      expect(
+        gradeFailure(
+          readEvidence(failure),
+          failureSink({ event: "generation.test", expected: [] }),
+        ),
+      ).toMatchObject({ reason: failureReason });
+      expect(providerRequests).toHaveLength(0);
+      expect(requestEvents()).toEqual([ending]);
+      expect(
+        analytics.events.flatMap((captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+            ? [captured.properties.failure_kind]
+            : [],
+        ),
+      ).toEqual([...failureKinds]);
+    },
+  );
+
+  // A streamed request whose model resolves when the test says, on `signal`.
+  const resolvingRequest = (
+    family: TanStackAIAnalyticsCallbacks,
+    signal: AbortSignal,
+  ) => {
+    const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const outcome = settle(
+      async () =>
+        await Array.fromAsync(
+          streamTanStackTextForTask({
+            ...TEXT_REQUEST,
+            abortSignal: signal,
+            analytics: family,
+            resolveTextModel: async () => await model.promise,
+          }),
+        ),
+    );
+    return {
+      resolve: async () => {
+        model.resolve(testModel);
+        return failureOf(await outcome);
+      },
+    };
+  };
+
+  // Requests that share callbacks and one signal are still separate
+  // requests: each records its own end, and reporting their failures again
+  // records nothing more.
+  test("requests cancelled on one signal before their sends each record their end", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    const first = resolvingRequest(family, controller.signal);
+    const second = resolvingRequest(family, controller.signal);
+
+    controller.abort(new DOMException("The caller left", "AbortError"));
+    const failures = [await first.resolve(), await second.resolve()];
+    for (const failure of [...failures, ...failures]) {
+      family.captureError(failure);
+    }
+
+    expect(requestEvents()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 0 },
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 0 },
+    ]);
+  });
+
+  test.each(["in order", "in reverse"] as const)(
+    "requests one deadline cuts before their sends each record their end, resolved %s",
+    async (order) => {
+      const family = requestAnalytics();
+      const controller = new AbortController();
+      const requests = [
+        resolvingRequest(family, controller.signal),
+        resolvingRequest(family, controller.signal),
+      ];
+
+      controller.abort(deadlineReason());
+      for (const request of order === "in order"
+        ? requests
+        : requests.toReversed()) {
+        family.captureError(await request.resolve());
+      }
+
+      expect(requestEvents()).toEqual([
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          failure_origin: "outside_run",
+        },
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          failure_origin: "outside_run",
+        },
+      ]);
+    },
+  );
+
+  // One request is sending as the shared signal fires, the other is still
+  // resolving its model: the abort the sent request saw is not the other's
+  // end.
+  test("a sent and an unsent request cancelled on one signal each record their end", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    const unsent = resolvingRequest(family, controller.signal);
+    queueRun(cancelledTextRun(["Hel"], controller));
+
+    const sent = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal: controller.signal,
+          analytics: family,
+        }),
+    );
+    family.captureError(failureOf(sent));
+    family.captureError(await unsent.resolve());
+
+    // The unsent request ends as the signal fires; the sent one once its
+    // run lets go.
+    expect(requestEvents()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 0 },
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 1 },
+    ]);
+    expect(providerRequests).toHaveLength(1);
+  });
+
+  // A generation's own deadline rejects its caller while its model still
+  // resolves: the caller's catch records the end, and the resolution that
+  // arrives later records nothing more.
+  test("a generation deadline before any send records one end, however late its model resolves", async () => {
+    const family = requestAnalytics();
+    const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const resolved = Promise.withResolvers<undefined>();
+
+    const outcome = await settle(
+      async () =>
+        await generateTanStackTextForTask({
+          ...TEXT_REQUEST,
+          analytics: family,
+          deadlineMs: 40,
+          resolveTextModel: async () => {
+            const resolvedModel = await model.promise;
+            resolved.resolve(undefined);
+            return resolvedModel;
+          },
+        }),
+    );
+    family.captureError(failureOf(outcome));
+    model.resolve(testModel);
+    await resolved.promise;
+    // The rest of the late resolution is promise work only.
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(providerRequests).toHaveLength(0);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+  });
+
+  // One generation deadline cuts a request mid-send and another still
+  // resolving its model: each records its own end from its scope, whether
+  // the caller's catch runs before or after, and the catch adds nothing.
+  test.each(["catch-first", "requests-first"] as const)(
+    "a generation deadline ends a sending and a resolving request once each (%s)",
+    async (ordering) => {
+      const family = requestAnalytics();
+      const sentEnded = Promise.withResolvers<undefined>();
+      const providerFails = Promise.withResolvers<undefined>();
+      const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+      queueRun(
+        runErrorRun({
+          message: BAD_REQUEST_BODY,
+          usage: FAILED_SEND_USAGE,
+          heldUntil: providerFails.promise,
+        }),
+      );
+      const requests: Promise<string>[] = [];
+      const outcome = await settle(
+        async () =>
+          await withGenerationDeadline(
+            { deadlineMs: 40 },
+            async (abortSignal, _deadlineAt, generation) => {
+              requests.push(
+                generateTextForTestModel({
+                  ...TEXT_REQUEST,
+                  abortSignal,
+                  generation,
+                  analytics: observingEnd(family, sentEnded),
+                }),
+                generateTanStackTextForTask({
+                  ...TEXT_REQUEST,
+                  abortSignal,
+                  generation,
+                  analytics: family,
+                  resolveTextModel: async () => await model.promise,
+                }),
+              );
+              return await Promise.all(requests);
+            },
+          ),
+      );
+      const requestsEnd = async () => {
+        providerFails.resolve(undefined);
+        await sentEnded.promise;
+        model.resolve(testModel);
+        await Promise.allSettled(requests);
+      };
+      switch (ordering) {
+        case "catch-first":
+          family.captureError(failureOf(outcome));
+          await requestsEnd();
+          break;
+        case "requests-first":
+          await requestsEnd();
+          family.captureError(failureOf(outcome));
+          break;
+        default:
+          ordering satisfies never;
+          panic("Unhandled ordering");
+      }
+      family.captureError(failureOf(outcome));
+
+      expect(failureOf(outcome)).toBeInstanceOf(ModelDeadlineExceededError);
+      expect(providerRequests).toHaveLength(1);
+      const cutSend = {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      } satisfies RequestEvent;
+      const endedResolving = {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      } satisfies RequestEvent;
+      // Each request's scope records its end as it ends, whenever the catch
+      // runs: the resolution's at the deadline, then the cut send's once its
+      // provider answers.
+      expect(requestEvents()).toEqual([endedResolving, cutSend]);
+      // The resolving request ended past its deadline, not cancelled.
+      expect(
+        analytics.events.flatMap((captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed &&
+          captured.properties.failure_origin === "outside_run"
+            ? [captured.properties.failure_kind]
+            : [],
+        ),
+      ).toEqual(["deadline_exceeded"]);
+    },
+  );
+
+  // The deadline falls while a request waits on its dispatch check, its
+  // model resolved and nothing sent: whatever the check decides, the run
+  // never reaches the provider, so the request records one end before any
+  // send, a deadline failure, and the caller's catch records nothing.
+  test.each(["refuses", "admits"] as const)(
+    "a generation deadline during a request's dispatch check ends it once (check %s)",
+    async (verdict) => {
+      const family = requestAnalytics();
+      const checking = Promise.withResolvers<undefined>();
+      const decided = Promise.withResolvers<Result<void, unknown>>();
+      if (verdict === "admits") {
+        queueRun(textRun(["Hello"], "stop"));
+      }
+      const requests: Promise<string>[] = [];
+
+      const outcome = await settle(
+        async () =>
+          await withGenerationDeadline(
+            { deadlineMs: 40 },
+            async (abortSignal, _deadlineAt, generation) => {
+              const generated = generateTextForTestModel({
+                ...TEXT_REQUEST,
+                abortSignal,
+                generation,
+                analytics: family,
+                beforeEachDispatch: async () => {
+                  checking.resolve(undefined);
+                  return await decided.promise;
+                },
+              });
+              requests.push(generated);
+              return await generated;
+            },
+          ),
+      );
+      await checking.promise;
+      family.captureError(failureOf(outcome));
+      decided.resolve(
+        verdict === "refuses"
+          ? Result.err("over its budget")
+          : Result.ok(undefined),
+      );
+      await Promise.allSettled(requests);
+      family.captureError(failureOf(outcome));
+
+      expect(providerRequests).toHaveLength(0);
+      expect(requestEvents()).toEqual([
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          failure_origin: "outside_run",
+        },
+      ]);
+      expect(
+        analytics.events.flatMap((captured) =>
+          captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+            ? [captured.properties.failure_kind]
+            : [],
+        ),
+      ).toEqual(["deadline_exceeded"]);
+    },
+  );
+
+  // The kinds of the requests' failures, in order.
+  const failureKinds = () =>
+    analytics.events.flatMap((captured) =>
+      captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+        ? [captured.properties.failure_kind]
+        : [],
+    );
+
+  // Each structured request validates its own answer: one that breaks the
+  // schema fails that request, and the repair is a request of its own. The
+  // failure the caller sees is the last request's, so its catch adds nothing.
+  test("a structured answer that breaks its schema fails its own request, and the repair's", async () => {
+    const family = requestAnalytics();
+    queueRun(objectRun({ answer: 3 }));
+    queueRun(objectRun({ answer: 4 }));
+
+    const outcome = await settle(
+      async () =>
+        await generateTanStackChatObject({
+          threadId: "test-thread",
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          userId: null,
+          model: testModel,
+          adapter: testModel.adapter,
+          messages: [{ role: "user", content: "Extract the answer." }],
+          outputSchema: v.strictObject({ answer: v.string() }),
+          tenantWorkspaceIds: [],
+          analytics: family.forModel(testModel),
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBeInstanceOf(ModelOutputInvalidError);
+    expect(providerRequests).toHaveLength(2);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    expect(failureKinds()).toEqual(["output_invalid", "output_invalid"]);
+  });
+
+  test("a structured answer its repair fixes fails the first request and completes the repair", async () => {
+    const family = requestAnalytics();
+    queueRun(objectRun({ answer: 3 }));
+    queueRun(objectRun({ answer: "ok" }));
+
+    const object = await generateObjectForTestModel({
+      ...TEXT_REQUEST,
+      outputSchema: v.strictObject({ answer: v.string() }),
+      analytics: family,
+    });
+
+    expect(object).toEqual({ answer: "ok" });
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCompleted, attempts: 1 },
+    ]);
+    expect(failureKinds()).toEqual(["output_invalid"]);
+  });
+
+  test("a streamed structured answer that breaks its schema fails its request once", async () => {
+    const family = requestAnalytics();
+    queueRun(objectRun({ answer: 3 }));
+
+    const outcome = await settle(async () => {
+      for await (const _event of streamObjectForTestModel({
+        ...TEXT_REQUEST,
+        outputSchema: v.strictObject({ answer: v.string() }),
+        analytics: family,
+      })) {
+        // Read the stream to its end.
+      }
+    });
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBeInstanceOf(ModelOutputInvalidError);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    expect(failureKinds()).toEqual(["output_invalid"]);
+  });
+
+  // The streamed answer breaks its schema and the provider would then
+  // stall: the request fails as invalid output as the answer arrives,
+  // without reading on, and records nothing more when its signal fires.
+  test("a streamed answer that breaks its schema fails its request as it arrives", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    const raw = JSON.stringify({ answer: 3 });
+    const reads = { pastAnswer: false };
+    const outcome = await settle(async () => {
+      for await (const _event of streamTanStackObjectForTask({
+        ...TEXT_REQUEST,
+        abortSignal: controller.signal,
+        analytics: family,
+        outputSchema: v.strictObject({ answer: v.string() }),
+        resolveTextModel: () =>
+          structuredStreamModel(async function* (signal) {
+            yield runStarted;
+            yield* partialAnswer(raw);
+            yield {
+              type: EventType.CUSTOM,
+              name: "structured-output.complete",
+              value: { object: { answer: 3 }, raw },
+            } satisfies StreamChunk;
+            reads.pastAnswer = true;
+            await untilAborted(signal);
+          }),
+      })) {
+        // Read the stream to its end.
+      }
+    });
+    family.captureError(failureOf(outcome));
+    const ended = requestEvents();
+    controller.abort(deadlineReason());
+    // Anything the run still settles is promise work only.
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(failureOf(outcome)).toBeInstanceOf(ModelOutputInvalidError);
+    expect(reads.pastAnswer).toBe(false);
+    expect(ended).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    expect(failureKinds()).toEqual(["output_invalid"]);
+    expect(requestEvents()).toEqual(ended);
+    expect(callRecords().map(({ failed }) => failed)).toEqual([true]);
+  });
+
+  // Work a generation's run schedules can open a request after the
+  // deadline: that request is not the generation's, which opened none, so
+  // the caller's catch records the generation's one end, however often the
+  // deadline is reported, and the request records its own.
+  test("a request a generation's run starts after its deadline is not the generation's", async () => {
+    const family = requestAnalytics();
+    const later = Promise.withResolvers<undefined>();
+    const idle = Promise.withResolvers<string>();
+    const sent = Promise.withResolvers<undefined>();
+    const ended = Promise.withResolvers<undefined>();
+    const providerFails = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: BAD_REQUEST_BODY,
+        usage: FAILED_SEND_USAGE,
+        heldUntil: providerFails.promise,
+        onSent: () => {
+          sent.resolve(undefined);
+        },
+      }),
+    );
+    const scheduled: Promise<string>[] = [];
+
+    const outcome = await settle(
+      async () =>
+        await withGenerationDeadline({ deadlineMs: 40 }, async () => {
+          scheduled.push(
+            later.promise.then(
+              async () =>
+                await generateTextForTestModel({
+                  ...TEXT_REQUEST,
+                  analytics: observingEnd(family, ended),
+                }),
+            ),
+          );
+          return await idle.promise;
+        }),
+    );
+    later.resolve(undefined);
+    await sent.promise;
+    family.captureError(failureOf(outcome));
+    family.captureError(failureOf(outcome));
+    providerFails.resolve(undefined);
+    await ended.promise;
+    await Promise.allSettled(scheduled);
+    idle.resolve("idle");
+
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+  });
+
+  // A request that sent nothing ends as its scope says: after its own
+  // cancellation, cancelled; without one, no model request happened.
+  test.each(["cancelled", "not cancelled"] as const)(
+    "a request that sent nothing and returned records its end (%s)",
+    async (cancellation) => {
+      const family = requestAnalytics();
+      const controller = new AbortController();
+
+      const answer = await withProviderRequest(
+        providerRequestScope({
+          abortSignal: controller.signal,
+          analytics: family,
+          generation: undefined,
+        }),
+        async () => {
+          if (cancellation === "cancelled") {
+            controller.abort(new DOMException("The caller left", "AbortError"));
+          }
+          return await Promise.resolve("handled");
+        },
+      );
+
+      expect(answer).toBe("handled");
+      expect(requestEvents()).toEqual(
+        cancellation === "cancelled"
+          ? [
+              {
+                event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+                attempts: 0,
+              },
+            ]
+          : [],
+      );
+    },
+  );
+
+  // A generation's handle counts its requests and holds nothing of them.
+  test("a generation's handle keeps only a count of its requests", async () => {
+    const family = requestAnalytics();
+    queueRun(textRun(["Hello"], "stop"));
+    const handles: GenerationHandle[] = [];
+
+    await withGenerationDeadline(
+      { deadlineMs: 60_000 },
+      async (abortSignal, _deadlineAt, generation) => {
+        if (generation !== undefined) {
+          handles.push(generation);
+        }
+        return await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal,
+          generation,
+          analytics: family,
+        });
+      },
+    );
+
+    expect(handles).toStrictEqual([{ opened: 1 }]);
+    expect(requestEvents()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCompleted, attempts: 1 },
+    ]);
+  });
+
+  // The deadline falls before its generation opened any request: the
+  // caller's catch records the generation's one end, once.
+  test("a generation deadline before any request opens records one end, from the caller's catch", async () => {
+    const family = requestAnalytics();
+    const started = Promise.withResolvers<undefined>();
+
+    const outcome = await settle(
+      async () =>
+        await withGenerationDeadline(
+          { deadlineMs: 40 },
+          async () => await started.promise,
+        ),
+    );
+    family.captureError(failureOf(outcome));
+    family.captureError(failureOf(outcome));
+    started.resolve(undefined);
+
+    expect(failureOf(outcome)).toBeInstanceOf(ModelDeadlineExceededError);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+  });
+
+  // A caller's own timeout that shares the generation deadline's label is
+  // not that deadline: the request it cut records its end, and the
+  // caller's report of the timeout, which names no request, is its own.
+  test("a caller's timeout labelled like a generation deadline is its own failure", async () => {
+    const family = requestAnalytics();
+    const ended = Promise.withResolvers<undefined>();
+    const providerFails = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: BAD_REQUEST_BODY,
+        usage: FAILED_SEND_USAGE,
+        heldUntil: providerFails.promise,
+      }),
+    );
+
+    const outcome = await settle(
+      async () =>
+        await withTimeout(
+          async (abortSignal) =>
+            await generateTextForTestModel({
+              ...TEXT_REQUEST,
+              abortSignal,
+              analytics: observingEnd(family, ended),
+            }),
+          { label: "model generation deadline", timeoutMs: 40 }, // timeout under test
+        ),
+    );
+    providerFails.resolve(undefined);
+    await ended.promise;
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBeInstanceOf(TimeoutError);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+  });
+
+  // Two generations share callbacks, each with its own deadline: one cut
+  // its request mid-send, the other opened none. Each caller's catch is
+  // judged by its own generation.
+  test("generations sharing callbacks are judged by their own deadlines", async () => {
+    const family = requestAnalytics();
+    const ended = Promise.withResolvers<undefined>();
+    const providerFails = Promise.withResolvers<undefined>();
+    const idle = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: BAD_REQUEST_BODY,
+        usage: FAILED_SEND_USAGE,
+        heldUntil: providerFails.promise,
+      }),
+    );
+
+    const [sending, opennone] = await Promise.all([
+      settle(
+        async () =>
+          await generateTextForTestModel({
+            ...TEXT_REQUEST,
+            analytics: observingEnd(family, ended),
+            deadlineMs: 40,
+          }),
+      ),
+      settle(
+        async () =>
+          await withGenerationDeadline(
+            { deadlineMs: 40 },
+            async () => await idle.promise,
+          ),
+      ),
+    ]);
+    family.captureError(failureOf(sending));
+    family.captureError(failureOf(opennone));
+    providerFails.resolve(undefined);
+    await ended.promise;
+    idle.resolve(undefined);
+
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+  });
+
+  // A send's answer took long by the request's clock: its request completes
+  // after that time, while the model call's own record keeps the call's.
+  test("a completed request's latency runs from its own start", async () => {
+    let now = 0;
+    const clock = { monotonic: () => now };
+    const sendTakes = (
+      callbacks: TanStackAIAnalyticsCallbacks,
+    ): TanStackAIAnalyticsCallbacks => ({
+      ...callbacks,
+      forModel: (model) => sendTakes(callbacks.forModel(model)),
+      middlewareFor: (attempt) => {
+        const middleware = callbacks.middlewareFor(attempt);
+        // The request's start is recorded; the model call has not started.
+        now += 31_000;
+        return middleware;
+      },
+    });
+    queueRun(textRun(["Hello"], "stop"));
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          analytics: sendTakes(
+            createTanStackAIAnalyticsCallbacks({
+              clock,
+              dataClass: "customer",
+              feature: "test.request-attempts",
+              modelTier: MANAGED_MODEL_TIER.standard,
+              orgAIConfig: null,
+              traceId: "trace-request-latency",
+            }),
+          ),
+        }),
+    );
+
+    expect(outcome).toEqual({ type: "answered" });
+    expect(
+      analytics.events.flatMap((captured) => {
+        if (captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationCompleted) {
+          return [`request ${captured.properties.latency_bucket}`];
+        }
+        if (captured.event === SERVER_ANALYTICS_EVENTS.aiGeneration) {
+          return [`call ${String(captured.properties["$ai_latency"])}`];
+        }
+        return [];
+      }),
+    ).toEqual(["call 0", "request 30s_plus"]);
+  });
+
+  // The provider's own timeout rejects the call just as the caller cancels:
+  // the rejection does not carry the caller's abort, so the request failed.
+  test("a rejection the abort did not cause fails the request, though the signal fired", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    queueRun({
+      type: "abort-then-throw",
+      controller,
+      reason: new DOMException("The caller left", "AbortError"),
+      error: new DOMException("The provider timed out", "TimeoutError"),
+    });
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal: controller.signal,
+          analytics: family,
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+  });
+
+  // The caller refuses the request's first dispatch: no model request
+  // happened and the refusal is no model failure, so the request records
+  // nothing, even when the caller aborted while its check ran; the caller
+  // receives the refusal, and its catch adds nothing.
+  test.each(["no abort", "an abort while the check runs"] as const)(
+    "a request its caller refuses before its first dispatch records nothing (%s)",
+    async (abort) => {
+      const family = requestAnalytics();
+      const controller = new AbortController();
+
+      const outcome = await settle(
+        async () =>
+          await generateTextForTestModel({
+            ...TEXT_REQUEST,
+            abortSignal: controller.signal,
+            analytics: family,
+            beforeEachDispatch: async () => {
+              if (abort === "an abort while the check runs") {
+                controller.abort(
+                  new DOMException("The caller left", "AbortError"),
+                );
+              }
+              return await Promise.resolve(Result.err("Consent withdrawn"));
+            },
+          }),
+      );
+      family.captureError(failureOf(outcome));
+
+      expect(failureOf(outcome)).toBeInstanceOf(DispatchRefusedError);
+      expect(providerRequests).toHaveLength(0);
+      expect(analytics.events).toEqual([]);
+    },
+  );
+
+  // The request's own deadline falls while its caller's check runs, and the
+  // check refuses: the caller receives the deadline failure, which no other
+  // owner records, so the request records it once.
+  test("a request refused after its own deadline fell during the check fails at its deadline", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+
+    const outcome = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal: controller.signal,
+          analytics: family,
+          beforeEachDispatch: async () => {
+            controller.abort(deadlineReason());
+            return await Promise.resolve(Result.err("Consent withdrawn"));
+          },
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(providerRequests).toHaveLength(0);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+    expect(failureKinds()).toEqual(["deadline_exceeded"]);
+  });
+
+  // The request's own failure only coincides with the abort its run fired:
+  // the request fails with that error, which the caller receives, and is
+  // not counted as cancelled.
+  test("an unsent request whose own failure only coincides with an abort fails with it", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    const unrelated = new SyntaxError("Unexpected token in the model list");
+
+    const outcome = await settle(
+      async () =>
+        await withProviderRequest(
+          providerRequestScope({
+            abortSignal: controller.signal,
+            analytics: family,
+            generation: undefined,
+          }),
+          async () => {
+            controller.abort();
+            return await Promise.reject(unrelated);
+          },
+        ),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBe(unrelated);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+  });
+
+  // A caller that builds its run from the model resolves it in a request
+  // scope of its own: a resolution that fails, or that a deadline cuts, ends
+  // the request once, and one that succeeds leaves the end to the run.
+  test("a run's model that fails to resolve ends its request once", async () => {
+    const family = requestAnalytics();
+    const unavailable = new Error("No model is available");
+
+    const outcome = await settle(
+      async () =>
+        await resolveRunModel({
+          abortSignal: undefined,
+          analytics: family,
+          generation: undefined,
+          resolve: async () => await Promise.reject(unavailable),
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBe(unavailable);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+  });
+
+  // Recording the request's end fails: the fault is reported apart, and the
+  // caller still receives the error that ended the request.
+  test("a fault recording an unsent end leaves the request's own error", async () => {
+    const family = createTanStackAIAnalyticsCallbacks({
+      analytics: {
+        capture: () => {
+          throw new TypeError("The analytics transport is down");
+        },
+        flush: async () => undefined,
+        identifyOrganizationGroup: () => undefined,
+      },
+      dataClass: "customer",
+      feature: "test.unsent-record-fault",
+      modelTier: MANAGED_MODEL_TIER.standard,
+      traceId: "trace-unsent-record-fault",
+    });
+    const unavailable = new Error("No model is available");
+
+    const outcome = await settle(
+      async () =>
+        await resolveRunModel({
+          abortSignal: undefined,
+          analytics: family,
+          generation: undefined,
+          resolve: async () => await Promise.reject(unavailable),
+        }),
+    );
+
+    expect(failureOf(outcome)).toBe(unavailable);
+  });
+
+  test("a run's model that resolves records nothing", async () => {
+    const family = requestAnalytics();
+
+    const model = await resolveRunModel({
+      abortSignal: undefined,
+      analytics: family,
+      generation: undefined,
+      resolve: async () => await Promise.resolve(testModel),
+    });
+
+    expect(model).toBe(testModel);
+    expect(analytics.events).toEqual([]);
+  });
+
+  // The resolver never settles: the deadline alone ends the request.
+  test("a deadline that cuts a run's model resolution ends its request once", async () => {
+    const family = requestAnalytics();
+    const never = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const ended = Promise.withResolvers<undefined>();
+
+    const outcome = await settle(
+      async () =>
+        await withGenerationDeadline(
+          { deadlineMs: 40 },
+          async (abortSignal, _deadlineAt, generation) =>
+            await resolveRunModel({
+              abortSignal,
+              analytics: {
+                ...family,
+                captureUnsentEnd: (end) => {
+                  family.captureUnsentEnd(end);
+                  ended.resolve(undefined);
+                },
+              },
+              generation,
+              resolve: async () => await never.promise,
+            }),
+        ),
+    );
+    family.captureError(failureOf(outcome));
+    await ended.promise;
+
+    expect(providerRequests).toHaveLength(0);
+    expect(failureKinds()).toEqual(["deadline_exceeded"]);
+  });
+
+  test("a generation deadline ends a request whose model never resolves, once", async () => {
+    const family = requestAnalytics();
+    const never = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const ended = Promise.withResolvers<undefined>();
+
+    const outcome = await settle(
+      async () =>
+        await generateTanStackTextForTask({
+          ...TEXT_REQUEST,
+          analytics: {
+            ...family,
+            captureUnsentEnd: (end) => {
+              family.captureUnsentEnd(end);
+              ended.resolve(undefined);
+            },
+          },
+          deadlineMs: 40,
+          resolveTextModel: async () => await never.promise,
+        }),
+    );
+    family.captureError(failureOf(outcome));
+    await ended.promise;
+
+    expect(providerRequests).toHaveLength(0);
+    expect(failureKinds()).toEqual(["deadline_exceeded"]);
   });
 });

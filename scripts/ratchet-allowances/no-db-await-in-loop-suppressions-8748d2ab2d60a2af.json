@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/adapters/health-check.ts",
+  "delta": 1,
+  "reason": "The fleet probe runs once per registered publisher. A source that declares a hold must release its lease before the next publisher probe."
+}

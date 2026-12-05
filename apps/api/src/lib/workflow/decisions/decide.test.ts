@@ -4,12 +4,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Fetcher } from "@stll/fetch";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
+import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   checkStructuredOutputBudget,
   STRUCTURED_OUTPUT_BUDGETS,
 } from "@/api/lib/structured-output-budget";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
+import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { decide, decideMany } from "@/api/lib/workflow/decisions/decide";
 import type { DecisionGenerator } from "@/api/lib/workflow/decisions/decide";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
@@ -531,6 +534,53 @@ test("choice generation sends a closed probability schema through the real runti
     source: "generative",
     answer: answer.answers.at(0)?.answer,
   });
+});
+
+// The decision's request opens before its model resolves, so a model that
+// fails to resolve still ends it: failed, once, outside any run.
+test("a decision model that fails to resolve ends its request failed once", async () => {
+  analytics = installRecordingAnalytics();
+  const organizationId = toSafeId<"organization">("org-unresolved-model");
+  const result = await decide({
+    id: "test.resolver-failure",
+    dataClass: "customer",
+    orgAIConfig: null,
+    state,
+    question: signedQuestion,
+    client: null,
+    abortSignal: new AbortController().signal,
+    generation: {
+      task: "classify",
+      dataClass: "customer",
+      userId: null,
+      orgAIConfig: null,
+      managedAIResidency: "eu",
+      organizationId,
+      admission: testModelAdmission(organizationId),
+      tenantWorkspaceIds: [],
+      serviceTier: "standard",
+      caching: { enabled: false, reason: "org-disabled" },
+      prompt: "Read the contract.",
+      deadlineMs: 1000,
+      analytics: createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        feature: "test.decision-resolution",
+        modelTier: MANAGED_MODEL_TIER.standard,
+        traceId: "trace_decision_resolution",
+      }),
+      resolveTextModel: async () =>
+        await Promise.reject(new Error("No decision model is available")),
+    },
+  });
+
+  expect(result).toMatchObject({ state: "undecided", reason: "failed" });
+  expect(
+    analytics.events.flatMap((event) =>
+      event.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+        ? [event.properties.failure_origin]
+        : [],
+    ),
+  ).toEqual(["outside_run"]);
 });
 
 test("the generation deadline bounds a stalled resolver without aborting the caller", async () => {

@@ -457,6 +457,8 @@
       "patches/**",
       "scripts/bun-lock-text.ts",
       "scripts/check-patched-dependencies*.ts",
+      "scripts/fix-patched-dependencies*.ts",
+      "scripts/json-text-edit.ts",
       "scripts/unpatched-dependency-copies.json"
     ],
     "Test release-channel script": ["VERSION"],

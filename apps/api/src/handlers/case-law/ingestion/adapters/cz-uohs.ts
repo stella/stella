@@ -35,23 +35,22 @@ import {
   defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
+  type IngestionResult,
   PUBLISHER_REQUEST,
+  type PublisherRequest,
   readStoredRawListing,
+  type ReconciliationBuildOutcome,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   SOURCE_TOTAL_PROBE_FAILURE,
+  type SourceFieldDisposition,
   sourceTotalListed,
   sourceTotalProbeFailed,
   STORED_RAW_REPARSE_REJECTION,
   STORED_RAW_REPLAY_STATUS,
+  type StoredRawReparseInput,
+  type StoredRawReparseValue,
   storedSourceSurface,
-} from "@stll/case-law-ingestion-core/ingestion-types";
-import type {
-  IngestionResult,
-  ReconciliationBuildOutcome,
-  SourceFieldDisposition,
-  StoredRawReparseInput,
-  StoredRawReparseValue,
-  UnreadListedItem,
+  type UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { ReadUnavailableCause } from "@stll/case-law-ingestion-core/read-outcome";
@@ -1011,7 +1010,11 @@ const decisionTypeMetadata = (
     : { decisionTypeAvailability: readerMissOf(read) };
 
 type CzUohsDocumentRead =
-  | { type: "publisher"; signal: AbortSignal | undefined }
+  | {
+      type: "publisher";
+      signal: AbortSignal | undefined;
+      observeRequest?: (outcome: ReadOutcome<Uint8Array>) => void;
+    }
   | { type: "stored"; documents: ReadonlyMap<string, Uint8Array> }
   /** No document is read: the row the listing alone describes. */
   | { type: "listing" };
@@ -1032,11 +1035,14 @@ const readCzUohsDocument = async ({
     return null;
   }
   switch (input.type) {
-    case "publisher":
-      return await readPublisherBytes(target, {
+    case "publisher": {
+      const outcome = await readPublisherBytes(target, {
         ...publisherReadOptions("document", input.signal),
         redirect: "error",
       });
+      input.observeRequest?.(outcome);
+      return outcome;
+    }
     case "stored":
       return {
         type: "present",
@@ -1522,6 +1528,11 @@ type CzUohsListing = {
   snapshotId: string;
 };
 
+// parser-output-unchanged: a cached page does not renew the listing observation; its records are unchanged.
+type CzUohsCrawlListing = CzUohsListing & {
+  fresh: boolean;
+};
+
 type CzUohsCursor = {
   version: typeof CURSOR_VERSION;
   afterId?: string;
@@ -1632,13 +1643,13 @@ const listingForCursor = async (
   cursor: string | null,
   position: CzUohsCursor,
   signal?: AbortSignal,
-): Promise<Result<CzUohsListing, AdapterFetchError>> => {
+): Promise<Result<CzUohsCrawlListing, AdapterFetchError>> => {
   const cached =
     position.snapshotId === undefined
       ? undefined
       : listingSnapshots.get(position.snapshotId);
   if (cached !== undefined && position.parkedOn === undefined) {
-    return Result.ok(cached);
+    return Result.ok({ ...cached, fresh: false });
   }
   const read = await readListing(cursor, signal);
   if (Result.isError(read)) {
@@ -1646,7 +1657,7 @@ const listingForCursor = async (
   }
   listingSnapshots.clear();
   listingSnapshots.set(read.value.snapshotId, read.value);
-  return read;
+  return Result.ok({ ...read.value, fresh: true });
 };
 
 export const czUohsAdapter = defineSourceAdapter({
@@ -1737,6 +1748,7 @@ export const czUohsAdapter = defineSourceAdapter({
       return Result.ok({
         decisions: [],
         publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        completeListingCount: listing.value.records.length,
         nextCursor:
           frontier === undefined
             ? cursor
@@ -1772,8 +1784,21 @@ export const czUohsAdapter = defineSourceAdapter({
     const selected = remaining.slice(0, PAGE_SIZE);
     const decisions: IngestionResult[] = [];
     const unreadItems: UnreadListedItem[] = [];
+    let publisherRequest: PublisherRequest = listing.value.fresh
+      ? PUBLISHER_REQUEST.ANSWERED
+      : PUBLISHER_REQUEST.NONE;
+    const observeRequest = (outcome: ReadOutcome<Uint8Array>) => {
+      if (outcome.type !== "unavailable") {
+        publisherRequest = PUBLISHER_REQUEST.ANSWERED;
+      } else if (publisherRequest === PUBLISHER_REQUEST.NONE) {
+        publisherRequest = PUBLISHER_REQUEST.FAILED;
+      }
+    };
     for (const record of selected) {
-      const assembled = await buildCzUohsDecision(record, signal);
+      const assembled = await assembleCzUohsDecision({
+        record,
+        read: { type: "publisher", signal, observeRequest },
+      });
       if (Result.isOk(assembled)) {
         decisions.push(assembled.value);
       } else {
@@ -1788,7 +1813,10 @@ export const czUohsAdapter = defineSourceAdapter({
     return Result.ok({
       decisions,
       ...(unreadItems.length === 0 ? {} : { unreadItems }),
-      publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+      publisherRequest,
+      ...(listing.value.fresh
+        ? { completeListingCount: listing.value.records.length }
+        : {}),
       nextCursor: encodeCzUohsCursor({
         version: CURSOR_VERSION,
         ...(lastId === undefined ? {} : { afterId: lastId }),
@@ -1835,6 +1863,7 @@ export const czUohsAdapter = defineSourceAdapter({
     wholeSource: {
       slice: "all",
       ingestBudget: CZ_UOHS_WHOLE_SOURCE_INGEST_BUDGET,
+      crawlRecovery: "same-complete-listing",
       dailyDocumentRequests: CZ_UOHS_DAILY_DOCUMENT_REQUESTS,
       documentRequestsOf: czUohsDocumentRequestsOf,
     },

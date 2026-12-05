@@ -1,3 +1,6 @@
+import type { DecisionBodyUnavailableReason } from "@stll/api-contract/case-law-text-field";
+import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
+
 import type { Decision } from "@/state/case-law";
 import { plainTextBlocks, readerBlocks } from "@/state/decision-document";
 import type { ReaderBlock } from "@/state/decision-document";
@@ -18,6 +21,8 @@ export type DecisionPage = {
   readonly blocks: readonly ReaderBlock[];
   /** What the reader says when it has no text to show. */
   readonly unavailable: string;
+  readonly bodyUnavailableReason?:
+    DecisionBodyUnavailableReason | null | undefined;
   /** The publisher's own page for the decision, when it is a web address. */
   readonly source: { readonly label: string; readonly href: string } | null;
 };
@@ -26,6 +31,8 @@ export type DecisionPage = {
 type DecisionPageLabels = {
   readonly headnote: string;
   readonly textUnavailable: string;
+  readonly textPending?: string | undefined;
+  readonly textReadFailed?: string | undefined;
   readonly openSource: string;
 };
 
@@ -38,23 +45,65 @@ export const decisionPage = ({
   /** The decision's date as the person's locale writes it, or null. */
   decided: string | null;
   labels: DecisionPageLabels;
-}): DecisionPage => ({
-  caseNumber: decision.caseNumber,
-  details: [decision.court, decision.decisionType, decided].filter(
-    (detail): detail is string => detail !== null && detail !== "",
-  ),
-  ecli: decision.ecli,
-  headnote:
-    decision.headnote === null
-      ? null
-      : { label: labels.headnote, text: decision.headnote },
-  blocks:
-    decision.blocks === null
-      ? plainTextBlocks(decision.fulltext ?? "")
-      : readerBlocks(decision.blocks, decision.sourceUrl),
-  unavailable: labels.textUnavailable,
-  source:
-    decision.sourceUrl === null || !isWebUrl(decision.sourceUrl)
-      ? null
-      : { label: labels.openSource, href: decision.sourceUrl.trim() },
-});
+}): DecisionPage => {
+  const reason = decision.bodyUnavailableReason;
+  const unavailable =
+    reason === undefined || reason === null
+      ? labels.textUnavailable
+      : (labels[UNAVAILABLE_LABEL[reason]] ?? labels.textUnavailable);
+  const legacy: DecisionPage = {
+    caseNumber: decision.caseNumber,
+    details: [decision.court, decision.decisionType, decided].filter(
+      (detail): detail is string => detail !== null && detail !== "",
+    ),
+    ecli: decision.ecli,
+    headnote:
+      decision.headnote === null
+        ? null
+        : { label: labels.headnote, text: decision.headnote },
+    blocks:
+      decision.blocks === null
+        ? plainTextBlocks(decision.fulltext ?? "")
+        : readerBlocks(decision.blocks, decision.sourceUrl),
+    unavailable,
+    ...(decision.bodyUnavailableReason === undefined
+      ? {}
+      : { bodyUnavailableReason: decision.bodyUnavailableReason }),
+    source:
+      decision.sourceUrl === null || !isWebUrl(decision.sourceUrl)
+        ? null
+        : { label: labels.openSource, href: decision.sourceUrl.trim() },
+  };
+  const body = decisionBodyContent({
+    ast: decision.documentAst,
+    caseNumberType: decision.caseNumberType,
+    textFields: decision.textFields,
+    fulltext: decision.fulltext,
+  });
+  if (body.supplementDiagnostic !== null || body.content.type !== "fulltext") {
+    return legacy;
+  }
+  if (decision.documentAst === null) {
+    return legacy.blocks.length > 0
+      ? legacy
+      : { ...legacy, blocks: plainTextBlocks(body.content.text) };
+  }
+  return {
+    ...legacy,
+    blocks: [
+      ...legacy.blocks,
+      ...readerBlocks(body.fulltextBlocks, decision.sourceUrl),
+    ],
+  };
+};
+
+const UNAVAILABLE_LABEL = {
+  absent: "textUnavailable",
+  pending: "textPending",
+  readFailed: "textReadFailed",
+  unavailable: "textUnavailable",
+  emptyPayload: "textUnavailable",
+} as const satisfies Record<
+  DecisionBodyUnavailableReason,
+  keyof DecisionPageLabels
+>;

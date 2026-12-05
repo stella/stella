@@ -1579,6 +1579,7 @@
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
         "$TURBO_ROOT$/packages/db-load-gate/**",
+        "$TURBO_ROOT$/packages/decision-reader/**",
         "$TURBO_ROOT$/packages/docx-engine/**",
         "$TURBO_ROOT$/packages/docx-utils/**",
         "$TURBO_ROOT$/packages/errors/**",
@@ -2006,6 +2007,8 @@
         "ROUTE_EFFECT_PROOF_FILE"
       ],
       "inputs": [
+        "$TURBO_ROOT$/apps/mobile/**",
+        "$TURBO_ROOT$/apps/web/**",
         "$TURBO_ROOT$/packages/html/src/email.ts",
         "$TURBO_ROOT$/packages/business-registries/src/entity-checks/__fixtures__/isir-file-found.xml",
         "$TURBO_DEFAULT$",
@@ -2019,11 +2022,6 @@
         "$TURBO_ROOT$/scripts/generate-online-migration-entries.ts",
         "$TURBO_ROOT$/.github/workflows/ai-provider-canary.yml",
         "$TURBO_ROOT$/.oxlint-plugins/**",
-        "$TURBO_ROOT$/apps/web/src/components/chat/**",
-        "$TURBO_ROOT$/apps/web/src/features/chat/chat-runtime.ts",
-        "$TURBO_ROOT$/apps/web/src/i18n/namespaces/en/chat.json",
-        "$TURBO_ROOT$/apps/web/src/fonts.css",
-        "$TURBO_ROOT$/apps/web/public/fonts/**",
         "$TURBO_ROOT$/apps/landing/public/schemas/**",
         "$TURBO_ROOT$/apps/desktop/src-tauri/Cargo.toml",
         "$TURBO_ROOT$/apps/desktop/src-tauri/src/http_client.rs",

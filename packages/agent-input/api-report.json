@@ -207,7 +207,7 @@
         },
         {
           "name": "countryCodeIn",
-          "kind": "variable",
+          "kind": "function",
           "space": "value"
         },
         {
@@ -353,7 +353,7 @@
         },
         {
           "name": "countryCodeIn",
-          "kind": "variable",
+          "kind": "function",
           "space": "value"
         },
         {
@@ -461,7 +461,7 @@
   "declarations": {
     "./src/absent.d.ts": "export declare const ABSENT_PLACEHOLDERS: readonly [\n    \"-\",\n    \"--\",\n    \"–\",\n    \"—\",\n    \"*\",\n    \"all\",\n    \"any\",\n    \"none\",\n    \"null\",\n    \"nil\",\n    \"undefined\",\n    \"n/a\",\n    \"(none)\",\n    \"<none>\",\n    \"(any)\",\n    \"(all)\"\n];\nexport declare const isAbsentPlaceholder: (input: unknown) => boolean;\n",
     "./src/boolean.d.ts": "import type { Normalized } from \"./normalized\";\nexport declare const normalizeBoolean: (input: unknown) => Normalized<boolean>;\n",
-    "./src/country.d.ts": "import type { CountryAlpha3Code, CountryCode } from \"@stll/country-codes\";\nimport type { Normalized } from \"./normalized\";\ndeclare const SUPRANATIONAL_CODES: readonly [\n    \"EU\"\n];\ntype SupranationalCode = (typeof SUPRANATIONAL_CODES)[number];\nexport type CountryAlpha3 = CountryAlpha3Code | SupranationalCode;\nexport type CountryAlpha2 = CountryCode | SupranationalCode;\nexport type CountryValue = {\n    readonly alpha2: CountryAlpha2;\n    readonly alpha3: CountryAlpha3;\n};\nexport declare const COUNTRY_INPUT_MAX_CHARS = 64;\nexport type CountrySpelling = \"alpha-2\" | \"alpha-3\";\nexport type CountryOptions = {\n    admitted?: readonly string[] | undefined;\n    parameter?: string | undefined;\n    spelling?: CountrySpelling | undefined;\n    tool?: string | undefined;\n};\nexport declare const countryCodeIn: (value: CountryValue, spelling?: CountrySpelling) => string;\nexport declare const normalizeCountry: (input: unknown, options?: CountryOptions) => Normalized<CountryValue>;\nexport {};\n",
+    "./src/country.d.ts": "import type { CountryAlpha3Code, CountryCode } from \"@stll/country-codes\";\nimport type { Normalized } from \"./normalized\";\ndeclare const SUPRANATIONAL_REGION = \"EU\";\ndeclare const COUNCIL_OF_EUROPE_CODE = \"COE\";\nexport type CountryAlpha3 = CountryAlpha3Code | typeof COUNCIL_OF_EUROPE_CODE | typeof SUPRANATIONAL_REGION;\nexport type CountryAlpha2 = CountryCode | typeof SUPRANATIONAL_REGION;\nexport type CountryValue = {\n    readonly alpha2: CountryAlpha2 | null;\n    readonly alpha3: CountryAlpha3;\n};\nexport declare const COUNTRY_INPUT_MAX_CHARS = 64;\nexport type CountrySpelling = \"alpha-2\" | \"alpha-3\";\nexport type CountryOptions = {\n    admitted?: readonly string[] | undefined;\n    parameter?: string | undefined;\n    spelling?: CountrySpelling | undefined;\n    tool?: string | undefined;\n};\nexport declare function countryCodeIn(value: CountryValue, spelling?: \"alpha-3\"): string;\nexport declare function countryCodeIn(value: CountryValue, spelling: CountrySpelling | undefined): null | string;\nexport declare const normalizeCountry: (input: unknown, options?: CountryOptions) => Normalized<CountryValue>;\nexport {};\n",
     "./src/data-box-id.d.ts": "import type { Normalized } from \"./normalized\";\nexport declare const DATA_BOX_ID_PATTERN: RegExp;\nexport declare const normalizeDataBoxId: (input: unknown) => Normalized<string>;\n",
     "./src/date-format-spec.d.ts": "import type { DateFormatStyle } from \"@stll/template-conditions\";\nimport type { Normalized } from \"./normalized\";\nexport type DateFormatSpec = {\n    locale: string;\n    style: DateFormatStyle;\n};\nexport declare const DATE_FORMAT_SPEC_HINT: string;\nexport declare const normalizeDateFormatSpec: (input: unknown) => Normalized<DateFormatSpec>;\n",
     "./src/date-value.d.ts": "import type { Normalized, NormalizedOptional } from \"./normalized\";\nexport declare const DATE_VALUE_HINT: string;\nexport type DateValueOptions = {\n    bound?: DateBound | undefined;\n    locales?: readonly string[] | undefined;\n};\nexport type DateBound = \"end\" | \"start\";\nexport declare const normalizeDateValue: (input: unknown, options?: DateValueOptions) => Normalized<string>;\nexport type DateBoundOptions = {\n    bound: DateBound;\n    locales?: readonly string[] | undefined;\n};\nexport declare const normalizeDateBound: (input: unknown, options: DateBoundOptions) => NormalizedOptional<string>;\n",

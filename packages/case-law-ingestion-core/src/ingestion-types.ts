@@ -715,6 +715,8 @@ export type SyncPage = {
    * source's `last_sync_at`, which coverage reads as how current it is.
    */
   publisherRequest: PublisherRequest;
+  /** Size of the fresh, validated whole-source listing this page observed. */
+  completeListingCount?: number | undefined;
 };
 
 /** What a page says about asking the publisher. */
@@ -1378,6 +1380,12 @@ export type SourceSliceWalk = {
 export type WholeSourceSlice = {
   readonly slice: string;
   readonly ingestBudget: number;
+  /**
+   * This slice reads the same complete listing the crawl can attest in a
+   * committed checkpoint. A fresh attestation can make a failed slice
+   * eligible before its retry day is up.
+   */
+  readonly crawlRecovery?: "same-complete-listing";
   /** Document requests the slice's walks may make in one UTC day. */
   readonly dailyDocumentRequests: number;
   /**
@@ -1490,11 +1498,15 @@ export type SourceRecapture = {
 export type SourceReconciliation = SourceSliceWalk & {
   /** Present where rows stored without a listing can be upgraded from it. */
   recapture?: SourceRecapture | undefined;
+  /** Minimum source-wide pause after a publisher refusal, shared with the crawl. */
+  publisherRefusalHoldMs?: number | undefined;
   /**
    * Per-record content/identity signal, excluding listing coordinates and corpus-wide revisions.
    * Classify each new payload field as content/identity (include it) or traversal/repair metadata (exclude it).
    */
   revisionOf: (payload: unknown) => unknown;
+  /** Metadata field storing the last successful `revisionOf` for a document identity. */
+  storedListingRevisionKey?: string | undefined;
   /**
    * Whether a stored row counts as held only when it carries the document,
    * and not when it carries the listing metadata alone.

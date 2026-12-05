@@ -68,6 +68,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "securityEmails",
   ],
   "system:usage-webhook-retention": ["redactedEvents"],
+  "system:library-usage-recount": ["recountedItems", "purgedUses"],
   "system:hosted-customer-erasure": [
     "claimed",
     "erased",
@@ -87,6 +88,8 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "extractionVersions",
   ],
   "system:case-law-citation-form-repair": ["attempted", "applied", "skipped"],
+  "system:case-law-publisher-refusal": ["updatedSources"],
+  "system:case-law-parked-retry-deferral": ["deferredItems"],
   "system:case-law-background-replay": [
     "attempted",
     "applied",

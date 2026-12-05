@@ -31,6 +31,7 @@ import {
 
 import {
   CASE_LAW_INDEX_GROUP_CONTRACT_OF,
+  CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT,
   type CaseLawIndexGroup,
   caseLawIndexGroupAt,
   caseLawIndexGroupCountriesAt,
@@ -660,7 +661,11 @@ export const corpusIndexReadTarget = ({
       if (contract.type === "base" && created.has(indexGroup)) {
         return [exact];
       }
-      if (contract.type === "base" && !enrolledGroups.has(indexGroup)) {
+      if (
+        contract.type === "base" &&
+        !enrolledGroups.has(indexGroup) &&
+        !CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT.includes(indexGroup)
+      ) {
         return [{ contract, name: `${contract.indexId}*`, reach: "bridged" }];
       }
       return attestedGroups.has(indexGroup) ? [exact] : [];

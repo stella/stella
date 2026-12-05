@@ -612,17 +612,24 @@ export const withAggregateTransaction = async <Tx extends object, T>(
   });
 };
 
+type SkipLockedBatchClaim<Row> = {
+  limit: (limit: number) => {
+    for: (mode: RowLockMode, config: LockConfig) => PromiseLike<Row[]>;
+  };
+};
+
 type SkipLockedBatchOptions<Tx extends object, Row, T> = {
   database: {
     transaction: <Value>(run: (tx: Tx) => Promise<Value>) => Promise<Value>;
   };
   limit: number;
+  /** The order the batch claims rows in, ahead of its limit; any order
+   *  when absent. */
+  order?: SQL;
   prepare?: (tx: Tx) => Promise<void>;
-  select: (tx: Tx) => {
+  select: (tx: Tx) => SkipLockedBatchClaim<Row> & {
     toSQL: () => { sql: string };
-    limit: (limit: number) => {
-      for: (mode: RowLockMode, config: LockConfig) => PromiseLike<Row[]>;
-    };
+    orderBy: (order: SQL) => SkipLockedBatchClaim<Row>;
   };
   run: (tx: Tx, rows: Row[]) => T | Promise<T>;
 };
@@ -631,6 +638,7 @@ type SkipLockedBatchOptions<Tx extends object, Row, T> = {
 export const withSkipLockedBatch = async <Tx extends object, Row, T>({
   database,
   limit,
+  order,
   prepare,
   select,
   run,
@@ -649,7 +657,11 @@ export const withSkipLockedBatch = async <Tx extends object, Row, T>({
     // These locks never wait, but holding them while acquiring a blocking
     // aggregate would reintroduce an unordered chain. Keep that path closed.
     history.status = "acquiring";
-    const rows = await query.limit(limit).for("update", { skipLocked: true });
+    const rows = await (
+      order === undefined
+        ? query.limit(limit)
+        : query.orderBy(order).limit(limit)
+    ).for("update", { skipLocked: true });
     const value = await run(tx, rows);
     completeAcquisition(history);
     return value;

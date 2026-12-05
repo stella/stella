@@ -698,6 +698,8 @@ describe("policy coverage", () => {
   ]);
   const INSERT_ONLY = new Set([
     "entity_deletion_cleanup_requests",
+    // A member appends their own library uses; only the counts are readable.
+    "library_usage_events",
     "template_deletion_cleanup_requests",
   ]);
   // History tables written only by a SECURITY DEFINER trigger: the app role

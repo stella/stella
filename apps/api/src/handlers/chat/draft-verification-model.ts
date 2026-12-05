@@ -9,7 +9,7 @@ import {
   generateArtefact,
   readUnsourcedArtefact,
 } from "@/api/lib/ai-generation/provenance";
-import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import type { ChatRunAnalytics } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import { chatRequestOptions } from "@/api/lib/chat/chat-request";
 import {
@@ -40,7 +40,7 @@ type CreateDraftVerifierGenerateOptions = {
    * The turn's usage metering for this call, built by the same factory as
    * the turn's own model requests (`createChatAttemptAnalytics`).
    */
-  analytics: TanStackAIAnalyticsCallbacks;
+  analytics: ChatRunAnalytics;
   /** Adds the call's tokens to the turn's spend, as a child run does. */
   turnBudget: ChatMiddleware;
   caching: CachingDecision;
@@ -96,7 +96,8 @@ export const createDraftVerifierGenerate =
             }),
             temperature: undefined,
           }),
-          middleware: [analytics.middleware, turnBudget],
+          analytics,
+          middleware: [turnBudget],
         }),
     });
     if (Result.isError(findings)) {

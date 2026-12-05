@@ -178,6 +178,8 @@ export const AUDIT_RESOURCE_PROJECTIONS = {
     "settings.organization.auditResourceKinds.saved_search",
   [AUDIT_RESOURCE_TYPE.SEARCH_HISTORY]:
     "settings.organization.auditResourceKinds.search_history",
+  [AUDIT_RESOURCE_TYPE.LIBRARY_USAGE]:
+    "settings.organization.auditResourceKinds.library_usage",
   [AUDIT_RESOURCE_TYPE.SELLER_PROFILE]:
     "settings.organization.auditResourceKinds.seller_profile",
   [AUDIT_RESOURCE_TYPE.SAVED_TIME_NARRATIVE]:
