@@ -34,6 +34,7 @@ import {
   orderedDocumentHoldState,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import type { SourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { isUnusableAnswer } from "@stll/legal-atlas/unusable-answer";
 import { createTestClock } from "@stll/test-kit";
@@ -74,7 +75,10 @@ import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/ad
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
-import { selectDocumentCanary } from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
+import {
+  readDocumentCanary,
+  selectDocumentCanary,
+} from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
 import { parkIngestionFailureTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -323,6 +327,8 @@ const insertCanary = async ({
   documentId,
   payload,
   createdAt,
+  parts,
+  partPresence,
   fulltext = "The stored ruling is preserved byte for byte.",
 }: {
   sourceId: SafeId<"caseLawSource">;
@@ -330,6 +336,8 @@ const insertCanary = async ({
   payload: unknown;
   createdAt: Date;
   fulltext?: string;
+  parts?: Record<string, string>;
+  partPresence?: SourceRawPartPresence;
 }) => {
   await db.insert(caseLawDecisions).values({
     id: createSafeId<"caseLawDecision">(),
@@ -340,7 +348,11 @@ const insertCanary = async ({
     court: "Fixture court",
     caseNumber: `Decision ${documentId}`,
     fulltext,
-    sourceRaw: encodeSourceRawEnvelope({ listing: JSON.stringify(payload) }),
+    sourceRaw: encodeSourceRawEnvelope({
+      ...parts,
+      listing: JSON.stringify(payload),
+    }),
+    sourceRawPartPresence: partPresence,
     sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
     createdAt,
   });
@@ -372,6 +384,98 @@ const decisionRow = async (
         ),
       )
   ).at(0);
+
+test("canary selection prefers proved presence and stamps historical absence once", async () => {
+  const sourceId = await crawlSource(ADAPTER_KEYS.EU_ECJ);
+  const known = "62022CJ0128:en";
+  const historical = "62022CJ0129:en";
+  const absent = "62022CJ0130:en";
+  await insertCanary({
+    sourceId,
+    documentId: known,
+    payload: { id: known },
+    createdAt: new Date("2023-12-01"),
+    parts: { formex: "<JUDGMENT/>" },
+    partPresence: { formex: "present", notice: "absent" },
+  });
+  await insertCanary({
+    sourceId,
+    documentId: historical,
+    payload: { id: historical },
+    createdAt: new Date("2023-12-02"),
+  });
+  await insertCanary({
+    sourceId,
+    documentId: absent,
+    payload: { id: absent },
+    createdAt: new Date("2023-12-03"),
+    partPresence: { formex: "absent", notice: "absent" },
+  });
+  const held =
+    orderedDocumentFailure({
+      prior: undefined,
+      listing: listingOf("62022CJ0131:en"),
+      error: new AdapterFetchError({
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        cursor: null,
+        httpStatus: 503,
+        message: "Formex unavailable",
+      }),
+      canaryPart: "formex",
+    }) ?? panic("Expected the marked hold");
+  const sourceLease =
+    (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+    panic("Expected the source lease");
+  const asks: unknown[] = [];
+  try {
+    const probe = async (removedCanaryIds: string[]) =>
+      await readDocumentCanary({
+        scopedDb,
+        sourceId,
+        leaseToken: sourceLease.leaseToken,
+        state: { ...held.state, origin: "reconciliation", removedCanaryIds },
+        requiredPart: "formex",
+        identityOfStoredListing: (payload) =>
+          typeof payload["id"] === "string" ? payload["id"] : undefined,
+        buildDecision: async (payload) => {
+          asks.push(payload);
+          return { type: "detail-unavailable" };
+        },
+        signal: new AbortController().signal,
+        withRemoteEffect: sourceLease.beforeRemoteEffect,
+      });
+    expect(await probe([])).toEqual({
+      type: "unavailable",
+      removedIds: [],
+      historicalPartAbsences: [],
+    });
+    expect(asks).toEqual([{ id: known }]);
+    const knownId =
+      (await decisionRow(sourceId, known))?.id ?? panic("Missing known row");
+    const historicalId =
+      (await decisionRow(sourceId, historical))?.id ??
+      panic("Missing historical row");
+    expect(await probe([knownId])).toEqual({
+      type: "none",
+      removedIds: [historicalId],
+      historicalPartAbsences: [historicalId],
+    });
+    const [stamped] = await db
+      .select({ presence: caseLawDecisions.sourceRawPartPresence })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, historicalId));
+    expect(stamped?.presence).toEqual({ formex: "absent", notice: "absent" });
+    // The follow-up scan does not rely on the prior cycle remembering the skipped identity.
+    expect(await probe([knownId])).toEqual({
+      type: "none",
+      removedIds: [],
+      historicalPartAbsences: [],
+    });
+    expect(asks).toEqual([{ id: known }]);
+  } finally {
+    await sourceLease.release();
+  }
+});
 
 test("a saved EU hold starts fresh when the unavailable surface changes", () => {
   const listing = listingOf("62022CJ0128:en");
@@ -1210,6 +1314,28 @@ describe("a listed item whose read stays unavailable", () => {
         const canaryDocumentId = `${secondBinding.celex.value}:en`;
         const storedCanary = await decisionRow(sourceId, canaryDocumentId);
         expect(storedCanary?.fulltext).toBeTruthy();
+        const [rawArtifact] = await db
+          .select({
+            key: caseLawDecisions.sourceRawS3Key,
+            presence: caseLawDecisions.sourceRawPartPresence,
+          })
+          .from(caseLawDecisions)
+          .where(
+            and(
+              eq(caseLawDecisions.sourceId, sourceId),
+              eq(caseLawDecisions.sourceDocumentId, canaryDocumentId),
+            ),
+          );
+        expect(rawArtifact).toEqual({
+          key: storedCanary?.sourceRawS3Key ?? null,
+          presence: {
+            notice: "present",
+            formex:
+              noticeFault === "stored notice-only canary"
+                ? "absent"
+                : "present",
+          },
+        });
         if (noticeFault === "owned canary") {
           await db.insert(caseLawReconciliationItems).values({
             id: createSafeId<"caseLawReconciliationItem">(),

@@ -90,7 +90,7 @@ const insertedRowValues = (
     sourceFingerprintVersion,
     shape: { storesUnpublishedWithoutDocument },
     plan: { docketColumns, languageGroupKey, payloadColumns, preparedMetadata },
-    rawArtifact: { sourceRawS3Key, sourceRawContentType },
+    rawArtifact: { sourceRawS3Key, sourceRawContentType, partPresence },
   }: DecisionRowWrite,
   slug: string,
 ) => ({
@@ -122,6 +122,7 @@ const insertedRowValues = (
   sourceRaw: null,
   sourceRawS3Key,
   sourceRawContentType,
+  sourceRawPartPresence: partPresence,
   sourceHash: result.rawHash,
   sourceHashVersion: sourceFingerprintVersion,
   sourceObservedAt: observedAt,

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, getColumns } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
@@ -27,6 +27,7 @@ import {
 import { DECISION_SUPPLEMENT_KINDS } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { PORTRAIT_SOURCES } from "@stll/case-law-ingestion-core/judges-consts";
 import type { JudgeExternalRefs } from "@stll/case-law-ingestion-core/judges-consts";
+import type { SourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_TYPES,
@@ -1072,6 +1073,10 @@ export const caseLawDecisions = p.pgTable(
       length: 512,
     }),
     sourceRawContentType: p.varchar("source_raw_content_type", { length: 128 }),
+    /** Presence of the retained source parts. Null means the artifact has not been examined. */
+    sourceRawPartPresence: jsonb(
+      "source_raw_part_presence",
+    ).$type<SourceRawPartPresence>(),
     sourceUrl: p.varchar("source_url", { length: 2048 }),
     documentUrl: p.varchar("document_url", { length: 2048 }),
     /**
@@ -1566,12 +1571,18 @@ export const caseLawDecisions = p.pgTable(
   ],
 );
 
+const decisionViewColumns = () => {
+  const { sourceRawPartPresence: _partPresence, ...columns } =
+    getColumns(caseLawDecisions);
+  return columns;
+};
+
 /** Published decisions, with columns and types derived from the base table. */
 export const publishedCaseLawDecisions = p
   .pgView("case_law_published_decisions")
   .as((qb) =>
     qb
-      .select()
+      .select(decisionViewColumns())
       .from(caseLawDecisions)
       .where(publishedCaseLawDecisionFor(caseLawDecisions)),
   );
@@ -1581,7 +1592,7 @@ export const unredactedCaseLawDecisions = p
   .pgView("case_law_unredacted_decisions")
   .as((qb) =>
     qb
-      .select()
+      .select(decisionViewColumns())
       .from(caseLawDecisions)
       .where(unredactedCaseLawDecisionFor(caseLawDecisions)),
   );

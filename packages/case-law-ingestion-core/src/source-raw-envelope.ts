@@ -16,6 +16,19 @@ import { Result } from "better-result";
  */
 export type SourceRawParts = Readonly<Record<string, string>>;
 
+export type SourceRawPartPresence = {
+  notice: "present" | "absent";
+  formex: "present" | "absent";
+};
+
+/** Project the bytes owned by the raw artifact without interpreting document content. */
+export const sourceRawPartPresence = (
+  parts: SourceRawParts,
+): SourceRawPartPresence => ({
+  notice: parts["notice"] ? "present" : "absent",
+  formex: parts["formex"] ? "present" : "absent",
+});
+
 /**
  * A binary response the envelope names instead of holding.
  *

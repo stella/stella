@@ -1421,6 +1421,7 @@ const STAND_IN_LISTING_ONLY = {
   "at-vwgh": true,
   "br-tjdft": true,
   "br-tst": false,
+  "coe-echr": true,
   "cz-isir": true,
   "cz-ns": true,
   "cz-ns-sbirka": true,
@@ -1602,7 +1603,26 @@ const risFixtureId = (row: unknown): string => {
     : panic("Expected the RIS fixture identity");
 };
 
+const hudocRecordedPair = await recordedCensusRecord(
+  "__fixtures__/coe-echr/pair.json",
+);
+const hudocEnglishRow =
+  capturedRows(hudocRecordedPair, "results").find(
+    (row) =>
+      isRecord(row) &&
+      isRecord(row["columns"]) &&
+      row["columns"]["itemid"] === "001-181821",
+  ) ?? panic("Expected the recorded HUDOC listing expression");
+
 const listingOnlyCrawlFixtures: readonly PageCase[] = [
+  {
+    ...crawl("coe-echr", endpoint(/^\/app\/conversion\/docx\?/u), "no-zero"),
+    path: "coe-echr/document",
+    prerequisite: (request) =>
+      hudocListing(request)
+        ? Response.json({ resultcount: 1, results: [hudocEnglishRow] })
+        : undefined,
+  },
   {
     // TST supplies the record and document in one response. A stand-in
     // cannot reach its record-level quarantine builder.

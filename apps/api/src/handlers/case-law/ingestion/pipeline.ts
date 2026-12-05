@@ -820,6 +820,7 @@ const runScopedIngestionPipeline = async ({
     return await readDocumentCanary({
       scopedDb,
       sourceId: source.id,
+      leaseToken: sourceLease.leaseToken,
       state,
       buildDecision: adapter.reconciliation.buildDecision,
       requiredPart: state.canaryPart,
@@ -849,6 +850,13 @@ const runScopedIngestionPipeline = async ({
   ): OrderedDocumentHoldState => {
     if (canary === undefined) {
       return hold;
+    }
+    if (canary.historicalPartAbsences.length !== 0) {
+      logger.info("case_law.ingestion.canary_historical_part_absent", {
+        sourceId: source.id,
+        part: hold.canaryPart,
+        skipped: canary.historicalPartAbsences.length,
+      });
     }
     return {
       ...hold,

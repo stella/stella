@@ -12,7 +12,6 @@ import {
 
 import {
   decodeSourceRawEnvelope,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   type SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -27,12 +26,17 @@ import {
   PARTIAL_OBSERVATION_FIELD,
   PARTIAL_OBSERVATION_KEY,
 } from "@stll/case-law-ingestion-core/partial-observation";
+import {
+  type SourceRawPartPresence,
+  sourceRawPartPresence,
+} from "@stll/case-law-ingestion-core/source-raw-envelope";
 
 import type { Transaction } from "@/api/db/root";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
-import { caseLawDecisions } from "@/api/db/schema";
+import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import type { SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
 import { isRecord } from "@/api/lib/type-guards";
@@ -42,49 +46,37 @@ const MAX_CANARY_REMOVALS_PER_CYCLE = 3;
 const FULLTEXT_WHITESPACE =
   " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
 
-// These canonical projections are populated only by parsing the stored
-// part. Offloaded envelopes can therefore prove eligibility without an S3 read.
-const STORED_PART_FIELDS: Record<CanaryPublisherPart, readonly string[]> = {
-  notice: ["noticeCelex"],
-  formex: [
-    "formexCelex",
-    "formexEcli",
-    "formexAuthors",
-    "reportsSequence",
-    "reportsPages",
-  ],
-};
-const hasStoredCanaryPart = (part: CanaryPublisherPart) => {
-  const { sourceRaw, sourceRawContentType, metadata } = caseLawDecisions;
-  return sql`CASE WHEN ${sourceRaw} IS NOT NULL AND ${sourceRawContentType} = ${SOURCE_RAW_ENVELOPE_CONTENT_TYPE}
-    THEN CASE WHEN pg_input_is_valid(${sourceRaw}, 'jsonb')
-      THEN coalesce(${sourceRaw}::text::jsonb -> 'parts' ->> ${part}, '') <> ''
-      ELSE false END
-    ELSE ${metadata} ?| ARRAY[${sql.join(
-      STORED_PART_FIELDS[part].map((key) => sql`${key}::text`),
-      sql`, `,
-    )}]
-  END`;
-};
-
 type CanaryOptions = {
   sourceId: SafeId<"caseLawSource">;
   state: OrderedDocumentHoldState;
   requiredPart?: CanaryPublisherPart | undefined;
+  presenceTier?: "present" | "unknown";
+  candidateLimit?: number;
 };
 
 export const selectDocumentCanary = (
   tx: Transaction,
-  { sourceId, state, requiredPart }: CanaryOptions,
+  {
+    sourceId,
+    state,
+    requiredPart,
+    presenceTier,
+    candidateLimit,
+  }: CanaryOptions,
 ) => {
   const { removedCanaryIds = [] } = state;
   const row = caseLawDecisions;
+  const partPredicate =
+    presenceTier === "present"
+      ? sql`jsonb_extract_path_text(${row.sourceRawPartPresence}, ${requiredPart}) = 'present'`
+      : isNull(row.sourceRawPartPresence);
   return tx
     .select({
       id: row.id,
       documentId: row.sourceDocumentId,
       sourceRaw: row.sourceRaw,
       sourceRawS3Key: row.sourceRawS3Key,
+      partPresence: row.sourceRawPartPresence,
     })
     .from(row)
     .where(
@@ -95,9 +87,7 @@ export const selectDocumentCanary = (
         isNull(row.redactedAt),
         sql`coalesce(jsonb_extract_path_text(${row.metadata}, ${PARTIAL_OBSERVATION_KEY}, ${PARTIAL_OBSERVATION_FIELD.DETAIL}), ${OBSERVATION_DETAIL.COMPLETE}) = ${OBSERVATION_DETAIL.COMPLETE}`,
         ne(row.sourceDocumentId, state.documentId),
-        requiredPart === undefined
-          ? undefined
-          : hasStoredCanaryPart(requiredPart),
+        requiredPart === undefined ? undefined : partPredicate,
         notExists(reconciliationOwnsPart(tx, sourceId, row.sourceDocumentId)),
         removedCanaryIds.length === 0
           ? undefined
@@ -109,24 +99,29 @@ export const selectDocumentCanary = (
     )
     .orderBy(desc(row.createdAt), desc(row.id))
     .limit(
-      Math.min(
-        state.origin === "reconciliation" ? 1 : MAX_CANARY_REMOVALS_PER_CYCLE,
-        MAX_DOCUMENT_CANARY_SKIPS - removedCanaryIds.length,
-      ),
+      candidateLimit ??
+        Math.min(
+          state.origin === "reconciliation" ? 1 : MAX_CANARY_REMOVALS_PER_CYCLE,
+          MAX_DOCUMENT_CANARY_SKIPS - removedCanaryIds.length,
+        ),
     );
 };
 
 type CanaryRead =
   | { type: "served" }
   | { type: "unavailable"; error?: AdapterFetchError }
-  | { type: "removed" };
+  | { type: "removed"; reason?: "historical-part-absent" };
 
 export type DocumentCanaryOutcome = (
   Exclude<CanaryRead, { type: "removed" }> | { type: "none" | "removal-limit" }
-) & { removedIds: SafeId<"caseLawDecision">[] };
+) & {
+  removedIds: SafeId<"caseLawDecision">[];
+  historicalPartAbsences: SafeId<"caseLawDecision">[];
+};
 
 type ReadCanaryOptions = CanaryOptions & {
   scopedDb: IngestionScopedDb;
+  leaseToken: SafeId<"caseLawSourceIngestionLease">;
   buildDecision: SourceReconciliation["buildDecision"];
   identityOfStoredListing: SourceReconciliation["identityOfStoredListing"];
   signal: AbortSignal;
@@ -183,6 +178,44 @@ const classifyCanaryBuild = (
     : { type: "unavailable" };
 };
 
+const stampHistoricalPartPresence = async ({
+  scopedDb,
+  sourceId,
+  leaseToken,
+  candidate,
+  presence,
+}: Pick<ReadCanaryOptions, "scopedDb" | "sourceId" | "leaseToken"> & {
+  candidate: CanaryCandidate;
+  presence: SourceRawPartPresence;
+}): Promise<boolean> =>
+  await scopedDb(async (tx) => {
+    const row = caseLawDecisions;
+    const lease = caseLawSources;
+    const plan = replayWrite(caseLawDecisions, {
+      sourceRawPartPresence: presence,
+    });
+    // audit: skip — derived presence of the retained court response
+    const stamped = await tx
+      .update(caseLawDecisions)
+      .set(plan.set)
+      .where(
+        and(
+          plan.setWhere,
+          eq(row.id, candidate.id),
+          eq(row.sourceId, sourceId),
+          isNull(row.redactedAt),
+          isNull(row.sourceRawPartPresence),
+          sql`${row.sourceRawS3Key} IS NOT DISTINCT FROM ${candidate.sourceRawS3Key}`,
+          sql`${row.sourceRaw} IS NOT DISTINCT FROM ${candidate.sourceRaw}`,
+          sql`EXISTS (SELECT 1 FROM ${lease} WHERE ${lease.id} = ${sourceId}
+        AND ${lease.ingestionLeaseToken} = ${leaseToken}
+        AND ${lease.ingestionLeaseExpiresAt} > now())`,
+        ),
+      )
+      .returning({ id: row.id });
+    return stamped.length === 1;
+  });
+
 const readCandidate = async ({
   candidate,
   buildDecision,
@@ -190,6 +223,7 @@ const readCandidate = async ({
   identityOfStoredListing,
   signal,
   withRemoteEffect,
+  stampPresence,
 }: Pick<
   ReadCanaryOptions,
   "buildDecision" | "requiredPart" | "signal" | "withRemoteEffect"
@@ -199,6 +233,7 @@ const readCandidate = async ({
   >;
 } & {
   candidate: CanaryCandidate;
+  stampPresence: (presence: SourceRawPartPresence) => Promise<boolean>;
 }): Promise<CanaryRead> => {
   let raw = candidate.sourceRaw;
   const storedRawKey = candidate.sourceRawS3Key;
@@ -222,6 +257,18 @@ const readCandidate = async ({
     raw = decoded.value;
   }
   const parts = raw === null ? null : decodeSourceRawEnvelope(raw);
+  if (
+    requiredPart !== undefined &&
+    candidate.partPresence === null &&
+    parts !== null
+  ) {
+    if (!(await stampPresence(sourceRawPartPresence(parts)))) {
+      return { type: "unavailable" };
+    }
+    if (!parts[requiredPart]) {
+      return { type: "removed", reason: "historical-part-absent" };
+    }
+  }
   if (requiredPart !== undefined && !parts?.[requiredPart]) {
     return { type: "removed" };
   }
@@ -253,23 +300,56 @@ const readCandidate = async ({
   return classifyCanaryBuild(read.value, candidate.documentId, requiredPart);
 };
 
+const loadDocumentCanaryCandidates = async (
+  tx: Transaction,
+  options: CanaryOptions,
+) => {
+  if (options.requiredPart === undefined) {
+    return await selectDocumentCanary(tx, options);
+  }
+  const cap = Math.min(
+    options.state.origin === "reconciliation"
+      ? 1
+      : MAX_CANARY_REMOVALS_PER_CYCLE,
+    MAX_DOCUMENT_CANARY_SKIPS - (options.state.removedCanaryIds?.length ?? 0),
+  );
+  const proven = await selectDocumentCanary(tx, {
+    ...options,
+    presenceTier: "present",
+    candidateLimit: cap,
+  });
+  if (proven.length === cap) {
+    return proven;
+  }
+  return [
+    ...proven,
+    ...(await selectDocumentCanary(tx, {
+      ...options,
+      presenceTier: "unknown",
+      candidateLimit: cap - proven.length,
+    })),
+  ];
+};
+
 export const readDocumentCanary = async ({
   scopedDb,
   sourceId,
+  leaseToken,
   state,
   identityOfStoredListing,
   ...readOptions
 }: ReadCanaryOptions): Promise<DocumentCanaryOutcome> => {
   const removedIds: SafeId<"caseLawDecision">[] = [];
+  const historicalPartAbsences: SafeId<"caseLawDecision">[] = [];
   if (
     identityOfStoredListing === undefined ||
     (state.removedCanaryIds?.length ?? 0) >= MAX_DOCUMENT_CANARY_SKIPS
   ) {
-    return { type: "none", removedIds };
+    return { type: "none", removedIds, historicalPartAbsences };
   }
   const candidates = await scopedDb(
     async (tx) =>
-      await selectDocumentCanary(tx, {
+      await loadDocumentCanaryCandidates(tx, {
         sourceId,
         state,
         requiredPart: readOptions.requiredPart,
@@ -280,9 +360,20 @@ export const readDocumentCanary = async ({
       candidate,
       identityOfStoredListing,
       ...readOptions,
+      stampPresence: async (presence) =>
+        await stampHistoricalPartPresence({
+          scopedDb,
+          sourceId,
+          leaseToken,
+          candidate,
+          presence,
+        }),
     });
     if (read.type !== "removed") {
-      return { ...read, removedIds };
+      return { ...read, removedIds, historicalPartAbsences };
+    }
+    if (read.reason === "historical-part-absent") {
+      historicalPartAbsences.push(candidate.id);
     }
     removedIds.push(candidate.id);
   }
@@ -295,5 +386,6 @@ export const readDocumentCanary = async ({
         ? "removal-limit"
         : "none",
     removedIds,
+    historicalPartAbsences,
   };
 };
