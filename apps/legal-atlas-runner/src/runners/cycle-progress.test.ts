@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  FAILURE_CLASS,
+  failureBackoffMs,
+} from "@stll/legal-atlas/failure-backoff";
+import {
   CYCLE_OUTCOME,
   INGESTION_PAUSE_REASON,
   INGESTION_STOP_KIND,
@@ -16,8 +20,6 @@ import {
   cycleMadeProgress,
   type CycleResult,
   cycleStopKind,
-  FAILURE_CLASS,
-  failureBackoffMs,
   INITIAL_CADENCE_STREAKS,
   INITIAL_STALL_ALERT,
   QUIET_THRESHOLD,
