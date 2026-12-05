@@ -669,6 +669,7 @@ const OUTSIDE_THE_CHAT_SURFACE: Readonly<Record<string, string>> = {
   "lib/case-law/research-answer-runner.ts": "case-law research",
   "lib/document-review/parties.ts": "document review",
   "lib/document-translation/ai.ts": "document translation",
+  "lib/document-understanding/description-run.ts": "document descriptions",
   "lib/docx/ai-field-generator.ts": "document fields",
   "lib/properties/column-prompt-suggestion.ts": "matter properties",
   "lib/scheduler/tasks/memory-extractor.ts":

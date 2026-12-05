@@ -3,8 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { compareByLocale } from "@stll/collation";
 import { memberHasPermissions } from "@stll/permissions";
 
+import { buildLibraryView } from "./intelligence-library-view.logic";
 import {
-  buildLibraryView,
   creatableLibraryKinds,
   DEFAULT_LIBRARY_SORT,
   LIBRARY_KIND_CREATE_PERMISSION,

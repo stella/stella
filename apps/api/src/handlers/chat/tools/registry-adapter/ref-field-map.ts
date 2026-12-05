@@ -1,6 +1,10 @@
 import type { GenericSchema, InferInput } from "valibot";
 
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
+import {
+  MCP_LIST_IDS_INPUT,
+  mcpDeprecatedSingleReadFor,
+} from "@stll/api-contract/mcp-deprecated-aliases";
 
 import {
   LEGAL_RESOLVE_PROJECTION,
@@ -108,6 +112,25 @@ export type RegistryWriteToolName = WriteToolDefinition["name"];
 export type InputRefParam = { kind: RegistryRefKind; param: string };
 
 /**
+ * The input refs a call to `toolName` is resolved through: the declared ones,
+ * plus a list tool's earlier id input, which holds a ref of the kind its
+ * `ids` holds. Dehydrating a live call and hydrating a replayed one both read
+ * this, so a call made through the earlier input resolves in both directions.
+ */
+export const callInputRefs = (
+  toolName: string,
+  inputRefs: readonly InputRefParam[],
+): readonly InputRefParam[] => {
+  const earlierId = mcpDeprecatedSingleReadFor(toolName)?.old;
+  const idsRef = inputRefs.find(
+    ({ param }) => param === `${MCP_LIST_IDS_INPUT}[]`,
+  );
+  return earlierId === undefined || idsRef === undefined
+    ? inputRefs
+    : [...inputRefs, { kind: idsRef.kind, param: earlierId }];
+};
+
+/**
  * The ref-mediation contract of one chat-projected tool: the input refs to
  * dehydrate, plus the projection schema that is the single output-side
  * artifact. `projectForChat` applies the schema in one pass (strict parse,
@@ -199,7 +222,7 @@ export const READ_TOOL_REF_FIELD_MAP = {
   // --- Matters / contacts / content -----------------------------------------
   list_matters: {
     chatProjectable: true,
-    inputRefs: [{ kind: "matter", param: "matter_id" }],
+    inputRefs: [{ kind: "matter", param: "ids[]" }],
     projection: LIST_MATTERS_PROJECTION,
   },
   list_contacts: {
@@ -214,7 +237,7 @@ export const READ_TOOL_REF_FIELD_MAP = {
   },
   read_content_across_matters: {
     chatProjectable: true,
-    inputRefs: [{ kind: "entity", param: "entity_id" }],
+    inputRefs: [{ kind: "entity", param: "document_id" }],
     projection: READ_CONTENT_ACROSS_MATTERS_PROJECTION,
   },
   read_contact: {
@@ -235,7 +258,7 @@ export const READ_TOOL_REF_FIELD_MAP = {
   compare_documents_download: { chatProjectable: false },
   read_document: {
     chatProjectable: true,
-    inputRefs: [{ kind: "entity", param: "entity_id" }],
+    inputRefs: [{ kind: "entity", param: "document_id" }],
     projection: READ_DOCUMENT_PROJECTION,
   },
   read_file_delivery_text: {
@@ -254,7 +277,7 @@ export const READ_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     inputRefs: [
       { kind: "matter", param: "matter_id" },
-      { kind: "entity", param: "task_id" },
+      { kind: "entity", param: "ids[]" },
     ],
     projection: LIST_TASKS_PROJECTION,
   },
@@ -285,7 +308,7 @@ export const READ_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     inputRefs: [
       { kind: "matter", param: "matter_id" },
-      { kind: "entity", param: "entity_id" },
+      { kind: "entity", param: "document_id" },
     ],
     projection: LIST_TIME_ENTRIES_PROJECTION,
   },
@@ -393,9 +416,9 @@ export const READ_TOOL_REF_FIELD_MAP = {
   // --- Templates: org-scoped template handles -------------------------------
   reformat_into_template_download: {
     chatProjectable: true,
-    // `entity_id` is the source document's ref; the template and version ids
+    // `document_id` is the source document's ref; the template and version ids
     // are handles that pass through.
-    inputRefs: [{ kind: "entity", param: "entity_id" }],
+    inputRefs: [{ kind: "entity", param: "document_id" }],
     projection: REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION,
   },
   list_templates: {
@@ -488,10 +511,10 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   // --- Documents / properties -----------------------------------------------
   save_document: {
     chatProjectable: true,
-    // `entity_id` and `parent_id` are entity refs; `matter_id` a matter ref.
+    // `document_id` and `parent_id` are entity refs; `matter_id` a matter ref.
     // `version_id` is an entity-version handle, not a chat ref: passes through.
     inputRefs: [
-      { kind: "entity", param: "entity_id" },
+      { kind: "entity", param: "document_id" },
       { kind: "matter", param: "matter_id" },
       { kind: "entity", param: "parent_id" },
     ],
@@ -516,7 +539,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   delete_document: {
     chatProjectable: true,
     // `version_id` is an entity-version handle: passes through.
-    inputRefs: [{ kind: "entity", param: "entity_id" }],
+    inputRefs: [{ kind: "entity", param: "document_id" }],
     projection: DELETED_TRUE_PROJECTION,
   },
   delete_task: {
@@ -529,7 +552,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     // The only write tool with a `property` input ref (called out in
     // `ref-mediation.ts`'s dehydration core). `content` is a plain field value.
     inputRefs: [
-      { kind: "entity", param: "entity_id" },
+      { kind: "entity", param: "document_id" },
       { kind: "property", param: "property_id" },
     ],
     projection: SET_FIELD_VALUE_PROJECTION,
@@ -542,7 +565,7 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
     // IANA tz string, not an id.
     inputRefs: [
       { kind: "matter", param: "matter_id" },
-      { kind: "entity", param: "entity_id" },
+      { kind: "entity", param: "document_id" },
     ],
     projection: SAVE_TIME_ENTRY_PROJECTION,
   },
@@ -635,9 +658,9 @@ export const WRITE_TOOL_REF_FIELD_MAP = {
   save_filled_template: { chatProjectable: false },
   reformat_into_template: {
     chatProjectable: true,
-    // `entity_id` is the source document's ref; the template and version ids
+    // `document_id` is the source document's ref; the template and version ids
     // are handles that pass through.
-    inputRefs: [{ kind: "entity", param: "entity_id" }],
+    inputRefs: [{ kind: "entity", param: "document_id" }],
     projection: REFORMAT_INTO_TEMPLATE_PROJECTION,
   },
   create_template: {

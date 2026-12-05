@@ -255,8 +255,10 @@ export const deleteUploadedChatFiles = async ({
   }
 
   const deleteDbResult = await safeDb(async (tx) => {
+    // The uploader's own files of a thread they may read (their own, or one
+    // they co-work in); row security keeps the delete to their rows.
     const thread = await tx.query.chatThreads.findFirst({
-      where: { id: { eq: threadId }, userId: { eq: userId } },
+      where: { id: { eq: threadId } },
       columns: { organizationId: true },
     });
     if (!thread) {

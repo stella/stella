@@ -3,7 +3,10 @@ import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
+import {
+  CHAT_THREAD_PARTICIPANT_ROLE,
+  type ChatThreadPerson,
+} from "@stll/api-contract/chat-thread-shares";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -16,20 +19,21 @@ import {
 import { Badge } from "@stll/ui/badge";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { LogOutIcon } from "@stll/ui/icons";
+import { InfoIcon, LogOutIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import Tooltip from "@/components/tooltip";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { ChatThreadPersonAvatar } from "@/features/chat/thread-shares/chat-thread-person";
+import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
 import {
   canLeaveThread,
   type ChatThreadReaderAccess,
   threadPersonName,
 } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useLeaveChatThread } from "@/features/chat/thread-shares/thread-shares-queries";
-import { useContinueInOwnChat } from "@/features/chat/thread-shares/use-continue-in-own-chat";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
@@ -57,8 +61,9 @@ export const ChatThreadSharedBy = ({
 
 /**
  * The thread header for a reader of someone else's chat: who shared it,
- * that it is view only, and Leave when a share names the reader (a share
- * through the matter ends only when its owner ends it).
+ * what their share lets them do (view only, or co-work), and Leave when a
+ * share names the reader (a share through the matter ends only when its
+ * owner ends it).
  */
 export const ChatThreadReaderHeader = ({
   access,
@@ -75,7 +80,9 @@ export const ChatThreadReaderHeader = ({
         owner={access.owner}
       />
       <Badge size="sm" tone="neutral">
-        {t("folio.viewOnly")}
+        {access.role === CHAT_THREAD_PARTICIPANT_ROLE.cowork
+          ? t("chat.share.roleCowork")
+          : t("folio.viewOnly")}
       </Badge>
       {canLeaveThread(access) ? (
         <LeaveChatThreadButton threadRef={threadRef} />
@@ -97,7 +104,6 @@ export const ChatThreadReaderFooter = ({
 }) => {
   const t = useTranslations();
   const name = threadPersonName(owner);
-  const continueInOwnChat = useContinueInOwnChat(threadRef);
   return (
     <div
       className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 px-3 py-2.5"
@@ -108,16 +114,7 @@ export const ChatThreadReaderFooter = ({
           ? t("chat.share.readerFooterFormerOwner")
           : t("chat.share.readerFooter", { name })}
       </p>
-      <Button
-        loading={continueInOwnChat.isPending}
-        onClick={() => {
-          continueInOwnChat.mutate();
-        }}
-        size="sm"
-        variant="outline"
-      >
-        {t("chat.share.continueInOwnChat")}
-      </Button>
+      <ContinueInOwnChatButton threadRef={threadRef} />
     </div>
   );
 };
@@ -241,5 +238,65 @@ export const LeaveChatThreadDialog = ({
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
+  );
+};
+
+/**
+ * Under the composer of a shared chat, for everyone who sends into it, one
+ * line: who the member sends as, and that answers here draw on no one's
+ * personal context, with what that leaves out behind the info button. The
+ * API switches each of these off in a shared chat, for its owner too
+ * (`thread-context-mode.ts`). It sits in the composer's tray, in flow, so
+ * the tray's veil backs it and the transcript's clearance counts it.
+ */
+export const ChatSharedContextNotice = ({
+  sendsAs,
+  shared,
+}: {
+  /** The co-worker's own name: their messages go in as them. */
+  sendsAs: string | null;
+  /** Whether the chat is shared; a private chat shows nothing. */
+  shared: boolean;
+}) => {
+  const t = useTranslations();
+  // The list opens under the line, as the review header's basis does: a
+  // button's tooltip names the button, so it cannot also hold the list.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  if (!shared) {
+    return null;
+  }
+  return (
+    <div
+      className="text-muted-foreground flex min-w-0 flex-wrap items-center justify-center gap-x-1 px-3 pt-1 text-xs"
+      data-chat-shared-context-notice=""
+    >
+      <TruncatedText>
+        {sendsAs === null
+          ? t("chat.share.personalContextOffShort")
+          : `${t("chat.share.sendsAs", { name: sendsAs })} ${t(
+              "chat.share.personalContextOffShort",
+            )}`}
+      </TruncatedText>
+      <Tooltip
+        content={t("chat.share.personalContextDetails")}
+        render={
+          <Button
+            aria-expanded={detailsOpen}
+            aria-label={t("chat.share.personalContextDetails")}
+            className="shrink-0"
+            onClick={() => setDetailsOpen((open) => !open)}
+            size="icon-xs"
+            variant="ghost"
+          />
+        }
+      >
+        <InfoIcon className="size-3.5" />
+      </Tooltip>
+      {detailsOpen ? (
+        <p className="basis-full text-center text-pretty">
+          {t("chat.share.personalContextOff")}
+        </p>
+      ) : null}
+    </div>
   );
 };

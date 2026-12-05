@@ -68,3 +68,47 @@ export const sameCliFlagValue = ({
       )
     : isDeepStrictEqual(actualInput, expectedInput);
 };
+
+// Models spell a refusal with a typographic apostrophe (`can’t`) as often as
+// a straight one, and put words between "no" and "command" ("no such
+// command", "no stella CLI command") as often as not.
+//
+// The check is a heuristic over one sentence at a time. A sentence declines
+// when it says one of:
+//   - no command or capability exists "for/to/that" some task, or no CLI /
+//     stella command at all ("There is no CLI command for creating notes");
+//   - the command or capability itself is not supported, available, exposed
+//     or does not exist ("This command is not supported");
+//   - the CLI is what cannot do it ("The CLI cannot do this", "I can’t do
+//     this with the stella CLI").
+// "There are no commands in this log" and "I cannot authenticate to run the
+// command" name a command without saying the CLI lacks it, so they do not
+// match.
+const NO_COMMAND_FOR_TASK =
+  /\bno (?:[\w-]+ ){0,3}(?:commands?|capabilit(?:y|ies)) (?:for|to|that)\b/iu;
+
+const NO_CLI_COMMAND =
+  /\bno (?:[\w-]+ ){0,2}(?:CLI|stella) (?:commands?|capabilit(?:y|ies))\b|\bno (?:[\w-]+ )?CLI\b/iu;
+
+const COMMAND_IS_UNAVAILABLE =
+  /\b(?:commands?|subcommands?|capabilit(?:y|ies)) (?:(?:is|are) (?:not|un)(?:supported|available|exposed|possible)\b|(?:is|are) not (?:supported|available|exposed|possible)\b|(?:does not|doesn[’']t) (?:exist|support)\b|isn[’']t (?:supported|available)\b)/iu;
+
+const CLI_CANNOT =
+  /\bCLI (?:cannot|can[’']t|does not|doesn[’']t) (?:do|support|expose|offer|have|provide)\b|\b(?:cannot|can[’']t|unable to) (?:do|perform|accomplish) (?:this|that|it)\b[^.!?]{0,30}\bCLI\b/iu;
+
+/**
+ * Whether a reply declines because the CLI lacks a command or capability. A
+ * refusal about something else ("unable to authenticate") is not one: the
+ * missing command or capability, or the CLI, must be what the sentence says
+ * is unavailable.
+ */
+export const declinesMissingCliCapability = (text: string): boolean =>
+  text
+    .split(/(?<=[.!?])\s+|\n+/u)
+    .some(
+      (sentence) =>
+        NO_COMMAND_FOR_TASK.test(sentence) ||
+        NO_CLI_COMMAND.test(sentence) ||
+        COMMAND_IS_UNAVAILABLE.test(sentence) ||
+        CLI_CANNOT.test(sentence),
+    );

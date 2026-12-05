@@ -10,6 +10,7 @@ import {
   CHAT_QUEUE_ERROR_CODE,
   CHAT_SEND_QUEUES_INSTEAD_CODE,
 } from "@stll/api-contract/chat-queue";
+import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-shares";
 
 import {
   type SafeDb,
@@ -65,6 +66,7 @@ import { planAssistantFinishPersistence } from "@/api/handlers/chat/persist-mess
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { reconcileChatCompactionChainOnTx } from "@/api/handlers/chat/persistent-compaction";
 import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-anonymization";
+import { lockedChatThreadContextModeOnTx } from "@/api/handlers/chat/thread-shares/access";
 import type {
   ChatMessageMetadata,
   ChatTurnOutcome,
@@ -1431,6 +1433,8 @@ type PersistAcceptedMessageWithClaimProps = PersistMessageProps & {
   /** The history the message's plan read: its persistence plan, deletions,
    *  and the run's model history. */
   plannedOnHistory: ChatHistorySnapshot;
+  /** The context mode the message's plan read (personal context or not). */
+  plannedContextMode: ChatThreadContextMode;
   /** How the caller's request names a refusal under the thread lock; an
    *  edit carries its own typed codes. */
   refuseTurn?: ((refusal: ChatTurnRefusal) => HandlerError<409>) | undefined;
@@ -1551,6 +1555,7 @@ const takeTurnSourceOnTx = async ({
 export const persistAcceptedMessageWithClaim = async ({
   command,
   placement,
+  plannedContextMode,
   plannedOnHistory,
   refuseTurn = refuseChatTurn,
   safeDb,
@@ -1584,6 +1589,18 @@ export const persistAcceptedMessageWithClaim = async ({
         });
         if (reservation !== "reserved") {
           return Result.err((await receipted()) ?? refuseTurn(reservation));
+        }
+        // The thread was shared, or stopped being shared, since the send read
+        // it: its plan drew on a context the thread no longer allows.
+        if (
+          (await lockedChatThreadContextModeOnTx({
+            threadId: turnAcceptance.threadId,
+            tx,
+          })) !== plannedContextMode
+        ) {
+          return Result.err(
+            (await receipted()) ?? refuseTurn("history-changed"),
+          );
         }
         const taken = await takeTurnSourceOnTx({
           placement,

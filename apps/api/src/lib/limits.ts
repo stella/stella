@@ -304,6 +304,12 @@ export const LIMITS = {
   softLawJurisdictionMaxLength: 3,
   isoDateLength: 10,
   /** Characters of a language code an MCP filter takes (`cs`, `pt-BR`). */
+  mcpRegistryFilingTypeMaxChars: 120,
+  mcpRegistryFilingIdMaxChars: 160,
+  mcpRegistryAttachmentIdMaxChars: 100,
+  /** Czech Collection of Deeds filing years are four-digit calendar years. */
+  mcpRegistryFilingYearMin: 1900,
+  mcpRegistryFilingYearMax: 9999,
   mcpLanguageCodeMaxChars: 8,
   /** Characters of an ISO calendar date an MCP filter takes (YYYY-MM-DD). */
   mcpIsoDateMaxChars: 10,

@@ -100,6 +100,7 @@ const seedThread = async (runsOn: ChatLocalRunTarget | null) => {
   });
   return {
     threadId,
+    userId,
     cleanUp: async () => {
       await db.delete(chatThreads).where(eq(chatThreads.id, threadId));
       await deleteOrganizationsForTest(db, [organizationId]);
@@ -109,7 +110,10 @@ const seedThread = async (runsOn: ChatLocalRunTarget | null) => {
 };
 
 const enqueue = async (
-  threadId: SafeId<"chatThread">,
+  {
+    threadId,
+    userId,
+  }: { threadId: SafeId<"chatThread">; userId: SafeId<"user"> },
   runTarget: ChatRunTarget | undefined,
 ) => {
   const id = createSafeId<"chatMessage">();
@@ -123,6 +127,7 @@ const enqueue = async (
       await enqueueChatMessageOnTx({
         id,
         send,
+        senderUserId: userId,
         threadId,
         tx,
         uploadedFileIds: [],
@@ -188,7 +193,7 @@ if (!databaseUrl || !enabled) {
     test("a message queued without a target runs on the thread's computer", async () => {
       const fixture = await seedThread(CODEX);
       try {
-        await enqueue(fixture.threadId, undefined);
+        await enqueue(fixture, undefined);
         const { drainer, routed, sent } = drainerWith(ROUTED);
 
         await drainer.drain(fixture.threadId);
@@ -203,7 +208,7 @@ if (!databaseUrl || !enabled) {
     test("a message queued without a target waits while the thread's computer is away", async () => {
       const fixture = await seedThread(CODEX);
       try {
-        await enqueue(fixture.threadId, undefined);
+        await enqueue(fixture, undefined);
         const { drainer, sent } = drainerWith(NO_COMPUTER);
 
         await drainer.drain(fixture.threadId);
@@ -220,7 +225,7 @@ if (!databaseUrl || !enabled) {
     test("a message queued for stella runs there on a thread that runs on a computer", async () => {
       const fixture = await seedThread(CODEX);
       try {
-        await enqueue(fixture.threadId, CHAT_CLOUD_RUN_TARGET);
+        await enqueue(fixture, CHAT_CLOUD_RUN_TARGET);
         const { drainer, routed, sent } = drainerWith(NO_COMPUTER);
 
         await drainer.drain(fixture.threadId);
@@ -235,7 +240,7 @@ if (!databaseUrl || !enabled) {
     test("a message queued without a target on a thread that runs on stella runs there", async () => {
       const fixture = await seedThread(null);
       try {
-        await enqueue(fixture.threadId, undefined);
+        await enqueue(fixture, undefined);
         const { drainer, routed, sent } = drainerWith(ROUTED);
 
         await drainer.drain(fixture.threadId);

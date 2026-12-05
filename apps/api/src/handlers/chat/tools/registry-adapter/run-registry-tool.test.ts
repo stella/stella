@@ -126,11 +126,11 @@ describe("runRegistryReadTool", () => {
     // A ref arg dehydrates back to its UUID before the handler sees it. The
     // registry already minted mat_1 while hydrating the output above.
     const dehydrated = dehydrateInputRefs({
-      args: { matter_id: "mat_1" },
+      args: { ids: ["mat_1"] },
       refRegistry: registry,
       toolName: "list_matters",
     }).unwrap();
-    expect(dehydrated.args["matter_id"]).toBe(WS_UUID);
+    expect(dehydrated.args["ids"]).toEqual([WS_UUID]);
   });
 
   // The model is the caller in chat, so a repaired input's note has to reach
@@ -245,7 +245,7 @@ describe("runRegistryReadTool", () => {
     );
 
     const result = await runRegistryReadTool({
-      args: { matter_id: matterRef },
+      args: { ids: [matterRef], detail: "full" },
       context: buildContext(),
       refRegistry: registry,
       toolName: "list_matters",
@@ -366,7 +366,7 @@ describe("runRegistryReadTool", () => {
     // for payload slots that happen to be null or non-UUID today; the call
     // succeeds without it and the defect is reported.
     const result = await runRegistryReadTool({
-      args: { entity_id: entityRef },
+      args: { document_id: entityRef },
       context: buildContext({
         scopedDb: readDocumentScopedDb([
           {
@@ -408,7 +408,7 @@ describe("runRegistryReadTool", () => {
     // `content.pdfFileId` UUIDs. The projection schema declares them as
     // stripped, so the call succeeds and the plumbing never reaches the model.
     const result = await runRegistryReadTool({
-      args: { entity_id: entityRef },
+      args: { document_id: entityRef },
       context: buildContext({
         scopedDb: readDocumentScopedDb([
           {
@@ -503,7 +503,7 @@ describe("runRegistryReadTool", () => {
     );
 
     const result = await runRegistryReadTool({
-      args: { matter_id: matterRef },
+      args: { ids: [matterRef], detail: "full" },
       context: buildContext(),
       refRegistry: registry,
       toolName: "list_matters",

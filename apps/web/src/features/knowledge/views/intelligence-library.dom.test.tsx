@@ -27,8 +27,10 @@ const {
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { buildLibraryView, DEFAULT_LIBRARY_SORT, LIBRARY_KINDS } =
+const { DEFAULT_LIBRARY_SORT, LIBRARY_KINDS } =
   await import("@/lib/knowledge/intelligence-library.logic");
+const { buildLibraryView } =
+  await import("@/lib/knowledge/intelligence-library-view.logic");
 const { IntelligenceLibraryView } = await import("./intelligence-library-view");
 const { IntelligenceLibraryPendingView } =
   await import("./intelligence-library.pending");

@@ -238,6 +238,10 @@ const buildRunScenarios = (): RunToolsProps[] => {
                         thirdPartyBoundary,
                         threadId,
                         toolDefectMemo: createChatToolDefectMemo(),
+                        downloadSource: {
+                          kind: "background" as const,
+                          reason: "test",
+                        },
                         toolWorkspaceIds: resolveToolWorkspaceIds({
                           pinnedIds: [],
                           accessibleWorkspaceIds: [workspaceId],

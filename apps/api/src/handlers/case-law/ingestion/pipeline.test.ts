@@ -98,6 +98,7 @@ import type { ObservedDocket } from "@/api/lib/legal-search/ingestion-normalizat
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1584,10 +1585,45 @@ describe("runIngestionPipeline — cycle deadline", () => {
     });
   });
 
-  for (const stopKind of [
-    "source_unreachable",
-    "publisher_refusal",
-    "adapter_error",
+  test("records the publisher deadline when a settled prefix is checkpointed", async () => {
+    const source = caseLawSourceRow({ name: "Publisher cooldown" });
+    const cooldownUntil = "2026-12-07T12:00:00.000Z";
+    const reason = `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`;
+    czNsAdapter.fetchPage = async () =>
+      Result.ok({
+        decisions: [],
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        nextCursor: "before-refused-row",
+        holdCheckpoint: {
+          stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+          reason,
+          cooldownUntil,
+        },
+      });
+    let persistedCursor: string | null | undefined;
+    const result = await runIngestionPipeline({
+      source,
+      sourceLease: testSourceLease(source),
+      acquireStoredTotalAdmission: async () => "held",
+      scopedDb: cursorOnlyDb((cursor) => {
+        persistedCursor = cursor;
+      }),
+      maxPages: 3,
+    });
+    expect(result).toMatchObject({
+      outcome: CYCLE_OUTCOME.FAILED,
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      nextCursor: "before-refused-row",
+      haltReason: reason,
+      pagesProcessed: 0,
+    });
+    expect(persistedCursor).toBe("before-refused-row");
+  });
+
+  for (const [stopKind, httpStatus] of [
+    ["source_unreachable", 503],
+    ["publisher_refusal", 429],
+    ["adapter_error", 422],
   ] as const) {
     test(`propagates ${stopKind} and holds the last cursor`, async () => {
       const source = caseLawSourceRow({ name: "Stopped source" });
@@ -1597,7 +1633,12 @@ describe("runIngestionPipeline — cycle deadline", () => {
             message: "Page unavailable",
             adapterKey: "cz-ns",
             cursor: source.syncCursor,
-            stopKind,
+            httpStatus,
+            ...(stopKind === "publisher_refusal"
+              ? {
+                  cause: await publisherRefusalFixture({ adapterKey: "cz-ns" }),
+                }
+              : {}),
           }),
         );
       let persistedCursor: string | null | undefined;

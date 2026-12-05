@@ -288,14 +288,19 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.WORKSPACE],
   },
-  // Whom the owner shares one of their chats with: a named colleague, or
-  // everyone in its matter.
+  // Whom the owner shares one of their chats with (a named colleague, or
+  // everyone in its matter) and what each may do in it.
   changeChatThreadShares: {
     writes: [
       {
         type: "handler-route",
         method: "POST",
         route: "/chat/threads/:threadId/shares",
+      },
+      {
+        type: "handler-route",
+        method: "PATCH",
+        route: "/chat/threads/:threadId/shares/members/:userId",
       },
       {
         type: "handler-route",

@@ -2,6 +2,15 @@ import { EventType } from "@tanstack/ai";
 import type { StreamChunk, StreamDurability } from "@tanstack/ai";
 import { panic } from "better-result";
 
+import {
+  CHAT_THREAD_PARTICIPANT_ROLE,
+  CHAT_THREAD_PARTICIPANT_ROLES,
+} from "@stll/api-contract/chat-thread-shares";
+import type {
+  ChatThreadAuthorship,
+  ChatThreadParticipantRole,
+} from "@stll/api-contract/chat-thread-shares";
+
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
 import type { ChatMessageMetadata } from "@/api/handlers/chat/persisted-chat-types";
 
@@ -132,6 +141,27 @@ export const readerRunReplay = (
 });
 
 /**
+ * What of the thread's queue each participant role reads, and so is told of
+ * live when anyone changes it (a message queued, edited, moved or removed,
+ * the queue paused or resumed). Total over the roles, so a new role needs a
+ * decision here.
+ */
+const PARTICIPANT_QUEUE = {
+  // A view reader sends nothing, so has nothing queued to follow, and the
+  // queue's read takes the thread lock, which only a writer may: they read
+  // no queue and are not told of one.
+  [CHAT_THREAD_PARTICIPANT_ROLE.view]: "none",
+  // A co-worker queues messages of their own and acts on the queue, so
+  // reads all of it, the hold included, as the owner does.
+  [CHAT_THREAD_PARTICIPANT_ROLE.cowork]: "read",
+} as const satisfies Record<ChatThreadParticipantRole, "none" | "read">;
+
+/** The participant roles a change of the thread's queue is announced to, beside its owner. */
+export const QUEUE_READING_ROLES = CHAT_THREAD_PARTICIPANT_ROLES.filter(
+  (role) => PARTICIPANT_QUEUE[role] === "read",
+);
+
+/**
  * The message metadata a reader sees, picked by name. What the answer says
  * and how it was made is shown; what only the owner acts on or that describes
  * the owner's own session or computer stays the owner's: the resume state of
@@ -191,6 +221,45 @@ const readerMetadata = (source: ChatMessageMetadata): ChatMessageMetadata => {
     copyMetadata(picked, source, key);
   }
   return picked;
+};
+
+/**
+ * A page's messages as the caller sees them. In a shared thread each message
+ * is whole only for its author (who sent it, or for an answer who asked for
+ * it): a turn's approval prompts, resume state and spend are its sender's,
+ * so everyone else, the owner included, sees it as a reader does. A thread
+ * shared with no one is read by its owner alone, who wrote all of it.
+ */
+export const callerVisibleMessages = ({
+  authorship,
+  callerId,
+  messages,
+}: {
+  authorship: ChatThreadAuthorship;
+  callerId: string;
+  messages: readonly ClientMessage[];
+}): ClientMessage[] => {
+  switch (authorship.type) {
+    case "private":
+      return [...messages];
+    case "shared": {
+      const authorOf = new Map(
+        authorship.authors.map(({ messageId, author }) => [
+          messageId,
+          author.id,
+        ]),
+      );
+      return messages.map((message) =>
+        authorOf.get(message.id) === callerId
+          ? message
+          : (readerVisibleMessages([message]).at(0) ??
+            panic("A reader's view of a message is missing")),
+      );
+    }
+    default:
+      authorship satisfies never;
+      return panic("Unhandled chat thread authorship");
+  }
 };
 
 /**

@@ -7,11 +7,11 @@ describe("normalized registry identifiers", () => {
   test("constructs a canonical identifier only after scheme validation", () => {
     const identifier = toValidatedRegistryIdentifier({
       scheme: "GB-CRN",
-      value: "00445790",
+      value: "99000001",
       validate: (value) => /^\d{8}$/u.test(value),
     });
     expect(identifier.scheme).toBe("GB-CRN");
-    expect(String(identifier.value)).toBe("00445790");
+    expect(String(identifier.value)).toBe("99000001");
   });
 
   test("rejects invalid identifiers without leaking their value", () => {

@@ -172,7 +172,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
   },
 
   {
-    path: "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-throttle.ts",
+    path: "packages/case-law-ingestion-core/src/publisher-nalus.ts",
     class: "third-party",
     reason: "Paces requests to the Czech court publisher.",
     transports: ["module:@stll/fetch"],
@@ -1178,6 +1178,14 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/contacts/business-registries/check.ts",
     reason: "Direct route boundary for registry checks.",
+  },
+  {
+    path: "apps/api/src/handlers/contacts/business-registries/filings/deliveries/create.ts",
+    reason: "Direct route boundary for Czech register filing downloads.",
+  },
+  {
+    path: "apps/api/src/handlers/contacts/business-registries/filings/list.ts",
+    reason: "Direct route boundary for Czech register filings.",
   },
   {
     path: "apps/api/src/handlers/contacts/business-registries/lookup.ts",

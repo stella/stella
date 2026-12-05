@@ -44,6 +44,8 @@ const MANUAL_CHAT_TOOL_GRANT_POLICY = {
   boe_search_legislation: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   borme_get_summary: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   business_registry_lookup: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
+  list_business_registry_filings: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
+  read_business_registry_filing: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   counterparty_check: CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   "create-current-skill-resource": CHAT_TOOL_GRANT_POLICY_KIND.grantable,
   create_matter_document: CHAT_TOOL_GRANT_POLICY_KIND.grantable,

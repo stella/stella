@@ -64,7 +64,7 @@ const readCall: ChatPart = asTestRaw<ChatPart>({
   id: READ_CALL_ID,
   name: "read_content_across_matters",
   arguments: "{}",
-  input: { entity_id: "ent_1" },
+  input: { document_id: "ent_1" },
   state: "input-complete",
   output: {
     entityId: "ent_1",
@@ -355,7 +355,7 @@ describe("the draft check's prompt", () => {
       id: READ_CALL_ID,
       name: "read_content_across_matters",
       arguments: "{}",
-      input: { entity_id: "ent_1" },
+      input: { document_id: "ent_1" },
       state: "input-complete",
       output: { entityId: "ent_1", name: "Smlouva.docx", text: INJECTION },
     });

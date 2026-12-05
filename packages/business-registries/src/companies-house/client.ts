@@ -33,10 +33,10 @@ const MAX_SEARCH_LIMIT = 100;
 
 // The API key is mandatory. Companies House authenticates every
 // request via HTTP Basic with the key as the username and an empty
-// password; missing or wrong credentials return 401. We surface a
-// distinct `CompaniesHouseAuthError` so dispatch can translate it
-// into a clear "API key not configured" 502 instead of a 401 that the
-// end user cannot fix.
+// password; a missing or refused key returns 401. We surface a
+// distinct `CompaniesHouseAuthError` for an empty key (refused here,
+// before any request) and for a key Companies House rejects, so callers
+// can tell a credential problem from an upstream failure.
 export type CompaniesHouseClientConfig = RegistryClientOptions & {
   /**
    * Companies House API key. Free, instant via

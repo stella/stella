@@ -583,6 +583,7 @@ test("a stale equal fingerprint advances its version once without rewriting", as
         },
         async () =>
           await Promise.resolve({
+            adapterKey: "refresh-writes-fixture",
             metadataUrlSchema: undefined,
             sourceFingerprintVersion: 1,
             statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
@@ -630,6 +631,7 @@ test("a stale equal hash without stored raw follows the changed path", async () 
       },
       async () =>
         await Promise.resolve({
+          adapterKey: "refresh-writes-fixture",
           metadataUrlSchema: undefined,
           sourceFingerprintVersion: 1,
           statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
@@ -670,6 +672,7 @@ test("a stale unequal fingerprint follows the changed path", async () => {
       },
       async () =>
         await Promise.resolve({
+          adapterKey: "refresh-writes-fixture",
           metadataUrlSchema: undefined,
           sourceFingerprintVersion: 1,
           statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
@@ -710,6 +713,7 @@ test("an unavailable stale stored source follows the changed path", async () => 
       },
       async () =>
         await Promise.resolve({
+          adapterKey: "refresh-writes-fixture",
           metadataUrlSchema: undefined,
           sourceFingerprintVersion: 1,
           statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
@@ -753,6 +757,7 @@ test("a forced refresh does not read a stale stored source", async () => {
       },
       async () =>
         await Promise.resolve({
+          adapterKey: "refresh-writes-fixture",
           metadataUrlSchema: undefined,
           sourceFingerprintVersion: 1,
           statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
@@ -793,6 +798,7 @@ test("unchanged fixture bytes recompute a stale fingerprint without rewriting", 
       },
       async () =>
         await Promise.resolve({
+          adapterKey: "refresh-writes-fixture",
           metadataUrlSchema: undefined,
           sourceFingerprintVersion: 1,
           statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,

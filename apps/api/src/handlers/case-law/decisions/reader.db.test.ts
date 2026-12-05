@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import * as v from "valibot";
 
 import {
   APP_READER_TEXT,
@@ -31,6 +32,7 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { provisionAnchorSchema } from "@/api/lib/chat/decision-reader-projections";
 import {
   queryCountLogger,
   runWithQueryCounter,
@@ -777,6 +779,13 @@ describe("public decision reader database boundary", () => {
         cited_anchor: "par_1-odst_1",
       },
     });
+    // What the producer builds is what the served projection accepts.
+    for (const anchor of [
+      ...small.result.provisionAnchors,
+      ...large.result.provisionAnchors,
+    ]) {
+      expect(v.safeParse(provisionAnchorSchema, anchor).success).toBe(true);
+    }
     expect(large.result.referenceNextCursor).not.toBeNull();
     expect(small.statements).toBeGreaterThan(0);
     expect(large.statements).toBe(small.statements);
@@ -806,8 +815,8 @@ describe("public decision reader database boundary", () => {
         throw new Error("Expected a provision source page");
       }
       anchors.push(
-        ...result.provisionAnchors.map(
-          ({ provision }) => provision.cited_anchor,
+        ...result.provisionAnchors.flatMap(({ provision }) =>
+          provision.cited_anchor === undefined ? [] : [provision.cited_anchor],
         ),
       );
       if (result.referenceNextCursor === null) {

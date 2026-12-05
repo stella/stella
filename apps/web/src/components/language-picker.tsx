@@ -17,6 +17,7 @@ import {
 import { setLang } from "@/i18n/client-document-locale";
 import {
   LANG_ENDONYMS,
+  selectLang,
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
@@ -24,7 +25,7 @@ import { detached } from "@/lib/detached";
 
 export const LanguagePicker = () => {
   const queryClient = useQueryClient();
-  const lang = useI18nStore((s) => s.lang);
+  const lang = useI18nStore(selectLang);
 
   return (
     <Menu>

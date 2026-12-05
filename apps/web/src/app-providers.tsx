@@ -16,7 +16,7 @@ import { PendingCacheScope } from "@/components/pending-cache";
 import { ThemeProvider } from "@/components/theme-provider";
 import { WebHangRecoveryNotice } from "@/components/web-hang-recovery-notice";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { I18nProvider } from "@/i18n/provider";
 import { AnalyticsProvider } from "@/lib/analytics/analytics-provider";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -25,7 +25,7 @@ import { detached } from "@/lib/detached";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
 
 const LocaleHeadSync = () => {
-  const locale = useI18nStore((state) => state.loadedLang);
+  const locale = useI18nStore(selectLoadedLang);
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });

@@ -1,5 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
+import { sha256Hex } from "@stll/sha256/bun";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { fileComparisonUploads } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -59,6 +61,8 @@ export type StoreFileDeliveryOptions = {
   userId: SafeId<"user">;
   includeText?: boolean | undefined;
   textCursor?: number | undefined;
+  /** The SHA-256 (hex) the producer computed; bytes that differ are refused. */
+  expectedSha256?: string | undefined;
 };
 
 export type StoreFileDeliveryDependencies = {
@@ -82,6 +86,10 @@ export class FileDeliveryCapacityError extends TaggedError(
   "FileDeliveryCapacityError",
 )<{ message: string }> {}
 
+export class FileDeliveryDigestMismatchError extends TaggedError(
+  "FileDeliveryDigestMismatchError",
+)<{ message: string }> {}
+
 /** Record the row before writing bytes so the existing sweep and organization
  * teardown can find an object left behind by a crash. */
 export const storeFileDelivery = async (
@@ -100,9 +108,19 @@ export const storeFileDelivery = async (
     userId,
     includeText,
     textCursor,
+    expectedSha256,
   }: StoreFileDeliveryOptions,
   dependencies: StoreFileDeliveryDependencies = DEFAULT_STORE_FILE_DELIVERY_DEPENDENCIES,
 ): Promise<Result<StagedFileDelivery, TemporaryDeliveryFailure>> => {
+  const sha256 = sha256Hex(bytes);
+  if (expectedSha256 !== undefined && expectedSha256 !== sha256) {
+    return Result.err({
+      cause: new FileDeliveryDigestMismatchError({
+        message: "The file changed after its digest was taken.",
+      }),
+      step: "store",
+    });
+  }
   const id = createSafeId<"fileComparisonUpload">();
   const key = fileComparisonObjectKey({ organizationId, uploadId: id });
   const expiresAt = fileComparisonExpiry(FILE_COMPARISON_REDLINE_TTL_SECONDS);
@@ -164,6 +182,10 @@ export const storeFileDelivery = async (
             bytes,
             mimeType: contentType,
             signal: operationSignal,
+            // The store verifies the bytes it keeps against this digest.
+            digest: {
+              sha256Base64: Buffer.from(sha256, "hex").toString("base64"),
+            },
           }),
         {
           label: "file-delivery.write",
@@ -202,6 +224,7 @@ export const storeFileDelivery = async (
       ...(sourceUrl === undefined ? {} : { source_url: sourceUrl }),
       includeText,
       textCursor,
+      sha256,
       owner: {
         organizationId,
         userId,

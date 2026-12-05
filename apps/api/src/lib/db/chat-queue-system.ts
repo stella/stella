@@ -1,9 +1,13 @@
+import { panic } from "better-result";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import {
   CHAT_QUEUE_HOLD_REASON,
   CHAT_QUEUE_SEND_REFUSAL,
 } from "@stll/api-contract/chat-queue";
+import { CHAT_THREAD_SHARE_TARGET } from "@stll/api-contract/chat-thread-shares";
+import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
 import { chatQueuedMessages, chatQueueHolds, chatTurns } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -14,7 +18,10 @@ import {
   type DueQueuedChatMessage,
   holdDueChatQueueOnTx,
 } from "@/api/lib/db/chat-queue-gate";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { isRecord } from "@/api/lib/type-guards";
+import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 /**
  * The queue's reads and writes that no member's connection can make: which
@@ -108,6 +115,97 @@ export const sweepThreadsWithDueQueueOnTx = async ({
     .where(and(inArray(chatQueuedMessages.threadId, due), mark.setWhere))
     .returning({ threadId: chatQueuedMessages.threadId });
   return [...new Set(swept.map(({ threadId }) => threadId))];
+};
+
+/**
+ * The most members one queue change is announced to. The owner and the named
+ * co-workers come first; past this, members who co-work only through a
+ * matter share see the change on their next turn's start or end instead.
+ */
+const CHAT_QUEUE_AUDIENCE_LIMIT = 500;
+
+/**
+ * Who reads the queues of `threadIds` in `organizationId`, so a change one of
+ * them makes reaches the others' open chats: each thread's owner, every
+ * member a share of one of `roles` names, and every member who reaches the
+ * matter a matter share of one of `roles` names. Which roles read the queue
+ * is the reader view's decision (`QUEUE_READING_ROLES`). No member's
+ * connection can list these: a co-worker sees only the share that names
+ * them. Ids only; each member reads the queue again under their own row
+ * policies, so a member listed here who lost the thread since reads nothing.
+ */
+export const readChatQueueAudienceOnTx = async ({
+  organizationId,
+  roles,
+  threadIds,
+  tx,
+}: {
+  organizationId: SafeId<"organization">;
+  roles: readonly ChatThreadParticipantRole[];
+  threadIds: readonly SafeId<"chatThread">[];
+  tx: Transaction;
+}): Promise<SafeId<"user">[]> => {
+  if (threadIds.length === 0) {
+    return [];
+  }
+  const threads = sql.join(
+    threadIds.map((threadId) => sql`${threadId}`),
+    sql`, `,
+  );
+  const sharedRole = sql`cts.role = ANY(${`{${roles.join(",")}}`}::text[])`;
+  // A participant reads the queue only while they reach the thread's matter
+  // and every matter pinned to it, as its row policies require.
+  const reachesThread = (userId: SQL) => sql`(
+    (ct.workspace_id IS NULL OR ${memberReachesMatterSql(
+      { organizationId, userId },
+      sql`ct.workspace_id`,
+    )})
+    AND NOT EXISTS (
+      SELECT 1 FROM unnest(ct.context_matter_ids) AS pin(workspace_id)
+      WHERE NOT ${memberReachesMatterSql(
+        { organizationId, userId },
+        sql`pin.workspace_id`,
+      )}
+    )
+  )`;
+  const rows = executedRows(
+    await tx.execute(sql`
+      SELECT audience.user_id
+      FROM (
+        SELECT ct.user_id, 0 AS rank
+        FROM chat_threads ct
+        WHERE ct.id IN (${threads}) AND ct.organization_id = ${organizationId}
+        UNION ALL
+        SELECT cts.user_id, 1 AS rank
+        FROM chat_thread_shares cts
+        JOIN chat_threads ct ON ct.id = cts.thread_id
+        WHERE cts.thread_id IN (${threads})
+          AND cts.organization_id = ${organizationId}
+          AND ${sharedRole}
+          AND cts.target_kind = ${CHAT_THREAD_SHARE_TARGET.member}
+          AND cts.user_id IS NOT NULL
+          AND ${reachesThread(sql`cts.user_id`)}
+        UNION ALL
+        SELECT m.user_id, 2 AS rank
+        FROM chat_thread_shares cts
+        JOIN chat_threads ct ON ct.id = cts.thread_id
+        JOIN member m ON m.organization_id = cts.organization_id
+        WHERE cts.thread_id IN (${threads})
+          AND cts.organization_id = ${organizationId}
+          AND ${sharedRole}
+          AND cts.target_kind = ${CHAT_THREAD_SHARE_TARGET.matter}
+          AND ${reachesThread(sql`m.user_id`)}
+      ) audience
+      GROUP BY audience.user_id
+      ORDER BY min(audience.rank), audience.user_id
+      LIMIT ${CHAT_QUEUE_AUDIENCE_LIMIT}
+    `),
+  );
+  return rows.map((row) =>
+    isRecord(row) && typeof row["user_id"] === "string"
+      ? brandPersistedUserId(row["user_id"])
+      : panic("Invalid chat queue audience row"),
+  );
 };
 
 /**

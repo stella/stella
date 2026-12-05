@@ -96,9 +96,13 @@ jobs:
           for platform in $platforms; do
             runtime="$(bun scripts/fingerprint.ts "$platform")"
             echo "$runtime" > "$RUNNER_TEMP/runtime-$platform"
-            MOBILE_RUNTIME_VERSION="$runtime" bunx --bun expo export \
-              --platform "$platform" \
-              --output-dir "$RUNNER_TEMP/dist-$platform"
+            # Bun can abort inside Metro's bundling (a runtime crash, not a
+            # build error): only crash exits repeat, each into an empty
+            # output directory; a build error fails at once.
+            MOBILE_RUNTIME_VERSION="$runtime" RETRY_ONLY_EXIT_CODES="134 135 139" \
+              bash ../../scripts/retry.sh \
+              bash -c 'rm -rf "$1" && exec bunx --bun expo export --platform "$2" --output-dir "$1"' \
+              expo-export "$RUNNER_TEMP/dist-$platform" "$platform"
             MOBILE_RUNTIME_VERSION="$runtime" bunx --bun expo config --type public --json \
               > "$RUNNER_TEMP/config-$platform.json"
           done

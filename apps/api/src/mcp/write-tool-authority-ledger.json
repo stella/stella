@@ -9,7 +9,7 @@
   },
   {
     "id": "save_document::any",
-    "reason": "entity_id selects entity:update over entity:create; the per-operation grant stays aligned with the document-write authorization owner."
+    "reason": "document_id selects entity:update over entity:create; the per-operation grant stays aligned with the document-write authorization owner."
   },
   {
     "id": "save_filled_template::any",

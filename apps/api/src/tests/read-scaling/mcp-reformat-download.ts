@@ -10,9 +10,13 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { createFileKey } from "@/api/lib/files/utils";
 import { HOUSE_STYLE_TEMPLATE_TAG } from "@/api/lib/templates/reformat-into-template-contract";
-import { handleReformatIntoTemplateDownloadTool } from "@/api/mcp/reformat-into-template-tool";
+import {
+  handleReformatIntoTemplateDownloadTool,
+  REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION,
+} from "@/api/mcp/reformat-into-template-tool";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { mcpToolArgs } from "@/api/tests/helpers/mcp-tool-args";
 import {
   reformatSourceFixture,
   reformatTemplateFixture,
@@ -105,7 +109,9 @@ export const measureReformatDownloadTool = async ({
           })
         ).unwrap();
       const response = await handleReformatIntoTemplateDownloadTool({
-        args: { entity_id: versionEntityId },
+        args: mcpToolArgs(REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION, {
+          document_id: versionEntityId,
+        }),
         context: asTestRaw<
           Parameters<
             typeof handleReformatIntoTemplateDownloadTool

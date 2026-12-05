@@ -22,12 +22,15 @@ const EDITOR_CONTEXT = {
   sourceAppVisual: null,
 } satisfies ClipboardEditorContext;
 
-const openEditor = async (page: Page) => {
-  expect(isClipboardEditorContext(EDITOR_CONTEXT)).toBe(true);
+const openEditor = async (
+  page: Page,
+  context: ClipboardEditorContext = EDITOR_CONTEXT,
+) => {
+  expect(isClipboardEditorContext(context)).toBe(true);
   await installTauriIpc(page, {
     windowLabel: "clipboard-editor",
     unhandled: "resolveUndefined",
-    arg: { editorContext: EDITOR_CONTEXT },
+    arg: { editorContext: context },
     handlers: ({ editorContext }) => ({
       clipboard_get_editor_context: () => structuredClone(editorContext),
       get_desktop_appearance: () => "system",
@@ -85,3 +88,67 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(state.wrapperBoxShadow).toContain("3px");
   });
 }
+
+const UNBROKEN_LINE = "x".repeat(2000);
+
+for (const item of [
+  { ...EDITOR_CONTEXT.item, plainText: UNBROKEN_LINE },
+  {
+    ...EDITOR_CONTEXT.item,
+    html: `<pre>${UNBROKEN_LINE}</pre>`,
+    plainText: UNBROKEN_LINE,
+    type: "formattedText",
+  },
+] satisfies ClipboardEditorContext["item"][]) {
+  test(`a long unbroken ${item.type} line wraps instead of scrolling sideways`, async ({
+    page,
+  }) => {
+    await openEditor(page, { ...EDITOR_CONTEXT, item });
+    const text = page.getByRole("textbox", { name: "Clip text" });
+    await expect(text).toContainText(UNBROKEN_LINE);
+
+    const overflow = await text.evaluate((body) => ({
+      clientWidth: body.clientWidth,
+      scrollWidth: body.scrollWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+  });
+}
+
+// The clipboard sanitizer keeps cell widths up to 800pt, so cells can add up
+// to more than the editor body.
+const WIDE_TABLE_HTML = `<table><tbody><tr>${["First", "Second", "Third"]
+  .map((cell) => `<td style="width: 300pt">${cell}</td>`)
+  .join("")}</tr></tbody></table>`;
+
+test("a table wider than the editor body stays reachable by scrolling", async ({
+  page,
+}) => {
+  await openEditor(page, {
+    ...EDITOR_CONTEXT,
+    item: {
+      ...EDITOR_CONTEXT.item,
+      html: WIDE_TABLE_HTML,
+      plainText: "First\tSecond\tThird",
+      type: "formattedText",
+    },
+  });
+  const text = page.getByRole("textbox", { name: "Clip text" });
+  const lastCell = text.getByRole("cell", { name: "Third" });
+  await expect(lastCell).toBeAttached();
+
+  const layout = await text.evaluate((body) => {
+    const style = getComputedStyle(body);
+    return {
+      clientWidth: body.clientWidth,
+      overflowX: style.overflowX,
+      scrollWidth: body.scrollWidth,
+    };
+  });
+  expect(layout.scrollWidth).toBeGreaterThan(layout.clientWidth);
+  expect(layout.overflowX).not.toBe("hidden");
+  expect(layout.overflowX).not.toBe("clip");
+
+  await lastCell.scrollIntoViewIfNeeded();
+  await expect(lastCell).toBeInViewport();
+});

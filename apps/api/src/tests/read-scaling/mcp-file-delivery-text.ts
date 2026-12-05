@@ -8,10 +8,14 @@ import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
-import { handleReadFileDeliveryText } from "@/api/mcp/file-delivery-text-tool";
+import {
+  handleReadFileDeliveryText,
+  READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION,
+} from "@/api/mcp/file-delivery-text-tool";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { mcpToolArgs } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -72,7 +76,10 @@ export const measureReadFileDeliveryText = async ({
     );
     return await runWithMeasuredQueryCounter(async (counter) => {
       const response = await handleReadFileDeliveryText({
-        args: { download_url: delivery.downloadUrl, text_cursor: 0 },
+        args: mcpToolArgs(READ_FILE_DELIVERY_TEXT_TOOL_DEFINITION, {
+          download_url: delivery.downloadUrl,
+          text_cursor: 0,
+        }),
         context,
       });
       if (
