@@ -144,10 +144,7 @@ const olderMessagesPageSchema = v.object({
 });
 
 /** A page before the latest, as the thread shows it. */
-export type OlderChatMessagesPage = Pick<
-  ChatMessagesPage,
-  "entries" | "olderCursor"
->;
+type OlderChatMessagesPage = Pick<ChatMessagesPage, "entries" | "olderCursor">;
 
 /**
  * A message as the thread shows it: its text, an answer's texts and the

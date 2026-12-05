@@ -11,7 +11,7 @@ import { Text } from "@stll/ui/text";
  * person glyph once they left the organization. Decorative: their name is
  * always said beside it.
  */
-export const ChatThreadPersonMark = ({
+const ChatThreadPersonMark = ({
   person,
   size = 16,
 }: {

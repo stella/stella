@@ -179,7 +179,7 @@ export type ChatThreadShareChange =
   | { readonly type: "leave" };
 
 /** The request one change makes, under the thread's path. */
-export const shareChangeRequest = (
+const shareChangeRequest = (
   change: ChatThreadShareChange,
 ): {
   readonly body: unknown;

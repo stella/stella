@@ -171,7 +171,7 @@ const useContinueInOwnChat = ({ matterId, source, threadId }: ThreadScope) => {
 };
 
 /** "Continue in my own chat", and why the last try did not, if it did not. */
-const ContinueInOwnChatButton = (scope: ThreadScope) => {
+export const ContinueInOwnChatButton = (scope: ThreadScope) => {
   const t = useTranslations("chat.share");
   const copy = useContinueInOwnChat(scope);
   return (
