@@ -1073,8 +1073,20 @@ const handleListPlaybooksTool: TypedMcpToolHandler<
     if (found === undefined || detail === undefined) {
       return notFoundResult("Playbook not found");
     }
-    found[0].detail = detail;
-    items = found;
+    // The row is the detail's own snapshot. The listing runs as a later
+    // query, so its updatedAt can be newer than the positions the detail
+    // holds, and a save checked against it would pass over the edit between.
+    items = [
+      {
+        id: detail.id,
+        name: detail.name,
+        description: detail.description,
+        status: detail.status,
+        createdAt: detail.createdAt,
+        updatedAt: detail.updatedAt,
+        detail,
+      },
+    ];
   }
 
   const payload = projectionPayload(LIST_PLAYBOOKS_PROJECTION, {
