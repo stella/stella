@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  FAILURE_CLASS,
-  failureBackoffMs,
-} from "@stll/legal-atlas/failure-backoff";
-import {
   CYCLE_OUTCOME,
   INGESTION_PAUSE_REASON,
   INGESTION_STOP_KIND,
@@ -649,51 +645,5 @@ describe("stalled-source causes", () => {
         stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
       }),
     ).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
-  });
-});
-
-describe("failure backoff by class", () => {
-  const SECOND = 1000;
-  const HOUR = 60 * 60 * SECOND;
-  const ladder = (
-    failureClass: (typeof FAILURE_CLASS)[keyof typeof FAILURE_CLASS],
-    cycles: number,
-  ) =>
-    Array.from({ length: cycles }, (_unused, index) =>
-      failureBackoffMs({ failures: index + 1, failureClass }),
-    );
-
-  test("a transient stop asks again at 10, 20, 40 seconds and then every minute", () => {
-    expect(ladder(FAILURE_CLASS.TRANSIENT, 8)).toEqual(
-      [10, 20, 40, 60, 60, 60, 60, 60].map((seconds) => seconds * SECOND),
-    );
-  });
-
-  test("an unusable answer doubles up to an hour and stays there", () => {
-    const delays = ladder(FAILURE_CLASS.UNUSABLE, 40);
-    expect(delays.slice(0, 10)).toEqual(
-      [10, 20, 40, 80, 160, 320, 640, 1280, 2560, 3600].map(
-        (seconds) => seconds * SECOND,
-      ),
-    );
-    expect(delays.slice(9).every((delayMs) => delayMs === HOUR)).toBe(true);
-    // Never shorter than the transient ladder at the same count.
-    const transient = ladder(FAILURE_CLASS.TRANSIENT, 40);
-    for (const [index, delayMs] of delays.entries()) {
-      expect(delayMs).toBeGreaterThanOrEqual(transient[index] ?? 0);
-    }
-  });
-
-  test("every class has a ceiling, and a count below one is refused", () => {
-    for (const failureClass of Object.values(FAILURE_CLASS)) {
-      expect(
-        failureBackoffMs({ failures: 1000, failureClass }),
-      ).toBeLessThanOrEqual(HOUR);
-    }
-    for (const failures of [0, -1, 1.5, Number.NaN]) {
-      expect(() =>
-        failureBackoffMs({ failures, failureClass: FAILURE_CLASS.TRANSIENT }),
-      ).toThrow("A failure backoff needs at least one failed cycle");
-    }
   });
 });

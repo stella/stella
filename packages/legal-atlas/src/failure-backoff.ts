@@ -11,14 +11,14 @@ import { backoffDelay } from "@stll/concurrency/backoff-delay";
 
 import { isUnusableAnswer } from "./ingestion-cycle";
 
-/** The first failure already waits twice this, as the loop always has. */
-const FAILURE_BACKOFF_BASE_MS = 5000;
+/** Fast polling cadence and the base the first failed cycle doubles. */
+export const FAST_DELAY_MS = 5000;
+
+/** Unproductive polling cadence and the unusable-answer ceiling. */
+export const HOURLY_DELAY_MS = 60 * 60 * 1000;
 
 /** A transient stop clears by itself, so asking again within a minute is cheap. */
 const TRANSIENT_FAILURE_MAX_DELAY_MS = 60_000;
-
-/** An unusable answer stays the same until something changes. */
-const UNUSABLE_FAILURE_MAX_DELAY_MS = 60 * 60 * 1000;
 
 /**
  * Why failed cycles are expected to keep failing. An answer the shared page
@@ -35,7 +35,7 @@ export type FailureClass = (typeof FAILURE_CLASS)[keyof typeof FAILURE_CLASS];
 
 const FAILURE_CLASS_MAX_DELAY_MS = {
   [FAILURE_CLASS.TRANSIENT]: TRANSIENT_FAILURE_MAX_DELAY_MS,
-  [FAILURE_CLASS.UNUSABLE]: UNUSABLE_FAILURE_MAX_DELAY_MS,
+  [FAILURE_CLASS.UNUSABLE]: HOURLY_DELAY_MS,
 } as const satisfies Record<FailureClass, number>;
 
 /**
@@ -59,7 +59,7 @@ export const failureBackoffMs = ({
     return panic("A failure backoff needs at least one failed cycle");
   }
   return backoffDelay(failures, {
-    baseMs: FAILURE_BACKOFF_BASE_MS,
+    baseMs: FAST_DELAY_MS,
     maxMs: FAILURE_CLASS_MAX_DELAY_MS[failureClass],
   });
 };

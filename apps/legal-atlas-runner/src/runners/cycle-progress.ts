@@ -10,6 +10,8 @@ import { panic } from "better-result";
 
 import {
   type FailureRun,
+  FAST_DELAY_MS,
+  HOURLY_DELAY_MS,
   NO_FAILURE_RUN,
   stepFailureRun,
 } from "@stll/legal-atlas/failure-backoff";
@@ -168,10 +170,6 @@ export const CYCLE_CADENCE = {
 
 export type CycleCadence = (typeof CYCLE_CADENCE)[keyof typeof CYCLE_CADENCE];
 
-const FAST_DELAY_MS = 5000;
-
-const HOURLY_DELAY_MS = 60 * 60 * 1000;
-
 /**
  * Being caught up is a conclusion; re-fetching stored decisions is only
  * evidence, so the two do not earn the same delay.
@@ -207,8 +205,8 @@ export type LoopPass =
 /**
  * The failure run after one pass, and the wait before the next. A failed
  * cycle that advanced no page extends the run on the shared failure ladder
- * (see {@link stepFailureRun}). A load-governor yield is our own brake: it keeps the run and waits its
- * cadence. Any other cycle ends the run and waits its earned cadence. A
+ * (see {@link stepFailureRun}). A load-governor yield keeps the run and waits
+ * its cadence. Any other cycle ends the run and waits its earned cadence. A
  * publisher hold is the publisher's schedule, not a failure: it keeps the run
  * and waits until the hold lifts, at least the fast cadence and at most a
  * caught-up day. A source another task holds is retried promptly and changes
