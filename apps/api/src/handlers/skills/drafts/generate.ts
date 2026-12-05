@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   aiGenerationSchema,
   buildSkillDraftPrompt,
@@ -11,6 +14,13 @@ import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -88,102 +98,130 @@ const config = {
   },
 } satisfies HandlerConfig;
 
-const generateSkillDraft = createSafeRootHandler(
-  config,
-  async function* ({
-    modelAdmission,
-    body,
-    orgAIConfig,
-    managedAIResidency,
-    orgAIConfigStatus,
-    promptCachingEnabled,
-    safeDb,
-    session,
-    user,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
-
-    yield* requireTanStackAIAvailableForTask({
-      dataClass: "customer",
-      configStatus: orgAIConfigStatus,
-      orgConfig: orgAIConfig,
-      task: "short-text",
-    });
-
-    const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-      dataClass: "customer",
-      usageMetering: {
-        actionType: "chat",
-        organizationId: session.activeOrganizationId,
-        safeDb,
-        serviceTier: "flex",
-        userId: user.id,
-        workspaceId: null,
-      },
-      feature: "skills.generate_draft",
-      modelTask: "short-text",
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createGenerateSkillDraft = (
+  completionDeps: (
+    safeDb: SafeDb,
+  ) => CustomerCompletionDeps &
+    Partial<
+      Pick<CustomerObjectDeps, "generateObject">
+    > = customerCompletionDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      modelAdmission,
+      body,
       orgAIConfig,
-      modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-      properties: { organization_id: session.activeOrganizationId },
-      traceId: Bun.randomUUIDv7(),
-    });
+      managedAIResidency,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+      safeDb,
+      session,
+      user,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
 
-    const prompt = buildSkillDraftPrompt(body);
-    const generation = await Result.tryPromise({
-      try: async () =>
-        await generateTanStackObjectForTask({
-          userId: user.id,
-          dataClass: "customer",
-          admission: configuredModelAdmission({ modelAdmission }),
-          deadlineMs: GENERATION_TIMEOUT_MS,
-          maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
-          task: "short-text",
-          serviceTier: "flex",
-          orgAIConfig,
-          managedAIResidency,
+      yield* requireTanStackAIAvailableForTask({
+        dataClass: "customer",
+        configStatus: orgAIConfigStatus,
+        orgConfig: orgAIConfig,
+        task: "short-text",
+      });
+
+      const aiAnalytics = createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        usageMetering: {
+          actionType: "chat",
           organizationId: session.activeOrganizationId,
-          // Root-scoped handler: no workspace id is available here.
-          tenantWorkspaceIds: [],
-          analytics: aiAnalytics,
-          caching: resolveCaching({
-            promptCachingEnabled,
-            task: "short-text",
-            scopeKey: `${session.activeOrganizationId}:skills:draft`,
+          safeDb,
+          serviceTier: "flex",
+          userId: user.id,
+          workspaceId: null,
+        },
+        feature: "skills.generate_draft",
+        modelTask: "short-text",
+        orgAIConfig,
+        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+        properties: { organization_id: session.activeOrganizationId },
+        traceId: Bun.randomUUIDv7(),
+      });
+
+      const prompt = buildSkillDraftPrompt(body);
+      const generation = await Result.tryPromise({
+        try: async () =>
+          await generateCustomerObject(
+            {
+              userId: user.id,
+              dataClass: "customer",
+              admission: configuredModelAdmission({ modelAdmission }),
+              deadlineMs: GENERATION_TIMEOUT_MS,
+              maxOutputTokens: GENERATION_MAX_OUTPUT_TOKENS,
+              task: "short-text",
+              serviceTier: "flex",
+              orgAIConfig,
+              managedAIResidency,
+              organizationId: session.activeOrganizationId,
+              // Root-scoped handler: no workspace id is available here.
+              tenantWorkspaceIds: [],
+              analytics: aiAnalytics,
+              caching: resolveCaching({
+                promptCachingEnabled,
+                task: "short-text",
+                scopeKey: `${session.activeOrganizationId}:skills:draft`,
+              }),
+              outputSchema: aiGenerationSchema,
+              prompt,
+            },
+            {
+              generateObject: async (cloud) =>
+                await generateTanStackObjectForTask(cloud),
+              ...completionDeps(safeDb),
+            },
+          ),
+        catch: (cause) => {
+          aiAnalytics.captureError(cause);
+          return new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: "Could not generate skill draft. Please try again.",
+            cause,
+          });
+        },
+      });
+      if (Result.isError(generation)) {
+        return Result.err(generation.error);
+      }
+
+      const markdown = stripMarkdownFences(generation.value.object.markdown);
+      if (!markdown) {
+        return Result.err(
+          new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: "Skill draft was empty. Please try again.",
           }),
-          outputSchema: aiGenerationSchema,
-          prompt,
-        }),
-      catch: (cause) => {
-        aiAnalytics.captureError(cause);
-        return new HandlerError({
-          status: 502,
-          code: "internal_error",
-          message: "Could not generate skill draft. Please try again.",
-          cause,
-        });
-      },
-    });
-    if (Result.isError(generation)) {
-      return Result.err(generation.error);
-    }
+        );
+      }
 
-    const markdown = stripMarkdownFences(generation.value.markdown);
-    if (!markdown) {
-      return Result.err(
-        new HandlerError({
-          status: 502,
-          code: "internal_error",
-          message: "Skill draft was empty. Please try again.",
-        }),
+      const resources = sanitizeDraftResources(
+        generation.value.object.resources,
       );
-    }
 
-    const resources = sanitizeDraftResources(generation.value.resources);
+      return Result.ok({
+        markdown,
+        resources,
+        ranOn: ranOnOf(generation.value.execution),
+      } satisfies OwnedResult<{
+        markdown: string;
+        resources: typeof resources;
+      }>);
+    },
+  );
 
-    return Result.ok({ markdown, resources });
-  },
-);
-
-export default generateSkillDraft;
+export default createGenerateSkillDraft();
