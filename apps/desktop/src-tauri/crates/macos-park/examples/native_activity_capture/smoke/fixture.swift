@@ -9,12 +9,19 @@ final class Fixture: NSObject, NSApplicationDelegate {
     )
     private let deadline = ProcessInfo.processInfo.systemUptime + 120
     private var wasFocused = false
+    private var clicks = 0
+    private var clickMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.isReleasedWhenClosed = false
         window.title = CommandLine.arguments[2]
         activate()
         signal("ready", String(ProcessInfo.processInfo.processIdentifier))
+        // Tells the harness whether a synthesized click reached this app.
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [self] event in
+            MainActor.assumeIsolated { recordClick() }
+            return event
+        }
         Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [self] _ in
             MainActor.assumeIsolated { tick() }
         }
@@ -27,6 +34,11 @@ final class Fixture: NSObject, NSApplicationDelegate {
         } else {
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    private func recordClick() {
+        clicks += 1
+        signal("clicked", "\(clicks) active=\(NSApp.isActive)")
     }
 
     private func signal(_ name: String, _ value: String = "") {

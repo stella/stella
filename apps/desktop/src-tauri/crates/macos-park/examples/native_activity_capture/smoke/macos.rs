@@ -168,13 +168,16 @@ fn click(point: CGPoint) -> Result<(), String> {
 }
 
 /// Whether the session took the posted click: event access, the press
-/// count since before the click and where the cursor is now.
-fn input_state(downs_before: u32) -> String {
+/// count since before the click, where the cursor is now, the screen state
+/// and the clicks the target fixture itself received.
+fn input_state(downs_before: u32, target: &Path) -> String {
   let cursor = CGEvent::new(None).map(|event| CGEvent::location(Some(&event)));
   format!(
-    "post-event access {}, left presses {downs_before} -> {}, cursor {cursor:?}",
+    "post-event access {}, left presses {downs_before} -> {}, cursor {cursor:?}, screen {:?}, fixture clicks {:?}",
     CGPreflightPostEventAccess(),
     mouse_downs(),
+    stella_desktop_macos::screen_state(),
+    fs::read_to_string(target.join("clicked")).ok(),
   )
 }
 
@@ -233,7 +236,10 @@ impl Fixture {
         frontmost(),
       );
       if let Some(downs_before) = downs_before {
-        println!("macOS click input: {}", input_state(downs_before));
+        println!(
+          "macOS click input: {}",
+          input_state(downs_before, &self.directory)
+        );
       }
       if confirmed {
         return Ok(());
