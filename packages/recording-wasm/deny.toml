@@ -16,6 +16,16 @@ confidence-threshold = 0.8
 [bans]
 wildcards = "deny"
 multiple-versions = "warn"
+# Crypto crate policy: broken digests and the RustCrypto RSA crate stay out
+# of the graph. A protocol that requires one is allowed only through the
+# exact crate that implements that protocol (`wrappers`).
+deny = [
+  { crate = "md5", reason = "broken digest" },
+  { crate = "md-5", reason = "broken digest" },
+  { crate = "sha1", reason = "broken digest" },
+  { crate = "sha-1", reason = "broken digest" },
+  { crate = "rsa", reason = "classical public-key crate" },
+]
 
 [sources]
 unknown-registry = "deny"

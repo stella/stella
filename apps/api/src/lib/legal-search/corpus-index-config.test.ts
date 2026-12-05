@@ -141,6 +141,7 @@ test("the docket is its own raw field, reachable only by an exact query", () => 
 const COURT_DOMAIN_BOUND = {
   AUT: 200,
   BRA: 200,
+  COE: 1,
   CZE: 200,
   EU: 10,
   GBR: 200,

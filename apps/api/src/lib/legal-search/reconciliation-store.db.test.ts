@@ -14,6 +14,7 @@ import {
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
   relations,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -21,6 +22,7 @@ import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import {
   countReconciliationItems,
   countTerminalReconciliationItemsBySlice,
+  deferParkedSliceRetries,
   listReconciliationItems,
   parkReconciliationItem,
   pruneUnlistedReconciliationItems,
@@ -94,6 +96,38 @@ const PAYLOAD = {
   odkaz:
     "https://rozhodnuti.justice.cz/api/finaldoc/2f0a1d6c-9c7f-4a58-bd4a-6c1e0f7a1b23",
 };
+
+test("deferring parked retries records only the affected rows in the system audit", async () => {
+  const sourceId = await seedSource();
+  await parkReconciliationItem(scopedDb, {
+    revisionOf: (payload) => payload,
+    sourceId,
+    leaseToken: LEASE_TOKEN,
+    identityKey: DOCUMENT_KEY,
+    slice: SLICE,
+    payload: PAYLOAD,
+    errorTag: "publisher-miss",
+    now: new Date("2026-10-02T12:00:00Z"),
+  });
+  const retryAt = new Date("2026-10-04T12:00:00Z");
+  const deferral = { sourceId, leaseToken: LEASE_TOKEN, slice: SLICE, retryAt };
+  await deferParkedSliceRetries(scopedDb, deferral);
+  await deferParkedSliceRetries(scopedDb, deferral);
+  expect(
+    await db
+      .select({ nextAttemptAt: caseLawReconciliationItems.nextAttemptAt })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+  ).toEqual([{ nextAttemptAt: retryAt }]);
+  expect(
+    await db
+      .select({ counts: systemAuditRuns.counts })
+      .from(systemAuditRuns)
+      .where(
+        eq(systemAuditRuns.actor, "system:case-law-parked-retry-deferral"),
+      ),
+  ).toEqual([{ counts: { deferredItems: 1 } }]);
+});
 
 test("lost source ownership supersedes every reconciliation mutation without changing tracked input", async () => {
   const sourceId = await seedSource();

@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { DrizzleQueryError, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { declareFingerprintFields } from "@stll/errors";
@@ -18,7 +18,8 @@ import {
   CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH,
   supersededCorpusIndexProjectionRevisionsDeleteSql,
 } from "@/api/lib/legal-search/corpus-index-projection-revision";
-import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { isPgError, PG_ERROR, pgCancellation } from "@/api/lib/pg-error";
+import type { PgCancellation } from "@/api/lib/pg-error";
 import {
   logSchedulerBackfillStatus,
   SCHEDULER_BACKFILL_IDS,
@@ -47,30 +48,18 @@ const MAX_CONSECUTIVE_DELETE_TIMEOUTS = 30;
 class SweepDeleteCanceledError extends TaggedError("SweepDeleteCanceledError")<{
   message: string;
   cause: unknown;
-  reason: "statement_timeout" | "user_request" | "unknown";
+  reason: PgCancellation;
 }> {
   static {
     declareFingerprintFields(this, ["reason"]);
   }
 }
 
+// Only the known timeout diagnostic qualifies; an unrecognized (including
+// localized) cancellation fails normally.
 const deleteCancellationReason = (
   cause: unknown,
-): SweepDeleteCanceledError["reason"] | null => {
-  if (!isPgError(cause, PG_ERROR.QUERY_CANCELED)) {
-    return null;
-  }
-  const driver = cause instanceof DrizzleQueryError ? cause.cause : cause;
-  const message = driver instanceof Error ? driver.message : undefined;
-  // Both server cancellations use 57014. Only its known timeout diagnostic
-  // qualifies; an unrecognized (including localized) message fails normally.
-  if (message === "canceling statement due to statement timeout") {
-    return "statement_timeout";
-  }
-  return message === "canceling statement due to user request"
-    ? "user_request"
-    : "unknown";
-};
+): SweepDeleteCanceledError["reason"] | null => pgCancellation(cause) ?? null;
 
 const isSweepDeleteTimeout = (
   cause: unknown,

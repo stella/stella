@@ -5,6 +5,7 @@ import { panic } from "better-result";
 
 import type { ProvisionPlacementFailure } from "@stll/api-contract/provision-placement";
 import {
+  buildFulltextParagraphBlocks,
   firstDissentBlock,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
@@ -83,9 +84,9 @@ import { useReaderAdapters, useReaderMessages } from "./reader-adapters";
 import { ReaderInsetBox } from "./reader-inset-box";
 import type { ReaderSearchMatchRange } from "./reader-search";
 import {
+  decisionBodyContent,
+  decisionDrawnBlocks,
   decisionTopMatter,
-  editorialSupplementBlocks,
-  supplementBlockAnchorId,
   topMatterBlocks,
 } from "./reader-text-pieces.logic";
 import type {
@@ -149,10 +150,21 @@ const NO_ACTIVE_MATCH = -1;
 const NO_SEARCH_RANGES: Record<string, ReaderSearchMatchRange[]> = {};
 
 const DECISION_REFERENCE_ID = "decision-reference";
+const HUDOC_ADAPTER_KEY = "coe-echr";
 
-/** The host a reader recognises, rather than a permalink nobody reads. */
-const attributionLabel = (href: string): string =>
-  URL.canParse(href) ? new URL(href).host.replace(/^www\./u, "") : href;
+/** A publisher's credit line, or the host a reader recognises. */
+const attributionLabel = (
+  href: string,
+  adapterKey: string | undefined,
+): string => {
+  if (adapterKey === HUDOC_ADAPTER_KEY) {
+    return "© ECHR-CEDH";
+  }
+  if (!URL.canParse(href)) {
+    return href;
+  }
+  return new URL(href).host.replace(/^www\./u, "");
+};
 
 /**
  * Where the decision's data is freely available, as the reader's last line.
@@ -181,7 +193,7 @@ const DecisionSourceAttribution = ({
         return null;
       }
       attribution = messages.sourceAttribution(
-        attributionLabel(href),
+        attributionLabel(href, decision.source?.adapterKey),
         (chunks) => (
           <a
             className="hover:text-foreground underline underline-offset-2"
@@ -297,19 +309,19 @@ const EditorialSupplementBody = ({
   annotationAnchors,
   pieceId,
   ranges,
-  text,
+  blocks,
   variant,
 }: {
   activeMatchIndex: number;
   annotationAnchors: readonly AnnotationAnchorSource[];
   pieceId: string;
   ranges: ReaderSearchMatchRange[];
-  text: string;
+  blocks: Extract<TopMatterSource, { type: "text" }>["blocks"];
   variant: "abstract" | "legal-sentence";
 }) => (
   <div className="space-y-3">
-    {editorialSupplementBlocks(text).map((block) => {
-      const blockAnchorId = supplementBlockAnchorId(pieceId, block.start);
+    {blocks.map((block) => {
+      const blockAnchorId = block.anchorId;
       const anchors = annotationTextAnchors(
         annotationAnchors.filter(
           (annotation) => annotation.blockAnchorId === blockAnchorId,
@@ -424,7 +436,7 @@ const TopMatterBody = ({
         annotationAnchors={annotationAnchors}
         pieceId={source.pieceId}
         ranges={rangesForPiece(rangesByPieceId, source.pieceId)}
-        text={source.text}
+        blocks={source.blocks}
         variant={variant}
       />
     );
@@ -1354,6 +1366,16 @@ export const DecisionText = ({
   const messages = useReaderMessages();
 
   const ast = parseDocumentAst(decision.documentAst);
+  const admittedBody = decisionBodyContent({
+    ast,
+    caseNumberType: decision.caseNumberType,
+    fulltext: decision.fulltext,
+    textFields: decision.textFields,
+  });
+  const addsPlaintext =
+    admittedBody.supplementDiagnostic === null &&
+    admittedBody.content.type === "fulltext" &&
+    admittedBody.visibleBlocks.length > 0;
   const visibleBlocks = visibleDecisionBlocks(ast, decision.caseNumberType);
   const wrappedRuns = wrappedParagraphRuns(visibleBlocks);
   const topMatter = decisionTopMatter({
@@ -1368,10 +1390,9 @@ export const DecisionText = ({
   const bodyBlocks = visibleBlocks.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );
-  const renderedBlocks = [
-    ...topMatterBlocks(topMatter),
-    ...bodyBlocks,
-  ] satisfies Block[];
+  const renderedBlocks = addsPlaintext
+    ? decisionDrawnBlocks(admittedBody)
+    : ([...topMatterBlocks(topMatter), ...bodyBlocks] satisfies Block[]);
   const footnotes = footnoteParts(renderedBlocks);
   const caption = decisionCaption({
     blocks: bodyBlocks,
@@ -1489,6 +1510,15 @@ export const DecisionText = ({
             sectionMap,
             wrappedRuns,
           })}
+          {addsPlaintext && (
+            <FulltextFallback
+              activeMatchIndex={NO_ACTIVE_MATCH}
+              anchorsByPieceId={anchorsByPieceId}
+              notesByAnchorId={supplementsByAnchorId}
+              rangesByPieceId={NO_SEARCH_RANGES}
+              paragraphs={admittedBody.fulltextBlocks}
+            />
+          )}
         </article>
       );
     }
@@ -1532,7 +1562,7 @@ export const DecisionText = ({
             anchorsByPieceId={anchorsByPieceId}
             notesByAnchorId={supplementsByAnchorId}
             rangesByPieceId={NO_SEARCH_RANGES}
-            text={decision.fulltext}
+            paragraphs={buildFulltextParagraphBlocks(decision.fulltext)}
           />
         </article>
       );
@@ -1588,8 +1618,16 @@ export const DecisionText = ({
     decision.fulltext,
   );
   const drawnBlocks =
-    visibleBlocks.length === 0 && decision.fulltext
-      ? [...renderedBlocks, ...placementBlocks]
+    (addsPlaintext || visibleBlocks.length === 0) && decision.fulltext
+      ? [
+          ...renderedBlocks,
+          ...placementBlocks.filter(
+            (block) =>
+              !renderedBlocks.some(
+                ({ anchorId }) => anchorId === block.anchorId,
+              ),
+          ),
+        ]
       : renderedBlocks;
   const drawnAnchorIds = new Set(drawnBlocks.map((block) => block.anchorId));
   const trailingNotes =

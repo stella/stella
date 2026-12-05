@@ -12,7 +12,7 @@ use core_foundation::{
 };
 use std::{ffi::c_void, ptr};
 
-use crate::{FieldRead, browser_page::page_host};
+use crate::{FieldRead, FocusedWindowDetails, browser_page::page_host};
 
 const AX_SUCCESS: i32 = 0;
 /// The element has no such attribute, or no value for it: not a failed read.
@@ -44,12 +44,6 @@ unsafe extern "C" {
 /// `kAXValueTypeCFRange` in `AXValue.h`.
 const AX_VALUE_TYPE_CF_RANGE: u32 = 4;
 const SECURE_TEXT_FIELD: &str = "AXSecureTextField";
-
-pub struct FocusedWindowDetails {
-  pub window_title: Option<String>,
-  pub document: Option<String>,
-  pub browser_host: Option<String>,
-}
 
 pub fn accessibility_trusted() -> bool {
   // SAFETY: This process-wide query takes no pointers and cannot prompt.
@@ -111,16 +105,36 @@ fn focused_window(application: &CFType) -> Result<Option<CFType>, ()> {
       None => return Ok(None),
     },
   };
+  bounded_window(window).map(Some)
+}
+
+fn bounded_window(window: CFType) -> Result<CFType, ()> {
   // SAFETY: The framework's type-ID query has no arguments or ownership effects.
   if window.type_of() != unsafe { AXUIElementGetTypeID() } {
     return Err(());
   }
   // AX timeouts apply to each object, not to objects reached through it.
   if set_timeout(&window) {
-    Ok(Some(window))
+    Ok(window)
   } else {
     Err(())
   }
+}
+
+/// The keyboard-focused window caption, without the Activity main-window fallback.
+#[doc(hidden)]
+pub fn ax_focused_window_title(pid: i32) -> Option<String> {
+  if pid <= 0 || !accessibility_trusted() {
+    return None;
+  }
+  // SAFETY: AX accepts a positive PID and the returned reference is owned.
+  let application = owned_type(unsafe { AXUIElementCreateApplication(pid) })?;
+  if !set_timeout(&application) {
+    return None;
+  }
+  let window =
+    bounded_window(attribute_read(&application, "AXFocusedWindow").ok()??).ok()?;
+  string_attribute(&window, "AXTitle").ok()?
 }
 
 fn set_timeout(element: &CFType) -> bool {
@@ -212,11 +226,7 @@ pub fn focused_window_details(
   is_browser: bool,
   allows_metadata: impl FnOnce(Option<&str>, Option<&str>) -> bool,
 ) -> Option<FocusedWindowDetails> {
-  let nothing = FocusedWindowDetails {
-    window_title: None,
-    document: None,
-    browser_host: None,
-  };
+  let nothing = FocusedWindowDetails::default();
   if pid <= 0
     || !accessibility_trusted()
     || u32::try_from(pid).is_ok_and(|pid| pid == std::process::id())

@@ -40,6 +40,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 const REACH_BEFORE_COURT_COUNTRIES = {
   AUT: ["AUT", "EU"],
   BRA: ["BRA"],
+  COE: ["COE"],
   CZE: ["CZE", "EU"],
   EU: ["EU"],
   GBR: ["GBR", "EU"],

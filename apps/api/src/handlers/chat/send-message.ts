@@ -180,6 +180,7 @@ import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
 import { createSteeredQueue } from "@/api/handlers/chat/queue/steered-message";
 import {
+  chatSkillUseOperationKey,
   loadRequestedSkillsPrompt,
   requestedSkillNames,
 } from "@/api/handlers/chat/requested-skills-prompt";
@@ -399,6 +400,7 @@ import {
   requireTanStackAIAvailableForTask,
   validateTanStackDevModelOverride,
 } from "@/api/lib/tanstack-ai-models";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import type { UsageLaneDecision } from "@/api/lib/usage/lane-routing";
 import { previewVisual } from "@/api/lib/visual-preview";
 import { loadWebSearchProvidersForOrg } from "@/api/lib/web-search/load-org-keys";
@@ -3654,6 +3656,9 @@ export const createSendMessage = (
             skillMetadata: chatContext.skillMetadata,
             skillBindingScope: chatContext.skillBindingScope,
             activeSkillContext: chatContext.activeSkillContext,
+            skillUseOperationKey: chatSkillUseOperationKey(
+              chatContext.hydratedMessages,
+            ),
           }),
         });
         // A named scope narrows the streaming turn to its server-defined
@@ -3734,7 +3739,7 @@ export const createSendMessage = (
             sourceScopes,
             externalConnectors,
           ),
-          requestedSkillsPrompt: promptSources.value.requestedSkillsPrompt,
+          requestedSkillsPrompt: promptSources.value.requestedSkills.section,
           sendMode: body.sendMode,
         });
 
@@ -3751,6 +3756,15 @@ export const createSendMessage = (
         );
 
         yield* Result.await(lifecycle.checkAdmission());
+
+        // The skills are handed to the run from here; a turn stopped before
+        // this point used none.
+        await recordLibraryUsesAfterCommit({
+          safeDb,
+          organizationId: session.activeOrganizationId,
+          userId: user.id,
+          uses: promptSources.value.requestedSkills.uses,
+        });
 
         // A completed, non-anonymized turn marks compaction due and titles a
         // new thread; neither affects whether the turn itself settled.

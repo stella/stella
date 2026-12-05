@@ -22,6 +22,7 @@ import {
 } from "@/api/lib/structured-output-budget";
 import {
   generateTanStackObjectForTask,
+  resolveRunModel,
   resolveTanStackTextModel,
   structuredOutputWireJsonSchema,
   withGenerationDeadline,
@@ -498,18 +499,27 @@ const generateDecisionChunk = async ({
     captureError:
       analytics?.captureError ??
       createErrorCapture(handlerErrorContext("workflow.generateDecisionChunk")),
+    captureUnsentEnd: (ended) => {
+      analytics?.captureUnsentEnd(ended);
+    },
+    openRequest: (request) => {
+      analytics?.openRequest(request);
+    },
     forModel: (requestModel) => withUsage(analytics?.forModel(requestModel)),
-    middleware: {
-      ...analytics?.middleware,
-      name: analytics?.middleware.name ?? "typed-decision-usage",
-      onUsage: async (context, reported) => {
-        await analytics?.middleware.onUsage?.(context, reported);
-        call.usage = {
-          inputTokens: (call.usage?.inputTokens ?? 0) + reported.promptTokens,
-          outputTokens:
-            (call.usage?.outputTokens ?? 0) + reported.completionTokens,
-        };
-      },
+    middlewareFor: (attempt) => {
+      const middleware = analytics?.middlewareFor(attempt);
+      return {
+        ...middleware,
+        name: middleware?.name ?? "typed-decision-usage",
+        onUsage: async (context, reported) => {
+          await middleware?.onUsage?.(context, reported);
+          call.usage = {
+            inputTokens: (call.usage?.inputTokens ?? 0) + reported.promptTokens,
+            outputTokens:
+              (call.usage?.outputTokens ?? 0) + reported.completionTokens,
+          };
+        },
+      };
     },
   });
   return await generateTanStackObjectForTask({
@@ -541,12 +551,21 @@ const generateDecisions = async ({
   if (generation === undefined) {
     return panic("Decision generation requires an admitted runtime");
   }
+  // Resolved in a request scope of its own, so a model that fails to
+  // resolve, or that the deadline cut, ends the decision's request.
   const model = await withGenerationDeadline(
     { ...generation, abortSignal },
-    async () =>
-      await (generation.resolveTextModel ?? resolveTanStackTextModel)({
-        ...generation,
-        orgAIConfig,
+    async (resolutionSignal, _deadlineAt, generationHandle) =>
+      await resolveRunModel({
+        abortSignal: resolutionSignal,
+        analytics: generation.analytics,
+        generation: generationHandle,
+        resolve: async () =>
+          await (generation.resolveTextModel ?? resolveTanStackTextModel)({
+            ...generation,
+            abortSignal: resolutionSignal,
+            orgAIConfig,
+          }),
       }),
   );
   abortSignal.throwIfAborted();

@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.ts",
+  "delta": 1,
+  "reason": "The bounded parked retry verifies one slice under the source lease, compares each item's latest revision, and settles or refreshes it before any detail build."
+}

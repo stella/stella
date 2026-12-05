@@ -63,4 +63,4 @@ jobs:
     # Reusable workflow only consumes the auto-provided GITHUB_TOKEN.
     # Do not switch to `secrets: inherit` — that widens the blast radius
     # if the reusable ever starts touching named secrets.
-    uses: stella/.github/.github/workflows/pr-lint.yml@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+    uses: stella/.github/.github/workflows/pr-lint.yml@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca

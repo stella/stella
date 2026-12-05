@@ -93,6 +93,8 @@ const ENROLLED = {
   indexId: "case_law_v10_cze",
 } as const satisfies CorpusIndexRoute;
 const ENROLLED_GROUP = "cze";
+const COE_GROUP = "coe";
+const COE_INDEX_ID = "case_law_v10_coe";
 
 const PAGE = 2;
 const APPLIED_AT = new Date("2026-08-26T00:00:00.000Z");
@@ -931,6 +933,9 @@ describe("route readiness proof", () => {
     ).toBe(true);
 
     for (const group of registeredCorpusIndexGroups(MANIFEST)) {
+      if (group.indexGroup === COE_GROUP) {
+        continue;
+      }
       // db-await-in-loop: one attestation per registered group
       await runInTransaction(async (tx) => {
         await bindCorpusIndexGroupEnrollmentTx(tx, {
@@ -976,6 +981,30 @@ describe("route readiness proof", () => {
     });
     // A tighter bound than the proof's own is the reader's choice.
     expect((await readVerdict({ maxAgeHours: 1 })).type).toBe("all_current");
+  });
+
+  test("the Council of Europe route becomes required when its enrollment is bound", async () => {
+    const before = notReadyVerdict(await readVerdict());
+    expect(before.routes.map(({ indexId }) => indexId)).not.toContain(
+      COE_INDEX_ID,
+    );
+
+    await runInTransaction(
+      async (tx) =>
+        await bindCorpusIndexGroupEnrollmentTx(tx, {
+          manifest: MANIFEST,
+          indexGroup: COE_GROUP,
+        }),
+    );
+    const after = notReadyVerdict(await readVerdict());
+    expect(after.routes).toContainEqual({
+      indexId: COE_INDEX_ID,
+      status: { type: "unattested", reason: "pending" },
+      pass: null,
+    });
+    expect(
+      after.routes.filter(({ indexId }) => indexId !== COE_INDEX_ID),
+    ).toEqual(before.routes);
   });
 
   test("a page read across a revocation, or by a second runner, is not recorded", async () => {

@@ -59,6 +59,7 @@ const createTemplateFromStyleSetHandler = async function* ({
     fileName: sanitizeFilenamePreservingExtension(`${body.name}.docx`),
     categoryId: body.categoryId,
     recordAuditEvent,
+    style: { kind: "style_set", id: body.styleSetId },
   });
 };
 

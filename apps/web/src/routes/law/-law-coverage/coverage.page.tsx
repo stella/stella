@@ -79,6 +79,14 @@ import {
 /** Where a figure stands that the corpus states no number for. */
 const NO_VALUE = "—";
 
+const useCoverageJurisdictionName = () => {
+  const format = useFormatter();
+  const t = useTranslations("caseLaw.coverage");
+  const councilOfEuropeName = t("councilOfEurope");
+  return (jurisdiction: CaseLawJurisdiction) =>
+    caseLawCountryName(format, jurisdiction, councilOfEuropeName);
+};
+
 const PERCENT_FORMAT = {
   style: "percent",
 } as const satisfies Intl.NumberFormatOptions;
@@ -160,6 +168,7 @@ export const CaseLawCoveragePage = ({
   const t = useTranslations();
   const format = useFormatter();
   const locale = useFormattingLocale();
+  const jurisdictionName = useCoverageJurisdictionName();
   const navigate = useNavigate();
   const hash = useLocation({ select: (location) => location.hash });
   const [collapsed, setCollapsed] = useState<ReadonlySet<CaseLawJurisdiction>>(
@@ -192,7 +201,7 @@ export const CaseLawCoveragePage = ({
   const countries = orderCoverageCountriesByName({
     countries: coverage.countries,
     locale,
-    nameOf: ({ country }) => caseLawCountryName(format, country),
+    nameOf: ({ country }) => jurisdictionName(country),
   });
 
   return (
@@ -282,7 +291,7 @@ export const CaseLawCoveragePage = ({
                   key={country.country}
                   value={caseLawCoverageAnchor(country.country)}
                 >
-                  {caseLawCountryName(format, country.country)}
+                  {jurisdictionName(country.country)}
                 </SelectItem>
               ))}
             </SelectPopup>
@@ -299,7 +308,7 @@ export const CaseLawCoveragePage = ({
             onClick={() => expandCountry(country.country)}
             to="/law/coverage"
           >
-            {caseLawCountryName(format, country.country)}
+            {jurisdictionName(country.country)}
           </Link>
         ))}
       />
@@ -329,6 +338,7 @@ export const CaseLawCoveragePage = ({
 const COLOR_BY_JURISDICTION = {
   AUT: "var(--chart-1)",
   BRA: "var(--chart-2)",
+  COE: "var(--chart-1)",
   CZE: "var(--chart-2)",
   EU: "var(--chart-3)",
   GBR: "var(--chart-4)",
@@ -371,6 +381,7 @@ const CoverageLegendValues = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
+  const jurisdictionName = useCoverageJurisdictionName();
   const count = (country: CaseLawCoverageCountry) =>
     country.availability === "searchable" ? country.searchable : 0;
   const ordered = countries.toSorted((a, b) => count(b) - count(a));
@@ -382,7 +393,7 @@ const CoverageLegendValues = ({
           key={country.country}
           name={
             <CountryLink country={country}>
-              {caseLawCountryName(format, country.country)}
+              {jurisdictionName(country.country)}
             </CountryLink>
           }
           value={
@@ -472,6 +483,7 @@ const CountrySection = ({
 }: CountrySectionProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const jurisdictionName = useCoverageJurisdictionName();
   const headingId = useId();
   const contentId = useId();
   const anchor = caseLawCoverageAnchor(country.country);
@@ -500,7 +512,7 @@ const CountrySection = ({
             aria-expanded={expanded}
             aria-labelledby={headingId}
             onClick={onToggle}
-            tooltip={caseLawCountryName(format, country.country)}
+            tooltip={jurisdictionName(country.country)}
             size="icon"
             variant="ghost"
           >
@@ -512,7 +524,7 @@ const CountrySection = ({
           </Button>
           <h2 className="text-base font-semibold" id={headingId}>
             <CountryLink country={country}>
-              {caseLawCountryName(format, country.country)}
+              {jurisdictionName(country.country)}
             </CountryLink>
           </h2>
           <ReviewStatusBadge

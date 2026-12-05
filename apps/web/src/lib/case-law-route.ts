@@ -13,6 +13,7 @@ import type { UiLocale } from "@stll/locales";
 
 import { caseLawCountryRegion } from "@/features/case-law/case-law-jurisdiction";
 import type { useFormatter } from "@/i18n/formatting-context";
+import { getTranslator } from "@/i18n/i18n-store";
 
 /**
  * A corpus country as a reader names it ("Czechia"). One helper, because the
@@ -23,7 +24,13 @@ import type { useFormatter } from "@/i18n/formatting-context";
 export const caseLawCountryName = (
   format: ReturnType<typeof useFormatter>,
   code: string,
+  councilOfEuropeName?: string,
 ): string => {
+  if (code.toUpperCase() === "COE") {
+    return (
+      councilOfEuropeName ?? getTranslator()("caseLaw.coverage.councilOfEurope")
+    );
+  }
   const region = caseLawCountryRegion(code);
   return region === null
     ? code
