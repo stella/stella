@@ -8,6 +8,7 @@ import * as v from "valibot";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { readAdapterActivation } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import { caseLawSources, SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
@@ -23,7 +24,6 @@ import * as maintenanceLane from "@/api/lib/case-law/maintenance-lane";
 import { getSourceTotal } from "@/api/scripts/adapter-health-publisher";
 import { updateAdapter } from "@/api/tests/case-law/update-adapter-fixtures";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
-import { publisherSourceRefusalError } from "@/api/tests/helpers/publisher-read";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,

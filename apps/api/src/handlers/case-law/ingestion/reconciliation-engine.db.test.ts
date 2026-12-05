@@ -29,6 +29,7 @@ import type {
   SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
 import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -82,7 +83,6 @@ import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { publisherSourceRefusalError } from "@/api/tests/helpers/publisher-read";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";

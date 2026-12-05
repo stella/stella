@@ -17,11 +17,11 @@ import {
   defineSourceAdapter,
   type SourceAdapter,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
 import { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
-import { publisherSourceRefusalError } from "@/api/tests/helpers/publisher-read";
 
 import {
   probeSourceTotalUnderPublisherHold,

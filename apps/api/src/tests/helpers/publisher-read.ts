@@ -4,7 +4,6 @@ import { publisherHosts } from "@stll/case-law-adapters/publisher-policy";
 import { readPublisher } from "@stll/case-law-adapters/publisher-read";
 import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { unreadPublisherError } from "@stll/case-law-ingestion-core/publisher-response";
 import type { ReadRefusalScope } from "@stll/case-law-ingestion-core/read-outcome";
 
 import {
@@ -100,28 +99,4 @@ export const publisherRefusalFixture = async (options: {
     return response.error;
   }
   return panic("Expected the publisher transport to report the HTTP 429");
-};
-
-/**
- * A source refusal (HTTP 403) as the real transport reports it, carried as the
- * typed read error an adapter returns. Only transport evidence classifies an
- * error as a publisher refusal.
- */
-export const publisherSourceRefusalError = async ({
-  adapterKey,
-  message,
-  retryAfter,
-}: {
-  adapterKey: AdapterKey;
-  message: string;
-  retryAfter?: string;
-}) => {
-  const outcome = await readPublisherFixture({
-    status: 403,
-    adapterKey,
-    retryAfter,
-  });
-  return outcome.type === "refused"
-    ? unreadPublisherError({ outcome, adapterKey, cursor: null, message })
-    : panic(`Expected a refused read, got ${outcome.type}`);
 };

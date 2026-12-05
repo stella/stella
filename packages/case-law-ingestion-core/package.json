@@ -183,6 +183,10 @@
       "types": "./src/publisher-response.ts",
       "import": "./src/publisher-response.ts"
     },
+    "./publisher-refusal.test-helper": {
+      "types": "./src/publisher-refusal.test-helper.ts",
+      "import": "./src/publisher-refusal.test-helper.ts"
+    },
     "./publisher-nalus": {
       "types": "./src/publisher-nalus.ts",
       "import": "./src/publisher-nalus.ts"
