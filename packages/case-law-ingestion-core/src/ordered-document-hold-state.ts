@@ -1,3 +1,4 @@
+// parser-output-unchanged: The canary skip set records why each stored decision was stepped over; listings and parsed documents are unchanged.
 // parser-output-unchanged: The same hold-state schema is read from a narrower module.
 import * as v from "valibot";
 

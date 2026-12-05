@@ -1,3 +1,4 @@
+// parser-output-unchanged: The full-read text check is named for reuse with an identical result; parsed documents are unchanged.
 // parser-output-unchanged: Ordered document holds only annotate listing-only observations.
 import { Result } from "better-result";
 
