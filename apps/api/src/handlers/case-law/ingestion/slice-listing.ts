@@ -1,3 +1,4 @@
+// parser-output-unchanged: Enforce a reconciliation page declaration in the shared proof reader without changing record parsing.
 /**
  * List one slice with main's persisted reconciliation keys. Court evidence is
  * retained separately before those keys deduplicate the publisher's entries;
@@ -81,6 +82,8 @@ type ListReconciliationSliceOptions = {
   pageDelayMs: number;
   /** One page request, wire time and any publisher-gate queueing together. */
   pageTimeoutMs: number;
+  /** An adapter's declared per-pass bound, when below the general cap. */
+  pageLimit?: number | undefined;
   sleep: (ms: number) => Promise<void>;
   signal?: AbortSignal | undefined;
 };
@@ -90,6 +93,7 @@ const listSlicePass = async ({
   adapterKey,
   listSlicePage,
   pageDelayMs,
+  pageLimit,
   pageTimeoutMs,
   slice,
   sleep,
@@ -120,6 +124,15 @@ const listSlicePass = async ({
           ? timeoutSignal
           : AbortSignal.any([signal, timeoutSignal]),
     });
+    if (pageLimit !== undefined && listed.totalPages > pageLimit) {
+      return Result.err(
+        new AdapterFetchError({
+          message: `Whole-source listing exceeded its ${pageLimit}-page declaration`,
+          adapterKey,
+          cursor: slice,
+        }),
+      );
+    }
     if (listed.publisherCount !== undefined) {
       if (
         !Number.isSafeInteger(listed.publisherCount) ||

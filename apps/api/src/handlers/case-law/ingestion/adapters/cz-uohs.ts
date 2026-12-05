@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-uohs] Declare the reconciliation listing's existing one-page bound without changing reads or parsed records.
 // parser-output-unchanged: [cz-uohs] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -1863,6 +1864,7 @@ export const czUohsAdapter = defineSourceAdapter({
     wholeSource: {
       slice: "all",
       ingestBudget: CZ_UOHS_WHOLE_SOURCE_INGEST_BUDGET,
+      listingPageLimit: 1,
       crawlRecovery: "same-complete-listing",
       dailyDocumentRequests: CZ_UOHS_DAILY_DOCUMENT_REQUESTS,
       documentRequestsOf: czUohsDocumentRequestsOf,

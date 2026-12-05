@@ -110,10 +110,9 @@ export type TouchSliceCoveragesInput = {
 /**
  * Re-stamp counted rows' `checkedAt` without touching what they say.
  *
- * Bookkeeping outside the source lease, so it must not overwrite what a
- * leased walk on another replica may have recorded since the rows were read:
- * the counts stay, and a row that has meanwhile failed is left to the retry
- * arm rather than quietly restored to counted.
+ * The source turn stamps these after acquiring its lease. The counts stay
+ * intact, and a row that failed between planning and acquisition stays in
+ * the retry arm.
  */
 export const touchSliceCoverages = async (
   scopedDb: ScopedDb,
