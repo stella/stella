@@ -48,13 +48,15 @@ export const registryFacilityFilterSchema = v.strictObject({
   ),
 });
 
-/** Agent-facing wording of the `facility` input, shared by every tool. */
-export const FACILITY_FILTER_DESCRIPTION =
-  "eru only: facility and licence filters; query is then optional.";
-
 export type RegistryFacilityFilter = v.InferOutput<
   typeof registryFacilityFilterSchema
 >;
+
+/** The filter when it sets anything; an empty filter is no facility search. */
+export const presentFacilityFilter = (
+  filter: RegistryFacilityFilter,
+): RegistryFacilityFilter | null =>
+  Object.values(filter).some((value) => value !== undefined) ? filter : null;
 
 export const toEruFacilityFilter = (
   filter: RegistryFacilityFilter,

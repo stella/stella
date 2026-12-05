@@ -118,8 +118,8 @@ type LookupInputSchemaOptions = {
 /**
  * The chat input. A strict object with no `facility` key: chat looks a
  * licence holder up by identifier or name, and a facility filter is
- * refused at validation rather than dropped. Facility search stays on MCP
- * and REST.
+ * refused at validation rather than dropped. Facility search is the
+ * contacts.business-registries.energy-licences.list capability.
  */
 const lookupInputSchema = ({
   enabledHandlers,

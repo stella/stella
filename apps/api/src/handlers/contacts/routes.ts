@@ -1,5 +1,6 @@
 import bulkDeleteContacts from "@/api/handlers/contacts/bulk/delete";
 import businessRegistriesCheck from "@/api/handlers/contacts/business-registries/check";
+import businessRegistryEnergyLicences from "@/api/handlers/contacts/business-registries/energy-licences/list";
 import createBusinessRegistryFilingDelivery from "@/api/handlers/contacts/business-registries/filings/deliveries/create";
 import businessRegistryFilings from "@/api/handlers/contacts/business-registries/filings/list";
 import businessRegistriesLookup from "@/api/handlers/contacts/business-registries/lookup";
@@ -32,6 +33,9 @@ export const contactsRoute = routes(
     "/search": { GET: searchContacts },
     "/business-registries": { GET: businessRegistriesLookup },
     "/business-registries/checks": { POST: businessRegistriesCheck },
+    "/business-registries/energy-licences": {
+      GET: businessRegistryEnergyLicences,
+    },
     "/business-registries/filings": { GET: businessRegistryFilings },
     "/business-registries/filings/deliveries": {
       POST: createBusinessRegistryFilingDelivery,

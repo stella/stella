@@ -90,10 +90,6 @@ import {
   runEntityCheckShared,
 } from "@/api/lib/business-registries/entity-checks";
 import type { CounterpartyCheckSubject } from "@/api/lib/business-registries/entity-checks";
-import {
-  FACILITY_FILTER_DESCRIPTION,
-  registryFacilityFilterSchema,
-} from "@/api/lib/business-registries/facility-filter";
 import { lookupBusinessRegistryShared } from "@/api/lib/business-registries/registry-lookup";
 import {
   POLISH_SANCTIONS_COVERAGE_NOTE,
@@ -1159,12 +1155,10 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
       v.picklist(BUSINESS_REGISTRY_SLUGS),
       v.description(describeRegistrySelection(BUSINESS_REGISTRY_SLUGS)),
     ),
-    query: v.optional(
-      v.pipe(
-        businessRegistryQuerySchema,
-        v.description(
-          "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified",
-        ),
+    query: v.pipe(
+      businessRegistryQuerySchema,
+      v.description(
+        "Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified",
       ),
     ),
     legal_jurisdiction: v.optional(
@@ -1183,12 +1177,6 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
       v.pipe(
         v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
         v.description(LOOKUP_DETAIL_DESCRIPTION),
-      ),
-    ),
-    facility: v.optional(
-      v.pipe(
-        registryFacilityFilterSchema,
-        v.description(FACILITY_FILTER_DESCRIPTION),
       ),
     ),
   }),
@@ -1228,7 +1216,6 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     organizationId: context.organizationId,
     registry: parsed.output.registry,
     q: parsed.output.query,
-    facility: parsed.output.facility,
     detail: parsed.output.detail,
     ...((parsed.output.legal_jurisdiction !== undefined ||
       parsed.output.location !== undefined) && {

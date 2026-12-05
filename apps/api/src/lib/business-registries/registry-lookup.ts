@@ -32,6 +32,8 @@ type LookupBusinessRegistryProps = {
   q?: string | undefined;
   facility?: RegistryFacilityFilter | undefined;
   detail?: BusinessRegistryLookupDetail | undefined;
+  /** Most hits a search reads; a lookup returns at most one. */
+  limit?: number | undefined;
   searchFilters?: RegistryNameSearchFilters | undefined;
   executeLookup?: typeof executeRegistryLookup | undefined;
   loadWebSearch: LoadRegistryWebSearch;
@@ -47,6 +49,7 @@ export const lookupBusinessRegistryShared = async ({
   q,
   facility,
   detail,
+  limit,
   searchFilters,
   executeLookup = executeRegistryLookup,
   loadWebSearch,
@@ -88,6 +91,7 @@ export const lookupBusinessRegistryShared = async ({
     query: q,
     facility,
     detail,
+    ...(limit === undefined ? {} : { limit }),
     ...(searchFilters === undefined ? {} : { searchFilters }),
     observer,
     organizationId,

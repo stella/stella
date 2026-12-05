@@ -376,10 +376,10 @@ const isInsideEchoedInput = (path: string): boolean =>
  * read_file_delivery_text) and its new inputs on existing tools. The
  * registry lookup changes merged after it bring the estimate to 59,690
  * tokens. The Czech energy licence register on lookup_business_registry,
- * with its holder and facility filters, adds 563.
+ * with its holder lookup, adds 73; its facility search is a capability.
  */
 const MODEL_VISIBLE_TOOL_CEILING = 80;
-const MODEL_VISIBLE_TOKEN_CEILING = 60_251;
+const MODEL_VISIBLE_TOKEN_CEILING = 59_761;
 const MODEL_VISIBLE_TOOL_TARGET = 45;
 const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
 

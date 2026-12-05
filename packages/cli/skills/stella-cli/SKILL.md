@@ -246,7 +246,8 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --query, --type (person|organization)
 - `stella contact lookup-registry`
   - `--registry` — Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences by IČO, licence number or holder name prefix. Up to 7 requests per call, at most 5 licence details; an informational extract. (enum: ares, brreg, companies-house, denue, edgar, eru, gcis, gleif, krs, orsr, prh, recherche-entreprises, rpo, us-fdic, vies)
-  - optional: --query, --legal-jurisdiction, --location, --detail (standard|full), --facility.city, --facility.street, --facility.cadastre, --facility.licence-type (power_generation|power_distribution|power_transmission|power_trading|power_storage|gas_production|gas_distribution|gas_transmission|gas_trading|gas_storage|heat_generation|heat_distribution), --facility.status (granted|pending|refused|lapsed|discontinued|revoked), --facility.min-electric-mw, --facility.max-electric-mw, --facility.min-thermal-mw, --facility.max-thermal-mw
+  - `--query` — Register ID (company/VAT number, LEI, FDIC certificate) or name; KRS names are verified (string)
+  - optional: --legal-jurisdiction, --location, --detail (standard|full)
 - `stella contact read`
   - `--contact-id` — Contact ID (string)
 - `stella contact save`
