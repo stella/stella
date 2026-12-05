@@ -758,6 +758,8 @@
     "registryCredentialUserAgentHint": "Ievadiet organizācijas nosaukumu un saziņas e-pasta adresi. Dati tiks droši saglabāti visiem jūsu organizācijā.",
     "registryDetails": {
       "enrichmentUnavailable": "Uzņēmumu reģistra informācija īslaicīgi nav pieejama",
+      "informationalExtract": "Reģistrs šo izrakstu publicē tikai informatīvos nolūkos; tas nav oficiāls dokuments.",
+      "licenceNumber": "Licences numurs",
       "tradeLicence": "Darbības atļauja",
       "tradeLicencesAbsent": "ARES nav norādīta neviena darbības atļauja.",
       "tradeRegisterUnavailable": "Darbības atļauju reģistra dati pašlaik nav pieejami."

@@ -1,5 +1,5 @@
 import { convertSchemaToJsonSchema } from "@tanstack/ai";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -375,5 +375,85 @@ describe("a jurisdiction with more than one register", () => {
     expect(JSON.stringify(schema)).toContain(
       "Select orsr only for full commercial-register history or filing metadata",
     );
+  });
+});
+
+describe("the Czech energy licence register", () => {
+  const recordingEru = (calls: unknown[]): RegistryHandler => ({
+    ...BUSINESS_REGISTRY_DISPATCH.eru,
+    isDeployAvailable: () => true,
+    lookup: async (input) => {
+      calls.push({ lookup: input });
+      return null;
+    },
+    facilitySearch: async (query, facility) => {
+      calls.push({ query, facility });
+      return Result.ok({ hits: [], withheld: null });
+    },
+  });
+  const recordingAres = (calls: unknown[]): RegistryHandler => ({
+    ...BUSINESS_REGISTRY_DISPATCH.ares,
+    isDeployAvailable: () => true,
+    lookup: async (input) => {
+      calls.push({ ares: input });
+      return null;
+    },
+  });
+  const executeWith = (handlers: readonly RegistryHandler[]) => {
+    const tool =
+      createBusinessRegistryTools({
+        organizationId: toSafeId<"organization">("fixture-org"),
+        enabledHandlers: handlers,
+      })[BUSINESS_REGISTRY_LOOKUP_TOOL_NAME] ??
+      panic("Expected a registry tool");
+    return {
+      tool,
+      execute: tool.execute ?? panic("Expected an executable registry tool"),
+    };
+  };
+  const context = { emitCustomEvent: () => undefined };
+
+  test("is read only when named, with its call budget in the guidance", async () => {
+    const calls: unknown[] = [];
+    const { execute, tool } = executeWith([
+      recordingAres(calls),
+      recordingEru(calls),
+    ]);
+
+    await execute({ jurisdiction: "CZ", query: "99000008" }, context);
+    await execute(
+      { jurisdiction: "CZ", registry: "eru", query: "119900029" },
+      context,
+    );
+
+    expect(calls).toEqual([{ ares: "99000008" }, { lookup: "119900029" }]);
+    expect(
+      JSON.stringify(convertSchemaToJsonSchema(tool.inputSchema)),
+    ).toContain("Up to 7 requests per call, at most 5 licence details");
+  });
+
+  test("has no facility filter and refuses one with ERÚ enabled", async () => {
+    const calls: unknown[] = [];
+    const { tool } = executeWith([recordingAres(calls), recordingEru(calls)]);
+    const { inputSchema } = tool;
+    const standard =
+      "~standard" in inputSchema
+        ? inputSchema["~standard"]
+        : panic("Expected a validating input schema");
+
+    const validation = await standard.validate({
+      jurisdiction: "CZ",
+      registry: "eru",
+      query: "Lhotická energetika",
+      facility: { city: "Lhotice", licence_type: "heat_generation" },
+    });
+
+    expect(
+      JSON.stringify(convertSchemaToJsonSchema(inputSchema)),
+    ).not.toContain('"facility"');
+    expect("issues" in validation && validation.issues !== undefined).toBe(
+      true,
+    );
+    expect(calls).toEqual([]);
   });
 });

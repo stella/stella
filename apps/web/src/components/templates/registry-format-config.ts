@@ -93,6 +93,12 @@ export const REGISTRY_RETURN_FIELDS: Record<LookupRegistry, readonly string[]> =
       "registered on",
     ],
     edgar: [...REGISTRY_BASE_RETURN_FIELDS, "EIN", EIN_DASHED_TOKEN],
+    eru: [
+      ...REGISTRY_BASE_RETURN_FIELDS.filter(
+        (fieldName) => fieldName !== "legal form",
+      ),
+      "registered on",
+    ],
     gleif: REGISTRY_BASE_RETURN_FIELDS,
     gcis: [
       ...REGISTRY_BASE_RETURN_FIELDS,
@@ -114,6 +120,7 @@ export const REGISTRY_DEFAULT_FORMAT = {
     BUSINESS_REGISTRY_FORMAT_CAPABILITIES["companies-house"].defaultFormat,
   denue: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.denue.defaultFormat,
   edgar: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.edgar.defaultFormat,
+  eru: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.eru.defaultFormat,
   gcis: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.gcis.defaultFormat,
   gleif: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.gleif.defaultFormat,
   krs: BUSINESS_REGISTRY_FORMAT_CAPABILITIES.krs.defaultFormat,

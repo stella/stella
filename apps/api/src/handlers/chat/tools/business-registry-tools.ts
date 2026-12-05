@@ -108,6 +108,57 @@ type CreateBusinessRegistryToolsArgs = {
   scopeCall?: BusinessRegistryCallScope | undefined;
 };
 
+type LookupInputSchemaOptions = {
+  enabledHandlers: readonly RegistryHandler[];
+  jurisdictions: [RegistryJurisdictionCode, ...RegistryJurisdictionCode[]];
+  queryDescription: string;
+  registries: [BusinessRegistrySlug, ...BusinessRegistrySlug[]];
+};
+
+/**
+ * The chat input. A strict object with no `facility` key: chat looks a
+ * licence holder up by identifier or name, and a facility filter is
+ * refused at validation rather than dropped. Facility search stays on MCP
+ * and REST.
+ */
+const lookupInputSchema = ({
+  enabledHandlers,
+  jurisdictions,
+  queryDescription,
+  registries,
+}: LookupInputSchemaOptions) =>
+  v.strictObject({
+    jurisdiction: v.pipe(
+      v.picklist(jurisdictions),
+      v.description(
+        "ISO 3166-1 alpha-2 country code for the registry to query, or " +
+          "'EU' for VIES VAT validation or '001' for the worldwide GLEIF register.",
+      ),
+    ),
+    query: v.pipe(v.string(), v.description(queryDescription)),
+    registry: v.optional(
+      v.pipe(
+        v.picklist(registries),
+        v.description(registryDescription(enabledHandlers)),
+      ),
+    ),
+    detail: v.optional(
+      v.pipe(
+        v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
+        v.description(LOOKUP_DETAIL_DESCRIPTION),
+      ),
+    ),
+    limit: v.optional(
+      v.pipe(
+        v.number(),
+        v.integer(),
+        v.minValue(1),
+        v.maxValue(50),
+        v.description("Maximum number of search results to return."),
+      ),
+    ),
+  });
+
 /**
  * Register the unified `business_registry_lookup` chat tool.
  *
@@ -173,41 +224,12 @@ export const createBusinessRegistryTools = ({
     ...otherHandlers.map(({ slug }) => slug),
   ];
 
-  const inputSchema = v.strictObject({
-    jurisdiction: v.pipe(
-      v.picklist(picklistOptions),
-      v.description(
-        "ISO 3166-1 alpha-2 country code for the registry to query, or " +
-          "'EU' for VIES VAT validation or '001' for the worldwide GLEIF register.",
-      ),
-    ),
-    query: v.pipe(
-      v.string(),
-      v.description(
-        QUERY_DESCRIPTION_BASE + nameSearchGuidance + canonicalOnlySuffix,
-      ),
-    ),
-    registry: v.optional(
-      v.pipe(
-        v.picklist(registryOptions),
-        v.description(registryDescription(enabledHandlers)),
-      ),
-    ),
-    detail: v.optional(
-      v.pipe(
-        v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
-        v.description(LOOKUP_DETAIL_DESCRIPTION),
-      ),
-    ),
-    limit: v.optional(
-      v.pipe(
-        v.number(),
-        v.integer(),
-        v.minValue(1),
-        v.maxValue(50),
-        v.description("Maximum number of search results to return."),
-      ),
-    ),
+  const inputSchema = lookupInputSchema({
+    enabledHandlers,
+    jurisdictions: picklistOptions,
+    queryDescription:
+      QUERY_DESCRIPTION_BASE + nameSearchGuidance + canonicalOnlySuffix,
+    registries: registryOptions,
   });
 
   return {
@@ -274,6 +296,7 @@ export const createBusinessRegistryTools = ({
       }
       const result = await executeRegistryLookup({
         observer,
+        organizationId,
         permit: grantThirdPartyOutboundPermit(),
         handler,
         query,

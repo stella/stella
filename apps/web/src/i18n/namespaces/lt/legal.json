@@ -461,6 +461,7 @@
       "createDocx": "Kuria „Word“ dokumentus iš pokalbio su formatavimu, lentelėmis, antraštėmis ir įterptais stiliais. Rezultatą galima atsisiųsti ir redaguoti „Word“, „LibreOffice“ ir „Pages“ programose.",
       "denue": "Meksikos veiklos vietų ir ūkio vienetų paieška pagal DENUE veiklos vietos ID, pavadinimą arba teisinį pavadinimą oficialioje INEGI DENUE API. DENUE yra veiklos vietų katalogas, o ne bendrovių teisės registras Registro Público de Comercio. Reikalingas nemokamas INEGI API žetonas.",
       "edgar": "JAV biržinių bendrovių paieška pagal Central Index Key (CIK) SEC EDGAR pateikčių API.",
+      "eru": "Čekijos energetikos licencijų paieška pagal licencijos numerį, turėtojo IČO ar pavadinimą arba licencijuoto objekto vietą Čekijos energetikos reguliavimo tarnybos viešajame licencijų registre (informacinis išrašas).",
       "gcis": "Taivano įmonių paieška pagal 統一編號 (tongbian, mokesčių identifikatorius) arba pavadinimą Ekonomikos reikalų ministerijos (MoEA) portalo Commerce Industrial Services atvirųjų duomenų API.",
       "infosoud": "Čekijos teismo bylų paieška ir posėdžių kalendorius iš infosoud.gov.cz. Ieškokite pagal bylos numerį, teismą arba šalį ir sužinokite posėdžių datas bei bylos būseną.",
       "krs": "Lenkijos įmonių paieška pagal KRS numerį Teisingumo ministerijos Krajowy Rejestr Sądowy (KRS) atviroje API. Apima Rejestr Przedsiębiorców (komercinės bendrovės) ir Rejestr Stowarzyszeń (asociacijos ir fondai).",
@@ -474,6 +475,7 @@
     "toolNames": {
       "anonymize": "Anonimizuoti",
       "createDocx": "Sukurti DOCX",
+      "eru": "ERÚ licencijų registras",
       "gcis": "GCIS įmonių registras",
       "vies": "ES PVM kodo tikrinimas (VIES)",
       "webSearch": "Žiniatinklio paieška"
