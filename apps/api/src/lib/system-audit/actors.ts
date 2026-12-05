@@ -68,6 +68,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "securityEmails",
   ],
   "system:usage-webhook-retention": ["redactedEvents"],
+  "system:library-usage-recount": ["recountedItems", "purgedUses"],
   "system:hosted-customer-erasure": [
     "claimed",
     "erased",

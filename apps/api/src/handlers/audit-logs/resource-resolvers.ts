@@ -432,6 +432,10 @@ const AUDIT_RESOURCE_RESOLVERS = {
     type: "unresolvable",
     reason: "No canonical user-facing name source",
   },
+  [AUDIT_RESOURCE_TYPE.LIBRARY_USAGE]: {
+    type: "unresolvable",
+    reason: "No canonical user-facing name source",
+  },
   [AUDIT_RESOURCE_TYPE.SELLER_PROFILE]: {
     type: "unresolvable",
     reason: "No canonical user-facing name source",

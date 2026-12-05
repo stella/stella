@@ -463,6 +463,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/legal-morphology/src/snowball/*",
     "apps/api/src/lib/legal-search/parsers/*",
     "apps/api/src/lib/legal-search/reader-annotations/*",
+    "apps/api/src/lib/templates/library-usage/*",
     "apps/api/src/lib/lists/fact-details.ts",
     "apps/api/src/lib/lists/generation/*",
     "apps/api/src/lib/lists/graph/*",

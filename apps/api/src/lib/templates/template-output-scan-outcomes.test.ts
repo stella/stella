@@ -23,6 +23,7 @@ import {
 } from "@/api/lib/file-scan/scan-upload";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import * as conversionModule from "@/api/lib/files/gotenberg";
+import * as libraryUsageModule from "@/api/lib/templates/library-usage/record";
 import * as recordModule from "@/api/lib/templates/record-use";
 import * as inputScanModule from "@/api/lib/templates/scan-template-upload";
 import * as fillModule from "@/api/lib/templates/template-fill-service";
@@ -33,6 +34,7 @@ import {
   testDocxFile,
   testScannedFile,
 } from "@/api/tests/helpers/scanned-file";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { fillByIdLogic } from "./fill-by-id-logic";
@@ -129,11 +131,13 @@ let fill: Mock<typeof fillModule.fillTemplateDocx>;
 let loadSource: Mock<typeof fillModule.loadStoredTemplateSource>;
 let recordFill: Mock<typeof recordModule.recordTemplateFill>;
 let recordUse: Mock<typeof recordModule.recordTemplateUse>;
+let recordLibraryUses: Mock<typeof libraryUsageModule.recordLibraryUses>;
 let analytics: ReturnType<typeof installRecordingAnalytics>;
 let pending: Promise<void>[] = [];
 
 beforeEach(() => {
   recordUse = spyOn(recordModule, "recordTemplateUse");
+  recordLibraryUses = spyOn(libraryUsageModule, "recordLibraryUses");
   recordFill = spyOn(recordModule, "recordTemplateFill");
   loadSource = spyOn(fillModule, "loadStoredTemplateSource");
   fill = spyOn(fillModule, "fillTemplateDocx");
@@ -159,6 +163,7 @@ beforeEach(() => {
   );
   recordFill.mockImplementation(async () => {});
   recordUse.mockImplementation(async () => {});
+  recordLibraryUses.mockImplementation(async () => {});
 });
 
 // Every imported I/O/engine spy is recreated and restored per test.
@@ -260,6 +265,10 @@ describe("template PDF output inspection", () => {
     );
     assertConversion(item.status);
     expect(analytics.exceptions()).toHaveLength(item.scanExceptions);
+    // Only a delivered file is a use of the template.
+    expect(recordLibraryUses).toHaveBeenCalledTimes(
+      item.status === 200 ? 1 : 0,
+    );
     if (item.status === 200) {
       expect(Result.isOk(outcome)).toBe(true);
     } else {
@@ -279,6 +288,29 @@ describe("template PDF output inspection", () => {
       }
     }
   });
+});
+
+test("a stored PDF download whose conversion fails records no fill and no use", async () => {
+  scan.mockResolvedValue(Result.ok(passFile));
+  // The conversion service refusing: any error makes the export fail.
+  convert.mockResolvedValue(
+    asTestRaw<Awaited<ReturnType<typeof conversionModule.convertToPdf>>>(
+      Result.err(new Error("conversion unavailable")),
+    ),
+  );
+  const outcome = await Result.gen(() =>
+    fillByIdLogic({
+      ...context(),
+      templateId,
+      body: { values: {} },
+      query: { format: "pdf" },
+      recordAuditEvent: async () => {},
+    }),
+  );
+  expect(Result.isError(outcome)).toBe(true);
+  expect(recordFill).not.toHaveBeenCalled();
+  expect(recordUse).not.toHaveBeenCalled();
+  expect(recordLibraryUses).not.toHaveBeenCalled();
 });
 
 test.each(["raw", "stored"] as const)(
