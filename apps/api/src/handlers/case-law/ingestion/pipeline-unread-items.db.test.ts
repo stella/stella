@@ -119,6 +119,7 @@ import {
   refreshTrackedReconciliationItems,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
+import { readPgliteTestSnapshotPath } from "@/api/tests/env";
 import {
   AT_FINDOK_MANIFEST,
   atRisListingItem,
@@ -145,6 +146,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 let scopedDb: ScopedDb;
 let fakeS3: FakeS3;
+let standaloneRereadSnapshot: Blob | undefined;
 
 const bindIngestionDatabase = (connection: typeof client) => {
   db = drizzle({
@@ -159,24 +161,20 @@ const bindIngestionDatabase = (connection: typeof client) => {
     });
 };
 
-let isirRereadClient: typeof client;
-let collectionRereadClient: typeof client;
 beforeAll(async () => {
   client = await createTestPglite();
-  const cleanCorpus = await client.dumpDataDir();
-  isirRereadClient = await createTestPglite(cleanCorpus);
-  collectionRereadClient = await createTestPglite(cleanCorpus);
+  if (!readPgliteTestSnapshotPath("PGLITE_TEST_SNAPSHOT")) {
+    // Standalone runs have no runner snapshot. Save the clean corpus once.
+    standaloneRereadSnapshot = await client.dumpDataDir();
+  }
   bindIngestionDatabase(client);
   fakeS3 = startFakeS3();
 }, 120_000);
 
 afterAll(async () => {
+  standaloneRereadSnapshot = undefined;
   fakeS3.stop();
-  await Promise.all([
-    client.close(),
-    isirRereadClient.close(),
-    collectionRereadClient.close(),
-  ]);
+  await client.close();
 });
 
 const withLogicalPublisherWaits =
@@ -3397,7 +3395,7 @@ describe("a listed item whose read stays unavailable", () => {
     },
   );
 
-  test.each([
+  const unreadDetailFixtures = [
     { key: ADAPTER_KEYS.AT_COURTS, recovery: "existing row" },
     { key: ADAPTER_KEYS.CZ_ISIR, recovery: "own row" },
     { key: ADAPTER_KEYS.CZ_ISIR, recovery: "host attachment" },
@@ -3405,350 +3403,371 @@ describe("a listed item whose read stays unavailable", () => {
     { key: ADAPTER_KEYS.CZ_NS_SBIRKA, recovery: "heading-only own row" },
     { key: ADAPTER_KEYS.CZ_ISIR, recovery: "identical reread" },
     { key: ADAPTER_KEYS.CZ_NS_SBIRKA, recovery: "identical reread" },
-  ] as const)(
-    "$key reconciles a repeated unread detail as $recovery",
-    async ({ key, recovery }) => {
-      if (recovery === "identical reread") {
-        // Other cases in this file install real hosts for the same captures.
-        // Own-row recovery needs a corpus without their cross-source matches.
-        bindIngestionDatabase(
-          key === ADAPTER_KEYS.CZ_ISIR
-            ? isirRereadClient
-            : collectionRereadClient,
-        );
-      }
-      resetPublisherGateFixtures();
-      const writesOwnRow =
-        recovery === "own row" ||
-        recovery === "heading-only own row" ||
-        recovery === "identical reread";
-      const isIsir = key === ADAPTER_KEYS.CZ_ISIR;
-      const isCollection = key === ADAPTER_KEYS.CZ_NS_SBIRKA;
-      const adapter = {
-        [ADAPTER_KEYS.CZ_ISIR]: czIsirAdapter,
-        [ADAPTER_KEYS.CZ_NS_SBIRKA]: czNsSbirkaAdapter,
-        [ADAPTER_KEYS.AT_COURTS]: atCourtsAdapter,
-      }[key];
-      const clock = createTestClock();
-      const sourceId = await crawlSource(
-        key,
-        isIsir ? CZ_ISIR_FIXTURE_CURSOR : null,
-      );
-      const feed = await fixtureText("cz-isir-feed-page.xml");
-      const pdfs = isIsir ? await czIsirFixtureDocuments() : undefined;
-      const xml = await fixtureText("at-ris-jjt-1925.xml", "parsers");
-      const item = atRisListingItem(ADAPTER_KEYS.AT_COURTS);
-      let recovered = false;
-      const details: string[] = [];
-      testFetchState.set(
-        asFetchMock(async (input: string | URL | Request) => {
-          const url = new URL(input instanceof Request ? input.url : input);
-          if (url.href === CZ_ISIR_FEED_URL) {
-            return new Response(feed, {
-              headers: { "content-type": "text/xml" },
-            });
-          }
-          if (url.pathname === "/sitemap_index.xml") {
-            return new Response(
-              `<sitemapindex><sitemap><loc>${url.origin}/collection-sitemap.xml</loc></sitemap></sitemapindex>`,
-            );
-          }
-          if (url.pathname === "/collection-sitemap.xml") {
-            return new Response(
-              `<urlset><url><loc>${url.origin}/sbirka/18598/</loc><lastmod>2026-11-05T07:00:00+00:00</lastmod></url></urlset>`,
-            );
-          }
-          if (url.pathname === "/ris/api/v2.6/Judikatur") {
-            const headnotes =
-              url.searchParams.get("Dokumenttyp.SucheInRechtssaetzen") ===
-              "true";
-            return Response.json({
-              OgdSearchResult: {
-                OgdDocumentResults: {
-                  Hits: {
-                    "@pageNumber": "1",
-                    "@pageSize": "100",
-                    "#text": headnotes ? "0" : "1",
-                  },
-                  ...(headnotes ? {} : { OgdDocumentReference: [item] }),
-                },
-              },
-            });
-          }
-          const id =
-            url.searchParams.get("idDokument") ??
-            url.pathname.split("/").at(-2);
-          if (id === undefined) {
-            return panic("Expected publisher detail id");
-          }
-          details.push(id);
-          if (!recovered) {
-            return recovery === "host attachment" && id === "81161847"
-              ? new Response(null, { status: 403 })
-              : new Response("<html><body>Maintenance</body></html>");
-          }
-          if (isIsir) {
-            return new Response(
-              id === "65350048" ? pdfs?.["65350048"] : pdfs?.["81161847"],
-              { headers: { "content-type": "application/pdf" } },
-            );
-          }
-          if (isCollection) {
-            return new Response(
-              recovery === "heading-only own row"
-                ? CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE
-                : czNsSbirkaRecordedPage("18598"),
-            );
-          }
-          return new Response(xml, {
-            headers: { "content-type": "application/xml" },
+  ] as const;
+  const unreadDetailTestName =
+    "$key reconciles a repeated unread detail as $recovery";
+  const verifyRepeatedUnreadDetail = async ({
+    key,
+    recovery,
+  }: (typeof unreadDetailFixtures)[number]) => {
+    resetPublisherGateFixtures();
+    const writesOwnRow =
+      recovery === "own row" ||
+      recovery === "heading-only own row" ||
+      recovery === "identical reread";
+    const isIsir = key === ADAPTER_KEYS.CZ_ISIR;
+    const isCollection = key === ADAPTER_KEYS.CZ_NS_SBIRKA;
+    const adapter = {
+      [ADAPTER_KEYS.CZ_ISIR]: czIsirAdapter,
+      [ADAPTER_KEYS.CZ_NS_SBIRKA]: czNsSbirkaAdapter,
+      [ADAPTER_KEYS.AT_COURTS]: atCourtsAdapter,
+    }[key];
+    const clock = createTestClock();
+    const sourceId = await crawlSource(
+      key,
+      isIsir ? CZ_ISIR_FIXTURE_CURSOR : null,
+    );
+    const feed = await fixtureText("cz-isir-feed-page.xml");
+    const pdfs = isIsir ? await czIsirFixtureDocuments() : undefined;
+    const xml = await fixtureText("at-ris-jjt-1925.xml", "parsers");
+    const item = atRisListingItem(ADAPTER_KEYS.AT_COURTS);
+    let recovered = false;
+    const details: string[] = [];
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.href === CZ_ISIR_FEED_URL) {
+          return new Response(feed, {
+            headers: { "content-type": "text/xml" },
           });
-        }),
-      );
-      const run = async () => {
-        // Fixture responses complete immediately, including the wait after the last page.
-        const pacing = spyOn(Bun, "sleep").mockImplementation(async () => {});
-        try {
-          return await runSourceCycle(sourceId, undefined, undefined, {
-            ...corpus,
-            mode: "off",
-          });
-        } finally {
-          pacing.mockRestore();
         }
-      };
-      const initialCursor = isIsir ? CZ_ISIR_FIXTURE_CURSOR : null;
-      const rewind = async () =>
-        await db
-          .update(caseLawSources)
-          .set({ syncCursor: initialCursor })
-          .where(eq(caseLawSources.id, sourceId));
-      if (recovery === "identical reread") {
-        recovered = true;
-        expect((await run()).outcome).toBe("completed");
-        details.length = 0;
-        await rewind();
-        recovered = false;
-      }
-      const first = await run();
-      const target =
-        details[recovery === "host attachment" ? 1 : 0] ??
-        panic("Expected a detail request");
-      expect(first.outcome).toBe("failed");
-      const existing = await decisionRow(sourceId, target);
-      if (recovery === "identical reread") {
-        expect(existing?.fulltext).toBeTruthy();
-      } else {
-        expect(existing).toBeUndefined();
-      }
-      for (
-        let attempt = 1;
-        attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING;
-        attempt++
-      ) {
-        const page = await run();
-        expect(page.outcome).toBe(
-          attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING - 1
-            ? "failed"
-            : "completed",
-        );
-      }
-      const stored = await decisionRow(sourceId, target);
-      expect(details.filter((id) => id === target)).toHaveLength(
-        UNAVAILABLE_CYCLES_BEFORE_MARKING,
-      );
-      const declaration = heldDecisionAttachmentForAdapter(key);
-      const census = async () => {
-        if (declaration === null) {
-          return panic("Expected the attaching source declaration");
-        }
-        const rows = await scopedDb(
-          async (tx) =>
-            await readHeldDecisionAttachmentCensus(tx, [[key, declaration]]),
-        );
-        return rows.at(0) ?? panic("Expected the attaching source census");
-      };
-      const evidence = async (id: string) =>
-        await scopedDb(
-          async (tx) =>
-            await tx
-              .select({ kind: caseLawIngestionFailureEvidence.errorType })
-              .from(caseLawIngestionFailureEvidence)
-              .where(
-                and(
-                  eq(caseLawIngestionFailureEvidence.sourceId, sourceId),
-                  eq(caseLawIngestionFailureEvidence.sourceDocumentId, id),
-                ),
-              ),
-        );
-      const unreadBefore = isIsir ? 2 : 1;
-      if (recovery === "existing row") {
-        expect(stored?.fulltext).toBeNull();
-        expect(partialObservationFromMetadata(stored?.metadata).detail).toBe(
-          OBSERVATION_DETAIL.LISTING_ONLY,
-        );
-      } else {
-        expect(stored).toEqual(existing);
-        expect(await evidence(target)).toEqual([
-          { kind: INGESTION_PARK_KIND.UNREAD_DETAIL },
-        ]);
-        expect(await census()).toMatchObject({
-          unreadDetail: {
-            count: recovery === "identical reread" ? 0 : unreadBefore,
-          },
-        });
-      }
-      expect(adapter.reconciliation.heldRequiresDetail).toBe(true);
-      recovered = true;
-      let payload: unknown = item;
-      if (isIsir) {
-        payload = readCzIsirActionPage(feed)
-          .unwrap()
-          .actions.find((action) => action.documentId === target);
-      } else if (isCollection) {
-        payload = { postId: target };
-      }
-      if (payload === undefined) {
-        panic("Expected the publisher listing for the held row");
-      }
-      let hostId: SafeId<"caseLawDecision"> | undefined;
-      if (recovery === "host attachment") {
-        const fixture = await adapter.reconciliation.buildDecision(payload);
-        if (fixture.type !== "built") {
-          panic("Expected the recorded ISIR decision for the existing host");
-        }
-        const hostSourceId = await crawlSource(ADAPTER_KEYS.CZ_NS);
-        const host = await processDecision({
-          sourceId: hostSourceId,
-          scopedDb,
-          input: { ...fixture.decision, sourceDocumentId: "attachment-host" },
-          observationOrder: 1n,
-          observedAt: new Date(clock.now()),
-          corpus: { ...corpus, mode: "off" },
-        });
-        expect(host.unwrap().inserted).toBe(true);
-        hostId =
-          (await decisionRow(hostSourceId, "attachment-host"))?.id ??
-          panic("Expected the recorded decision to be stored by its host");
-      }
-      if (writesOwnRow) {
-        const prior = await scopedDb(
-          async (tx) =>
-            await parkIngestionFailureTx(tx, {
-              sourceId,
-              input: listingOf(target),
-              observation: { order: 1n, observedAt: new Date(clock.now()) },
-              errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
-              errorMessage: "Another review of this identity",
-            }),
-        );
-        expect(prior.isOk()).toBe(true);
-      }
-      details.length = 0;
-      if (recovery === "identical reread") {
-        const before =
-          stored ?? panic("Expected the own decision before the reread");
-        await rewind();
-        expect((await run()).outcome).toBe("completed");
-        expect(details).toContain(target);
-        const after =
-          (await decisionRow(sourceId, target)) ??
-          panic("Expected the reread decision");
-        expect(after).toStrictEqual({
-          ...before,
-          sourceObservationOrder:
-            BigInt(UNAVAILABLE_CYCLES_BEFORE_MARKING) + 2n,
-          sourceObservedAt: after.sourceObservedAt,
-        });
-        expect(await evidence(target)).toEqual([
-          { kind: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT },
-        ]);
-        return;
-      }
-      const result = await runReconciliationWorkUnit({
-        adapterKey: key,
-        sourceId,
-        reconciliation: {
-          ...adapter.reconciliation,
-          // A one-row re-listing of the same captured revision, through the
-          // real reconciliation engine and the registered document reader.
-          listSlicePage: async () => ({
-            items: [
-              {
-                identity: { type: "document", sourceDocumentId: target },
-                payload,
-              },
-            ],
-            totalPages: 1,
-          }),
-        },
-        reparseStoredRaw: adapter.reparseStoredRaw,
-        scopedDb,
-        now: () => new Date(clock.now()),
-        fetchDelayMs: 0,
-        sleep: async () => {},
-        sliceRetries: new Map(),
-      });
-      expect(result.type).toBe("worked");
-      expect(details).toContain(target);
-      const filled = await decisionRow(sourceId, target);
-      if (recovery === "existing row") {
-        expect(filled?.id).toBe(stored?.id);
-        expect(filled?.fulltext).toBeTruthy();
-        return;
-      }
-      if (recovery === "host attachment") {
-        expect(filled).toBeUndefined();
-        const attached = await db
-          .select({
-            hostDecisionId: caseLawHeldDecisionAttachments.hostDecisionId,
-          })
-          .from(caseLawHeldDecisionAttachments)
-          .where(
-            and(
-              eq(caseLawHeldDecisionAttachments.sourceId, sourceId),
-              eq(caseLawHeldDecisionAttachments.sourceDocumentId, target),
-            ),
+        if (url.pathname === "/sitemap_index.xml") {
+          return new Response(
+            `<sitemapindex><sitemap><loc>${url.origin}/collection-sitemap.xml</loc></sitemap></sitemapindex>`,
           );
-        if (hostId === undefined) {
-          panic("Host-attachment fixture did not create its host row");
         }
-        expect(attached).toEqual([{ hostDecisionId: hostId }]);
-        expect(await evidence(target)).toEqual([]);
-      } else {
-        if (recovery === "heading-only own row") {
-          expect(filled?.fulltext).toBeNull();
-        } else {
-          expect(filled?.fulltext).toBeTruthy();
+        if (url.pathname === "/collection-sitemap.xml") {
+          return new Response(
+            `<urlset><url><loc>${url.origin}/sbirka/18598/</loc><lastmod>2026-11-05T07:00:00+00:00</lastmod></url></urlset>`,
+          );
         }
-        expect(filled?.court).toBe(
-          isIsir ? "Vrchní soud v Praze" : "Nejvyšší soud",
-        );
-        expect(await evidence(target)).toEqual([
-          { kind: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT },
-        ]);
+        if (url.pathname === "/ris/api/v2.6/Judikatur") {
+          const headnotes =
+            url.searchParams.get("Dokumenttyp.SucheInRechtssaetzen") === "true";
+          return Response.json({
+            OgdSearchResult: {
+              OgdDocumentResults: {
+                Hits: {
+                  "@pageNumber": "1",
+                  "@pageSize": "100",
+                  "#text": headnotes ? "0" : "1",
+                },
+                ...(headnotes ? {} : { OgdDocumentReference: [item] }),
+              },
+            },
+          });
+        }
+        const id =
+          url.searchParams.get("idDokument") ?? url.pathname.split("/").at(-2);
+        if (id === undefined) {
+          return panic("Expected publisher detail id");
+        }
+        details.push(id);
+        if (!recovered) {
+          return recovery === "host attachment" && id === "81161847"
+            ? new Response(null, { status: 403 })
+            : new Response("<html><body>Maintenance</body></html>");
+        }
+        if (isIsir) {
+          return new Response(
+            id === "65350048" ? pdfs?.["65350048"] : pdfs?.["81161847"],
+            { headers: { "content-type": "application/pdf" } },
+          );
+        }
+        if (isCollection) {
+          return new Response(
+            recovery === "heading-only own row"
+              ? CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE
+              : czNsSbirkaRecordedPage("18598"),
+          );
+        }
+        return new Response(xml, {
+          headers: { "content-type": "application/xml" },
+        });
+      }),
+    );
+    const run = async () => {
+      // Fixture responses complete immediately, including the wait after the last page.
+      const pacing = spyOn(Bun, "sleep").mockImplementation(async () => {});
+      try {
+        return await runSourceCycle(sourceId, undefined, undefined, {
+          ...corpus,
+          mode: "off",
+        });
+      } finally {
+        pacing.mockRestore();
       }
-      const delayed = await scopedDb(
+    };
+    const initialCursor = isIsir ? CZ_ISIR_FIXTURE_CURSOR : null;
+    const rewind = async () =>
+      await db
+        .update(caseLawSources)
+        .set({ syncCursor: initialCursor })
+        .where(eq(caseLawSources.id, sourceId));
+    if (recovery === "identical reread") {
+      recovered = true;
+      expect((await run()).outcome).toBe("completed");
+      details.length = 0;
+      await rewind();
+      recovered = false;
+    }
+    const first = await run();
+    const target =
+      details[recovery === "host attachment" ? 1 : 0] ??
+      panic("Expected a detail request");
+    expect(first.outcome).toBe("failed");
+    const existing = await decisionRow(sourceId, target);
+    if (recovery === "identical reread") {
+      expect(existing?.fulltext).toBeTruthy();
+    } else {
+      expect(existing).toBeUndefined();
+    }
+    for (
+      let attempt = 1;
+      attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING;
+      attempt++
+    ) {
+      const page = await run();
+      expect(page.outcome).toBe(
+        attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING - 1
+          ? "failed"
+          : "completed",
+      );
+    }
+    const stored = await decisionRow(sourceId, target);
+    expect(details.filter((id) => id === target)).toHaveLength(
+      UNAVAILABLE_CYCLES_BEFORE_MARKING,
+    );
+    const declaration = heldDecisionAttachmentForAdapter(key);
+    const census = async () => {
+      if (declaration === null) {
+        return panic("Expected the attaching source declaration");
+      }
+      const rows = await scopedDb(
+        async (tx) =>
+          await readHeldDecisionAttachmentCensus(tx, [[key, declaration]]),
+      );
+      return rows.at(0) ?? panic("Expected the attaching source census");
+    };
+    const evidence = async (id: string) =>
+      await scopedDb(
+        async (tx) =>
+          await tx
+            .select({ kind: caseLawIngestionFailureEvidence.errorType })
+            .from(caseLawIngestionFailureEvidence)
+            .where(
+              and(
+                eq(caseLawIngestionFailureEvidence.sourceId, sourceId),
+                eq(caseLawIngestionFailureEvidence.sourceDocumentId, id),
+              ),
+            ),
+      );
+    const unreadBefore = isIsir ? 2 : 1;
+    if (recovery === "existing row") {
+      expect(stored?.fulltext).toBeNull();
+      expect(partialObservationFromMetadata(stored?.metadata).detail).toBe(
+        OBSERVATION_DETAIL.LISTING_ONLY,
+      );
+    } else {
+      expect(stored).toEqual(existing);
+      expect(await evidence(target)).toEqual([
+        { kind: INGESTION_PARK_KIND.UNREAD_DETAIL },
+      ]);
+      expect(await census()).toMatchObject({
+        unreadDetail: {
+          count: recovery === "identical reread" ? 0 : unreadBefore,
+        },
+      });
+    }
+    expect(adapter.reconciliation.heldRequiresDetail).toBe(true);
+    recovered = true;
+    let payload: unknown = item;
+    if (isIsir) {
+      payload = readCzIsirActionPage(feed)
+        .unwrap()
+        .actions.find((action) => action.documentId === target);
+    } else if (isCollection) {
+      payload = { postId: target };
+    }
+    if (payload === undefined) {
+      panic("Expected the publisher listing for the held row");
+    }
+    let hostId: SafeId<"caseLawDecision"> | undefined;
+    if (recovery === "host attachment") {
+      const fixture = await adapter.reconciliation.buildDecision(payload);
+      if (fixture.type !== "built") {
+        panic("Expected the recorded ISIR decision for the existing host");
+      }
+      const hostSourceId = await crawlSource(ADAPTER_KEYS.CZ_NS);
+      const host = await processDecision({
+        sourceId: hostSourceId,
+        scopedDb,
+        input: { ...fixture.decision, sourceDocumentId: "attachment-host" },
+        observationOrder: 1n,
+        observedAt: new Date(clock.now()),
+        corpus: { ...corpus, mode: "off" },
+      });
+      expect(host.unwrap().inserted).toBe(true);
+      hostId =
+        (await decisionRow(hostSourceId, "attachment-host"))?.id ??
+        panic("Expected the recorded decision to be stored by its host");
+    }
+    if (writesOwnRow) {
+      const prior = await scopedDb(
         async (tx) =>
           await parkIngestionFailureTx(tx, {
             sourceId,
             input: listingOf(target),
             observation: { order: 1n, observedAt: new Date(clock.now()) },
-            errorType: INGESTION_PARK_KIND.UNREAD_DETAIL,
-            errorMessage: "Listed decision detail is unread",
+            errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+            errorMessage: "Another review of this identity",
           }),
       );
-      expect(delayed.isOk()).toBe(true);
-      expect(await evidence(target)).toEqual(
-        writesOwnRow
-          ? [{ kind: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT }]
-          : [],
-      );
-      expect(await census()).toMatchObject({
-        unreadDetail: { count: unreadBefore - 1 },
+      expect(prior.isOk()).toBe(true);
+    }
+    details.length = 0;
+    if (recovery === "identical reread") {
+      const before =
+        stored ?? panic("Expected the own decision before the reread");
+      await rewind();
+      expect((await run()).outcome).toBe("completed");
+      expect(details).toContain(target);
+      const after =
+        (await decisionRow(sourceId, target)) ??
+        panic("Expected the reread decision");
+      expect(after).toStrictEqual({
+        ...before,
+        sourceObservationOrder: BigInt(UNAVAILABLE_CYCLES_BEFORE_MARKING) + 2n,
+        sourceObservedAt: after.sourceObservedAt,
       });
-    },
-  );
+      expect(await evidence(target)).toEqual([
+        { kind: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT },
+      ]);
+      return;
+    }
+    const result = await runReconciliationWorkUnit({
+      adapterKey: key,
+      sourceId,
+      reconciliation: {
+        ...adapter.reconciliation,
+        // A one-row re-listing of the same captured revision, through the
+        // real reconciliation engine and the registered document reader.
+        listSlicePage: async () => ({
+          items: [
+            {
+              identity: { type: "document", sourceDocumentId: target },
+              payload,
+            },
+          ],
+          totalPages: 1,
+        }),
+      },
+      reparseStoredRaw: adapter.reparseStoredRaw,
+      scopedDb,
+      now: () => new Date(clock.now()),
+      fetchDelayMs: 0,
+      sleep: async () => {},
+      sliceRetries: new Map(),
+    });
+    expect(result.type).toBe("worked");
+    expect(details).toContain(target);
+    const filled = await decisionRow(sourceId, target);
+    if (recovery === "existing row") {
+      expect(filled?.id).toBe(stored?.id);
+      expect(filled?.fulltext).toBeTruthy();
+      return;
+    }
+    if (recovery === "host attachment") {
+      expect(filled).toBeUndefined();
+      const attached = await db
+        .select({
+          hostDecisionId: caseLawHeldDecisionAttachments.hostDecisionId,
+        })
+        .from(caseLawHeldDecisionAttachments)
+        .where(
+          and(
+            eq(caseLawHeldDecisionAttachments.sourceId, sourceId),
+            eq(caseLawHeldDecisionAttachments.sourceDocumentId, target),
+          ),
+        );
+      if (hostId === undefined) {
+        panic("Host-attachment fixture did not create its host row");
+      }
+      expect(attached).toEqual([{ hostDecisionId: hostId }]);
+      expect(await evidence(target)).toEqual([]);
+    } else {
+      if (recovery === "heading-only own row") {
+        expect(filled?.fulltext).toBeNull();
+      } else {
+        expect(filled?.fulltext).toBeTruthy();
+      }
+      expect(filled?.court).toBe(
+        isIsir ? "Vrchní soud v Praze" : "Nejvyšší soud",
+      );
+      expect(await evidence(target)).toEqual([
+        { kind: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT },
+      ]);
+    }
+    const delayed = await scopedDb(
+      async (tx) =>
+        await parkIngestionFailureTx(tx, {
+          sourceId,
+          input: listingOf(target),
+          observation: { order: 1n, observedAt: new Date(clock.now()) },
+          errorType: INGESTION_PARK_KIND.UNREAD_DETAIL,
+          errorMessage: "Listed decision detail is unread",
+        }),
+    );
+    expect(delayed.isOk()).toBe(true);
+    expect(await evidence(target)).toEqual(
+      writesOwnRow
+        ? [{ kind: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT }]
+        : [],
+    );
+    expect(await census()).toMatchObject({
+      unreadDetail: { count: unreadBefore - 1 },
+    });
+  };
+
+  test.each(
+    unreadDetailFixtures.filter(
+      ({ recovery }) => recovery !== "identical reread",
+    ),
+  )(unreadDetailTestName, verifyRepeatedUnreadDetail);
+
+  describe("identical rereads in an isolated corpus", () => {
+    let rereadClient: typeof client | undefined;
+    beforeAll(async () => {
+      // The attachment cases install hosts for these captures in the shared corpus.
+      // Both rereads can use one clean corpus because their decisions are distinct.
+      rereadClient = await createTestPglite(standaloneRereadSnapshot);
+      standaloneRereadSnapshot = undefined;
+    });
+    afterAll(async () => {
+      await rereadClient?.close();
+      rereadClient = undefined;
+    });
+    test.each(
+      unreadDetailFixtures.filter(
+        ({ recovery }) => recovery === "identical reread",
+      ),
+    )(unreadDetailTestName, async (fixture) => {
+      bindIngestionDatabase(
+        rereadClient ?? panic("Expected the reread corpus"),
+      );
+      await verifyRepeatedUnreadDetail(fixture);
+    });
+  });
 
   test.each(["served", "refused"] as const)(
     "NSS keeps the held identity after a preceding row disappears and the pipeline canary is %s",
