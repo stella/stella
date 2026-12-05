@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
 import {
+  CASE_LAW_JURISDICTIONS,
+  type CaseLawJurisdiction,
+} from "@stll/api-contract/case-law-jurisdictions";
+import {
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
@@ -67,8 +71,10 @@ const USA_INPUT = {
   ...CASE_LAW_INPUT,
   jurisdiction: "USA",
   language: "en",
-  caseNumber: "No. 19-1392",
-  identifiers: [{ type: "docket", value: "No. 19-1392" }],
+  caseNumber: "No. 29-84731",
+  identifiers: [
+    { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "No. 29-84731" },
+  ],
   court: "Supreme Court of the United States",
   courtId: "scotus",
 } as const satisfies CaseLawProjectionInput;
@@ -97,16 +103,31 @@ test("case-law title and fingerprint use the primary-first projection", () => {
     sourceId: createSafeId<"caseLawSource">(),
   };
   const canonical = {
-    ...CASE_LAW_INPUT,
+    ...USA_INPUT,
     documentId,
     sourceId,
+    identifiers: [
+      ...USA_INPUT.identifiers,
+      {
+        type: DECISION_IDENTIFIER_TYPES.ECLI,
+        value: "ECLI:US:SCOTUS:2029:94731",
+      },
+      {
+        type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+        value: "SCOTUS-2029-94731",
+      },
+      {
+        type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        value: "947 U.S. 831",
+      },
+    ],
     caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     redactedAt: null,
     sourceDescriptor: null,
-  };
+  } as const;
   const input = caseLawProjectionInputFromCanonical(canonical);
   expect(caseLawProjectionTitle(input)).toBe(
-    "4 As 3/2008 · NSS-4-AS-3-2008 — Nejvyšší správní soud",
+    "No. 29-84731 · 947 U.S. 831 · ECLI:US:SCOTUS:2029:94731 · SCOTUS-2029-94731 — Supreme Court of the United States",
   );
   const first = deriveCorpusIndexProjectionDescriptor(
     CORPUS_INDEX_MANIFESTS.case_law_v5,
@@ -125,12 +146,93 @@ test("case-law title and fingerprint use the primary-first projection", () => {
   expect(first).toEqual(second);
   expect(first).toMatchObject({
     action: "upsert",
-    indexId: "case_law_v5_cs_sk",
+    indexId: "case_law_v5_usa",
   });
   expect(first.action === "upsert" ? first.fingerprint : "").toMatch(
     /^[0-9a-f]{64}$/u,
   );
 });
+
+const PROJECTION_JURISDICTION_LANGUAGES = {
+  AUT: "de",
+  BRA: "pt",
+  COE: "en",
+  CZE: "cs",
+  EU: "fr",
+  GBR: "en",
+  HUN: "hu",
+  POL: "pl",
+  SVK: "sk",
+  USA: "en",
+} as const satisfies Record<CaseLawJurisdiction, string>;
+
+for (const jurisdiction of CASE_LAW_JURISDICTIONS) {
+  test(`${jurisdiction} retains the existing title material and fingerprint where required`, () => {
+    const authority = {
+      type: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+      value: `${jurisdiction}-92833`,
+    } as const;
+    const caseNumber = {
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: `${jurisdiction} 92833/2029`,
+    } as const;
+    const ecli = {
+      type: DECISION_IDENTIFIER_TYPES.ECLI,
+      value: `ECLI:${jurisdiction}:TEST:2029:92833`,
+    } as const;
+    const citation = {
+      type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      value: `[2029] ${jurisdiction} 92833`,
+    } as const;
+    // The old title always sorted by identifier type, then by value.
+    const primaryFirst = [caseNumber, ecli, citation];
+    const legacyOrders =
+      jurisdiction === "USA"
+        ? [primaryFirst]
+        : [primaryFirst, [authority, ...primaryFirst]];
+    const court =
+      jurisdiction === "USA" ? USA_INPUT.court : `${jurisdiction} Test Court`;
+    const courtId = jurisdiction === "USA" ? USA_INPUT.courtId : null;
+    for (const legacyOrder of legacyOrders) {
+      const legacyTitle = `${legacyOrder.map(({ value }) => value).join(" · ")} — ${court}`;
+      const canonical = {
+        ...CASE_LAW_INPUT,
+        documentId: createSafeId<"caseLawDecision">(),
+        sourceId: createSafeId<"caseLawSource">(),
+        jurisdiction,
+        language: PROJECTION_JURISDICTION_LANGUAGES[jurisdiction],
+        court,
+        courtId,
+        caseNumber: caseNumber.value,
+        caseNumberType: caseNumber.type,
+        identifiers: legacyOrder.toReversed(),
+        redactedAt: null,
+        sourceDescriptor: null,
+      };
+      const actual = {
+        ...caseLawProjectionInputFromCanonical(canonical),
+        redistributionEligible: true,
+      };
+      const legacy = { ...actual, identifiers: legacyOrder };
+      expect(actual.identifiers).toEqual(legacyOrder);
+      expect(caseLawProjectionTitle(actual)).toBe(legacyTitle);
+      for (const manifest of [
+        CORPUS_INDEX_MANIFESTS.case_law_v5,
+        CORPUS_INDEX_MANIFESTS.case_law_v7,
+        CORPUS_INDEX_MANIFESTS.case_law_v9,
+      ]) {
+        const descriptor = deriveCorpusIndexProjectionDescriptor(
+          manifest,
+          actual,
+        );
+        expect(descriptor.action).toBe("upsert");
+        expect(descriptor).toEqual(
+          deriveCorpusIndexProjectionDescriptor(manifest, legacy),
+        );
+      }
+    }
+  });
+}
 
 test("a decision past the shown cap projects its first identifiers and counts the rest", () => {
   // Value order differs from canonical order, so the slice must sort first.

@@ -47,6 +47,7 @@ import {
   type DecisionIdentifiers,
   decisionIdentifierSchema,
   type DecisionPrimaryReferenceType,
+  type DocketListItem,
   type DocketRemark,
   readCaseNumberList,
 } from "@stll/legal-ast/decision-identifier";
@@ -155,6 +156,7 @@ type ReferencePlan = {
   readonly caseNumberType: DecisionPrimaryReferenceType;
   readonly identifiers: DecisionIdentifiers;
   readonly docketRemarks: readonly DocketRemark[];
+  readonly docketAliases: readonly DocketListItem[];
 };
 
 /**
@@ -190,12 +192,15 @@ const planReferences = (
   const reporters = ofType(DECISION_IDENTIFIER_TYPES.REPORTER_CITATION);
   const neutrals = ofType(DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION);
   // A consolidated docket lists many case numbers; each is its own identifier.
-  const { numbers, remarks } = readCaseNumberList(
+  const { items, remarks } = readCaseNumberList(
     admitted.record.docket.docket_number,
   );
-  const docket: DecisionIdentifier[] = numbers
-    .filter(hasVisibleText)
-    .map((value) => ({ type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value }));
+  const docket: DecisionIdentifier[] = items
+    .filter(({ number }) => hasVisibleText(number))
+    .map(({ original }) => ({
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: original,
+    }));
 
   const usReports = reporters.filter(
     ({ canonical, reporter }) => canonical && reporter === US_REPORTS_EDITION,
@@ -260,6 +265,10 @@ const planReferences = (
         : DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     identifiers: [primary, ...distinct.slice(1)],
     docketRemarks: remarks,
+    docketAliases: items.filter(
+      ({ qualifier, rangeEndQualifier }) =>
+        qualifier !== undefined || rangeEndQualifier !== undefined,
+    ),
   });
 };
 
@@ -508,6 +517,7 @@ export type CourtListenerDecisionPlan = {
   scdbPresent: boolean;
   metadata: ReturnType<typeof planMetadata> & {
     docketRemarks?: readonly DocketRemark[];
+    docketAliases?: readonly DocketListItem[];
   };
   rawHash: string;
   sourceRaw: string;
@@ -550,7 +560,13 @@ const decisionPlan = (
   }
 
   const { judges, unresolved } = planJudges(admitted, ordered);
-  const { caseNumber, caseNumberType, identifiers, docketRemarks } = references;
+  const {
+    caseNumber,
+    caseNumberType,
+    identifiers,
+    docketRemarks,
+    docketAliases,
+  } = references;
   return {
     sourceDocumentId: admitted.clusterId,
     country: COUNTRY,
@@ -579,6 +595,7 @@ const decisionPlan = (
     metadata: {
       ...planMetadata(admitted, ordered, unresolved),
       ...(docketRemarks.length === 0 ? {} : { docketRemarks }),
+      ...(docketAliases.length === 0 ? {} : { docketAliases }),
     },
     rawHash: courtListenerRawHash(admitted.record),
     sourceRaw: encodeCourtListenerRaw(admitted.record),

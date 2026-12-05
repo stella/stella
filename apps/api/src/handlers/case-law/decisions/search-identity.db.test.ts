@@ -4,7 +4,11 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
+import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
+import {
+  parseDecisionQuery,
+  storedDecisionReferenceIntent,
+} from "@stll/api-contract/decision-query-intent";
 import { decisionReporterGrammarForJurisdiction } from "@stll/api-contract/decision-reporter-grammar";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
@@ -233,6 +237,19 @@ beforeAll(
         DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
         "347 U. S. Rep. 483",
       ),
+      identifierRow(
+        "USA",
+        reportedId,
+        DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        "No. 74-8631",
+      ),
+      {
+        decisionId: reportedId,
+        type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        value: "Tax Ct. Nos. 74-8632",
+        normalizedValue:
+          citationKeyOf("Tax Ct. Nos. 74-8632") ?? panic("Missing legacy key"),
+      },
       // The other spelling the plenary decision declares.
       identifierRow(
         "CZE",
@@ -280,6 +297,28 @@ test("a docket resolves by its citation key however the reader spaces it", async
   });
   expect(unscoped).toEqual([supremeId]);
 });
+
+test.each(["74-8631", "No. 74-8631", "74-8632", "Tax Ct. Nos. 74-8632"])(
+  "finds the filed USA docket %s with or without a country filter",
+  async (spelling) => {
+    const docket = parseDecisionQuery(spelling, {
+      grammar: DECISION_DOCKET_GRAMMARS.USA,
+    });
+    if (docket.type !== "identifier" || docket.kind !== "docket") {
+      return panic(`Not a docket: ${spelling}`);
+    }
+    for (const country of [undefined, "USA"]) {
+      for (const identity of [
+        docket,
+        storedDecisionReferenceIntent(spelling),
+      ]) {
+        expect(
+          await findDecisionIdsByIdentity({ caseLawDb, country, identity }),
+        ).toEqual([reportedId]);
+      }
+    }
+  },
+);
 
 test("an ECLI resolves by equality regardless of the reader's case", async () => {
   const ids = await findDecisionIdsByIdentity({

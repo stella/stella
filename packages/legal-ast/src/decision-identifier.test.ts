@@ -109,6 +109,9 @@ describe("decision identifiers", () => {
   });
 });
 
+const printedNumbers = (docket: string) =>
+  readCaseNumberList(docket).items.map(({ original }) => original);
+
 describe("a printed list of case numbers", () => {
   test.each([
     ["No. 12-345", ["No. 12-345"]],
@@ -119,21 +122,67 @@ describe("a printed list of case numbers", () => {
     ["12-345 through 12-349", ["12-345 through 12-349"]],
     ["No. 12-345 through No. 12-349", ["No. 12-345 through No. 12-349"]],
     ["12-345 – 12-349", ["12-345 – 12-349"]],
-    ["No. 2,155", ["No. 2,155"]],
+    ["No. 6,783", ["No. 6,783"]],
     ["No. ١,٢٣٤,٥٦٧", ["No. ١,٢٣٤,٥٦٧"]],
   ])("keeps the single docket %j whole", (value, expected) => {
-    expect(readCaseNumberList(value).numbers).toEqual(expected);
+    expect(printedNumbers(value)).toEqual(expected);
+  });
+
+  test("court labels and consolidation connectors delimit bare docket keys", () => {
+    const { items } = readCaseNumberList(
+      "No. 72-63851. Tax Ct. Nos. 7654-82; Dockets 37-96442; Appeal 53-731; Civil Action No. 24-85152 consolidated with: 24-85153, 24-85154; Consolidated with 24-85155",
+    );
+    expect(items.map(({ number }) => number)).toEqual([
+      "72-63851",
+      "7654-82",
+      "37-96442",
+      "53-731",
+      "24-85152",
+      "24-85153",
+      "24-85154",
+      "24-85155",
+    ]);
+    expect(items.at(1)).toEqual({
+      number: "7654-82",
+      original: "Tax Ct. Nos. 7654-82",
+      qualifier: { type: "docket-label", value: "Tax Ct. Nos." },
+    });
+  });
+
+  test("keeps a labeled range together with both printed qualifiers", () => {
+    const { items } = readCaseNumberList(
+      "Docket 74-82651 through Docket 74-82654",
+    );
+    expect(items).toEqual([
+      {
+        original: "Docket 74-82651 through Docket 74-82654",
+        number: "74-82651 through 74-82654",
+        qualifier: { type: "docket-label", value: "Docket" },
+        rangeEndQualifier: { type: "docket-label", value: "Docket" },
+      },
+    ]);
+  });
+
+  test("preserves ordinary identifier items next to a four-digit number", () => {
+    const { items, remarks } = readCaseNumberList("No. 5; Misc. 23, 1024");
+    expect(items.map(({ original }) => original)).toEqual([
+      "No. 5",
+      "Misc. 23",
+      "1024",
+    ]);
+    expect(items.map(({ number }) => number)).toEqual(["5", "23", "1024"]);
+    expect(remarks).toEqual([]);
   });
 
   test("splits a comma list into each number as printed", () => {
     expect(
-      readCaseNumberList("Docket 12-345(L), 12-346(CON), 12-347(CON)").numbers,
+      printedNumbers("Docket 12-345(L), 12-346(CON), 12-347(CON)"),
     ).toEqual(["Docket 12-345(L)", "12-346(CON)", "12-347(CON)"]);
   });
 
   test.each([
-    ["Nos. 437, 438, and 439", ["Nos. 437", "438", "439"]],
-    ["No. 2,155, 2,156", ["No. 2,155", "2,156"]],
+    ["Nos. 634, 635, and 636", ["Nos. 634", "635", "636"]],
+    ["No. 6,783, 6,784", ["No. 6,783", "6,784"]],
     [" 91-8647 and 91-8743 ", ["91-8647", "91-8743"]],
     ["91-8647 & 91-8743", ["91-8647", "91-8743"]],
     ["91-8647&amp;91-8743", ["91-8647", "91-8743"]],
@@ -147,36 +196,37 @@ describe("a printed list of case numbers", () => {
 
     ["91-8647 to 91-8743, and 91-8745", ["91-8647 to 91-8743", "91-8745"]],
   ])("reads each number from %j", (value, expected) => {
-    expect(readCaseNumberList(value).numbers).toEqual(expected);
+    expect(printedNumbers(value)).toEqual(expected);
   });
 
   test("preserves trailing term and date clauses separately from numbers", () => {
     expect(
-      readCaseNumberList("No. 17-761; August Term, 2017; Filed July 3, 2018"),
-    ).toEqual({
-      numbers: ["No. 17-761"],
-      remarks: [
-        { type: "term", value: "August Term, 2017" },
-        { type: "date", value: "Filed July 3, 2018" },
-      ],
-    });
-    expect(readCaseNumberList("No. 17-761; No. 18, 2019")).toEqual({
-      numbers: ["No. 17-761", "No. 18", "2019"],
-      remarks: [],
-    });
+      readCaseNumberList("No. 37-851; August Term, 2017; Filed July 3, 2018")
+        .remarks,
+    ).toEqual([
+      { type: "term", value: "August Term, 2017" },
+      { type: "date", value: "Filed July 3, 2018" },
+    ]);
+    const result = readCaseNumberList("No. 37-851; No. 48, 2039");
+    expect(result.items.map(({ number }) => number)).toEqual([
+      "37-851",
+      "48",
+      "2039",
+    ]);
+    expect(result.remarks).toEqual([]);
   });
 
   test("splits on semicolons where the list has them, keeping internal commas", () => {
-    expect(
-      readCaseNumberList("No. 123, Misc.; No. 124, Misc.; No. 125").numbers,
-    ).toEqual(["No. 123, Misc.", "No. 124, Misc.", "No. 125"]);
+    expect(printedNumbers("No. 123, Misc.; No. 124, Misc.; No. 125")).toEqual([
+      "No. 123, Misc.",
+      "No. 124, Misc.",
+      "No. 125",
+    ]);
   });
 
   test("splits a semicolon item again where commas separate numbers inside it", () => {
     expect(
-      readCaseNumberList(
-        "Nos. 12-345, 12-346, Orig.; No. 12-347; 12-348, 12-349",
-      ).numbers,
+      printedNumbers("Nos. 12-345, 12-346, Orig.; No. 12-347; 12-348, 12-349"),
     ).toEqual([
       "Nos. 12-345",
       "12-346, Orig.",
@@ -187,51 +237,45 @@ describe("a printed list of case numbers", () => {
   });
 
   test("a fragment without a digit joins the next one, or the last one before it", () => {
-    expect(
-      readCaseNumberList("Docket Nos, No, 12-345, 12-346").numbers,
-    ).toEqual(["Docket Nos, No, 12-345", "12-346"]);
-    expect(readCaseNumberList("12-345, 12-346, Misc.").numbers).toEqual([
+    expect(printedNumbers("Docket Nos, No, 12-345, 12-346")).toEqual([
+      "Docket Nos, No, 12-345",
+      "12-346",
+    ]);
+    expect(printedNumbers("12-345, 12-346, Misc.")).toEqual([
       "12-345",
       "12-346, Misc.",
     ]);
   });
 
   test("splits at each repetition of the leading label before a number", () => {
+    expect(printedNumbers("No. 12-345 No. 12-346 No. 12-347")).toEqual([
+      "No. 12-345",
+      "No. 12-346",
+      "No. 12-347",
+    ]);
     expect(
-      readCaseNumberList("No. 12-345 No. 12-346 No. 12-347").numbers,
-    ).toEqual(["No. 12-345", "No. 12-346", "No. 12-347"]);
-    expect(
-      readCaseNumberList("No. 12-345 No. 12-346; No. 12-347 No. 12-348")
-        .numbers,
+      printedNumbers("No. 12-345 No. 12-346; No. 12-347 No. 12-348"),
     ).toEqual(["No. 12-345", "No. 12-346", "No. 12-347", "No. 12-348"]);
   });
 
   test("a repeated label not followed by a number, or inside a longer word, stays", () => {
-    expect(readCaseNumberList("No. 12-345 No. pending").numbers).toEqual([
+    expect(printedNumbers("No. 12-345 No. pending")).toEqual([
       "No. 12-345 No. pending",
     ]);
-    expect(readCaseNumberList("Case 12 Cases 13").numbers).toEqual([
-      "Case 12 Cases 13",
-    ]);
+    expect(printedNumbers("Case 12 Cases 13")).toEqual(["Case 12 Cases 13"]);
   });
 
   test("drops empty items", () => {
-    expect(readCaseNumberList("12-345,, 12-346, ").numbers).toEqual([
-      "12-345",
-      "12-346",
-    ]);
-    expect(readCaseNumberList(" ; ").numbers).toEqual([]);
+    expect(printedNumbers("12-345,, 12-346, ")).toEqual(["12-345", "12-346"]);
+    expect(printedNumbers(" ; ")).toEqual([]);
   });
 
   test("reads labels and digits of any script", () => {
-    expect(readCaseNumberList("Дела №, 12-345, 12-346").numbers).toEqual([
+    expect(printedNumbers("Дела №, 12-345, 12-346")).toEqual([
       "Дела №, 12-345",
       "12-346",
     ]);
-    expect(readCaseNumberList("قضية ١٢ قضية ١٣").numbers).toEqual([
-      "قضية ١٢",
-      "قضية ١٣",
-    ]);
+    expect(printedNumbers("قضية ١٢ قضية ١٣")).toEqual(["قضية ١٢", "قضية ١٣"]);
   });
 
   test("every item is a digit-bearing substring of the source", () => {
@@ -239,7 +283,7 @@ describe("a printed list of case numbers", () => {
       { length: 120 },
       (_, index) => `12-${String(100 + index)}(CON)`,
     ).join(", ")}, Misc.`;
-    const items = readCaseNumberList(value).numbers;
+    const items = printedNumbers(value);
 
     expect(items).toHaveLength(120);
     for (const item of items) {

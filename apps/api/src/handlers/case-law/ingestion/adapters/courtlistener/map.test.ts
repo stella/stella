@@ -68,17 +68,45 @@ describe("complete CourtListener import mapping", () => {
       courtListenerRecord({
         citations: [],
         docket: docketRow({
-          docket_number: "No. 2,155; August Term, 2017; Filed July 3, 2018",
+          docket_number: "No. 6,871; August Term, 2017; Filed July 3, 2018",
         }),
       }),
     ).unwrap();
-    expect(result.caseNumber).toBe("No. 2,155");
+    expect(result.caseNumber).toBe("No. 6,871");
     expect(result.identifiers).toEqual([
-      { type: "case-number", value: "No. 2,155" },
+      { type: "case-number", value: "No. 6,871" },
     ]);
     expect(result.metadata["docketRemarks"]).toEqual([
       { type: "term", value: "August Term, 2017" },
       { type: "date", value: "Filed July 3, 2018" },
+    ]);
+  });
+
+  test("keeps court labels as typed publisher aliases of bare indexed keys", () => {
+    const result = mapCourtListenerRecord(
+      courtListenerRecord({
+        citations: [],
+        docket: docketRow({
+          docket_number: "No. 74-82651. Tax Ct. Nos. 8574-76",
+        }),
+      }),
+    ).unwrap();
+    expect(
+      result.identifiers?.map((identifier) =>
+        normalizeDecisionIdentifierIn("USA", identifier),
+      ),
+    ).toEqual(["74-82651", "8574-76"]);
+    expect(result.metadata["docketAliases"]).toEqual([
+      {
+        original: "No. 74-82651.",
+        number: "74-82651",
+        qualifier: { type: "docket-label", value: "No." },
+      },
+      {
+        original: "Tax Ct. Nos. 8574-76",
+        number: "8574-76",
+        qualifier: { type: "docket-label", value: "Tax Ct. Nos." },
+      },
     ]);
   });
 

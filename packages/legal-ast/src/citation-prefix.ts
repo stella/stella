@@ -68,20 +68,100 @@ export const stripCitationPrefix = (text: string): string => {
 
 /** Printed docket labels, ordered from the longer prefix to its short form. */
 export const US_DOCKET_LABELS = [
+  "D. C. Civil Action No.",
+  "Civil Action No.",
+  "Tax Ct. Nos.",
+  "Tax Ct. No.",
+  "U.S. Tax Ct. Nos.",
+  "U.S. Tax Ct. No.",
+  "MDL Docket No.",
+  "Interference Nos.",
+  "Interference No.",
+  "Miscellaneous No.",
+  "Bankruptcy No.",
+  "Reexamination No.",
+  "D. C. Nos.",
+  "D. C. No.",
+  "Docket Nos.",
   "Docket No.",
+  "Appeal Nos.",
+  "Appeal No.",
+  "Criminal No.",
+  "Case Nos.",
+  "Case No.",
+  "Civil Action",
+  "Interference",
+  "Reexamination",
+  "Bankruptcy",
+  "Dockets",
   "Docket",
+  "Appeals",
+  "Appeal",
+  "Misc.",
   "Nos.",
   "No.",
 ] as const;
 
 const US_DOCKET_LABEL_SOURCE = US_DOCKET_LABELS.map((label) =>
-  label
-    .replaceAll(".", () => String.raw`\.?`)
-    .replaceAll(" ", () => String.raw`\s+`),
+  label.replaceAll(/\. |\.| /gu, (token) => {
+    switch (token) {
+      case ". ":
+        return String.raw`\.?\s*`;
+      case ".":
+        return String.raw`\.?`;
+      default:
+        return String.raw`\.?\s+`;
+    }
+  }),
 ).join("|");
-export const US_DOCKET_PREFIX_SOURCE = String.raw`(?:${US_DOCKET_LABEL_SOURCE})\s*:?\s*(?=\p{Nd})`;
-const LEADING_US_DOCKET_LABEL = new RegExp(`^${US_DOCKET_PREFIX_SOURCE}`, "iu");
+export const US_DOCKET_PREFIX_SOURCE = String.raw`(?:${US_DOCKET_LABEL_SOURCE})(?:\s*[:,;]\s*|\s*\.\s*|\s*)(?=(?:[\p{L}]+[\p{Pd}]\s*)?\p{Nd})`;
+const LEADING_US_DOCKET_LABEL = new RegExp(
+  String.raw`^(?:\(\s*)?${US_DOCKET_PREFIX_SOURCE}`,
+  "iu",
+);
+
+type DocketLabel = { type: "docket-label"; value: string };
+
+type PrintedDocket = {
+  original: string;
+  number: string;
+  qualifier?: DocketLabel;
+  rangeEndQualifier?: DocketLabel;
+};
+
+const labelOf = (prefix: string): DocketLabel => ({
+  type: "docket-label",
+  value: prefix.replace(/^\(\s*|[:,;]\s*$/gu, "").trim(),
+});
+const RANGE_CONNECTOR = /\s+(?:to|thru|through|\p{Pd})\s+/iu;
+
+export const readPrintedDocket = (text: string): PrintedDocket => {
+  const original = text.trim();
+  const prefix = LEADING_US_DOCKET_LABEL.exec(original)?.[0] ?? "";
+  const numberWithRangeLabel = original
+    .slice(prefix.length)
+    .replace(/^(?<bare>\p{Nd}+(?:,\p{Nd}{3})*)\)$/u, "$<bare>")
+    .replace(/(?<=\p{Nd})\.$/u, "");
+  const range = RANGE_CONNECTOR.exec(numberWithRangeLabel);
+  const endStart = range === null ? 0 : range.index + range[0].length;
+  const endLabel =
+    range === null
+      ? ""
+      : (LEADING_US_DOCKET_LABEL.exec(
+          numberWithRangeLabel.slice(endStart),
+        )?.[0] ?? "");
+  return {
+    original,
+    number:
+      endLabel === ""
+        ? numberWithRangeLabel
+        : numberWithRangeLabel.slice(0, endStart) +
+          numberWithRangeLabel.slice(endStart + endLabel.length),
+    ...(prefix === "" ? {} : { qualifier: labelOf(prefix) }),
+    ...(endLabel === "" ? {} : { rangeEndQualifier: labelOf(endLabel) }),
+  };
+};
 
 /** Read the bare docket behind these labels for any supplied text. */
 export const stripUsDocketPrefix = (text: string): string =>
-  text.trim().replace(LEADING_US_DOCKET_LABEL, "");
+  readPrintedDocket(text).number;

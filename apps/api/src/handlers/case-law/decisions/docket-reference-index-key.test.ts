@@ -9,11 +9,23 @@ import {
   DOCKET_IDENTITY_PART_NUMERAL,
   docketReaderEntryArbitrary,
 } from "@stll/api-contract/decision-docket-identity.fixtures";
-import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
+import {
+  exactDecisionMatches,
+  parseDecisionQuery,
+  storedDecisionReferenceIntent,
+} from "@stll/api-contract/decision-query-intent";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
-import { docketFamilyCitationKeys } from "@/api/handlers/case-law/decisions/lookup-by-identity";
-import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import {
+  decisionIdentityLocatorOf,
+  decisionIdentityReadKeys,
+  docketFamilyCitationKeys,
+} from "@/api/handlers/case-law/decisions/lookup-by-identity";
+import {
+  citationKeyOf,
+  normalizeDecisionIdentifierIn,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
 
 /**
  * The parser-to-index invariant: whatever spelling a reader types, the docket
@@ -82,6 +94,54 @@ const familyOf = (entry: string) => {
     ? intent
     : panic(`Not a docket: ${entry}`);
 };
+
+test.each(["No.", "Tax Ct. Nos.", "Civil Action No."])(
+  "USA reference and docket locators accept the %s label without a country filter",
+  (label) => {
+    const country = "USA";
+    const bare = "74-8631";
+    const published = `${label} ${bare}`;
+    const legacy = "Docket: 74-8631";
+    const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+    const identifier = { type, value: published };
+    const bareKey = normalizeDecisionIdentifierIn(country, identifier);
+    const legacyKey = keyOf(legacy);
+    const hit = {
+      country,
+      caseNumber: "74-8637",
+      ecli: null,
+      identifiers: [identifier],
+    };
+
+    expect(bareKey).toBe(keyOf(bare));
+    expect(legacyKey).not.toBe(bareKey);
+    for (const spelling of [published, bare]) {
+      const docket = parseDecisionQuery(spelling, {
+        grammar: DECISION_DOCKET_GRAMMARS.USA,
+      });
+      if (docket.type !== "identifier" || docket.kind !== "docket") {
+        return panic(`Not a docket: ${spelling}`);
+      }
+      for (const intent of [docket, storedDecisionReferenceIntent(spelling)]) {
+        const locator = decisionIdentityLocatorOf(intent);
+        const { identifierRows, ownColumn } = decisionIdentityReadKeys({
+          country: undefined,
+          locator,
+        });
+        const caseNumber = identifierRows.find((row) => row.type === type);
+        expect(caseNumber?.keys).toContain(bareKey);
+        expect(caseNumber?.keys).toContain(legacyKey);
+        expect(ownColumn?.keys).toContain(bareKey);
+        expect(ownColumn?.keys).toContain(legacyKey);
+        const legacyHit = { ...hit, identifiers: [{ type, value: legacy }] };
+        expect(exactDecisionMatches(intent, [hit, legacyHit])).toEqual([
+          hit,
+          legacyHit,
+        ]);
+      }
+    }
+  },
+);
 
 describe("the docket a query reads is keyed as the stored docket", () => {
   test("every reader spelling's family keys as the filed docket's citation key", () => {

@@ -29,6 +29,7 @@ import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
+import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
 import {
   decisionDocketFamilySpellings,
   type DecisionDocketSelector,
@@ -42,7 +43,10 @@ import {
   type DecisionIdentityRead,
 } from "@stll/api-contract/decision-query-intent";
 import { czechReporterLookupSpellings } from "@stll/api-contract/decision-reporter-grammar";
-import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
+import {
+  readsUsReporterCitations,
+  US_REPORTER_JURISDICTION,
+} from "@stll/api-contract/us-reporter-citation";
 import {
   stripUsDocketPrefix,
   US_DOCKET_LABELS,
@@ -161,28 +165,49 @@ const docketSpellingsOf = (
 
 // Legacy keys fold runs of whitespace but retain the colon and its spacing.
 const LEGACY_US_DOCKET_LABEL_JOINS = ["", " ", ":", ": ", " :", " : "];
+const BARE_DOCKET_NUMBER = /^\p{Nd}+(?:,\p{Nd}{3})*$/u;
 
-/** US docket indexes can hold the canonical key or the key with its printed label. */
+/** Indexes can hold a bare USA docket key or its original spelling. */
 const docketCitationKeys = (
   value: string,
   jurisdiction: string | undefined,
-) => {
+): string[] => {
   const key = bareCitationKey(value);
-  if (!readsUsReporterCitations(jurisdiction)) {
-    return [key];
-  }
-  const docket = stripUsDocketPrefix(value);
-  return [
-    key,
-    bareCitationKey(docket),
-    ...US_DOCKET_LABELS.flatMap((label) =>
-      [label, label.replaceAll(".", "")].flatMap((prefix) =>
-        LEGACY_US_DOCKET_LABEL_JOINS.map((join) =>
-          bareCitationKey(`${prefix}${join}${docket}`),
+  return (jurisdiction === undefined ||
+    readsUsReporterCitations(jurisdiction)) &&
+    stripUsDocketPrefix(value) !== value.trim()
+    ? [
+        key,
+        normalizeDecisionIdentifierValueIn(
+          US_REPORTER_JURISDICTION,
+          DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          value,
         ),
+      ]
+    : [key];
+};
+
+/** Before bare keys were written, an indexed row could retain its label. */
+const legacyDocketLabelKeys = (
+  value: string,
+  jurisdiction: string | undefined,
+): string[] => {
+  const docket = stripUsDocketPrefix(value);
+  if (
+    (jurisdiction !== undefined && !readsUsReporterCitations(jurisdiction)) ||
+    (docket === value.trim() &&
+      !BARE_DOCKET_NUMBER.test(docket) &&
+      DECISION_DOCKET_GRAMMARS.USA.parse(docket) === null)
+  ) {
+    return [];
+  }
+  return US_DOCKET_LABELS.flatMap((label) =>
+    [label, label.replaceAll(".", "")].flatMap((prefix) =>
+      LEGACY_US_DOCKET_LABEL_JOINS.map((join) =>
+        bareCitationKey(`${prefix}${join}${docket}`),
       ),
     ),
-  ];
+  );
 };
 
 /**
@@ -197,9 +222,14 @@ export const docketFamilyCitationKeys = (
   jurisdiction?: string,
 ): string[] => [
   ...new Set(
-    docketSpellingsOf(locator, jurisdiction)
-      .flatMap((spelling) => docketCitationKeys(spelling, jurisdiction))
-      .filter((key) => key.length > 0),
+    [
+      ...docketSpellingsOf(locator, jurisdiction).flatMap((spelling) =>
+        docketCitationKeys(spelling, jurisdiction),
+      ),
+      // The family tail grammar already enumerates many part spellings.
+      // Only a filed family takes the full historical label vocabulary.
+      ...legacyDocketLabelKeys(locator.family, jurisdiction),
+    ].filter((key) => key.length > 0),
   ),
 ];
 
@@ -285,10 +315,12 @@ const IDENTITY_CANDIDATE_SCAN_MAX = LIMITS.caseLawSearchPageSizeMax;
  * type's column with.
  */
 const identifierRowKeysOf = ({
+  caseNumberKeys,
   jurisdiction,
   types,
   values,
 }: {
+  caseNumberKeys: readonly string[];
   /** Whose key the column holds: the jurisdiction the reference is read in. */
   jurisdiction: string | undefined;
   types: readonly DecisionIdentifierType[];
@@ -297,23 +329,22 @@ const identifierRowKeysOf = ({
 }) =>
   types.map((type) => ({
     type,
-    keys: [
-      ...new Set(
-        values.flatMap((value) => [
-          normalizeDecisionIdentifierValueIn(jurisdiction, type, value),
-          ...(type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
-          readsUsReporterCitations(jurisdiction)
-            ? docketCitationKeys(value, jurisdiction)
-            : []),
-          // Old Czech reporter rows predate the canonical writer. Remove
-          // these aliases only after their stored keys have been migrated.
-          ...(jurisdiction === "CZE" &&
-          type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION
-            ? [normalizeStructuredDecisionIdentifier({ type, value })]
-            : []),
-        ]),
-      ),
-    ],
+    keys:
+      type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+        ? caseNumberKeys
+        : [
+            ...new Set(
+              values.flatMap((value) => [
+                normalizeDecisionIdentifierValueIn(jurisdiction, type, value),
+                // Old Czech reporter rows predate the canonical writer. Remove
+                // these aliases only after their stored keys have been migrated.
+                ...(jurisdiction === "CZE" &&
+                type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION
+                  ? [normalizeStructuredDecisionIdentifier({ type, value })]
+                  : []),
+              ]),
+            ),
+          ],
   }));
 
 /**
@@ -373,7 +404,14 @@ const ownColumnKeysOf = (
 ): OwnColumnKeys | null => {
   switch (locator.kind) {
     case "docket": {
-      const [first, ...rest] = docketFamilyCitationKeys(locator, country);
+      const familyKeys = docketFamilyCitationKeys(locator, country);
+      const [first, ...rest] =
+        locator.selector.kind === "none"
+          ? familyKeys
+          : new Set([
+              ...familyKeys,
+              ...legacyDocketLabelKeys(locator.value, country),
+            ]);
       return first === undefined
         ? null
         : { column: "citation-key", keys: [first, ...rest] };
@@ -385,9 +423,10 @@ const ownColumnKeysOf = (
       // function that writes the column, read as a docket's spellings are;
       // a reference with none is held only in the identifier rows.
       const [first, ...rest] = new Set(
-        docketCitationKeys(locator.value, country).filter(
-          (key) => key.length > 0,
-        ),
+        [
+          ...docketCitationKeys(locator.value, country),
+          ...legacyDocketLabelKeys(locator.value, country),
+        ].filter((key) => key.length > 0),
       );
       return first === undefined
         ? null
@@ -407,9 +446,6 @@ const identifierLookupSpellings = (
   locator: DecisionIdentityLocator,
   country: string | undefined,
 ) => {
-  if (locator.kind === "docket") {
-    return docketSpellingsOf(locator, country);
-  }
   if (locator.kind === "reporter" && country === "CZE") {
     return czechReporterLookupSpellings(locator.value);
   }
@@ -428,18 +464,23 @@ export const decisionIdentityReadKeys = ({
 }: {
   country: string | undefined;
   locator: DecisionIdentityLocator;
-}) => ({
-  identifierRows: identifierRowKeysOf({
-    jurisdiction: country,
-    types: Object.values(DECISION_IDENTIFIER_TYPES).filter(
-      (type) =>
-        locator.kind === "reference" ||
-        LOCATOR_KIND_OF_IDENTIFIER_TYPE[type] === locator.kind,
-    ),
-    values: identifierLookupSpellings(locator, country),
-  }),
-  ownColumn: ownColumnKeysOf(locator, country),
-});
+}) => {
+  const ownColumn = ownColumnKeysOf(locator, country);
+  return {
+    identifierRows: identifierRowKeysOf({
+      caseNumberKeys:
+        ownColumn?.column === "citation-key" ? ownColumn.keys : [],
+      jurisdiction: country,
+      types: Object.values(DECISION_IDENTIFIER_TYPES).filter(
+        (type) =>
+          locator.kind === "reference" ||
+          LOCATOR_KIND_OF_IDENTIFIER_TYPE[type] === locator.kind,
+      ),
+      values: identifierLookupSpellings(locator, country),
+    }),
+    ownColumn,
+  };
+};
 
 const ownColumnCondition = (own: OwnColumnKeys | null) => {
   if (own === null) {

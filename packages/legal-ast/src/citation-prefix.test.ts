@@ -44,7 +44,7 @@ describe("the bare case number behind a citation prefix", () => {
 
 describe("the bare docket behind a published US label", () => {
   test.each(US_DOCKET_LABELS)("%p keeps the complete number", (prefix) => {
-    expect(stripUsDocketPrefix(`${prefix} 2,155`)).toBe("2,155");
+    expect(stripUsDocketPrefix(`${prefix} 6,783`)).toBe("6,783");
   });
 
   test("recognizes no label inside unrelated words or where it carries no number", () => {

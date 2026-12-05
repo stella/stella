@@ -36,7 +36,7 @@ import * as v from "valibot";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
-  stripUsDocketPrefix,
+  readPrintedDocket,
   US_DOCKET_PREFIX_SOURCE,
 } from "./citation-prefix.js";
 import { stripDangerousChars } from "./text-sanitize.js";
@@ -131,18 +131,30 @@ export type DecisionIdentifierOmissionCounts = Partial<
   Record<DecisionIdentifierType, number>
 >;
 
-const decisionIdentifierTypes = Object.values(DECISION_IDENTIFIER_TYPES);
-export const decisionIdentifierOmissionCountsSchema = v.pipe(
-  v.record(
-    v.picklist(decisionIdentifierTypes),
-    v.pipe(
-      v.number(),
-      v.integer(),
-      v.minValue(1),
-      v.maxValue(DECISION_IDENTIFIER_STORED_MAX_COUNT),
-    ),
-  ),
-  v.maxEntries(decisionIdentifierTypes.length),
+const decisionIdentifierOmissionCountSchema = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(1),
+  v.maxValue(DECISION_IDENTIFIER_STORED_MAX_COUNT),
+);
+const decisionIdentifierOmissionCountEntries = {
+  [DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER]:
+    decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]:
+    decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER]:
+    decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.ECLI]: decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION]:
+    decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]:
+    decisionIdentifierOmissionCountSchema,
+} satisfies Record<
+  DecisionIdentifierType,
+  typeof decisionIdentifierOmissionCountSchema
+>;
+export const decisionIdentifierOmissionCountsSchema = v.partial(
+  v.strictObject(decisionIdentifierOmissionCountEntries),
 );
 
 type ShownDecisionIdentifiers = {
@@ -167,6 +179,14 @@ const compareIdentifierText = (left: string, right: string): number => {
   return left < right ? -1 : 1;
 };
 
+/** Stable key order used by stored decision projections. */
+export const compareDecisionIdentifierKeys = (
+  left: DecisionIdentifier,
+  right: DecisionIdentifier,
+): number =>
+  compareIdentifierText(left.type, right.type) ||
+  compareIdentifierText(left.value, right.value);
+
 /** The primary, then citations and ECLI, other references, and dockets. */
 export const shownDecisionIdentifiers = (
   identifiers: readonly DecisionIdentifier[],
@@ -186,8 +206,7 @@ export const shownDecisionIdentifiers = (
     .toSorted(
       (left, right) =>
         PRESENTATION_ORDER[left.type] - PRESENTATION_ORDER[right.type] ||
-        compareIdentifierText(left.type, right.type) ||
-        compareIdentifierText(left.value, right.value),
+        compareDecisionIdentifierKeys(left, right),
     );
   const remainingSlots = DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 1;
   const omissions = ordered.slice(remainingSlots);
@@ -209,10 +228,12 @@ const LETTER_OR_MARK = /[\p{L}\p{M}]/u;
 const WHITESPACE = /\s/u;
 const GROUPING_COMMA = /(?<=\p{Nd}),\p{Nd}{3}(?!\p{Nd})/uy;
 const SEMICOLON_SEPARATOR = /;/gu;
-const ITEM_SEPARATOR = /&|,|(?<![\p{L}\p{M}\p{N}])and(?![\p{L}\p{M}\p{N}])/giu;
-const RANGE_END = /(?:^|\s)(?:to|through|\p{Pd})\s*$/iu;
+const ITEM_SEPARATOR =
+  /&|,|(?<![\p{L}\p{M}\p{N}])(?:and|consolidated\s+with)(?![\p{L}\p{M}\p{N}])(?:\s*:)?/giu;
+const RANGE_START = /^\s*(?:to|through|thru)\s+(?=\p{Nd})/iu;
+const RANGE_END = /(?:^|\s)(?:to|through|thru|\p{Pd})\s*$/iu;
 const INLINE_DOCKET_LABEL = new RegExp(
-  String.raw`(?<=\s)${US_DOCKET_PREFIX_SOURCE}`,
+  String.raw`(?<=\s)(?:\(\s*)?${US_DOCKET_PREFIX_SOURCE}`,
   "giu",
 );
 
@@ -220,12 +241,12 @@ const COMPACT_DOCKET =
   /^\p{Nd}+(?:[\p{Pd}/:][\p{L}\p{Nd}]+)+(?:\([^()\s]+\))*$/u;
 const ISO_DATE = String.raw`\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2}`;
 const DATE_TOKEN = new RegExp(`^${ISO_DATE}$`, "u");
-const DATE_WORDS = String.raw`(?:[\p{L}\p{M}.]+\s+){1,3}`;
+const MONTH = String.raw`(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?`;
 const DAY = String.raw`\p{Nd}{1,2}`;
 const YEAR = String.raw`\p{Nd}{4}`;
 const YEAR_JOIN = String.raw`(?:\s*,\s*|\s+)`;
 const TRAILING_DOCKET_REMARK = new RegExp(
-  String.raw`[;,]\s*(?:(?<term>(?:[\p{L}\p{M}]+\s+){0,3}term${YEAR_JOIN}${YEAR})|(?<date>${ISO_DATE}|${DATE_WORDS}${DAY}${YEAR_JOIN}${YEAR}|${DAY}\s+${DATE_WORDS}${YEAR}))$`,
+  String.raw`[;,]\s*(?:(?<term>(?:${MONTH}\s+)?term${YEAR_JOIN}${YEAR})|(?<date>${ISO_DATE}|(?:filed\s+)?(?:${MONTH}\s+${DAY}${YEAR_JOIN}${YEAR}|${DAY}\s+${MONTH}\s+${YEAR})))$`,
   "iu",
 );
 
@@ -244,7 +265,10 @@ const separatedSpans = (
     const separator = match[0];
     const index = range.start + match.index;
     GROUPING_COMMA.lastIndex = index;
-    if (separator === "," && GROUPING_COMMA.test(value)) {
+    if (
+      separator === "," &&
+      (GROUPING_COMMA.test(value) || RANGE_START.test(value.slice(index + 1)))
+    ) {
       continue;
     }
     if (value.slice(start, index).trim() !== "") {
@@ -350,6 +374,8 @@ const splitAtDocketBoundaries = (item: string): string[] => {
   );
 };
 
+export type DocketListItem = ReturnType<typeof readPrintedDocket>;
+
 export type DocketRemark = { type: "term" | "date"; value: string };
 
 /**
@@ -362,7 +388,7 @@ export type DocketRemark = { type: "term" | "date"; value: string };
 export const readCaseNumberList = (
   value: string,
 ): {
-  numbers: string[];
+  items: DocketListItem[];
   remarks: DocketRemark[];
 } => {
   let docket = value.replaceAll(/&amp;/giu, "&").trim();
@@ -376,7 +402,7 @@ export const readCaseNumberList = (
     const date = match.groups?.["date"];
     if (term !== undefined) {
       remarks.push({ type: "term", value: term });
-    } else if (date !== undefined && stripUsDocketPrefix(date) === date) {
+    } else if (date !== undefined) {
       remarks.push({ type: "date", value: date });
     } else {
       break;
@@ -385,11 +411,11 @@ export const readCaseNumberList = (
   }
   const whole = { start: 0, end: docket.length };
   return {
-    numbers: listItems(docket, whole, "semicolon").flatMap((group) =>
+    items: listItems(docket, whole, "semicolon").flatMap((group) =>
       listItems(docket, group, "item").flatMap(({ start, end }) =>
-        splitAtRepeatedLabel(docket.slice(start, end).trim()).flatMap(
-          splitAtDocketBoundaries,
-        ),
+        splitAtDocketBoundaries(docket.slice(start, end).trim())
+          .flatMap(splitAtRepeatedLabel)
+          .map(readPrintedDocket),
       ),
     ),
     remarks: remarks.toReversed(),

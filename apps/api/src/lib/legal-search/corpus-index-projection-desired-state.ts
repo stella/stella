@@ -9,7 +9,10 @@ import {
   TransactionRollbackError,
 } from "drizzle-orm";
 
+import { canonicalizePublicCountry } from "@stll/api-contract/public-country-capability";
 import {
+  compareDecisionIdentifierKeys,
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   type DecisionIdentifier,
   type DecisionPrimaryReferenceType,
@@ -160,6 +163,34 @@ export type CaseLawProjectionCanonicalInput = {
   sourceDescriptor: Parameters<typeof isRedistributable>[0];
 };
 
+const caseLawProjectionIdentifiers = ({
+  jurisdiction,
+  caseNumber,
+  caseNumberType,
+  identifiers,
+}: Pick<
+  CaseLawProjectionCanonicalInput,
+  "jurisdiction" | "caseNumber" | "caseNumberType" | "identifiers"
+>): Pick<
+  CaseLawProjectionInput,
+  "identifiers" | "identifiersOmitted" | "identifiersOmittedByType"
+> => {
+  // Preserve the material fingerprint for every already-projected non-US
+  // decision, and for US titles that already start with the primary.
+  if (identifiers.length <= DECISION_IDENTIFIER_SHOWN_MAX_COUNT) {
+    const storedOrder = identifiers.toSorted(compareDecisionIdentifierKeys);
+    const first = storedOrder.at(0);
+    if (
+      first === undefined ||
+      canonicalizePublicCountry(jurisdiction) !== "USA" ||
+      (first.type === caseNumberType && first.value === caseNumber)
+    ) {
+      return { identifiers: storedOrder, identifiersOmitted: 0 };
+    }
+  }
+  return shownDecisionIdentifiers(identifiers, { caseNumber, caseNumberType });
+};
+
 export const caseLawProjectionInputFromCanonical = ({
   documentId,
   sourceId,
@@ -194,9 +225,12 @@ export const caseLawProjectionInputFromCanonical = ({
     partialObservationFromMetadata(metadata).detail ===
     OBSERVATION_DETAIL.LISTING_ONLY,
   caseNumber,
-  ...(identifiers.length === 0
-    ? { identifiers: [], identifiersOmitted: 0 }
-    : shownDecisionIdentifiers(identifiers, { caseNumber, caseNumberType })),
+  ...caseLawProjectionIdentifiers({
+    jurisdiction,
+    caseNumber,
+    caseNumberType,
+    identifiers,
+  }),
   court,
   courtId,
   decisionDate,
