@@ -2,7 +2,6 @@ import { panic, Result } from "better-result";
 
 import {
   MCP_ALIAS_ARRAY_ITEMS,
-  MCP_LIST_IDS_INPUT,
   mcpDeprecatedAliasesFor,
   mcpDeprecatedSingleReadFor,
   resolveDeprecatedInputAliases,
@@ -23,6 +22,7 @@ import { mapInputRefLeaves } from "./input-ref-path";
 import { NATIVE_CHAT_REF_POLICY } from "./native-chat-ref-policy";
 import type { InputRefParam, RegistryRefFieldMapEntry } from "./ref-field-map";
 import {
+  callInputRefs,
   READ_TOOL_REF_FIELD_MAP,
   WRITE_TOOL_REF_FIELD_MAP,
 } from "./ref-field-map";
@@ -42,24 +42,6 @@ import {
  * external payload keys cannot acquire ref semantics by coincidence and the
  * two directions cannot drift.
  */
-
-/**
- * A list tool's earlier id input holds a ref of the kind its `ids` holds. A
- * call made through it is stored and replayed as the model made it, so the
- * ref is resolved and hydrated where the model wrote it.
- */
-const withEarlierIdInputRef = (
-  toolName: string,
-  inputRefs: readonly InputRefParam[],
-): readonly InputRefParam[] => {
-  const earlierId = mcpDeprecatedSingleReadFor(toolName)?.old;
-  const idsRef = inputRefs.find(
-    ({ param }) => param === `${MCP_LIST_IDS_INPUT}[]`,
-  );
-  return earlierId === undefined || idsRef === undefined
-    ? inputRefs
-    : [...inputRefs, { kind: idsRef.kind, param: earlierId }];
-};
 
 /**
  * Declared input refs per chat-projected registry tool, read and write. Built
@@ -85,7 +67,7 @@ const buildInputRefsByTool = (): ReadonlyMap<
       if (byTool.has(toolName)) {
         panic(`Duplicate chat input ref policy: ${toolName}`);
       }
-      byTool.set(toolName, withEarlierIdInputRef(toolName, entry.inputRefs));
+      byTool.set(toolName, callInputRefs(toolName, entry.inputRefs));
     }
   }
   return byTool;

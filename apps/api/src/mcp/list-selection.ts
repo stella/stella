@@ -79,7 +79,7 @@ const refusal = (
  * one record, so that several are read one call each.
  */
 export const resolveListSelection = ({
-  ids,
+  ids: listedIds,
   detail,
   cursor,
 }: {
@@ -87,6 +87,10 @@ export const resolveListSelection = ({
   detail?: McpListDetailLevel | undefined;
   cursor?: string | undefined;
 }): ListSelection => {
+  // Every ids input is a uuid, which names the same record in either case;
+  // the stored ids, and so the records a full read is matched against, are
+  // lowercase.
+  const ids = listedIds?.map((id) => id.toLowerCase());
   if (ids?.length === 0) {
     return refusal(
       MCP_LIST_IDS_INPUT,

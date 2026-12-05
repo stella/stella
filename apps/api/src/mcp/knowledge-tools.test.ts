@@ -924,6 +924,29 @@ describe("MCP knowledge tools", () => {
     );
   });
 
+  test("a full playbook read pairs its positions with their own updatedAt, not a later listing's", async () => {
+    // The listing this mock serves is newer than the definition the detail
+    // read returns, as when a save lands between the two queries.
+    const { scopedDb } = createPlaybookWriteScopedDb();
+
+    const result = await handleMcpToolCall({
+      args: { ids: [PLAYBOOK_ID], detail: "full" },
+      context: createPlaybookWriteContext(scopedDb),
+      toolName: "list_playbooks",
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(parseToolPayload(result)).toMatchObject({
+      items: [
+        {
+          id: PLAYBOOK_ID,
+          updatedAt: STORED_UPDATED_AT.toISOString(),
+          detail: { updatedAt: STORED_UPDATED_AT.toISOString() },
+        },
+      ],
+    });
+  });
+
   test("save_playbook stores an empty scope as unscoped", async () => {
     const { scopedDb, writes } = createPlaybookWriteScopedDb();
 
