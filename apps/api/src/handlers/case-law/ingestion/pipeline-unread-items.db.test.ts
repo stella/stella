@@ -1122,13 +1122,20 @@ describe("a listed item whose read stays unavailable", () => {
         .set({ ingestionLeaseToken: createSafeId<"caseLawSource">() })
         .where(eq(caseLawSources.id, sourceId));
     };
+    const warn = spyOn(logger, "warn");
     try {
       const stopped = await runSourceCycle(sourceId).then(
         () => undefined,
         (error: unknown) => error,
       );
       expect(stopped).toBeInstanceOf(ConcurrentModificationError);
+      // Nothing calls the stored text unreadable: it was never judged.
+      expect(warn).not.toHaveBeenCalledWith(
+        "case_law.ingestion.canary_stored_text_unreadable",
+        expect.anything(),
+      );
     } finally {
+      warn.mockRestore();
       beforePackRead = undefined;
       await db
         .update(caseLawSources)
