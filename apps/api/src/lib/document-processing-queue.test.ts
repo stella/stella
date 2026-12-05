@@ -230,7 +230,7 @@ describe("OCR derivative durability", () => {
       "const writeOcrSearchablePdfDerivative",
     );
     const stageEnd = queueSource.indexOf(
-      "\nconst markRunCancelled",
+      "\nexport const markRunCancelled",
       stageStart,
     );
     const stageSource = queueSource.slice(stageStart, stageEnd);
@@ -368,7 +368,7 @@ describe("lease heartbeat", () => {
       "const startDocumentProcessingLeaseHeartbeat",
     );
     const heartbeatEnd = queueSource.indexOf(
-      "\nconst readCurrentDocumentSource",
+      "\nexport const readCurrentDocumentSource",
       heartbeatStart,
     );
     const heartbeatSource = queueSource.slice(heartbeatStart, heartbeatEnd);

@@ -16,10 +16,7 @@ import { extractProcuracaoOutputSchema } from "@/api/handlers/contacts/extract-p
 import { dictationCleanupModelOutputSchema } from "@/api/handlers/dictation/cleanup-model";
 import { recordingCleanupModelOutputSchema } from "@/api/handlers/dictation/recording-cleanup-model";
 import { proposedPositionsSchema } from "@/api/handlers/document-reviews/reference-position-normalizer";
-import {
-  generatedSummariesAISchema,
-  suggestionsAIOutputSchema,
-} from "@/api/handlers/entities/placements/suggest";
+import { suggestionsAIOutputSchema } from "@/api/handlers/entities/placements/suggest";
 import { deriveAskSchema } from "@/api/handlers/playbooks/derive-ask";
 import {
   refineSearchOutputSchema,
@@ -44,6 +41,7 @@ import {
 import { proposedPartiesSchema } from "@/api/lib/document-review/parties";
 import { referenceGradeSchema } from "@/api/lib/document-review/reference-grade";
 import { translationSchema as documentTranslationSchema } from "@/api/lib/document-translation/ai";
+import { documentDescriptionOutputSchema } from "@/api/lib/document-understanding/description-layer";
 import { occurrenceRenderingsSchema } from "@/api/lib/docx/ai-field-generator";
 import { factExtractionSchema } from "@/api/lib/lists/generation/fact-extract";
 import { extractionSchema as claimExtractionSchema } from "@/api/lib/lists/verification/claim-extract";
@@ -249,13 +247,6 @@ export const STRUCTURED_OUTPUT_ROLE_FIXTURES: readonly StructuredOutputRoleFixtu
     },
     {
       file: "handlers/entities/placements/suggest.ts",
-      outputSchema: "generatedSummariesAISchema",
-      schema: generatedSummariesAISchema,
-      answer:
-        '{"summaries":[{"entityId":"ent_01","summary":"Lease agreement for office premises with a five-year term and annual indexation.","language":"en"}]}',
-    },
-    {
-      file: "handlers/entities/placements/suggest.ts",
       outputSchema: "suggestionsAIOutputSchema",
       schema: suggestionsAIOutputSchema,
       answer:
@@ -396,6 +387,13 @@ export const STRUCTURED_OUTPUT_ROLE_FIXTURES: readonly StructuredOutputRoleFixtu
       schema: documentTranslationSchema,
       answer:
         '{"items":[{"id":"seg-1","text":"[[stella-translation:r1]]The Buyer shall pay the purchase price within 14 days.[[/stella-translation:r1]]"}]}',
+    },
+    {
+      file: "lib/document-understanding/description-run.ts",
+      outputSchema: "documentDescriptionOutputSchema",
+      schema: documentDescriptionOutputSchema,
+      answer:
+        '{"summary":"Lease of office premises between two companies for five years, with rent indexation and a renewal option.","sections":[{"locator":"1. Premises","line":"Identifies the leased office floor and parking spaces."},{"locator":"page 3","line":"Sets the rent, its annual indexation and the deposit."}],"documentTypeKey":"lease"}',
     },
     {
       file: "lib/docx/ai-field-generator.ts",

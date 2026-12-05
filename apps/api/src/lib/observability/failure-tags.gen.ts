@@ -206,6 +206,8 @@ export const FAILURE_TAGS = [
   "DeletedStyleSetCleanupError",
   "DeliverabilityEventError",
   "DerivativeAdmissionError",
+  "DescriptionGenerationError",
+  "DescriptionSettingsUnreadableError",
   "DesktopRunnerCommandInvalid",
   "DesktopRunnerCommandUnreadable",
   "DesktopRunnerUnavailable",

@@ -7304,6 +7304,7 @@
   "workspaces.importOrganizer.instructionsEmpty": "No custom instructions",
   "workspaces.importOrganizer.instructionsPlaceholder": "e.g. Use English folder names, group by counterparty, prefix dates with year.",
   "workspaces.importOrganizer.instructionsTitle": "AI instructions",
+  "workspaces.importOrganizer.nameOnly": "{count, plural, one {# file judged by name only} other {# files judged by name only}}",
   "workspaces.importOrganizer.newClientHint": "A new contact is created when you apply.",
   "workspaces.importOrganizer.newMatterFromDocuments": "New matter from documents",
   "workspaces.importOrganizer.noChangesToApply": "There are no files or folders to organize.",

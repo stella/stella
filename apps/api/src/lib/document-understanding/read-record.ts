@@ -1,7 +1,7 @@
 /** Server-side read of the document understanding records of one version. */
 
 import { panic } from "better-result";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { documentUnderstandingRecords } from "@/api/db/schema";
@@ -9,6 +9,10 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent } from "@/api/lib/content-encryption";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import {
+  type DocumentDescription,
+  documentDescriptionSchema,
+} from "@/api/lib/document-understanding/description-layer";
 import {
   documentStructureSchema,
   documentUnderstandingLayerState,
@@ -33,29 +37,76 @@ export type DocumentUnderstandingRecord = {
         content: DocumentStructure;
       }
     | { state: "missing" };
-  description: { state: DocumentUnderstandingLayerState };
+  description: DescriptionLayerRead;
   facts: { state: DocumentUnderstandingLayerState };
 };
 
+type DescriptionLayerRead =
+  | {
+      state: Exclude<DocumentUnderstandingLayerState, "missing">;
+      version: number;
+      builtAt: Date;
+      content: DocumentDescription;
+    }
+  | { state: "missing" };
+
 /**
- * The stored structure, decrypted with its organization's key; null when the
- * row has none. A structure that does not decrypt is a failure, not an
- * absence, so it propagates.
+ * A stored layer, decrypted with its organization's key; null when the row
+ * has none. A layer that does not decrypt is a failure, not an absence, so it
+ * propagates.
  */
-const decryptStructure = async (row: {
-  organizationId: SafeId<"organization">;
-  structureCiphertext: Buffer | null;
-  structureIv: Buffer | null;
-}): Promise<unknown> => {
-  if (row.structureCiphertext === null || row.structureIv === null) {
+const decryptLayer = async (
+  organizationId: SafeId<"organization">,
+  ciphertext: Buffer | null,
+  iv: Buffer | null,
+): Promise<unknown> => {
+  if (ciphertext === null || iv === null) {
     return null;
   }
-  const plaintext = await decryptContent(
-    row.organizationId,
-    row.structureCiphertext,
-    row.structureIv,
+  return JSON.parse(await decryptContent(organizationId, ciphertext, iv));
+};
+
+/**
+ * The description layer as read: a decrypted description that no longer
+ * matches its schema reads as missing rather than reaching a consumer.
+ */
+const readDescriptionLayer = async (row: {
+  organizationId: SafeId<"organization">;
+  descriptionCiphertext: Buffer | null;
+  descriptionIv: Buffer | null;
+  descriptionVersion: number | null;
+  descriptionBuiltAt: Date | null;
+}): Promise<DescriptionLayerRead> => {
+  const parsed = v.safeParse(
+    documentDescriptionSchema,
+    await decryptLayer(
+      row.organizationId,
+      row.descriptionCiphertext,
+      row.descriptionIv,
+    ),
   );
-  return JSON.parse(plaintext);
+  const state = documentUnderstandingLayerState("description", {
+    hasContent: parsed.success,
+    version: row.descriptionVersion,
+  });
+  return state !== "missing" &&
+    parsed.success &&
+    row.descriptionVersion !== null &&
+    row.descriptionBuiltAt !== null
+    ? {
+        state,
+        version: row.descriptionVersion,
+        builtAt: row.descriptionBuiltAt,
+        content: parsed.output,
+      }
+    : { state: "missing" };
+};
+
+const descriptionColumns = {
+  descriptionBuiltAt: documentUnderstandingRecords.descriptionBuiltAt,
+  descriptionCiphertext: documentUnderstandingRecords.descriptionCiphertext,
+  descriptionIv: documentUnderstandingRecords.descriptionIv,
+  descriptionVersion: documentUnderstandingRecords.descriptionVersion,
 };
 
 /**
@@ -77,8 +128,7 @@ export const readDocumentUnderstandingRecords = async ({
   const read = await readBounded(
     tx
       .select({
-        hasDescription: sql<boolean>`${documentUnderstandingRecords.descriptionCiphertext} IS NOT NULL`,
-        descriptionVersion: documentUnderstandingRecords.descriptionVersion,
+        ...descriptionColumns,
         hasFacts: sql<boolean>`${documentUnderstandingRecords.factsCiphertext} IS NOT NULL`,
         factsVersion: documentUnderstandingRecords.factsVersion,
         fieldId: documentUnderstandingRecords.fieldId,
@@ -110,7 +160,11 @@ export const readDocumentUnderstandingRecords = async ({
     rows.map(async (row): Promise<DocumentUnderstandingRecord> => {
       const parsed = v.safeParse(
         documentStructureSchema,
-        await decryptStructure(row),
+        await decryptLayer(
+          row.organizationId,
+          row.structureCiphertext,
+          row.structureIv,
+        ),
       );
       const state = documentUnderstandingLayerState("structure", {
         hasContent: parsed.success,
@@ -135,12 +189,7 @@ export const readDocumentUnderstandingRecords = async ({
         sourceFileId: row.sourceFileId,
         sourceSha256Hex: row.sourceSha256Hex,
         structure,
-        description: {
-          state: documentUnderstandingLayerState("description", {
-            hasContent: row.hasDescription,
-            version: row.descriptionVersion,
-          }),
-        },
+        description: await readDescriptionLayer(row),
         facts: {
           state: documentUnderstandingLayerState("facts", {
             hasContent: row.hasFacts,
@@ -149,5 +198,78 @@ export const readDocumentUnderstandingRecords = async ({
         },
       };
     }),
+  );
+};
+
+export type DocumentDescriptionRead = {
+  entityId: SafeId<"entity">;
+  entityVersionId: SafeId<"entityVersion">;
+  fieldId: SafeId<"field">;
+  sourceFileId: string;
+  sourceSha256Hex: string;
+  workspaceId: SafeId<"workspace">;
+  description: DescriptionLayerRead;
+};
+
+/**
+ * The description layers of several entity versions of one workspace, read
+ * through the caller's scoped transaction. A version without a record has no
+ * row here.
+ */
+export const readDocumentDescriptions = async ({
+  entityVersionIds,
+  tx,
+  workspaceId,
+}: {
+  entityVersionIds: readonly SafeId<"entityVersion">[];
+  tx: Pick<Transaction, "select">;
+  workspaceId: SafeId<"workspace">;
+}): Promise<DocumentDescriptionRead[]> => {
+  if (entityVersionIds.length === 0) {
+    return [];
+  }
+  const read = await readBounded(
+    tx
+      .select({
+        ...descriptionColumns,
+        entityId: documentUnderstandingRecords.entityId,
+        entityVersionId: documentUnderstandingRecords.entityVersionId,
+        fieldId: documentUnderstandingRecords.fieldId,
+        organizationId: documentUnderstandingRecords.organizationId,
+        sourceFileId: documentUnderstandingRecords.sourceFileId,
+        sourceSha256Hex: documentUnderstandingRecords.sourceSha256Hex,
+        workspaceId: documentUnderstandingRecords.workspaceId,
+      })
+      .from(documentUnderstandingRecords)
+      .where(
+        and(
+          eq(documentUnderstandingRecords.workspaceId, workspaceId),
+          inArray(
+            documentUnderstandingRecords.entityVersionId,
+            entityVersionIds,
+          ),
+        ),
+      )
+      .orderBy(
+        asc(documentUnderstandingRecords.entityVersionId),
+        asc(documentUnderstandingRecords.fieldId),
+      ),
+    // At most one row per field of each version.
+    entityVersionIds.length * LIMITS.propertiesCount,
+  );
+  const rows =
+    read.type === "complete"
+      ? read.rows
+      : panic("Versions hold more records than they have fields");
+  return await Promise.all(
+    rows.map(async (row): Promise<DocumentDescriptionRead> => ({
+      entityId: row.entityId,
+      entityVersionId: row.entityVersionId,
+      fieldId: row.fieldId,
+      sourceFileId: row.sourceFileId,
+      sourceSha256Hex: row.sourceSha256Hex,
+      workspaceId: row.workspaceId,
+      description: await readDescriptionLayer(row),
+    })),
   );
 };
