@@ -3312,6 +3312,16 @@
   {
     "schema": "public",
     "table": "chat_message_rewrites",
+    "policy": "chat_message_rewrite_owner",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('chat_message_rewrites'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('chat_message_rewrites'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "chat_message_rewrites",
     "policy": "chat_message_rewrite_select",
     "command": "SELECT",
     "roles": ["stella"],
