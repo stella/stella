@@ -303,7 +303,7 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
           <script nonce={nonce} src="/handoff-init.js" />
           <script nonce={nonce} src="/prepaint-init.js" />
           {bootSessionScript === undefined ? null : (
-            <script nonce={nonce} {...bootSessionScript} />
+            <script async nonce={nonce} {...bootSessionScript} />
           )}
         </head>
         <body>

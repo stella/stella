@@ -52,7 +52,11 @@ globalThis.fetch = Object.assign(
 
 afterEach(() => {
   discardBootPrefetch();
+  // Each test is a fresh document.
+  globalThis.stellaBootSession = undefined;
   globalThis.hasStellaHandoff = undefined;
+  globalThis.takeStellaHandoff = undefined;
+  globalThis.location.hash = "";
   sent = [];
   respond = async () => await Promise.resolve(Response.json(SESSION));
 });
@@ -80,11 +84,23 @@ const dataset = (props: Record<string, string>) =>
     ),
   );
 
-/** Runs the document's script as the browser would, after handoff-init.js. */
-const runDocumentScript = () => {
+const HANDOFF_SCRIPT = readFileSync(
+  path.join(import.meta.dir, "..", "public", "handoff-init.js"),
+  "utf-8",
+);
+
+type DocumentReadyState = "loading" | "interactive" | "complete";
+
+/**
+ * Runs the document's async script as the browser would: during parsing at
+ * boot, or after the document has loaded when React inserts it on a client
+ * navigation.
+ */
+const runDocumentScript = (readyState: DocumentReadyState = "loading") => {
   runInNewContext(SCRIPT, {
     window: globalThis,
     document: {
+      readyState,
       currentScript: {
         dataset: dataset(
           bootSessionScriptProps({
@@ -96,9 +112,19 @@ const runDocumentScript = () => {
     },
     fetch: globalThis.fetch,
     AbortController,
+    URLSearchParams,
     setTimeout,
     clearTimeout,
   });
+};
+
+const runHandoffScript = () => {
+  runInNewContext(HANDOFF_SCRIPT, { window: globalThis, URL, URLSearchParams });
+};
+
+const pendingRead = () => {
+  const state = globalThis.stellaBootSession;
+  return state?.status === "pending" ? state : undefined;
 };
 
 /** The parts of a request the network sees. */
@@ -117,11 +143,13 @@ const onTheWire = ({ url, init }: SentRequest) => ({
 
 describe("boot session read", () => {
   test("the document sends the auth client's own session request", async () => {
-    await fetchSession();
     runDocumentScript();
+    // A later document whose script did not run: the client sends its own.
+    globalThis.stellaBootSession = undefined;
+    await fetchSession();
 
     expect(sent).toHaveLength(2);
-    const [client, early] = sent.map(onTheWire);
+    const [early, client] = sent.map(onTheWire);
     expect(early).toEqual(client);
     expect(early?.credentials).toBe("include");
   });
@@ -135,6 +163,32 @@ describe("boot session read", () => {
     expect(sent).toHaveLength(2);
   });
 
+  test("a read before the script ran sends its own request at once, and the late script sends nothing", async () => {
+    expect((await fetchSession())?.user.id).toBe(SESSION.user.id);
+    expect(sent).toHaveLength(1);
+
+    runDocumentScript();
+    expect(sent).toHaveLength(1);
+    expect(pendingRead()).toBeUndefined();
+  });
+
+  test("the script inserted again on a client navigation sends nothing", async () => {
+    runDocumentScript();
+    await fetchSession();
+    expect(sent).toHaveLength(1);
+
+    runDocumentScript("complete");
+    runDocumentScript("interactive");
+    expect(sent).toHaveLength(1);
+  });
+
+  test("the script sends nothing once parsing has ended, even before any read", () => {
+    runDocumentScript("interactive");
+
+    expect(sent).toHaveLength(0);
+    expect(globalThis.stellaBootSession).toBeUndefined();
+  });
+
   test("a failed early read falls back to the session request", async () => {
     respond = async () => {
       respond = async () => await Promise.resolve(Response.json(SESSION));
@@ -146,17 +200,20 @@ describe("boot session read", () => {
     expect(sent).toHaveLength(2);
   });
 
-  test("a pending handoff sends nothing", () => {
-    globalThis.hasStellaHandoff = () => true;
+  test("a pending handoff sends nothing, before or after handoff-init.js runs", () => {
+    globalThis.location.hash = "#sh=handoff-code";
+    runDocumentScript();
+    runHandoffScript();
     runDocumentScript();
 
+    expect(globalThis.hasStellaHandoff?.()).toBe(true);
     expect(sent).toHaveLength(0);
     expect(globalThis.stellaBootSession).toBeUndefined();
   });
 
   test("a cookie-cache bypass sends its own request and voids the early read", async () => {
     runDocumentScript();
-    const early = globalThis.stellaBootSession;
+    const early = pendingRead();
 
     await fetchSession({ bypassCookieCache: true });
     expect(sent).toHaveLength(2);
@@ -183,6 +240,13 @@ describe("boot session read", () => {
     answerEarly?.(Response.json(SESSION));
 
     expect(await reading).toBeNull();
+  });
+
+  test("an auth mutation before the script runs keeps it from sending", () => {
+    discardBootPrefetch();
+    runDocumentScript();
+
+    expect(sent).toHaveLength(0);
   });
 
   test("public documents and a cross-origin auth API start no read", () => {

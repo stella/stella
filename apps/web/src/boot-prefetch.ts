@@ -5,10 +5,17 @@
  * anything, and the auth client sends it only once the entry, the client
  * runtime and the auth modules have loaded one after another. The root
  * document therefore runs `public/session-prefetch-init.js` (an external
- * script: the CSP admits no inline one), which sends the auth client's own
- * session request from the document head and leaves it in
- * `globalThis.stellaBootSession`. The auth client's `customFetchImpl` (see
+ * async script: the CSP admits no inline one, and it must not hold the
+ * parser), which sends the auth client's own session request and leaves it
+ * in `globalThis.stellaBootSession`. The auth client's `customFetchImpl` (see
  * `lib/auth-client.ts`) hands that response to the first session read.
+ *
+ * The script acts only once per document, before the application reads the
+ * session: while the parser still runs (`document.readyState === "loading"`)
+ * and while `stellaBootSession` is unset. The first session read and every
+ * auth mutation close it, so the script arriving late, or React inserting it
+ * again on a client navigation (React 19 executes an inserted async script),
+ * sends nothing. A read that finds no early request sends its own.
  *
  * Staleness guards:
  * - same request only: the early read is used only by a session read for the
@@ -18,8 +25,9 @@
  *   still waiting on it; the auth client calls it for every non-GET auth
  *   request (sign-in, sign-out, organization switch).
  * - never on public server-rendered documents: their responses are anonymous
- *   and shareable, and a pending sign-in handoff (`handoff-init.js`) changes
- *   the session first, so the script sends nothing then.
+ *   and shareable, and a pending sign-in handoff changes the session first,
+ *   so the script sends nothing then, whether or not `handoff-init.js` has
+ *   run yet (an async script may run first).
  */
 import { panic } from "better-result";
 
@@ -41,14 +49,20 @@ const BOOT_SESSION_SCRIPT = "/session-prefetch-init.js";
 type BootSessionOutcome =
   { type: "response"; response: Response } | { type: "failed"; error: unknown };
 
-type BootSessionRead = {
-  url: string;
-  controller: AbortController;
-  outcome: Promise<BootSessionOutcome>;
-};
+/** Unset until the script sends the read or the application closes it. */
+type BootSessionState =
+  | {
+      status: "pending";
+      url: string;
+      controller: AbortController;
+      outcome: Promise<BootSessionOutcome>;
+    }
+  | { status: "closed" };
+
+const CLOSED = { status: "closed" } as const satisfies BootSessionState;
 
 declare global {
-  var stellaBootSession: BootSessionRead | undefined;
+  var stellaBootSession: BootSessionState | undefined;
 }
 
 /** The auth client's session read for an auth base URL. */
@@ -107,12 +121,15 @@ const requestUrl = (input: string | URL | Request): URL =>
 export const takeBootPrefetch = async (
   input: string | URL | Request,
 ): Promise<Response | null> => {
-  const early = globalThis.stellaBootSession;
   const url = requestUrl(input);
-  if (early === undefined || !url.pathname.endsWith(SESSION_READ_PATH)) {
+  if (!url.pathname.endsWith(SESSION_READ_PATH)) {
     return null;
   }
-  globalThis.stellaBootSession = undefined;
+  const early = globalThis.stellaBootSession;
+  globalThis.stellaBootSession = CLOSED;
+  if (early === undefined || early.status === "closed") {
+    return null;
+  }
   if (url.href !== requestUrl(early.url).href) {
     early.controller.abort();
     return null;
@@ -145,8 +162,11 @@ export const takeBootPrefetch = async (
  *  response can never satisfy a post-mutation read. */
 export const discardBootPrefetch = (): void => {
   generation += 1;
-  globalThis.stellaBootSession?.controller.abort();
-  globalThis.stellaBootSession = undefined;
+  const early = globalThis.stellaBootSession;
+  if (early?.status === "pending") {
+    early.controller.abort();
+  }
+  globalThis.stellaBootSession = CLOSED;
 };
 
 /**
