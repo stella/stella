@@ -202,7 +202,7 @@ const writeLibraryUses = async ({
   userId,
   uses,
 }: RecordLibraryUsesOptions): Promise<void> => {
-  // audit: skip - usage bookkeeping of an operation its caller audits
+  // audit: skip - bookkeeping inside template fill, skill read and playbook run, which write their own audit events
   const resolved = resolvedItemsQuery(organizationId, uses);
   if (resolved === null) {
     return;

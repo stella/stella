@@ -5749,6 +5749,7 @@
   "settings.organization.auditResourceKinds.legal_list_verification": "legal list verification",
   "settings.organization.auditResourceKinds.legal_resolve": "legal reference lookup",
   "settings.organization.auditResourceKinds.legislation_matter_link": "legislation matter link",
+  "settings.organization.auditResourceKinds.library_usage": "library usage",
   "settings.organization.auditResourceKinds.machine_api_key": "machine API key",
   "settings.organization.auditResourceKinds.mcp_connection": "MCP connection",
   "settings.organization.auditResourceKinds.mcp_gateway_tool": "MCP gateway tool",

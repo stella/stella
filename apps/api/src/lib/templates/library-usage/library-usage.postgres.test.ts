@@ -6,6 +6,7 @@ import { parseTimeZoneId } from "@stll/time";
 import { organization, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import {
+  auditLogs,
   BUILT_IN_STYLE_USAGE_ITEM_ID,
   libraryUsageEvents,
   libraryUsageItems,
@@ -15,6 +16,7 @@ import {
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { deleteLibraryUsage } from "@/api/lib/account-deletion-steps";
+import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
@@ -549,6 +551,32 @@ describe.skipIf(!enabled)("library usage", () => {
       expect(
         (await usesOf(orgB, OTHER_ORG_TEMPLATE)).map(({ userId }) => userId),
       ).toEqual([carol]);
+      // One audit event per organization: a count and the account, no item or
+      // operation identifiers.
+      const erasureAudits = await db
+        .select({
+          organizationId: auditLogs.organizationId,
+          resourceId: auditLogs.resourceId,
+          metadata: auditLogs.metadata,
+        })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.resourceType, AUDIT_RESOURCE_TYPE.LIBRARY_USAGE),
+            inArray(auditLogs.organizationId, [orgA, orgB]),
+          ),
+        );
+      expect(erasureAudits).toHaveLength(2);
+      expect(erasureAudits).toContainEqual({
+        organizationId: orgA,
+        resourceId: bob,
+        metadata: { operation: "account-deletion", useCount: 2 },
+      });
+      expect(erasureAudits).toContainEqual({
+        organizationId: orgB,
+        resourceId: bob,
+        metadata: { operation: "account-deletion", useCount: 1 },
+      });
       // The erasure marks the items due; the next recount drops Bob.
       expect((await countsOf(orgA, NDA))?.refreshDueAt).not.toBeNull();
       await recount(orgA, NDA, NOW);

@@ -115,6 +115,7 @@ import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   createBackgroundAuditRecorder,
+  libraryUsageAuditEvent,
   recordAuditGroups,
   searchHistoryAuditEvent,
 } from "@/api/lib/audit-log";
@@ -1860,19 +1861,50 @@ export const deleteLibraryUsage = async (
   tx: Transaction,
   currentUserId: SafeId<"user">,
 ): Promise<void> => {
-  // audit: skip - the account deletion request records this erasure
   await tx.execute(sql`
-    WITH erased AS (
-      DELETE FROM ${libraryUsageEvents}
-      WHERE user_id = ${currentUserId}
-      RETURNING organization_id, item_kind, item_id
-    )
     UPDATE ${libraryUsageItems} AS item
     SET refresh_due_at = LEAST(COALESCE(item.refresh_due_at, now()), now())
-    FROM (SELECT DISTINCT organization_id, item_kind, item_id FROM erased) AS erased
-    WHERE item.organization_id = erased.organization_id
-      AND item.item_kind = erased.item_kind
-      AND item.item_id = erased.item_id`);
+    WHERE EXISTS (
+      SELECT 1 FROM ${libraryUsageEvents} AS used
+      WHERE used.user_id = ${currentUserId}
+        AND used.organization_id = item.organization_id
+        AND used.item_kind = item.item_kind
+        AND used.item_id = item.item_id)`);
+  const erased = tx
+    .$with("erased")
+    .as(
+      tx
+        .delete(libraryUsageEvents)
+        .where(eq(libraryUsageEvents.userId, currentUserId))
+        .returning({ organizationId: libraryUsageEvents.organizationId }),
+    );
+  const groups = (
+    await tx
+      .with(erased)
+      .select({
+        organizationId: erased.organizationId,
+        useCount: count(),
+      })
+      .from(erased)
+      .groupBy(erased.organizationId)
+  ).map((group) => ({
+    bindings: {
+      organizationId: group.organizationId,
+      workspaceId: null,
+      userId: currentUserId,
+      execution: {
+        performer: { type: "user" as const, id: currentUserId },
+        trigger: { type: "system" as const, source: "account_deletion" },
+      },
+    },
+    events: [
+      libraryUsageAuditEvent({
+        resourceId: currentUserId,
+        useCount: group.useCount,
+      }),
+    ],
+  }));
+  await recordAuditGroups({ tx, groups });
 };
 
 export type RecordAccountDeletionRequestParams = {
