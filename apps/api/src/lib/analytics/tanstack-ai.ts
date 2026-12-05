@@ -43,6 +43,7 @@ import {
 import { sanitizeHandoffDiagnosticText } from "@/api/lib/errors/handoff-diagnostics";
 import {
   deadlineCutOf,
+  isGenerationDeadline,
   ModelRunError,
 } from "@/api/lib/errors/provider-call-error";
 import {
@@ -277,6 +278,16 @@ type TanStackAIAnalyticsProps = {
   clock?: { monotonic: () => number } | undefined;
 };
 
+/** A request its signal ended before its first send. */
+export type UnsentAbort = {
+  /** What the request ended with, as its caller receives it. */
+  failure: unknown;
+  /** The reason its signal fired with. */
+  reason: unknown;
+  /** The request, opened before its model resolved. */
+  request: ProviderRequestIdentity;
+};
+
 export type TanStackAIAnalyticsCallbacks = {
   /** Shared attribution for nested non-generative model calls. */
   readonly usageMetering?: AIUsageMetering | undefined;
@@ -293,10 +304,10 @@ export type TanStackAIAnalyticsCallbacks = {
   middlewareFor: (attempt: ProviderAttempt) => ChatMiddleware;
   captureError: (error: unknown) => void;
   /**
-   * A request `signal` ended before its first send, with `failure`: the
-   * request's one end. A later `captureError` of `failure` records nothing.
+   * A request its signal ended before its first send: its one end. A later
+   * `captureError` of the failure records nothing.
    */
-  captureUnsentAbort: (failure: unknown, signal: AbortSignal) => void;
+  captureUnsentAbort: (abort: UnsentAbort) => void;
   /**
    * A generation a member's computer answered through its own harness
    * subscription: recorded with provider `desktop:<harness>` and no managed
@@ -577,12 +588,14 @@ type CallbacksFamily = {
 type FamilyRequests = {
   readonly owned: WeakSet<ProviderRequestIdentity>;
   /**
-   * The reasons served requests were aborted with, recorded as their signal
-   * fires while a send of theirs is open. A deadline or cancellation error
-   * carries the reason, not a request: it is theirs when it carries one of
-   * these, though the deadline rejected before any of them ended.
+   * The generation deadlines (`isGenerationDeadline`) that cut served
+   * requests, recorded as their signal fires while a send of theirs is open.
+   * The deadline error a caller's catch reports names no request, only that
+   * deadline; each generation mints its own, so the error is that
+   * generation's, whose requests recorded their own ends. No other abort
+   * reason stands in for a request: a caller's signal can be shared.
    */
-  readonly abortReasons: WeakSet<object>;
+  readonly generationDeadlines: WeakSet<object>;
   /**
    * When each served request's first send opened. A request's terminal
    * latency runs from there, however long the callbacks lived before it.
@@ -966,29 +979,25 @@ const createFamilyMember = (
   };
 
   // Whether a caller's catch records `failure`: false when a request the
-  // family serves owns it, by name (its scope, its hook, or an error derived
-  // from them) or by the abort reason it carries. A failure the catch
-  // records opens a request that sent nothing, so a second report of it, or
-  // of an error wrapping it, records nothing more.
+  // family serves owns it. A failure that names its request (its scope, its
+  // hook, or an error derived from them) is decided by that request alone;
+  // one that names none is a generation's deadline error, owned when that
+  // deadline cut a served request. A failure the catch records opens a
+  // request that sent nothing, so a second report of it, or of an error
+  // wrapping it, records nothing more.
   const claimCaughtFailure = (failure: unknown): boolean => {
-    const { owned, abortReasons } = family.requests;
+    const { owned, generationDeadlines } = family.requests;
     const request = providerRequestOf(failure);
     if (
-      (request !== undefined && owned.has(request)) ||
-      failureCauses(failure).some((cause) => abortReasons.has(cause))
+      request === undefined
+        ? failureCauses(failure).some((cause) => generationDeadlines.has(cause))
+        : owned.has(request)
     ) {
       return false;
     }
     const unsent = unsentProviderRequest();
     bindFailureToRequest(failure, unsent);
     owned.add(unsent);
-    // The deadline it reports may also end its request where that request
-    // records it (`captureUnsentAbort`): that request is this one.
-    for (const cause of failureCauses(failure)) {
-      if (deadlineCutOf(cause) !== null) {
-        abortReasons.add(cause);
-      }
-    }
     return true;
   };
 
@@ -1067,11 +1076,11 @@ const createFamilyMember = (
   };
 
   // Registers a send of a request this family serves: its request records
-  // its end from its scope, and the reason its signal fires with while the
-  // send is open names that request for a caller's catch. Nothing outlives
-  // the send's verdict.
+  // its end from its scope, and a generation deadline that cuts the send
+  // names its generation for a caller's catch. Nothing outlives the send's
+  // verdict.
   const serveSend = (attempt: ProviderAttempt, send: SendRecord) => {
-    const { owned, abortReasons, startedAt } = family.requests;
+    const { owned, generationDeadlines, startedAt } = family.requests;
     owned.add(attempt.request);
     if (!startedAt.has(attempt.request)) {
       startedAt.set(attempt.request, monotonic());
@@ -1079,8 +1088,8 @@ const createFamilyMember = (
     const signal = attempt.request.abortSignal;
     const recordReason = () => {
       const reason: unknown = signal?.reason;
-      if (typeof reason === "object" && reason !== null) {
-        abortReasons.add(reason);
+      if (isGenerationDeadline(reason)) {
+        generationDeadlines.add(reason);
       }
     };
     if (signal?.aborted === true) {
@@ -1266,19 +1275,18 @@ const createFamilyMember = (
     captureRequestFailed(properties, { failure_origin: "outside_run" });
   };
 
-  // A request its signal ended before its first send (while its model
-  // resolved). It records its one end here: a deadline fails it as a caller's
-  // catch would, any other abort cancels it after no sends. `failure` then
-  // names the request, so a catch reporting it, or the deadline that carries
-  // the same reason, records nothing more.
-  const captureUnsentAbort = (failure: unknown, signal: AbortSignal) => {
-    if (!claimCaughtFailure(failure)) {
+  // `request` ended, with `failure`, as its signal fired with `reason` before
+  // its first send (while its model resolved). It records its one end here:
+  // a deadline fails it as a caller's catch would, any other abort cancels it
+  // after no sends. `failure` then names `request`, so a catch reporting it
+  // records nothing more; another request on the same signal records its own.
+  const captureUnsentAbort = ({ failure, reason, request }: UnsentAbort) => {
+    const { owned } = family.requests;
+    if (owned.has(request)) {
       return;
     }
-    const reason: unknown = signal.reason;
-    if (typeof reason === "object" && reason !== null) {
-      family.requests.abortReasons.add(reason);
-    }
+    owned.add(request);
+    bindFailureToRequest(failure, request);
     if (deadlineCutOf(reason) !== null) {
       recordUnsentFailure(failure);
       return;
@@ -1781,7 +1789,7 @@ export const createTanStackAIAnalyticsCallbacks = ({
       analytics,
       requests: {
         owned: new WeakSet(),
-        abortReasons: new WeakSet(),
+        generationDeadlines: new WeakSet(),
         startedAt: new WeakMap(),
       },
     },

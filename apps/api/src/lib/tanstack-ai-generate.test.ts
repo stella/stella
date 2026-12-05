@@ -5290,6 +5290,147 @@ describe("a model request's failure is recorded once, after its last send", () =
     },
   );
 
+  // A streamed request whose model resolves when the test says, on `signal`.
+  const resolvingRequest = (
+    family: TanStackAIAnalyticsCallbacks,
+    signal: AbortSignal,
+  ) => {
+    const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const outcome = settle(
+      async () =>
+        await Array.fromAsync(
+          streamTanStackTextForTask({
+            ...TEXT_REQUEST,
+            abortSignal: signal,
+            analytics: family,
+            resolveTextModel: async () => await model.promise,
+          }),
+        ),
+    );
+    return {
+      resolve: async () => {
+        model.resolve(testModel);
+        return failureOf(await outcome);
+      },
+    };
+  };
+
+  // Requests that share callbacks and one signal are still separate
+  // requests: each records its own end, and reporting their failures again
+  // records nothing more.
+  test("requests cancelled on one signal before their sends each record their end", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    const first = resolvingRequest(family, controller.signal);
+    const second = resolvingRequest(family, controller.signal);
+
+    controller.abort(new DOMException("The caller left", "AbortError"));
+    const failures = [await first.resolve(), await second.resolve()];
+    for (const failure of [...failures, ...failures]) {
+      family.captureError(failure);
+    }
+
+    expect(requestEvents()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 0 },
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 0 },
+    ]);
+  });
+
+  test.each(["in order", "in reverse"] as const)(
+    "requests one deadline cuts before their sends each record their end, resolved %s",
+    async (order) => {
+      const family = requestAnalytics();
+      const controller = new AbortController();
+      const requests = [
+        resolvingRequest(family, controller.signal),
+        resolvingRequest(family, controller.signal),
+      ];
+
+      controller.abort(deadlineReason());
+      for (const request of order === "in order"
+        ? requests
+        : requests.toReversed()) {
+        family.captureError(await request.resolve());
+      }
+
+      expect(requestEvents()).toEqual([
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          failure_origin: "outside_run",
+        },
+        {
+          event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+          failure_origin: "outside_run",
+        },
+      ]);
+    },
+  );
+
+  // One request is sending as the shared signal fires, the other is still
+  // resolving its model: the abort the sent request saw is not the other's
+  // end.
+  test("a sent and an unsent request cancelled on one signal each record their end", async () => {
+    const family = requestAnalytics();
+    const controller = new AbortController();
+    const unsent = resolvingRequest(family, controller.signal);
+    queueRun(cancelledTextRun(["Hel"], controller));
+
+    const sent = await settle(
+      async () =>
+        await generateTextForTestModel({
+          ...TEXT_REQUEST,
+          abortSignal: controller.signal,
+          analytics: family,
+        }),
+    );
+    family.captureError(failureOf(sent));
+    family.captureError(await unsent.resolve());
+
+    expect(requestEvents()).toEqual([
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 1 },
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled, attempts: 0 },
+    ]);
+    expect(providerRequests).toHaveLength(1);
+  });
+
+  // A generation's own deadline rejects its caller while its model still
+  // resolves: the caller's catch records the end, and the resolution that
+  // arrives later records nothing more.
+  test("a generation deadline before any send records one end, however late its model resolves", async () => {
+    const family = requestAnalytics();
+    const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+    const resolved = Promise.withResolvers<undefined>();
+
+    const outcome = await settle(
+      async () =>
+        await generateTanStackTextForTask({
+          ...TEXT_REQUEST,
+          analytics: family,
+          deadlineMs: 40,
+          resolveTextModel: async () => {
+            const resolvedModel = await model.promise;
+            resolved.resolve(undefined);
+            return resolvedModel;
+          },
+        }),
+    );
+    family.captureError(failureOf(outcome));
+    model.resolve(testModel);
+    await resolved.promise;
+    // The rest of the late resolution is promise work only.
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect(providerRequests).toHaveLength(0);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "outside_run",
+      },
+    ]);
+  });
+
   // A send's answer took long by the request's clock: its request completes
   // after that time, while the model call's own record keeps the call's.
   test("a completed request's latency runs from its own start", async () => {

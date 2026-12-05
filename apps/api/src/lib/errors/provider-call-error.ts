@@ -330,6 +330,17 @@ export class ModelDeadlineExceededError extends HandlerError {
   }
 }
 
+/** The label of the deadline `withGenerationDeadline` bounds a generation by. */
+export const GENERATION_DEADLINE_LABEL = "model generation deadline";
+
+/**
+ * Whether `reason` is a generation's own deadline (`withGenerationDeadline`).
+ * Each generation mints its own, so it names that generation alone, where a
+ * caller's signal and its reason can be shared by many requests.
+ */
+export const isGenerationDeadline = (reason: unknown): reason is TimeoutError =>
+  TimeoutError.is(reason) && reason.label === GENERATION_DEADLINE_LABEL;
+
 /**
  * The deadline a run's abort reason names, or null for any other abort (its
  * caller's cancellation). Both timers a run's signal can carry count: the

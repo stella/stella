@@ -32,7 +32,7 @@ import type {
   ReasoningEffort,
 } from "@stll/ai-catalog";
 import { sleep } from "@stll/concurrency/sleep";
-import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
+import { withTimeout } from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
@@ -92,6 +92,7 @@ import type {
 } from "@/api/lib/chat/tanstack-chat-runtime";
 import {
   deadlineCutOf,
+  isGenerationDeadline,
   ModelDeadlineExceededError,
   ModelOutputIncompleteError,
   ModelOutputInvalidError,
@@ -101,7 +102,10 @@ import {
   PROVIDER_CALL_ERROR_MESSAGE,
   ProviderCallError,
 } from "@/api/lib/errors/provider-call-error";
-import type { ModelRunFinish } from "@/api/lib/errors/provider-call-error";
+import type {
+  GENERATION_DEADLINE_LABEL,
+  ModelRunFinish,
+} from "@/api/lib/errors/provider-call-error";
 import {
   createProviderCallError,
   providerFailureKind,
@@ -112,6 +116,7 @@ import {
   derivedFailure,
   type ProviderRequest,
   streamProviderRequest,
+  unsentProviderRequest,
   withProviderRequest,
 } from "@/api/lib/errors/provider-request";
 import { providerRetryDelay } from "@/api/lib/errors/provider-retry-policy";
@@ -325,29 +330,36 @@ const cancelledGenerationError = (
     "generation_cancelled",
   );
 
+// The label `isGenerationDeadline` recognizes; the type binds the two.
+const DEADLINE_LABEL =
+  "model generation deadline" satisfies typeof GENERATION_DEADLINE_LABEL;
+
 // The model a request dispatches to. A signal that fires while it resolves
 // ends the request there, before any send opens, as its reason says: a
 // deadline fails it, any other abort cancels it. The request records that
-// end itself; a send would record a second one.
+// end under its own identity; a send would record a second one. A
+// generation's own deadline has already rejected its caller, whose catch
+// records the end.
 const resolveDispatchModel = async (
   options: ResolveTextModelOptions &
     Pick<GenerateTanStackBaseOptions, "analytics" | "resolveTextModel">,
   abortSignal: AbortSignal | undefined,
 ): Promise<ResolvedTanStackTextModel> => {
+  const request = unsentProviderRequest();
   const model = await (options.resolveTextModel ?? resolveTanStackTextModel)(
     options,
   );
   if (abortSignal?.aborted === true) {
+    const reason: unknown = abortSignal.reason;
     const failure =
-      deadlineCutOf(abortSignal.reason) ??
-      cancelledGenerationError(abortSignal);
-    options.analytics?.captureUnsentAbort(failure, abortSignal);
+      deadlineCutOf(reason) ?? cancelledGenerationError(abortSignal);
+    if (!isGenerationDeadline(reason)) {
+      options.analytics?.captureUnsentAbort({ failure, reason, request });
+    }
     throw failure;
   }
   return model;
 };
-
-const GENERATION_DEADLINE_LABEL = "model generation deadline";
 
 /**
  * Bounds a whole generation, model resolution included, by its caller's
@@ -385,19 +397,17 @@ export const withGenerationDeadline = async <T>(
               : AbortSignal.any([abortSignal, deadlineSignal]),
             deadlineAt,
           ),
-        { label: GENERATION_DEADLINE_LABEL, timeoutMs: deadlineMs },
+        { label: DEADLINE_LABEL, timeoutMs: deadlineMs },
       ),
     catch: (error: unknown) => error,
   });
   if (Result.isOk(settled)) {
     return settled.value;
   }
-  if (
-    TimeoutError.is(settled.error) &&
-    settled.error.label === GENERATION_DEADLINE_LABEL
-  ) {
-    // The cause is the reason the runs it cut were aborted with: a caller's
-    // report of this failure names the request those runs belong to.
+  if (isGenerationDeadline(settled.error)) {
+    // The cause is this generation's own deadline, which the runs it cut
+    // were aborted with: a caller's report of this failure is this
+    // generation's.
     throw new ModelDeadlineExceededError({ cause: settled.error, deadlineMs });
   }
   throw settled.error;
