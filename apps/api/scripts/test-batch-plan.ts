@@ -45,13 +45,6 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   // 1440 MB on Linux, and sharing with corpus-index-projection-publish-fence
   // reached 2660 MB against the 2560 MB cap.
   "src/lib/legal-search/corpus-index-projection-served-copy-legacy.db.test.ts",
-  // Its https public address reaches process-wide auth state, which outlives
-  // the file's configuration restore.
-  "src/lib/oauth-native-client-documents.db.test.ts",
-  // Set the corpus storage mode before the environment is read; the batch
-  // planner's module-scope check does not see the test-state `setEnv` call.
-  "src/handlers/case-law/decisions/body-resolution.db.test.ts",
-  "src/handlers/case-law/decisions/collection-body.db.test.ts",
   // Each slice of the body-resolution matrix replays its cells in a worker
   // process of its own; batching slices together would sum their wall time.
   "src/handlers/case-law/decisions/body-resolution-oracle-0.db.test.ts",
