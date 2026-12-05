@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [pl-ncourt] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -151,6 +152,10 @@ import {
   PL_COURTS_RULING_DECISION_TYPES,
   PL_COURTS_STANDALONE_REASONS_DECISION_TYPE,
 } from "./pl-courts";
+import {
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import { readPublisher, unreadPublisherError } from "./publisher-read";
 import { readCappedPublisherBytes } from "./read-capped-publisher-bytes";
@@ -1487,7 +1492,12 @@ const publisherError = (
     ...(httpStatus === undefined ? {} : { httpStatus }),
   });
 
-type Answered = { status: number; body: string; url: string; xml: boolean };
+type Answered = {
+  httpStatus: number;
+  headers: Headers;
+  body: string;
+  url: string;
+};
 
 /**
  * The most one response may hold. A full listing window is a few hundred
@@ -1548,33 +1558,61 @@ const request = async ({
     status,
     maxBytes: MAX_RESPONSE_BYTES,
     signal,
+    inspectEmpty: true,
   });
   if (bytesOutcome.type !== "present") {
     return { outcome: bytesOutcome, url };
   }
   return {
     outcome: readPresent({
-      status,
+      httpStatus: status,
+      headers,
       body: new TextDecoder().decode(bytesOutcome.value),
       url,
-      xml: XML_MEDIA_TYPES.has(mediaTypeOf(headers.get("content-type"))),
     }),
     url,
   };
 };
 
-/**
- * Refuse anything that is not the API speaking XML. A page in front of the
- * API answering for it (a challenge, a maintenance page), a server error, a
- * rate-limit refusal: each fails the page so its cursor is asked again, and
- * none is worked around.
- */
-const notXml = (cursor: string, answered: Answered): AdapterFetchError =>
-  publisherError(
-    cursor,
-    `answered ${answered.status} with a body that is not the API's XML`,
-    answered.status,
+type XmlInspection<TValue> = {
+  parse: (xml: string) => TValue | null;
+  isEmpty: (value: TValue) => boolean;
+};
+
+const checkXml = async <TValue>(
+  cursor: string,
+  answered: Answered,
+  refusalScope: "source" | "document",
+  { parse, isEmpty }: XmlInspection<TValue>,
+): Promise<Result<TValue, AdapterFetchError>> => {
+  const context = { adapterKey: ADAPTER_KEYS.PL_NCOURT, cursor, refusalScope };
+  return await settleCheckedPublisherPage(
+    readPublisherTextPage<TValue>({
+      ...context,
+      ...answered,
+      inspect: (body) => {
+        const expectedXml = XML_MEDIA_TYPES.has(
+          mediaTypeOf(answered.headers.get("content-type")),
+        );
+        const parsed =
+          answered.httpStatus === 200 && expectedXml ? parse(body) : null;
+        if (parsed !== null) {
+          return Result.ok(parsed);
+        }
+        return Result.err({
+          type:
+            expectedXml &&
+            !/^<(?:!doctype\s+html|html)(?:\s|>)/iu.test(body.trimStart())
+              ? "expected-content-invalid"
+              : "expected-content-missing",
+          message: `ncourt-api: answered ${answered.httpStatus} with a body that is not the API's XML`,
+        });
+      },
+      isEmpty,
+    }),
+    context,
   );
+};
 
 type Listed =
   | { type: "listed"; listing: PlNcourtListing; url: string }
@@ -1622,13 +1660,14 @@ const listWindow = async ({
     );
   }
   const answered = requested.outcome.value;
-  const listing =
-    answered.status === 200 && answered.xml
-      ? readPlNcourtListing(answered.body)
-      : null;
-  if (listing === null) {
-    return Result.err(notXml(cursor, answered));
+  const checked = await checkXml(cursor, answered, "source", {
+    parse: readPlNcourtListing,
+    isEmpty: (listing) => listing.rows.length === 0,
+  });
+  if (checked.isErr()) {
+    return Result.err(checked.error);
   }
+  const listing = checked.value;
   const offset = Number(params["offset"] ?? "0");
   const limit = Number(params["limit"] ?? "0");
   const listed = listing.rows.length;
@@ -1711,11 +1750,14 @@ export const fetchPlNcourtDecision = async ({
     );
   }
   const detailAnswer = detail.outcome.value;
-  const record =
-    detailAnswer.status === 200 && detailAnswer.xml
-      ? readPlNcourtDetail(detailAnswer.body)
-      : null;
-  if (record?.type === "not-found") {
+  const record = await checkXml(cursor, detailAnswer, "document", {
+    parse: readPlNcourtDetail,
+    isEmpty: () => false,
+  });
+  if (record.isErr()) {
+    return Result.err(record.error);
+  }
+  if (record.value.type === "not-found") {
     getIngestionDiagnosticsSink().warn(
       "case_law.ingestion.listed_record_not_found",
       {
@@ -1732,9 +1774,6 @@ export const fetchPlNcourtDecision = async ({
         positionAlias,
       }),
     );
-  }
-  if (record === null) {
-    return Result.err(notXml(cursor, detailAnswer));
   }
   const content = await request({
     cursor,
@@ -1766,12 +1805,12 @@ export const fetchPlNcourtDecision = async ({
     );
   }
   const contentAnswer = content.outcome.value;
-  if (
-    contentAnswer.status !== 200 ||
-    !contentAnswer.xml ||
-    readPlNcourtContent(contentAnswer.body) === null
-  ) {
-    return Result.err(notXml(cursor, contentAnswer));
+  const document = await checkXml(cursor, contentAnswer, "document", {
+    parse: readPlNcourtContent,
+    isEmpty: () => false,
+  });
+  if (document.isErr()) {
+    return Result.err(document.error);
   }
   return Result.ok(
     assemblePlNcourtDecision({

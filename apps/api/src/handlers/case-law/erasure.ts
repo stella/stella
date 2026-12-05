@@ -899,6 +899,7 @@ const eraseFencedDecision = async ({
         astS3Key: null,
         sourceRawS3Key: null,
         sourceRawContentType: null,
+        sourceRawPartPresence: null,
       });
       // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
       await tx

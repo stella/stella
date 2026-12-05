@@ -9,6 +9,7 @@ import {
   retryPublisherRequest,
 } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { waitFor } from "@stll/test-kit";
 
 import { createRedisClient } from "@/api/lib/redis-client";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -36,6 +37,7 @@ type PublisherStore = {
   second: ReturnType<typeof createRedisClient>;
   key: string;
   cooldownKey: string;
+  dispatchKey: string;
   gate: (options: GateOptions) => ReturnType<typeof createPublisherRequestSlot>;
 };
 
@@ -43,7 +45,7 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
   const first = createRedisClient({ storeClass: "cache" });
   const second = createRedisClient({ storeClass: "cache" });
   const slot = `publisher-backoff-test:${Bun.randomUUIDv7()}`;
-  const { key, cooldownKey } = publisherGateKeys(slot);
+  const { key, cooldownKey, dispatchKey } = publisherGateKeys(slot);
   try {
     await Promise.all([first.connect(), second.connect()]);
     await run({
@@ -51,6 +53,7 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
       second,
       key,
       cooldownKey,
+      dispatchKey,
       gate: ({ client, intervalMs = INTERVAL_MS, sleep = abortableSleep }) =>
         createPublisherRequestSlot(
           {
@@ -66,7 +69,7 @@ const withStore = async (run: (store: PublisherStore) => Promise<void>) => {
   } finally {
     try {
       if (first.connected) {
-        await first.send("DEL", [key, cooldownKey]);
+        await first.send("DEL", [key, cooldownKey, dispatchKey]);
       }
     } finally {
       first.close();
@@ -84,6 +87,20 @@ const redisNow = async (client: PublisherStore["first"]) => {
     Number(clock.at(0)) * 1000 + Math.floor(Number(clock.at(1)) / 1000);
   expect(Number.isFinite(now)).toBe(true);
   return now;
+};
+
+const waitForValkeyTime = async (
+  client: PublisherStore["first"],
+  deadline: number,
+  signal?: AbortSignal,
+) => {
+  await waitFor(
+    async () => {
+      signal?.throwIfAborted();
+      return (await redisNow(client)) >= deadline ? true : undefined;
+    },
+    { description: "the publisher reservation reaches its Redis deadline" },
+  );
 };
 
 const positiveTtl = async (client: PublisherStore["first"], key: string) => {
@@ -153,6 +170,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           intervalMs: COOLDOWN_MS,
           sleep: async (wait) => {
             waits.push(wait);
+            await waitForValkeyTime(second, (await redisNow(second)) + wait);
           },
         })();
         expect(waits.at(0)).toBeGreaterThan(0);
@@ -429,45 +447,259 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       });
     });
 
-    test("a sleeping reservation rechecks a cooldown announced by another client", async () => {
-      await withStore(async ({ first, second, cooldownKey, gate }) => {
-        const firstGate = gate({ client: first, intervalMs: 500 });
-        await firstGate();
-        const initialSleep = Promise.withResolvers<number>();
-        const recheckedSleep = Promise.withResolvers<number>();
-        const waits: number[] = [];
-        let admitted = false;
-        const reservation = gate({
-          client: second,
-          intervalMs: 500,
-          sleep: async (durationMs, signal) => {
-            waits.push(durationMs);
-            if (waits.length === 1) {
-              initialSleep.resolve(durationMs);
-            } else if (waits.length === 2) {
-              recheckedSleep.resolve(durationMs);
+    test.each([false, true])(
+      "a sleeping reservation honours its slot and rechecks a concurrent cooldown (%s)",
+      async (refusal) => {
+        await withStore(async ({ first, second, key, gate }) => {
+          const intervalMs = 500;
+          const firstGate = gate({ client: first, intervalMs });
+          await firstGate();
+          const originalSlot = Number(await first.send("GET", [key]));
+          const sleeping = Promise.withResolvers<number>();
+          const recheckedSleep = Promise.withResolvers<number>();
+          const allowWake = Promise.withResolvers<undefined>();
+          const waits: number[] = [];
+          const replies: unknown[] = [];
+          let admitted = false;
+          const reservation = gate({
+            client: {
+              send: async (command, args) => {
+                const reply: unknown = await second.send(command, args);
+                replies.push(reply);
+                return reply;
+              },
+            },
+            intervalMs,
+            sleep: async (durationMs, signal) => {
+              waits.push(durationMs);
+              if (waits.length === 1) {
+                sleeping.resolve(durationMs);
+                await allowWake.promise;
+              } else if (waits.length === 2) {
+                recheckedSleep.resolve(durationMs);
+              }
+              await abortableSleep(durationMs, signal);
+            },
+          })().then(async () => {
+            admitted = true;
+            return await redisNow(second);
+          });
+          try {
+            expect(await sleeping.promise).toBeGreaterThan(0);
+            expect(replies).toEqual([[waits[0], originalSlot]]);
+            const bookedTail = Number(await first.send("GET", [key]));
+            expect(bookedTail).toBe(originalSlot + intervalMs);
+            const deadline = refusal
+              ? await firstGate.defer(COOLDOWN_MS)
+              : null;
+            allowWake.resolve(undefined);
+
+            if (deadline === null) {
+              expect(refusal).toBe(false);
+              expect(await reservation).toBeGreaterThanOrEqual(originalSlot);
+              expect(replies).toEqual([[waits[0], originalSlot], 0]);
+              expect(Number(await first.send("GET", [key]))).toBe(bookedTail);
+              return;
             }
-            await abortableSleep(durationMs, signal);
-          },
-        })().then(async () => {
-          admitted = true;
-          return await redisNow(second);
+
+            // Before the new deadline the recheck books a later slot and
+            // leaves the caller asleep. A missing recheck races to admission.
+            const extraWait = await Promise.race([
+              recheckedSleep.promise,
+              reservation,
+            ]);
+            expect(admitted).toBe(false);
+            expect(extraWait).toBeGreaterThan(0);
+            const replacementSlot = Math.max(bookedTail, deadline);
+            expect(replies).toEqual([
+              [waits[0], originalSlot],
+              [extraWait, replacementSlot],
+            ]);
+            expect(Number(await first.send("GET", [key]))).toBe(
+              replacementSlot + intervalMs,
+            );
+            expect(await reservation).toBeGreaterThanOrEqual(deadline);
+            expect(replies).toEqual([
+              [waits[0], originalSlot],
+              [extraWait, replacementSlot],
+              0,
+            ]);
+          } finally {
+            allowWake.resolve(undefined);
+            await reservation;
+          }
+        });
+      },
+    );
+
+    test("overdue shared reservations stay paced when two workers wake together", async () => {
+      await withStore(async ({ first, second, key, gate }) => {
+        const intervalMs = 400;
+        await gate({ client: first, intervalMs: intervalMs * 3 })();
+        const release = Promise.withResolvers<undefined>();
+        const sleepers = [first, second].map((client) => {
+          const reserved = Promise.withResolvers<number>();
+          const waits: number[] = [];
+          const pending = gate({
+            client,
+            intervalMs,
+            sleep: async (durationMs, signal) => {
+              waits.push(durationMs);
+              if (waits.length === 1) {
+                reserved.resolve(durationMs);
+                await release.promise;
+              } else {
+                await waitForValkeyTime(
+                  client,
+                  (await redisNow(client)) + durationMs,
+                  signal,
+                );
+              }
+            },
+          })();
+          return { waits, reserved: reserved.promise, pending };
         });
         try {
-          expect(await initialSleep.promise).toBeGreaterThan(0);
-          await firstGate.defer(COOLDOWN_MS);
-          const deadline = Number(await first.send("GET", [cooldownKey]));
-          // A missing recheck completes the reservation instead of entering
-          // another sleep, so the race fails promptly on that mutation.
-          await Promise.race([recheckedSleep.promise, reservation]);
-          expect(admitted).toBe(false);
-          expect(waits.at(1)).toBeGreaterThan(0);
-          expect(await reservation).toBeGreaterThanOrEqual(deadline);
+          const waits = await Promise.all(
+            sleepers.map(async ({ reserved }) => await reserved),
+          );
+          expect(Math.min(...waits)).toBeGreaterThan(0);
+          const bookedTail = Number(await first.send("GET", [key]));
+          await waitForValkeyTime(first, bookedTail - intervalMs);
+          release.resolve(undefined);
+          await Promise.all(sleepers.map(async ({ pending }) => await pending));
+          expect(
+            sleepers
+              .map(({ waits: times }) => times.length)
+              .toSorted((left, right) => left - right),
+          ).toEqual([1, 2]);
         } finally {
-          await reservation;
+          release.resolve(undefined);
+          await Promise.all(sleepers.map(async ({ pending }) => await pending));
         }
       });
     });
+
+    test.each([0, 5000])(
+      "ten shared bookings keep their slots through Valkey wake jitter and cooldown %i",
+      async (cooldownMs) => {
+        await withStore(async ({ first, second, key, gate }) => {
+          const intervalMs = 10_000;
+          let now = await redisNow(first);
+          const startedAt = now;
+          let commands = 0;
+          const controller = new AbortController();
+          const clocked = (
+            client: PublisherGateClient,
+          ): PublisherGateClient => ({
+            send: async (command, [script, ...args]) => {
+              if (script === undefined) {
+                throw new TypeError("Expected the publisher gate script");
+              }
+              // Use exact jitter samples on real Valkey. Network latency cannot
+              // reliably place a command 1 ms either side of Redis TIME.
+              const atWakeTime = script.replace(
+                /^local now = [^\n]+$/mu,
+                () => `local now = ${String(now)}`,
+              );
+              expect(atWakeTime).not.toBe(script);
+              commands++;
+              return await client.send(command, [atWakeTime, ...args]);
+            },
+          });
+          const sends: number[] = [];
+          const leadGate = gate({ client: clocked(first), intervalMs });
+          const firstSleeper = cooldownMs > 0 ? 0 : 1;
+          if (cooldownMs > 0) {
+            expect(await leadGate.defer(cooldownMs)).toBe(
+              startedAt + cooldownMs,
+            );
+          } else {
+            await leadGate(controller.signal);
+            sends.push(now);
+          }
+          const workers = Array.from(
+            { length: 10 - firstSleeper },
+            (_, index) => {
+              const sleeps: { wake: () => void; waitMs: number }[] = [];
+              const task = gate({
+                client: clocked(index % 2 === 0 ? first : second),
+                intervalMs,
+                sleep: async (waitMs) => {
+                  const release = Promise.withResolvers<undefined>();
+                  sleeps.push({
+                    wake: () => release.resolve(undefined),
+                    waitMs,
+                  });
+                  await release.promise;
+                  controller.signal.throwIfAborted();
+                },
+              })(controller.signal).then(() => sends.push(now));
+              return { sleeps, task };
+            },
+          );
+          try {
+            await waitFor(
+              () =>
+                workers.every(({ sleeps }) => sleeps.length === 1) || undefined,
+              { description: "all contending workers book a slot" },
+            );
+            expect(commands).toBe(cooldownMs > 0 ? 11 : 10);
+            const tail = startedAt + cooldownMs + 10 * intervalMs;
+            expect(Number(await first.send("GET", [key]))).toBe(tail);
+            const booked = workers
+              .flatMap((worker) => {
+                const sleep = worker.sleeps[0];
+                return sleep === undefined ? [] : [{ ...worker, sleep }];
+              })
+              .toSorted(
+                (left, right) => left.sleep.waitMs - right.sleep.waitMs,
+              );
+            expect(booked.map(({ sleep }) => sleep.waitMs)).toEqual(
+              Array.from(
+                { length: workers.length },
+                (_, index) => cooldownMs + (index + firstSleeper) * intervalMs,
+              ),
+            );
+            for (const [index, worker] of booked.entries()) {
+              const slot = startedAt + worker.sleep.waitMs;
+              if ((index + firstSleeper) % 2 === 0) {
+                now = slot - 1;
+                worker.sleep.wake();
+                await waitFor(() => worker.sleeps[1], {
+                  description: "the early worker waits in its own reservation",
+                });
+                expect(sends).toHaveLength(index + firstSleeper);
+                const retry = worker.sleeps[1];
+                expect(retry?.waitMs).toBe(index + firstSleeper === 0 ? 1 : 2);
+                now = slot + 1;
+                retry?.wake();
+              } else {
+                now = slot + 1;
+                worker.sleep.wake();
+              }
+              await worker.task;
+            }
+            expect(sends).toEqual([
+              ...(firstSleeper === 1 ? [startedAt] : []),
+              ...booked.map(({ sleep }) => startedAt + sleep.waitMs + 1),
+            ]);
+            expect(commands).toBe(cooldownMs > 0 ? 26 : 23);
+            expect(Number(await first.send("GET", [key]))).toBe(tail);
+          } finally {
+            controller.abort();
+            for (const worker of workers) {
+              for (const sleep of worker.sleeps) {
+                sleep.wake();
+              }
+            }
+            await Promise.allSettled(
+              workers.map(async ({ task }) => await task),
+            );
+          }
+        });
+      },
+    );
 
     test("cancelling a waiting reservation leaves only expiring keys and does not strand the next caller", async () => {
       await withStore(async ({ first, second, key, cooldownKey, gate }) => {
@@ -527,37 +759,40 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
     });
 
     test("every key written by the real scripts carries a TTL", async () => {
-      await withStore(async ({ first, key, cooldownKey, gate }) => {
-        const checkedKeys = new Set<string>();
-        const observed: PublisherGateClient = {
-          send: async (command, args) => {
-            const response: unknown = await first.send(command, args);
-            const keyCount = Number(args.at(1));
-            for (const scriptKey of args.slice(2, 2 + keyCount)) {
-              const ttl = await first.send("PTTL", [scriptKey]);
-              expect(ttl).not.toBe(-1);
-              if (typeof ttl !== "number") {
-                throw new TypeError("Redis PTTL did not return a number");
+      await withStore(
+        async ({ first, key, cooldownKey, dispatchKey, gate }) => {
+          const checkedKeys = new Set<string>();
+          const observed: PublisherGateClient = {
+            send: async (command, args) => {
+              const response: unknown = await first.send(command, args);
+              const keyCount = Number(args.at(1));
+              for (const scriptKey of args.slice(2, 2 + keyCount)) {
+                const ttl = await first.send("PTTL", [scriptKey]);
+                expect(ttl).not.toBe(-1);
+                if (typeof ttl !== "number") {
+                  throw new TypeError("Redis PTTL did not return a number");
+                }
+                // A read-only cooldown check may name a key already expired
+                // (-2), and PTTL reports 0 during a key's final millisecond.
+                expect(ttl === -2 || ttl >= 0).toBe(true);
+                checkedKeys.add(scriptKey);
               }
-              // A read-only cooldown check may name a key already expired
-              // (-2), and PTTL reports 0 during a key's final millisecond.
-              expect(ttl === -2 || ttl >= 0).toBe(true);
-              checkedKeys.add(scriptKey);
-            }
-            return response;
-          },
-        };
-        const firstGate = gate({ client: observed });
-        await firstGate.defer(0);
-        expect(await first.send("EXISTS", [cooldownKey])).toBe(0);
-        await firstGate.defer(INTERVAL_MS);
-        await firstGate.defer(INTERVAL_MS * 2);
-        await firstGate.defer(INTERVAL_MS);
-        await firstGate();
-        expect(checkedKeys).toEqual(new Set([key, cooldownKey]));
-        await positiveTtl(first, key);
-        await expectCooldownLapsed(first, cooldownKey);
-      });
+              return response;
+            },
+          };
+          const firstGate = gate({ client: observed });
+          await firstGate.defer(0);
+          expect(await first.send("EXISTS", [cooldownKey])).toBe(0);
+          await firstGate.defer(INTERVAL_MS);
+          await firstGate.defer(INTERVAL_MS * 2);
+          await firstGate.defer(INTERVAL_MS);
+          await firstGate();
+          expect(checkedKeys).toEqual(new Set([key, cooldownKey, dispatchKey]));
+          await positiveTtl(first, key);
+          await positiveTtl(first, dispatchKey);
+          await expectCooldownLapsed(first, cooldownKey);
+        },
+      );
     });
   });
 }

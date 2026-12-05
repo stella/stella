@@ -4,7 +4,8 @@
  * redacted and the decisions stored as rows of their own whose ECLI a host
  * decision also carries (both should be 0), and the records parked for a
  * reader per typed review (several held matches; docket held under another
- * date), each listed with its candidates. Read-only.
+ * date), each listed with its candidates. Unread-detail evidence has its own
+ * count. Read-only.
  *
  *   bun run src/scripts/case-law-held-attachment-census.ts
  */
