@@ -1,4 +1,5 @@
 // parser-output-unchanged: Preserve the accepted document projection and existing read-outcome hash while replaying held listing metadata.
+// parser-output-unchanged: replay rejection values move to their leaf module unchanged.
 import { panic, Result, TaggedError } from "better-result";
 
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
@@ -84,9 +85,14 @@ import {
   type SourceRawParts,
 } from "./source-raw-envelope";
 import { readStoredRawReparseResult } from "./stored-raw-reparse-boundary";
+import {
+  STORED_RAW_REPARSE_REJECTION,
+  type StoredRawReparseRejection,
+} from "./stored-raw-reparse-rejection";
 
 export { EMPTY_AST };
 export type { EmptyAst };
+export { STORED_RAW_REPARSE_REJECTION, type StoredRawReparseRejection };
 
 /**
  * A judge the source names in the form a reader sees, titles removed.
@@ -1009,29 +1015,6 @@ export type StoredRawReparseInput = {
   documentUrl: string | null;
   metadata: Record<string, unknown>;
 };
-
-/**
- * Why a stored payload produced no result. Enumerated so a caller can report
- * each cause separately: "10 rows rejected" hides whether the parser broke or
- * the rows predate a metadata field.
- */
-export const STORED_RAW_REPARSE_REJECTION = {
-  /** The row lacks a field the adapter needs to rebuild the result. */
-  INCOMPLETE_METADATA: "incomplete-metadata",
-  /** Re-parsing would target a different decision than the selected row. */
-  IDENTITY_MISMATCH: "identity-mismatch",
-  /** Historical normalization erased source distinctions the parser needs. */
-  RAW_FIDELITY_LOST: "raw-fidelity-lost",
-  /** The stored media type is not one this adapter parses. */
-  UNSUPPORTED_CONTENT: "unsupported-content",
-  /** The payload parsed to nothing that could be stored as a decision. */
-  NO_DOCUMENT: "no-document",
-  /** The payload is a supplement to another decision, not one of its own. */
-  SUPPLEMENT: "supplement",
-} as const;
-
-export type StoredRawReparseRejection =
-  (typeof STORED_RAW_REPARSE_REJECTION)[keyof typeof STORED_RAW_REPARSE_REJECTION];
 
 export const STORED_RAW_REPLAY_STATUS = {
   METADATA_ONLY: "metadata-only",
