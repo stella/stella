@@ -29,7 +29,6 @@ import type {
   SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import { unreadPublisherError } from "@stll/case-law-ingestion-core/publisher-response";
 import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -83,7 +82,7 @@ import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { readPublisherFixture } from "@/api/tests/helpers/publisher-read";
+import { publisherSourceRefusalError } from "@/api/tests/helpers/publisher-read";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -92,16 +91,6 @@ import {
   createIngestionRoleScopedDb,
   createTestPglite,
 } from "@/api/tests/pglite-test-db";
-
-/** A publisher refusal as the real transport reports it. */
-const publisherRefusal = async (
-  options: Parameters<typeof readPublisherFixture>[0],
-) => {
-  const outcome = await readPublisherFixture(options);
-  return outcome.type === "refused"
-    ? outcome
-    : panic(`Expected a refused read, got ${outcome.type}`);
-};
 
 const testFetchState = createTestFetch();
 
@@ -581,15 +570,10 @@ test.each([
     const refused = hudocListing("001-181821");
     const last = hudocListing("001-181822");
     const deadlineKey = "reconciliationPublisherRefusedUntil";
-    const refusal = unreadPublisherError({
-      message: "Publisher stopped the reconciliation request",
+    const refusal = await publisherSourceRefusalError({
       adapterKey: ADAPTER_KEYS.COE_ECHR,
-      cursor: null,
-      outcome: await publisherRefusal({
-        status: 403,
-        adapterKey: ADAPTER_KEYS.COE_ECHR,
-        retryAfter: String((requestedDays * DAY_IN_MS) / 1000),
-      }),
+      message: "Publisher stopped the reconciliation request",
+      retryAfter: String((requestedDays * DAY_IN_MS) / 1000),
     });
     expect(refusal.stopKind).toBe(INGESTION_STOP_KIND.PUBLISHER_REFUSAL);
     const attempted: unknown[] = [];

@@ -21,6 +21,7 @@ import { ConcurrentModificationError } from "@stll/errors/concurrent-modificatio
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
+import { publisherSourceRefusalError } from "@/api/tests/helpers/publisher-read";
 
 import {
   probeSourceTotalUnderPublisherHold,
@@ -258,10 +259,8 @@ describe("runSourceTotalPoll", () => {
   });
 
   test("a typed count refusal extends the source hold before releasing the lease", async () => {
-    const refusal = new AdapterFetchError({
+    const refusal = await publisherSourceRefusalError({
       adapterKey: ADAPTER_KEYS.COE_ECHR,
-      cursor: null,
-      httpStatus: 429,
       message: "Publisher request refused",
       retryAfter: "864000",
     });
