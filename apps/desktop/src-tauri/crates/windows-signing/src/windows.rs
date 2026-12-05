@@ -477,4 +477,8 @@ impl Drop for Key {
 }
 
 #[cfg(test)]
+#[expect(
+  clippy::disallowed_types,
+  reason = "external-protocol: verifies the RSA and ECDSA signatures the Windows key store makes for its certificate"
+)]
 mod tests;
