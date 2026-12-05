@@ -50,3 +50,16 @@ test("a missing or invalid Retry-After applies the default cooldown", async () =
   expect((await controls.onRateLimit(null)).unwrap()).toBe(60_000);
   expect((await controls.onRateLimit(-1)).unwrap()).toBe(60_000);
 });
+
+test("an absent stored deadline uses the unpaced Retry-After", async () => {
+  const controls = publicRegistryRequestControls("gleif", {
+    tryReserve: async () => await Promise.resolve(true),
+    readCooldown: async () => await Promise.resolve(null),
+    defer: async () => await Promise.resolve(null),
+  });
+  const unpaced = publicRegistryRequestControls("gleif", "unpaced");
+
+  expect(await controls.onRateLimit(30_000)).toEqual(
+    await unpaced.onRateLimit(30_000),
+  );
+});

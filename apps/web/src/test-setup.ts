@@ -95,29 +95,42 @@ await mock.module("@tanstack/start-fn-stubs", () => ({
   },
 }));
 
-// The startup bundle carries only the English `core` domain (see
-// `@/i18n/shell-messages`). Tests render with the whole English catalog, as
-// the app does once its root has loaded a locale; a key that exists in no
-// domain still fails the test.
-await mock.module("@/i18n/shell-messages", () => ({
-  shellMessages: englishMessages,
-}));
-
-// The app installs the translator when `@/i18n/i18n-store` loads; a test of
-// a module that translates without importing the store needs it too. Its
-// handlers fail on every message error, as `@/i18n/intl-errors` does in
-// tests, without importing that module: its telemetry owner reads the
-// environment and API configuration, which a test may set before it imports
-// them, so the preload must not evaluate them first.
-const { createShellTranslator, setTranslator } =
+// Tests run with the whole English catalog, as the app does once its root has
+// loaded a locale; a key that exists in no domain still fails the test. A
+// module that translates without importing the store reads the translators
+// installed here. Their handlers fail on every message error, as
+// `@/i18n/intl-errors` does in tests, without importing that module: its
+// telemetry owner reads the environment and API configuration, which a test
+// may set before it imports them, so the preload must not evaluate them
+// first.
+const { createTranslators, getTranslator, setTranslators } =
   await import("@/i18n/translator");
-setTranslator(
-  createShellTranslator({
+const preloadTranslators = createTranslators(
+  { status: "ready", locale: "en", messages: englishMessages },
+  {
     onError: (error) => panic(error.message, error),
     getMessageFallback: ({ key, namespace }) =>
       namespace === undefined ? key : `${namespace}.${key}`,
-  }),
+  },
 );
+setTranslators(preloadTranslators);
+
+// The store starts on the shell and installs the shell's translators when it
+// loads. For the same reason the preload does not import it; once a test file
+// has, every test starts from the whole English catalog, whatever locale or
+// in-flight load an earlier test (in this file or another one sharing the
+// process) left behind. Only the store and `@/testing/i18n-catalog`, which
+// imports it, replace the preload's translators, so a replacement is the
+// signal that the store has loaded: the module registry is not readable here
+// without a lint-banned `require.cache`. A test that needs the shell calls
+// `startFromShell` from there.
+const startFromReadyEnglishCatalog = async () => {
+  if (getTranslator() === preloadTranslators.full) {
+    return;
+  }
+  const { startFromReadyEnglish } = await import("@/testing/i18n-catalog");
+  startFromReadyEnglish();
+};
 
 // A timer a test starts never outlives it (see `installTimerGuard`).
 installTimerGuard();
@@ -126,6 +139,7 @@ beforeEach(async () => {
   markTestStarted();
   markTimerTestStarted();
   await configureWaitTimeout();
+  await startFromReadyEnglishCatalog();
 });
 
 afterEach(() => {

@@ -67,7 +67,7 @@ import { ARRAY_INDEX_KEY_PREFIX } from "@/components/templates/template-form.log
 import Tooltip from "@/components/tooltip";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { api } from "@/lib/api";
 import { optionalArray, optionalReadonlyArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -154,7 +154,7 @@ function TemplateStudioInspectorView({
 
   const queryClient = useQueryClient();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
-  const lang = useI18nStore((s) => s.lang);
+  const lang = useI18nStore(selectLang);
   // Languages sit in the tab header (next to the name) so the template's identity
   // reads at a glance; useQuery (not suspense) keeps a cache miss from blocking
   // the whole studio chrome.

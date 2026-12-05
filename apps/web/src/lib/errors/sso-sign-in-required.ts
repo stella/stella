@@ -5,7 +5,7 @@ import {
   SSO_MEMBER_REAUTH,
   SSO_SEARCH_PARAM,
 } from "@/features/sso/sso-sign-in.logic";
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { APIError } from "@/lib/errors/api";
 import { isAuthFlowPathname, normalizeRedirectTo } from "@/lib/redirect";
 
@@ -34,7 +34,7 @@ export const notifySsoSignInRequired = (error: unknown): boolean => {
   ) {
     return false;
   }
-  const t = getTranslator();
+  const t = getCoreTranslator();
   stellaToast.add({
     id: SSO_REQUIRED_TOAST_ID,
     title: t("session.sso.signInRequiredTitle"),

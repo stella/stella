@@ -3,7 +3,8 @@ name: Bundle size nightly
 # The web-build job blocks pull requests on the startup bundle gates. This
 # on-demand run applies the same gates to main and writes their table (initial
 # JS against its budget, the pending layer, every listed offender) to the job
-# summary.
+# summary. It compares against the committed budgets alone, so it fails while
+# main itself is over one, which pull requests only warn about.
 
 defaults:
   run:

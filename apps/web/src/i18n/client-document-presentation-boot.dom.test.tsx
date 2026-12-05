@@ -23,8 +23,12 @@ const {
 } = await import("@tanstack/react-router");
 const { ClientDocumentPresentationBoot } =
   await import("./client-document-presentation-boot");
-const { initializeRenderedLocale, loadLocaleMessages, useI18nStore } =
-  await import("./i18n-store");
+const {
+  initializeRenderedLocale,
+  loadLocaleMessages,
+  selectLoadedLang,
+  useI18nStore,
+} = await import("./i18n-store");
 const { defaultPresentationPrefs } =
   await import("@/lib/account/presentation-prefs/preferences");
 const { createPresentationPrefsSync } =
@@ -75,7 +79,7 @@ test("a sibling commit cannot apply the account before the root route hydrates",
     if (lateHydrationGate.current !== undefined) {
       use(lateHydrationGate.current);
     }
-    const locale = useI18nStore((state) => state.loadedLang);
+    const locale = useI18nStore(selectLoadedLang);
     return <output aria-label="late locale">{locale}</output>;
   };
   const rootRoute = createRootRoute({
@@ -135,7 +139,7 @@ test("a sibling commit cannot apply the account before the root route hydrates",
   );
   try {
     expect(siblingCommits).toBe(1);
-    expect(useI18nStore.getState().loadedLang).toBe("en");
+    expect(selectLoadedLang(useI18nStore.getState())).toBe("en");
     expect(serverOutput.textContent).toBe("en");
 
     await act(async () => {
@@ -143,7 +147,7 @@ test("a sibling commit cannot apply the account before the root route hydrates",
       await routerGate.promise;
     });
     await waitFor(() => {
-      expect(useI18nStore.getState().loadedLang).toBe("de");
+      expect(selectLoadedLang(useI18nStore.getState())).toBe("de");
     });
     expect(serverOutput.isConnected).toBe(true);
     expect(serverOutput.textContent).toBe("en");
@@ -161,7 +165,7 @@ test("a sibling commit cannot apply the account before the root route hydrates",
     container.remove();
     queryClient.clear();
     initializeBrowserPresentationPrefs(prefs);
-    await useI18nStore.getState().loadMessages(initialI18n.loadedLang);
+    await useI18nStore.getState().loadMessages(selectLoadedLang(initialI18n));
     useI18nStore.setState(initialI18n);
   }
 });

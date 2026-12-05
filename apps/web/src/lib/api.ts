@@ -7,7 +7,7 @@ import { INTERNAL_UI_TRANSPORT_ROUTES } from "@stll/api-contract/internal-ui-tra
 import { fetchWithTimeout } from "@stll/fetch";
 
 import type { WebRoutes } from "@/generated/api-routes.gen";
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { reportUnhandledMeResponse } from "@/lib/account/auth-code-report";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { externalApiOrigin } from "@/lib/api-origins";
@@ -82,7 +82,7 @@ export const webApiClientOptions = {
       // other failed response.
       notifyRefusal: (error) =>
         actionAdmissionOutcome(error) !== undefined &&
-        notifyUserError(error, getTranslator()("errors.actionFailed")),
+        notifyUserError(error, getCoreTranslator()("errors.actionFailed")),
       captureError: (error) => {
         getAnalytics().captureError(error, {
           fingerprintKey: "onResponse:failure",

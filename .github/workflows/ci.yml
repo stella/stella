@@ -4865,6 +4865,11 @@ jobs:
 
       - name: Startup bundle gates
         # Blocking: the startup graph's gates (scripts/bundle-startup-gates.ts).
+        # Over a budget, the script builds the merge base too and fails only
+        # on this change's own growth.
+        timeout-minutes: 8
+        env:
+          NPM_TOKEN: ""
         run: bash scripts/ci/web-startup-bundle-gates.sh
 
       - name: Bundle duplicate content guard

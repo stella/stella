@@ -11,12 +11,9 @@ import {
   decodeMessagePageCursor,
   loadChatMessagePage,
 } from "@/api/handlers/chat/message-page";
-import {
-  chatThreadSharedColumn,
-  readableChatThreadPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
+import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
-import { readerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
+import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -76,7 +73,6 @@ const getOlderMessages = createSafeRootHandler(
           await tx
             .select({
               ownerUserId: chatThreads.userId,
-              shared: chatThreadSharedColumn(),
               workspaceId: chatThreads.workspaceId,
             })
             .from(chatThreads)
@@ -127,8 +123,10 @@ const getOlderMessages = createSafeRootHandler(
         before: cursor,
       }),
     );
-    // A private thread names no one, so its page pays for no lookup.
-    const authorship = thread.shared
+    // Decided by the page's own snapshot: a thread first shared after the
+    // thread read may hold a new co-worker's message on this page. A private
+    // thread names no one, so its page pays for no lookup.
+    const authorship = page.shared
       ? yield* Result.await(
           safeDb(
             async (tx) =>
@@ -146,10 +144,11 @@ const getOlderMessages = createSafeRootHandler(
     return Result.ok({
       /** Who wrote the page, for a shared thread (`ChatThreadAuthorship`). */
       authorship,
-      messages:
-        ownerUserId === user.id
-          ? page.messages
-          : readerVisibleMessages(page.messages),
+      messages: callerVisibleMessages({
+        authorship,
+        callerId: user.id,
+        messages: page.messages,
+      }),
       olderCursor: page.olderCursor,
     });
   },

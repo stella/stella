@@ -2412,6 +2412,12 @@
       }
     },
     {
+      "id": "PATCH /v1/chat/threads/:threadId/shares/members/:userId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PATCH /v1/chat/threads/:threadId/title",
       "reason": {
         "type": "awaits-write-harness"
