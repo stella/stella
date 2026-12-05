@@ -1,49 +1,23 @@
+// Built-ins only: the install-free "Patched dependencies apply" CI step runs
+// this file. The property tests live in check-patched-dependencies.property.test.ts.
 import { describe, expect, test } from "bun:test";
-import fc from "fast-check";
-
-import { assertProperty } from "@stll/property-testing";
 
 import {
-  applyPatchRekeys,
   checkPatchedDependencies,
   inspectPatchRekeys,
   type PatchedDependencyInputs,
   patchFileFor,
-  type PatchRekey,
   planStalePatches,
   type StalePatch,
   stalePatchMessage,
-  type StalePatchPlan,
   UNPATCHED_COPIES_FILE,
 } from "./check-patched-dependencies";
+import { copies, lockfile } from "./check-patched-dependencies.test-support";
 
 const PATCH_FILE = "patches/@scope%2Fpatched@1.0.3.patch";
 
 const manifest = (patches: Record<string, string>) =>
   JSON.stringify({ name: "root", patchedDependencies: patches }, null, 2);
-
-// Bun writes bun.lock with trailing commas; the fixtures keep them so the
-// parser sees the real shape.
-const lockfile = ({
-  packages,
-  patches,
-}: {
-  packages: Record<string, string>;
-  patches: Record<string, string>;
-}) => {
-  const packageLines = Object.entries(packages)
-    .map(
-      ([key, ident]) =>
-        `    "${key}": ["${ident}", "", {}, "sha512-AAAA=="],\n`,
-    )
-    .join("");
-  const patchLines = Object.entries(patches)
-    .map(([key, file]) => `    "${key}": "${file}",\n`)
-    .join("");
-  return `{\n  "lockfileVersion": 1,\n  "workspaces": {\n    "": {\n      "name": "root",\n    },\n  },\n  "patchedDependencies": {\n${patchLines}  },\n  "packages": {\n${packageLines}  },\n}\n`;
-};
-
-const copies = (entries: unknown[] = []) => JSON.stringify({ copies: entries });
 
 const matching = (): PatchedDependencyInputs => ({
   manifestText: manifest({ "@scope/patched@1.0.3": PATCH_FILE }),
@@ -261,108 +235,7 @@ describe("checkPatchedDependencies", () => {
   });
 });
 
-const NAME = fc.stringMatching(/^(?:@[a-z]{1,6}\/)?[a-z][a-z0-9-]{0,8}$/u);
-const VERSION = fc
-  .tuple(fc.nat(30), fc.nat(30), fc.nat(30))
-  .map((parts) => parts.join("."));
-
-type TreePackage = { name: string; from: string; to: string | undefined };
-
-/** Patched packages, each resolved at its patched version or bumped away. */
-const PATCHED_TREE = fc
-  .uniqueArray(
-    fc.record({
-      name: NAME,
-      from: VERSION,
-      bump: fc.option(VERSION, { nil: undefined }),
-    }),
-    { minLength: 1, maxLength: 6, selector: ({ name }) => name },
-  )
-  .map((packages): TreePackage[] =>
-    packages.map(({ name, from, bump }) => ({
-      name,
-      from,
-      to: bump === from ? undefined : bump,
-    })),
-  );
-
-const treeInputs = (packages: readonly TreePackage[]) => ({
-  manifestText: `${JSON.stringify(
-    {
-      name: "root",
-      resolutions: { left: "1.0.0" },
-      patchedDependencies: Object.fromEntries(
-        packages.map(({ name, from }) => [
-          `${name}@${from}`,
-          patchFileFor(name, from),
-        ]),
-      ),
-      trustedDependencies: ["lefthook"],
-    },
-    null,
-    2,
-  )}\n`,
-  lockText: lockfile({
-    packages: Object.fromEntries(
-      packages.map(({ name, from, to }) => [name, `${name}@${to ?? from}`]),
-    ),
-    patches: Object.fromEntries(
-      packages
-        .filter(({ to }) => to === undefined)
-        .map(({ name, from }) => [`${name}@${from}`, patchFileFor(name, from)]),
-    ),
-  }),
-  unpatchedCopiesText: copies(),
-});
-
-const expectedRekeys = (packages: readonly TreePackage[]): PatchRekey[] =>
-  packages.flatMap(({ name, from, to }) =>
-    to === undefined
-      ? []
-      : [
-          {
-            name,
-            from,
-            to,
-            fromFile: patchFileFor(name, from),
-            toFile: patchFileFor(name, to),
-          },
-        ],
-  );
-
-const rekeysOf = (plan: StalePatchPlan): PatchRekey[] => {
-  if (plan.status === "invalid") {
-    throw new TypeError(plan.errors.join("\n"));
-  }
-  return plan.stale.flatMap((stale) =>
-    stale.status === "rekey" ? [stale.rekey] : [],
-  );
-};
-
 describe("planStalePatches", () => {
-  test("re-keys exactly the bumped packages, and a re-keyed tree plans nothing", () => {
-    assertProperty(
-      "patch re-key plan covers exactly the bumped packages",
-      fc.property(PATCHED_TREE, (packages) => {
-        const inputs = treeInputs(packages);
-        const plan = planStalePatches(inputs);
-        const rekeys = rekeysOf(plan);
-        expect(rekeys).toEqual(expectedRekeys(packages));
-        expect(plan).toEqual({
-          status: "planned",
-          stale: rekeys.map((rekey) => ({ status: "rekey", rekey })),
-        });
-
-        const moved = applyPatchRekeys(inputs.manifestText, rekeys);
-        expect(planStalePatches({ ...inputs, manifestText: moved })).toEqual({
-          status: "planned",
-          stale: [],
-        });
-      }),
-      { numRuns: 200 },
-    );
-  });
-
   test("leaves a key whose version is still resolved alone", () => {
     expect(planStalePatches(matching())).toEqual({
       status: "planned",
@@ -435,30 +308,6 @@ describe("planStalePatches", () => {
 });
 
 describe("inspectPatchRekeys", () => {
-  test("replays every generated re-key byte for byte", () => {
-    assertProperty(
-      "patch re-key replay reproduces the moved manifest",
-      fc.property(PATCHED_TREE, (packages) => {
-        const { manifestText } = treeInputs(packages);
-        const rekeys = expectedRekeys(packages);
-        const moved = applyPatchRekeys(manifestText, rekeys);
-        if (rekeys.length === 0) {
-          expect(moved).toBe(manifestText);
-          expect(inspectPatchRekeys(manifestText, moved)).toEqual({
-            status: "unchanged",
-          });
-          return;
-        }
-        expect(inspectPatchRekeys(manifestText, moved)).toEqual({
-          status: "rekeyed",
-          rekeys,
-          replayed: moved,
-        });
-      }),
-      { numRuns: 200 },
-    );
-  });
-
   test("rejects any other patchedDependencies change", () => {
     const before = manifest({ "@scope/patched@1.0.3": PATCH_FILE });
     for (const after of [
