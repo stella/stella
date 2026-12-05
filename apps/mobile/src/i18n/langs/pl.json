@@ -353,6 +353,7 @@
       "roleForMatter": "Dostęp dla wszystkich w tej sprawie",
       "roleView": "Odczyt",
       "roleViewDescription": "Czyta czat i śledzi jego przebieg.",
+      "sendsAs": "Piszesz tu wiadomości jako {name}.",
       "shareWithMatter": "Udostępnij wszystkim w tej sprawie",
       "shared": "Udostępniony",
       "sharedBy": "Udostępnia: {name}",

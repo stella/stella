@@ -353,6 +353,7 @@
       "roleForMatter": "Prístup pre všetkých v spise",
       "roleView": "Čítanie",
       "roleViewDescription": "Číta chat a sleduje jeho priebeh.",
+      "sendsAs": "Správy sem píšete ako {name}.",
       "shareWithMatter": "Zdieľať so všetkými v tomto spise",
       "shared": "Zdieľané",
       "sharedBy": "Zdieľa používateľ {name}",

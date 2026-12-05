@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, use, useState } from "react";
 
 import { Result } from "better-result";
 import { useRouter, useSegments } from "expo-router";
@@ -20,10 +20,13 @@ import { useSelection } from "@/components/selection";
 import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
+import { InfoIcon } from "@/icons.gen";
 import {
   changeChatThreadShares,
   sharedChatRefusalOf,
 } from "@/state/chat-thread-shares";
+import type { MemberCandidate } from "@/state/matters";
+import { useUiColors } from "@/theme";
 
 type ThreadScope = {
   readonly matterId: string | undefined;
@@ -160,24 +163,63 @@ const LeaveButton = ({ matterId, source, threadId }: ThreadScope) => {
  * Above the composer of a chat others read: answers here use no one's
  * personal context, with what that leaves out a tap away.
  */
-export const SharedChatContextNotice = () => {
+export const SharedChatContextNotice = ({
+  seat,
+  senders,
+  source,
+}: {
+  seat: ChatThreadSeat;
+  senders: Promise<readonly MemberCandidate[] | null> | undefined;
+  source: AccessTokenSource;
+}) => (
+  // Until the members are read, the line says only what answers leave out.
+  <Suspense fallback={<ContextNoticeLine sendsAs={null} />}>
+    <NamedContextNotice seat={seat} senders={senders} source={source} />
+  </Suspense>
+);
+
+/** A co-worker's messages go in as them, so the line names whom. */
+const NamedContextNotice = ({
+  seat,
+  senders,
+  source,
+}: {
+  seat: ChatThreadSeat;
+  senders: Promise<readonly MemberCandidate[] | null> | undefined;
+  source: AccessTokenSource;
+}) => {
+  const members =
+    seat.type === "cowork" && senders !== undefined ? use(senders) : null;
+  const self = source.session()?.userId;
+  const sendsAs = members?.find(({ userId }) => userId === self)?.name ?? null;
+  return <ContextNoticeLine sendsAs={sendsAs} />;
+};
+
+const ContextNoticeLine = ({ sendsAs }: { sendsAs: string | null }) => {
   const t = useTranslations("chat.share");
+  const ui = useUiColors();
   const [open, setOpen] = useState(false);
   return (
     <View className="gap-1 px-3 pb-1" testID="shared-chat-context-notice">
-      <View className="flex-row items-center gap-2">
+      <View className="flex-row items-center gap-1">
         <View className="flex-1">
-          <Text variant="caption">{t("personalContextOffShort")}</Text>
+          <Text variant="caption">
+            {sendsAs === null
+              ? t("personalContextOffShort")
+              : `${t("sendsAs", { name: sendsAs })} ${t("personalContextOffShort")}`}
+          </Text>
         </View>
         <Button
           accessibilityLabel={t("personalContextDetails")}
           accessibilityState={{ expanded: open }}
+          hitSlop={8}
           onPress={() => {
             setOpen((shown) => !shown);
           }}
-          size="inline"
+          size="icon-xs"
+          variant="ghost"
         >
-          {t("personalContextDetails")}
+          <InfoIcon color={ui.mutedForeground} size={14} />
         </Button>
       </View>
       {open ? <Text variant="caption">{t("personalContextOff")}</Text> : null}

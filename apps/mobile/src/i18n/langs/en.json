@@ -353,6 +353,7 @@
       "roleForMatter": "Access for everyone in this matter",
       "roleView": "Viewer",
       "roleViewDescription": "Reads the chat and follows it as it goes.",
+      "sendsAs": "You send messages here as {name}.",
       "shareWithMatter": "Share with everyone in this matter",
       "shared": "Shared",
       "sharedBy": "Shared by {name}",

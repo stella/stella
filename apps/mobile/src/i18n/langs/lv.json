@@ -353,6 +353,7 @@
       "roleForMatter": "Piekļuve visiem šīs lietas dalībniekiem",
       "roleView": "Lasīšana",
       "roleViewDescription": "Lasa tērzēšanu un seko tās gaitai.",
+      "sendsAs": "Šeit jūs sūtāt ziņas kā {name}.",
       "shareWithMatter": "Kopīgot ar visiem šajā lietā",
       "shared": "Kopīgota",
       "sharedBy": "Kopīgoja: {name}",

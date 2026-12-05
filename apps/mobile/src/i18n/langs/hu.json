@@ -353,6 +353,7 @@
       "roleForMatter": "Az ügy összes résztvevőjének hozzáférése",
       "roleView": "Olvasás",
       "roleViewDescription": "Olvassa a csevegést, és követi, ahogy halad.",
+      "sendsAs": "Itt {name} néven küld üzeneteket.",
       "shareWithMatter": "Megosztás mindenkivel ebben az ügyben",
       "shared": "Megosztva",
       "sharedBy": "Megosztotta: {name}",

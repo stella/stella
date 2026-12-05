@@ -353,6 +353,7 @@
       "roleForMatter": "وصول جميع أعضاء الملف القانوني",
       "roleView": "اطلاع",
       "roleViewDescription": "يقرأ الدردشة ويتابعها أولاً بأول.",
+      "sendsAs": "ترسل الرسائل هنا باسم {name}.",
       "shareWithMatter": "مشاركة مع كل من في هذا الملف القانوني",
       "shared": "مُشارَكة",
       "sharedBy": "شاركها {name}",

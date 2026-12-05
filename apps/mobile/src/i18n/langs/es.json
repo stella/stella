@@ -353,6 +353,7 @@
       "roleForMatter": "Acceso para todas las personas del asunto",
       "roleView": "Lectura",
       "roleViewDescription": "Lee el chat y lo sigue a medida que avanza.",
+      "sendsAs": "Aquí envías mensajes como {name}.",
       "shareWithMatter": "Compartir con todas las personas de este asunto",
       "shared": "Compartido",
       "sharedBy": "Compartido por {name}",

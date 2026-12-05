@@ -309,6 +309,7 @@
   "chat.share.roleForMatter": "Access for everyone in this matter",
   "chat.share.roleView": "Viewer",
   "chat.share.roleViewDescription": "Reads the chat and follows it as it goes.",
+  "chat.share.sendsAs": "You send messages here as {name}.",
   "chat.share.shareWithMatter": "Share with everyone in this matter",
   "chat.share.shared": "Shared",
   "chat.share.sharedBy": "Shared by {name}",

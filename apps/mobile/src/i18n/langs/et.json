@@ -353,6 +353,7 @@
       "roleForMatter": "Kõigi toimiku liikmete juurdepääs",
       "roleView": "Lugemine",
       "roleViewDescription": "Loeb vestlust ja jälgib selle käiku.",
+      "sendsAs": "Saadate siia sõnumeid nimega {name}.",
       "shareWithMatter": "Jaga kõigiga selles toimikus",
       "shared": "Jagatud",
       "sharedBy": "Jagas: {name}",

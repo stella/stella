@@ -353,6 +353,7 @@
       "roleForMatter": "Accès pour toutes les personnes du dossier",
       "roleView": "Lecture",
       "roleViewDescription": "Lit la conversation et la suit au fil de l'eau.",
+      "sendsAs": "Vous envoyez ici des messages en tant que {name}.",
       "shareWithMatter": "Partager avec toutes les personnes de ce dossier",
       "shared": "Partagée",
       "sharedBy": "Partagée par {name}",

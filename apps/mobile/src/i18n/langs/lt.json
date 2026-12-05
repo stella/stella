@@ -353,6 +353,7 @@
       "roleForMatter": "Prieiga visiems šios bylos dalyviams",
       "roleView": "Skaitymas",
       "roleViewDescription": "Skaito pokalbį ir seka jo eigą.",
+      "sendsAs": "Čia žinutes siunčiate kaip {name}.",
       "shareWithMatter": "Bendrinti su visais šioje byloje",
       "shared": "Bendrinama",
       "sharedBy": "Bendrina: {name}",

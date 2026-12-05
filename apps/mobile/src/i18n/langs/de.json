@@ -353,6 +353,7 @@
       "roleForMatter": "Zugriff für alle in dieser Akte",
       "roleView": "Lesen",
       "roleViewDescription": "Liest den Chat und verfolgt seinen Verlauf.",
+      "sendsAs": "Sie senden hier Nachrichten als {name}.",
       "shareWithMatter": "Mit allen in dieser Akte teilen",
       "shared": "Geteilt",
       "sharedBy": "Geteilt von {name}",

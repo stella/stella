@@ -670,7 +670,13 @@ const ThreadBottom = ({
       {editForm}
       <View style={editForm === null ? undefined : styles.hidden}>
         {markFailureNotice}
-        {shared ? <SharedChatContextNotice /> : null}
+        {shared ? (
+          <SharedChatContextNotice
+            seat={seat}
+            senders={senders}
+            source={source}
+          />
+        ) : null}
         {scopeLockedFor(seat, turn.sendError) ? (
           <ContinueInOwnChatButton
             matterId={matterId}
