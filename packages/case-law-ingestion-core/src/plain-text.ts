@@ -7,6 +7,7 @@ import { Result, TaggedError } from "better-result";
 import { decodeHTMLStrict } from "entities";
 import * as v from "valibot";
 
+import { containsRtfResidueEvidence } from "@stll/case-law-parsers/rtf-reader";
 import {
   MetadataUrlDefect,
   type SafeHref,
@@ -54,11 +55,13 @@ export class PlainTextError extends TaggedError("PlainTextError")<{
 }
 
 const TAG = new RegExp(TAG_LIKE_MARKUP_SOURCE, "gu");
-const RTF_SYNTAX = /\\(?:[A-Za-z]+-?\d*\b|'[0-9a-fA-F]{2})/u;
 const MARKUP_SECTION =
   /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)|<\?[A-Za-z][\s\S]*?(?:\?>|$)/gu;
 
-/** Presentation structure is removed; undecodable RTF is rejected, never guessed. */
+/**
+ * Presentation structure is removed; text carrying RTF document evidence is
+ * rejected, never guessed. A lone backslashed word is the publisher's text.
+ */
 export const toPlainText = (raw: string): Result<PlainText, PlainTextError> => {
   let text = raw;
   // Every changed pass consumes an encoding or markup layer, so this terminates.
@@ -96,7 +99,7 @@ export const toPlainText = (raw: string): Result<PlainText, PlainTextError> => {
     }
     text = stripped;
   }
-  if (RTF_SYNTAX.test(text)) {
+  if (containsRtfResidueEvidence(text)) {
     return Result.err(
       new PlainTextError({
         message:

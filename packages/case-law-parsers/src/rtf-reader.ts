@@ -682,21 +682,21 @@ const decoderControlWord = (
  * a group) ends the replacement early and is left to the scanner.
  */
 const afterFallbackCharacters = (
-  source: Uint8Array | Uint16Array,
+  source: RtfSource,
   start: number,
   count: number,
 ): number => {
   let resume = start;
   for (let skipped = 0; skipped < count; skipped += 1) {
     let cursor = resume;
-    while (source[cursor] === 0x0d || source[cursor] === 0x0a) {
+    while (unitAt(source, cursor) === 0x0d || unitAt(source, cursor) === 0x0a) {
       cursor += 1;
     }
-    const byte = source[cursor];
-    if (byte === undefined || byte === 0x7b || byte === 0x7d) {
+    const unit = unitAt(source, cursor);
+    if (cursor >= source.length || unit === 0x7b || unit === 0x7d) {
       return resume;
     }
-    if (byte !== 0x5c) {
+    if (unit !== 0x5c) {
       resume = cursor + 1;
       continue;
     }
@@ -1519,15 +1519,44 @@ export const isRtf = (bytes: Uint8Array): boolean =>
   asciiOf(bytes.subarray(0, RTF_SIGNATURE.length)) === RTF_SIGNATURE;
 
 const KNOWN_RTF_CONTROLS = new Set<string>(RTF_CONTROLS);
+const RTF_CHARACTER_RUN_CONTROLS = new Set([
+  "ab",
+  "af",
+  "dbch",
+  "hich",
+  "loch",
+  "ltrch",
+  "rtlch",
+]);
+const RTF_RESIDUE_SYMBOLS = new Set(["~", "_", "-"]);
+const C_OR_REGEX_ESCAPE_WORDS = new Set([
+  "b",
+  "d",
+  "f",
+  "n",
+  "r",
+  "s",
+  "t",
+  "v",
+  "w",
+]);
+const RTF_CONTROL_WORD_INITIALS = [
+  ...new Set(
+    RTF_CONTROLS.filter((control) => /^[A-Za-z]+$/u.test(control)).map(
+      (control) => control.charAt(0),
+    ),
+  ),
+]
+  .toSorted()
+  .join("");
+
+/** Candidate superset inside a PostgreSQL escape string. The lexer adjudicates it. */
+export const RTF_RESIDUE_SQL_CANDIDATE_PATTERN = String.raw`(\\{\\\\|\\\\[${RTF_CONTROL_WORD_INITIALS}${[...RTF_RESIDUE_SYMBOLS].join("")}]|\\\\''[[:xdigit:]]{2})`;
+
+const startsResidueGroup = (text: string, index: number): boolean =>
+  text.startsWith(RTF_SIGNATURE, index) || text.startsWith("{\\*", index);
 
 type LiteralSpan = { start: number; end: number };
-const LITERAL_QUOTE_CLOSERS = new Map([
-  ['"', '"'],
-  ["“", "”"],
-  ["‘", "’"],
-  ["'", "'"],
-  ["`", "`"],
-]);
 
 type LiteralPathEndOptions = { text: string; start: number; tokenEnd: number };
 
@@ -1544,7 +1573,7 @@ const literalPathEnd = ({
   }
   while (end < tokenEnd) {
     const char = text.charAt(end);
-    if ("\"“”‘’'`<>|".includes(char)) {
+    if ("\"“”‘’'`<>|".includes(char) || startsResidueGroup(text, end)) {
       break;
     }
     if (".,;:!?)]}".includes(char)) {
@@ -1578,111 +1607,149 @@ const literalPathEnd = ({
   return end;
 };
 
-// Only complete path tokens and paired quotation/code spans are literal escapes.
-// All other backslashes reach the lexer, including those immediately after text.
-const rtfLiteralSpans = (text: string): LiteralSpan[] => {
-  const spans: LiteralSpan[] = [];
-  let cursor = 0;
-  while (cursor < text.length) {
-    const char = text.charAt(cursor);
-    if (char === "\\") {
-      cursor += 2;
-      continue;
-    }
-    const closing = LITERAL_QUOTE_CLOSERS.get(char);
-    if (
-      closing === undefined ||
-      (char === "'" &&
-        cursor > 0 &&
-        /[\p{L}\p{N}]/u.test(text.charAt(cursor - 1)))
-    ) {
-      cursor += 1;
-      continue;
-    }
-    const start = cursor;
-    let width = 1;
-    if (char === "`") {
-      while (text.charAt(cursor + width) === "`") {
-        width += 1;
-      }
-    }
-    cursor += width;
-    while (cursor < text.length) {
-      if (text.charAt(cursor) === "\\" && closing !== "`") {
-        cursor += 2;
-        continue;
-      }
-      if (text.charAt(cursor) !== closing) {
-        cursor += 1;
-        continue;
-      }
-      if (
-        closing === "'" &&
-        /[\p{L}\p{N}]/u.test(text.charAt(cursor - 1)) &&
-        /[\p{L}\p{N}]/u.test(text.charAt(cursor + 1))
-      ) {
-        cursor += 1;
-        continue;
-      }
-      let closingWidth = 1;
-      if (closing === "`") {
-        while (text.charAt(cursor + closingWidth) === "`") {
-          closingWidth += 1;
-        }
-      }
-      cursor += closingWidth;
-      if (closingWidth >= width) {
-        spans.push({ start, end: cursor });
-        break;
-      }
-    }
-  }
-  // Paths remain literal even after an unmatched quotation mark. Each token
-  // and each quote/code delimiter run is scanned only once.
+const rtfPathSpans = (text: string): LiteralSpan[] => {
   const paths: LiteralSpan[] = [];
   for (const match of text.matchAll(/\S+/gu)) {
     const token = match[0];
+    if (!token.includes("\\")) {
+      continue;
+    }
     const path =
       /(?:(?<![\p{L}\p{N}])[a-zA-Z]:\\|\\\\[^\\\s]+\\[^\\\s]+)/u.exec(token);
     if (path) {
       const start = match.index + path.index;
       const tokenEnd = match.index + token.length;
       const end = literalPathEnd({ text, start, tokenEnd });
-      paths.push({
-        start,
-        end,
-      });
+      paths.push({ start, end });
+      continue;
+    }
+    // A filename attached to a path supplies evidence beyond the bare controls.
+    const relative =
+      /(?<![\p{L}\p{N}_.\\-])[\p{L}\p{N}_-][\p{L}\p{N}_.-]*(?:\\[\p{L}\p{N}_.-]+)*\\[\p{L}\p{N}_.-]+\.[\p{L}\p{N}]{1,16}(?![\p{L}\p{N}_\\-])/u.exec(
+        token,
+      );
+    if (relative) {
+      const start = match.index + relative.index;
+      paths.push({ start, end: start + relative[0].length });
     }
   }
-  const ordered: LiteralSpan[] = [];
-  const pathIterator = paths.values();
-  let path = pathIterator.next();
-  for (const span of spans) {
-    while (!path.done && path.value.start < span.start) {
-      ordered.push(path.value);
-      path = pathIterator.next();
-    }
-    ordered.push(span);
-  }
-  while (!path.done) {
-    ordered.push(path.value);
-    path = pathIterator.next();
-  }
-  return ordered;
+  return paths;
 };
 
 // parser-output-unchanged: [cz-us] Shared lexical scanning preserves the decoder's existing recovery policy.
 // parser-output-unchanged: [hu-bhgy] Shared lexical scanning preserves the decoder's existing recovery policy.
 // parser-output-unchanged: [us-courtlistener] Only the control-residue scan below is read there; it decodes no bytes, and the code page and C1 changes reach only readRtf.
 // parser-output-unchanged: [courtlistener-parser-version] Only the control-residue scan below is read there; it decodes no bytes, and the code page and C1 changes reach only readRtf.
+/** A word token's span without the one delimiting space RTF consumes. */
+const tokenEnd = (text: string, token: RtfLexicalToken): number =>
+  token.type === "word" && text.charAt(token.next - 1) === " "
+    ? token.next - 1
+    : token.next;
+
+const rtfGroupEvidenceWord = (text: string, token: RtfLexicalToken) => {
+  if (token.type === "word" && token.word !== "rtf") {
+    return null;
+  }
+  if (
+    token.type === "symbol" &&
+    (token.symbol !== "*" || text.charAt(token.next) !== "\\")
+  ) {
+    return null;
+  }
+  const word = token.type === "word" ? token : readRtfToken(text, token.next);
+  if (word?.type !== "word" || word.syntax !== "valid") {
+    return null;
+  }
+  const end = tokenEnd(text, word);
+  // An underscore can join the word to a literal identifier.
+  return text.charAt(end) === "_" ? null : { end, next: word.next };
+};
+
+const isResidueControl = (token: RtfLexicalToken): boolean =>
+  token.syntax === "valid" &&
+  (token.type === "word"
+    ? KNOWN_RTF_CONTROLS.has(token.word)
+    : RTF_RESIDUE_SYMBOLS.has(token.symbol));
+
+const isDistinctiveResidueControl = (
+  token: RtfLexicalToken,
+  startsGroup: boolean,
+): boolean =>
+  token.type === "symbol" ||
+  token.parameter !== undefined ||
+  (!C_OR_REGEX_ESCAPE_WORDS.has(token.word) &&
+    (HANDLED_CONTROL_WORDS.has(token.word) ||
+      ((startsGroup || token.word.endsWith("pict")) &&
+        SKIPPED_DESTINATIONS.has(token.word)) ||
+      RTF_CHARACTER_RUN_CONTROLS.has(token.word)));
+
+const rtfEscapeEnd = (
+  text: string,
+  token: RtfLexicalToken,
+): number | undefined => {
+  if (token.type === "symbol") {
+    return token.byte === undefined ? undefined : token.next;
+  }
+  if (
+    token.word !== "u" ||
+    token.syntax !== "valid" ||
+    token.parameter === undefined ||
+    token.parameter < -0x1_00_00 ||
+    token.parameter > 0x10_ff_ff
+  ) {
+    return undefined;
+  }
+  const end = afterFallbackCharacters(text, token.next, 1);
+  return end === token.next ? undefined : end;
+};
+
+/** Adjacent formatting groups may contain text before their closing brace. */
+const afterRtfResidueSeparators = (
+  text: string,
+  start: number,
+  startsGroup: boolean,
+): number => {
+  let cursor = start;
+  if (startsGroup) {
+    let close = start;
+    while (close < text.length && !/[\\{}]/u.test(text.charAt(close))) {
+      close += 1;
+    }
+    if (text.charAt(close) === "}") {
+      let sibling = close + 1;
+      while (sibling < text.length && /\s/u.test(text.charAt(sibling))) {
+        sibling += 1;
+      }
+      if (text.startsWith("{\\", sibling)) {
+        cursor = sibling;
+      }
+    }
+  }
+  while (cursor < text.length && /[\s{}]/u.test(text.charAt(cursor))) {
+    // Let the outer scan report document and destination openers in full.
+    if (startsResidueGroup(text, cursor)) {
+      break;
+    }
+    cursor += 1;
+  }
+  return cursor;
+};
+
 /**
- * Recognize known spec tokens without decoding or changing publisher text.
- * @yields Recognized control spans outside literal path and quoted/code spans.
+ * Document headers, ignorable destinations, encoded glyphs and chains of RTF
+ * controls. Whitespace and adjacent group boundaries can connect controls.
+ * An adjacent pair without parameters must carry a control specific to the
+ * reader's dialect: vocabulary membership alone also matches path components.
+ * Quotation marks carry no information about whether the text is encoded.
+ * @yields Evidence spans, in text order and non-overlapping.
  */
-export function* rtfControlResidueMatchesIn(
+export function* rtfResidueEvidenceIn(
   text: string,
 ): Generator<{ index: number; matched: string }> {
-  const literalSpans = rtfLiteralSpans(text);
+  if (!text.includes("\\")) {
+    return;
+  }
+  const literalSpans = rtfPathSpans(text);
   let literalIndex = 0;
   let cursor = 0;
   while (cursor < text.length) {
@@ -1695,6 +1762,10 @@ export function* rtfControlResidueMatchesIn(
       cursor = literal.end;
       continue;
     }
+    const groupStart = text.startsWith("{\\", cursor) ? cursor : null;
+    if (groupStart !== null) {
+      cursor += 1;
+    }
     if (text.charAt(cursor) !== "\\") {
       cursor += 1;
       continue;
@@ -1704,15 +1775,62 @@ export function* rtfControlResidueMatchesIn(
       cursor += 1;
       continue;
     }
-    const control = token.type === "word" ? token.word : token.symbol;
-    if (token.syntax === "valid" && KNOWN_RTF_CONTROLS.has(control)) {
-      // The one consumed word-delimiting space is not part of the finding.
-      const end =
-        token.type === "word" && text.charAt(token.next - 1) === " "
-          ? token.next - 1
-          : token.next;
-      yield { index: cursor, matched: text.slice(cursor, end) };
+    if (groupStart !== null) {
+      const groupWord = rtfGroupEvidenceWord(text, token);
+      if (groupWord !== null) {
+        yield {
+          index: groupStart,
+          matched: text.slice(groupStart, groupWord.end),
+        };
+        cursor = groupWord.next;
+        continue;
+      }
     }
-    cursor = token.next;
+    const escapeEnd = rtfEscapeEnd(text, token);
+    if (escapeEnd !== undefined) {
+      yield { index: cursor, matched: text.slice(cursor, escapeEnd) };
+      cursor = escapeEnd;
+      continue;
+    }
+    if (!isResidueControl(token)) {
+      cursor = token.next;
+      continue;
+    }
+    let last = token;
+    let chained = 1;
+    let separated = false;
+    let startsGroup = groupStart !== null;
+    let distinctive = isDistinctiveResidueControl(token, startsGroup);
+    for (;;) {
+      const nextIndex = afterRtfResidueSeparators(text, last.next, startsGroup);
+      if (literal && literal.start <= nextIndex) {
+        break;
+      }
+      const next =
+        text.charAt(nextIndex) === "\\" ? readRtfToken(text, nextIndex) : null;
+      if (
+        next === null ||
+        !isResidueControl(next) ||
+        rtfEscapeEnd(text, next) !== undefined
+      ) {
+        break;
+      }
+      separated ||= tokenEnd(text, last) < nextIndex;
+      startsGroup = text.charAt(nextIndex - 1) === "{";
+      distinctive ||= isDistinctiveResidueControl(next, startsGroup);
+      last = next;
+      chained += 1;
+    }
+    if (chained >= 2 && (separated || distinctive)) {
+      yield {
+        index: cursor,
+        matched: text.slice(cursor, tokenEnd(text, last)),
+      };
+    }
+    cursor = last.next;
   }
 }
+
+/** Whether `text` carries RTF document evidence; see `rtfResidueEvidenceIn`. */
+export const containsRtfResidueEvidence = (text: string): boolean =>
+  rtfResidueEvidenceIn(text).next().done === false;

@@ -1,4 +1,4 @@
-import { STORED_RAW_REPARSE_REJECTION } from "@stll/case-law-ingestion-core/ingestion-types";
+import { STORED_RAW_REPARSE_REJECTION } from "@stll/case-law-ingestion-core/stored-raw-reparse-rejection";
 import type { Verdict } from "@stll/db-load-gate/health";
 
 import {
