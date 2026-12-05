@@ -145,6 +145,57 @@ describe("date inputs", () => {
     expect(found({ allOf: [{ type: "string" }, date] })).toEqual([]);
   });
 
+  test("a date held by a reference is read where it points", () => {
+    const referring = (properties: Record<string, unknown>): SurfaceTool => ({
+      name: "list_things",
+      inputSchema: {
+        ...object(properties),
+        $defs: {
+          day: date,
+          moment: { type: "string", format: "date-time" },
+          word: text,
+        },
+      },
+    });
+    expect(
+      nonCalendarDateInputs(
+        inputsOf(
+          referring({
+            date_from: { $ref: "#/$defs/day", description: "From" },
+            date_to: { anyOf: [{ $ref: "#/$defs/day" }, { type: "null" }] },
+            // A format beside a reference holds with it.
+            as_of: { $ref: "#/$defs/word", format: "date" },
+          }),
+        ),
+        vocabulary,
+      ),
+    ).toEqual([]);
+    expect(
+      nonCalendarDateInputs(
+        inputsOf(
+          referring({
+            date_from: { $ref: "#/$defs/word" },
+            reminder: { $ref: "#/$defs/moment" },
+            date_to: { $ref: "#/$defs/gone" },
+          }),
+        ),
+        vocabulary,
+      ),
+    ).toEqual([
+      "list_things.date_from",
+      "list_things.date_to",
+      "list_things.reminder",
+    ]);
+  });
+
+  test("a format holds only strings, so a date admits nothing else", () => {
+    expect(found({ type: ["string", "null"], format: "date" })).toEqual([]);
+    expect(found({ type: ["string", "number"], format: "date" })).toEqual([
+      "list_things.date_from",
+    ]);
+    expect(found({ format: "date" })).toEqual(["list_things.date_from"]);
+  });
+
   test("a plain string is found", () => {
     expect(found(text)).toEqual(["list_things.date_from"]);
     expect(found({ type: "string", format: "date-time" })).toEqual([
@@ -558,8 +609,13 @@ describe("reading a schema", () => {
         closed({
           // One named key says nothing about the rest.
           named: object({ key: text }),
-          // Keys matched by pattern are keys no rule sees, even by none.
-          patterned: { ...closed({ key: text }), patternProperties: {} },
+          // Keys matched by pattern are keys no rule sees.
+          patterned: {
+            ...closed({ key: text }),
+            patternProperties: { "^x-": text },
+          },
+          // A pattern map that names no pattern matches no key.
+          noPattern: { ...closed({ key: text }), patternProperties: {} },
           // A map's keys are whatever the caller sends.
           mapped: { type: "object", additionalProperties: text },
           refusing: closed({ key: text }),
@@ -687,9 +743,12 @@ describe("echoed inputs", () => {
       Omit<EchoedSubtree, "looserThanInput"> &
         Partial<Pick<EchoedSubtree, "looserThanInput">>
     >,
+    required: string[] = [],
   ) =>
     echoedSubtreeGaps({
-      senders: [{ name: "make_thing", outputSchema: object(output) }],
+      senders: [
+        { name: "make_thing", outputSchema: { ...object(output), required } },
+      ],
       receivers: [receiver],
       echoes: Object.fromEntries(
         Object.entries(echoes).map(([subtree, echo]) => [
@@ -749,6 +808,19 @@ describe("echoed inputs", () => {
       "make_thing.next.thing_id (echoed as null; the input takes string)",
     ]);
     expect(gaps(fieldsOf({}), asFields)).toEqual([
+      "make_thing.fields (echoed as any value; the input takes object)",
+    ]);
+    // Keys an object may hold say nothing about a value that is no object.
+    expect(
+      gaps(
+        fieldsOf({
+          properties: { path: text },
+          required: ["path"],
+          additionalProperties: false,
+        }),
+        asFields,
+      ),
+    ).toEqual([
       "make_thing.fields (echoed as any value; the input takes object)",
     ]);
   });
@@ -903,6 +975,16 @@ describe("echoed inputs", () => {
         "make_thing.value (the input takes exclusiveMinimum 1; the echo is not held to it)",
       ]);
       expect(sent(integer, { ...number, multipleOf: 1 })).toEqual([]);
+      // A fraction is not divided in floating point to call it a multiple.
+      expect(
+        sent(
+          { ...number, multipleOf: 1.0000000005 },
+          { ...number, multipleOf: 1 },
+        ),
+      ).toEqual(["make_thing.value (cannot compare multipleOf on the input)"]);
+      expect(sent({ const: 0.3 }, { ...number, multipleOf: 0.1 })).toEqual([
+        "make_thing.value (cannot compare multipleOf on the input)",
+      ]);
       // A bound says nothing about a value of another type.
       expect(
         sent(number, { minLength: 1, type: ["string", "number"] }),
@@ -1355,6 +1437,52 @@ describe("echoed inputs", () => {
       ).toEqual(['make_thing.value (the input does not take "right")']);
     });
 
+    test("the members of the echo's allOf hold together, in any order", () => {
+      const tight = { ...text, maxLength: 2 };
+      const loose = { ...text, maxLength: 8 };
+      expect(sent({ allOf: [tight, loose] }, tight)).toEqual([]);
+      expect(sent({ allOf: [loose, tight] }, tight)).toEqual([]);
+      expect(
+        sent(
+          {
+            allOf: [
+              { ...number, minimum: 3 },
+              { ...number, minimum: 1 },
+            ],
+          },
+          {
+            ...number,
+            minimum: 3,
+          },
+        ),
+      ).toEqual([]);
+      // Types and named values both members admit.
+      expect(
+        sent(
+          { allOf: [{ type: "string" }, { type: ["string", "number"] }] },
+          text,
+        ),
+      ).toEqual([]);
+      expect(
+        sent(
+          { allOf: [{ enum: ["plain", "bold"] }, { enum: ["bold", "rich"] }] },
+          { enum: ["bold"] },
+        ),
+      ).toEqual([]);
+      // One key held by both members is held to both.
+      expect(
+        sent(
+          {
+            allOf: [
+              closed({ key: { ...text, maxLength: 2 } }, ["key"]),
+              closed({ key: { ...text, maxLength: 8 } }, ["key"]),
+            ],
+          },
+          closed({ key: { ...text, maxLength: 2 } }, ["key"]),
+        ),
+      ).toEqual([]);
+    });
+
     test("the echo's own keywords hold for each of its alternatives", () => {
       expect(
         sent(
@@ -1412,15 +1540,19 @@ describe("echoed inputs", () => {
   });
 
   test("arguments put together from two echoes are read together", () => {
-    expect(
-      gaps(
-        { next: closed({ kind: { const: "plain" } }), thing_id: text },
-        {
-          ...whole,
-          "make_thing.thing_id": { tool: "save_thing", at: "thing_id" },
-        },
-      ),
-    ).toEqual([]);
+    const output = {
+      next: closed({ kind: { const: "plain" } }),
+      thing_id: text,
+    };
+    const echoes = {
+      ...whole,
+      "make_thing.thing_id": { tool: "save_thing", at: "thing_id" },
+    };
+    expect(gaps(output, echoes, ["next", "thing_id"])).toEqual([]);
+    // A result that may leave the other echo out supplies nothing beside.
+    expect(gaps(output, echoes, ["next"])).toEqual([
+      "make_thing.next.thing_id (the input requires it; the echo may leave it out)",
+    ]);
   });
 
   test("a place listed as looser excuses that place and nothing else", () => {
@@ -1445,6 +1577,40 @@ describe("echoed inputs", () => {
     ).toEqual([
       "make_thing.next.kind (listed as looser than the input for enum without need)",
     ]);
+  });
+
+  test("a path through a schema that holds itself ends", () => {
+    // A node is a value or a list of nodes: looking for `value` meets the
+    // node again through the list without taking a name.
+    const node = {
+      anyOf: [closed({ value: text }), list({ $ref: "#/$defs/node" })],
+    };
+    expect(
+      echoedSubtreeGaps({
+        senders: [
+          {
+            name: "make_thing",
+            outputSchema: { ...closed({ value: text }), $defs: { node } },
+          },
+        ],
+        receivers: [
+          {
+            name: "save_thing",
+            inputSchema: {
+              ...closed({ tree: { $ref: "#/$defs/node" } }),
+              $defs: { node },
+            },
+          },
+        ],
+        echoes: {
+          "make_thing.value": {
+            tool: "save_thing",
+            at: "tree.value",
+            looserThanInput: [],
+          },
+        },
+      }),
+    ).toEqual([]);
   });
 
   test("an echo for a tool, an input or an output that is not there is found", () => {
