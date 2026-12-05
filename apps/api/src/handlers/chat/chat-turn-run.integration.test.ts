@@ -6,6 +6,7 @@ import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatThreads, chatTurns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { processChatTurnOwnership } from "@/api/handlers/chat/chat-turn-run";
+import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -205,5 +206,48 @@ describe("a turn's run", () => {
     ).toEqual([{ interruptionReason: "owner-lost", status: "interrupted" }]);
     expect(logger.at("ERROR")).toEqual([]);
     expect(analytics.exceptions()).toEqual([]);
+  });
+});
+
+describe("a turn whose model fails to resolve", () => {
+  // The turn's request opens before its model resolves, so a model that
+  // fails to resolve still ends it: failed, once, outside any run.
+  test("ends the turn's request failed once", async () => {
+    const harness = createApprovalHarness({
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+      // The model seam fails while it resolves the turn's model.
+      textAdapterFactory: () => panic("The chat model is unavailable"),
+    });
+    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    seededThreadIds.push(threadId);
+    const analytics = installRecordingAnalytics();
+    try {
+      await harness.send(
+        harness.sendContext({
+          message: {
+            id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+            parts: [{ content: "Draft the NDA", type: "text" }],
+            role: "user",
+          },
+          runId: `run-${Bun.randomUUIDv7()}`,
+          threadId,
+        }),
+        { readAfterSettling: true },
+      );
+    } finally {
+      await harness.close();
+      analytics.restore();
+    }
+
+    expect(
+      analytics.events.flatMap((event) =>
+        event.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+          ? [event.properties.failure_origin]
+          : [],
+      ),
+    ).toEqual(["outside_run"]);
   });
 });

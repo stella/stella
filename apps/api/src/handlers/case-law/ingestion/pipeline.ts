@@ -29,6 +29,7 @@ import {
   type IngestionPipelineResult,
   type IngestionStopKind,
   PUBLISHER_HELD_OUTCOME,
+  type UnusableAnswer,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { Temporal } from "@stll/time";
 
@@ -80,7 +81,15 @@ import {
   extendPublisherRefusalHold,
   publisherRefusalHoldUntil,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
-import { refreshNextSourceStoredTotal } from "@/api/handlers/case-law/ingestion/source-totals";
+import type { SourceStoredTotalAdmission } from "@/api/handlers/case-law/ingestion/source-total-admission";
+import {
+  recordSourceStoredTotalWithoutBudget,
+  refreshNextSourceStoredTotal,
+} from "@/api/handlers/case-law/ingestion/source-totals";
+import {
+  heldAnswerStop,
+  unusableAnswerStop,
+} from "@/api/handlers/case-law/ingestion/unusable-answer";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { captureError } from "@/api/lib/analytics/capture";
 import {
@@ -135,9 +144,9 @@ type PipelineInput = {
     typeof refreshNextSourceStoredTotal
   >[0]["countSource"];
   acquireStoredTotalAdmission: (options: {
-    deadline: CycleDeadline | undefined;
+    deadline: CycleDeadline;
     phase?: "reserve" | "start";
-  }) => Promise<"granted" | "held" | "unknown">;
+  }) => Promise<SourceStoredTotalAdmission>;
   /**
    * The cycle's time budget, and the signals that end it early. The loop
    * starts a page only while enough of the budget is left for the page to
@@ -258,12 +267,14 @@ type FailedCycleTermination = Extract<
 
 const failedCycleTermination = (
   stopKind: IngestionStopKind,
+  unusableAnswer?: UnusableAnswer,
 ): FailedCycleTermination => ({
   outcome:
     stopKind === INGESTION_STOP_KIND.DEADLINE
       ? CYCLE_OUTCOME.TIMEOUT
       : CYCLE_OUTCOME.FAILED,
   stopKind,
+  ...(unusableAnswer === undefined ? {} : { unusableAnswer }),
 });
 
 type LogCycleTerminationOptions = {
@@ -354,10 +365,17 @@ const publisherAnsweredCount = ({ publisherRequest }: SyncPage): number =>
   publisherRequest === PUBLISHER_REQUEST.ANSWERED ? 1 : 0;
 
 /** Whether a run heard from the publisher, from the pages it answered. */
-const publisherCheckOf = (answeredPages: number): PublisherCheck =>
-  answeredPages > 0
-    ? PUBLISHER_CHECK.ANSWERED
-    : PUBLISHER_CHECK.NOT_ASKED_OR_FAILED;
+const publisherCheckOf = (
+  answeredPages: number,
+  completeListingObserved: boolean,
+): PublisherCheck => {
+  if (answeredPages === 0) {
+    return PUBLISHER_CHECK.NOT_ASKED_OR_FAILED;
+  }
+  return completeListingObserved
+    ? PUBLISHER_CHECK.COMPLETE_LISTING
+    : PUBLISHER_CHECK.ANSWERED;
+};
 
 const PAGE_SLOT = {
   HELD: "held",
@@ -433,7 +451,10 @@ const runScopedIngestionPipeline = async ({
     config: source.config,
   });
   let orderedHold = orderedDocumentHoldState(source.config);
-  const progress: { escalatedListingStopKind?: IngestionStopKind } = {};
+  const progress: {
+    escalatedListingStopKind?: IngestionStopKind;
+    completeListingObserved: boolean;
+  } = { completeListingObserved: false };
   let inserted = 0;
   let skipped = 0;
   let searchVectorFailures = 0;
@@ -573,6 +594,7 @@ const runScopedIngestionPipeline = async ({
       type: "halt",
       reason: CYCLE_HALT_REASON.TIMEOUT,
       stopKind: INGESTION_STOP_KIND.DEADLINE,
+      unusableAnswer: undefined,
     } as const;
   };
 
@@ -641,7 +663,15 @@ const runScopedIngestionPipeline = async ({
           skipped,
         }),
       );
-      return { type: "halt", reason, stopKind: pageStopKind } as const;
+      return {
+        type: "halt",
+        reason,
+        stopKind: pageStopKind,
+        unusableAnswer: unusableAnswerStop(
+          pageStopKind,
+          observedPageResult.value.error,
+        ),
+      } as const;
     }
     return observedPageResult.value;
   };
@@ -811,7 +841,13 @@ const runScopedIngestionPipeline = async ({
     }
     const { marker } = state;
     const failure = canary?.type === "unavailable" ? canary.error : undefined;
-    termination = failedCycleTermination(failure?.stopKind ?? marker.stopKind);
+    termination =
+      failure === undefined
+        ? failedCycleTermination(marker.stopKind, heldAnswerStop(marker))
+        : failedCycleTermination(
+            failure.stopKind,
+            unusableAnswerStop(failure.stopKind, failure),
+          );
     const cooldown =
       failure === undefined ? marker.cooldownUntil : cooldownOf(failure);
     return heldDocumentReason(
@@ -1236,6 +1272,9 @@ const runScopedIngestionPipeline = async ({
         applyHoldCheckpoint(page.holdCheckpoint, page.nextCursor);
         return false;
       }
+      const { completeListingCount = 0 } = page;
+      progress.completeListingObserved ||=
+        Number.isSafeInteger(completeListingCount) && completeListingCount > 0;
       cursor = cursorAfterPage(page, canary);
       return true;
     } finally {
@@ -1251,7 +1290,10 @@ const runScopedIngestionPipeline = async ({
     const observedPage = await fetchNextObservedPage();
     if (observedPage.type === "halt") {
       haltReason = observedPage.reason;
-      termination = failedCycleTermination(observedPage.stopKind);
+      termination = failedCycleTermination(
+        observedPage.stopKind,
+        observedPage.unusableAnswer,
+      );
       break;
     }
     const { page } = observedPage;
@@ -1288,7 +1330,12 @@ const runScopedIngestionPipeline = async ({
       id: source.id,
       leaseToken: sourceLease.leaseToken,
       observationOrder: checkpointObservationOrder,
-      publisherCheck: publisherCheckOf(publisherAnsweredPages),
+      publisherCheck: publisherCheckOf(
+        publisherAnsweredPages,
+        progress.completeListingObserved &&
+          adapter.reconciliation.wholeSource?.crawlRecovery ===
+            "same-complete-listing",
+      ),
       type: CORPUS_SOURCE_TYPE.CASE_LAW,
     },
   });
@@ -1304,19 +1351,27 @@ const runScopedIngestionPipeline = async ({
   cursor = checkpoint.cursor;
 
   // Outside the checkpoint transaction: a durable refresh claim bounds
-  // daily counts, including failed attempts, through separate admission.
-  await refreshNextSourceStoredTotal({
-    scopedDb,
-    ...(countStoredTotalSource === undefined
-      ? {}
-      : { countSource: countStoredTotalSource }),
-    ...(deadline === undefined ? {} : { deadline }),
-    acquireAdmission: async (phase) =>
-      await acquireStoredTotalAdmission({
-        deadline,
-        ...(phase === undefined ? {} : { phase }),
-      }),
-  });
+  // daily counts, including failed attempts, through separate admission. A
+  // run without a cycle budget has no time to give a count, and records so.
+  if (deadline === undefined) {
+    await recordSourceStoredTotalWithoutBudget({
+      scopedDb,
+      sourceId: source.id,
+    });
+  } else {
+    await refreshNextSourceStoredTotal({
+      scopedDb,
+      ...(countStoredTotalSource === undefined
+        ? {}
+        : { countSource: countStoredTotalSource }),
+      deadline,
+      acquireAdmission: async (phase) =>
+        await acquireStoredTotalAdmission({
+          deadline,
+          ...(phase === undefined ? {} : { phase }),
+        }),
+    });
+  }
 
   const counts = {
     inserted,

@@ -1,5 +1,13 @@
 // parser-output-unchanged: held checkpoint metadata reports cycle progress without changing parsed decisions.
 // parser-output-unchanged: Stop dispositions classify cycle failures; parsed decision output is unchanged.
+import type { UnusableAnswer } from "./unusable-answer";
+
+/**
+ * The page reader's verdict on an answer: its type, and the check that grades
+ * it by whether the mint made it. The verdict is made elsewhere.
+ */
+export { isUnusableAnswer, type UnusableAnswer } from "./unusable-answer";
+
 export const INGESTION_STOP_KIND = {
   SOURCE_UNREACHABLE: "source_unreachable",
   PUBLISHER_REFUSAL: "publisher_refusal",
@@ -30,6 +38,11 @@ export const CYCLE_OUTCOME = {
 
 export const INGESTION_PAUSE_REASON = {
   DECISION_ALLOWANCE_EXHAUSTED: "decision_allowance_exhausted",
+  /**
+   * The shared load governor stopped the cycle at a page boundary: our own
+   * brake, not the publisher, so it neither extends nor ends a failing run.
+   */
+  LOAD_GOVERNOR_YIELD: "load_governor_yield",
 } as const;
 
 type IngestionPauseReason =
@@ -50,6 +63,12 @@ export type IngestionCycleTermination =
       outcome: typeof CYCLE_OUTCOME.FAILED | typeof CYCLE_OUTCOME.TIMEOUT;
       stopKind: IngestionStopKind;
       pauseReason?: never;
+      /**
+       * The shared page reader read the publisher's answer and found it
+       * unusable, so the same answer is expected next time. Only that
+       * reader's verdict makes one.
+       */
+      unusableAnswer?: UnusableAnswer;
     };
 
 /** A source deferred before fetching. Held turns have no ingestion event. */

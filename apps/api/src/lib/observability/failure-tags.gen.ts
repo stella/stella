@@ -541,6 +541,7 @@ export const FAILURE_TAGS = [
   "SoftLawPageCapacityError",
   "SourceReportedTotalError",
   "SourceStoredTotalAdmissionExpired",
+  "SourceStoredTotalOutcomeUnrecorded",
   "SsrDocumentAssertionError",
   "StaleCorrespondenceAttachmentError",
   "StandalonePublisherProbeDeferred",

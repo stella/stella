@@ -368,7 +368,6 @@
     "scripts/plan-output-codec.test.ts": ["**"],
     "scripts/post-staging-verification.test.ts": ["**"],
     "scripts/postgres-test-maintenance-workflow.test.ts": ["**"],
-    "scripts/postgres-wallclock-assertion-census.test.ts": ["**"],
     "scripts/pr-regeneration.test.ts": ["**"],
     "scripts/pre-push-affected.test.ts": ["**"],
     "scripts/pre-push-policy.test.ts": ["**"],

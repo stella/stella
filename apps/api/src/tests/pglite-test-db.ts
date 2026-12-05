@@ -293,6 +293,7 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "config",
   "sync_cursor",
   "last_sync_at",
+  "last_complete_listing_at",
   "updated_at",
   "observation_order",
   "checkpoint_observation_order",
@@ -310,6 +311,8 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "stored_total_next_refresh_at",
   "stored_total_held_since",
   "stored_total_warned_slot",
+  "stored_total_last_outcome",
+  "stored_total_last_outcome_since",
   "import_snapshot_date",
 ] as const;
 
@@ -565,6 +568,9 @@ export const ROLE_GRANT_STATEMENTS = [
   `,
   `
     GRANT SELECT ("import_snapshot_date") ON TABLE "case_law_sources" TO stella_ingestion
+  `,
+  `
+    GRANT SELECT ("last_complete_listing_at") ON TABLE "case_law_sources" TO stella_ingestion
   `,
   // Ingestion-owned case-law tables the migrations grant one by one, as they
   // were added. `pglite-role-grants.test.ts` holds this list and the
