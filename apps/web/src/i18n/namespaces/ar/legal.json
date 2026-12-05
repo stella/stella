@@ -401,7 +401,7 @@
       },
       "statutes": "النصوص التشريعية المطبَّقة",
       "textNotYetAvailable": "لم تنشر المحكمة نص القرار، أو أنه غير متاح هنا بعد.",
-      "textPending": "لا يزال جارٍ جلب نص الحكم",
+      "textPending": "لا يزال جلب نص الحكم جارياً",
       "textReadFailed": "تعذّر تحميل نص الحكم",
       "textUnavailable": "لا يتوفر نص لهذا الحكم",
       "versionAtDecisionDateInferred": "الصيغة في تاريخ القرار (مستنتجة)",

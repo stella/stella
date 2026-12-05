@@ -47,6 +47,10 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   "src/lib/legal-search/corpus-index-projection-served-copy-legacy.db.test.ts",
   // Sets the deployment's public address before the environment is read.
   "src/lib/oauth-native-client-documents.db.test.ts",
+  // Set the corpus storage mode before the environment is read; the batch
+  // planner's module-scope check does not see the test-state `setEnv` call.
+  "src/handlers/case-law/decisions/body-resolution.db.test.ts",
+  "src/handlers/case-law/decisions/collection-body.db.test.ts",
   // Owns the CIMD transport module and the AS JWKS fetch for the whole process.
   "src/lib/oauth-cimd-private-key-jwt.db.test.ts",
 ]);

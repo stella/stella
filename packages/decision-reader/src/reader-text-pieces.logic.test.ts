@@ -282,3 +282,25 @@ test("noncolliding additions keep canonical identities without persisted markers
     ),
   ).toBe(true);
 });
+
+test("plaintext that only repeats the top matter never becomes the judgment body", () => {
+  const projection = decisionBodyContent({
+    ast: summaryAst(["headnotes"]),
+    caseNumberType,
+    textFields,
+    fulltext: null,
+  });
+  const repeated = decisionBodyWithFulltext(
+    projection,
+    "Publisher  summary.",
+    true,
+  );
+  expect(repeated.content).toEqual({ type: "absent" });
+  expect(repeated.supplementDiagnostic).toBeNull();
+  const distinct = decisionBodyWithFulltext(
+    projection,
+    "Publisher summary.\n\nThe judgment text.",
+    true,
+  );
+  expect(distinct.content.type).toBe("fulltext");
+});

@@ -1178,6 +1178,8 @@ const runPath = async (
   } catch (error) {
     stored = errorSnapshot(error);
   }
+  // The stored-only read must never start the fetch the hydrated read owns.
+  const storedFetchStarts = fetchStarts;
   let hydrated;
   try {
     process.stderr.write(
@@ -1205,6 +1207,7 @@ const runPath = async (
     stored,
     hydrated,
     fetchStarts,
+    storedFetchStarts,
     pgTextReads: data.pgTextReads() - beforePg,
     objectRequests: store.requests
       .slice(beforeObjects)

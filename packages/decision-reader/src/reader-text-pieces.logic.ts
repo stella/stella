@@ -404,6 +404,11 @@ const generatedFieldBlocks = (topMatter: DecisionTopMatter): ParagraphBlock[] =>
       : [],
   );
 
+const paragraphTextOf = (block: Block): string[] =>
+  block.type === "paragraph"
+    ? [block.plainText.replace(/\s+/gu, " ").trim()]
+    : [];
+
 /** Add plaintext only when its complete rendered identity set is disjoint. */
 export const decisionBodyWithFulltext = (
   projection: {
@@ -437,6 +442,19 @@ export const decisionBodyWithFulltext = (
     return baseline;
   }
   const fields = generatedFieldBlocks(projection.topMatter);
+  // Plaintext that only repeats text the top matter or a host block already
+  // shows adds no judgment text, so it must not become the body.
+  const shownText = new Set(
+    [...fields, ...projection.reservedBlocks].flatMap(paragraphTextOf),
+  );
+  if (
+    fulltextBlocks.length > 0 &&
+    fulltextBlocks.every((block) =>
+      paragraphTextOf(block).every((text) => shownText.has(text)),
+    )
+  ) {
+    return baseline;
+  }
   const diagnostic = decisionSupplementDiagnostic(projection.reservedBlocks, [
     ...fields,
     ...projection.reservedBlocks,
