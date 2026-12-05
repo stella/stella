@@ -149,8 +149,8 @@ const REPRESENTATIVE_DB_FAILURES: {
 }[] = [
   {
     file: "matter-tools.ts",
-    call: (context) =>
-      mcpToolHandler(
+    call: async (context) =>
+      await mcpToolHandler(
         MATTER_TOOL_SET,
         "save_matter",
       )({
@@ -160,8 +160,8 @@ const REPRESENTATIVE_DB_FAILURES: {
   },
   {
     file: "billing-tools.ts",
-    call: (context) =>
-      mcpToolHandler(
+    call: async (context) =>
+      await mcpToolHandler(
         BILLING_TOOL_SET,
         "resolve_rate",
       )({
@@ -175,8 +175,8 @@ const REPRESENTATIVE_DB_FAILURES: {
   },
   {
     file: "document-tools.ts",
-    call: (context) =>
-      mcpToolHandler(
+    call: async (context) =>
+      await mcpToolHandler(
         DOCUMENT_TOOL_SET,
         "save_document",
       )({
@@ -186,8 +186,8 @@ const REPRESENTATIVE_DB_FAILURES: {
   },
   {
     file: "knowledge-tools.ts",
-    call: (context) =>
-      mcpToolHandler(
+    call: async (context) =>
+      await mcpToolHandler(
         KNOWLEDGE_TOOL_SET,
         "save_clause",
       )({
@@ -200,8 +200,8 @@ const REPRESENTATIVE_DB_FAILURES: {
   },
   {
     file: "research-admin-tools.ts",
-    call: (context) =>
-      mcpToolHandler(
+    call: async (context) =>
+      await mcpToolHandler(
         RESEARCH_ADMIN_TOOL_SET,
         "add_matter_member",
       )({
