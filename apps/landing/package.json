@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",
-    "@astrojs/sitemap": "^3.7.5",
+    "@astrojs/sitemap": "^3.7.6",
     "@astrojs/starlight": "^0.43.0",
     "@resvg/resvg-js": "^2.6.2",
     "@stll/aho-corasick": "catalog:",
@@ -46,7 +46,7 @@
     "@stll/ui": "workspace:*",
     "@stll/workspace-ui": "workspace:*",
     "@tailwindcss/vite": "catalog:",
-    "astro": "^7.4.12",
+    "astro": "^7.4.13",
     "better-result": "catalog:",
     "prosemirror-commands": "catalog:",
     "prosemirror-dropcursor": "catalog:",

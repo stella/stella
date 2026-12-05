@@ -3,7 +3,10 @@ import { useId, useRef, useState } from "react";
 import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
-import { isBusinessRegistryCredentialSlug } from "@stll/api-contract";
+import {
+  isBusinessRegistryCredentialSlug,
+  isBusinessRegistryExplicitOnly,
+} from "@stll/api-contract";
 import {
   BUSINESS_REGISTRY_FORMAT_CAPABILITIES,
   parseRegistryFormatMarkdown,
@@ -105,7 +108,7 @@ const CompanySpecificationEditor = ({
   });
   const { format } = library;
   const [debouncedFormat] = useDebounce(format, FORMAT_DEBOUNCE_MS);
-  const explicit = registry === "orsr";
+  const explicit = isBusinessRegistryExplicitOnly(registry);
   const readyToPreview = library.saved.isSuccess && format === debouncedFormat;
   const { data, error, isFetching, isPending, refetch } = useResourceQuery({
     enabled: !explicit && readyToPreview,

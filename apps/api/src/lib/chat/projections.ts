@@ -58,6 +58,11 @@ import {
   DECISION_READ_ABSENCE_STATUSES,
   DECISION_READ_STATUS,
 } from "@/api/lib/case-law/decision-read-vocabulary";
+import {
+  createPublicationProofFields,
+  PUBLICATION_YEAR_DESCRIPTION,
+  publicationCoverageBasisField,
+} from "@/api/lib/case-law/publication-coverage-contract";
 import { DECISION_QUERY_WARNING_CODES } from "@/api/lib/case-law/search-warnings";
 import { MANAGED_AI_RESIDENCIES } from "@/api/lib/chat/ai-data-policy";
 import { publicReadRunningFields } from "@/api/lib/chat/projection-fields";
@@ -1532,6 +1537,13 @@ const publisherCensusProjection = v.union(
   ).options.map((option) => projectionBranch(option)),
 );
 
+const {
+  summary: publicationProofSummaryFields,
+  year: publicationProofYearFields,
+} = createPublicationProofFields((maxBytes) =>
+  v.pipe(v.string(), v.maxLength(maxBytes)),
+);
+
 /** Coverage keeps grouped court rows explicit when the public data has no names. */
 const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
   v.strictObject({
@@ -1579,22 +1591,31 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
               projectionBranch(
                 v.strictObject({
                   type: v.literal("reconciled"),
+                  basis: publicationCoverageBasisField,
                   summary: v.strictObject({
+                    ...publicationProofSummaryFields,
                     missing: v.number(),
                     shortSlices: v.number(),
                     unlistedSlices: v.number(),
+                    notYetSurveyedSlices: v.optional(v.number()),
                   }),
                   years: v.array(
                     v.variant("type", [
                       projectionBranch(
                         v.strictObject({
-                          year: v.number(),
+                          ...publicationProofYearFields,
                           type: v.literal("complete"),
                         }),
                       ),
                       projectionBranch(
                         v.strictObject({
-                          year: v.number(),
+                          ...publicationProofYearFields,
+                          type: v.literal("rechecks_incomplete"),
+                        }),
+                      ),
+                      projectionBranch(
+                        v.strictObject({
+                          ...publicationProofYearFields,
                           type: v.literal("gaps"),
                           missing: v.number(),
                           shortSlices: v.number(),
@@ -1602,11 +1623,22 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
                       ),
                       projectionBranch(
                         v.strictObject({
-                          year: v.number(),
+                          ...publicationProofYearFields,
                           type: v.literal("unlisted"),
                           missing: v.number(),
                           shortSlices: v.number(),
                           unlistedSlices: v.number(),
+                          cannotFitSlices: v.optional(v.number()),
+                          notYetSurveyedSlices: v.optional(v.number()),
+                        }),
+                      ),
+                      projectionBranch(
+                        v.strictObject({
+                          ...publicationProofYearFields,
+                          type: v.literal("not_yet_surveyed"),
+                          missing: v.number(),
+                          shortSlices: v.number(),
+                          notYetSurveyedSlices: v.number(),
                         }),
                       ),
                     ]),
@@ -1654,10 +1686,13 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
  * for answers with its admission state, the same refusal search_case_law
  * returns, so every country the input advertises has a typed answer.
  */
-export const CASE_LAW_COVERAGE_PROJECTION = v.union([
-  projectionBranch(publicCountryUnavailableSchema),
-  CASE_LAW_COVERAGE_COUNTRIES_PROJECTION,
-]);
+export const CASE_LAW_COVERAGE_PROJECTION = v.pipe(
+  v.union([
+    projectionBranch(publicCountryUnavailableSchema),
+    CASE_LAW_COVERAGE_COUNTRIES_PROJECTION,
+  ]),
+  v.description(PUBLICATION_YEAR_DESCRIPTION),
+);
 
 // Publisher-authored summaries, only those the publisher published: an
 // absent field is left out rather than spelled as an absence block.
@@ -2406,6 +2441,8 @@ export const LOOKUP_BUSINESS_REGISTRY_PROJECTION = v.variant("type", [
       type: v.literal("search"),
       registry: v.string(),
       hits: v.array(businessRegistryHitProjection),
+      withheldMatches: v.optional(v.number()),
+      withheldNote: v.optional(v.string()),
     }),
   ),
   projectionBranch(

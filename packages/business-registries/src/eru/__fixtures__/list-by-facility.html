@@ -1,0 +1,52 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="cs" lang="cs">
+<head>
+	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+	<title>Eru - vyhledávač licencí</title>
+</head>
+<body>
+<div id="main">
+	<div id="content">
+		<h1>
+		Přehled údajů o licencích udělených ERÚ
+		</h1>
+		<p>
+			Tento výpis má pouze informativní charakter. <!-- a comment with <a href="./detail.php?lic-id=999999999">markup</a> --><p>
+<p>Poslední aktualizace dat proběhla 30.11.2026 11:35:37</p><form action="/index.php?action=filter&amp;" name="filterFrm" method="post">
+<div><table style="text-align:left; width:100%" border="0" cellpadding="3" cellspacing="0"><tr class="filterHeader"><th  colspan="8">Filtr subjektů</th></tr>
+<tr id="filterRow1" class="filterOddRow"><td id="filterCellHeadingLicId">Číslo licence:</td><td id="filterCellLicId"><input type="text" name="LicId" value="" size="10" /></td><td id="filterCellHeadingGroupId">Předmět podnikání:</td><td id="filterCellGroupId"><select name="GroupId" class="GroupId">
+<option value="__ANY__">&lt;Libovolný&gt;</option>
+<option value="11" selected="selected">výroba elektřiny</option>
+<option value="12">distribuce elektřiny</option>
+<option value="31">výroba tepelné energie</option>
+</select>
+</td><td id="filterCellHeadingSelAdProcStatusId">Stav žádosti:</td><td id="filterCellSelAdProcStatusId"><select name="SelAdProcStatusId" class="SelAdProcStatusId">
+<option value="__ANY__">&lt;Libovolný&gt;</option>
+<option value="Udělená licence">Udělená licence</option>
+<option value="Zaniklá licence">Zaniklá licence</option>
+</select>
+</td><td id="filterCell_apply" style="text-align: right;"><input type="submit" name="_apply" value="Filtrovat" /></td></tr>
+<tr id="filterRow2" class="filterEvenRow"><td id="filterCellHeadingSubjName">Název subjektu:</td><td id="filterCellSubjName"><input type="text" name="SubjName" value="" size="10" /></td><td id="filterCellHeadingSubjRegNum">IČO:</td><td id="filterCellSubjRegNum"><input type="text" name="SubjRegNum" value="" size="10" /></td><td id="filterCellHeadingSubjCity">Obec:</td><td id="filterCellSubjCity"><input type="text" name="SubjCity" value="" size="10" /></td><td id="filterCell_clear" style="text-align: right;"><input type="submit" name="_clear" value="Zrušit filtr" /></td></tr>
+</td></tr><tr class="filterHeader"><td  colspan="7">Filtr TEZ</td></tr>
+<tr id="filterRow4" class="filterEvenRow"><td id="filterCellHeadingTezStreet">Ulice:</td><td id="filterCellTezStreet"><input type="text" name="TezStreet" value="" size="10" /></td></tr>
+<tr id="filterRow5" class="filterOddRow"><td id="filterCellHeadingTezCity">Obec:</td><td id="filterCellTezCity"><input type="text" name="TezCity" value="Lhotice*" size="10" /></td><td id="filterCellHeadingTezCadaster">Katastrální území:</td><td id="filterCellTezCadaster"  colspan="5"><input type="text" name="TezCadaster" value="" size="10" /><input type="radio" name="TezCadasterType" class="TezCadasterType" id="TezCadasterType1" value="CadasterId" checked="checked"/><label for="TezCadasterType1">Kód</label><input type="radio" name="TezCadasterType" class="TezCadasterType" id="TezCadasterType2" value="CadasterName"/><label for="TezCadasterType2">Název</label></td></tr>
+<tr id="filterRow6" class="filterEvenRow"><td id="filterCellHeadingTotalOutputElecFrom">Celkový výkon elektrický od:</td><td id="filterCellTotalOutputElecFrom"  colspan="7"><input type="text" name="TotalOutputElecFrom" value="" size="12" /> do: <input type="text" name="TotalOutputElecTo" value="" size="12" /> [MW]</td></tr>
+<tr id="filterRow7" class="filterOddRow"><td id="filterCellHeadingTotalOutputThermFrom">Celkový výkon tepelný od:</td><td id="filterCellTotalOutputThermFrom"  colspan="7"><input type="text" name="TotalOutputThermFrom" value="" size="12" /> do: <input type="text" name="TotalOutputThermTo" value="" size="12" /> [MW]</td></tr>
+<tr id="filterRow13" class="filterOddRow"><td id="filterCellHeadingOutputType">Výkon provozovny:</td><td id="filterCellOutputType"  colspan="7"><select name="OutputType" class="OutputType">
+<option value="IFNULL(OutputSteam,0)+IFNULL(Output115Over,0)+IFNULL(Output115Under,0)+IFNULL(OutputCombined,0)" selected="selected">Celkový instalovaný tepelný výkon</option>
+<option value="OutputSteam">Tepelný výkon parní</option>
+</select>
+</td></tr>
+</table></div>
+</form>
+<div><table style="text-align:left; width:100%" border="0" cellpadding="3" cellspacing="0">
+<tr class="indexHeader"><th class="LicIdLink" ><a href="?action=filter&amp;_order=$LicId">Číslo lic.</a></th><th class="SubjName" ><a href="/index.php?action=filter&amp;_order=$SubjName">Název subjektu</a></th><th class="SubjCity" ><a href="/index.php?action=filter&amp;_order=$SubjCity">Obec</a></th><th class="SubjCountyId" ><a href="/index.php?action=filter&amp;_order=$SubjCountyId">Okres</a></th><th class="SubjStateId" ><a href="/index.php?action=filter&amp;_order=$SubjStateId">Kraj</a></th><th class="AdProcStatusId" ><a href="/index.php?action=filter&amp;_order=$AdProcStatusId">Stav žádosti</a></th></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=119900053&amp;sequence=1&amp;total=1">119900053</a></td><td>----------------</td><td>----------------</td><td>----------------</td><td>----------------</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=119900061&amp;sequence=2,3&amp;total=3">119900061</a></td><td>Pekárna Javorová s.r.o.</td><td>Lhotice</td><td>Lhotice-venkov</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr><td colspan="100"><table width="100%" class="autoreferencespager" cellspacing="0" cellpadding="0" ><tr><td width="40%" align="left">Zobrazeno 1 až 2 z celkem 2 záznamů</td><td align="center"></td><td align="right"></td></tr>
+</table></td></tr>
+</table></div>
+<br/><br/>		</div>
+	</div>
+</body>
+</html>

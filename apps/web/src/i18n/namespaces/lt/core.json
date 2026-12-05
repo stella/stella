@@ -758,6 +758,8 @@
     "registryCredentialUserAgentHint": "Įveskite organizacijos pavadinimą ir kontaktinį el. paštą. Duomenys bus saugiai išsaugoti visiems jūsų organizacijoje.",
     "registryDetails": {
       "enrichmentUnavailable": "Įmonių registro duomenys laikinai nepasiekiami",
+      "informationalExtract": "Registras šį išrašą skelbia tik informaciniais tikslais; tai nėra oficialus dokumentas.",
+      "licenceNumber": "Licencijos numeris",
       "tradeLicence": "Veiklos leidimas",
       "tradeLicencesAbsent": "ARES sistemoje nenurodyta jokių veiklos leidimų.",
       "tradeRegisterUnavailable": "Veiklos leidimų registro duomenys laikinai nepasiekiami."

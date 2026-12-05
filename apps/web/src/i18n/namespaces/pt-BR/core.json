@@ -758,6 +758,8 @@
     "registryCredentialUserAgentHint": "Informe o nome da organização e um e-mail de contato. Os dados serão salvos com segurança para todos na sua organização.",
     "registryDetails": {
       "enrichmentUnavailable": "Os dados do registro comercial estão temporariamente indisponíveis",
+      "informationalExtract": "O registro publica este extrato apenas para fins informativos; o extrato não é um documento oficial.",
+      "licenceNumber": "Número da licença",
       "tradeLicence": "Licença de atividade",
       "tradeLicencesAbsent": "O ARES não lista nenhuma licença de atividade.",
       "tradeRegisterUnavailable": "Os dados do registro de licenças de atividade estão temporariamente indisponíveis."

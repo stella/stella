@@ -105,6 +105,7 @@ export const saveBusinessRegistryCredential = createSafeRootHandler(
     const probe = await executeRegistryLookup({
       loadWebSearch: NO_REGISTRY_WEB_SEARCH,
       observer,
+      organizationId: session.activeOrganizationId,
       permit: grantThirdPartyOutboundPermit(),
       handler: bindRegistryCredential(
         BUSINESS_REGISTRY_DISPATCH[body.registry],

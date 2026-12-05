@@ -114,7 +114,7 @@ const ignorePolicies = {
   },
   "prosemirror-inputrules": {
     reason:
-      "1.6.0 imports prosemirror-model without declaring it; the isolated linker cannot resolve it.",
+      "1.6.0 and 1.7.0 import prosemirror-model without declaring it; the isolated linker cannot resolve it.",
     type: "documented_policy",
   },
 } as const satisfies Record<string, IgnorePolicy>;

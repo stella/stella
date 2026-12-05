@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import type {
   DirectiveRange,
@@ -794,10 +795,11 @@ const applyCachedLookupRenderings = (
     const raw = preview.get(field.path);
     // The entered value is always a plain string (the registry number);
     // anything else is a previous substitution and needs no lookup.
-    // A prepared ORSR format is resolved when the document is filled.
+    // A format of a register read only on explicit request (ORSR, ERÚ) is
+    // resolved when the document is filled.
     if (
       lookup === undefined ||
-      lookup.registry === "orsr" ||
+      isBusinessRegistryExplicitOnly(lookup.registry) ||
       typeof raw !== "string"
     ) {
       continue;
