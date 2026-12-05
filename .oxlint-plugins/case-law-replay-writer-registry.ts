@@ -335,17 +335,17 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 108,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 148,
+    line: 136,
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
       test: "lease acquisition and release change selected ownership",
     },
+  },
+  {
+    file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
+    line: 198,
+    kind: "pending",
   },
   {
     file: "apps/api/src/lib/legal-search/corpus-index-generation-store.ts",

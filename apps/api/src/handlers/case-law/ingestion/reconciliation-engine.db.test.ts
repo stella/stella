@@ -781,6 +781,8 @@ const commitRecoveryCheckpoint = async (
       },
     });
     expect(checkpoint.status).toBe(INGESTION_CHECKPOINT_STATUS.ADVANCED);
+    // An ordinary heartbeat must leave the committed proof available.
+    await lease.beforeDatabaseMark();
   } finally {
     await lease.release();
   }

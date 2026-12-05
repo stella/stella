@@ -134,7 +134,6 @@ import {
   publicationMonthWalk,
   publicationRange,
 } from "@/api/lib/case-law/publication-ranges";
-import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   rowHoldsDocumentFor,
   supplementIsMergedFor,
@@ -156,6 +155,7 @@ import type {
 import {
   SOURCE_LEASE_LOSS_MESSAGE,
   withRenewingCaseLawSourceIngestionLease,
+  writeCaseLawSourceLeaseRenewal,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   storedObservationHasDetail,
@@ -1124,19 +1124,19 @@ const wholeSourceCrawlProofIsUsable = (
 
 /** Use the checkpoint once, in the same fence that rechecks eligibility. */
 const consumeWholeSourceCrawlProof = async ({
-  fencedDb,
+  lease,
   sourceId,
   wholeSource,
   sliceRetries,
   at,
 }: {
-  fencedDb: ScopedDb;
+  lease: ReconciliationLease;
   sourceId: SafeId<"caseLawSource">;
   wholeSource: WholeSourceSlice;
   sliceRetries: SliceRetrySchedule;
   at: Date;
 }): Promise<boolean> =>
-  await fencedDb(async (tx) => {
+  await lease.fencedDb(async (tx) => {
     const proofs = await readWholeSourceCrawlProof(
       tx,
       sourceId,
@@ -1145,14 +1145,12 @@ const consumeWholeSourceCrawlProof = async ({
     if (!wholeSourceCrawlProofIsUsable(proofs, wholeSource, sliceRetries, at)) {
       return false;
     }
-    const write = replayWrite(caseLawSources, { lastCompleteListingAt: null });
-    // audit: skip — spend recovery evidence under the source ingestion lease
-    const consumed = await tx
-      .update(caseLawSources)
-      .set(write.set)
-      .where(and(eq(caseLawSources.id, sourceId), write.setWhere))
-      .returning({ id: caseLawSources.id });
-    return consumed.length === 1;
+    return await writeCaseLawSourceLeaseRenewal(tx, {
+      sourceId,
+      leaseToken: lease.leaseToken,
+      purpose: "ingestion",
+      action: "consume-listing-proof",
+    });
   });
 
 type SelectStaleShortSlicesOptions = {
@@ -2924,7 +2922,7 @@ const executeReconciliationUnit = async ({
             unit.reason === SLICE_WALK_REASON.CRAWL_RECOVERY &&
             (reconciliation.wholeSource?.slice !== unit.slice ||
               !(await consumeWholeSourceCrawlProof({
-                fencedDb: lease.fencedDb,
+                lease,
                 sourceId,
                 wholeSource: reconciliation.wholeSource,
                 sliceRetries,
