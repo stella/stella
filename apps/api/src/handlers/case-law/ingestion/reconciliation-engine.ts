@@ -134,6 +134,7 @@ import {
   publicationMonthWalk,
   publicationRange,
 } from "@/api/lib/case-law/publication-ranges";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   rowHoldsDocumentFor,
   supplementIsMergedFor,
@@ -1071,44 +1072,40 @@ const selectWholeSourceLedger = async (
 };
 
 /** A committed crawl on this source saw the failed slice's entire listing. */
-const hasWholeSourceCrawlRecovery = async ({
-  scopedDb,
-  sourceId,
-  wholeSource,
-  sliceRetries,
-  at,
-}: {
-  scopedDb: ScopedDb;
-  sourceId: SafeId<"caseLawSource">;
-  wholeSource: WholeSourceSlice;
-  sliceRetries: SliceRetrySchedule;
-  at: Date;
-}): Promise<boolean> => {
+const readWholeSourceCrawlProof = async (
+  tx: Pick<Transaction, "select">,
+  sourceId: SafeId<"caseLawSource">,
+  slice: string,
+) =>
+  await tx
+    .select({
+      observedAt: caseLawSources.lastCompleteListingAt,
+      requestDay: caseLawCoverageSlices.documentRequestDay,
+      requests: caseLawCoverageSlices.documentRequests,
+    })
+    .from(caseLawCoverageSlices)
+    .innerJoin(
+      caseLawSources,
+      eq(caseLawSources.id, caseLawCoverageSlices.sourceId),
+    )
+    .where(
+      and(
+        eq(caseLawCoverageSlices.sourceId, sourceId),
+        eq(caseLawCoverageSlices.slice, slice),
+        isNotNull(caseLawCoverageSlices.walkError),
+        sql`${caseLawSources.lastCompleteListingAt} > ${caseLawCoverageSlices.checkedAt}::timestamptz`,
+      ),
+    )
+    .limit(1);
+
+const wholeSourceCrawlProofIsUsable = (
+  proofs: Awaited<ReturnType<typeof readWholeSourceCrawlProof>>,
+  wholeSource: WholeSourceSlice,
+  sliceRetries: SliceRetrySchedule,
+  at: Date,
+): boolean => {
+  const proof = proofs.at(0);
   const retryAt = sliceRetries.get(wholeSource.slice);
-  const rows = await scopedDb(
-    async (tx) =>
-      await tx
-        .select({
-          observedAt: caseLawSources.lastCompleteListingAt,
-          requestDay: caseLawCoverageSlices.documentRequestDay,
-          requests: caseLawCoverageSlices.documentRequests,
-        })
-        .from(caseLawCoverageSlices)
-        .innerJoin(
-          caseLawSources,
-          eq(caseLawSources.id, caseLawCoverageSlices.sourceId),
-        )
-        .where(
-          and(
-            eq(caseLawCoverageSlices.sourceId, sourceId),
-            eq(caseLawCoverageSlices.slice, wholeSource.slice),
-            isNotNull(caseLawCoverageSlices.walkError),
-            sql`${caseLawSources.lastCompleteListingAt} > ${caseLawCoverageSlices.checkedAt}::timestamptz`,
-          ),
-        )
-        .limit(1),
-  );
-  const proof = rows.at(0);
   // If failure bookkeeping did not commit, still require evidence newer
   // than the failure this worker remembers on its millisecond clock.
   return (
@@ -1124,6 +1121,39 @@ const hasWholeSourceCrawlRecovery = async ({
       proof.observedAt.getTime() > retryAt - RECONCILIATION_SLICE_RETRY_MS)
   );
 };
+
+/** Use the checkpoint once, in the same fence that rechecks eligibility. */
+const consumeWholeSourceCrawlProof = async ({
+  fencedDb,
+  sourceId,
+  wholeSource,
+  sliceRetries,
+  at,
+}: {
+  fencedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  wholeSource: WholeSourceSlice;
+  sliceRetries: SliceRetrySchedule;
+  at: Date;
+}): Promise<boolean> =>
+  await fencedDb(async (tx) => {
+    const proofs = await readWholeSourceCrawlProof(
+      tx,
+      sourceId,
+      wholeSource.slice,
+    );
+    if (!wholeSourceCrawlProofIsUsable(proofs, wholeSource, sliceRetries, at)) {
+      return false;
+    }
+    const write = replayWrite(caseLawSources, { lastCompleteListingAt: null });
+    // audit: skip — spend recovery evidence under the source ingestion lease
+    const consumed = await tx
+      .update(caseLawSources)
+      .set(write.set)
+      .where(and(eq(caseLawSources.id, sourceId), write.setWhere))
+      .returning({ id: caseLawSources.id });
+    return consumed.length === 1;
+  });
 
 type SelectStaleShortSlicesOptions = {
   sourceId: SafeId<"caseLawSource">;
@@ -2893,8 +2923,8 @@ const executeReconciliationUnit = async ({
           if (
             unit.reason === SLICE_WALK_REASON.CRAWL_RECOVERY &&
             (reconciliation.wholeSource?.slice !== unit.slice ||
-              !(await hasWholeSourceCrawlRecovery({
-                scopedDb: lease.fencedDb,
+              !(await consumeWholeSourceCrawlProof({
+                fencedDb: lease.fencedDb,
                 sourceId,
                 wholeSource: reconciliation.wholeSource,
                 sliceRetries,
@@ -3215,13 +3245,15 @@ const planLegacyReconciliationUnit = async ({
     unit.type === "idle" &&
     wholeSource?.crawlRecovery === "same-complete-listing" &&
     spentWholeSourceSlice === undefined &&
-    (await hasWholeSourceCrawlRecovery({
-      scopedDb,
-      sourceId,
+    wholeSourceCrawlProofIsUsable(
+      await scopedDb(
+        async (tx) =>
+          await readWholeSourceCrawlProof(tx, sourceId, wholeSource.slice),
+      ),
       wholeSource,
       sliceRetries,
-      at: startedAt,
-    }))
+      startedAt,
+    )
   ) {
     return {
       unit: {

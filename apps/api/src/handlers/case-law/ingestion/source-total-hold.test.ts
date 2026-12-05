@@ -11,6 +11,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawSources } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { startCycleDeadline } from "@/api/lib/legal-search/cycle-deadline";
 import { logger } from "@/api/lib/observability/logger";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -27,6 +28,7 @@ import {
 } from "./source-totals";
 
 const NOW = new Date("2026-10-02T12:00:00Z");
+const roomyDeadline = () => startCycleDeadline({ budgetMs: 10 * 60_000 });
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 const connect = (
   databaseClient: Awaited<ReturnType<typeof createTestPglite>>,
@@ -74,6 +76,7 @@ const read = async (sourceId: SafeId<"caseLawSource">) => {
 const unknownRefresh = async (sourceId: SafeId<"caseLawSource">, now: Date) =>
   await refreshSourceStoredTotal({
     scopedDb,
+    deadline: roomyDeadline(),
     sourceId,
     readDatabaseNow: async () => now,
     acquireAdmission: async () => "unknown",
@@ -143,6 +146,7 @@ test("an ordinary gate hold persists the yielded gauge and UNKNOWN warns once in
     expect(
       await refreshSourceStoredTotal({
         scopedDb,
+        deadline: roomyDeadline(),
         sourceId,
         readDatabaseNow: async () => holdAt,
         acquireAdmission: async () => "held",
@@ -224,6 +228,7 @@ test("a granted refresh clears the durable hold and a stale UNKNOWN result canno
     expect(await unknownRefresh(sourceId, NOW)).toBe("held");
     oldUnknown = refreshSourceStoredTotal({
       scopedDb,
+      deadline: roomyDeadline(),
       sourceId,
       readDatabaseNow: async () => NOW,
       acquireAdmission: async () => {
@@ -238,6 +243,7 @@ test("a granted refresh clears the durable hold and a stale UNKNOWN result canno
     expect(
       await refreshSourceStoredTotal({
         scopedDb,
+        deadline: roomyDeadline(),
         sourceId,
         readDatabaseNow: async () => grantedAt,
         acquireAdmission: async () => "granted",
@@ -327,6 +333,7 @@ test("a selection permission failure is observed and leaves the ingestion cycle'
   try {
     expect(
       await refreshNextSourceStoredTotal({
+        deadline: roomyDeadline(),
         scopedDb: async () => {
           throw denied;
         },
@@ -360,6 +367,7 @@ test("a selection the corpus schema lane turns away holds without observing a fa
   try {
     expect(
       await refreshNextSourceStoredTotal({
+        deadline: roomyDeadline(),
         scopedDb: async () => {
           throw new CorpusSchemaLaneUnavailableError({
             message: "The corpus schema lane stayed unavailable",
@@ -391,7 +399,10 @@ test("a selection cut short by the cycle signal holds without observing a failur
           controller.signal.throwIfAborted();
           return panic("Aborted selection fixture reached the database");
         },
-        signal: controller.signal,
+        deadline: startCycleDeadline({
+          budgetMs: 10 * 60_000,
+          abortEarlyOn: [controller.signal],
+        }),
         acquireAdmission: async () => {
           admissions += 1;
           return "granted";
@@ -470,9 +481,11 @@ test("the maintenance runtime shares its database with heartbeat and observes da
   const warn = spyOn(logger, "warn").mockImplementation(() => {});
   try {
     const runtime = createSourceStoredTotalMaintenanceRuntime(scopedDb);
-    expect(await runtime.acquireAdmission({ deadline: undefined })).toBe(
-      "held",
-    );
+    expect(
+      await runtime.acquireAdmission({
+        deadline: { expiresAt: 0, signal: new AbortController().signal },
+      }),
+    ).toBe("out_of_time");
     await runtime.emitHoldHeartbeat();
     expect(JSON.parse(String(stdout.mock.calls.at(-1)?.at(0)))).toMatchObject({
       Backfill: "caseLaw.sourceStoredTotal",

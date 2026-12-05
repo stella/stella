@@ -1748,7 +1748,7 @@ export const czUohsAdapter = defineSourceAdapter({
       return Result.ok({
         decisions: [],
         publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-        completeListingObserved: true,
+        completeListingCount: listing.value.records.length,
         nextCursor:
           frontier === undefined
             ? cursor
@@ -1814,7 +1814,9 @@ export const czUohsAdapter = defineSourceAdapter({
       decisions,
       ...(unreadItems.length === 0 ? {} : { unreadItems }),
       publisherRequest,
-      ...(listing.value.fresh ? { completeListingObserved: true } : {}),
+      ...(listing.value.fresh
+        ? { completeListingCount: listing.value.records.length }
+        : {}),
       nextCursor: encodeCzUohsCursor({
         version: CURSOR_VERSION,
         ...(lastId === undefined ? {} : { afterId: lastId }),

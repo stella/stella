@@ -69,6 +69,7 @@ let scopedDb: ScopedDb;
 
 const caseLawSourceId = createSafeId<"caseLawSource">();
 const lifecycleSourceId = createSafeId<"caseLawSource">();
+const officeCheckpointSourceId = createSafeId<"caseLawSource">();
 const legislationSourceId = createSafeId<"legislationSource">();
 const ingestionLeaseToken = createSafeId<"caseLawSourceIngestionLease">();
 
@@ -89,6 +90,11 @@ beforeAll(
       id: lifecycleSourceId,
       adapterKey: ADAPTER_KEYS.CZ_NS,
       name: "Lifecycle case-law source",
+    });
+    await db.insert(caseLawSources).values({
+      id: officeCheckpointSourceId,
+      adapterKey: ADAPTER_KEYS.CZ_UOHS,
+      name: "Office listing checkpoint source",
     });
     await db.insert(legislationSources).values({
       id: legislationSourceId,
@@ -125,6 +131,14 @@ beforeEach(async () => {
   await db
     .delete(caseLawDecisions)
     .where(eq(caseLawDecisions.sourceId, lifecycleSourceId));
+  await db
+    .update(caseLawSources)
+    .set({
+      syncCursor: null,
+      lastSyncAt: null,
+      lastCompleteListingAt: null,
+    })
+    .where(eq(caseLawSources.id, officeCheckpointSourceId));
   await db
     .update(legislationSources)
     .set({ syncCursor: null })
@@ -373,7 +387,7 @@ describe("advanceCorpusIngestionCheckpoint", () => {
 });
 
 describe("case-law source ingestion lease", () => {
-  test("a cached ÚOHS continuation records document contact without a complete listing checkpoint", async () => {
+  test("a cached continuation records document contact with the office without a complete listing checkpoint", async () => {
     const record = CZ_UOHS_SYNTHETIC_LISTING.rozhodnutí[0];
     if (record === undefined) {
       throw new Error("The ÚOHS export fixture needs a record");
@@ -407,13 +421,11 @@ describe("case-law source ingestion lease", () => {
       await czUohsAdapter.fetchPage(null, {}, undefined)
     ).unwrap();
     expect(primed.decisions).toHaveLength(CZ_UOHS_PAGE_SIZE);
-    const sourceId = createSafeId<"caseLawSource">();
-    await db.insert(caseLawSources).values({
-      id: sourceId,
-      adapterKey: ADAPTER_KEYS.CZ_UOHS,
-      name: "Cached listing checkpoint source",
-      syncCursor: primed.nextCursor,
-    });
+    const sourceId = officeCheckpointSourceId;
+    await db
+      .update(caseLawSources)
+      .set({ syncCursor: primed.nextCursor })
+      .where(eq(caseLawSources.id, sourceId));
     const lease = await acquireCaseLawSourceIngestionLease({
       scopedDb,
       sourceId,
@@ -457,6 +469,66 @@ describe("case-law source ingestion lease", () => {
       await lease.release();
     }
   });
+
+  test.each([
+    ["empty", 0, false, false],
+    ["halted", 1, true, false],
+    ["applied and nonempty", 1, false, true],
+  ] as const)(
+    "the office's %s listing page records only eligible recovery evidence",
+    async (_label, completeListingCount, halt, expectProof) => {
+      const sourceId = officeCheckpointSourceId;
+      const lease = await acquireCaseLawSourceIngestionLease({
+        scopedDb,
+        sourceId,
+      });
+      if (lease === null) {
+        throw new Error(
+          "The office checkpoint fixture must hold the ingestion lease",
+        );
+      }
+      const originalFetchPage = czUohsAdapter.fetchPage;
+      czUohsAdapter.fetchPage = async () =>
+        Result.ok({
+          decisions: [],
+          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+          completeListingCount,
+          itemBuildFailures: halt
+            ? { type: "item_build_failed", count: 1 }
+            : undefined,
+          nextCursor: "office-listing-page",
+        });
+      try {
+        const cycle = await runIngestionPipeline({
+          acquireStoredTotalAdmission: async () => "held",
+          maxPages: 1,
+          scopedDb,
+          source: lease.source,
+          sourceLease: lease,
+        });
+        expect(cycle.pagesProcessed).toBe(halt ? 0 : 1);
+        const row = (
+          await db
+            .select({
+              cursor: caseLawSources.syncCursor,
+              listingAt: caseLawSources.lastCompleteListingAt,
+              lastSyncAt: caseLawSources.lastSyncAt,
+            })
+            .from(caseLawSources)
+            .where(eq(caseLawSources.id, sourceId))
+            .limit(1)
+        ).at(0);
+        expect(row).toEqual({
+          cursor: halt ? null : "office-listing-page",
+          listingAt: expectProof ? expect.any(Date) : null,
+          lastSyncAt: expect.any(Date),
+        });
+      } finally {
+        czUohsAdapter.fetchPage = originalFetchPage;
+        await lease.release();
+      }
+    },
+  );
 
   test("admits one fetch owner and reloads the cursor after handoff", async () => {
     await db

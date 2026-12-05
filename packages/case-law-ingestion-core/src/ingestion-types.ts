@@ -715,8 +715,8 @@ export type SyncPage = {
    * source's `last_sync_at`, which coverage reads as how current it is.
    */
   publisherRequest: PublisherRequest;
-  /** This page validated a fresh copy of the complete whole-source listing. */
-  completeListingObserved?: true | undefined;
+  /** Size of the fresh, validated whole-source listing this page observed. */
+  completeListingCount?: number | undefined;
 };
 
 /** What a page says about asking the publisher. */

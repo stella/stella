@@ -13,6 +13,8 @@ import {
   DECISION_DOCUMENT_ROLE,
   DECISION_DOCUMENT_ROLE_METADATA_KEY,
 } from "@stll/api-contract/decision-document-role";
+import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
+import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -1675,6 +1677,59 @@ describe("runIngestionPipeline — cycle deadline", () => {
     });
     expect(result.stopKind).toBe(INGESTION_STOP_KIND.SOURCE_UNREACHABLE);
     expect(result.nextCursor).toBe(source.syncCursor);
+  });
+
+  test("marks only an answer the page reader found unusable, returned or thrown", async () => {
+    const source = caseLawSourceRow({ name: "Unusable source" });
+    const read = readPublisherTextPage({
+      adapterKey: "cz-ns",
+      cursor: source.syncCursor,
+      httpStatus: 200,
+      body: "<html><body><table class='results'></table></body></html>",
+      inspect: () => Result.err({ type: "expected-content-invalid" }),
+      isEmpty: () => false,
+    });
+    if (Result.isOk(read)) {
+      throw new Error("The page reader accepted a page it was told to refuse");
+    }
+    const emptyBody = unreadPublisherError({
+      adapterKey: "cz-ns",
+      cursor: source.syncCursor,
+      message: "search failed",
+      outcome: {
+        type: "unavailable",
+        cause: { kind: "empty-body", status: 200 },
+      },
+    });
+    const run = async () =>
+      await runIngestionPipeline({
+        source,
+        sourceLease: testSourceLease(source),
+        acquireStoredTotalAdmission: async () => "held",
+        scopedDb: cursorOnlyDb(() => undefined),
+        maxPages: 1,
+      });
+    czNsAdapter.fetchPage = async () => Result.err(read.error);
+    // The verdict the page reader's owner made, read from the failed cycle.
+    const verdictOf = (result: Awaited<ReturnType<typeof run>>) =>
+      result.outcome === CYCLE_OUTCOME.FAILED ||
+      result.outcome === CYCLE_OUTCOME.TIMEOUT
+        ? result.unusableAnswer?.verdict
+        : undefined;
+    const returned = await run();
+    expect(returned).toMatchObject({
+      outcome: CYCLE_OUTCOME.FAILED,
+      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    });
+    expect(verdictOf(returned)).toBe("unusable");
+    czNsAdapter.fetchPage = async () => {
+      throw read.error;
+    };
+    expect(verdictOf(await run())).toBe("unusable");
+    czNsAdapter.fetchPage = async () => Result.err(emptyBody);
+    const unread = await run();
+    expect(unread.stopKind).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
+    expect(unread).not.toHaveProperty("unusableAnswer");
   });
 
   test.each([

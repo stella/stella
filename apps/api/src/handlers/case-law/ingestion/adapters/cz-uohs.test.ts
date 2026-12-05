@@ -1346,15 +1346,15 @@ describe("the export as the office serves it", () => {
     );
     const first = await walk(null);
     expect(first.publisherRequest).toBe(PUBLISHER_REQUEST.ANSWERED);
-    expect(first.completeListingObserved).toBe(true);
+    expect(first.completeListingCount).toBe(CZ_UOHS_PAGE_SIZE + 1);
     const cached = await walk(first.nextCursor);
     expect(cached.decisions).toHaveLength(1);
     expect(cached.publisherRequest).toBe(PUBLISHER_REQUEST.NONE);
-    expect(cached.completeListingObserved).toBeUndefined();
+    expect(cached.completeListingCount).toBeUndefined();
     const parked = await walk(cached.nextCursor);
     expect(parked.decisions).toHaveLength(0);
     expect(parked.publisherRequest).toBe(PUBLISHER_REQUEST.NONE);
-    expect(parked.completeListingObserved).toBeUndefined();
+    expect(parked.completeListingCount).toBeUndefined();
     expect(requested).toEqual([
       "https://uohs.gov.cz/opendata/rozhodnuti.jsonld",
     ]);

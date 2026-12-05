@@ -902,6 +902,53 @@ test("a recovery planned before the day's last request was spent cannot fetch un
   expect(await checkedAtBySlice(sourceId, ["all"])).toEqual(before);
 });
 
+test.each(["abort", "lease loss"] as const)(
+  "a recovery stopped by %s cannot reuse its committed crawl proof",
+  async (stop) => {
+    const sourceId = await seedSource();
+    await recordSliceWalkFailure(scopedDb, {
+      sourceId,
+      slice: "all",
+      walkError: "unread listing",
+    });
+    const before = await checkedAtBySlice(sourceId, ["all"]);
+    await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
+    const controller = new AbortController();
+    const interruptedWalk: SourceReconciliation = {
+      ...recoveryReconciliation,
+      listSlicePage: async (options) => {
+        listed.push(options);
+        if (stop === "abort") {
+          controller.abort();
+        } else {
+          await db
+            .update(caseLawSources)
+            .set({
+              ingestionLeaseToken:
+                createSafeId<"caseLawSourceIngestionLease">(),
+              ingestionLeaseExpiresAt: addUtcDays(NOW, -1),
+            })
+            .where(eq(caseLawSources.id, sourceId));
+        }
+        return { items: [], totalPages: 0 };
+      },
+    };
+    expect(
+      await runUnitWith({
+        sourceId,
+        reconciliation: interruptedWalk,
+        signal: controller.signal,
+      }),
+    ).toMatchObject({ type: "aborted" });
+    expect(await checkedAtBySlice(sourceId, ["all"])).toEqual(before);
+    // A replacement worker starts with a new signal and no local hold.
+    expect(
+      await runUnitWith({ sourceId, reconciliation: recoveryReconciliation }),
+    ).toEqual({ type: "idle" });
+    expect(listed).toHaveLength(1);
+  },
+);
+
 const wholeSourceSpend = async (
   sourceId: SafeId<"caseLawSource">,
   slice: string,
@@ -2447,7 +2494,7 @@ const seedDocumentIdentityRows = async (
 
 // Use the registered builders themselves: a newly registered source enters
 // this census automatically, including adapters that share one implementation.
-test("only ÚOHS declares that its crawl validates the same whole-source listing", () => {
+test("only the office declares that its crawl validates the same whole-source listing", () => {
   expect(
     listAdapters().flatMap(({ key, reconciliation }) =>
       reconciliation.wholeSource?.crawlRecovery === "same-complete-listing"
