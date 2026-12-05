@@ -341,12 +341,10 @@ describe("TanStack text model resolution", () => {
       AI_PROVIDER: env.AI_PROVIDER,
       BEDROCK_API_KEY: env.BEDROCK_API_KEY,
     };
-    const originalProcessBedrockApiKey = process.env["BEDROCK_API_KEY"];
 
     try {
       testState.setConfig("AI_PROVIDER", "bedrock");
       testState.setConfig("BEDROCK_API_KEY", undefined);
-      testState.deleteEnv("BEDROCK_API_KEY");
 
       expect(() =>
         getTanStackTextModelForTask("chat", null, {
@@ -360,11 +358,6 @@ describe("TanStack text model resolution", () => {
       expect(hasTanStackInstanceProvider()).toBe(false);
     } finally {
       testState.patchConfig(originalEnv);
-      if (originalProcessBedrockApiKey === undefined) {
-        testState.deleteEnv("BEDROCK_API_KEY");
-      } else {
-        testState.setEnv("BEDROCK_API_KEY", originalProcessBedrockApiKey);
-      }
     }
   });
 

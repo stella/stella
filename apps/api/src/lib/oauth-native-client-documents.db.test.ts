@@ -31,15 +31,15 @@ const testFetchState = createTestFetch();
  * person's consent, the code exchange); the app's own tests cover that code. The app's token then reads matters over REST,
  * and every place it must not reach refuses it.
  *
- * The deployment's public address is https here, as in production, so this
- * file runs in a process of its own (`SOLO_TEST_PATHS`) and sets it before
- * anything reads the environment. Requests to it are served in process by
- * the local server.
+ * The deployment's public address is https here, as in production, set on
+ * the parsed configuration that every request reads. Requests to it are
+ * served in process by the local server.
  */
 
 const PUBLIC_URL = "https://stella-api.example.com";
-const testState = createTestState({ file: import.meta.path, config: {} });
-testState.setEnv("PUBLIC_URL", PUBLIC_URL);
+const { env } = await import("@/api/env");
+const testState = createTestState({ file: import.meta.path, config: env });
+testState.setConfig("PUBLIC_URL", PUBLIC_URL);
 
 const { eq, and } = await import("drizzle-orm");
 const { decodeJwt } = await import("jose");
@@ -52,7 +52,6 @@ const { resolveMachineApiKeySession } = await import("@/api/mcp/api-key-auth");
 const { getMcpResourceUrl } = await import("@/api/mcp/constants");
 const { memberSessionStreamBinding, sseResponse, sweepBoundStreams } =
   await import("@/api/lib/sse");
-const { env } = await import("@/api/env");
 const { getAuth } = await import("@/api/lib/auth");
 const { apiApp } = await import("@/api/server");
 const { serveForTest } = await import("@/api/tests/helpers/test-server");
