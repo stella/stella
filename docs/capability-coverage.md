@@ -131,6 +131,8 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | --- | --- | --- | --- | --- |
 | `contacts.bulk.delete` | write, destructive | stella:contacts_write | — | generic invoke → `stella capability contacts bulk-delete` |
 | `contacts.business-registries.check` | read | stella:read | — | curated tool `check_counterparty` |
+| `contacts.business-registries.filings.deliveries.create` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-deliveries-create` |
+| `contacts.business-registries.filings.list` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-list` |
 | `contacts.business-registries.lookup` | read | stella:read | — | curated tool `lookup_business_registry` |
 | `contacts.create` | write | stella:contacts_write | — | curated tool `save_contact` |
 | `contacts.delete` | write, destructive | stella:contacts_write | — | curated tool `delete_contact` |
@@ -857,7 +859,7 @@ mechanics, and similar), not gaps in coverage.
 | assistant_chat | 28 |
 | auth_plumbing | 54 |
 | billing_ui | 1 |
-| chat_thread_ui | 40 |
+| chat_thread_ui | 41 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 27 |

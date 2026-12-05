@@ -2,8 +2,8 @@ import { panic, TaggedError } from "better-result";
 import { IntlErrorCode } from "use-intl/core";
 import type { IntlConfig } from "use-intl/core";
 
-import { MESSAGE_DOMAIN_OF_TOP_KEY } from "@/i18n/langs/loaders.gen";
 import type { MessageDomain } from "@/i18n/langs/loaders.gen";
+import { messageDomainOf } from "@/i18n/translator";
 import { getAnalytics } from "@/lib/analytics/provider";
 
 /** A message the rendered catalog does not hold. */
@@ -14,14 +14,7 @@ export class MissingMessageError extends TaggedError("MissingMessageError")<{
   locale: string;
 }> {}
 
-const DOMAIN_OF_TOP_KEY: Readonly<Record<string, MessageDomain>> =
-  MESSAGE_DOMAIN_OF_TOP_KEY;
-
 const FAILS_LOUDLY = import.meta.env.DEV || import.meta.env.NODE_ENV === "test";
-
-/** The catalog domain a message key belongs to, read from namespaces.json. */
-export const messageDomainOf = (key: string): MessageDomain | "unmapped" =>
-  DOMAIN_OF_TOP_KEY[key.split(".", 1).at(0) ?? ""] ?? "unmapped";
 
 // One report per locale and key for the page's lifetime: a missing key
 // misses on every render.

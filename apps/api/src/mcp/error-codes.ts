@@ -156,11 +156,18 @@ export type McpValidationIssue = {
   code?: string | undefined;
 };
 
+/** A file the caller must choose between, by the id to pass back and its name. */
+export type McpErrorAttachment = {
+  attachmentId: string;
+  fileName: string;
+};
+
 type McpRefusalOptions = {
   status: number;
   code?: string | undefined;
   message: string;
   issues?: unknown;
+  attachments?: unknown;
   hint?: string | undefined;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
@@ -171,9 +178,31 @@ export type McpRefusal = {
   code: McpErrorCode;
   message: string;
   issues: McpValidationIssue[];
+  attachments?: McpErrorAttachment[];
   hint?: string;
   retryable?: boolean;
   retryAfterMs?: number;
+};
+
+const errorAttachmentsOf = (
+  attachments: unknown,
+): McpErrorAttachment[] | undefined => {
+  if (!isUnknownArray(attachments)) {
+    return undefined;
+  }
+  const typed = attachments.flatMap((attachment) =>
+    isRecord(attachment) &&
+    typeof attachment["attachmentId"] === "string" &&
+    typeof attachment["fileName"] === "string"
+      ? [
+          {
+            attachmentId: attachment["attachmentId"],
+            fileName: attachment["fileName"],
+          },
+        ]
+      : [],
+  );
+  return typed.length === 0 ? undefined : typed;
 };
 
 /** Transport classifications stay closed; handler domain codes identify issues. */
@@ -182,6 +211,7 @@ export const projectMcpRefusal = ({
   code,
   message,
   issues,
+  attachments,
   hint,
   retryable,
   retryAfterMs,
@@ -209,6 +239,7 @@ export const projectMcpRefusal = ({
         ];
       })
     : [];
+  const choices = errorAttachmentsOf(attachments);
   return {
     code: classifyHandlerRefusal(status, code),
     message,
@@ -216,6 +247,7 @@ export const projectMcpRefusal = ({
       code !== undefined && !isMcpErrorCode(code)
         ? [{ path: "", code, message }, ...detailedIssues]
         : detailedIssues,
+    ...(choices === undefined ? {} : { attachments: choices }),
     ...(resolvedHint === undefined ? {} : { hint: resolvedHint }),
     ...(resolvedRetryable === undefined
       ? {}

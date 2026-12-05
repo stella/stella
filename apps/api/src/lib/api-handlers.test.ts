@@ -159,6 +159,41 @@ test("a thrown retryable handler error sets Retry-After", async () => {
   });
 });
 
+test("a file choice reaches the response body as typed attachments", async () => {
+  const attachments = [
+    { attachmentId: "first-file", fileName: "rozvaha.pdf" },
+    { attachmentId: "second-file", fileName: "vykaz.xhtml" },
+  ];
+  const endpoint = createSafeRootHandler(
+    {
+      effect: "read",
+      contract: "patch",
+      permissions: { workspace: ["read"] },
+      accountAccess: ACCOUNT_ACCESS.sandbox,
+      mcp: { type: "internal", reason: "health_infra" },
+    },
+    async function* () {
+      return yield* Result.err(
+        new HandlerError({
+          status: 409,
+          code: "attachment_required",
+          message: "Choose an attachment.",
+          attachments,
+        }),
+      );
+    },
+  );
+  const safeDb: SafeDb = async <T>() =>
+    Result.err<T, SafeDbError>(new DatabaseError({ message: "unused" }));
+
+  expect(await endpoint.handler(createContext(endpoint, safeDb))).toMatchObject(
+    {
+      code: 409,
+      response: { code: "attachment_required", attachments },
+    },
+  );
+});
+
 test("a retryable handler error sets a whole-second Retry-After", async () => {
   const endpoint = createSafeRootHandler(
     {

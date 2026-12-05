@@ -1,6 +1,6 @@
 import { stellaToast } from "@stll/ui/toast";
 
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { APIError, isSessionRefusal } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
@@ -48,7 +48,7 @@ export const notifySessionExpired = (error: unknown): boolean => {
   ) {
     return false;
   }
-  const t = getTranslator();
+  const t = getCoreTranslator();
   stellaToast.add({
     id: SESSION_EXPIRED_TOAST_ID,
     title: t("session.expired"),

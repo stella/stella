@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl";
 import { refineOutcome } from "@/features/case-law/case-law-empty-results.logic";
 import { fromCaseLawCountryParam } from "@/features/case-law/case-law-jurisdiction";
 import { refineCaseLawQuery } from "@/features/case-law/queries/decisions";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
@@ -40,7 +40,7 @@ export const useCaseLawRefine = ({
 }: CaseLawRefineOptions) => {
   const t = useTranslations();
   const analytics = useAnalytics();
-  const locale = useI18nStore((state) => state.loadedLang);
+  const locale = useI18nStore(selectLoadedLang);
   const mutation = useMutation({
     mutationFn: async (asked: {
       country: string;

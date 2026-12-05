@@ -3506,6 +3506,56 @@ describe("capability executor file-response gate (fix-6)", () => {
     }
   });
 
+  test("a register outage keeps its code, retry delay and domain reason", () => {
+    const result = mapHandlerResult({
+      id: "contacts.business-registries.filings.list",
+      result: new HttpStatusResponse(503, {
+        code: "upstream_unavailable",
+        message: "The register is temporarily unavailable.",
+        hint: "Retry after the indicated delay.",
+        retryable: true,
+        retryAfterMs: 30_000,
+      }),
+    });
+    expect(mappedError(result)).toMatchObject({
+      code: "upstream_unavailable",
+      hint: "Retry after the indicated delay.",
+      retryable: true,
+      retryAfterMs: 30_000,
+    });
+    const missing = mapHandlerResult({
+      id: "contacts.business-registries.filings.list",
+      result: new HttpStatusResponse(404, {
+        code: "company_not_found",
+        message: "No company for this number.",
+      }),
+    });
+    expect(mappedError(missing)).toMatchObject({
+      code: "not_found",
+      issues: [{ path: "", code: "company_not_found" }],
+    });
+  });
+
+  test("a file choice reaches the agent as typed attachments", () => {
+    const attachments = [
+      { attachmentId: "first-file", fileName: "rozvaha.pdf" },
+      { attachmentId: "second-file", fileName: "vykaz.xhtml" },
+    ];
+    const result = mapHandlerResult({
+      id: "contacts.business-registries.filings.deliveries.create",
+      result: new HttpStatusResponse(409, {
+        code: "attachment_required",
+        message: "Choose an attachment from this filing.",
+        attachments: [...attachments, { attachmentId: 7 }],
+      }),
+    });
+    expect(mappedError(result)).toMatchObject({
+      code: "conflict",
+      issues: [{ path: "", code: "attachment_required" }],
+      attachments,
+    });
+  });
+
   test("(layer b) mapHandlerResult maps a status response onto the envelope", () => {
     const mapped = mapHandlerResult({
       id: "x.y",

@@ -157,7 +157,8 @@ test("router hydration keeps the server catalogue until client presentation appl
     loadClientDocumentPresentation,
     restoreHydratedDocumentPresentation,
   } = await import("@/i18n/document-presentation");
-  const { useI18nStore } = await import("@/i18n/i18n-store");
+  const { selectLoadedLang, selectRenderedMessages, useI18nStore } =
+    await import("@/i18n/i18n-store");
   const { seedLegacyBrowserStorage } =
     await import("@/lib/account/browser-storage.test-fixtures");
   const { legacyBrowserStorage } =
@@ -247,7 +248,7 @@ test("router hydration keeps the server catalogue until client presentation appl
       defaultPresentationPrefs,
       createTestPresentationPrefsSync(),
     );
-    expect(useI18nStore.getState().loadedLang).toBe("en");
+    expect(selectLoadedLang(useI18nStore.getState())).toBe("en");
     expect(legacyBrowserStorage.getItem(legacyKey).unwrap()).not.toBeNull();
 
     queryClient.setQueryData(
@@ -259,15 +260,15 @@ test("router hydration keeps the server catalogue until client presentation appl
       }),
     );
     await loadClientDocumentPresentation(queryClient);
-    expect(useI18nStore.getState().loadedLang).toBe("de");
-    expect(useI18nStore.getState().messages.common.legalDatabase).toBe(
-      "Rechtsdatenbank",
-    );
+    expect(selectLoadedLang(useI18nStore.getState())).toBe("de");
+    expect(
+      selectRenderedMessages(useI18nStore.getState()).common.legalDatabase,
+    ).toBe("Rechtsdatenbank");
     expect(legacyBrowserStorage.getItem(legacyKey).unwrap()).toBeNull();
   } finally {
     legacyBrowserStorage.removeItem(legacyKey);
     queryClient.clear();
-    await useI18nStore.getState().loadMessages(initialI18n.loadedLang);
+    await useI18nStore.getState().loadMessages(selectLoadedLang(initialI18n));
     useI18nStore.setState(initialI18n);
   }
 });
