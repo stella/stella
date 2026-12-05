@@ -97,11 +97,19 @@ export const createCzAresLookupTool = ({
   },
   match: "exact",
   cacheTtl: { hours: 24 },
-  call: async (input, { observer, permit }: DataSourceCallContext) => {
+  call: async (
+    input,
+    { observer, organizationId, permit }: DataSourceCallContext,
+  ) => {
     const companyId = textInput(input, "companyId");
     const looked = await Result.tryPromise({
       try: async () =>
-        await lookup(companyId, { observer, permit, detail: "full" }),
+        await lookup(companyId, {
+          observer,
+          organizationId,
+          permit,
+          detail: "full",
+        }),
       catch: (cause) =>
         new DataSourceUnavailableError({
           message: "ARES did not answer the lookup",

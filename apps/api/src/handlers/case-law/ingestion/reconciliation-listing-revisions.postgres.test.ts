@@ -10,6 +10,7 @@ import {
   localFileShardSource,
   PL_NSA_SNAPSHOT,
 } from "@stll/case-law-adapters/pl-nsa-dataset";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceReconciliation } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DAY_IN_MS } from "@stll/time";
@@ -28,14 +29,28 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { createSafeId } from "@/api/lib/branded-types";
+import { readCompletenessCensusQuery } from "@/api/lib/case-law/completeness-census";
+import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
+import {
+  latestClosedPublicationMonth,
+  publicationMonthKey,
+  publicationRecheckKey,
+} from "@/api/lib/case-law/publication-ranges";
 import { toUtcDateString } from "@/api/lib/dates";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { resolveReconciliationItem } from "@/api/lib/legal-search/reconciliation-store";
+import {
+  closeLegacyAnnualItems,
+  countTerminalReconciliationItemsBySlice,
+  pruneUnlistedReconciliationItems,
+  refreshTrackedReconciliationItems,
+  resolveReconciliationItem,
+} from "@/api/lib/legal-search/reconciliation-store";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const LEGACY_TERMINAL_ATTEMPTS = 6;
+const PUBLICATION_TEST_NOW = new Date("2026-02-02T12:00:00Z");
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const oldPayload = (id: string) => ({
@@ -69,6 +84,7 @@ type Fixture = {
 const withFixture = async (
   work: (fixture: Fixture) => Promise<void>,
   requestedSlice?: string,
+  requestedNow?: Date,
 ) => {
   const databaseUrl =
     process.env["DATABASE_URL"] ??
@@ -83,6 +99,7 @@ const withFixture = async (
       for (const table of [
         "case_law_sources",
         "case_law_coverage_slices",
+        "case_law_completeness_census",
         "case_law_reconciliation_items",
         "case_law_decisions",
         "case_law_decision_supplements",
@@ -129,7 +146,7 @@ const withFixture = async (
         await db.transaction(async (tx) => await callback(asTestRaw(tx)));
       const sourceId = createSafeId<"caseLawSource">();
       const adapterKey = `listing-revision-${sourceId}`;
-      const now = new Date();
+      const now = requestedNow ?? new Date();
       const slice = requestedSlice ?? toUtcDateString(now);
       await db
         .insert(caseLawSources)
@@ -206,6 +223,10 @@ const withFixture = async (
     }
   });
 };
+const withPublicationFixture = async (
+  work: Parameters<typeof withFixture>[0],
+) => await withFixture(work, "2024", PUBLICATION_TEST_NOW);
+
 const publisher = (
   slice: string,
   payloads: ReturnType<typeof oldPayload>[],
@@ -233,6 +254,313 @@ const publisher = (
 describe.skipIf(!enabled)(
   "reconciliation listing revisions on PostgreSQL",
   () => {
+    test("a subsequent publication turn retires annual items beyond its first page", async () => {
+      await withPublicationFixture(
+        async ({ db, scopedDb, sourceId, now, slice }) => {
+          const month = latestClosedPublicationMonth(now);
+          await db
+            .update(caseLawSources)
+            .set({
+              config: { reconciliation: { publicationFirstMonth: month } },
+            })
+            .where(eq(caseLawSources.id, sourceId));
+          await db.insert(caseLawCoverageSlices).values({
+            sourceId,
+            slice: publicationMonthKey(month),
+            reported: 0,
+            collected: 0,
+            checkedAt: now,
+            proofObservedAt: now,
+          });
+          await db.insert(caseLawReconciliationItems).values(
+            Array.from({ length: 251 }, (_, index) => {
+              const document = `annual-entry-${String(index)}`;
+              return {
+                sourceId,
+                slice,
+                identityKey: `document:${document}`,
+                payload: oldPayload(document),
+                nextAttemptAt: now,
+              };
+            }),
+          );
+          const unsettled = async () =>
+            await db.$count(
+              caseLawReconciliationItems,
+              and(
+                eq(caseLawReconciliationItems.sourceId, sourceId),
+                eq(caseLawReconciliationItems.slice, slice),
+              ),
+            );
+          const turn = async () =>
+            await runReconciliationWorkUnit({
+              adapterKey: ADAPTER_KEYS.CZ_US,
+              sourceId,
+              reconciliation: {
+                ...publisher(slice, [], []),
+                listSlicePage: async () =>
+                  panic("Retirement-only turns do not list publication ranges"),
+              },
+              reparseStoredRaw: undefined,
+              scopedDb,
+              now: () => now,
+              fetchDelayMs: 0,
+              sleep: async () => {},
+              sliceRetries: new Map(),
+            });
+          expect(await unsettled()).toBe(251);
+          expect(await turn()).toMatchObject({ type: "worked" });
+          expect(await unsettled()).toBe(1);
+          expect(await turn()).toMatchObject({ type: "worked" });
+          expect(await unsettled()).toBe(0);
+          expect(await turn()).toEqual({ type: "idle" });
+        },
+      );
+    });
+
+    test("an annual retry closes until a verified publication range re-homes it", async () => {
+      await withPublicationFixture(
+        async ({ scopedDb, sourceId, now, seed, row }) => {
+          const document = "legacy-annual-entry";
+          const payload = oldPayload(document);
+          await seed(document, "parked", payload);
+          const lease = await acquireCaseLawSourceIngestionLease({
+            scopedDb,
+            sourceId,
+          });
+          if (lease === null) {
+            panic("The annual retry fixture did not acquire its lease");
+          }
+          const owner = { sourceId, leaseToken: lease.leaseToken };
+          try {
+            await closeLegacyAnnualItems(scopedDb, owner);
+            expect(await row(document)).toMatchObject({
+              slice: "retired-annual:2024",
+              status: "terminal",
+              lastError: "annual-slice-retired",
+              nextAttemptAt: null,
+            });
+            const month = publicationMonthKey("2025-01");
+            await refreshTrackedReconciliationItems(scopedDb, {
+              ...owner,
+              now,
+              listingObservedAt: now,
+              revisionOf: (value) => value,
+              items: [
+                { identityKey: `document:${document}`, slice: month, payload },
+              ],
+            });
+            expect(await row(document)).toMatchObject({
+              slice: month,
+              status: "parked",
+              lastError: null,
+              nextAttemptAt: now,
+              listingObservedAt: now,
+              revivalCount: 0,
+            });
+          } finally {
+            await lease.release();
+          }
+        },
+      );
+    });
+
+    test("a leased publication turn reopens the listed terminal item beyond the retirement batch", async () => {
+      await withPublicationFixture(
+        async ({ db, scopedDb, sourceId, now, slice, row }) => {
+          const month = latestClosedPublicationMonth(now);
+          const publicationSlice = publicationMonthKey(month);
+          await db
+            .update(caseLawSources)
+            .set({
+              config: { reconciliation: { publicationFirstMonth: month } },
+            })
+            .where(eq(caseLawSources.id, sourceId));
+          await db.insert(caseLawReconciliationItems).values(
+            Array.from({ length: 251 }, (_, index) => {
+              const document = `annual-terminal-${String(index)}`;
+              return {
+                sourceId,
+                slice,
+                identityKey: `document:${document}`,
+                payload: oldPayload(document),
+                status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+                attempts: LEGACY_TERMINAL_ATTEMPTS,
+              };
+            }),
+          );
+          const retirementOrder = await db
+            .select({ identityKey: caseLawReconciliationItems.identityKey })
+            .from(caseLawReconciliationItems)
+            .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+            .orderBy(caseLawReconciliationItems.id)
+            .limit(251);
+          const outsideListing =
+            retirementOrder.at(0)?.identityKey.slice("document:".length) ??
+            panic("Retirement batch fixture is empty");
+          const listed =
+            retirementOrder.at(250)?.identityKey.slice("document:".length) ??
+            panic("Retirement batch fixture has no remainder");
+          const attempted: unknown[] = [];
+          expect(
+            await runReconciliationWorkUnit({
+              adapterKey: ADAPTER_KEYS.CZ_US,
+              sourceId,
+              reconciliation: publisher(slice, [oldPayload(listed)], attempted),
+              reparseStoredRaw: undefined,
+              scopedDb,
+              now: () => now,
+              fetchDelayMs: 0,
+              sleep: async () => {},
+              sliceRetries: new Map(),
+            }),
+          ).toMatchObject({ type: "worked" });
+          expect(attempted).toEqual([]);
+          expect(await row(listed)).toMatchObject({
+            slice: publicationSlice,
+            status: "parked",
+            nextAttemptAt: now,
+            revivalCount: 0,
+          });
+          expect(await row(outsideListing)).toMatchObject({
+            slice: "retired-annual:2024",
+            status: "terminal",
+            nextAttemptAt: null,
+            lastError: "annual-slice-retired",
+          });
+          expect(
+            await db.$count(
+              caseLawReconciliationItems,
+              and(
+                eq(caseLawReconciliationItems.sourceId, sourceId),
+                eq(caseLawReconciliationItems.slice, "retired-annual:2024"),
+              ),
+            ),
+          ).toBe(250);
+          expect(
+            await countTerminalReconciliationItemsBySlice(scopedDb, {
+              sourceId,
+              slices: [publicationSlice],
+            }),
+          ).toEqual(new Map());
+          expect(
+            (
+              await db
+                .select({
+                  reported: caseLawCoverageSlices.reported,
+                  collected: caseLawCoverageSlices.collected,
+                })
+                .from(caseLawCoverageSlices)
+                .where(
+                  and(
+                    eq(caseLawCoverageSlices.sourceId, sourceId),
+                    eq(caseLawCoverageSlices.slice, publicationSlice),
+                  ),
+                )
+                .limit(1)
+            ).at(0),
+          ).toEqual({ reported: 1, collected: 0 });
+        },
+      );
+    });
+
+    test("a publication census stops claiming completeness after an intervening incomplete recheck", async () => {
+      await withPublicationFixture(async ({ db, scopedDb, sourceId, now }) => {
+        const slice = publicationMonthKey(latestClosedPublicationMonth(now));
+        const scope = { first: slice, last: slice, expectedSlices: 1 };
+        const lease = await acquireCaseLawSourceIngestionLease({
+          scopedDb,
+          sourceId,
+        });
+        if (lease === null) {
+          panic("The census fixture did not acquire its lease");
+        }
+        try {
+          const observation = {
+            adapterKey: ADAPTER_KEYS.CZ_US,
+            sourceId,
+            leaseToken: lease.leaseToken,
+            slice,
+            scope,
+            identities: [],
+            publisherCount: 0,
+            observedAt: now,
+          };
+          const read = async () =>
+            (
+              await readCompletenessCensusQuery(db, [{ id: sourceId, scope }])
+            ).get(String(sourceId));
+          await recordCompletenessCensus(scopedDb, observation);
+          expect((await read())?.verdict).toBe("complete");
+
+          await db.insert(caseLawCoverageSlices).values({
+            sourceId,
+            slice: publicationRecheckKey(slice),
+            reported: 1,
+            collected: 1,
+            checkedAt: new Date(now.getTime() + 1),
+          });
+          expect((await read())?.verdict).toBe("unmeasured");
+
+          await recordCompletenessCensus(scopedDb, {
+            ...observation,
+            observedAt: new Date(now.getTime() + 2),
+          });
+          expect((await read())?.verdict).toBe("complete");
+        } finally {
+          await lease.release();
+        }
+      });
+    });
+
+    test("a publication proof only prunes rows last seen before it started", async () => {
+      await withFixture(
+        async ({ db, scopedDb, sourceId, now, slice, seed, row }) => {
+          await seed("older", "parked");
+          await seed("equal", "parked");
+          await seed("newer", "parked");
+          await seed("legacy", "parked");
+          await db
+            .update(caseLawReconciliationItems)
+            .set({
+              listingObservedAt: sql`CASE ${caseLawReconciliationItems.identityKey}
+            WHEN 'document:older' THEN ${new Date(now.getTime() - 1)}::timestamptz
+            WHEN 'document:equal' THEN ${now}::timestamptz
+            WHEN 'document:newer' THEN ${new Date(now.getTime() + 1)}::timestamptz
+            ELSE NULL END`,
+            })
+            .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+          const lease = await acquireCaseLawSourceIngestionLease({
+            scopedDb,
+            sourceId,
+          });
+          if (lease === null) {
+            panic("The publication prune fixture did not acquire its lease");
+          }
+          try {
+            expect(
+              await pruneUnlistedReconciliationItems(scopedDb, {
+                sourceId,
+                leaseToken: lease.leaseToken,
+                slice,
+                listedIdentityKeys: [],
+                limit: 10,
+                proofObservedAt: now,
+              }),
+            ).toEqual({ outcome: "pruned", removed: 1 });
+            expect(await row("older")).toBeUndefined();
+            expect((await row("equal"))?.listingObservedAt).toEqual(now);
+            expect((await row("newer"))?.listingObservedAt?.getTime()).toBe(
+              now.getTime() + 1,
+            );
+            expect((await row("legacy"))?.listingObservedAt).toBeNull();
+          } finally {
+            await lease.release();
+          }
+        },
+      );
+    });
+
     for (const adapter of ["pl-nsa", "pl-uokik"] as const) {
       for (const status of ["parked", "terminal"] as const) {
         test(`${adapter} coordinate changes refresh retry inputs without changing the ${status} schedule`, async () => {

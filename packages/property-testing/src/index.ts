@@ -50,17 +50,6 @@ export const PROPERTY_TEST_TIMEOUT_BASE_MS_ENV =
 const FAST_CHECK_DEFAULT_NUM_RUNS = 100;
 const DEFAULT_PROPERTY_TEST_TIMEOUT_MS = 5000;
 
-// fast-check types its time-limit plugin as `Plugin<unknown>`, and its run
-// details are invariant in the value type, so it is not assignable to
-// `Plugin<Ts>`. The plugin never reads generated values: it times each run
-// and clears its timer when the runs complete.
-const timeLimitPlugin = <Ts>(
-  timeLimit: number,
-  options?: { failOnInterrupt: boolean },
-): fc.Plugin<Ts> =>
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin never reads generated values
-  fc.interruptAfterTimeLimit(timeLimit, options) as fc.Plugin<Ts>;
-
 /**
  * A budget on a whole property run, its shrinking included, for properties
  * whose runs are slow (a real database per run). Reaching it fails the
@@ -70,7 +59,7 @@ const timeLimitPlugin = <Ts>(
  * run count fits it.
  */
 export const failAfterTimeLimit = <Ts>(timeLimit: number): fc.Plugin<Ts> =>
-  timeLimitPlugin<Ts>(timeLimit, { failOnInterrupt: true });
+  fc.interruptAfterTimeLimit(timeLimit, { failOnInterrupt: true });
 
 // Treat the common CI values as enabled, but honor an explicit opt-out
 // (`CI=false`/`0`) so verbose reporting can be silenced locally.
@@ -138,7 +127,10 @@ export const propertyConfig = <Ts>(
     ...(replayPath === undefined ? {} : { path: replayPath }),
     ...(factor > 1 && timeLimit !== undefined
       ? {
-          plugins: [...(params.plugins ?? []), timeLimitPlugin<Ts>(timeLimit)],
+          plugins: [
+            ...(params.plugins ?? []),
+            fc.interruptAfterTimeLimit(timeLimit),
+          ],
         }
       : {}),
     numRuns: Math.ceil(baseNumRuns * factor),

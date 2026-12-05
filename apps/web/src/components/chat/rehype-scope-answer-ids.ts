@@ -1,11 +1,15 @@
 import { Result } from "better-result";
 import type { Element, Root, RootContent } from "hast";
+import { defaultRehypePlugins } from "streamdown";
 
 /**
  * The namespace answer ids live in. It matches the prefix remark-rehype gives
- * footnote ids, so the ids Streamdown generates are already inside it.
+ * footnote ids and the clobber prefix Streamdown's sanitizer gives every id,
+ * so the ids Streamdown generates are already inside it.
  */
 export const ANSWER_ID_PREFIX = "user-content-";
+
+const DOUBLE_ANSWER_ID_PREFIX = `${ANSWER_ID_PREFIX}${ANSWER_ID_PREFIX}`;
 
 const ID_PROPERTIES: readonly string[] = ["id", "name"];
 const ID_REFERENCE_PROPERTIES: readonly string[] = [
@@ -13,8 +17,30 @@ const ID_REFERENCE_PROPERTIES: readonly string[] = [
   "ariaLabelledBy",
 ];
 
-const scoped = (value: string): string =>
-  value.startsWith(ANSWER_ID_PREFIX) ? value : `${ANSWER_ID_PREFIX}${value}`;
+/**
+ * The sanitizer prefixes ids remark-rehype already prefixed (footnotes), so a
+ * doubled prefix collapses to one before scoping.
+ */
+const scoped = (value: string): string => {
+  if (value.startsWith(DOUBLE_ANSWER_ID_PREFIX)) {
+    return value.slice(ANSWER_ID_PREFIX.length);
+  }
+  return value.startsWith(ANSWER_ID_PREFIX)
+    ? value
+    : `${ANSWER_ID_PREFIX}${value}`;
+};
+
+/** The declared answer id a reference names, written raw or unscoped. */
+const declaredTarget = (
+  declared: ReadonlySet<string>,
+  reference: string,
+): string | undefined => {
+  if (declared.has(reference)) {
+    return reference;
+  }
+  const target = scoped(reference);
+  return declared.has(target) ? target : undefined;
+};
 
 const elementsOf = (tree: Root): Element[] => {
   const found: Element[] = [];
@@ -50,8 +76,9 @@ export function rehypeScopeAnswerIds() {
       for (const property of ID_PROPERTIES) {
         const value = element.properties[property];
         if (typeof value === "string" && value !== "") {
-          declared.add(value);
-          element.properties[property] = scoped(value);
+          const id = scoped(value);
+          declared.add(id);
+          element.properties[property] = id;
         }
       }
     }
@@ -63,16 +90,17 @@ export function rehypeScopeAnswerIds() {
         const fragment = Result.try(() => decodeURIComponent(raw)).unwrapOr(
           raw,
         );
-        if (declared.has(fragment)) {
-          element.properties.href = `#${encodeURIComponent(scoped(fragment))}`;
+        const target = declaredTarget(declared, fragment);
+        if (target !== undefined && target !== fragment) {
+          element.properties.href = `#${encodeURIComponent(target)}`;
         }
       }
       for (const property of ID_REFERENCE_PROPERTIES) {
         const value = element.properties[property];
         if (Array.isArray(value)) {
           element.properties[property] = value.map((token) =>
-            typeof token === "string" && declared.has(token)
-              ? scoped(token)
+            typeof token === "string"
+              ? (declaredTarget(declared, token) ?? token)
               : token,
           );
         }
@@ -80,3 +108,17 @@ export function rehypeScopeAnswerIds() {
     }
   };
 }
+
+/**
+ * Streamdown's raw HTML, sanitize, fragment rewrite and harden chain, then
+ * answer id scoping. Every answer renderer starts its rehype plugins with this
+ * list. Streamdown moves a `#fragment` link only when an answer element
+ * declares that id, looked up across the whole answer while blocks stream in
+ * (it substitutes that lookup for its own plugin, so the list keeps it), and
+ * leaves the app's `#stella-…=` and `#folio:` links alone. Answer id scoping
+ * then moves `name` anchors and ARIA references.
+ */
+export const answerBaseRehypePlugins = () => [
+  ...Object.values(defaultRehypePlugins),
+  rehypeScopeAnswerIds,
+];

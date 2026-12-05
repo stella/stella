@@ -462,6 +462,7 @@
       "createDocx": "Genera documentos de Word desde el chat con formato, tablas, encabezados y estilos integrados. El resultado se puede descargar y editar en Word, LibreOffice y Pages.",
       "denue": "Búsqueda de establecimientos y unidades económicas de México por Id de establecimiento DENUE, nombre o razón social en la API oficial DENUE del INEGI. DENUE es un directorio de establecimientos, no el Registro Público de Comercio. Requiere un token gratuito de la API del INEGI.",
       "edgar": "Búsqueda de sociedades cotizadas de EE. UU. por Central Index Key (CIK) en la API de presentaciones EDGAR de la SEC.",
+      "eru": "Consulta de licencias energéticas checas por número de licencia, IČO o nombre del titular, o ubicación de la instalación autorizada, en el registro público de licencias de la Oficina Reguladora de la Energía checa (un extracto informativo).",
       "gcis": "Búsqueda de empresas taiwanesas por 統一編號 (tongbian, identificación fiscal) o denominación en la API de datos abiertos del portal Commerce Industrial Services del Ministerio de Asuntos Económicos (MoEA).",
       "infosoud": "Búsqueda de procedimientos judiciales checos y calendario de vistas desde infosoud.gov.cz. Busca por número de procedimiento, tribunal o parte para obtener las fechas de las vistas y el estado del procedimiento.",
       "krs": "Búsqueda de empresas polacas por número KRS en la API abierta del Krajowy Rejestr Sądowy (KRS) del Ministerio de Justicia. Incluye el Rejestr Przedsiębiorców (sociedades mercantiles) y el Rejestr Stowarzyszeń (asociaciones y fundaciones).",
@@ -475,6 +476,7 @@
     "toolNames": {
       "anonymize": "Anonimizar",
       "createDocx": "Crear DOCX",
+      "eru": "Registro de licencias ERÚ",
       "gcis": "Registro de empresas GCIS",
       "vies": "Validación de IVA de la UE (VIES)",
       "webSearch": "Búsqueda web"

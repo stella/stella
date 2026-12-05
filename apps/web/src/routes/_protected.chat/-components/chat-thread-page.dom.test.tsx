@@ -37,6 +37,9 @@ const { QueryClient, QueryClientProvider } =
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
+const { CHAT_THREAD_SHARE_REFUSAL_CODE } =
+  await import("@stll/api-contract/chat-thread-shares");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -184,6 +187,10 @@ type ServeOptions = {
   installed?: SkillsResponse["installed"];
   /** Whether the reader has lost the thread: its read then answers 404. */
   threadGone?: () => boolean;
+  /** Who queued each message waiting in the chat, in queue order. */
+  queuedBy?: readonly string[];
+  /** The refusal every send answers with, as the API sends it. */
+  refuseSend?: Record<string, unknown> & { status: number };
 };
 
 /** Each fork the page asked for, by its body. */
@@ -197,6 +204,8 @@ const serveSavedBuilder = ({
   thread = savedThread,
   installed = [],
   threadGone = () => false,
+  queuedBy = [],
+  refuseSend,
 }: ServeOptions = {}) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -236,6 +245,10 @@ const serveSavedBuilder = ({
       if (pathname.endsWith("/chat") && request.method === "POST") {
         const body: unknown = await request.json();
         sends.push(body);
+        if (refuseSend !== undefined) {
+          const { status, ...refusal } = refuseSend;
+          return Response.json(refusal, { status });
+        }
         if (
           typeof body !== "object" ||
           body === null ||
@@ -343,15 +356,44 @@ const serveSavedBuilder = ({
       ) {
         return Response.json({ readState: "read" });
       }
+      // The organization, whose member list names who queued each message.
+      if (pathname.endsWith("/api/auth/organization/get-full-organization")) {
+        return Response.json({
+          id: user.activeOrganizationId,
+          invitations: [],
+          members: [
+            {
+              id: "membership-reader",
+              organizationId: user.activeOrganizationId,
+              role: "member",
+              userId: user.id,
+              user: { email: user.email, image: null, name: user.name },
+            },
+          ],
+        });
+      }
       if (pathname.startsWith("/api/auth/")) {
         return Response.json(null);
       }
-      // Nothing is queued in the chat.
+      // What waits in the chat's queue: nothing, unless the test queues it.
       if (
         pathname.endsWith(`/chat/threads/${threadRef.threadId}/queue`) &&
         request.method === "GET"
       ) {
-        return Response.json({ hold: null, items: [] });
+        return Response.json({
+          hold: null,
+          items: queuedBy.map((senderUserId, index) => ({
+            attachmentCount: 0,
+            createdAt: "2026-10-10T12:00:02.000Z",
+            id: `00000000-0000-7000-8000-0000000000e${index}`,
+            position: index + 1,
+            preview: `Queued by ${senderUserId}`,
+            revision: 0,
+            runTarget: null,
+            senderUserId,
+            sendMode: "raw-override",
+          })),
+        });
       }
       unexpected.push(pathname);
       return Response.json(
@@ -432,6 +474,8 @@ const openThreadPage = async (
               <AIAvailabilityProvider>
                 <router.RouterProvider router={appRouter} />
               </AIAvailabilityProvider>
+              {/* Where a refused send says why, with its way out. */}
+              <ToastProvider />
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>
@@ -788,6 +832,251 @@ test("a reader of a shared chat reads it with no control that would change it", 
     }).length,
   ).toBe(1);
   expect(sends).toEqual([]);
+  expect(unexpected).toEqual([]);
+});
+
+/** The same chat for someone it was shared with to co-work in. */
+const coworkThread = () =>
+  ({
+    ...sharedThread("member"),
+    access: { ...sharedThread("member").access, role: "cowork" as const },
+  }) satisfies ThreadResponse;
+
+const OTHER_COWORKER_ID = "00000000-0000-7000-8000-0000000000b2";
+
+test("a co-worker sends as themselves and acts only on their own queued message", async () => {
+  serveSavedBuilder({
+    thread: coworkThread(),
+    queuedBy: [user.id, OTHER_COWORKER_ID],
+  });
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(`Queued by ${OTHER_COWORKER_ID}`);
+
+  // The composer is theirs, and says whom the message goes in as.
+  expect(ui.getAllByRole("textbox").length).toBeGreaterThan(0);
+  const notice = ui.container.querySelector(
+    "[data-chat-shared-context-notice]",
+  );
+  expect(notice?.textContent).toContain(
+    messages.chat.share.sendsAs.replace("{name}", () => user.name),
+  );
+  expect(notice?.textContent).toContain(
+    messages.chat.share.personalContextOffShort,
+  );
+  // What that leaves out opens under the line from its info button.
+  expect(notice?.textContent).not.toContain(
+    messages.chat.share.personalContextOff,
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", {
+        name: messages.chat.share.personalContextDetails,
+      }),
+    );
+  });
+  expect(notice?.textContent).toContain(messages.chat.share.personalContextOff);
+  // The notice is laid out in the composer's tray, after the composer box,
+  // in flow: the tray's veil backs it and the transcript clears it, so the
+  // queued messages above can never run under it.
+  const tray = ui.container.querySelector("[data-composer-tray]");
+  const box = ui.getAllByRole("textbox").at(0);
+  if (tray === null || notice === null || box === undefined) {
+    throw new Error("Expected the composer tray, its box and the notice");
+  }
+  const inTrayOrder = [...tray.querySelectorAll("*")];
+  expect(inTrayOrder.indexOf(box)).toBeGreaterThan(-1);
+  expect(inTrayOrder.indexOf(box)).toBeLessThan(inTrayOrder.indexOf(notice));
+  const queued = ui.getByText(`Queued by ${OTHER_COWORKER_ID}`);
+  expect(tray.contains(queued)).toBe(false);
+  // Its placeholder offers no "/" menu: the skills are the owner's.
+  expect(ui.container.innerHTML).toContain(
+    messages.chat.share.coworkPlaceholder,
+  );
+  expect(ui.container.innerHTML).not.toContain(messages.chat.placeholder);
+  // The chat's settings stay its owner's: no share control, no footer.
+  expect(
+    ui.queryAllByRole("button", { name: messages.chat.share.action }).length,
+  ).toBe(0);
+  expect(ui.container.querySelector("[data-chat-reader-footer]")).toBeNull();
+  const header = ui.container.querySelector("header");
+  expect(header?.textContent).toContain(messages.chat.share.roleCowork);
+  // Only their own waiting message can be sent now; the other co-worker's
+  // shows who queued it and offers nothing.
+  expect(
+    ui.queryAllByRole("button", { name: messages.chat.sendQueuedMessageNow })
+      .length,
+  ).toBe(1);
+  expect(unexpected).toEqual([]);
+});
+
+/** The labels the composer's (+) menu offers, once opened. */
+const plusMenuLabels = async (ui: ReturnType<typeof testing.render>) => {
+  const trigger = ui.getByRole("button", {
+    name: messages.chat.composerMenu.open,
+  });
+  // The menu opens on a mouse press, as a pointer opens it.
+  await testing.act(async () => {
+    testing.fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 });
+    testing.fireEvent.mouseDown(trigger, { button: 0 });
+    testing.fireEvent.click(trigger);
+  });
+  // The popup renders outside the page's container.
+  await testing.screen.findByRole("menu");
+  return testing.screen
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent);
+};
+
+test("the thread's skill, model and connectors stay its owner's to choose", async () => {
+  // The API runs a co-worker's message on the thread's stored skill and
+  // model, so their composer offers neither, nor the connector menu.
+  serveSavedBuilder({ thread: coworkThread() });
+  const coworker = await openThreadPage(createClient());
+  await coworker.findByText(ANSWER);
+  const offered = await plusMenuLabels(coworker);
+  for (const ownerOnly of [
+    messages.chat.landing.skills,
+    messages.chat.composerMenu.models,
+    messages.chat.composerMenu.mcpServers,
+  ]) {
+    expect(offered.some((label) => label.includes(ownerOnly))).toBe(false);
+  }
+  expect(
+    offered.some((label) => label.includes(messages.chat.composerMenu.context)),
+  ).toBe(true);
+  expect(unexpected).toEqual([]);
+});
+
+test("a co-worker whose message would bring in a locked matter can continue in their own chat", async () => {
+  serveSavedBuilder({
+    thread: coworkThread(),
+    refuseSend: {
+      status: 409,
+      code: CHAT_THREAD_SHARE_REFUSAL_CODE.scopeLocked,
+      message: "Someone in this chat cannot open a matter this message needs.",
+      matters: [
+        { id: "00000000-0000-7000-8000-00000000d0a9", name: "Harbour lease" },
+      ],
+    },
+  });
+  draftPrompt("Compare it with the harbour lease");
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+  await send(ui, 1);
+
+  // The notice names the matter and says to ask the owner; its action is
+  // the same copy a viewer makes.
+  await testing.screen.findByText(
+    messages.errors.apiCodes.chatShareScopeLockedMatters.replace(
+      "{matters}",
+      () => "Harbour lease",
+    ),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", {
+        name: messages.chat.share.continueInOwnChat,
+      }),
+    );
+  });
+  await testing.waitFor(() => expect(forks).toHaveLength(1));
+  await testing.act(async () => stellaToast.dismiss());
+  expect(unexpected).toEqual([]);
+});
+
+/** The signed-in member as a shared thread names them. */
+const SELF_PERSON = {
+  type: "member" as const,
+  id: user.id,
+  name: user.name,
+  image: null,
+};
+
+/** The shared chat, its one turn sent by `sender`, as `access` reaches it. */
+const turnBy = (
+  sender: typeof OWNER_PERSON | typeof SELF_PERSON,
+  access: "owner" | "cowork",
+) =>
+  ({
+    ...coworkThread(),
+    access:
+      access === "owner"
+        ? { type: "owner" as const, sharing: "shared" as const }
+        : coworkThread().access,
+    authorship: {
+      type: "shared" as const,
+      owner: access === "owner" ? SELF_PERSON : OWNER_PERSON,
+      authors: [
+        { messageId: QUESTION_ID, author: sender },
+        { messageId: ANSWER_ID, author: sender },
+      ],
+    },
+  }) satisfies ThreadResponse;
+
+/** The per-turn actions the page offers on the chat's one turn. */
+const turnActions = async (thread: ThreadResponse) => {
+  serveSavedBuilder({ thread });
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+  const offered = [messages.common.retry, messages.chat.editMessage].filter(
+    (name) => ui.queryAllByRole("button", { name }).length > 0,
+  );
+  expect(unexpected).toEqual([]);
+  testing.cleanup();
+  return offered;
+};
+
+test("only a turn's sender may retry or edit it, the owner included", async () => {
+  // The owner on a co-worker's turn, and a co-worker on the owner's turn:
+  // neither is offered anything on the other's turn.
+  expect(await turnActions(turnBy(OWNER_PERSON, "owner"))).toEqual([]);
+  expect(await turnActions(turnBy(OWNER_PERSON, "cowork"))).toEqual([]);
+  // Each on their own turn gets retry back.
+  expect(await turnActions(turnBy(SELF_PERSON, "owner"))).toContain(
+    messages.common.retry,
+  );
+  expect(await turnActions(turnBy(SELF_PERSON, "cowork"))).toContain(
+    messages.common.retry,
+  );
+});
+
+test("a co-worker's message on its way names them, and their composer keeps its placeholder", async () => {
+  serveSavedBuilder({ thread: coworkThread() });
+  draftPrompt("Which consents are still missing?");
+  const ui = await openThreadPage(createClient());
+  await ui.findByText(ANSWER);
+  await send(ui, 1);
+
+  // The sent message shows its sender before any read names it.
+  await testing.waitFor(() =>
+    expect(
+      [...ui.container.querySelectorAll("[data-chat-message-sender]")].some(
+        (node) => node.textContent.includes(user.name),
+      ),
+    ).toBe(true),
+  );
+  // After a turn of theirs ran, the placeholder is still the co-worker's,
+  // with no "/" menu (their queued messages leave it so too, above).
+  expect(ui.container.innerHTML).toContain(
+    messages.chat.share.coworkPlaceholder,
+  );
+  expect(ui.container.innerHTML).not.toContain(messages.chat.placeholder);
+  expect(unexpected).toEqual([]);
+});
+
+test("a viewer sees no composer, queue or notice of a co-worked chat", async () => {
+  serveSavedBuilder({
+    thread: sharedThread("member"),
+    queuedBy: [OTHER_COWORKER_ID],
+  });
+  const ui = await openThreadPage(createClient(), { ready: "reader" });
+  await ui.findByText(ANSWER);
+
+  expect(ui.queryAllByRole("textbox").length).toBe(0);
+  expect(ui.queryByText(`Queued by ${OTHER_COWORKER_ID}`)).toBeNull();
+  expect(
+    ui.container.querySelector("[data-chat-shared-context-notice]"),
+  ).toBeNull();
   expect(unexpected).toEqual([]);
 });
 

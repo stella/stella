@@ -475,6 +475,7 @@
       "aiUnknown": "Az AI-kérés sikertelen volt. Próbálja újra.",
       "alreadyOrganizationMember": "Ez a személy már tagja ennek a szervezetnek.",
       "browserSiteGrantLimitReached": "Legfeljebb 100 webhelyet engedélyezhet. Előbb távolítson el egyet a Beállítások, Kapcsolatok részen.",
+      "chatQueueSenderFull": "Ebben a csevegésben már annyi üzenete vár, amennyi egy személynek lehet. Várjon, amíg néhányat elküld a rendszer.",
       "chatShareAlreadyParticipant": "Ez a csevegés már meg van osztva ezzel a személlyel.",
       "chatShareCoworkUnavailableForLocalRun": "Ez a csevegés egy számítógépen fut, ezért csak olvasásra osztható meg. Futtassa a felhőben, hogy közösen dolgozhassanak benne.",
       "chatShareInviteeIsOwner": "Ez a csevegés már az Öné. Válasszon ki egy kollégát, akivel megosztja.",
@@ -488,6 +489,7 @@
       "chatShareNotSharedWithMatter": "Ez a csevegés már nincs megosztva az ügyével.",
       "chatShareOwnerOnly": "Ezt csak a csevegés tulajdonosa teheti meg.",
       "chatShareScopeLocked": "Ez az üzenet olyan ügyeket hozna be, amelyeket a csevegés valamelyik résztvevője nem nyithat meg. Kérje meg a tulajdonost, hogy távolítsa el őt a csevegésből, vagy folytassa a saját csevegésében.",
+      "chatShareScopeLockedMatters": "Nem mindenki nyithatja meg a csevegésben ezeket: {matters}. Kérje meg a tulajdonost, hogy távolítsa el azokat, akik nem nyithatják meg, vagy folytassa a saját csevegésében.",
       "chatShareThreadHasNoMatter": "Ez a csevegés egyetlen ügyhöz sem tartozik, ezért nem osztható meg egy üggyel. Ossza meg inkább konkrét kollégákkal.",
       "chatShareTurnRunning": "Ebben a csevegésben még fut egy válasz. Ossza meg, amikor befejeződött.",
       "chatShareViewOnly": "Ezt a csevegést elolvashatja, de nem küldhet benne üzenetet. Folytassa a saját csevegésében, vagy kérje meg a tulajdonosát, hogy dolgozhasson benne.",
@@ -756,6 +758,8 @@
     "registryCredentialUserAgentHint": "Adja meg a szervezet nevét és egy kapcsolattartási e-mail-címet. Az adatokat biztonságosan mentjük a szervezet minden tagja számára.",
     "registryDetails": {
       "enrichmentUnavailable": "A cégnyilvántartás adatai átmenetileg nem érhetők el",
+      "informationalExtract": "A nyilvántartás ezt a kivonatot csak tájékoztató jelleggel teszi közzé, nem hivatalos okirat.",
+      "licenceNumber": "Engedélyszám",
       "tradeLicence": "Tevékenységi engedély",
       "tradeLicencesAbsent": "Az ARES nem tart nyilván tevékenységi engedélyt.",
       "tradeRegisterUnavailable": "A tevékenységi engedélyek nyilvántartási adatai átmenetileg nem érhetők el."

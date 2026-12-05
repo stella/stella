@@ -475,6 +475,7 @@
       "aiUnknown": "La solicitud de IA ha fallado. Inténtalo de nuevo.",
       "alreadyOrganizationMember": "Esta persona ya es miembro de esta organización.",
       "browserSiteGrantLimitReached": "Puede permitir como máximo 100 sitios web. Quite primero uno en Configuración, Conexiones.",
+      "chatQueueSenderFull": "Ya tienes en este chat tantos mensajes en espera como puede tener una persona. Espera a que se envíen algunos.",
       "chatShareAlreadyParticipant": "Este chat ya está compartido con esta persona.",
       "chatShareCoworkUnavailableForLocalRun": "Este chat se ejecuta en un ordenador, así que solo se puede compartir para lectura. Ejecútalo en la nube para trabajar en él juntos.",
       "chatShareInviteeIsOwner": "Este chat ya es tuyo. Elige a una persona con quien compartirlo.",
@@ -488,6 +489,7 @@
       "chatShareNotSharedWithMatter": "Este chat ya no está compartido con su asunto.",
       "chatShareOwnerOnly": "Solo la persona propietaria de este chat puede hacer esto.",
       "chatShareScopeLocked": "Este mensaje incorporaría asuntos que alguien de este chat no puede abrir. Pide a su propietario que quite a esa persona del chat o continúa en tu propio chat.",
+      "chatShareScopeLockedMatters": "No todos en este chat pueden abrir {matters}. Pide a su propietario que quite del chat a quien no pueda abrirlos o continúa en tu propio chat.",
       "chatShareThreadHasNoMatter": "Este chat no pertenece a ningún asunto, por lo que no se puede compartir con uno. Compártelo con personas concretas.",
       "chatShareTurnRunning": "Todavía hay una respuesta en curso en este chat. Compártelo cuando termine.",
       "chatShareViewOnly": "Puedes leer este chat, pero no enviar mensajes en él. Continúa en tu propio chat o pide a su propietario que te deje colaborar.",
@@ -756,6 +758,8 @@
     "registryCredentialUserAgentHint": "Introduzca el nombre de la organización y un correo electrónico de contacto. Se guardarán de forma segura para toda su organización.",
     "registryDetails": {
       "enrichmentUnavailable": "Los datos del registro mercantil no están disponibles temporalmente",
+      "informationalExtract": "El registro publica este extracto solo a título informativo; el extracto no es un documento oficial.",
+      "licenceNumber": "Número de licencia",
       "tradeLicence": "Licencia de actividad",
       "tradeLicencesAbsent": "ARES no recoge ninguna licencia de actividad.",
       "tradeRegisterUnavailable": "Los datos del registro de licencias de actividad no están disponibles temporalmente."

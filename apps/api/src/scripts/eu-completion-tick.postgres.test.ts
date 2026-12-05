@@ -642,8 +642,16 @@ if (!databaseUrl || !enabled) {
             sourceId,
             { receiptStage: "pending" },
           );
-          const gate = fixtureGate();
+          let clock = Temporal.Now.instant().epochMilliseconds;
+          const now = () => clock;
+          const gate = fixtureGate({
+            clock: now,
+            sleep: async (ms) => {
+              clock += ms;
+            },
+          });
           await withPublisher({
+            clock: now,
             respond: async () =>
               new Response(null, {
                 status,
@@ -655,7 +663,10 @@ if (!databaseUrl || !enabled) {
                 async () =>
                   await runEuCompletionTickFixture(
                     AbortSignal.timeout(20_000),
-                    healthyCompletionFixture,
+                    {
+                      ...healthyCompletionFixture,
+                      now,
+                    },
                   ),
               );
               expect(report).toMatchObject({
@@ -669,9 +680,7 @@ if (!databaseUrl || !enabled) {
               expect((await store.getReceipt(receipt.id)).status).toBe(
                 "publisher-refused",
               );
-              expect(gate.cooldownUntil()).toBeGreaterThan(
-                Temporal.Now.instant().epochMilliseconds,
-              );
+              expect(gate.cooldownUntil()).toBeGreaterThan(clock);
               expect(report.publisherCooldownUntil).toBe(gate.cooldownUntil());
               expect(
                 (await store.loadSourceGateState(sourceId)).holdUntil,
@@ -829,8 +838,16 @@ if (!databaseUrl || !enabled) {
             surface === "formex"
               ? formexUrl
               : "https://publications.europa.eu/resource/celex/62021CJ0128";
-          const gate = fixtureGate();
+          let clock = Temporal.Now.instant().epochMilliseconds;
+          const now = () => clock;
+          const gate = fixtureGate({
+            clock: now,
+            sleep: async (ms) => {
+              clock += ms;
+            },
+          });
           await withPublisher({
+            clock: now,
             respond: async (url, init) => {
               if (url === stoppedUrl) {
                 const body =
@@ -861,7 +878,10 @@ if (!databaseUrl || !enabled) {
                 async () =>
                   await runEuCompletionTickFixture(
                     AbortSignal.timeout(20_000),
-                    healthyCompletionFixture,
+                    {
+                      ...healthyCompletionFixture,
+                      now,
+                    },
                   ),
               );
               expect(report).toMatchObject({
@@ -876,17 +896,13 @@ if (!databaseUrl || !enabled) {
               const sourceHold = (await store.loadSourceGateState(sourceId))
                 .holdUntil;
               if (status === 503) {
-                expect(sourceHold).toBeGreaterThan(
-                  Temporal.Now.instant().epochMilliseconds,
-                );
+                expect(sourceHold).toBeGreaterThan(clock);
               } else {
                 expect(sourceHold).toBeNull();
                 expect((await store.getReceipt(receipt.id)).status).toBe(
                   "publisher-refused",
                 );
-                expect(gate.cooldownUntil()).toBeGreaterThan(
-                  Temporal.Now.instant().epochMilliseconds,
-                );
+                expect(gate.cooldownUntil()).toBeGreaterThan(clock);
                 expect(report.publisherCooldownUntil).toBe(
                   gate.cooldownUntil(),
                 );

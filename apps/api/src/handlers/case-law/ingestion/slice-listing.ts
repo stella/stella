@@ -44,6 +44,8 @@ export type ListedSlice = {
   publisherCount?: number | undefined;
   /** Page requests the listing made, the first included. */
   pages: number;
+  /** The adapter returned a placeholder rather than a verified empty listing. */
+  standIn?: true;
 };
 
 /**
@@ -164,6 +166,9 @@ const listSlicePass = async ({
       listing.keyed.set(identityKey, item);
     }
     if (page + 1 >= listed.totalPages) {
+      if (listed.totalPages === 0 && listing.publisherCount !== 0) {
+        listing.standIn = true;
+      }
       return Result.ok(listing);
     }
     if (page + 1 >= MAX_SLICE_PAGES) {
@@ -196,6 +201,7 @@ const sameCensusEvidence = (
 
 const sameIdentities = (first: ListedSlice, second: ListedSlice): boolean =>
   first.publisherCount === second.publisherCount &&
+  first.standIn === second.standIn &&
   first.unidentifiable === second.unidentifiable &&
   sameCensusEvidence(first.censusIdentities, second.censusIdentities) &&
   first.keyed.size === second.keyed.size &&

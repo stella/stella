@@ -5,10 +5,11 @@ import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   CHAT_THREAD_SHARING,
   type ChatThreadAccess,
+  type ChatThreadParticipantRole,
 } from "@stll/api-contract/chat-thread-shares";
 
 import type { MemberOption } from "@/components/member-combobox";
-import { APIError } from "@/lib/errors/api";
+import { APIError, namedMatters } from "@/lib/errors/api";
 import type { QueryView } from "@/lib/query-view.logic";
 
 type OrganizationMember = {
@@ -17,8 +18,13 @@ type OrganizationMember = {
 };
 
 type ThreadShares = {
-  participants: readonly { userId: string; name: string; email: string }[];
-  matterShare: { workspaceId: string } | null;
+  participants: readonly {
+    userId: string;
+    name: string;
+    email: string;
+    role: ChatThreadParticipantRole;
+  }[];
+  matterShare: { workspaceId: string; role: ChatThreadParticipantRole } | null;
 };
 
 export type ShareCandidates =
@@ -100,8 +106,9 @@ export type ShareAccessRow =
       name: string;
       email: string;
       image: string | null;
+      role: ChatThreadParticipantRole;
     }
-  | { type: "matter"; workspaceId: string };
+  | { type: "matter"; workspaceId: string; role: ChatThreadParticipantRole };
 
 /**
  * Who can read the thread besides its owner, the matter-wide share first. A
@@ -122,14 +129,16 @@ export const shareAccessRows = (
           {
             type: "matter" as const,
             workspaceId: shares.matterShare.workspaceId,
+            role: shares.matterShare.role,
           },
         ]),
-    ...shares.participants.map(({ userId, name, email }) => ({
+    ...shares.participants.map(({ userId, name, email, role }) => ({
       type: "member" as const,
       userId,
       name,
       email,
       image: images.get(userId) ?? null,
+      role,
     })),
   ];
 };
@@ -182,17 +191,6 @@ export const refusedMatterNames = (error: unknown): string[] | null => {
   ) {
     return null;
   }
-  const matters = error.details?.["matters"];
-  if (!Array.isArray(matters)) {
-    return null;
-  }
-  const names = matters.flatMap((matter: unknown) =>
-    typeof matter === "object" &&
-    matter !== null &&
-    "name" in matter &&
-    typeof matter.name === "string"
-      ? [matter.name]
-      : [],
-  );
+  const names = namedMatters(error.details);
   return names.length === 0 ? null : names;
 };

@@ -462,6 +462,7 @@
       "createDocx": "Loob vestlusest Wordi dokumente koos vormingu, tabelite, päiste ja manustatud stiilidega. Tulemuse saab alla laadida ning seda Wordis, LibreOffice'is ja Pagesis muuta.",
       "denue": "Mehhiko tegevuskohtade ja majandusüksuste otsing DENUE tegevuskoha ID, nime või ärinime järgi INEGI ametlikust DENUE API-st. DENUE on tegevuskohtade kataloog, mitte äriühinguõiguse register Registro Público de Comercio. Vajalik on tasuta INEGI API-tunnus.",
       "edgar": "USA börsiettevõtete otsing Central Index Key (CIK) järgi SEC-i EDGAR-i esitiste API-st.",
+      "eru": "Tšehhi energeetikalitsentside otsing litsentsi numbri, omaniku IČO või nime või litsentsitud rajatise asukoha järgi Tšehhi energeetikaregulaatori avalikust litsentside registrist (informatiivne väljavõte).",
       "gcis": "Taiwani ettevõtete otsing 統一編號 (tongbian, maksukohustuslase number) või ärinime järgi majandusministeeriumi (MoEA) portaali Commerce Industrial Services avaandmete API-st.",
       "infosoud": "Tšehhi kohtuasjade otsing ja istungite kalender aadressilt infosoud.gov.cz. Otsi kohtuasja numbri, kohtu või poole järgi, et saada istungite ajad ja menetluse seis.",
       "krs": "Poola ettevõtete otsing KRS-numbri järgi justiitsministeeriumi Krajowy Rejestr Sądowy (KRS) avatud API-st. Hõlmab registreid Rejestr Przedsiębiorców (äriühingud) ja Rejestr Stowarzyszeń (ühingud ja sihtasutused).",
@@ -475,6 +476,7 @@
     "toolNames": {
       "anonymize": "Anonüümimine",
       "createDocx": "Loo DOCX",
+      "eru": "ERÚ litsentside register",
       "gcis": "GCIS-i äriregister",
       "vies": "ELi käibemaksukohustuslase kontroll (VIES)",
       "webSearch": "Veebiotsing"
