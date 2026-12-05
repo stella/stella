@@ -23,7 +23,6 @@ import {
 const NOW = new Date("2026-01-15T12:00:00.000Z");
 const initialI18nState = useI18nStore.getState();
 const originalFormattingState = {
-  loadedLang: initialI18nState.loadedLang,
   region: initialI18nState.region,
   regionalFormat: initialI18nState.regionalFormat,
   calendar: initialI18nState.calendar,
@@ -36,7 +35,6 @@ const secondsAgo = (seconds: number): Date =>
 
 beforeAll(() => {
   useI18nStore.setState({
-    loadedLang: "en",
     region: "US",
     regionalFormat: "auto",
     calendar: "auto",

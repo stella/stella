@@ -23,6 +23,7 @@ import { runSanctionsCheck } from "@/api/lib/business-registries/sanctions-check
 import type { SanctionsCheckDependencies } from "@/api/lib/business-registries/sanctions-check";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
+  SanctionsPossibleMatch,
   SanctionsScreening,
   screenSanctionsSubject,
 } from "@/api/lib/lists/sanctions/screening-service";
@@ -79,6 +80,67 @@ const dependencies = ({
 });
 
 describe("sanctions check", () => {
+  test("states each match's publisher link as source_url", async () => {
+    const match = {
+      sourceEntryId: "EU.1.2",
+      editionId: "edition-1",
+      score: 0.9,
+      sourceUrl: "https://lists.example/eu/1",
+      name: "Radim Kolářík",
+      referenceNumber: null,
+      entityType: "person",
+      programme: null,
+      listedOn: null,
+      evidence: {
+        nameScore: 0.9,
+        matchedName: "Radim Kolářík",
+        birthDate: "not-compared",
+        nationality: "not-compared",
+        entityType: "match",
+        identifier: "not-compared",
+        conflicts: [],
+      },
+    } satisfies SanctionsPossibleMatch;
+    const screening: SanctionsScreening = {
+      ...CLEAR_SCREENING,
+      status: "possible-match",
+      lists: [
+        {
+          source: sanctionsSourceIds().at(0) ?? panic("A list is configured"),
+          issuer: "EU",
+          classification: "binding",
+          pendingUpdate: null,
+          editionId: "edition-1",
+          publishedAt: "2026-09-01T00:00:00.000Z",
+          verifiedAt: "2026-09-29T07:00:00.000Z",
+          status: "possible-match",
+          reason: null,
+          totalMatches: 1,
+          truncated: false,
+          possibleMatches: [match],
+        },
+      ],
+    };
+    const result = await runSanctionsCheck({
+      subject: {
+        type: "person",
+        firstName: "Example",
+        lastName: "Person",
+        dateOfBirth: null,
+        nationalityCodes: [],
+      },
+      dependencies: dependencies({
+        screen: mock<typeof screenSanctionsSubject>(async () =>
+          Result.ok(screening),
+        ),
+      }),
+    });
+    const { sourceUrl, ...rest } = match;
+    expect(result.unwrap().lists.at(0)?.possibleMatches).toEqual([
+      { ...rest, source_url: sourceUrl },
+    ]);
+  });
+
   test("discloses Hungarian national list coverage for a Hungarian practice", async () => {
     const result = await runSanctionsCheck({
       subject: {

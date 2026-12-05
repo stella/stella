@@ -7,25 +7,34 @@ import { assertProperty } from "@stll/property-testing";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
+  applyClientDocumentLocale,
   buildFormattingLocale,
   buildMessageLocale,
   folioMessageLoaders,
+  getCoreTranslator,
   getFormatter,
   getFormattingLocale,
   getMessageLocale,
+  getTranslator,
   loadDomainMessages,
   loadLocaleMessages,
+  selectLang,
+  selectLoadedLang,
+  selectReadyCatalog,
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
 import type { NumberingPreference, SupportedLanguage } from "@/i18n/i18n-store";
+import cs from "@/i18n/langs/cs.json";
 import en from "@/i18n/langs/en.json";
 import {
   domainMessageLoaders,
   MESSAGE_DOMAINS,
 } from "@/i18n/langs/loaders.gen";
 import enTemplates from "@/i18n/namespaces/en/templates.json";
+import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { getAnalytics } from "@/lib/analytics/provider";
+import { startFromShell } from "@/testing/i18n-catalog";
 
 type PrepaintOptions = {
   attributes?: Readonly<Record<string, string>>;
@@ -89,14 +98,10 @@ const runPrepaint = async ({
   return { classNames, documentElement };
 };
 
-// Baseline: the app has already booted in English, so the boot latch is on.
+// Baseline: the app has already booted in English.
 const resetToBootedEnglish = (): void => {
   useI18nStore.setState({
-    lang: "en",
-    messages: en,
-    loadedLang: "en",
-    isLoaded: true,
-    hasLoadedOnce: true,
+    catalog: { status: "ready", lang: "en", messages: en },
     region: "US",
     regionalFormat: "auto",
     calendar: "auto",
@@ -110,70 +115,222 @@ beforeEach(() => {
   resetToBootedEnglish();
 });
 
-test("switching to an unbundled language keeps the boot latch on", async () => {
-  const isLoadedSeen: boolean[] = [];
-  const hasLoadedOnceSeen: boolean[] = [];
+const catalogStatusesDuring = async (
+  load: () => Promise<void>,
+): Promise<string[]> => {
+  const statuses: string[] = [];
   const unsubscribe = useI18nStore.subscribe((state) => {
-    isLoadedSeen.push(state.isLoaded);
-    hasLoadedOnceSeen.push(state.hasLoadedOnce);
+    statuses.push(state.catalog.status);
   });
+  try {
+    await load();
+  } finally {
+    unsubscribe();
+  }
+  return statuses;
+};
 
-  await useI18nStore.getState().loadMessages("cs");
-  unsubscribe();
+const spyOnLoadFailureReports = () => {
+  const toastSpy = spyOn(stellaToast, "add").mockReturnValue("toast-1");
+  const captureSpy = spyOn(getAnalytics(), "captureError").mockImplementation(
+    () => undefined,
+  );
+  return {
+    toastSpy,
+    captureSpy,
+    [Symbol.dispose]: () => {
+      toastSpy.mockRestore();
+      captureSpy.mockRestore();
+    },
+  };
+};
 
-  // A non-English bundle is loaded async, so isLoaded must dip false while it
-  // streams in. That dip is exactly what used to unmount the app (and any
-  // in-progress onboarding) via the boot spinner.
-  expect(isLoadedSeen).toContain(false);
-
-  // The boot latch must stay on through the whole switch, so the provider
-  // keeps the app mounted and swaps the locale in place.
-  expect(hasLoadedOnceSeen.every(Boolean)).toBe(true);
-
-  const state = useI18nStore.getState();
-  expect(state.loadedLang).toBe("cs");
-  expect(state.isLoaded).toBe(true);
-  expect(state.messages).not.toBe(en);
-});
-
-test("cold boot into a persisted non-English language holds the spinner", async () => {
-  // Post-hydration cold boot: the persisted language is non-English, only the
-  // bundled English messages are loaded, and the latch has not fired yet.
-  useI18nStore.setState({
-    lang: "cs",
-    messages: en,
-    loadedLang: "en",
-    isLoaded: false,
-    hasLoadedOnce: false,
-  });
+test("a first load renders the shell until the whole catalog is ready", async () => {
+  startFromShell();
 
   const load = useI18nStore.getState().loadMessages("cs");
-
-  // While the Czech bundle streams in the latch must stay off, so the provider
-  // keeps the boot spinner up instead of flashing the English bundle first.
-  expect(useI18nStore.getState().hasLoadedOnce).toBe(false);
+  const loading = useI18nStore.getState();
+  expect(loading.catalog).toEqual({ status: "first-load", lang: "cs" });
+  expect(selectReadyCatalog(loading)).toBeNull();
+  expect(selectLang(loading)).toBe("cs");
+  expect(selectLoadedLang(loading)).toBe("en");
+  // Only `core` resolves before a locale is ready; any other key is a
+  // missing message, which fails loudly in tests.
+  expect(getCoreTranslator()("common.close")).toBe(en.common.close);
+  expect(() => getTranslator()("billing.addEntry")).toThrow(
+    'Message "billing.addEntry" (domain "billing") is not loaded for locale "en".',
+  );
 
   await load;
 
-  const state = useI18nStore.getState();
-  expect(state.hasLoadedOnce).toBe(true);
-  expect(state.loadedLang).toBe("cs");
+  const ready = useI18nStore.getState();
+  expect(ready.catalog).toMatchObject({ status: "ready", lang: "cs" });
+  expect(selectLoadedLang(ready)).toBe("cs");
+  expect(getTranslator()("billing.addEntry")).toBe(cs.billing.addEntry);
+  expect(getCoreTranslator()("common.close")).toBe(cs.common.close);
 });
 
-test("cold boot in English latches the spinner off synchronously", async () => {
-  // The English bundle ships with the app, so loadMessages resolves on the sync
-  // fast path and must latch before the first render (no boot spinner flash).
-  useI18nStore.setState({
+test("a failed first load returns to the shell, and the next load retries", async () => {
+  startFromShell();
+  const bundleError = new TypeError(
+    "Failed to fetch dynamically imported module",
+  );
+  const loaderSpy = spyOn(domainMessageLoaders.hu, "auth").mockRejectedValue(
+    bundleError,
+  );
+  try {
+    using reports = spyOnLoadFailureReports();
+    const statuses = await catalogStatusesDuring(
+      async () => await useI18nStore.getState().loadMessages("hu"),
+    );
+
+    expect(statuses).toEqual(["first-load", "shell"]);
+    expect(useI18nStore.getState().catalog).toEqual({ status: "shell" });
+    expect(reports.captureSpy).toHaveBeenCalledWith(bundleError, {
+      fingerprintKey: "loadMessages:failure",
+      scope: { type: "handler", handlerId: "loadMessages:failure" },
+    });
+    // The toast renders from the shell's core domain.
+    expect(reports.toastSpy).toHaveBeenCalledWith({
+      type: "error",
+      title: en.common.languageLoadFailed,
+    });
+
+    loaderSpy.mockRestore();
+    await useI18nStore.getState().loadMessages("hu");
+    expect(useI18nStore.getState().catalog).toMatchObject({
+      status: "ready",
+      lang: "hu",
+    });
+  } finally {
+    loaderSpy.mockRestore();
+  }
+});
+
+test("a switch keeps the previous catalog rendering until the new one is ready", async () => {
+  const load = useI18nStore.getState().loadMessages("cs");
+  const switching = useI18nStore.getState();
+  // A switch must not drop back to the shell: that is what would send the
+  // app to the boot view and unmount it (and any in-progress onboarding).
+  expect(switching.catalog).toMatchObject({ status: "switching", lang: "cs" });
+  expect(selectReadyCatalog(switching)).toMatchObject({
     lang: "en",
     messages: en,
-    loadedLang: "en",
-    isLoaded: true,
-    hasLoadedOnce: false,
   });
+  expect(selectLang(switching)).toBe("cs");
+  expect(selectLoadedLang(switching)).toBe("en");
+  expect(getTranslator()("billing.addEntry")).toBe(en.billing.addEntry);
 
-  const load = useI18nStore.getState().loadMessages("en");
-  expect(useI18nStore.getState().hasLoadedOnce).toBe(true);
   await load;
+
+  const ready = useI18nStore.getState();
+  expect(ready.catalog).toMatchObject({ status: "ready", lang: "cs" });
+  expect(selectReadyCatalog(ready)?.messages).not.toBe(en);
+  expect(getTranslator()("billing.addEntry")).toBe(cs.billing.addEntry);
+});
+
+// Holds a locale's load open until the test settles it. The folio catalog is
+// the one part of a locale's load that is never cached.
+const holdLocaleLoad = (lang: SupportedLanguage) => {
+  const load = folioMessageLoaders[lang];
+  const gate = Promise.withResolvers();
+  const spy = spyOn(folioMessageLoaders, lang).mockImplementation(async () => {
+    await gate.promise;
+    return await load();
+  });
+  return {
+    release: () => gate.resolve(undefined),
+    fail: (error: Error) => gate.reject(error),
+    [Symbol.dispose]: () => spy.mockRestore(),
+  };
+};
+
+test("a switch during a switch: the newer request owns the catalog", async () => {
+  using french = holdLocaleLoad("fr");
+  const toFrench = useI18nStore.getState().loadMessages("fr");
+  const toGerman = useI18nStore.getState().loadMessages("de");
+  expect(selectLang(useI18nStore.getState())).toBe("de");
+
+  await toGerman;
+  french.release();
+  await toFrench;
+
+  const settled = useI18nStore.getState();
+  expect(settled.catalog).toMatchObject({ status: "ready", lang: "de" });
+  expect(selectLang(settled)).toBe("de");
+  expect(getMessageLocale()).toBe("de");
+});
+
+test("a switch back to the rendered locale supersedes the switch in flight", async () => {
+  using french = holdLocaleLoad("fr");
+  const toFrench = useI18nStore.getState().loadMessages("fr");
+  await useI18nStore.getState().loadMessages("en");
+
+  const back = useI18nStore.getState();
+  expect(back.catalog).toMatchObject({ status: "ready", lang: "en" });
+  expect(selectLang(back)).toBe("en");
+
+  french.release();
+  await toFrench;
+  expect(useI18nStore.getState().catalog).toMatchObject({
+    status: "ready",
+    lang: "en",
+  });
+  expect(getTranslator()("billing.addEntry")).toBe(en.billing.addEntry);
+});
+
+test("an abandoned load leaves what rendered before it", async () => {
+  using french = holdLocaleLoad("fr");
+  let current = true;
+  const switchLoad = useI18nStore.getState().loadMessages("fr", () => current);
+  current = false;
+  french.release();
+  await switchLoad;
+  expect(useI18nStore.getState().catalog).toMatchObject({
+    status: "ready",
+    lang: "en",
+  });
+  expect(selectLang(useI18nStore.getState())).toBe("en");
+
+  startFromShell();
+  current = true;
+  const firstLoad = useI18nStore.getState().loadMessages("fr", () => current);
+  current = false;
+  await firstLoad;
+  expect(useI18nStore.getState().catalog).toEqual({ status: "shell" });
+  expect(selectLang(useI18nStore.getState())).toBe("en");
+});
+
+test("a load that fails after a restored catalog leaves that catalog and reports nothing", async () => {
+  using french = holdLocaleLoad("fr");
+  using reports = spyOnLoadFailureReports();
+  const toFrench = useI18nStore.getState().loadMessages("fr");
+  applyClientDocumentLocale({
+    locale: "cs",
+    messages: cs,
+    prefs: defaultPresentationPrefs,
+  });
+  french.fail(new TypeError("Failed to fetch dynamically imported module"));
+  await toFrench;
+
+  const restored = useI18nStore.getState();
+  expect(restored.catalog).toMatchObject({ status: "ready", lang: "cs" });
+  expect(selectLang(restored)).toBe("cs");
+  expect(getTranslator()("billing.addEntry")).toBe(cs.billing.addEntry);
+  expect(reports.toastSpy).not.toHaveBeenCalled();
+  expect(reports.captureSpy).not.toHaveBeenCalled();
+});
+
+test("a key outside core does not compile against the core translator", () => {
+  startFromShell();
+  const translateCore = getCoreTranslator();
+  const outsideCore = () =>
+    // @ts-expect-error -- `billing` is its own domain, not part of `core`
+    translateCore("billing.addEntry");
+
+  expect(outsideCore).toThrow(
+    'Message "billing.addEntry" (domain "billing") is not loaded for locale "en".',
+  );
 });
 
 test("prepaint resolves system theme without changing server locale", async () => {
@@ -261,7 +418,7 @@ test("regional format stays independent from the display language", async () => 
   useI18nStore.getState().setRegionalFormat("en-IN");
   await useI18nStore.getState().loadMessages("de");
 
-  expect(useI18nStore.getState().lang).toBe("de");
+  expect(selectLang(useI18nStore.getState())).toBe("de");
   expect(getMessageLocale()).toBe("de");
   expect(getFormattingLocale()).toBe("en-IN");
 });
@@ -280,17 +437,15 @@ test("automatic regional format restores the detected language-region pair", () 
   ).toBe("₹12,345,678.90");
 });
 
-test("loadedLang and messages advance together", async () => {
+test("the loaded language and its catalog advance together", async () => {
   await useI18nStore.getState().loadMessages("cs");
-  const afterCs = useI18nStore.getState();
-  expect(afterCs.loadedLang).toBe("cs");
-  const csMessages = afterCs.messages;
+  const afterCs = selectReadyCatalog(useI18nStore.getState());
+  expect(afterCs?.lang).toBe("cs");
 
   await useI18nStore.getState().loadMessages("en");
-  const afterEn = useI18nStore.getState();
-  expect(afterEn.loadedLang).toBe("en");
-  expect(afterEn.messages).not.toBe(csMessages);
-  expect(afterEn.hasLoadedOnce).toBe(true);
+  const afterEn = selectReadyCatalog(useI18nStore.getState());
+  expect(afterEn?.lang).toBe("en");
+  expect(afterEn?.messages).not.toBe(afterCs?.messages);
 });
 
 // The failure cases switch to a locale no other test here loads, so its
@@ -300,68 +455,26 @@ const UNLOADED_LOCALE = "lv";
 const expectFailedSwitchIsReported = async (
   bundleError: Error,
 ): Promise<void> => {
-  const toastSpy = spyOn(stellaToast, "add").mockReturnValue("toast-1");
-  const captureSpy = spyOn(getAnalytics(), "captureError").mockImplementation(
-    () => undefined,
+  using reports = spyOnLoadFailureReports();
+  const statuses = await catalogStatusesDuring(
+    async () => await useI18nStore.getState().loadMessages(UNLOADED_LOCALE),
   );
 
-  try {
-    await useI18nStore.getState().loadMessages(UNLOADED_LOCALE);
-
-    const state = useI18nStore.getState();
-    expect(state.lang).toBe("en");
-    expect(state.loadedLang).toBe("en");
-    expect(state.isLoaded).toBe(true);
-    expect(captureSpy).toHaveBeenCalledWith(bundleError, {
-      fingerprintKey: "loadMessages:failure",
-      scope: { type: "handler", handlerId: "loadMessages:failure" },
-    });
-    expect(toastSpy).toHaveBeenCalledWith({
-      type: "error",
-      title: en.common.languageLoadFailed,
-    });
-  } finally {
-    toastSpy.mockRestore();
-    captureSpy.mockRestore();
-  }
-};
-
-test("a failed first load leaves the store on the unloaded shell", async () => {
-  // Before any locale has loaded, the store holds the shell catalog.
-  useI18nStore.setState({
+  expect(statuses).toEqual(["switching", "ready"]);
+  expect(useI18nStore.getState().catalog).toEqual({
+    status: "ready",
     lang: "en",
     messages: en,
-    loadedLang: "en",
-    isLoaded: false,
-    hasLoadedOnce: false,
   });
-  const bundleError = new TypeError(
-    "Failed to fetch dynamically imported module",
-  );
-  const loaderSpy = spyOn(domainMessageLoaders.hu, "auth").mockRejectedValue(
-    bundleError,
-  );
-  const toastSpy = spyOn(stellaToast, "add").mockReturnValue("toast-1");
-  const captureSpy = spyOn(getAnalytics(), "captureError").mockImplementation(
-    () => undefined,
-  );
-  try {
-    await useI18nStore.getState().loadMessages("hu");
-
-    const state = useI18nStore.getState();
-    expect(state.loadedLang).toBe("en");
-    expect(state.isLoaded).toBe(false);
-    expect(state.hasLoadedOnce).toBe(false);
-    expect(captureSpy).toHaveBeenCalledWith(bundleError, {
-      fingerprintKey: "loadMessages:failure",
-      scope: { type: "handler", handlerId: "loadMessages:failure" },
-    });
-  } finally {
-    loaderSpy.mockRestore();
-    toastSpy.mockRestore();
-    captureSpy.mockRestore();
-  }
-});
+  expect(reports.captureSpy).toHaveBeenCalledWith(bundleError, {
+    fingerprintKey: "loadMessages:failure",
+    scope: { type: "handler", handlerId: "loadMessages:failure" },
+  });
+  expect(reports.toastSpy).toHaveBeenCalledWith({
+    type: "error",
+    title: en.common.languageLoadFailed,
+  });
+};
 
 test("reports a language bundle that fails to load and keeps the previous language", async () => {
   const bundleError = new TypeError(
@@ -376,7 +489,7 @@ test("reports a language bundle that fails to load and keeps the previous langua
     // The failed domain is forgotten: the next switch loads it again.
     loaderSpy.mockRestore();
     await useI18nStore.getState().loadMessages(UNLOADED_LOCALE);
-    expect(useI18nStore.getState().loadedLang).toBe(UNLOADED_LOCALE);
+    expect(selectLoadedLang(useI18nStore.getState())).toBe(UNLOADED_LOCALE);
   } finally {
     loaderSpy.mockRestore();
   }

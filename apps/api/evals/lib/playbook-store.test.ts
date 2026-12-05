@@ -111,24 +111,32 @@ describe("the eval's playbook store", () => {
     });
 
     expect(
-      await call(store, "list_playbooks", { playbook_id: created.playbookId }),
+      await call(store, "list_playbooks", {
+        ids: [created.playbookId],
+        detail: "full",
+      }),
     ).toMatchObject({
-      playbook: {
-        positions: {
-          items: [
-            {
-              issue: "term",
-              sources: [
+      items: [
+        {
+          id: created.playbookId,
+          detail: {
+            positions: {
+              items: [
                 {
-                  workspaceId: readable.workspaceId,
-                  entityId: readable.entityId,
+                  issue: "term",
+                  sources: [
+                    {
+                      workspaceId: readable.workspaceId,
+                      entityId: readable.entityId,
+                    },
+                  ],
                 },
+                { issue: "notice period" },
               ],
             },
-            { issue: "notice period" },
-          ],
+          },
         },
-      },
+      ],
     });
   });
 

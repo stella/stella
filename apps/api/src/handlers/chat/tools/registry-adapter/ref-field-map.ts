@@ -1,6 +1,10 @@
 import type { GenericSchema, InferInput } from "valibot";
 
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
+import {
+  MCP_LIST_IDS_INPUT,
+  mcpDeprecatedSingleReadFor,
+} from "@stll/api-contract/mcp-deprecated-aliases";
 
 import {
   LEGAL_RESOLVE_PROJECTION,
@@ -108,6 +112,25 @@ export type RegistryWriteToolName = WriteToolDefinition["name"];
 export type InputRefParam = { kind: RegistryRefKind; param: string };
 
 /**
+ * The input refs a call to `toolName` is resolved through: the declared ones,
+ * plus a list tool's earlier id input, which holds a ref of the kind its
+ * `ids` holds. Dehydrating a live call and hydrating a replayed one both read
+ * this, so a call made through the earlier input resolves in both directions.
+ */
+export const callInputRefs = (
+  toolName: string,
+  inputRefs: readonly InputRefParam[],
+): readonly InputRefParam[] => {
+  const earlierId = mcpDeprecatedSingleReadFor(toolName)?.old;
+  const idsRef = inputRefs.find(
+    ({ param }) => param === `${MCP_LIST_IDS_INPUT}[]`,
+  );
+  return earlierId === undefined || idsRef === undefined
+    ? inputRefs
+    : [...inputRefs, { kind: idsRef.kind, param: earlierId }];
+};
+
+/**
  * The ref-mediation contract of one chat-projected tool: the input refs to
  * dehydrate, plus the projection schema that is the single output-side
  * artifact. `projectForChat` applies the schema in one pass (strict parse,
@@ -199,7 +222,7 @@ export const READ_TOOL_REF_FIELD_MAP = {
   // --- Matters / contacts / content -----------------------------------------
   list_matters: {
     chatProjectable: true,
-    inputRefs: [{ kind: "matter", param: "matter_id" }],
+    inputRefs: [{ kind: "matter", param: "ids[]" }],
     projection: LIST_MATTERS_PROJECTION,
   },
   list_contacts: {
@@ -254,7 +277,7 @@ export const READ_TOOL_REF_FIELD_MAP = {
     chatProjectable: true,
     inputRefs: [
       { kind: "matter", param: "matter_id" },
-      { kind: "entity", param: "task_id" },
+      { kind: "entity", param: "ids[]" },
     ],
     projection: LIST_TASKS_PROJECTION,
   },

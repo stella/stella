@@ -623,12 +623,15 @@ export const buildCorpusProjectionUnservedMetric = ({
   countBound,
 });
 
+// `download` fetches a whole document from an outside source before it
+// answers, so its duration is measured apart from the crud latency SLO.
 export const REQUEST_CLASSES = [
   "ai",
   "crud",
   "search",
   "batch",
   "stream",
+  "download",
 ] as const;
 export type RequestClass = (typeof REQUEST_CLASSES)[number];
 

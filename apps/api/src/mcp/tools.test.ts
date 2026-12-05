@@ -2532,7 +2532,7 @@ describe("OpenAI-compatible MCP tools", () => {
                 sourceEntryId: "EU.123.45",
                 editionId: "0b8f7c1e-3a52-4c1b-9d0e-4f6a2b7c8d90",
                 score: 0.8,
-                sourceUrl: "https://lists.example/eu/123",
+                source_url: "https://lists.example/eu/123",
                 name: "Ivan Petrovich Sidorov",
                 referenceNumber: "EU.123.45",
                 entityType: "person",
@@ -2593,7 +2593,18 @@ describe("OpenAI-compatible MCP tools", () => {
           { type: "person", first_name: "Ivan", last_name: "Sidorov" },
         );
         expect(result.isError).toBeUndefined();
-        expect(parseToolPayload(result)).toEqual(sanctionsResult);
+        // Each match states its publisher link as `source_url`, with the
+        // earlier `sourceUrl` beside it for one release.
+        expect(parseToolPayload(result)).toEqual({
+          ...sanctionsResult,
+          lists: sanctionsResult.lists.map((list) => ({
+            ...list,
+            possibleMatches: list.possibleMatches.map((match) => ({
+              ...match,
+              sourceUrl: match.source_url,
+            })),
+          })),
+        });
       });
 
       test("retains the Polish sanctions coverage note after name resolution", async () => {
@@ -10437,6 +10448,14 @@ describe("OpenAI-compatible MCP tools", () => {
     readDecisionHandlerMock.mockResolvedValue({ ...base, bodySource });
     const entry = await readOne({ max_chars: 64 });
     expect(entry.decision).toMatchObject({ textSource: "ast", bodySource });
+    // Each publisher link is `source_url`; the earlier `sourceUrl` is served
+    // beside it for one release, which is what the match above reads.
+    expect(entry.decision).toMatchObject({
+      bodySource: {
+        source_url: publication.sourceUrl,
+        provenance: { records: [{ source_url: publication.sourceUrl }] },
+      },
+    });
     expect(entry.decision?.text?.length).toBeGreaterThan(0);
     readDecisionHandlerMock.mockResolvedValue({
       ...base,
@@ -13253,23 +13272,22 @@ describe("OpenAI-compatible MCP tools", () => {
     );
   });
 
-  test("list_matters rejects matter_id combined with a list filter", async () => {
+  test.each([
+    { ids: [WORKSPACE_ID], detail: "full" },
+    { matter_id: WORKSPACE_ID },
+  ])("list_matters refuses a cursor on a full read: %j", async (read) => {
     const result = await handleMcpToolCall({
-      args: { matter_id: WORKSPACE_ID, limit: 10 },
+      args: { ...read, cursor: "YWJj" },
       context: createContext(),
       toolName: "list_matters",
     });
 
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
-    expect(error["message"]).toBe(
-      "status, limit, and cursor apply when listing matters; omit matter_id to list",
-    );
     expect(error["issues"]).toEqual([
       {
-        path: "matter_id",
-        message:
-          "status, limit, and cursor apply when listing matters; omit matter_id to list",
+        path: "cursor",
+        message: 'cursor continues a listing; detail "full" reads one record',
       },
     ]);
   });
@@ -13736,7 +13754,9 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
     expect(result).toEqual({
-      content: [{ type: "text", text: "task_id does not belong to matter_id" }],
+      content: [
+        { type: "text", text: "The task does not belong to matter_id" },
+      ],
       isError: true,
     });
   });
@@ -14128,6 +14148,7 @@ describe("OpenAI-compatible MCP tools", () => {
       entries: [
         {
           id: TIME_ENTRY_ID,
+          workspaceId: WORKSPACE_ID,
           activityGroup: "client",
           entityId: "00000000-0000-4000-8000-0000000e0001",
           entityReference: {
@@ -14600,7 +14621,7 @@ describe("undeclared-argument backstop", () => {
     const result = await handleMcpToolCall({
       args: { matterId: WORKSPACE_ID },
       context: createContext(),
-      toolName: "list_matters",
+      toolName: "list_tasks",
     });
 
     const error = validationEnvelope(result);

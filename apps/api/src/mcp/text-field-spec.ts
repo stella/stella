@@ -52,6 +52,27 @@ export const runTextFieldSpecs = <TPayload>(
 };
 
 /**
+ * Specs written for one shape, applied where that shape sits inside a larger
+ * payload (a record's `detail` inside a page). `views` hands each spec the
+ * inner shapes, built from the very objects the payload serves so a
+ * write-back lands in the response; `path` says where a spec's path now is.
+ */
+export const nestTextFieldSpecs = <TOuter, TInner>(
+  specs: readonly McpTextFieldSpec<TInner>[],
+  {
+    path,
+    views,
+  }: {
+    path: (inner: string) => string;
+    views: (payload: TOuter) => readonly TInner[];
+  },
+): McpTextFieldSpec<TOuter>[] =>
+  specs.map((spec) => ({
+    path: path(spec.path),
+    collect: (payload) => views(payload).flatMap((view) => spec.collect(view)),
+  }));
+
+/**
  * Authors one `McpTextFieldSpec` with a concrete item shape (`TItem`), then
  * stores it item-shape-erased as `McpTextFieldSpec<TPayload>` so a tool's
  * spec list can mix fields over different item shapes (a matter, a recent

@@ -174,31 +174,38 @@
     "cli": {
       "command": ["matter", "list"],
       "scope": "read",
-      "itemsKey": "matters",
-      "singleReadWhen": "matter_id"
+      "itemsKey": "matters"
     },
     "name": "list_matters",
-    "description": "List the matters you can access, or get one matter's overview. Omit matter_id to list accessible matters (filter with status, page with cursor); list first when the user does not name a matter or you need matter IDs for follow-up tools. Pass matter_id to return that matter's overview instead: counts, recent entities, linked contacts, and members.",
+    "description": "List the matters you can access (filter with status, page with cursor); list first when the user does not name a matter or you need matter IDs for follow-up tools. detail \"full\" adds the matter's overview: counts, recent entities, linked contacts, and members.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "matter_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Matter ID to return a single matter's overview; omit to list matters"
+          "description": "full: one id in ids"
         },
         "status": {
           "enum": ["active", "all"],
           "type": "string",
-          "description": "Filter by matter status (list mode)"
+          "description": "Default active; all with ids"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max matters to return (list mode). Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max matters to return. Use a JSON number; a value outside the range is clamped to it.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -237,6 +244,10 @@
               },
               "createdAt": {
                 "type": "string"
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -254,104 +265,9 @@
         },
         "nextStep": {
           "type": "string"
-        },
-        "contactsOverflow": {
-          "type": "boolean"
-        },
-        "matter": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "reference": {
-              "type": "string"
-            },
-            "status": {
-              "type": "string"
-            },
-            "clientName": {
-              "type": ["string", "null"]
-            }
-          },
-          "required": ["id", "name", "reference", "status", "clientName"]
-        },
-        "overview": {
-          "type": "object",
-          "properties": {
-            "entityCount": {
-              "type": "number"
-            },
-            "documentCount": {
-              "type": "number"
-            },
-            "taskCount": {
-              "type": "number"
-            },
-            "recentEntities": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          },
-          "required": [
-            "entityCount",
-            "documentCount",
-            "taskCount",
-            "recentEntities"
-          ]
-        },
-        "contacts": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "workspaceContactId": {
-                "type": "string"
-              },
-              "contactId": {
-                "type": "string"
-              },
-              "displayName": {
-                "type": "string"
-              },
-              "role": {
-                "type": "string"
-              },
-              "type": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "workspaceContactId",
-              "contactId",
-              "displayName",
-              "role",
-              "type"
-            ]
-          }
-        },
-        "members": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "userId": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": ["userId", "name"]
-          }
         }
-      }
+      },
+      "required": ["matters", "nextCursor"]
     },
     "annotations": {
       "title": "List matters",
@@ -4959,26 +4875,33 @@
     "cli": {
       "command": ["template", "list"],
       "scope": "templates",
-      "itemsKey": "templates",
-      "singleReadWhen": "template_id"
+      "itemsKey": "templates"
     },
     "name": "list_templates",
-    "description": "List the organization's document templates (NDAs, powers of attorney, leases), or pass template_id for one template's full field configuration, named conditions and formula fields. Listing returns each template's id, name, field count, tags and usage guidance: use one whose whenToUse matches the request; skip any whose whenNotToUse applies. The configuration is in the shape configure_template_fields accepts (see stella://reference/template-fields), and the response carries that call to make next. `arrays` marks {% for %} fields as arrays of objects, not dotted keys.",
+    "description": "List the organization's document templates (NDAs, powers of attorney, leases). Use one whose whenToUse matches the request; skip any whose whenNotToUse applies. detail \"full\" adds the template's full field configuration, named conditions and formula fields, in the shape configure_template_fields accepts (see stella://reference/template-fields), and the response carries that call to make next. `arrays` marks {% for %} fields as arrays of objects, not dotted keys.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "template_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Template id for field details; omit to list"
+          "description": "full: one id in ids"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Page size (list mode). Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Page size. Use a JSON number; a value outside the range is clamped to it.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -5020,6 +4943,10 @@
               },
               "whenNotToUse": {
                 "type": ["string", "null"]
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -5034,177 +4961,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "name": {
-          "type": "string"
-        },
-        "fields": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "visibleWhen": {
-                "type": ["string", "null"]
-              },
-              "label": {
-                "type": "string"
-              },
-              "input_type": {
-                "type": "string"
-              },
-              "required": {
-                "type": "boolean"
-              },
-              "hint": {
-                "type": "string"
-              },
-              "options": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "validation": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "source": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "options_from": {
-                "type": "string"
-              },
-              "date_format": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "required": [
-              "path",
-              "visibleWhen",
-              "input_type",
-              "required",
-              "source"
-            ]
-          }
-        },
-        "conditions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "kind": {
-                "examples": ["asked", "rule", "ai"],
-                "type": "string"
-              },
-              "condition": {
-                "type": "string"
-              },
-              "prompt": {
-                "type": "string"
-              }
-            },
-            "required": ["path", "kind"]
-          }
-        },
-        "computed": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "formula": {
-                "type": "string"
-              }
-            },
-            "required": ["path", "formula"]
-          }
-        },
-        "arrays": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "itemFieldPaths": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "itemAliases": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "required": ["path", "itemFieldPaths", "itemAliases"]
-          }
-        },
-        "warnings": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "code": {
-                "examples": [
-                  "unaliased_item_path",
-                  "row_block_across_rows",
-                  "split_marker",
-                  "condition_removes_input",
-                  "registry_configuration_required",
-                  "unmatched_lookup_format",
-                  "inline_bytes_ignored",
-                  "legacy_marker",
-                  "unsupported_tag",
-                  "unknown_filter",
-                  "python_expression",
-                  "bracket_index"
-                ],
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              },
-              "message": {
-                "type": "string"
-              },
-              "hint": {
-                "type": "string"
-              }
-            },
-            "required": ["code", "message", "hint"]
-          }
-        },
-        "configure": {
-          "type": "object",
-          "properties": {
-            "template_id": {
-              "type": "string"
-            },
-            "fields": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          },
-          "required": ["template_id", "fields"]
         }
-      }
+      },
+      "required": ["templates", "nextCursor"]
     },
     "annotations": {
       "title": "List templates",
@@ -10846,7 +10605,7 @@
               "evidence.conflicts",
               "entityType",
               "listedOn",
-              "sourceUrl"
+              "source_url"
             ]
           }
         ]
@@ -11457,11 +11216,10 @@
     "cli": {
       "command": ["task", "list"],
       "scope": "read",
-      "itemsKey": "tasks",
-      "singleReadWhen": "task_id"
+      "itemsKey": "tasks"
     },
     "name": "list_tasks",
-    "description": "List tasks, or read one task in detail. Pass task_id for one task's fields, assignees, and linked entities. Otherwise pass matter_id to list one matter's tasks, or omit it to list tasks across every matter you can read; filter by status, due date (date_from/date_to, ISO YYYY-MM-DD), or assignee. Soonest due first, undated last. Each task names its matter (id, name, reference).",
+    "description": "List tasks. Pass matter_id to list one matter's tasks, or omit it to list tasks across every matter you can read; filter by status, due date, or assignee. Soonest due first, undated last. detail \"full\" adds the task's fields, assignees, and linked entities.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -11472,10 +11230,18 @@
           "format": "uuid",
           "description": "Matter ID to list tasks in; omit for every matter"
         },
-        "task_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Task entity ID to read in detail"
+          "description": "full: one id in ids"
         },
         "assignee": {
           "enum": ["me", "any", "unassigned"],
@@ -11560,6 +11326,10 @@
               },
               "matterReference": {
                 "type": "string"
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -11577,71 +11347,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "task": {
-          "type": "object",
-          "properties": {
-            "taskId": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "status": {
-              "type": ["string", "null"]
-            },
-            "priority": {
-              "type": ["string", "null"]
-            },
-            "itemType": {
-              "type": "string"
-            },
-            "dueDate": {
-              "type": ["string", "null"]
-            },
-            "startAt": {
-              "type": ["string", "null"]
-            },
-            "endAt": {
-              "type": ["string", "null"]
-            },
-            "location": {
-              "type": ["string", "null"]
-            },
-            "agendaKind": {
-              "type": ["string", "null"]
-            },
-            "assignees": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "links": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          },
-          "required": [
-            "taskId",
-            "name",
-            "status",
-            "priority",
-            "itemType",
-            "dueDate",
-            "startAt",
-            "endAt",
-            "location",
-            "agendaKind",
-            "assignees",
-            "links"
-          ]
         }
-      }
+      },
+      "required": ["tasks", "nextCursor"]
     },
     "annotations": {
       "title": "List tasks",
@@ -11955,39 +11663,46 @@
     "cli": {
       "command": ["clause", "list"],
       "scope": "read",
-      "itemsKey": "clauses",
-      "singleReadWhen": "clause_id"
+      "itemsKey": "clauses"
     },
     "name": "list_clauses",
-    "description": "List the clause library for this organization, or read one clause in detail. Pass clause_id to get a clause's body, description, usage notes, variants, and version history; add version_id to read one version's body. Otherwise list clauses (newest first), optionally filtered by category_id or a text query, and set include_categories to also return the category tree. Returns each clause's id, title, category, language, and current version.",
+    "description": "List the clause library for this organization (newest first), optionally filtered by category_id or a text query; set include_categories to also return the category tree. detail \"full\" adds the clause's body, usage notes, variants, and version history; add version_id to read one version's body instead.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "clause_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Clause id to read in detail; omit to list"
+          "description": "full: one id in ids"
         },
         "version_id": {
           "type": "string",
           "format": "uuid",
-          "description": "With clause_id, return this version's body instead of the current clause"
+          "description": "With detail full: this version's body, as `version`"
         },
         "category_id": {
           "type": "string",
           "format": "uuid",
-          "description": "List only clauses filed under this category (list mode)"
+          "description": "List only clauses filed under this category"
         },
         "query": {
           "type": "string",
           "minLength": 1,
-          "description": "Filter clauses by a text query over title and body (list mode)"
+          "description": "Filter clauses by a text query over title and body"
         },
         "include_categories": {
           "type": "boolean",
-          "description": "Also return the organization's clause categories (list mode)"
+          "description": "Also return the organization's clause categories"
         },
         "limit": {
           "type": "integer",
@@ -12038,6 +11753,14 @@
               },
               "updatedAt": {
                 "type": "string"
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "version": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -12092,101 +11815,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "clause": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "title": {
-              "type": "string"
-            },
-            "categoryId": {
-              "type": ["string", "null"]
-            },
-            "description": {
-              "type": ["string", "null"]
-            },
-            "usageNotes": {
-              "type": ["string", "null"]
-            },
-            "language": {
-              "type": ["string", "null"]
-            },
-            "body": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "currentVersion": {
-              "type": "number"
-            },
-            "createdBy": {
-              "type": "string"
-            },
-            "createdAt": {
-              "type": "string"
-            },
-            "updatedAt": {
-              "type": "string"
-            },
-            "variants": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "versions": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          },
-          "required": [
-            "id",
-            "title",
-            "categoryId",
-            "description",
-            "usageNotes",
-            "language",
-            "body",
-            "currentVersion",
-            "createdBy",
-            "createdAt",
-            "updatedAt",
-            "variants",
-            "versions"
-          ]
-        },
-        "version": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "version": {
-              "type": "number"
-            },
-            "body": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "createdAt": {
-              "type": "string"
-            }
-          },
-          "required": ["id", "version", "body", "createdAt"]
         }
-      }
+      },
+      "required": ["clauses", "nextCursor"]
     },
     "annotations": {
       "title": "List clauses",
@@ -12493,20 +12124,27 @@
     "cli": {
       "command": ["playbook", "list"],
       "scope": "read",
-      "itemsKey": "items",
-      "singleReadWhen": "playbook_id"
+      "itemsKey": "items"
     },
     "name": "list_playbooks",
-    "description": "List the review playbooks in this organization, or read one in detail. Pass playbook_id to get a playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language), scope, and description. Otherwise list playbooks (newest first). Returns each playbook's id, name, and description.",
+    "description": "List the review playbooks in this organization (newest first). detail \"full\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
     "inputSchema": {
       "type": "object",
       "required": [],
       "additionalProperties": false,
       "properties": {
-        "playbook_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Playbook id to read in detail; omit to list playbooks"
+          "description": "full: one id in ids"
         },
         "limit": {
           "type": "integer",
@@ -12551,6 +12189,10 @@
               },
               "updatedAt": {
                 "type": "string"
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -12565,66 +12207,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "playbook": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "name": {
-              "type": "string"
-            },
-            "description": {
-              "type": ["string", "null"]
-            },
-            "scope": {
-              "type": ["object", "null"],
-              "additionalProperties": true
-            },
-            "positions": {
-              "type": "object",
-              "properties": {
-                "version": {
-                  "examples": [3],
-                  "type": "number"
-                },
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": true
-                  }
-                }
-              },
-              "required": ["version", "items"]
-            },
-            "status": {
-              "type": "string"
-            },
-            "approvedAt": {
-              "type": ["string", "null"]
-            },
-            "createdAt": {
-              "type": "string"
-            },
-            "updatedAt": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "id",
-            "name",
-            "description",
-            "scope",
-            "positions",
-            "status",
-            "approvedAt",
-            "createdAt",
-            "updatedAt"
-          ]
         }
-      }
+      },
+      "required": ["items", "nextCursor"]
     },
     "annotations": {
       "title": "List playbooks",
@@ -13893,12 +13478,11 @@
       "command": ["time-entry", "list"],
       "scope": "read",
       "itemsKey": "entries",
-      "singleReadWhen": "time_entry_id",
       "feature": "FEATURE_TIME_BILLING",
       "featureId": "time-billing"
     },
     "name": "list_time_entries",
-    "description": "List time entries in a matter, or read one entry in detail. Pass time_entry_id to get a single entry. Otherwise pass matter_id to list the matter's entries, optionally filtered by document_id (the item the time was logged against), user_id, a date-worked range (date_from/date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, user, date, minutes, rate (minor currency units), currency, narrative, and status. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
+    "description": "List time entries in a matter: pass matter_id, or one id in ids with detail \"full\" to read that entry wherever it is; filter by document_id, user_id, date worked and status. Rates are in minor currency units. The response includes visibility: all_entries for billing reviewers, or own_entries when the caller can see only their own time; own_entries is not a matter total.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -13907,12 +13491,20 @@
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Matter ID to list time entries in; required unless time_entry_id is given."
+          "description": "Matter to list in"
         },
-        "time_entry_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Time entry ID to read in detail"
+          "description": "full: one id in ids"
         },
         "document_id": {
           "type": "string",
@@ -13982,6 +13574,9 @@
               "id": {
                 "type": "string"
               },
+              "workspaceId": {
+                "type": "string"
+              },
               "activityGroup": {
                 "examples": ["client", "internal"],
                 "type": "string"
@@ -14035,6 +13630,7 @@
             },
             "required": [
               "id",
+              "workspaceId",
               "activityGroup",
               "entityId",
               "entityReference",
@@ -14056,90 +13652,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "entry": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "activityGroup": {
-              "examples": ["client", "internal"],
-              "type": "string"
-            },
-            "entityId": {
-              "type": ["string", "null"]
-            },
-            "entityReference": {
-              "type": ["object", "null"],
-              "additionalProperties": true
-            },
-            "userId": {
-              "type": ["string", "null"]
-            },
-            "dateWorked": {
-              "type": "string"
-            },
-            "durationMinutes": {
-              "type": "number"
-            },
-            "billedMinutes": {
-              "type": "number"
-            },
-            "rateAtEntry": {
-              "type": ["number", "null"]
-            },
-            "currency": {
-              "type": "string"
-            },
-            "narrative": {
-              "type": "string"
-            },
-            "narrativeLanguage": {
-              "type": ["string", "null"]
-            },
-            "invoiceNarrative": {
-              "type": ["string", "null"]
-            },
-            "billable": {
-              "type": "boolean"
-            },
-            "noCharge": {
-              "type": "boolean"
-            },
-            "status": {
-              "type": "string"
-            },
-            "userName": {
-              "type": ["string", "null"]
-            },
-            "workspaceId": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "id",
-            "activityGroup",
-            "entityId",
-            "entityReference",
-            "userId",
-            "dateWorked",
-            "durationMinutes",
-            "billedMinutes",
-            "rateAtEntry",
-            "currency",
-            "narrative",
-            "narrativeLanguage",
-            "invoiceNarrative",
-            "billable",
-            "noCharge",
-            "status",
-            "userName",
-            "workspaceId"
-          ]
         }
       },
-      "required": ["visibility"]
+      "required": ["visibility", "entries", "nextCursor"]
     },
     "annotations": {
       "title": "List time entries",
@@ -14448,12 +13963,11 @@
       "command": ["invoice", "list"],
       "scope": "read",
       "itemsKey": "invoices",
-      "singleReadWhen": "invoice_id",
       "feature": "FEATURE_TIME_BILLING",
       "featureId": "time-billing"
     },
     "name": "list_invoices",
-    "description": "List invoices in a matter or read one. Pass invoice_id for one invoice: lines with their recorded source values, totals with the VAT breakdown, taxable supply date, seller profile id, buyer, and attached time entries and expenses; a client invoice needs access to every matter it bills. Otherwise pass matter_id to list. Returns id, number (null before numbering), document type, original invoice id, reference, status, dates, currency and total (integer minor units).",
+    "description": "List invoices in a matter (pass matter_id). number is null before numbering; totals are integer minor units. detail \"full\" adds the invoice's lines with their recorded source values, totals with the VAT breakdown, taxable supply date, seller profile id, buyer, and attached time entries and expenses; a client invoice needs access to every matter it bills.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -14462,12 +13976,20 @@
         "matter_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Matter ID to list invoices in; required unless invoice_id is given."
+          "description": "Matter to list in"
         },
-        "invoice_id": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Only these"
+        },
+        "detail": {
+          "enum": ["summary", "full"],
           "type": "string",
-          "format": "uuid",
-          "description": "Invoice ID to read in detail"
+          "description": "full: one id in ids"
         },
         "document_type": {
           "enum": ["invoice", "advance", "credit_note"],
@@ -14546,6 +14068,10 @@
               "settlement": {
                 "type": "object",
                 "additionalProperties": true
+              },
+              "detail": {
+                "type": "object",
+                "additionalProperties": true
               }
             },
             "required": [
@@ -14569,202 +14095,9 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
-        },
-        "invoice": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "workspaceId": {
-              "type": "string"
-            },
-            "clientId": {
-              "type": ["string", "null"]
-            },
-            "invoiceNumber": {
-              "type": ["string", "null"]
-            },
-            "documentType": {
-              "examples": ["invoice", "advance", "credit_note"],
-              "type": "string"
-            },
-            "originalInvoiceId": {
-              "type": ["string", "null"]
-            },
-            "reference": {
-              "type": ["string", "null"]
-            },
-            "status": {
-              "type": "string"
-            },
-            "invoiceDate": {
-              "type": "string"
-            },
-            "taxableSupplyDate": {
-              "type": ["string", "null"]
-            },
-            "dueDate": {
-              "type": ["string", "null"]
-            },
-            "currency": {
-              "type": "string"
-            },
-            "totalAmount": {
-              "type": "number"
-            },
-            "paidAmount": {
-              "type": "number"
-            },
-            "outstandingAmount": {
-              "type": "number"
-            },
-            "settlement": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "examples": ["open", "paid", "credited", "overpaid"],
-                  "type": "string"
-                },
-                "refundAmount": {
-                  "type": "number"
-                }
-              },
-              "required": ["kind"]
-            },
-            "notes": {
-              "type": ["string", "null"]
-            },
-            "sellerProfileId": {
-              "type": ["string", "null"]
-            },
-            "buyerName": {
-              "type": ["string", "null"]
-            },
-            "buyerRegistrationId": {
-              "type": ["string", "null"]
-            },
-            "buyerVatId": {
-              "type": ["string", "null"]
-            },
-            "buyerAddressLine1": {
-              "type": ["string", "null"]
-            },
-            "buyerAddressLine2": {
-              "type": ["string", "null"]
-            },
-            "buyerCity": {
-              "type": ["string", "null"]
-            },
-            "buyerPostalCode": {
-              "type": ["string", "null"]
-            },
-            "buyerCountry": {
-              "type": ["string", "null"]
-            },
-            "paidAt": {
-              "type": ["string", "null"]
-            },
-            "createdAt": {
-              "type": "string"
-            },
-            "updatedAt": {
-              "type": "string"
-            },
-            "timeEntries": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "expenses": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "lines": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "advanceDeductions": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "totals": {
-              "type": "object",
-              "properties": {
-                "netAmountMinor": {
-                  "type": "number"
-                },
-                "vatAmountMinor": {
-                  "type": "number"
-                },
-                "grossAmountMinor": {
-                  "type": "number"
-                },
-                "vatBreakdown": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "additionalProperties": true
-                  }
-                }
-              },
-              "required": [
-                "netAmountMinor",
-                "vatAmountMinor",
-                "grossAmountMinor",
-                "vatBreakdown"
-              ]
-            }
-          },
-          "required": [
-            "id",
-            "workspaceId",
-            "clientId",
-            "invoiceNumber",
-            "documentType",
-            "originalInvoiceId",
-            "reference",
-            "status",
-            "invoiceDate",
-            "taxableSupplyDate",
-            "dueDate",
-            "currency",
-            "totalAmount",
-            "paidAmount",
-            "outstandingAmount",
-            "settlement",
-            "notes",
-            "sellerProfileId",
-            "buyerName",
-            "buyerRegistrationId",
-            "buyerVatId",
-            "buyerAddressLine1",
-            "buyerAddressLine2",
-            "buyerCity",
-            "buyerPostalCode",
-            "buyerCountry",
-            "paidAt",
-            "createdAt",
-            "updatedAt",
-            "timeEntries",
-            "expenses",
-            "lines",
-            "advanceDeductions",
-            "totals"
-          ]
         }
-      }
+      },
+      "required": ["invoices", "nextCursor"]
     },
     "annotations": {
       "title": "List invoices",

@@ -26,11 +26,13 @@ import { detached } from "@/lib/detached";
 import { localizeStarterSkill } from "@/lib/knowledge/built-in-skills";
 import {
   buildLibraryView,
+  nextLibrarySort,
+} from "@/lib/knowledge/intelligence-library-view.logic";
+import {
   creatableLibraryKinds,
   LIBRARY_KIND_CREATE_PERMISSION,
   libraryKindsForSections,
   librarySortFromSearch,
-  nextLibrarySort,
 } from "@/lib/knowledge/intelligence-library.logic";
 import type {
   LibraryEntry,
