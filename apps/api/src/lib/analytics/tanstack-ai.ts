@@ -617,7 +617,12 @@ type RequestEnding =
  */
 const abortCaused = (error: unknown, signal: AbortSignal): boolean =>
   error === signal.reason ||
-  failureCauses(error).some((cause) => cause === signal.reason);
+  failureCauses(error).some(
+    (cause) =>
+      cause === signal.reason ||
+      // A reason that is no object ends the chain as the last cause's cause.
+      ("cause" in cause && cause.cause === signal.reason),
+  );
 
 const createFamilyMember = (
   family: CallbacksFamily,

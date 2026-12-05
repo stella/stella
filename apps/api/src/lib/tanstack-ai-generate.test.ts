@@ -4605,6 +4605,17 @@ describe("a model request's failure is recorded once, after its last send", () =
       failureKind: undefined,
     },
     {
+      // A reason that is no object reaches the wait's error only as the
+      // innermost cause.
+      signal: "cancellation with a plain reason",
+      reason: () => "caller left",
+      ending: {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationCancelled,
+        attempts: 1,
+      },
+      failureKind: undefined,
+    },
+    {
       signal: "deadline",
       reason: () => new DOMException("The deadline passed", "TimeoutError"),
       ending: {
