@@ -6,7 +6,7 @@ import type { RegistryFormatClause } from "../format-clauses.js";
  * legal form comes from the record, including partnerships. Registration
  * wording also covers limited partnerships, which are not companies.
  *
- * https://find-and-update.company-information.service.gov.uk/company/00445790
+ * https://find-and-update.company-information.service.gov.uk/
  */
 export const COMPANIES_HOUSE_DEFAULT_FORMAT_CLAUSES: readonly RegistryFormatClause[] =
   [

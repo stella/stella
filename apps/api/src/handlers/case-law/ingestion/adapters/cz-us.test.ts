@@ -2274,7 +2274,10 @@ describe("czUsAdapter.fetchPage", () => {
     if (!Result.isError(result)) {
       throw new TypeError("a 429 must not produce a page");
     }
-    expect(result.error).toMatchObject({ httpStatus: 429 });
+    expect(result.error).toMatchObject({
+      httpStatus: 429,
+      stopKind: "publisher_refusal",
+    });
     expect(result.error.message).toContain("rate limit");
   });
 

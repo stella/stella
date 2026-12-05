@@ -5,11 +5,13 @@ export const BUSINESS_REGISTRY_SLUGS = [
   "denue",
   "edgar",
   "gcis",
+  "gleif",
   "krs",
   "orsr",
   "prh",
   "recherche-entreprises",
   "rpo",
+  "us-fdic",
   "vies",
 ] as const;
 
@@ -36,6 +38,7 @@ export const BUSINESS_REGISTRY_SEARCH_CAPABILITIES = {
   denue: { nameSearch: "native", identifierKinds: ["establishment ID"] },
   edgar: { nameSearch: "unsupported", identifierKinds: ["CIK"] },
   gcis: { nameSearch: "native", identifierKinds: ["tax ID"] },
+  gleif: { nameSearch: "native", identifierKinds: ["LEI"] },
   krs: {
     nameSearch: "verified-web",
     identifierKinds: ["KRS number", "NIP", "REGON"],
@@ -47,6 +50,10 @@ export const BUSINESS_REGISTRY_SEARCH_CAPABILITIES = {
     identifierKinds: ["SIREN", "SIRET"],
   },
   rpo: { nameSearch: "native", identifierKinds: ["IČO"] },
+  "us-fdic": {
+    nameSearch: "native",
+    identifierKinds: ["FDIC certificate number"],
+  },
   vies: { nameSearch: "unsupported", identifierKinds: ["VAT number"] },
 } as const satisfies Record<
   BusinessRegistrySlug,
@@ -56,7 +63,8 @@ export const BUSINESS_REGISTRY_SEARCH_CAPABILITIES = {
 /**
  * How much of the record a canonical-ID lookup reads. `full` also reads what
  * a register keeps beyond the current record (ORSR history, filed documents,
- * and related persons; RPO superseded records) at the cost of more requests.
+ * and related persons; RPO superseded records; GLEIF accounting parents;
+ * FDIC regulator and institution history) at the cost of more requests.
  */
 export const BUSINESS_REGISTRY_LOOKUP_DETAILS = ["standard", "full"] as const;
 
@@ -70,11 +78,13 @@ export const BUSINESS_REGISTRY_CONFIGURATION = {
   denue: "api-key",
   edgar: "user-agent",
   gcis: "none",
+  gleif: "none",
   krs: "none",
   orsr: "none",
   prh: "none",
   "recherche-entreprises": "none",
   rpo: "none",
+  "us-fdic": "none",
   vies: "none",
 } as const satisfies Record<
   BusinessRegistrySlug,

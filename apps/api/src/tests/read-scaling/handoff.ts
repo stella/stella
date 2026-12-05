@@ -13,6 +13,10 @@ import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { InMemoryRateLimitContext } from "@/api/lib/rate-limit/rate-limit";
 import { createWebHandoffToolSet } from "@/api/mcp/web-handoff-links";
 import { handoffLinkResult } from "@/api/mcp/web-handoff-links-core";
+import {
+  mcpToolArgs,
+  mcpToolDefinition,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
 
@@ -80,7 +84,9 @@ export const measureWebHandoff = async (
     });
     return await runWithMeasuredQueryCounter(async (counter) => {
       const response = await toolSet.handlers.mint_web_handoff({
-        args: { url: "https://app.example/law/example" },
+        args: mcpToolArgs(mcpToolDefinition(toolSet, "mint_web_handoff"), {
+          url: "https://app.example/law/example",
+        }),
         context: asTestRaw<
           Parameters<typeof toolSet.handlers.mint_web_handoff>[0]["context"]
         >({
@@ -131,7 +137,9 @@ export const measurePlainWebHandoff = async (
   return await runWithMeasuredQueryCounter(async (counter) => {
     const url = "https://app.example/law/example";
     const response = await toolSet.handlers.mint_web_handoff({
-      args: { url },
+      args: mcpToolArgs(mcpToolDefinition(toolSet, "mint_web_handoff"), {
+        url,
+      }),
       context: asTestRaw<
         Parameters<typeof toolSet.handlers.mint_web_handoff>[0]["context"]
       >({

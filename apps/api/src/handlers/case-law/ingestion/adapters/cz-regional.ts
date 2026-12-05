@@ -1,3 +1,4 @@
+// parser-output-unchanged: Transport status provenance changes failed count reads and preserves parsed decisions.
 // parser-output-unchanged: [cz-regional] Empty-page refusal preserves accepted listing rows and documents.
 // parser-output-unchanged: [cz-regional] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -25,6 +26,7 @@ import {
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import {
+  publisherReadStatusError,
   readBodyText,
   readPublisher,
   readPublisherText,
@@ -1718,11 +1720,11 @@ const fetchListPage = async ({ cursor, signal, state }: FetchListPageOptions) =>
           read.cause.kind === "status" &&
           read.cause.status >= 500
         ) {
-          throw new FetchBoundaryError({
+          throw publisherReadStatusError(
+            read.cause,
             url,
-            status: read.cause.status,
-            message: `CZ Regional API error: ${read.cause.status}`,
-          });
+            "CZ Regional API error",
+          );
         }
 
         return read;

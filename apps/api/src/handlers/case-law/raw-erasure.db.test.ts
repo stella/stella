@@ -48,6 +48,10 @@ import {
 import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  sourceContractForAdapter,
+  type SourceContractResolver,
+} from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -163,6 +167,7 @@ type ObserveOptions = {
   /** The publisher's file; omitted for a decision served as text only. */
   file?: string;
   order: bigint;
+  resolveSourceContract?: SourceContractResolver;
 };
 
 /** One observation of a decision, as a crawl feeds it. */
@@ -173,39 +178,45 @@ const observe = async ({
   listing,
   file,
   order,
+  resolveSourceContract,
 }: ObserveOptions) =>
   (
-    await processDecision({
-      input: plainTextIngestionResult({
-        caseNumber,
-        ...(sourceDocumentId === undefined ? {} : { sourceDocumentId }),
-        court: "Ústavný súd Slovenskej republiky",
-        country: "SVK",
-        language: "sk",
-        fulltext: "Rozhodnutie o veci samej.",
-        metadata: {},
-        textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
-        rawHash: sha256(`${listing}|${file ?? ""}`),
-        documentAst: EMPTY_AST,
-        sourceRaw: encodeSourceRawEnvelope({ listing }),
-        ...(file === undefined
-          ? {}
-          : {
-              sourceRawObjects: {
-                "document-file": {
-                  bytes: bytesOf(file),
-                  contentType: "application/pdf",
+    await processDecision(
+      {
+        input: plainTextIngestionResult({
+          caseNumber,
+          ...(sourceDocumentId === undefined ? {} : { sourceDocumentId }),
+          court: "Ústavný súd Slovenskej republiky",
+          country: "SVK",
+          language: "sk",
+          fulltext: "Rozhodnutie o veci samej.",
+          metadata: {},
+          textFields: absentDecisionTextFields(
+            TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+          ),
+          rawHash: sha256(`${listing}|${file ?? ""}`),
+          documentAst: EMPTY_AST,
+          sourceRaw: encodeSourceRawEnvelope({ listing }),
+          ...(file === undefined
+            ? {}
+            : {
+                sourceRawObjects: {
+                  "document-file": {
+                    bytes: bytesOf(file),
+                    contentType: "application/pdf",
+                  },
                 },
-              },
-            }),
-        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-      }),
-      sourceId,
-      scopedDb,
-      observedAt: new Date(),
-      observationOrder: order,
-      refresh: DECISION_REFRESH.ALWAYS,
-    })
+              }),
+          sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+        }),
+        sourceId,
+        scopedDb,
+        observedAt: new Date(),
+        observationOrder: order,
+        refresh: DECISION_REFRESH.ALWAYS,
+      },
+      resolveSourceContract,
+    )
   ).unwrap();
 
 const rowOf = async (decisionId: SafeId<"caseLawDecision">) =>
@@ -906,51 +917,73 @@ describe("a payload in its own prefix naming a file of the older layout", () => 
 });
 
 describe("a write racing an erasure", () => {
-  test("a raw write in flight when the erasure commits is swept after it lands", async () => {
-    const sourceId = await createSource();
-    await observe({
-      sourceId,
-      caseNumber: "IV. ÚS 1/2026",
-      sourceDocumentId: "raced",
-      listing: '{"v":1}',
-      file: "%PDF v1",
-      order: 1n,
-    });
-    const a = await decisionIdOf(sourceId, "IV. ÚS 1/2026");
-    // The next observation's file write is held after the writer has seen
-    // the row live, and released only once the erasure has swept.
-    const held = fake.holdNext({
-      method: "PUT",
-      keyIncludes: prefixOf(sourceId, a),
-    });
-    const writing = observe({
-      sourceId,
-      caseNumber: "IV. ÚS 1/2026",
-      sourceDocumentId: "raced",
-      listing: '{"v":2}',
-      file: "%PDF v2",
-      order: 2n,
-    });
-    await held.reached;
+  test.each(["unchanged", "changed"] as const)(
+    "a raw write in flight when the erasure commits is swept with date basis %s",
+    async (dateBasis) => {
+      const sourceId = await createSource();
+      await observe({
+        sourceId,
+        caseNumber: "IV. ÚS 1/2026",
+        sourceDocumentId: "raced",
+        listing: '{"v":1}',
+        file: "%PDF v1",
+        order: 1n,
+      });
+      const a = await decisionIdOf(sourceId, "IV. ÚS 1/2026");
+      // The next observation's file write is held after the writer has seen
+      // the row live, and released only once the erasure has swept.
+      const held = fake.holdNext({
+        method: "PUT",
+        keyIncludes: prefixOf(sourceId, a),
+      });
+      const writing = observe({
+        sourceId,
+        caseNumber: "IV. ÚS 1/2026",
+        sourceDocumentId: "raced",
+        listing: '{"v":2}',
+        file: "%PDF v2",
+        order: 2n,
+        ...(dateBasis === "changed"
+          ? {
+              resolveSourceContract: async () =>
+                sourceContractForAdapter(ADAPTER_KEYS.HU_BHGY),
+            }
+          : {}),
+      });
+      await held.reached;
 
-    await redact(a);
-    expect(keysUnder(prefixOf(sourceId, a))).toEqual([]);
-    held.release();
-    expect((await writing).status).toBe("complete");
-    // The late write landed after the erasure's sweep: the bytes are back
-    // until the entry its writer recorded is drained.
-    expect(keysUnder(prefixOf(sourceId, a)).length).toBeGreaterThan(0);
+      try {
+        if (dateBasis === "changed") {
+          await db
+            .update(caseLawDecisions)
+            .set({ decisionDate: "2026-02-01" })
+            .where(eq(caseLawDecisions.id, a));
+        }
+        await redact(a);
+        expect(keysUnder(prefixOf(sourceId, a))).toEqual([]);
+      } finally {
+        held.release();
+      }
+      expect((await writing).status).toBe("complete");
+      // The late write landed after the erasure's sweep: the bytes are back
+      // until the entry its writer recorded is drained.
+      expect(keysUnder(prefixOf(sourceId, a)).length).toBeGreaterThan(0);
 
-    await reconcileCaseLawRawSweeps({ scopedDb, limit: 100, signal: signal() });
+      await reconcileCaseLawRawSweeps({
+        scopedDb,
+        limit: 100,
+        signal: signal(),
+      });
 
-    expect(keysUnder(prefixOf(sourceId, a))).toEqual([]);
-    // The erasure's own follow-up stays until its settle time.
-    expect(
-      await db
-        .select({ id: caseLawRawSweeps.decisionId })
-        .from(caseLawRawSweeps),
-    ).toEqual([{ id: a }]);
-  });
+      expect(keysUnder(prefixOf(sourceId, a))).toEqual([]);
+      // The erasure's own follow-up stays until its settle time.
+      expect(
+        await db
+          .select({ id: caseLawRawSweeps.decisionId })
+          .from(caseLawRawSweeps),
+      ).toEqual([{ id: a }]);
+    },
+  );
 });
 
 describe("a refresh whose raw upload fails", () => {

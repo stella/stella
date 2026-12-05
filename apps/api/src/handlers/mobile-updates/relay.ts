@@ -26,7 +26,7 @@ import {
 } from "@stll/api-contract/mobile-updates";
 import {
   type ReadOutcome,
-  readOutcomeOfStatus,
+  readOutcomeForHttpStatus,
   readPresent,
   readUnavailable,
 } from "@stll/case-law-ingestion-core/read-outcome";
@@ -95,7 +95,7 @@ const readCdnText = async (
   }
   const response = fetched.value;
   if (!response.ok) {
-    const outcome = readOutcomeOfStatus(response.status, "document");
+    const outcome = readOutcomeForHttpStatus(response.status, "document");
     return outcome.type === "present"
       ? readUnavailable({ kind: "status", status: response.status })
       : outcome;

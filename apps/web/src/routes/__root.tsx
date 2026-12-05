@@ -32,8 +32,11 @@ import {
   loadDocumentPresentation,
 } from "@/i18n/document-presentation";
 import {
+  applyClientDocumentLocale,
   getLangDir,
+  loadLocaleMessages,
   RenderedI18nStoreProvider,
+  selectReadyCatalog,
   useI18nStore,
 } from "@/i18n/i18n-store";
 import "@/fonts.css";
@@ -104,8 +107,21 @@ export const Route = createRootRouteWithContext<{
       };
     }
     // Development fixtures supply their own auth providers without an API.
+    // They render in the document's locale, which hydration restores with
+    // every catalog domain; a client that has not loaded one yet loads it
+    // here, and a failed load throws to the root error view instead of
+    // leaving the fixtures on the shell.
     if (isDev && location.pathname === "/dev") {
-      return { presentationPrefs: getBrowserPresentationPrefs() };
+      const presentationPrefs = getBrowserPresentationPrefs();
+      if (selectReadyCatalog(useI18nStore.getState()) === null) {
+        const { locale } = documentPresentationSnapshot(presentationPrefs);
+        applyClientDocumentLocale({
+          locale,
+          messages: await loadLocaleMessages(locale),
+          prefs: presentationPrefs,
+        });
+      }
+      return { presentationPrefs };
     }
     await requireProfessionalUseForSignedInRoute({
       queryClient: context.queryClient,
@@ -228,14 +244,14 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const prefs = Route.useRouteContext({
     select: (context) => context.presentationPrefs,
   });
-  const loadedLang = useI18nStore((s) => s.loadedLang);
-  const hasLoadedOnce = useI18nStore((s) => s.hasLoadedOnce);
+  const readyCatalog = useI18nStore(selectReadyCatalog);
   // A member page's root does not load on the server, so no locale is
   // rendered there; its document takes the presentation's locale, the one
   // the browser restores before it hydrates.
-  const interfaceLocale = hasLoadedOnce
-    ? loadedLang
-    : documentPresentationSnapshot(prefs).locale;
+  const interfaceLocale =
+    readyCatalog === null
+      ? documentPresentationSnapshot(prefs).locale
+      : readyCatalog.lang;
   const documentLanguage = useRouterState({
     select: (state) => pageDocumentLanguage(state.matches),
   });
@@ -246,12 +262,13 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const dir = getLangDir(interfaceLocale);
 
   // Synchronize later language changes and navigations with the document.
+  const catalogReady = readyCatalog !== null;
   useExternalSyncEffect(() => {
-    if (!hasLoadedOnce) {
+    if (!catalogReady) {
       return;
     }
     applyDocumentLanguage({ dir, lang });
-  }, [dir, hasLoadedOnce, lang]);
+  }, [catalogReady, dir, lang]);
 
   // The system colour scheme alone depends on browser media queries.
   return (

@@ -835,6 +835,11 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               type: "created",
               rollbackToken,
               data: {
+                writeAccess: {
+                  writer: { type: "owner" },
+                  contextMode: "private",
+                  runTargets: "any",
+                },
                 id: threadId,
                 firstSend: true,
                 title: "New thread",

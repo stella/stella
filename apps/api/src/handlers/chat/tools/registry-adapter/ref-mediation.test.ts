@@ -20,13 +20,61 @@ describe("registry input ref dehydration", () => {
     const dehydrated = dehydrateInputRefs({
       args: { matter_id: matterRef },
       refRegistry: registry,
-      toolName: "list_matters",
+      toolName: "list_tasks",
     }).unwrap();
 
     expect(dehydrated.args["matter_id"]).toBe(WS_UUID);
     expect(dehydrated.resolvedMatterParams["matter_id"]).toBe(
       toSafeId<"workspace">(WS_UUID),
     );
+  });
+
+  test("the refs a list tool takes in ids dehydrate in place", () => {
+    const registry = createChatRefRegistry();
+    const matterRef = registry.toMatterRef(toSafeId<"workspace">(WS_UUID));
+    const entityRef = registry.toEntityRef({
+      entityId: toSafeId<"entity">(ENTITY_UUID),
+      workspaceId: toSafeId<"workspace">(WS_UUID),
+    });
+
+    const matters = dehydrateInputRefs({
+      args: { ids: [matterRef], detail: "full" },
+      refRegistry: registry,
+      toolName: "list_matters",
+    }).unwrap();
+    const tasks = dehydrateInputRefs({
+      args: { ids: [entityRef] },
+      refRegistry: registry,
+      toolName: "list_tasks",
+    }).unwrap();
+
+    expect(matters.args).toEqual({ ids: [WS_UUID], detail: "full" });
+    expect(tasks.args).toEqual({ ids: [ENTITY_UUID] });
+    expect(tasks.dehydratedEntityRefs.get(ENTITY_UUID)).toBe(entityRef);
+  });
+
+  test("a ref in a list tool's earlier id input dehydrates where the model wrote it", () => {
+    const registry = createChatRefRegistry();
+    const matterRef = registry.toMatterRef(toSafeId<"workspace">(WS_UUID));
+    const entityRef = registry.toEntityRef({
+      entityId: toSafeId<"entity">(ENTITY_UUID),
+      workspaceId: toSafeId<"workspace">(WS_UUID),
+    });
+
+    const matters = dehydrateInputRefs({
+      args: { matter_id: matterRef },
+      refRegistry: registry,
+      toolName: "list_matters",
+    }).unwrap();
+    const tasks = dehydrateInputRefs({
+      args: { task_id: entityRef },
+      refRegistry: registry,
+      toolName: "list_tasks",
+    }).unwrap();
+
+    expect(matters.args).toEqual({ matter_id: WS_UUID });
+    expect(tasks.args).toEqual({ task_id: ENTITY_UUID });
+    expect(tasks.dehydratedEntityRefs.get(ENTITY_UUID)).toBe(entityRef);
   });
 
   test("an entity ref arg dehydrates, recording its workspace and reuse ref", () => {
@@ -37,15 +85,14 @@ describe("registry input ref dehydration", () => {
     });
 
     const dehydrated = dehydrateInputRefs({
-      args: { task_id: entityRef },
+      args: { document_id: entityRef },
       refRegistry: registry,
-      toolName: "list_tasks",
+      toolName: "read_content_across_matters",
     }).unwrap();
 
-    expect(dehydrated.args["task_id"]).toBe(ENTITY_UUID);
-    // The resolved workspace backs `inputEntityWorkspace` output sources
-    // (e.g. a task's linked entities)...
-    expect(dehydrated.resolvedEntityParams["task_id"]).toBe(
+    expect(dehydrated.args["document_id"]).toBe(ENTITY_UUID);
+    // The resolved workspace backs `inputEntityWorkspace` output sources...
+    expect(dehydrated.resolvedEntityParams["document_id"]).toBe(
       toSafeId<"workspace">(WS_UUID),
     );
     // ...and the reuse map lets an output echo of the same entity reuse the
@@ -94,7 +141,7 @@ describe("registry input ref dehydration", () => {
 
   test("an unknown ref surfaces the registry's ChatToolError", () => {
     const result = dehydrateInputRefs({
-      args: { matter_id: "mat_999" },
+      args: { ids: ["mat_999"] },
       refRegistry: createChatRefRegistry(),
       toolName: "list_matters",
     });
@@ -142,9 +189,9 @@ describe("registry input ref dehydration", () => {
       workspaceId: toSafeId<"workspace">(WS_UUID),
     });
     const topLevel = dehydrateInputRefs({
-      args: { task_id: "ent_999" },
+      args: { document_id: "ent_999" },
       refRegistry: registry,
-      toolName: "list_tasks",
+      toolName: "read_content_across_matters",
     });
     const nested = dehydrateRefs({
       args: { positions: [{ sources: [entityRef, "ent_999"] }] },

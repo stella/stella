@@ -6,14 +6,11 @@ import { formatCurrencyAmount, formatCurrencyCompact } from "./format-currency";
 
 beforeEach(() => {
   useI18nStore.setState({
-    lang: "en",
-    loadedLang: "en",
     region: "US",
     regionalFormat: "auto",
     calendar: "auto",
     numberingSystem: "auto",
     weekStart: "auto",
-    isLoaded: true,
   });
   void useI18nStore.getState().loadMessages("en");
 });

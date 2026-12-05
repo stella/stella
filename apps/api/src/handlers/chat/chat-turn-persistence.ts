@@ -47,6 +47,7 @@ import type {
 } from "@/api/handlers/chat/chat-turn-state";
 import { isChatHistorySnapshotCurrentOnTx } from "@/api/handlers/chat/history-window";
 import type { ChatHistorySnapshot } from "@/api/handlers/chat/history-window";
+import { mayActOnChatThread } from "@/api/handlers/chat/thread-shares/actor";
 import type {
   ChatMessageRole,
   ChatTurnOutcome,
@@ -928,7 +929,9 @@ const readChatTurnOnTx = async ({
         settledAt: chatTurns.settledAt,
         status: chatTurns.status,
         threadId: chatTurns.threadId,
+        userId: chatTurns.userId,
         userMessageId: chatTurns.userMessageId,
+        workspaceId: chatTurns.workspaceId,
       })
       .from(chatTurns)
       .where(
@@ -1038,12 +1041,22 @@ const chatTurnStateFromRow = (row: ChatTurnRow): ChatTurnState => {
 };
 
 /** What a stop request found and did, as the turn now stands. */
-type ChatTurnStop =
-  | { type: "not-found" }
+type ChatTurnStopState =
   /** The turn is settled: by this request, or already before it. */
   | { turn: ChatTurnView; type: "settled" }
   /** The turn is running; its owner settles it on the recorded request. */
   | { executionId: string; turn: ChatTurnView; type: "requested" };
+
+/**
+ * A stop as the thread lock saw it, with whose message started the turn (it
+ * runs as them, whoever stops it) and its matter, for the stop's record.
+ */
+type ChatTurnStop =
+  | { type: "not-found" }
+  | (ChatTurnStopState & {
+      senderUserId: SafeId<"user">;
+      workspaceId: SafeId<"workspace"> | null;
+    });
 
 /**
  * End a turn no execution owns (accepted, awaiting the user, or handed over
@@ -1135,7 +1148,7 @@ const stopUnownedChatTurnOnTx = async ({
 
 const requestedStop = (
   state: Extract<ChatTurnState, { status: "running" }>,
-): ChatTurnStop => ({
+): ChatTurnStopState => ({
   executionId: state.executionId,
   turn: chatTurnViewOf(state),
   type: "requested",
@@ -1154,7 +1167,7 @@ const requestRunningChatTurnStopOnTx = async ({
   pings: ChatRunPings;
   state: Extract<ChatTurnState, { status: "running" }>;
   tx: Transaction;
-}): Promise<ChatTurnStop> => {
+}): Promise<ChatTurnStopState> => {
   // audit: skip — records the stop request; the owner's settlement audits the message it stores
   const recorded = await tx
     .update(chatTurns)
@@ -1192,7 +1205,7 @@ const stopChatTurnStateOnTx = async ({
   pings: ChatRunPings;
   state: ChatTurnState;
   tx: Transaction;
-}): Promise<ChatTurnStop> => {
+}): Promise<ChatTurnStopState> => {
   switch (state.status) {
     case "accepted":
     case "awaiting-user":
@@ -1235,13 +1248,19 @@ export const stopChatTurnOnTx = async ({
     return { type: "not-found" };
   }
   const row = await readChatTurnOnTx({ threadId, turnId, tx });
-  return row === undefined
-    ? { type: "not-found" }
-    : await stopChatTurnStateOnTx({
-        pings,
-        state: chatTurnStateFromRow(row),
-        tx,
-      });
+  if (row === undefined) {
+    return { type: "not-found" };
+  }
+  const stopped = await stopChatTurnStateOnTx({
+    pings,
+    state: chatTurnStateFromRow(row),
+    tx,
+  });
+  return {
+    ...stopped,
+    senderUserId: brandPersistedUserId(row.userId),
+    workspaceId: row.workspaceId,
+  };
 };
 
 /**
@@ -1368,7 +1387,11 @@ export const claimChatTurnForExecutionOnTx = async ({
       return null;
     }
     const awaiting = await tx
-      .select({ content: chatMessages.content, id: chatTurns.id })
+      .select({
+        content: chatMessages.content,
+        id: chatTurns.id,
+        senderUserId: chatTurns.userId,
+      })
       .from(chatTurns)
       .innerJoin(
         chatMessages,
@@ -1386,8 +1409,14 @@ export const claimChatTurnForExecutionOnTx = async ({
       )
       .limit(1);
     const awaitingTurn = awaiting.at(0);
+    // A turn's questions and approvals are its sender's to answer.
     const ownsContinuation =
       awaitingTurn !== undefined &&
+      mayActOnChatThread("answerTurn", {
+        authorId: awaitingTurn.senderUserId,
+        callerId: userId,
+        ownerUserId: null,
+      }) &&
       memberWaitsOf(
         chatMessageFromPersisted({
           content: awaitingTurn.content,

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { API_FILE_SECURITY_REJECTED_ERROR_CODE } from "@stll/api-contract";
@@ -149,6 +149,9 @@ describe("template uploads are scanned", () => {
       body: { file: await makeAttachedTemplateDocx(), values: "{}" },
     });
 
+    if (!(response instanceof Response)) {
+      panic("Expected a fill rejection");
+    }
     expect(response.status).toBe(422);
     expectSecurityRejection(await readTestJson<RejectionBody>(response));
   });

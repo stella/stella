@@ -395,9 +395,14 @@ const assertParity = async ({
     expect(body).toEqual({
       ...screening,
       retryAfterSeconds: null,
+      // The public search keeps the list's own key for a match's link; the
+      // counterparty check states it as `source_url`.
       lists: inProduct.lists.map((list) => ({
         ...list,
         classification: "informational",
+        possibleMatches: list.possibleMatches.map(
+          ({ source_url: sourceUrl, ...match }) => ({ ...match, sourceUrl }),
+        ),
       })),
     });
     expect(inProduct.lists.map(({ source }) => source).toSorted()).toEqual(

@@ -146,7 +146,7 @@ describe("registry tool output ref resolution", () => {
             workspace: { type: "workspace", id: workspaceId },
           },
         ],
-        input: { entity_id: entityId },
+        input: { document_id: entityId },
         inputState: PERSISTED_REF_INPUT_STATE,
         output: { entityId },
         refRegistry: registry,

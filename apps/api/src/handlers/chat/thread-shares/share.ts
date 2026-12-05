@@ -16,6 +16,8 @@ import {
   CHAT_THREAD_SHARE_EVENT,
   lockOwnedThreadOnTx,
   participantRoleSchema,
+  refuseCoworkOnComputerOnTx,
+  refuseFirstShareWhileTurnRunsOnTx,
   shareAuditEvent,
   threadParams,
 } from "@/api/handlers/chat/thread-shares/shared";
@@ -69,6 +71,8 @@ const shareChatThread = createSafeRootHandler(
           organizationId,
           userId: user.id,
         });
+        refuseCoworkOnComputerOnTx(owned, role);
+        await refuseFirstShareWhileTurnRunsOnTx({ threadId, tx });
         // After the ownership check, so a participant learns nothing more
         // than that the operation is the owner's.
         if (inviteeId === user.id) {

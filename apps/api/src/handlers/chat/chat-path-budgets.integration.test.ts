@@ -104,8 +104,9 @@ const CHAT_PATH_BUDGETS = {
   olderPage: { measured: { pageBytes: 14_365, statements: 5 } },
   /** A send up to its first delivery-log append: the thread and history
    *  reads, the turn's acceptance (which releases a held queue) and claim,
-   *  the run's setup. */
-  sendUntilStream: { measured: { statements: 64 } },
+   *  the run's setup. Acceptance also reads the thread's context mode
+   *  under the lock, so a plan made before a first share does not run. */
+  sendUntilStream: { measured: { statements: 65 } },
   /** The streamed answer: delivery-log appends batch deltas, so a delta
    *  costs a share of one append, and its SSE event a fixed frame. */
   streamedText: {

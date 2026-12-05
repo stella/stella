@@ -1,11 +1,9 @@
 import { panic, Result } from "better-result";
 
-import {
-  readBodyText,
-  readPublisher,
-} from "@stll/case-law-adapters/publisher-read";
+import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
+import { readPublisher } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+import { iterateBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 
 import type { PublisherRemovalRead } from "@/api/handlers/case-law/ingestion/removal-reconciliation";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
@@ -25,6 +23,47 @@ const removalReadStep = async <T>(step: () => Promise<T>) =>
             cause,
           }),
   });
+
+const REMOVAL_READ_TIMEOUT_MS = 30_000;
+const REMOVAL_PREFIX_MAX_BYTES = 64 * 1024;
+const AKN_ROOT = /^<(?:[\w.-]+:)?akomaNtoso(?=[\s/>])/u;
+const RATE_LIMIT_PAGE =
+  /(?:rate[ -]?limit|too many requests|request limit|throttl)/iu;
+
+const hasDocumentPrefix = (prefix: string): boolean => {
+  let rest = prefix.trimStart();
+  while (rest.startsWith("<?") || rest.startsWith("<!--")) {
+    const close = rest.startsWith("<?") ? "?>" : "-->";
+    const end = rest.indexOf(close);
+    if (end === -1) {
+      return false;
+    }
+    rest = rest.slice(end + close.length).trimStart();
+  }
+  return AKN_ROOT.test(rest);
+};
+
+/** Recheck presence without buffering the judgment. */
+const readRemovalPrefix = async (
+  response: Response,
+  signal: AbortSignal,
+): Promise<string> => {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let prefix = "";
+  let remaining = REMOVAL_PREFIX_MAX_BYTES;
+  for await (const chunk of iterateBodyWithIdleDeadline(response, {
+    idleMs: REMOVAL_READ_TIMEOUT_MS,
+    signal,
+  })) {
+    const bytes = chunk.subarray(0, remaining);
+    prefix += decoder.decode(bytes, { stream: true });
+    remaining -= bytes.byteLength;
+    if (remaining === 0 || hasDocumentPrefix(prefix)) {
+      return prefix;
+    }
+  }
+  return prefix + decoder.decode();
+};
 
 /** Recheck the exact document endpoint through the source's existing request gate. */
 export const probeUkFclRemoval = async (
@@ -60,55 +99,60 @@ export const probeUkFclRemoval = async (
               redirect: "manual",
               headers: { "User-Agent": INGESTION_USER_AGENT },
               signal,
-              timeoutMs: 30_000,
+              timeoutMs: REMOVAL_READ_TIMEOUT_MS,
             },
           ),
       ),
     );
     switch (outcome.type) {
       case "present": {
-        const headers = outcome.value.headers;
-        const retryAfter = headers.get("Retry-After");
-        if (
-          retryAfter !== null ||
-          headers.get("content-type")?.includes("text/html")
-        ) {
-          const body = yield* Result.await(
-            removalReadStep(async () => await readBodyText(outcome, signal)),
-          );
-          if (body.type === "unavailable") {
-            return Result.ok(body);
-          }
-          if (body.type !== "present") {
-            return panic(
-              "A successful response body changed publisher outcome",
-            );
-          }
-          if (
-            retryAfter !== null ||
-            /(?:rate[ -]?limit|too many requests|request limit|throttl)/iu.test(
-              body.value,
-            )
-          ) {
-            return yield* Result.err(
-              new AdapterFetchError({
-                message: "Publisher removal request paused",
-                adapterKey: ADAPTER_KEYS.UK_FCL,
-                cursor: null,
-                stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-                ...(retryAfter === null ? {} : { retryAfter }),
-              }),
-            );
-          }
-          return Result.ok({
-            type: "unavailable",
-            cause: { kind: "status", status: outcome.value.status },
-          } as const);
-        }
-        yield* Result.await(
-          removalReadStep(async () => await outcome.value.body?.cancel()),
+        const { headers, status } = outcome.value;
+        const prefix = yield* Result.await(
+          removalReadStep(
+            async () => await readRemovalPrefix(outcome.value, signal),
+          ),
         );
-        return Result.ok({ type: "present", value: null } as const);
+        const checked = readPublisherTextPage<null>({
+          body: prefix,
+          headers,
+          httpStatus: status,
+          adapterKey: ADAPTER_KEYS.UK_FCL,
+          cursor: null,
+          // A rate-limit page stops this source's sweep, while a refusal
+          // status on one document is scoped by the transport read above.
+          refusalScope: "source",
+          inspect: (body) => {
+            const isDocument =
+              !headers
+                .get("content-type")
+                ?.toLowerCase()
+                .includes("text/html") && hasDocumentPrefix(body);
+            if (!isDocument && RATE_LIMIT_PAGE.test(body)) {
+              return Result.err({
+                type: "relay-envelope",
+                refusalEvidence: "documented",
+                message: "Publisher removal request paused",
+              });
+            }
+            return isDocument
+              ? Result.ok(null)
+              : Result.err({ type: "expected-content-missing" });
+          },
+          isEmpty: () => false,
+        });
+        if (checked.isOk()) {
+          return Result.ok({ type: "present", value: checked.value } as const);
+        }
+        if (checked.error.classification === "refusal") {
+          return yield* Result.err(checked.error);
+        }
+        return Result.ok({
+          type: "unavailable",
+          cause: {
+            kind: prefix.length === 0 ? "empty-body" : "status",
+            status,
+          },
+        } as const);
       }
       case "absent":
         if (outcome.evidence === "stated-zero") {

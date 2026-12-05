@@ -101,7 +101,11 @@ export const createMaintenanceBudget = (
         ),
     );
     stop = persisted.isOk()
-      ? { ...response, type, retryAt: Math.max(retryAt, persisted.value) }
+      ? {
+          ...response,
+          type,
+          retryAt: Math.max(retryAt, persisted.value ?? retryAt),
+        }
       : {
           ...response,
           type: "publisher-cooldown-failed",

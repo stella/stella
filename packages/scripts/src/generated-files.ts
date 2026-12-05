@@ -37,6 +37,7 @@ export const CI_GENERATED_OUTPUTS = {
   ],
   webMessages: [
     "apps/web/src/i18n/langs/messages.gen.ts",
+    "apps/web/src/i18n/langs/loaders.gen.ts",
     "apps/web/src/i18n/langs/ar.json",
     "apps/web/src/i18n/langs/cs.json",
     "apps/web/src/i18n/langs/de.json",
@@ -89,6 +90,12 @@ export const INSTALL_OWNED_IGNORED_GENERATED_OUTPUTS = [
     ],
     outputs: CI_GENERATED_OUTPUTS.apiTypecheckProjects,
   },
+] as const;
+
+/** Regenerates the API typecheck projects and their Turbo cache inputs. */
+export const API_TYPECHECK_REGENERATE_COMMAND = [
+  "bun",
+  "packages/scripts/src/api-typecheck-regenerate.ts",
 ] as const;
 
 export const CI_GENERATION_COMMANDS = [

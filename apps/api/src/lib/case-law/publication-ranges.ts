@@ -166,7 +166,7 @@ export const publicationCoverageLeaves = <Row extends PublicationCoverageRow>(
         slice,
         row: observed ?? refused,
         cannotFit,
-        cannotFitAt: cannotFit ? refused?.checkedAt : undefined,
+        cannotFitAt: cannotFit ? refused.checkedAt : undefined,
         wideDay: refused !== undefined,
         recheck,
         needsWiderBudget:

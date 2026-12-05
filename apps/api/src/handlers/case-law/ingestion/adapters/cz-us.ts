@@ -1,3 +1,4 @@
+// parser-output-unchanged: Typed session refusal handling keeps the same accepted search rows and decision documents.
 // parser-output-unchanged: [cz-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -120,7 +121,6 @@ import {
 import {
   READ_OUTCOME_METADATA_KEY,
   type ReadOutcome,
-  readOutcomeOfStatus,
   type ReadRefusalScope,
   type ReadUnavailableCause,
   type StoredReadOutcome,
@@ -2142,21 +2142,6 @@ export const openNalusSession = async (
     fetchStage: "listing",
     signal,
   });
-  // The court refusing the session refuses the crawl: a typed source stop.
-  const outcome = readOutcomeOfStatus(
-    response.status,
-    "source",
-    response.headers.get("Retry-After"),
-  );
-  if (outcome.type === "refused") {
-    await response.body?.cancel();
-    throw unreadPublisherError({
-      outcome,
-      message: "NALUS session refused",
-      adapterKey: ADAPTER_KEYS.CZ_US,
-      cursor: null,
-    });
-  }
   if (!response.ok) {
     await response.body?.cancel();
     throw new NalusResponseError({

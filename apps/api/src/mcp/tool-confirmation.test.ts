@@ -58,7 +58,7 @@ const errorCode = (result: Awaited<ReturnType<typeof handleMcpToolCall>>) => {
 };
 
 const DELETE_ARGS = {
-  entity_id: "018f2a3e-4b5c-7d6e-8f90-a1b2c3d4e5f6",
+  document_id: "018f2a3e-4b5c-7d6e-8f90-a1b2c3d4e5f6",
   confirm: true,
 };
 

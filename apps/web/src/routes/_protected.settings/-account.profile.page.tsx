@@ -44,6 +44,7 @@ import {
   LANG_ENDONYMS,
   REGIONAL_FORMAT_LABELS,
   REGIONAL_FORMATS,
+  selectLang,
   supportedLanguages,
   useI18nStore,
 } from "@/i18n/i18n-store";
@@ -723,7 +724,7 @@ const LocalePreferenceRow = ({
 const LocalePreferences = () => {
   const queryClient = useQueryClient();
   const t = useTranslations();
-  const lang = useI18nStore((s) => s.lang);
+  const lang = useI18nStore(selectLang);
   const regionalFormat = useI18nStore((s) => s.regionalFormat);
   const setRegionalFormat = useI18nStore((s) => s.setRegionalFormat);
   const calendar = useI18nStore((s) => s.calendar);

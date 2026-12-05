@@ -783,34 +783,34 @@ export const refreshTrackedReconciliationItems = async (
         const payloadHash = fingerprintReconciliationPayload(
           revisionOf(item.payload),
         );
+        // Every selected identity stays tracked. This branch owns only writes.
         if (
-          !rehomed &&
-          row.payloadHash === payloadHash &&
-          !row.rawPayloadChanged
+          rehomed ||
+          row.payloadHash !== payloadHash ||
+          row.rawPayloadChanged
         ) {
-          continue;
+          const changed =
+            (row.payloadHash ??
+              fingerprintReconciliationPayload(revisionOf(row.payload))) !==
+            payloadHash;
+          const revived =
+            changed &&
+            (row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL ||
+              row.revivalCount < RECONCILIATION_MAX_REVIVALS);
+          if (revived || rehomed) {
+            refreshed.push(row.identityKey);
+          }
+          const revisionDisposition = revived ? "revived" : "retained";
+          updates.push({
+            id: row.id,
+            slice: item.slice,
+            payload: row.rawPayloadChanged ? item.payload : null,
+            replace_payload: row.rawPayloadChanged,
+            payload_hash: payloadHash,
+            expected_hash: row.payloadHash,
+            disposition: rehomed ? "rehomed" : revisionDisposition,
+          });
         }
-        const changed =
-          (row.payloadHash ??
-            fingerprintReconciliationPayload(revisionOf(row.payload))) !==
-          payloadHash;
-        const revived =
-          changed &&
-          (row.status !== RECONCILIATION_ITEM_STATUS.TERMINAL ||
-            row.revivalCount < RECONCILIATION_MAX_REVIVALS);
-        if (revived || rehomed) {
-          refreshed.push(row.identityKey);
-        }
-        const revisionDisposition = revived ? "revived" : "retained";
-        updates.push({
-          id: row.id,
-          slice: item.slice,
-          payload: row.rawPayloadChanged ? item.payload : null,
-          replace_payload: row.rawPayloadChanged,
-          payload_hash: payloadHash,
-          expected_hash: row.payloadHash,
-          disposition: rehomed ? "rehomed" : revisionDisposition,
-        });
       }
       if (updates.length > 0) {
         // Check the entire locked batch before updating. A mismatch must

@@ -169,6 +169,7 @@ import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
 import removeChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-remove";
 import setChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-set";
 import removeChatThreadParticipant from "@/api/handlers/chat/thread-shares/remove";
+import changeChatThreadParticipantRole from "@/api/handlers/chat/thread-shares/role";
 import shareChatThread from "@/api/handlers/chat/thread-shares/share";
 import { createReadBackgroundTasks } from "@/api/handlers/chat/threads/background-tasks";
 import deleteChatThread from "@/api/handlers/chat/threads/delete";
@@ -669,6 +670,7 @@ const compareDocumentDependencies = {
     encrypted: false,
     unscannedContent: [],
     presignedUrl: "https://files.example/comparison.docx",
+    expiresAt: "2099-01-01T00:00:00.000Z",
     stampable: false,
   }),
   resolveDocxEditAuthorName: async () => Result.ok("Cross-tenant test user"),
@@ -677,7 +679,11 @@ const compareDocumentDependencies = {
   deliverTemporaryRedline: async () =>
     Result.ok({
       downloadUrl: "https://files.example/redline.docx",
-      expiresAt: "2026-09-20T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      fileName: "redline.docx",
+      contentType: DOCX_MIME_TYPE,
+      sizeBytes: 1,
+      sha256: "a".repeat(64),
     }),
   withTimeout: async (operation) =>
     await operation(new AbortController().signal),
@@ -2496,10 +2502,17 @@ const isolationCases: IsolationCase[] = [
       await runHandler(getTemplate, workspaceA, {
         params: { templateId: testIds.templateB },
       }),
-    runBPositive: async ({ ids: testIds, workspaceB }) =>
-      await runHandler(getTemplate, workspaceB, {
-        params: { templateId: testIds.templateB },
-      }),
+    runBPositive: async ({ ids: testIds, workspaceB }) => {
+      const store = startFakeS3();
+      try {
+        store.put(env.S3_BUCKET, `${testIds.orgB}/test/b.docx`, "template");
+        return await runHandler(getTemplate, workspaceB, {
+          params: { templateId: testIds.templateB },
+        });
+      } finally {
+        store.stop();
+      }
+    },
     expectDenied: expectStatus(404),
     expectPositive: (result, { ids: testIds }) =>
       expectRecordFieldEquals(result, "id", testIds.templateB),
@@ -3063,6 +3076,24 @@ const isolationCases: IsolationCase[] = [
     runBPositive: async ({ sameUserWorkspaceB }) =>
       await runHandler(removeChatThreadParticipant, sameUserWorkspaceB, {
         params: { threadId: chatThreadB, userId: ids.userAdmin },
+      }),
+    expectDenied: expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE),
+    expectPositive: expectRefusalCode(
+      404,
+      CHAT_THREAD_SHARE_REFUSAL_CODE.notParticipant,
+    ),
+  },
+  {
+    name: "chat thread member share role change",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(changeChatThreadParticipantRole, workspaceA, {
+        params: { threadId: chatThreadB, userId: ids.userAdmin },
+        body: { role: "cowork" },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(changeChatThreadParticipantRole, sameUserWorkspaceB, {
+        params: { threadId: chatThreadB, userId: ids.userAdmin },
+        body: { role: "cowork" },
       }),
     expectDenied: expectRefusalCode(404, CHAT_THREAD_NOT_FOUND_ERROR_CODE),
     expectPositive: expectRefusalCode(
