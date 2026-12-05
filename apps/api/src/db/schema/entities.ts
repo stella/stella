@@ -792,6 +792,8 @@ export const folioCollabRooms = p.pgTable(
     entityId: safeUuid<"entity">("entity_id").notNull(),
     propertyId: safeUuid<"property">("property_id").notNull(),
     generation: p.bigint("generation", { mode: "number" }).notNull().default(0),
+    /** The last term issued to a native room authority, or zero before takeover. */
+    authorityTerm: p.integer("authority_term").notNull().default(0),
     baseVersionId: safeUuid<"entityVersion">("base_version_id").notNull(),
     sourceVersionId: safeUuid<"entityVersion">("source_version_id").notNull(),
     fileName: p.varchar("file_name", { length: 256 }).notNull(),
@@ -944,6 +946,51 @@ export const folioCollabRooms = p.pgTable(
     p
       .index("folio_collab_rooms_ef_base_version_id_idx")
       .on(table.workspaceId, table.baseVersionId),
+  ],
+);
+
+const folioCollabRecordsOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.folio_collab_room_records'::regclass)`;
+
+export const folioCollabRoomRecords = p.pgTable(
+  "folio_collab_room_records",
+  {
+    roomId: safeUuid<"folioCollabRoom">("room_id").notNull(),
+    workspaceId: safeWorkspaceId("workspace_id").notNull(),
+    /** Position in the record log, including lease records. */
+    seq: p.integer("seq").notNull(),
+    /** Holder term under which this record was appended. */
+    term: p.integer("term").notNull(),
+    record: jsonb("record").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p.primaryKey({
+      name: "folio_collab_room_records_pkey",
+      columns: [table.roomId, table.seq],
+    }),
+    p
+      .foreignKey({
+        columns: [table.roomId, table.workspaceId],
+        foreignColumns: [folioCollabRooms.id, folioCollabRooms.workspaceId],
+        name: "folio_collab_room_records_room_workspace_fk",
+      })
+      .onDelete("cascade"),
+    p.check("folio_collab_room_records_seq_check", sql`${table.seq} >= 0`),
+    p.check("folio_collab_room_records_term_check", sql`${table.term} > 0`),
+    p.pgPolicy("folio_collab_room_records_owner", {
+      for: "all",
+      to: "public",
+      using: folioCollabRecordsOwner,
+      withCheck: folioCollabRecordsOwner,
+    }),
+    p.pgPolicy("workspace_select", {
+      for: "select",
+      to: stella,
+      using: sql`${workspaceCheck} AND EXISTS (
+        SELECT 1 FROM public.folio_collab_rooms AS room
+        WHERE room.id = ${table.roomId} AND room.workspace_id = ${table.workspaceId}
+      )`,
+    }),
   ],
 );
 
