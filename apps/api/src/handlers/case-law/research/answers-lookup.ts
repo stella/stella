@@ -40,7 +40,10 @@ type ReadTextStates = (
  * revision of the text it was read from can be compared (`researchTextFailure`).
  */
 const storedAnswerTextFailure = (
-  row: typeof caseLawResearchAnswers.$inferSelect,
+  row: Pick<
+    Parameters<typeof toResearchAnswerResponse>[0],
+    "run" | "state" | "decisionId"
+  >,
   states: ReadonlyMap<SafeId<"caseLawDecision">, DecisionTextState>,
 ) =>
   row.run?.version === 2 &&
