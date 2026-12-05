@@ -1627,7 +1627,12 @@ if (!databaseUrl || !enabled) {
       });
     });
 
-    test.each(["erased", "new-observation", "changed-payload"] as const)(
+    test.each([
+      "erased",
+      "new-observation",
+      "changed-payload",
+      "restored-payload",
+    ] as const)(
       "a %s input fences prior settlement and preserves its charge",
       async (retirement) => {
         const { source, store } = await fixture(2);
@@ -1654,6 +1659,7 @@ if (!databaseUrl || !enabled) {
           observationOrder: 23n,
           payloadHash: initialHash,
         });
+        let replacementHash: string | undefined;
         if (retirement === "erased") {
           await db.transaction(
             async (tx) =>
@@ -1663,13 +1669,18 @@ if (!databaseUrl || !enabled) {
               }),
           );
         } else {
-          await retainFailure(
+          replacementHash = await retainFailure(
             source.id,
             24n,
             retirement === "new-observation"
               ? "initial input"
               : "replacement input",
           );
+          if (retirement === "restored-payload") {
+            expect(await retainFailure(source.id, 25n, "initial input")).toBe(
+              initialHash,
+            );
+          }
         }
         const resumedStore = createBackgroundReplayStore({
           db,
@@ -1693,10 +1704,16 @@ if (!databaseUrl || !enabled) {
           if (next.type !== "reserved-evidence") {
             panic("Expected the newer observation to remain replayable");
           }
-          expect(next.claim.observationOrder).toBe(24n);
+          expect(next.claim.observationOrder).toBe(
+            retirement === "restored-payload" ? 25n : 24n,
+          );
+          if (retirement === "restored-payload") {
+            expect(next.claim.attempt).toBe(1);
+          }
           expect(next.claim.claimId).not.toBe(old.claimId);
           expect(next.claim.payloadHash === initialHash).toBe(
-            retirement === "new-observation",
+            retirement === "new-observation" ||
+              retirement === "restored-payload",
           );
           expect(
             await resumedStore.settleFailureEvidence(next.claim, {
@@ -1738,10 +1755,13 @@ if (!databaseUrl || !enabled) {
           .from(caseLawIngestionFailureEvidence)
           .where(eq(caseLawIngestionFailureEvidence.sourceId, source.id));
         expect(remaining).toEqual(
-          retirement === "changed-payload"
+          retirement === "changed-payload" || retirement === "restored-payload"
             ? [
                 {
-                  payloadHash: old.payloadHash,
+                  payloadHash:
+                    retirement === "restored-payload"
+                      ? replacementHash
+                      : old.payloadHash,
                   retryState: EVIDENCE_RETRY_STATE.HELD,
                   holdReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
                 },

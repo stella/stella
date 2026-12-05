@@ -1,5 +1,6 @@
 import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray, isNotNull, lt, max, sql } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { declareFingerprintFields } from "@stll/errors";
@@ -247,6 +248,16 @@ const writeFailureEvidenceTx = async (
   if (current !== undefined && current.order >= row.observationOrder) {
     return;
   }
+  const evidence = caseLawIngestionFailureEvidence;
+  const withdrawn = row.retryState === EVIDENCE_RETRY_STATE.HELD;
+  // A later publisher generation can return to an earlier payload. Only that
+  // superseded tuple restarts its ladder, while ordinary repeats keep it.
+  const reopen = eq(
+    evidence.retryHoldReason,
+    EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
+  );
+  const reopenedValue = (column: PgColumn, value: string | number | null) =>
+    sql`CASE WHEN ${reopen} THEN ${sql.param(value, column)} ELSE ${column} END`;
   const write = replayWrite(caseLawIngestionFailureEvidence, {
     observationOrder: row.observationOrder,
     observedAt: row.observedAt,
@@ -254,6 +265,19 @@ const writeFailureEvidenceTx = async (
     refusedTextRule: row.refusedTextRule,
     refusedTextRuleVersion: row.refusedTextRuleVersion,
     retryClass: row.retryClass,
+    retryState: withdrawn
+      ? EVIDENCE_RETRY_STATE.HELD
+      : reopenedValue(evidence.retryState, EVIDENCE_RETRY_STATE.PENDING),
+    retryHoldReason: withdrawn
+      ? row.retryHoldReason
+      : reopenedValue(evidence.retryHoldReason, null),
+    retryAt: withdrawn ? null : reopenedValue(evidence.retryAt, null),
+    retryClaimOrder: withdrawn
+      ? null
+      : reopenedValue(evidence.retryClaimOrder, null),
+    retryRuleVersion: reopenedValue(evidence.retryRuleVersion, null),
+    retryAttempts: reopenedValue(evidence.retryAttempts, 0),
+    retryReadmissions: reopenedValue(evidence.retryReadmissions, 0),
   });
   const newer = lt(
     caseLawIngestionFailureEvidence.observationOrder,
@@ -284,7 +308,6 @@ const writeFailureEvidenceTx = async (
   }
 
   // Supersession invalidates other payload claims for the same publisher record.
-  const evidence = caseLawIngestionFailureEvidence;
   const identity = and(
     eq(evidence.sourceId, row.sourceId),
     eq(evidence.recordIdentity, row.recordIdentity),
