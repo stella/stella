@@ -12,6 +12,13 @@ export const DOCUMENT_PROCESSING_OCR_JOB_NAME = "ocr";
 const DEFAULT_JOB_ATTEMPTS = 1;
 const QUEUE_OPERATION_TIMEOUT_MS = 2000;
 export const DEADLINE_SCOUT_QUEUE_NAME = "document-deadline-scouts";
+/**
+ * Description runs: the document processing runs a member's AI action
+ * describes, taken by an API background worker rather than the processing
+ * worker.
+ */
+export const DOCUMENT_DESCRIPTION_QUEUE_NAME = "document-descriptions";
+const DOCUMENT_DESCRIPTION_JOB_NAME = "describe";
 export const DEADLINE_SCOUT_JOB_NAME = "scan-document-deadlines";
 const DEADLINE_SCOUT_JOB_ATTEMPTS = 5;
 
@@ -25,6 +32,19 @@ export type DocumentDeadlineScoutJobData = {
 
 const getQueue = createLazyBullMqQueue<DocumentProcessingJobData>({
   name: DOCUMENT_PROCESSING_QUEUE_NAME,
+  connectionOptions: {
+    connectionTimeout: QUEUE_OPERATION_TIMEOUT_MS,
+    enableOfflineQueue: false,
+  },
+  defaultJobOptions: {
+    attempts: DEFAULT_JOB_ATTEMPTS,
+    removeOnComplete: 1000,
+    removeOnFail: 5000,
+  },
+});
+
+const getDescriptionQueue = createLazyBullMqQueue<DocumentProcessingJobData>({
+  name: DOCUMENT_DESCRIPTION_QUEUE_NAME,
   connectionOptions: {
     connectionTimeout: QUEUE_OPERATION_TIMEOUT_MS,
     enableOfflineQueue: false,
@@ -74,6 +94,18 @@ export const enqueueDocumentProcessingRun = async (
     jobId: createBullMqJobId(DOCUMENT_PROCESSING_QUEUE_NAME, runId),
     name: DOCUMENT_PROCESSING_OCR_JOB_NAME,
     queue: getQueue(),
+  });
+};
+
+/** Hand a description run to the description worker; its run row owns retries. */
+export const enqueueDocumentDescriptionRun = async (
+  runId: SafeId<"documentProcessingRun">,
+): Promise<void> => {
+  await requeueDeterministicJob({
+    data: { runId },
+    jobId: createBullMqJobId(DOCUMENT_DESCRIPTION_QUEUE_NAME, runId),
+    name: DOCUMENT_DESCRIPTION_JOB_NAME,
+    queue: getDescriptionQueue(),
   });
 };
 

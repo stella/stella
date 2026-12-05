@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/document-understanding/request-description.ts",
+  "delta": 1,
+  "reason": "Requeues an ended description run through the run's declared transitions, one per file a member asked about, inside the request's own transaction."
+}
