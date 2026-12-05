@@ -83,6 +83,7 @@ import {
 import { StructuredOutputBudgetError } from "@/api/lib/structured-output-budget";
 import {
   chatTurnOutputTokens,
+  collectTanStackTextRun,
   DispatchRefusedError,
   generateTanStackChatObject,
   generateTanStackObjectForTask,
@@ -186,6 +187,12 @@ type CapturedProviderRequest = {
   outputSchema: unknown;
   systemPrompts: unknown;
 };
+
+// A transient failure whose stated wait outlasts the test: the request is
+// still waiting when its signal fires.
+const LONG_WAIT_UNAVAILABLE_BODY = JSON.stringify({
+  error: { code: 503, message: "Service unavailable. Please retry in 20s." },
+});
 
 const providerRequests: CapturedProviderRequest[] = [];
 const queuedRuns: ProviderRun[] = [];
@@ -1854,6 +1861,57 @@ describe("model dispatch within its admitted action", () => {
       await rejectionOf(stream[Symbol.asyncIterator]().next()),
     ).toHaveProperty("message", expect.stringContaining(outlived));
     expect(providerRequests).toHaveLength(0);
+  });
+
+  // The lease ends while a chat run waits to resend its failed send: the
+  // wait ends with it, though the caller passed no signal, and nothing is
+  // sent again.
+  test("a lost admission ends a chat run's wait to resend", async () => {
+    const lease = new AbortController();
+    const sent = Promise.withResolvers<undefined>();
+    queueRun(
+      runErrorRun({
+        message: LONG_WAIT_UNAVAILABLE_BODY,
+        onSent: () => {
+          sent.resolve(undefined);
+        },
+      }),
+    );
+
+    const ended = admitModelDispatch({
+      organizationId,
+      userId: null,
+      actionKind: "document-reviews.background",
+      organizationStateDb: testOrganizationStateDb,
+      signal: lease.signal,
+      run: async (admission) =>
+        await collectTanStackTextRun({
+          threadId: "test-thread",
+          admission,
+          userId: null,
+          model: testModel,
+          adapter: testModel.adapter,
+          messages: [{ role: "user", content: "Hello" }],
+        }),
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    // From the send's failure to the wait is promise work only; the wait
+    // is a timer, so the next turn of the event loop finds the run in it.
+    await sent.promise;
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    lease.abort();
+
+    expect(
+      gradeFailure(
+        readEvidence(await ended),
+        failureSink({ event: "generation.test", expected: [] }),
+      ),
+    ).toMatchObject({ reason: "generation_cancelled" });
+    expect(providerRequests).toHaveLength(1);
   });
 });
 
@@ -4513,12 +4571,6 @@ describe("a model request's failure is recorded once, after its last send", () =
     ]);
   });
 
-  // A transient failure whose stated wait outlasts the test: the request
-  // is still waiting when its signal fires.
-  const LONG_WAIT_UNAVAILABLE_BODY = JSON.stringify({
-    error: { code: 503, message: "Service unavailable. Please retry in 20s." },
-  });
-
   // The signal fires while the request waits to resend its failed send: the
   // request ends there, as the signal says, and the send stays a retried
   // attempt.
@@ -5078,4 +5130,34 @@ describe("a model request's failure is recorded once, after its last send", () =
       ).toEqual([...failureKinds]);
     },
   );
+
+  // The signal fires while the request's model resolves: the request ends
+  // there, and a resolution that arrives later opens no send.
+  test("a request whose signal fires while its model resolves sends nothing", async () => {
+    const controller = new AbortController();
+    const model = Promise.withResolvers<ResolvedTanStackTextModel>();
+
+    const outcome = settle(
+      async () =>
+        await Array.fromAsync(
+          streamTanStackTextForTask({
+            ...TEXT_REQUEST,
+            abortSignal: controller.signal,
+            analytics: requestAnalytics(),
+            resolveTextModel: async () => await model.promise,
+          }),
+        ),
+    );
+    controller.abort(new DOMException("The caller left", "AbortError"));
+    model.resolve(testModel);
+
+    expect(
+      gradeFailure(
+        readEvidence(failureOf(await outcome)),
+        failureSink({ event: "generation.test", expected: [] }),
+      ),
+    ).toMatchObject({ reason: "generation_cancelled" });
+    expect(providerRequests).toHaveLength(0);
+    expect(requestEvents()).toEqual([]);
+  });
 });

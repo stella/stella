@@ -324,6 +324,23 @@ const cancelledGenerationError = (
     "generation_cancelled",
   );
 
+// The model a request dispatches to. A signal that fires while it resolves
+// (a deadline, a cancellation) ends the request there, before any send
+// opens: its end is decided, and a send would record a second one.
+const resolveDispatchModel = async (
+  options: ResolveTextModelOptions &
+    Pick<GenerateTanStackBaseOptions, "resolveTextModel">,
+  abortSignal: AbortSignal | undefined,
+): Promise<ResolvedTanStackTextModel> => {
+  const model = await (options.resolveTextModel ?? resolveTanStackTextModel)(
+    options,
+  );
+  if (abortSignal?.aborted === true) {
+    throw cancelledGenerationError(abortSignal);
+  }
+  return model;
+};
+
 const GENERATION_DEADLINE_LABEL = "model generation deadline";
 
 /**
@@ -706,9 +723,7 @@ const generateTanStackTextWithin = async (
 ): Promise<string> => {
   // Checked before the model resolves: a dispatch on a settled proof panics.
   const abortSignal = admittedDispatchSignal(options);
-  const model = await (options.resolveTextModel ?? resolveTanStackTextModel)(
-    options,
-  );
+  const model = await resolveDispatchModel(options, abortSignal);
   const requestMessages = guardedMessagesFromInput(options);
   const abortController = abortSignal
     ? abortControllerFromSignal(abortSignal)
@@ -763,9 +778,7 @@ export const streamTanStackTextForTask = async function* (
 ): AsyncIterable<string> {
   // Checked before the model resolves: a dispatch on a settled proof panics.
   const abortSignal = admittedDispatchSignal(options);
-  const model = await (options.resolveTextModel ?? resolveTanStackTextModel)(
-    options,
-  );
+  const model = await resolveDispatchModel(options, abortSignal);
   const requestMessages = guardedMessagesFromInput(options);
   const abortController = abortSignal
     ? abortControllerFromSignal(abortSignal)
@@ -866,32 +879,43 @@ const admittedChatRunOptions = ({
     : { ...options, abortController: controller };
 };
 
-const admittedAbortController = ({
+type AdmittedRunControl = Pick<
+  AdmittedChatRunOptions,
+  "admission" | "userId" | "abortController"
+>;
+
+// The signal an admitted run dispatches under: its caller's, joined with an
+// organization admission's, after checking the proof still admits work.
+const admittedRunSignal = ({
   admission,
   userId,
   abortController,
-}: Pick<AdmittedChatRunOptions, "admission" | "userId" | "abortController">):
-  AbortController | undefined => {
+}: AdmittedRunControl): AbortSignal | undefined => {
   switch (admission.type) {
-    case "organization": {
-      // Checks the proof still admits work, then joins its signal.
-      const signal = admittedDispatchSignal({
+    case "organization":
+      return admittedDispatchSignal({
         organizationId: admission.organizationId,
         userId,
         admission,
         abortSignal: abortController?.signal,
       });
-      return signal === undefined
-        ? abortController
-        : abortControllerFromSignal(signal);
-    }
     case "no-organization":
       assertModelDispatchScope({ organizationId: null, userId, admission });
-      return abortController;
+      return abortController?.signal;
     default:
       admission satisfies never;
       return panic("Unhandled model dispatch admission");
   }
+};
+
+const admittedAbortController = (
+  control: AdmittedRunControl,
+): AbortController | undefined => {
+  const signal = admittedRunSignal(control);
+  // A signal joined with the admission's needs a controller of its own.
+  return signal === undefined || signal === control.abortController?.signal
+    ? control.abortController
+    : abortControllerFromSignal(signal);
 };
 
 type ChatRunMiddleware = NonNullable<
@@ -944,12 +968,13 @@ export const withProviderChatRunRetry = <TChunk extends PublicStreamChunk>({
   });
 };
 
-/** Each attempt of a chat run checks its admission again. */
+/** Each attempt of a chat run checks its admission again; the wait between
+ *  attempts ends with the admission as the attempts do. */
 const retriedChatRunChunks = (
   admitted: AdmittedChatRunOptions,
 ): AsyncIterable<PublicStreamChunk> =>
   withProviderChatRunRetry({
-    abortSignal: admitted.abortController?.signal,
+    abortSignal: admittedRunSignal(admitted),
     model: admitted.model,
     open: (retryGuard, request) => {
       const options = admittedChatRunOptions(admitted);
@@ -1953,9 +1978,7 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
 ): Promise<v.InferOutput<TSchema>> => {
   // Checked before the model resolves: a dispatch on a settled proof panics.
   const abortSignal = admittedDispatchSignal(options);
-  const model = await (options.resolveTextModel ?? resolveTanStackTextModel)(
-    options,
-  );
+  const model = await resolveDispatchModel(options, abortSignal);
   const requestMessages = guardedMessagesFromInput(options);
   const abortController = abortSignal
     ? abortControllerFromSignal(abortSignal)
@@ -2064,12 +2087,10 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
           // Reuse the same admission and policy, with a fresh request carrying
           // only the original guarded conversation to the other model.
           admittedDispatchSignal(options);
-          const fallbackModel = await (
-            options.resolveTextModel ?? resolveTanStackTextModel
-          )({
-            ...options,
-            modelId,
-          });
+          const fallbackModel = await resolveDispatchModel(
+            { ...options, modelId },
+            abortSignal,
+          );
           // Custom resolvers may pin an adapter instead of honoring overrides.
           // Prove the selected identity before sending the conversation again.
           if (
@@ -2100,9 +2121,7 @@ export const streamTanStackObjectForTask = async function* <
 > {
   // Checked before the model resolves: a dispatch on a settled proof panics.
   const abortSignal = admittedDispatchSignal(options);
-  const model = await (options.resolveTextModel ?? resolveTanStackTextModel)(
-    options,
-  );
+  const model = await resolveDispatchModel(options, abortSignal);
   const requestMessages = guardedMessagesFromInput(options);
   const abortController = abortSignal
     ? abortControllerFromSignal(abortSignal)
