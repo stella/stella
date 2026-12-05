@@ -277,6 +277,8 @@ describe("notice publication outcomes", () => {
   test.each([400, 401, 403, 405, 422])(
     "HTTP %s makes the notice's disposition explicit",
     async (status) => {
+      const startedAt = new Date("2023-12-12T12:00:00Z");
+      setSystemTime(startedAt);
       const read = await readNotice(status);
       if (status === 401 || status === 403) {
         expect(read.isErr() ? read.error : undefined).toBeInstanceOf(
@@ -287,7 +289,7 @@ describe("notice publication outcomes", () => {
           stopKind: "publisher_refusal",
         });
         expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
-          Temporal.Now.instant().epochMilliseconds,
+          startedAt.getTime(),
         );
       } else {
         expect(read.unwrap()).toEqual({ type: "refused", status });
@@ -322,6 +324,8 @@ describe("notice publication outcomes", () => {
           },
         ),
       );
+      const startedAt = new Date("2023-12-12T12:00:00Z");
+      setSystemTime(startedAt);
       const refused = await buildDecision(binding, AbortSignal.timeout(5000));
       expect(refused?.fulltext?.length).toBeGreaterThan(100);
       expect(refused?.judges).toBeUndefined();
@@ -336,7 +340,7 @@ describe("notice publication outcomes", () => {
           cause: { kind: "status", status },
         });
         expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
-          Temporal.Now.instant().epochMilliseconds,
+          startedAt.getTime(),
         );
         resetPublisherGateFixtures();
       }
@@ -384,6 +388,8 @@ describe("notice publication outcomes", () => {
           });
         }),
       );
+      const startedAt = new Date("2023-12-12T12:00:00Z");
+      setSystemTime(startedAt);
       const incomplete = await buildDecision(
         binding,
         AbortSignal.timeout(5000),
@@ -402,7 +408,7 @@ describe("notice publication outcomes", () => {
         });
         if (status === 401 || status === 403 || status === 429) {
           expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
-            Temporal.Now.instant().epochMilliseconds,
+            startedAt.getTime(),
           );
           resetPublisherGateFixtures();
         }

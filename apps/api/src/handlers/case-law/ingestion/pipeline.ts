@@ -402,6 +402,7 @@ const runScopedIngestionPipeline = async ({
     sourceId: source.id,
     sourceLease,
     revisionOf: adapter.reconciliation.revisionOf,
+    revisionCompatibility: adapter.reconciliation.revisionCompatibility,
   });
 
   // Started here rather than passed in, so the budget the loop measures a page
@@ -723,6 +724,7 @@ const runScopedIngestionPipeline = async ({
       sourceId: source.id,
       state: held.state,
       buildDecision: adapter.reconciliation.buildDecision,
+      requiredPart: held.state.canaryPart,
       identityOfStoredListing: adapter.reconciliation.identityOfStoredListing,
       withRemoteEffect: sourceLease.beforeRemoteEffect,
       signal:
@@ -1127,6 +1129,13 @@ const runScopedIngestionPipeline = async ({
       termination = failedCycleTermination(INGESTION_STOP_KIND.ADAPTER_ERROR);
       return `${unsettled} adapter item build failure(s) lack replayable per-item outcomes; cursor held for retry`;
     }
+    if (
+      page.deferredPart !== undefined &&
+      !(await partRetries.record(page.deferredPart, observation.observedAt))
+    ) {
+      termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
+      return "Deferred part retry could not be recorded; cursor held for retry";
+    }
     if (page.orderedDocumentHold !== undefined) {
       return await settleOrderedDocumentHold({ page, observation, canary });
     }
@@ -1140,13 +1149,6 @@ const runScopedIngestionPipeline = async ({
       if (cleared !== null) {
         return cleared;
       }
-    }
-    if (
-      page.deferredPart !== undefined &&
-      !(await partRetries.record(page.deferredPart, observation.observedAt))
-    ) {
-      termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
-      return "Deferred part retry could not be recorded; cursor held for retry";
     }
     return await settlePageUnreadItems({
       unreadItems: page.unreadItems,

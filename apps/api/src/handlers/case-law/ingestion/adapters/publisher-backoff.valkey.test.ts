@@ -464,7 +464,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           const reservation = gate({
             client: {
               send: async (command, args) => {
-                const reply = await second.send(command, args);
+                const reply: unknown = await second.send(command, args);
                 replies.push(reply);
                 return reply;
               },
@@ -561,19 +561,21 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         });
         try {
           const waits = await Promise.all(
-            sleepers.map(({ reserved }) => reserved),
+            sleepers.map(async ({ reserved }) => await reserved),
           );
           expect(Math.min(...waits)).toBeGreaterThan(0);
           const bookedTail = Number(await first.send("GET", [key]));
           await waitForValkeyTime(first, bookedTail - intervalMs);
           release.resolve(undefined);
-          await Promise.all(sleepers.map(({ pending }) => pending));
+          await Promise.all(sleepers.map(async ({ pending }) => await pending));
           expect(
-            sleepers.map(({ waits: times }) => times.length).toSorted(),
+            sleepers
+              .map(({ waits: times }) => times.length)
+              .toSorted((left, right) => left - right),
           ).toEqual([1, 2]);
         } finally {
           release.resolve(undefined);
-          await Promise.all(sleepers.map(({ pending }) => pending));
+          await Promise.all(sleepers.map(async ({ pending }) => await pending));
         }
       });
     });
@@ -691,7 +693,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 sleep.wake();
               }
             }
-            await Promise.allSettled(workers.map(({ task }) => task));
+            await Promise.allSettled(
+              workers.map(async ({ task }) => await task),
+            );
           }
         });
       },

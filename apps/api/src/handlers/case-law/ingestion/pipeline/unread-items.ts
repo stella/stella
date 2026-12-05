@@ -22,6 +22,7 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  type CrawlDeferredPart,
   type CrawlPartRetryListing,
   type IngestionResult,
   type PageUnreadListedItem,
@@ -37,6 +38,7 @@ import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   READ_OUTCOME_METADATA_KEY,
   type StoredReadOutcome,
@@ -57,11 +59,13 @@ export const crawlPartRetryOwner = ({
   sourceId,
   sourceLease,
   revisionOf,
+  revisionCompatibility,
 }: {
   scopedDb: IngestionScopedDb;
   sourceId: SafeId<"caseLawSource">;
   sourceLease: CaseLawSourceIngestionLease;
   revisionOf: SourceReconciliation["revisionOf"];
+  revisionCompatibility: SourceReconciliation["revisionCompatibility"];
 }) => ({
   refresh: async (items: readonly CrawlPartRetryListing[]) => {
     await sourceLease.beforeDatabaseMark();
@@ -70,6 +74,7 @@ export const crawlPartRetryOwner = ({
       sourceId,
       leaseToken: sourceLease.leaseToken,
       revisionOf,
+      revisionCompatibility,
       now: listedAt,
       listingObservedAt: listedAt,
       items,
@@ -87,19 +92,24 @@ export const crawlPartRetryOwner = ({
     }
     return refreshed.trackedIdentityKeys;
   },
-  record: async (item: CrawlPartRetryListing, observedAt: Date) => {
+  record: async (
+    { countsAttempt, ...item }: CrawlDeferredPart,
+    observedAt: Date,
+  ) => {
     await sourceLease.beforeDatabaseMark();
     const parked = await parkReconciliationItem(scopedDb, {
       ...item,
       sourceId,
       leaseToken: sourceLease.leaseToken,
       revisionOf,
+      revisionCompatibility,
       now: observedAt,
       listingObservedAt: observedAt,
       errorTag: RECONCILIATION_PART_RETRY.PENDING,
-      retryKind: "initial-pending-part",
+      retryKind: countsAttempt ? "pending-part" : "unsettled-part",
+      freshListing: true,
     });
-    return parked.outcome === "recorded";
+    return parked.outcome !== "lease-lost";
   },
 });
 
@@ -269,22 +279,29 @@ const writeSourceReadState = async ({
     value === null
       ? sql`coalesce(${caseLawSources.config}, '{}'::jsonb) - ${key}::text`
       : sql`jsonb_set(coalesce(${caseLawSources.config}, '{}'::jsonb), ${`{${key}}`}::text[], ${JSON.stringify(value)}::text::jsonb)`;
-  const written = await scopedDb(
-    async (tx) =>
-      // audit: skip — public case-law corpus bookkeeping, no workspace data
-      await tx
-        .update(caseLawSources)
-        .set({ config })
-        .where(
-          and(
-            eq(caseLawSources.id, sourceId),
-            eq(caseLawSources.ingestionLeaseToken, leaseToken),
-            sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
-          ),
-        )
-        .returning({ id: caseLawSources.id }),
+  const lease = and(
+    eq(caseLawSources.id, sourceId),
+    eq(caseLawSources.ingestionLeaseToken, leaseToken),
+    sql`${caseLawSources.ingestionLeaseExpiresAt} > now()`,
   );
-  return written.length > 0;
+  const write = replayWrite(caseLawSources, { config });
+  return await scopedDb(async (tx) => {
+    // audit: skip — public case-law corpus bookkeeping, no workspace data
+    const written = await tx
+      .update(caseLawSources)
+      .set(write.set)
+      .where(and(write.setWhere, lease))
+      .returning({ id: caseLawSources.id });
+    if (written.length > 0) {
+      return true;
+    }
+    const owned = await tx
+      .select({ id: caseLawSources.id })
+      .from(caseLawSources)
+      .where(lease)
+      .limit(1);
+    return owned.length > 0;
+  });
 };
 
 export const writeUnavailableStreaks = async ({

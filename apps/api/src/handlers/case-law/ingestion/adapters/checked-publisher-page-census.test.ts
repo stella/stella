@@ -667,7 +667,7 @@ const CHECKED_PUBLISHER_PAGES: readonly PageCase[] = [
   enrolledPage(
     "eu-ecj/branch-notice",
     endpoint(/\/resource\/celex\//u),
-    euEcjFixture().buildDecision,
+    euEcjFixture({ allowPendingPart: true }).buildDecision,
     (value) => {
       expect(value).toMatchObject({
         observationDetail: "secondary-pending",

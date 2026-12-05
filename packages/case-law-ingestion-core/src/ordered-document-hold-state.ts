@@ -1,3 +1,4 @@
+// parser-output-unchanged: The saved hold distinguishes secondary surfaces without changing decision projections.
 // parser-output-unchanged: The same hold-state schema is read from a narrower module.
 import * as v from "valibot";
 
@@ -7,8 +8,12 @@ export const ORDERED_DOCUMENT_HOLD_KEY = "orderedDocumentHold";
 
 export const MAX_DOCUMENT_CANARY_SKIPS = 32;
 
+const CANARY_PUBLISHER_PARTS = ["notice", "formex"] as const;
+export type CanaryPublisherPart = (typeof CANARY_PUBLISHER_PARTS)[number];
+
 const holdState = v.object({
   documentId: v.string(),
+  canaryPart: v.optional(v.picklist(CANARY_PUBLISHER_PARTS)),
   marker: heldDocumentMarker,
   canaryAttempted: v.optional(v.boolean()),
   removedCanaryIds: v.optional(

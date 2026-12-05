@@ -1297,7 +1297,7 @@ describe("Slovak detail prefetch dispatch", () => {
               { once: true },
             );
             gateWaiting.resolve(undefined);
-            return await queued.promise;
+            await queued.promise;
           },
         },
         async () => await skCourtsAdapter.fetchPage("backfill:0", {}),

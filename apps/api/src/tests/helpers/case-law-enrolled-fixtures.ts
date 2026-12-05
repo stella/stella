@@ -1502,9 +1502,13 @@ const readGzipText = async (url: URL): Promise<string> =>
  * transport would answer for the fetch instead. It also keeps the
  * publisher's five-hundred-millisecond gate out of every run.
  */
-export const euEcjFixture = (
+export const euEcjFixture = ({
   documentUrl = new URL(`${EU_ECJ_CELEX}.en.html.gz`, EU_ECJ_PARSER_FIXTURES),
-): EnrolledAdapterFixture => {
+  allowPendingPart = false,
+}: {
+  documentUrl?: URL;
+  allowPendingPart?: boolean;
+} = {}): EnrolledAdapterFixture => {
   const rawFieldValues: Record<string, unknown> = {};
   return {
     rawFieldValues,
@@ -1569,6 +1573,15 @@ export const euEcjFixture = (
             language: "EN",
           }),
       );
+      if (
+        !allowPendingPart &&
+        (built.type === "built" || built.type === "detail-unavailable") &&
+        built.pendingPart !== undefined
+      ) {
+        // This driver promises a complete decision. Preserve the adapter's
+        // typed failure when it returns a usable primary with a pending part.
+        return await Promise.reject(built.pendingPart.failure);
+      }
       if (built.type !== "built") {
         return panic(`eu-ecj fixture did not build: ${built.type}`);
       }

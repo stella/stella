@@ -29,7 +29,10 @@ import {
   LISTING_DOCUMENT_IDENTITY_KEY_PREFIX,
   listingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { ReconciliationBuildOutcome } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  ReconciliationBuildOutcome,
+  SourceReconciliation,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "@stll/case-law-ingestion-core/read-outcome";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { DAY_IN_MS } from "@stll/time";
@@ -61,7 +64,10 @@ import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { escapeLike } from "@/api/lib/escape-like";
 import { logger } from "@/api/lib/observability/logger";
 
-import { fingerprintReconciliationPayload } from "./reconciliation-payload";
+import {
+  fingerprintReconciliationPayload,
+  matchesReconciliationRevision,
+} from "./reconciliation-payload";
 
 type ReconciliationLease = {
   sourceId: SafeId<"caseLawSource">;
@@ -209,16 +215,22 @@ export type ParkedReconciliationItem = {
   lastError: string | null;
 };
 
-type ReconciliationRevision = {
-  revisionOf: (payload: unknown) => unknown;
-};
+type ReconciliationRevision = Pick<
+  SourceReconciliation,
+  "revisionOf" | "revisionCompatibility"
+>;
 
 export const RECONCILIATION_PART_RETRY = {
+  HELD: "part-read-held",
   PENDING: "part-unavailable",
   EXHAUSTED: "part-retry-exhausted",
 } as const;
 
 const PART_RETRY_TAGS = Object.values(RECONCILIATION_PART_RETRY);
+
+export const isActiveReconciliationPartRetry = (tag: string | null): boolean =>
+  tag === RECONCILIATION_PART_RETRY.PENDING ||
+  tag === RECONCILIATION_PART_RETRY.HELD;
 
 /** The retry row owns pending-part reads until reconciliation settles it. */
 export const reconciliationOwnsPart = (
@@ -269,17 +281,76 @@ export type ParkReconciliationItemInput = ReconciliationLease &
     payload: unknown;
     /** An `errorTag`, never a raw message. */
     errorTag: string;
-    retryKind?: "pending-part" | "initial-pending-part";
+    retryKind?: "pending-part" | "unsettled-part" | undefined;
+    freshListing?: true;
     now: Date;
     listingObservedAt?: Date | undefined;
   };
 
 export type ParkReconciliationItemResult =
-  | { outcome: "superseded" }
+  | { outcome: "lease-lost" }
+  | { outcome: "revision-mismatch" }
   | { outcome: "recorded"; status: ReconciliationItemStatus; attempts: number };
 
 export type ReconciliationMutationOutcome = {
   outcome: "recorded" | "superseded";
+};
+
+type ParkedAttemptOptions = Pick<
+  ParkReconciliationItemInput,
+  "now" | "errorTag" | "retryKind"
+> & {
+  previous: { attempts: number; lastError: string | null } | undefined;
+};
+
+const planParkedAttempt = ({
+  previous,
+  errorTag,
+  retryKind,
+  now,
+}: ParkedAttemptOptions) => {
+  const alreadyOwnsPart = isActiveReconciliationPartRetry(
+    previous?.lastError ?? null,
+  );
+  const ownsPart = alreadyOwnsPart || retryKind !== undefined;
+  const previousAttempts =
+    !ownsPart || alreadyOwnsPart ? (previous?.attempts ?? 0) : 0;
+  const spentAttempt = !ownsPart || retryKind === "pending-part";
+  const attempts = spentAttempt ? previousAttempts + 1 : previousAttempts;
+  // The crawl meets this identity again only on a fresh listing. A changed
+  // revision reactivates it; only the retry worker spends remaining attempts.
+  const becameTerminal =
+    ownsPart && spentAttempt && attempts >= UNAVAILABLE_CYCLES_BEFORE_MARKING;
+  const status = becameTerminal
+    ? RECONCILIATION_ITEM_STATUS.TERMINAL
+    : RECONCILIATION_ITEM_STATUS.PARKED;
+  const nextAttemptAt = becameTerminal
+    ? null
+    : reconciliationSchedule({ attempts: Math.max(1, attempts), now });
+  const partRetryTag =
+    spentAttempt || previous?.lastError === RECONCILIATION_PART_RETRY.PENDING
+      ? RECONCILIATION_PART_RETRY.PENDING
+      : RECONCILIATION_PART_RETRY.HELD;
+  const activeRetryTag = ownsPart ? partRetryTag : errorTag;
+  const lastError = becameTerminal
+    ? RECONCILIATION_PART_RETRY.EXHAUSTED
+    : activeRetryTag;
+  return { status, attempts, nextAttemptAt, lastError, becameTerminal };
+};
+
+const mayReplaceParkedRevision = ({
+  current,
+  observed,
+  freshListing,
+}: {
+  current?: Date | null | undefined;
+  observed?: Date | undefined;
+  freshListing?: true | undefined;
+}): boolean => {
+  if (freshListing !== true || observed === undefined) {
+    return false;
+  }
+  return current === undefined || current === null || observed >= current;
 };
 
 /**
@@ -301,8 +372,10 @@ export const parkReconciliationItem = async (
     identityKey,
     payload,
     revisionOf,
+    revisionCompatibility,
     errorTag,
     retryKind,
+    freshListing,
     now,
     listingObservedAt,
   }: ParkReconciliationItemInput,
@@ -310,59 +383,51 @@ export const parkReconciliationItem = async (
   const payloadHash = fingerprintReconciliationPayload(revisionOf(payload));
   const result = await scopedDb(async (tx) => {
     if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
-      return { outcome: "superseded" as const };
+      return { outcome: "lease-lost" as const };
     }
     const existing = await lockCaseLawReconciliationItem({
       tx,
       items: caseLawReconciliationItems,
       sourceId,
       identityKey,
+      includeStoredPayload: revisionCompatibility !== undefined,
     });
 
+    const sameRevision =
+      existing === undefined ||
+      matchesReconciliationRevision(
+        { revisionOf, revisionCompatibility },
+        existing,
+        { payload, hash: payloadHash },
+      );
     if (
-      existing !== undefined &&
-      (existing.payloadHash ??
-        fingerprintReconciliationPayload(revisionOf(existing.payload))) !==
-        payloadHash
+      !sameRevision &&
+      !mayReplaceParkedRevision({
+        current: existing?.listingObservedAt,
+        observed: listingObservedAt,
+        freshListing,
+      })
     ) {
-      return { outcome: "superseded" as const };
+      return { outcome: "revision-mismatch" as const };
     }
-    // Historical terminal dispositions require an explicit operator reset or
-    // a changed listing revision; an in-flight failure must not reopen them.
+    const previous = sameRevision ? existing : undefined;
+    // A terminal revision stays settled, and the crawl does not spend the
+    // retry worker's remaining attempts on the same listing again.
     if (
-      existing !== undefined &&
-      (existing.status === RECONCILIATION_ITEM_STATUS.TERMINAL ||
-        (retryKind === "initial-pending-part" &&
-          existing.lastError === RECONCILIATION_PART_RETRY.PENDING))
+      previous !== undefined &&
+      (previous.status === RECONCILIATION_ITEM_STATUS.TERMINAL ||
+        (freshListing &&
+          previous.lastError === RECONCILIATION_PART_RETRY.PENDING))
     ) {
       return {
         outcome: "recorded" as const,
-        status: existing.status,
-        attempts: existing.attempts,
+        status: previous.status,
+        attempts: previous.attempts,
         becameTerminal: false,
       };
     }
-    const alreadyOwnsPart =
-      existing?.lastError === RECONCILIATION_PART_RETRY.PENDING;
-    const ownsPart = alreadyOwnsPart || retryKind !== undefined;
-    const attempts =
-      (!ownsPart || alreadyOwnsPart ? (existing?.attempts ?? 0) : 0) + 1;
-    // The crawl meets this identity again only on a fresh listing. A changed
-    // revision reactivates it; only the retry worker spends remaining attempts.
-    const becameTerminal =
-      ownsPart && attempts >= UNAVAILABLE_CYCLES_BEFORE_MARKING;
-    const status = becameTerminal
-      ? RECONCILIATION_ITEM_STATUS.TERMINAL
-      : RECONCILIATION_ITEM_STATUS.PARKED;
-    const nextAttemptAt = becameTerminal
-      ? null
-      : reconciliationSchedule({ attempts, now });
-    const activeRetryTag = ownsPart
-      ? RECONCILIATION_PART_RETRY.PENDING
-      : errorTag;
-    const lastError = becameTerminal
-      ? RECONCILIATION_PART_RETRY.EXHAUSTED
-      : activeRetryTag;
+    const { status, attempts, nextAttemptAt, lastError, becameTerminal } =
+      planParkedAttempt({ previous, errorTag, retryKind, now });
 
     const write = replayWrite(caseLawReconciliationItems, {
       // A later listing may place the same decision in another slice;
@@ -411,7 +476,7 @@ export const parkReconciliationItem = async (
       })
       .returning({ id: caseLawReconciliationItems.id });
     if (written.length === 0) {
-      return { outcome: "superseded" as const };
+      return { outcome: "revision-mismatch" as const };
     }
 
     return {
@@ -422,7 +487,7 @@ export const parkReconciliationItem = async (
     };
   });
 
-  if (result.outcome === "superseded") {
+  if (result.outcome !== "recorded") {
     return result;
   }
 
@@ -471,6 +536,7 @@ export const retireReconciliationItem = async (
     identityKey,
     payload,
     revisionOf,
+    revisionCompatibility,
     errorTag,
     now,
     listingObservedAt,
@@ -481,29 +547,21 @@ export const retireReconciliationItem = async (
     if (!(await hasReconciliationLease(tx, { sourceId, leaseToken }))) {
       return { outcome: "superseded" as const };
     }
-    const existing = (
-      await tx
-        .select({
-          status: caseLawReconciliationItems.status,
-          payload: sql<unknown>`CASE WHEN ${caseLawReconciliationItems.payloadHash} IS NULL THEN ${caseLawReconciliationItems.payload} ELSE NULL END`,
-          payloadHash: caseLawReconciliationItems.payloadHash,
-        })
-        .from(caseLawReconciliationItems)
-        .where(
-          and(
-            eq(caseLawReconciliationItems.sourceId, sourceId),
-            eq(caseLawReconciliationItems.identityKey, identityKey),
-          ),
-        )
-        .for("update")
-        .limit(1)
-    ).at(0);
+    const existing = await lockCaseLawReconciliationItem({
+      tx,
+      items: caseLawReconciliationItems,
+      sourceId,
+      identityKey,
+      includeStoredPayload: revisionCompatibility !== undefined,
+    });
 
     if (
       existing !== undefined &&
-      (existing.payloadHash ??
-        fingerprintReconciliationPayload(revisionOf(existing.payload))) !==
-        payloadHash
+      !matchesReconciliationRevision(
+        { revisionOf, revisionCompatibility },
+        existing,
+        { payload, hash: payloadHash },
+      )
     ) {
       return { outcome: "superseded" as const };
     }
@@ -833,6 +891,7 @@ export const refreshTrackedReconciliationItems = async (
     leaseToken,
     items,
     revisionOf,
+    revisionCompatibility,
     now,
     listingObservedAt,
     onlyDeferredParts,
@@ -852,6 +911,7 @@ export const refreshTrackedReconciliationItems = async (
         items: caseLawReconciliationItems,
         sourceId,
         incoming: page,
+        includeStoredPayload: revisionCompatibility !== undefined,
         ...(onlyDeferredParts ? { eligibleErrors: PART_RETRY_TAGS } : {}),
       });
       const updates = [];
@@ -870,18 +930,21 @@ export const refreshTrackedReconciliationItems = async (
         const payloadHash = fingerprintReconciliationPayload(
           revisionOf(item.payload),
         );
-        // Every selected identity stays tracked. This branch owns only writes.
+        const changed = !matchesReconciliationRevision(
+          { revisionOf, revisionCompatibility },
+          row,
+          { payload: item.payload, hash: payloadHash },
+        );
+        // Retain a compatible legacy hash until the publisher's payload or
+        // slice gives us a reason to write the row again.
         if (
           rehomed ||
-          row.payloadHash !== payloadHash ||
-          row.rawPayloadChanged
+          changed ||
+          row.rawPayloadChanged ||
+          (revisionCompatibility === undefined && row.payloadHash === null)
         ) {
-          const changed =
-            (row.payloadHash ??
-              fingerprintReconciliationPayload(revisionOf(row.payload))) !==
-            payloadHash;
           const deferredPart =
-            row.lastError === RECONCILIATION_PART_RETRY.PENDING ||
+            isActiveReconciliationPartRetry(row.lastError) ||
             row.lastError === RECONCILIATION_PART_RETRY.EXHAUSTED;
           const revived =
             changed &&
@@ -956,9 +1019,17 @@ export const refreshTrackedReconciliationItems = async (
           };
         }
       }
+      const refreshedSet = new Set(refreshed);
       return {
         outcome: "refreshed" as const,
-        tracked: rows.map(({ identityKey }) => identityKey),
+        tracked: rows
+          .filter(
+            ({ lastError, identityKey }) =>
+              !onlyDeferredParts ||
+              lastError !== RECONCILIATION_PART_RETRY.HELD ||
+              refreshedSet.has(identityKey),
+          )
+          .map(({ identityKey }) => identityKey),
         refreshed,
         accountedByOwner,
       };

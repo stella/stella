@@ -193,8 +193,6 @@ const protectFailureEvidenceTx = async (
     }
     if (
       row.errorType === INGESTION_PARK_KIND.UNREAD_DETAIL &&
-      row.observationOrder !== undefined &&
-      row.observationOrder !== null &&
       (await unreadDetailWasSupersededTx(
         tx,
         row.sourceId,

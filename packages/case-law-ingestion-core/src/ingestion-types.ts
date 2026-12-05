@@ -60,7 +60,10 @@ import {
 } from "./document-stage-observation";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { isIngestionRecord } from "./internal-helpers";
-import type { OrderedDocumentHoldState } from "./ordered-document-hold-state";
+import type {
+  CanaryPublisherPart,
+  OrderedDocumentHoldState,
+} from "./ordered-document-hold-state";
 import type { ObservationDetail } from "./partial-observation";
 import {
   type PlainText,
@@ -674,6 +677,10 @@ export type CrawlPartRetryListing = {
   readonly payload: unknown;
 };
 
+export type CrawlDeferredPart = CrawlPartRetryListing & {
+  countsAttempt: boolean;
+};
+
 export type RefreshCrawlPartRetries = (
   listing: readonly CrawlPartRetryListing[],
 ) => Promise<ReadonlySet<string>>;
@@ -702,7 +709,7 @@ export type SyncPage = {
    */
   unreadItems?: readonly PageUnreadListedItem[] | undefined;
   /** One failed part whose revision the reconciliation retry owner tracks. */
-  deferredPart?: CrawlPartRetryListing;
+  deferredPart?: CrawlDeferredPart;
   /** Position before the unread row once the prefix has been applied. */
   unreadItemsHoldCursor?: string | undefined;
   /** One held listing position awaiting a complete document or a canary read. */
@@ -1330,13 +1337,20 @@ export type ReconciliationSlicePageOptions = {
  * written: a detail-less row would make the identity held and take the
  * document out of every later reconciliation.
  */
+export type PendingReconciliationPart = {
+  part: CanaryPublisherPart;
+  failure: AdapterFetchError;
+  outcome: StoredReadUnavailable;
+  countsAttempt: boolean;
+};
+
 export type ReconciliationBuildOutcome =
   | {
       type: "built";
       decision: IngestionResult;
       /** The listed record still exists, but the publisher withdrew its document. */
       permanentlyUnavailable?: true;
-      pendingPart?: StoredReadUnavailable;
+      pendingPart?: PendingReconciliationPart;
       /**
        * Rows of their own the publisher states on the same page (the court
        * rulings attached to a decision), written after the decision.
@@ -1348,7 +1362,7 @@ export type ReconciliationBuildOutcome =
   | {
       type: "detail-unavailable";
       permanentlyUnavailable?: true;
-      pendingPart?: StoredReadUnavailable;
+      pendingPart?: PendingReconciliationPart;
     };
 
 /**
@@ -1524,6 +1538,13 @@ export type SourceRecapture = {
  * The capability that makes a source reconcilable: the publisher can be asked
  * what it holds for a slice, independently of the cursor the crawl advanced.
  */
+export type ReconciliationRevisionCompatibility = {
+  /** Projection used to verify a stored fingerprint before consulting its old payload. */
+  previousRevisionOf: (payload: unknown) => unknown;
+  /** Compare only the fields the stored revision actually observed. */
+  comparableRevisionOf?: (payload: unknown, storedPayload: unknown) => unknown;
+};
+
 export type SourceReconciliation = SourceSliceWalk & {
   /** Present where rows stored without a listing can be upgraded from it. */
   recapture?: SourceRecapture | undefined;
@@ -1532,6 +1553,7 @@ export type SourceReconciliation = SourceSliceWalk & {
    * Classify each new payload field as content/identity (include it) or traversal/repair metadata (exclude it).
    */
   revisionOf: (payload: unknown) => unknown;
+  revisionCompatibility?: ReconciliationRevisionCompatibility | undefined;
   /**
    * Whether a stored row counts as held only when it carries the document,
    * and not when it carries the listing metadata alone.

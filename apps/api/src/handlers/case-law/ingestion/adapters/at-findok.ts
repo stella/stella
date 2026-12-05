@@ -1707,6 +1707,32 @@ const buildFindokPageItems = async ({
   return out;
 };
 
+const legacyFindokListingRevision = (payload: unknown) => {
+  if (!isRecord(payload) || !isRecord(payload["item"])) {
+    return null;
+  }
+  const item = payload["item"];
+  return {
+    collection: payload["collection"],
+    content: {
+      type: item["type"],
+      appdat: item["appdat"],
+      behoerde: item["behoerde"],
+      dokumentId: item["dokumentId"],
+      dokumenttyp: item["dokumenttyp"],
+      gueltig: item["gueltig"],
+      gueltigAb: item["gueltigAb"],
+      gz: item["gz"],
+      inFindokSeitDate: item["inFindokSeitDate"],
+      pathPdf: item["pathPdf"],
+      pathZip: item["pathZip"],
+      stammNr: item["stammNr"],
+      titel: item["titel"],
+      reason: item["reason"],
+    },
+  };
+};
+
 // Manifest row content excludes snapshot generation, traversal coordinates, and repair aliases.
 const findokListingRevision = (payload: unknown) => {
   const listing = parseListingPayload(payload);
@@ -1958,6 +1984,9 @@ export const createAtFindokAdapter = (
 
     reconciliation: {
       revisionOf: findokListingRevision,
+      revisionCompatibility: {
+        previousRevisionOf: legacyFindokListingRevision,
+      },
       heldRequiresDetail: true,
       identityOfStoredListing: (raw) =>
         payloadOfStoredListing(raw)?.item.dokumentId,

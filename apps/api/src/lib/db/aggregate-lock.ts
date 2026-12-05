@@ -3015,11 +3015,13 @@ export const lockCaseLawReconciliationItem = async ({
   items,
   sourceId,
   identityKey,
+  includeStoredPayload,
 }: {
   tx: Pick<Transaction, "select">;
   items: typeof caseLawReconciliationItems;
   sourceId: SafeId<"caseLawSource">;
   identityKey: string;
+  includeStoredPayload: boolean;
 }) =>
   (
     await tx
@@ -3027,8 +3029,9 @@ export const lockCaseLawReconciliationItem = async ({
         attempts: items.attempts,
         status: items.status,
         lastError: items.lastError,
-        payload: sql<unknown>`CASE WHEN ${items.payloadHash} IS NULL THEN ${items.payload} ELSE NULL END`,
+        payload: sql<unknown>`CASE WHEN ${includeStoredPayload} OR ${items.payloadHash} IS NULL THEN ${items.payload} ELSE NULL END`,
         payloadHash: items.payloadHash,
+        listingObservedAt: items.listingObservedAt,
       })
       .from(items)
       .where(
@@ -3045,12 +3048,14 @@ export const lockCaseLawReconciliationListings = async ({
   sourceId,
   incoming,
   eligibleErrors,
+  includeStoredPayload,
 }: {
   tx: Pick<Transaction, "select">;
   items: typeof caseLawReconciliationItems;
   sourceId: SafeId<"caseLawSource">;
   incoming: readonly { identityKey: string; payload: unknown }[];
   eligibleErrors?: readonly string[];
+  includeStoredPayload: boolean;
 }) =>
   await tx
     .select({
@@ -3062,7 +3067,7 @@ export const lockCaseLawReconciliationListings = async ({
       revivalCount: items.revivalCount,
       payloadHash: items.payloadHash,
       rawPayloadChanged: sql<boolean>`${items.payload} IS DISTINCT FROM incoming.payload`,
-      payload: sql<unknown>`CASE WHEN ${items.payloadHash} IS NULL THEN ${items.payload} ELSE NULL END`,
+      payload: sql<unknown>`CASE WHEN ${includeStoredPayload} OR ${items.payloadHash} IS NULL THEN ${items.payload} ELSE NULL END`,
     })
     .from(items)
     .innerJoin(
