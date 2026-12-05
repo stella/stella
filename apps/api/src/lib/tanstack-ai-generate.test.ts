@@ -5654,16 +5654,15 @@ describe("a model request's failure is recorded once, after its last send", () =
     expect(failureKinds()).toEqual(["output_invalid"]);
   });
 
-  // The streamed answer breaks its schema and the provider then stalls: the
-  // run is still read to its end, so usage it reports later is metered, and
-  // the request's deadline bounds that read. The request ends once, at the
-  // deadline, and nothing is recorded after.
-  test("a streamed answer that breaks its schema, then stalls, ends its request once at its deadline", async () => {
+  // The streamed answer breaks its schema and the provider would then
+  // stall: the request fails as invalid output as the answer arrives,
+  // without reading on, and records nothing more when its signal fires.
+  test("a streamed answer that breaks its schema fails its request as it arrives", async () => {
     const family = requestAnalytics();
     const controller = new AbortController();
     const raw = JSON.stringify({ answer: 3 });
-    const stalled = Promise.withResolvers<undefined>();
-    const outcome = settle(async () => {
+    const reads = { pastAnswer: false };
+    const outcome = await settle(async () => {
       for await (const _event of streamTanStackObjectForTask({
         ...TEXT_REQUEST,
         abortSignal: controller.signal,
@@ -5678,26 +5677,23 @@ describe("a model request's failure is recorded once, after its last send", () =
               name: "structured-output.complete",
               value: { object: { answer: 3 }, raw },
             } satisfies StreamChunk;
-            stalled.resolve(undefined);
+            reads.pastAnswer = true;
             await untilAborted(signal);
           }),
       })) {
         // Read the stream to its end.
       }
     });
-
-    await stalled.promise;
-    expect(requestEvents()).toEqual([]);
-    controller.abort(deadlineReason());
-    family.captureError(failureOf(await outcome));
+    family.captureError(failureOf(outcome));
     const ended = requestEvents();
+    controller.abort(deadlineReason());
     // Anything the run still settles is promise work only.
     await new Promise((resolve) => {
       setImmediate(resolve);
     });
 
-    // The deadline cut the run it read: the request failed past its
-    // deadline, after its one send, whose call is recorded once.
+    expect(failureOf(outcome)).toBeInstanceOf(ModelOutputInvalidError);
+    expect(reads.pastAnswer).toBe(false);
     expect(ended).toEqual([
       {
         event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
@@ -5705,7 +5701,7 @@ describe("a model request's failure is recorded once, after its last send", () =
         attempts: 1,
       },
     ]);
-    expect(failureKinds()).toEqual(["deadline_exceeded"]);
+    expect(failureKinds()).toEqual(["output_invalid"]);
     expect(requestEvents()).toEqual(ended);
     expect(callRecords().map(({ failed }) => failed)).toEqual([true]);
   });

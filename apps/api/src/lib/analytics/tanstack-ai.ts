@@ -927,11 +927,25 @@ const createFamilyMember = (
     send: SendRecord;
   }): RequestEnding => {
     const { outcome } = send;
+    const { request } = attempt;
+    const signal =
+      request.abortSignal?.aborted === true ? request.abortSignal : undefined;
+    // A failure the abort caused ends the request as the abort does; any
+    // other failure (one that merely ended as the signal fired) is its own.
+    const ownFailure =
+      end.type === "threw" &&
+      !(signal !== undefined && abortCaused(end.error, signal));
     if (outcome !== undefined) {
       switch (outcome.type) {
         case "failed":
           return { type: "failed", properties: outcome.properties };
+        // A request that fails while it reads its send (an answer that
+        // breaks its schema) stops reading, which cancels the send: the
+        // request's own failure ended it.
         case "cancelled":
+          if (ownFailure) {
+            break;
+          }
           return { type: "cancelled" };
         case "finished":
           break;
@@ -940,14 +954,9 @@ const createFamilyMember = (
           return panic("Unhandled send outcome");
       }
     }
-    const { request } = attempt;
-    const signal =
-      request.abortSignal?.aborted === true ? request.abortSignal : undefined;
     switch (end.type) {
-      // A failure the abort caused ends the request as the abort does; any
-      // other failure (one that merely ended as the signal fired) is its own.
       case "threw":
-        return signal !== undefined && abortCaused(end.error, signal)
+        return signal !== undefined && !ownFailure
           ? abortEnding(request, signal)
           : {
               type: "failed",

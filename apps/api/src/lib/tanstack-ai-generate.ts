@@ -2593,11 +2593,10 @@ const streamTanStackStructuredOutput = async function* <
         return undefined;
       },
     });
-    // The answer is validated inside its request, as a finish is: one that
-    // breaks the schema fails the request as invalid output once its run has
-    // ended, so the run is not cut short. A Valibot issue can quote the
-    // model's output, so the failure carries a fixed message instead.
-    let rejected: ModelOutputInvalidError | undefined;
+    // The answer is validated inside its request, as it arrives: one that
+    // breaks the schema fails the request as invalid output and stops
+    // reading its run there. A Valibot issue can quote the model's output,
+    // so the failure carries a fixed message instead.
     for await (const chunk of answer) {
       if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
         yield { type: "text", delta: chunk.delta };
@@ -2605,8 +2604,7 @@ const streamTanStackStructuredOutput = async function* <
       }
       const parsed = v.safeParse(outputSchema, chunk.value.object);
       if (!parsed.success) {
-        rejected = new ModelOutputInvalidError({ model });
-        continue;
+        throw new ModelOutputInvalidError({ model });
       }
       yield {
         type: "complete",
@@ -2614,9 +2612,6 @@ const streamTanStackStructuredOutput = async function* <
         raw: chunk.value.raw,
         reasoning: chunk.value.reasoning,
       };
-    }
-    if (rejected !== undefined) {
-      throw rejected;
     }
   };
 
