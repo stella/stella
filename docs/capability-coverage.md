@@ -131,6 +131,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | --- | --- | --- | --- | --- |
 | `contacts.bulk.delete` | write, destructive | stella:contacts_write | — | generic invoke → `stella capability contacts bulk-delete` |
 | `contacts.business-registries.check` | read | stella:read | — | curated tool `check_counterparty` |
+| `contacts.business-registries.energy-licences.list` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-energy-licences-list` |
 | `contacts.business-registries.filings.deliveries.create` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-deliveries-create` |
 | `contacts.business-registries.filings.list` | read | stella:read | — | generic invoke → `stella capability contacts business-registries-filings-list` |
 | `contacts.business-registries.lookup` | read | stella:read | — | curated tool `lookup_business_registry` |

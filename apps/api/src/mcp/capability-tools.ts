@@ -123,6 +123,7 @@ import {
   structuredEgressPlan,
   structuredErrorResult,
   untypedStructuredEgressPlan,
+  upstreamUnavailableGuidance,
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
 import { resolveUploadPurposeRequirement } from "@/api/mcp/upload-purpose-gate";
@@ -831,6 +832,16 @@ const mapStatusResponse = (
       hint: MCP_INTERNAL_ERROR_HINT,
     });
   }
+  const declared = {
+    hint:
+      isRecord(responseBody) && typeof responseBody["hint"] === "string"
+        ? responseBody["hint"]
+        : undefined,
+    retryable:
+      isRecord(responseBody) && typeof responseBody["retryable"] === "boolean"
+        ? responseBody["retryable"]
+        : undefined,
+  };
   return structuredErrorResult(
     projectMcpRefusal({
       status: statusCode,
@@ -843,14 +854,9 @@ const mapStatusResponse = (
       attachments: isRecord(responseBody)
         ? responseBody["attachments"]
         : undefined,
-      hint:
-        isRecord(responseBody) && typeof responseBody["hint"] === "string"
-          ? responseBody["hint"]
-          : undefined,
-      retryable:
-        isRecord(responseBody) && typeof responseBody["retryable"] === "boolean"
-          ? responseBody["retryable"]
-          : undefined,
+      ...(code === "upstream_unavailable"
+        ? upstreamUnavailableGuidance(declared)
+        : declared),
       retryAfterMs: retryAfterMsOf(responseBody),
     }),
   );

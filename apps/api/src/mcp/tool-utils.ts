@@ -392,6 +392,30 @@ export const MCP_UPSTREAM_NOT_RETRYABLE_HINT =
   "Don't retry the same request; it fails the same way. Tell the user, and draft a report with prepare_feedback (put the request ID in context.request_id) to send with submit_feedback once the human approves.";
 
 /**
+ * Whether a retry can help an unreachable backing service, and its next step,
+ * for static and capability tools alike. A retry is assumed unless the mapped
+ * error says otherwise; the error's own step wins, and without one the shared
+ * hint matches the retry decision.
+ */
+export const upstreamUnavailableGuidance = ({
+  retryable,
+  hint,
+}: {
+  retryable: boolean | undefined;
+  hint: string | undefined;
+}): { retryable: boolean; hint: string } => {
+  const canRetry = retryable ?? true;
+  return {
+    retryable: canRetry,
+    hint:
+      hint ??
+      (canRetry
+        ? MCP_UPSTREAM_UNAVAILABLE_HINT
+        : MCP_UPSTREAM_NOT_RETRYABLE_HINT),
+  };
+};
+
+/**
  * Preserve the caller's current grants while adding every scope required by an
  * operation. Explicit CLI scopes replace the default consent bundle, so a hint
  * containing only the first missing scope can otherwise create another token
@@ -723,16 +747,13 @@ export const internalFailureResult = (
     });
   }
   if (HandlerError.is(error) && error.code === "upstream_unavailable") {
-    // The mapped error decides whether a retry can help, and the hint says
-    // the same: one that cannot be retried keeps its own next step.
-    const retryable = error.retryable ?? true;
     return structuredErrorResult({
       code: "upstream_unavailable",
       message: error.message,
-      hint: retryable
-        ? MCP_UPSTREAM_UNAVAILABLE_HINT
-        : (error.hint ?? MCP_UPSTREAM_NOT_RETRYABLE_HINT),
-      retryable,
+      ...upstreamUnavailableGuidance({
+        retryable: error.retryable,
+        hint: error.hint,
+      }),
       ...(error.retryAfterMs === undefined
         ? {}
         : { retryAfterMs: error.retryAfterMs }),

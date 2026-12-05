@@ -991,6 +991,17 @@
     "command": [
       "capability",
       "contacts",
+      "business-registries-energy-licences-list"
+    ],
+    "description": "Search the Czech energy licence register by licensed facility: municipality, street or cadastral area (each matched from its start), licence type, status and installed electric or thermal output. Set at least one facility filter; q narrows to one holder. A search matching more licences than one call reads is refused. Look a licence or holder up without a facility filter with lookup_business_registry and registry eru.",
+    "name": "capability:contacts.business-registries.energy-licences.list",
+    "title": "contacts.business-registries.energy-licences.list"
+  },
+  {
+    "access": "read",
+    "command": [
+      "capability",
+      "contacts",
       "business-registries-filings-deliveries-create"
     ],
     "description": "Fetch one Czech Collection of Deeds filing's original attachment as an expiring file delivery. Pass a filing id listed by contacts.business-registries.filings.list; a filing with several attachments answers attachment_required with the choices in attachments. Read more text with read_file_delivery_text; file it into a matter by passing downloadUrl to save_document.",
