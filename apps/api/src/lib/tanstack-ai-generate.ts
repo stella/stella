@@ -1781,26 +1781,6 @@ const guardStructuredOutputBudget = ({
   }
 };
 
-type ParseModelOutputOptions<TSchema extends v.GenericSchema> = {
-  model: ResolvedTanStackTextModel;
-  outputSchema: TSchema;
-  output: unknown;
-};
-
-// A Valibot issue message can quote the received value, which here is model
-// output, so a mismatch surfaces as the fixed-message `ModelOutputInvalidError`.
-const parseModelOutput = <TSchema extends v.GenericSchema>({
-  model,
-  outputSchema,
-  output,
-}: ParseModelOutputOptions<TSchema>): v.InferOutput<TSchema> => {
-  const parsed = v.safeParse(outputSchema, output);
-  if (!parsed.success) {
-    throw new ModelOutputInvalidError({ model });
-  }
-  return parsed.output;
-};
-
 /**
  * The repair turn a structured answer gets when it does not match its schema.
  *
@@ -1956,38 +1936,119 @@ type StructuredOutputRepairTurn = {
   issues: readonly StructuredOutputIssue[];
 };
 
+/** What a structured request answered and the model that answered it. */
+type StructuredRequestOutput = {
+  model: ResolvedTanStackTextModel;
+  output: unknown;
+};
+
 /**
- * Validates a structured answer and, when it does not match, asks the same
+ * A structured request's answer, validated inside its request: one that
+ * breaks the schema failed that request, and `error` is bound to it. The
+ * rejected output stays here, never on the error, so it reaches only the
+ * repair turn.
+ */
+type StructuredAnswer<TOutput> =
+  | { type: "valid"; model: ResolvedTanStackTextModel; value: TOutput }
+  | {
+      type: "invalid";
+      model: ResolvedTanStackTextModel;
+      output: unknown;
+      issues: readonly StructuredOutputIssue[];
+      error: ModelOutputInvalidError;
+    };
+
+type InvalidStructuredOutput = {
+  model: ResolvedTanStackTextModel;
+  output: unknown;
+  issues: readonly StructuredOutputIssue[];
+};
+
+/**
+ * One structured request, its answer validated in its scope like a text
+ * finish (`acceptFinish`): an answer that breaks the schema ends the request
+ * failed as invalid output. A repair or a fallback is a request of its own,
+ * with its own sends and attempts.
+ */
+const answerInRequest = async <TSchema extends v.GenericSchema>({
+  scope,
+  outputSchema,
+  send,
+}: {
+  scope: ProviderRequestScope;
+  outputSchema: TSchema;
+  send: (request: ProviderRequest) => Promise<StructuredRequestOutput>;
+}): Promise<StructuredAnswer<v.InferOutput<TSchema>>> => {
+  const rejected: { output: InvalidStructuredOutput | undefined } = {
+    output: undefined,
+  };
+  const answered = await Result.tryPromise({
+    try: async () =>
+      await withProviderRequest(scope, async (request) => {
+        const { model, output } = await send(request);
+        const parsed = v.safeParse(outputSchema, output);
+        if (parsed.success) {
+          return { model, value: parsed.output };
+        }
+        rejected.output = {
+          model,
+          output,
+          issues: structuredOutputIssues(parsed.issues),
+        };
+        throw new ModelOutputInvalidError({ model });
+      }),
+    catch: (error: unknown) => error,
+  });
+  if (Result.isOk(answered)) {
+    return { type: "valid", ...answered.value };
+  }
+  const invalid = rejected.output;
+  if (
+    invalid !== undefined &&
+    answered.error instanceof ModelOutputInvalidError
+  ) {
+    return {
+      type: "invalid",
+      model: invalid.model,
+      output: invalid.output,
+      issues: invalid.issues,
+      error: answered.error,
+    };
+  }
+  throw answered.error;
+};
+
+/**
+ * Settles a structured answer and, when it does not match, asks the same
  * model once to fix exactly the reported issues (`structuredOutputRepairMessages`).
  * After a failed repair, a role caller can select one approved model for a
  * fresh request. Every answer passes the full schema or fails; nothing is
  * converted, filled in or dropped. All rungs share the deadline and signal.
+ * Each rung is its own request; the failure the caller sees is the last
+ * request's own, bound to it.
  */
-const settleStructuredOutput = async <TSchema extends v.GenericSchema>({
-  model,
-  outputSchema,
-  output,
+const settleStructuredOutput = async <TOutput>({
+  first,
   repair,
   fallback,
   role,
-}: ParseModelOutputOptions<TSchema> & {
-  repair: (turn: StructuredOutputRepairTurn) => Promise<unknown>;
+}: {
+  first: StructuredAnswer<TOutput>;
+  repair: (
+    turn: StructuredOutputRepairTurn,
+  ) => Promise<StructuredAnswer<TOutput>>;
   fallback?:
     | (() => {
         modelId: string;
-        run: () => Promise<{
-          model: ResolvedTanStackTextModel;
-          output: unknown;
-        }>;
+        run: () => Promise<StructuredAnswer<TOutput>>;
       } | null)
     | undefined;
   role: string;
-}): Promise<v.InferOutput<TSchema>> => {
-  const first = v.safeParse(outputSchema, output);
-  if (first.success) {
-    return first.output;
+}): Promise<TOutput> => {
+  if (first.type === "valid") {
+    return first.value;
   }
-  const issues = structuredOutputIssues(first.issues);
+  const { issues, model } = first;
   const report = (outcome: StructuredOutputOutcome) =>
     reportStructuredOutputOutcome({
       outcome,
@@ -1999,40 +2060,38 @@ const settleStructuredOutput = async <TSchema extends v.GenericSchema>({
   // A repair call that is cancelled, times out or fails at the provider still
   // counts as a tried repair; its own error is what the caller sees.
   const repaired = await Result.tryPromise({
-    try: async () => await repair({ invalidOutput: output, issues }),
+    try: async () => await repair({ invalidOutput: first.output, issues }),
     catch: (error: unknown) => error,
   });
-  // A repair the caller refused before it was sent was never tried.
-  if (
-    Result.isError(repaired) &&
-    repaired.error instanceof DispatchRefusedError
-  ) {
-    throw repaired.error;
-  }
-  if (
-    Result.isError(repaired) &&
-    !(repaired.error instanceof ModelOutputInvalidError)
-  ) {
-    report({ type: "failed", rung: "repair_failed" });
-    throw repaired.error;
-  }
-  if (Result.isOk(repaired)) {
-    const second = v.safeParse(outputSchema, repaired.value);
-    if (second.success) {
-      report({ type: "ok", rung: STRUCTURED_OUTPUT_RUNG.MODEL_REPAIR });
-      return second.output;
+  // A repair the caller refused before it was sent was never tried; one the
+  // provider reported unusable failed as invalid output, like an answer its
+  // request rejected.
+  let repairFailure: ModelOutputInvalidError;
+  if (Result.isError(repaired)) {
+    if (repaired.error instanceof DispatchRefusedError) {
+      throw repaired.error;
     }
+    if (!(repaired.error instanceof ModelOutputInvalidError)) {
+      report({ type: "failed", rung: "repair_failed" });
+      throw repaired.error;
+    }
+    repairFailure = repaired.error;
+  } else if (repaired.value.type === "valid") {
+    report({ type: "ok", rung: STRUCTURED_OUTPUT_RUNG.MODEL_REPAIR });
+    return repaired.value.value;
+  } else {
+    repairFailure = repaired.value.error;
   }
   // Callers that own their adapter (chat-object) have no organization/role
   // resolution context. Only the role entry can choose an approved fallback.
   if (fallback === undefined) {
     report({ type: "failed", rung: "output_invalid" });
-    throw new ModelOutputInvalidError({ model });
+    throw repairFailure;
   }
   const candidate = fallback();
   if (candidate === null) {
     report({ type: "failed", rung: STRUCTURED_OUTPUT_RUNG.FALLBACK_SKIPPED });
-    throw new ModelOutputInvalidError({ model });
+    throw repairFailure;
   }
   const attempted = await Result.tryPromise({
     try: candidate.run,
@@ -2052,16 +2111,15 @@ const settleStructuredOutput = async <TSchema extends v.GenericSchema>({
     });
     throw attempted.error;
   }
-  const final = v.safeParse(outputSchema, attempted.value.output);
   report({
-    type: final.success ? "ok" : "failed",
+    type: attempted.value.type === "valid" ? "ok" : "failed",
     rung: STRUCTURED_OUTPUT_RUNG.FALLBACK_MODEL,
     fallbackModelId: candidate.modelId,
   });
-  if (!final.success) {
-    throw new ModelOutputInvalidError({ model: attempted.value.model });
+  if (attempted.value.type === "invalid") {
+    throw attempted.value.error;
   }
-  return final.output;
+  return attempted.value.value;
 };
 
 /**
@@ -2199,25 +2257,27 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
     return generated.value;
   };
   // One model request: its scope opens before its model resolves, so it
-  // records the request's end however it ends.
+  // records the request's end however it ends, and its answer is validated
+  // inside it.
   const sendRequest = async (
     messages: GuardedModelMessages<ModelMessage[]>,
     resolveModel: () => Promise<ResolvedTanStackTextModel>,
-  ): Promise<{ model: ResolvedTanStackTextModel; output: unknown }> =>
-    await withProviderRequest(
-      providerRequestScope({
+  ) =>
+    await answerInRequest({
+      scope: providerRequestScope({
         abortSignal: abortController?.signal,
         analytics: options.analytics,
         generation: options.generation,
       }),
-      async (request) => {
+      outputSchema,
+      send: async (request) => {
         const requestModel = await resolveModel();
         return {
           model: requestModel,
           output: await run(messages, requestModel, request),
         };
       },
-    );
+    });
   const first = await sendRequest(
     requestMessages,
     async () => await resolveDispatchModel(options, abortSignal),
@@ -2225,24 +2285,20 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
   const { model } = first;
 
   return await settleStructuredOutput({
-    model,
-    outputSchema,
-    output: first.output,
+    first,
     // The repair turn carries model output, so the whole list is guarded
     // again rather than appended to the already guarded one.
     repair: async (turn) =>
-      (
-        await sendRequest(
-          guardModelMessages({
-            messages: structuredOutputRepairMessages({
-              ...turn,
-              messages: messagesFromInput(options),
-            }),
-            workspaceIds: options.tenantWorkspaceIds,
+      await sendRequest(
+        guardModelMessages({
+          messages: structuredOutputRepairMessages({
+            ...turn,
+            messages: messagesFromInput(options),
           }),
-          async () => await Promise.resolve(model),
-        )
-      ).output,
+          workspaceIds: options.tenantWorkspaceIds,
+        }),
+        async () => await Promise.resolve(model),
+      ),
     fallback: () => {
       const modelId = getStructuredOutputFallbackModelId({
         ...options,
@@ -2363,6 +2419,16 @@ const streamChatObjectWithManagedErrors = async function* (
   }
 };
 
+/** A structured request's text, and its answer once validated inside it. */
+type StructuredRequestChunk<TOutput> =
+  | { type: "text"; delta: string }
+  | {
+      type: "complete";
+      object: TOutput;
+      raw: string;
+      reasoning: string | undefined;
+    };
+
 const streamTanStackStructuredOutput = async function* <
   TSchema extends v.GenericSchema,
 >({
@@ -2397,15 +2463,12 @@ const streamTanStackStructuredOutput = async function* <
   const threadId = Bun.randomUUIDv7();
   let completed = false;
   let rawJson = "";
-  // Set once the request's model resolves, before its first chunk.
-  const resolved: { model: ResolvedTanStackTextModel | undefined } = {
-    model: undefined,
-  };
   // The request: its scope opens before its model resolves, so it records
   // the request's end however it ends. Reading its chunks stays outside it.
-  const chunks = async function* (scopeRequest: ProviderRequest) {
+  const chunks = async function* (
+    scopeRequest: ProviderRequest,
+  ): AsyncIterable<StructuredRequestChunk<v.InferOutput<TSchema>>> {
     const model = await resolveModel();
-    resolved.model = model;
     guardStructuredOutputBudget({ model, outputSchema });
     // No repair turn here: the caller has already been shown the partial
     // answer, so a mismatch ends the stream as `ModelOutputInvalidError`.
@@ -2419,7 +2482,7 @@ const streamTanStackStructuredOutput = async function* <
       ),
     );
     const maxOutputTokens = requestedOutputTokens(outputTokens, model);
-    yield* iterateWithStandardServiceTierFallback({
+    const answer = iterateWithStandardServiceTierFallback({
       request: scopeRequest,
       model,
       serviceTier,
@@ -2459,6 +2522,31 @@ const streamTanStackStructuredOutput = async function* <
         return undefined;
       },
     });
+    // The answer is validated inside its request, as a finish is: one that
+    // breaks the schema fails the request as invalid output once its run has
+    // ended, so the run is not cut short. A Valibot issue can quote the
+    // model's output, so the failure carries a fixed message instead.
+    let rejected: ModelOutputInvalidError | undefined;
+    for await (const chunk of answer) {
+      if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
+        yield { type: "text", delta: chunk.delta };
+        continue;
+      }
+      const parsed = v.safeParse(outputSchema, chunk.value.object);
+      if (!parsed.success) {
+        rejected = new ModelOutputInvalidError({ model });
+        continue;
+      }
+      yield {
+        type: "complete",
+        object: parsed.output,
+        raw: chunk.value.raw,
+        reasoning: chunk.value.reasoning,
+      };
+    }
+    if (rejected !== undefined) {
+      throw rejected;
+    }
   };
 
   for await (const chunk of streamProviderRequest(
@@ -2469,10 +2557,7 @@ const streamTanStackStructuredOutput = async function* <
     }),
     chunks,
   )) {
-    if (
-      chunk.type === EventType.TEXT_MESSAGE_CONTENT &&
-      chunk.delta.length > 0
-    ) {
+    if (chunk.type === "text" && chunk.delta.length > 0) {
       rawJson += chunk.delta;
       const partial =
         parseStructuredOutputPartial<v.InferOutput<TSchema>>(rawJson);
@@ -2490,22 +2575,16 @@ const streamTanStackStructuredOutput = async function* <
       continue;
     }
 
-    if (chunk.type !== EventType.CUSTOM) {
+    if (chunk.type !== "complete") {
       continue;
     }
 
     completed = true;
     yield {
       type: "complete",
-      object: parseModelOutput({
-        model: resolved.model ?? panic("A request's chunks follow its model"),
-        outputSchema,
-        output: chunk.value.object,
-      }),
-      raw: chunk.value.raw,
-      ...(chunk.value.reasoning === undefined
-        ? {}
-        : { reasoning: chunk.value.reasoning }),
+      object: chunk.object,
+      raw: chunk.raw,
+      ...(chunk.reasoning === undefined ? {} : { reasoning: chunk.reasoning }),
     };
   }
 
@@ -3309,15 +3388,17 @@ export const generateTanStackChatObject = async <
   const { analytics } = admitted;
   const requestMessages: ChatObjectMessages =
     options.messages ?? panic("A structured chat run needs its messages");
-  const run = async (messages: ChatObjectMessages): Promise<unknown> =>
-    await withProviderRequest(
-      providerRequestScope({
+  const run = async (messages: ChatObjectMessages) =>
+    await answerInRequest({
+      scope: providerRequestScope({
         abortSignal: options.abortController?.signal,
         analytics,
         generation: undefined,
       }),
-      async (scopeRequest) =>
-        await withStandardServiceTierFallback({
+      outputSchema,
+      send: async (scopeRequest) => ({
+        model,
+        output: await withStandardServiceTierFallback({
           request: scopeRequest,
           model,
           // A tool the run called may already have acted when a later request
@@ -3345,11 +3426,10 @@ export const generateTanStackChatObject = async <
             });
           },
         }),
-    );
+      }),
+    });
   return await settleStructuredOutput({
-    model,
-    outputSchema,
-    output: await run(requestMessages),
+    first: await run(requestMessages),
     repair: async (turn) =>
       await run(
         guardModelMessages({

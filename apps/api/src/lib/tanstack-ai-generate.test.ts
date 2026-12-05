@@ -5599,6 +5599,104 @@ describe("a model request's failure is recorded once, after its last send", () =
     },
   );
 
+  // The kinds of the requests' failures, in order.
+  const failureKinds = () =>
+    analytics.events.flatMap((captured) =>
+      captured.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+        ? [captured.properties.failure_kind]
+        : [],
+    );
+
+  // Each structured request validates its own answer: one that breaks the
+  // schema fails that request, and the repair is a request of its own. The
+  // failure the caller sees is the last request's, so its catch adds nothing.
+  test("a structured answer that breaks its schema fails its own request, and the repair's", async () => {
+    const family = requestAnalytics();
+    queueRun(objectRun({ answer: 3 }));
+    queueRun(objectRun({ answer: 4 }));
+
+    const outcome = await settle(
+      async () =>
+        await generateTanStackChatObject({
+          threadId: "test-thread",
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          userId: null,
+          model: testModel,
+          adapter: testModel.adapter,
+          messages: [{ role: "user", content: "Extract the answer." }],
+          outputSchema: v.strictObject({ answer: v.string() }),
+          tenantWorkspaceIds: [],
+          analytics: family.forModel(testModel),
+        }),
+    );
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBeInstanceOf(ModelOutputInvalidError);
+    expect(providerRequests).toHaveLength(2);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    expect(failureKinds()).toEqual(["output_invalid", "output_invalid"]);
+  });
+
+  test("a structured answer its repair fixes fails the first request and completes the repair", async () => {
+    const family = requestAnalytics();
+    queueRun(objectRun({ answer: 3 }));
+    queueRun(objectRun({ answer: "ok" }));
+
+    const object = await generateObjectForTestModel({
+      ...TEXT_REQUEST,
+      outputSchema: v.strictObject({ answer: v.string() }),
+      analytics: family,
+    });
+
+    expect(object).toEqual({ answer: "ok" });
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+      { event: SERVER_ANALYTICS_EVENTS.aiGenerationCompleted, attempts: 1 },
+    ]);
+    expect(failureKinds()).toEqual(["output_invalid"]);
+  });
+
+  test("a streamed structured answer that breaks its schema fails its request once", async () => {
+    const family = requestAnalytics();
+    queueRun(objectRun({ answer: 3 }));
+
+    const outcome = await settle(async () => {
+      for await (const _event of streamObjectForTestModel({
+        ...TEXT_REQUEST,
+        outputSchema: v.strictObject({ answer: v.string() }),
+        analytics: family,
+      })) {
+        // Read the stream to its end.
+      }
+    });
+    family.captureError(failureOf(outcome));
+
+    expect(failureOf(outcome)).toBeInstanceOf(ModelOutputInvalidError);
+    expect(requestEvents()).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        failure_origin: "model_run",
+        attempts: 1,
+      },
+    ]);
+    expect(failureKinds()).toEqual(["output_invalid"]);
+  });
+
   // Work a generation's run schedules can open a request after the
   // deadline: that request is not the generation's, which opened none, so
   // the caller's catch records the generation's one end, however often the
