@@ -85,9 +85,12 @@ export const readChatThreadAuthorshipOnTx = async ({
   const writtenBy = new Set(written.map((row) => row.authorId));
   const unread = [
     ownerUserId,
-    ...[...rewriteOf.values()].flatMap((rewrite) =>
-      rewrite === null || rewrite.editorId === null ? [] : [rewrite.editorId],
-    ),
+    ...[...rewriteOf.values()]
+      .map((rewrite) => rewrite?.editorId)
+      .filter(
+        (editorId): editorId is SafeId<"user"> =>
+          editorId !== null && editorId !== undefined,
+      ),
   ].filter((id) => !writtenBy.has(id));
   const lookedUp =
     unread.length === 0

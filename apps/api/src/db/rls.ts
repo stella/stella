@@ -2447,13 +2447,23 @@ export const chatMessageRevisionPolicies = () => [
   }),
 ];
 
+const chatMessageRewriteTableOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_message_rewrites'::regclass)`;
+
 /**
  * What a rewrite in a shared thread replaced or removed: read as the
  * thread's messages are; inserted only by a writer of the thread who names
- * themself as the editor; never changed or deleted (rows go with their
- * thread).
+ * themself as the editor; never changed or deleted by the request role (rows
+ * go with their thread).
  */
 export const chatMessageRewritePolicies = () => [
+  // Row security is forced on this table, so its owner role (cascades,
+  // repairs, system reads) needs its own policy.
+  p.pgPolicy("chat_message_rewrite_owner", {
+    for: "all",
+    to: "public",
+    using: chatMessageRewriteTableOwnerCheck,
+    withCheck: chatMessageRewriteTableOwnerCheck,
+  }),
   p.pgPolicy("chat_message_rewrite_select", {
     for: "select",
     to: stella,

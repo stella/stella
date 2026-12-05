@@ -34,10 +34,9 @@ CREATE INDEX "chat_message_rewrites_rewrite_idx" ON "chat_message_rewrites" ("re
 CREATE INDEX "chat_message_rewrites_author_idx" ON "chat_message_rewrites" ("author_user_id");--> statement-breakpoint
 CREATE INDEX "chat_message_rewrites_editor_idx" ON "chat_message_rewrites" ("editor_user_id");--> statement-breakpoint
 ALTER TABLE "chat_message_rewrites" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
--- The table owner writes nothing here, so forced row security leaves it no
--- policy of its own.
 ALTER TABLE "chat_message_rewrites" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 GRANT SELECT, INSERT ON TABLE "chat_message_rewrites" TO stella;--> statement-breakpoint
+CREATE POLICY "chat_message_rewrite_owner" ON "chat_message_rewrites" AS PERMISSIVE FOR ALL TO public USING (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_message_rewrites'::regclass)) WITH CHECK (current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_message_rewrites'::regclass));--> statement-breakpoint
 CREATE POLICY "chat_message_rewrite_select" ON "chat_message_rewrites" AS PERMISSIVE FOR SELECT TO "stella" USING ((
   EXISTS (
     SELECT 1 FROM chat_threads ct
