@@ -149,43 +149,15 @@ export { SEARCH_CASE_LAW_PROJECTION } from "./case-law-result-projections";
 // each schema's derived lists to the hand lists they replaced.
 
 /**
- * list_matters, list branch. Source of truth: `handleListMattersTool`
- * (`stella-tools.ts`) — one row per matter plus the opaque page cursor.
+ * What `detail: "full"` adds to the one matter a list_matters page names:
+ * its client, counts, recent entities, linked contacts and members. Source of
+ * truth: `readMatterDetail` (`stella-tools.ts`) composing
+ * `readWorkspaceHandler`, `readOverviewHandler` (avatar URLs stripped at the
+ * handler), and the contact/member card mappers.
  */
-export const LIST_MATTERS_LIST_PROJECTION = v.strictObject({
-  matters: v.array(
-    v.strictObject({
-      // A matter's id IS its workspace id: a matter chat ref.
-      id: chatRef("matter"),
-      name: v.string(),
-      reference: v.string(),
-      status: v.string(),
-      lastActivityAt: v.string(),
-      createdAt: v.string(),
-    }),
-  ),
-  // Opaque base64 cursor (boundary matter id), not UUID-formatted.
-  nextCursor: v.nullable(passthroughId()),
-  // Only on an empty page while the organization has no practice
-  // jurisdictions: how to set them.
-  nextStep: v.optional(v.string()),
-});
-
-/**
- * list_matters, detail branch (one matter's overview). Source of truth:
- * `readMatterOverview` (`stella-tools.ts`) composing `readWorkspaceHandler`,
- * `readOverviewHandler` (avatar URLs stripped at the handler), and the
- * contact/member card mappers.
- */
-export const LIST_MATTERS_DETAIL_PROJECTION = v.strictObject({
+const LIST_MATTERS_DETAIL_PROJECTION = v.strictObject({
+  clientName: v.nullable(v.string()),
   contactsOverflow: v.boolean(),
-  matter: v.strictObject({
-    id: chatRef("matter"),
-    name: v.string(),
-    reference: v.string(),
-    status: v.string(),
-    clientName: v.nullable(v.string()),
-  }),
   overview: v.strictObject({
     entityCount: v.number(),
     documentCount: v.number(),
@@ -194,9 +166,9 @@ export const LIST_MATTERS_DETAIL_PROJECTION = v.strictObject({
       v.strictObject({
         // The overview handler's item field is `entityId`, not `id`
         // (`readOverviewHandler` returns `{ entityId: e.id, ... }`). Every
-        // recent entity belongs to the one matter this response describes,
-        // so its workspace is the payload's `matter.id`.
-        entityId: chatEntityRef({ from: "outputPath", path: "matter.id" }),
+        // recent entity belongs to the one matter a full read serves, so
+        // its workspace is that record's `id`.
+        entityId: chatEntityRef({ from: "outputPath", path: "matters.0.id" }),
         // The entity's own name (often a file name): content, not a handle.
         name: contentText(),
         kind: v.string(),
@@ -243,10 +215,30 @@ export const LIST_MATTERS_DETAIL_PROJECTION = v.strictObject({
   ),
 });
 
-export const LIST_MATTERS_PROJECTION = v.union([
-  projectionBranch(LIST_MATTERS_LIST_PROJECTION),
-  projectionBranch(LIST_MATTERS_DETAIL_PROJECTION),
-]);
+/**
+ * list_matters. Source of truth: `handleListMattersTool` (`stella-tools.ts`):
+ * one row per matter plus the opaque page cursor; a full read is a page of
+ * the one matter, carrying `detail`.
+ */
+export const LIST_MATTERS_PROJECTION = v.strictObject({
+  matters: v.array(
+    v.strictObject({
+      // A matter's id IS its workspace id: a matter chat ref.
+      id: chatRef("matter"),
+      name: v.string(),
+      reference: v.string(),
+      status: v.string(),
+      lastActivityAt: v.string(),
+      createdAt: v.string(),
+      detail: v.optional(LIST_MATTERS_DETAIL_PROJECTION),
+    }),
+  ),
+  // Opaque base64 cursor (boundary matter id), not UUID-formatted.
+  nextCursor: v.nullable(passthroughId()),
+  // Only on an empty page while the organization has no practice
+  // jurisdictions: how to set them.
+  nextStep: v.optional(v.string()),
+});
 
 /**
  * One directory email/phone as persisted in the contacts jsonb columns
@@ -750,11 +742,60 @@ export const LIST_PROPERTIES_PROJECTION = v.strictObject({
 });
 
 /**
- * list_tasks, list branch. Source of truth: `listTasksPage`
- * (`handlers/tasks/list-query.ts`). matter_id is optional, so rows can span
- * matters and each task recovers its workspace from the sibling `matterId`.
+ * What `detail: "full"` adds to the one task a list_tasks page names.
+ * matter_id is optional on the call, so rows can span matters and each task
+ * recovers its workspace from the record's own `matterId`.
  */
-export const LIST_TASKS_LIST_PROJECTION = v.strictObject({
+const LIST_TASKS_DETAIL_PROJECTION = v.strictObject({
+  // The task a full read serves is the page's one record; its matter is
+  // that record's `matterId`.
+  taskId: chatEntityRef({ from: "outputPath", path: "tasks.0.matterId" }),
+  name: v.string(),
+  status: v.nullable(v.string()),
+  priority: v.nullable(v.string()),
+  itemType: v.string(),
+  dueDate: v.nullable(v.string()),
+  startAt: v.nullable(v.string()),
+  endAt: v.nullable(v.string()),
+  location: v.nullable(v.string()),
+  agendaKind: v.nullable(v.string()),
+  assignees: v.array(
+    v.strictObject({
+      // Workspace-member (user) handle save_task assignee args accept.
+      userId: passthroughId(),
+      name: v.string(),
+      role: v.string(),
+    }),
+  ),
+  links: v.array(
+    v.strictObject({
+      // Entity-link handle save_task's unlink_link_id accepts.
+      linkId: passthroughId(),
+      linkType: v.string(),
+      direction: v.string(),
+      entity: v.strictObject({
+        // Entity links are validated same-workspace at creation:
+        // `createEntityLinkHandler` (entity-links-create.ts, shared by the
+        // HTTP route and save_task) looks up both the source and target
+        // entities scoped to one ambient `workspaceId` before inserting
+        // the link row, so a linked entity always belongs to the task's
+        // own matter, which the page's one record names.
+        id: v.nullable(
+          chatEntityRef({ from: "outputPath", path: "tasks.0.matterId" }),
+        ),
+        name: v.nullable(v.string()),
+        kind: v.nullable(v.string()),
+      }),
+    }),
+  ),
+});
+
+/**
+ * list_tasks. Rows are `listTasksPage` (`handlers/tasks/list-query.ts`);
+ * `detail`, on the one task of a full read, is that task's fields, assignees
+ * and entity links (`readTaskDetail` + the mappers in `handleListTasksTool`).
+ */
+export const LIST_TASKS_PROJECTION = v.strictObject({
   tasks: v.array(
     v.strictObject({
       id: chatEntityRef({ from: "sibling", key: "matterId" }),
@@ -766,67 +807,13 @@ export const LIST_TASKS_LIST_PROJECTION = v.strictObject({
       matterId: chatRef("matter"),
       matterName: v.string(),
       matterReference: v.string(),
+      detail: v.optional(LIST_TASKS_DETAIL_PROJECTION),
     }),
   ),
   // Opaque `[dueDate, id]` cursor embedding an entity id, not
   // UUID-formatted.
   nextCursor: v.nullable(passthroughId()),
 });
-
-/**
- * list_tasks, detail branch: one task's fields, assignees, and entity links
- * (`readTaskDetail` + the mappers in `handleListTasksTool`).
- */
-export const LIST_TASKS_DETAIL_PROJECTION = v.strictObject({
-  task: v.strictObject({
-    taskId: chatEntityRef({ from: "inputEntity", param: "task_id" }),
-    name: v.string(),
-    status: v.nullable(v.string()),
-    priority: v.nullable(v.string()),
-    itemType: v.string(),
-    dueDate: v.nullable(v.string()),
-    startAt: v.nullable(v.string()),
-    endAt: v.nullable(v.string()),
-    location: v.nullable(v.string()),
-    agendaKind: v.nullable(v.string()),
-    assignees: v.array(
-      v.strictObject({
-        // Workspace-member (user) handle save_task assignee args accept.
-        userId: passthroughId(),
-        name: v.string(),
-        role: v.string(),
-      }),
-    ),
-    links: v.array(
-      v.strictObject({
-        // Entity-link handle save_task's unlink_link_id accepts.
-        linkId: passthroughId(),
-        linkType: v.string(),
-        direction: v.string(),
-        entity: v.strictObject({
-          // Entity links are validated same-workspace at creation:
-          // `createEntityLinkHandler` (entity-links-create.ts, shared by the
-          // HTTP route and save_task) looks up both the source and target
-          // entities scoped to one ambient `workspaceId` before inserting
-          // the link row, so a linked entity always belongs to the task's
-          // own workspace. Detail mode only reaches this path via `task_id`
-          // (list mode's `tasks[]` carries no `links`), so the workspace
-          // already resolved for that input entity is the correct source.
-          id: v.nullable(
-            chatEntityRef({ from: "inputEntityWorkspace", param: "task_id" }),
-          ),
-          name: v.nullable(v.string()),
-          kind: v.nullable(v.string()),
-        }),
-      }),
-    ),
-  }),
-});
-
-export const LIST_TASKS_PROJECTION = v.union([
-  projectionBranch(LIST_TASKS_LIST_PROJECTION),
-  projectionBranch(LIST_TASKS_DETAIL_PROJECTION),
-]);
 
 /**
  * One clause-body paragraph (`ClauseParagraph`, `lib/clauses/types.ts`): the
@@ -863,7 +850,7 @@ const clauseBodyProjection = v.array(clauseParagraphProjection);
  * optional `listCategoriesHandler` catalog. Clause, category, and
  * clause-version ids are org-scoped library handles, not tenant refs.
  */
-export const LIST_CLAUSES_LIST_PROJECTION = v.strictObject({
+const LIST_CLAUSES_ROWS_PROJECTION = v.strictObject({
   clauses: v.array(
     v.strictObject({
       id: passthroughId(),
@@ -899,7 +886,7 @@ export const LIST_CLAUSES_LIST_PROJECTION = v.strictObject({
  * (a `text` column, not a uuid column, but licensed defensively in case a
  * deployment's user ids happen to be uuid-shaped).
  */
-export const LIST_CLAUSES_DETAIL_PROJECTION = v.strictObject({
+const LIST_CLAUSES_DETAIL_PROJECTION = v.strictObject({
   clause: v.strictObject({
     id: passthroughId(),
     title: v.string(),
@@ -932,7 +919,7 @@ export const LIST_CLAUSES_DETAIL_PROJECTION = v.strictObject({
 });
 
 /** list_clauses, version branch (`getClauseVersionHandler`). */
-export const LIST_CLAUSES_VERSION_PROJECTION = v.strictObject({
+const LIST_CLAUSES_VERSION_PROJECTION = v.strictObject({
   version: v.strictObject({
     id: passthroughId(),
     version: v.number(),
@@ -941,11 +928,20 @@ export const LIST_CLAUSES_VERSION_PROJECTION = v.strictObject({
   }),
 });
 
-export const LIST_CLAUSES_PROJECTION = v.union([
-  projectionBranch(LIST_CLAUSES_LIST_PROJECTION),
-  projectionBranch(LIST_CLAUSES_DETAIL_PROJECTION),
-  projectionBranch(LIST_CLAUSES_VERSION_PROJECTION),
-]);
+/**
+ * list_clauses: the rows, and on the one clause of a full read either
+ * `detail` (the current clause) or, when a version was asked for, `version`.
+ */
+export const LIST_CLAUSES_PROJECTION = v.strictObject({
+  ...LIST_CLAUSES_ROWS_PROJECTION.entries,
+  clauses: v.array(
+    v.strictObject({
+      ...LIST_CLAUSES_ROWS_PROJECTION.entries.clauses.item.entries,
+      detail: v.optional(LIST_CLAUSES_DETAIL_PROJECTION.entries.clause),
+      version: v.optional(LIST_CLAUSES_VERSION_PROJECTION.entries.version),
+    }),
+  ),
+});
 
 /**
  * The acceptable tier's ideal language (`idealLanguageSchema`,
@@ -1124,7 +1120,7 @@ const playbookPositionProjection = v.variant("mode", [
  * `listPlaybookDefinitionsHandler` (`handlers/playbooks/read.ts`), forwarded
  * verbatim as `{ items, nextCursor }`.
  */
-export const LIST_PLAYBOOKS_LIST_PROJECTION = v.strictObject({
+const LIST_PLAYBOOKS_ROWS_PROJECTION = v.strictObject({
   items: v.array(
     v.strictObject({
       id: passthroughId(),
@@ -1166,10 +1162,19 @@ export const LIST_PLAYBOOKS_DETAIL_PROJECTION = v.strictObject({
   }),
 });
 
-export const LIST_PLAYBOOKS_PROJECTION = v.union([
-  projectionBranch(LIST_PLAYBOOKS_LIST_PROJECTION),
-  projectionBranch(LIST_PLAYBOOKS_DETAIL_PROJECTION),
-]);
+/**
+ * list_playbooks: the rows, and on the one playbook of a full read `detail`,
+ * its whole definition.
+ */
+export const LIST_PLAYBOOKS_PROJECTION = v.strictObject({
+  ...LIST_PLAYBOOKS_ROWS_PROJECTION.entries,
+  items: v.array(
+    v.strictObject({
+      ...LIST_PLAYBOOKS_ROWS_PROJECTION.entries.items.item.entries,
+      detail: v.optional(LIST_PLAYBOOKS_DETAIL_PROJECTION.entries.playbook),
+    }),
+  ),
+});
 
 /**
  * The time-entry columns both list_time_entries branches select
@@ -1192,22 +1197,22 @@ const contextEntityReference = (
     ]),
   );
 
-const timeEntryFieldEntries = (workspace: { from: "inputParam" | "sibling" }) =>
+const timeEntryFieldEntries = () =>
   ({
     id: passthroughId(),
+    // Every entry names its matter: a full read is reached by the entry's id
+    // alone, so no input says which matter its entity belongs to.
+    workspaceId: chatRef("matter"),
     activityGroup: v.picklist(TIME_ENTRY_ACTIVITY_GROUPS),
     entityId: v.nullable(
-      chatEntityRef(
-        workspace.from === "inputParam"
-          ? { from: "inputParam", param: "matter_id" }
-          : { from: "sibling", key: "workspaceId" },
-      ),
+      chatEntityRef({ from: "sibling", key: "workspaceId" }),
     ),
-    entityReference: contextEntityReference(
-      workspace.from === "inputParam"
-        ? { from: "inputParam", param: "matter_id" }
-        : { from: "outputPath", path: "entry.workspaceId" },
-    ),
+    // One page is one matter's entries, so the first entry's matter is each
+    // entry's matter.
+    entityReference: contextEntityReference({
+      from: "outputPath",
+      path: "entries.0.workspaceId",
+    }),
     userId: v.nullable(passthroughId()),
     dateWorked: v.string(),
     durationMinutes: v.number(),
@@ -1224,43 +1229,20 @@ const timeEntryFieldEntries = (workspace: { from: "inputParam" | "sibling" }) =>
   }) as const;
 
 /**
- * list_time_entries, list branch: matter_id is schema-required, so it is
- * every row's workspace. `visibility` is explicit because ordinary members
- * and interns receive only their own entries, not the matter total.
+ * list_time_entries: one matter's entries, or a page of the one entry a full
+ * read names. An entry is already whole in a listing, so a full read adds
+ * nothing to it. `visibility` is explicit because ordinary members and
+ * interns receive only their own entries, not the matter total.
  */
-export const LIST_TIME_ENTRIES_LIST_PROJECTION = v.strictObject({
+export const LIST_TIME_ENTRIES_PROJECTION = v.strictObject({
   visibility: v.picklist([
     TIME_ENTRY_VISIBILITY.ALL_ENTRIES,
     TIME_ENTRY_VISIBILITY.OWN_ENTRIES,
   ]),
-  entries: v.array(
-    v.strictObject(timeEntryFieldEntries({ from: "inputParam" })),
-  ),
+  entries: v.array(v.strictObject(timeEntryFieldEntries())),
   // Opaque `[dateWorked, id]` cursor, not UUID-formatted.
   nextCursor: v.nullable(passthroughId()),
 });
-
-/**
- * list_time_entries, detail branch. Detail mode may be reached by
- * time_entry_id alone, so the entry carries its resolved owning workspace: a
- * matter ref, and the entity's workspace source. `visibility` keeps the same
- * access contract truthful for a single entry.
- */
-export const LIST_TIME_ENTRIES_DETAIL_PROJECTION = v.strictObject({
-  visibility: v.picklist([
-    TIME_ENTRY_VISIBILITY.ALL_ENTRIES,
-    TIME_ENTRY_VISIBILITY.OWN_ENTRIES,
-  ]),
-  entry: v.strictObject({
-    ...timeEntryFieldEntries({ from: "sibling" }),
-    workspaceId: chatRef("matter"),
-  }),
-});
-
-export const LIST_TIME_ENTRIES_PROJECTION = v.union([
-  projectionBranch(LIST_TIME_ENTRIES_LIST_PROJECTION),
-  projectionBranch(LIST_TIME_ENTRIES_DETAIL_PROJECTION),
-]);
 
 /**
  * resolve_rate. Source of truth: `handleResolveRateTool` (`billing-tools.ts`)
@@ -1315,7 +1297,7 @@ const INVOICE_SETTLEMENT_PROJECTION = v.variant("kind", [
 ]);
 
 /** list_invoices, list branch: invoice cards, no line items. */
-export const LIST_INVOICES_LIST_PROJECTION = v.strictObject({
+const LIST_INVOICES_ROWS_PROJECTION = v.strictObject({
   invoices: v.array(
     v.strictObject({
       id: passthroughId(),
@@ -1343,7 +1325,7 @@ export const LIST_INVOICES_LIST_PROJECTION = v.strictObject({
  * list_invoices, detail branch: one invoice with its lines and totals, and its
  * attached time entries and expenses.
  */
-export const LIST_INVOICES_DETAIL_PROJECTION = v.strictObject({
+const LIST_INVOICES_DETAIL_PROJECTION = v.strictObject({
   invoice: v.strictObject({
     id: passthroughId(),
     // A participating matter anchors invoice navigation; each source keeps its own.
@@ -1485,10 +1467,19 @@ export const LIST_INVOICES_DETAIL_PROJECTION = v.strictObject({
   }),
 });
 
-export const LIST_INVOICES_PROJECTION = v.union([
-  projectionBranch(LIST_INVOICES_LIST_PROJECTION),
-  projectionBranch(LIST_INVOICES_DETAIL_PROJECTION),
-]);
+/**
+ * list_invoices: the invoice cards, and on the one invoice of a full read
+ * `detail`, the invoice with its lines, totals, time entries and expenses.
+ */
+export const LIST_INVOICES_PROJECTION = v.strictObject({
+  ...LIST_INVOICES_ROWS_PROJECTION.entries,
+  invoices: v.array(
+    v.strictObject({
+      ...LIST_INVOICES_ROWS_PROJECTION.entries.invoices.item.entries,
+      detail: v.optional(LIST_INVOICES_DETAIL_PROJECTION.entries.invoice),
+    }),
+  ),
+});
 
 /**
  * get_usage. Source of truth: `readOrgEntitlementHandler`
@@ -2584,7 +2575,7 @@ const sanctionsPossibleMatchProjection = v.strictObject({
   sourceEntryId: passthroughId(),
   editionId: passthroughId(),
   score: v.number(),
-  sourceUrl: publicUrl(),
+  source_url: publicUrl(),
   name: v.nullable(v.string()),
   referenceNumber: v.nullable(v.string()),
   entityType: v.picklist(SANCTIONS_ENTITY_TYPES),
@@ -2853,7 +2844,7 @@ export const TEMPLATE_DESCRIBE_PROJECTION = v.strictObject({
  * template handles; detail mode's describe payload carries no id fields at
  * all.
  */
-export const LIST_TEMPLATES_LIST_PROJECTION = v.strictObject({
+export const LIST_TEMPLATES_PROJECTION = v.strictObject({
   templates: v.array(
     v.strictObject({
       id: passthroughId(),
@@ -2862,16 +2853,13 @@ export const LIST_TEMPLATES_LIST_PROJECTION = v.strictObject({
       tags: v.nullable(v.array(v.string())),
       whenToUse: v.nullable(v.string()),
       whenNotToUse: v.nullable(v.string()),
+      // On the one template of a full read: its field configuration.
+      detail: v.optional(TEMPLATE_DESCRIBE_PROJECTION),
     }),
   ),
   // Opaque full-precision creation time and template id, base64url-encoded.
   nextCursor: v.nullable(passthroughId()),
 });
-
-export const LIST_TEMPLATES_PROJECTION = v.union([
-  projectionBranch(LIST_TEMPLATES_LIST_PROJECTION),
-  projectionBranch(TEMPLATE_DESCRIBE_PROJECTION),
-]);
 
 // --- Write-tool projections ---------------------------------------------------
 // Write payloads are small acks and ids; each schema below mirrors the

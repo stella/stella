@@ -52,11 +52,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   DELETE_TIME_ENTRY_PROJECTION,
   GET_USAGE_PROJECTION,
-  LIST_INVOICES_DETAIL_PROJECTION,
-  LIST_INVOICES_LIST_PROJECTION,
   LIST_INVOICES_PROJECTION,
-  LIST_TIME_ENTRIES_DETAIL_PROJECTION,
-  LIST_TIME_ENTRIES_LIST_PROJECTION,
   LIST_TIME_ENTRIES_PROJECTION,
   RESOLVE_RATE_PROJECTION,
   SAVE_TIME_ENTRY_PROJECTION,
@@ -89,8 +85,15 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import {
+  fullReadPage,
+  listDetailInput,
+  listIdsInput,
+  resolveListSelection,
+} from "@/api/mcp/list-selection";
+import {
   defineTextFieldSpec,
   deriveTextFieldPaths,
+  nestTextFieldSpecs,
   runTextFieldSpecs,
 } from "@/api/mcp/text-field-spec";
 import type {
@@ -181,14 +184,6 @@ const TIME_ENTRY_LIST_TEXT_FIELD_PATHS = deriveTextFieldPaths(
     items: (payload: { entries: readonly TimeEntryTextItem[] }) =>
       payload.entries,
     pathPrefix: "entries[]",
-    workspaceId: "",
-  }),
-);
-
-const TIME_ENTRY_DETAIL_TEXT_FIELD_PATHS = deriveTextFieldPaths(
-  timeEntryTextFieldSpecs({
-    items: (payload: { entry: TimeEntryTextItem }) => [payload.entry],
-    pathPrefix: "entry",
     workspaceId: "",
   }),
 );
@@ -423,8 +418,24 @@ const invoiceDetailTextFieldSpecs = (
   }),
 ];
 
+/** The detail specs above, over a page: each invoice that carries `detail`. */
+const invoicePageDetailTextFieldSpecs = (
+  workspaceId: string,
+): McpTextFieldSpec<{
+  invoices: readonly {
+    detail?: InvoiceDetailTextPayload["invoice"] | undefined;
+  }[];
+}>[] =>
+  nestTextFieldSpecs(invoiceDetailTextFieldSpecs(workspaceId), {
+    path: (inner) => inner.replace(/^invoice\./u, "invoices[].detail."),
+    views: (payload) =>
+      payload.invoices.flatMap((invoice) =>
+        invoice.detail === undefined ? [] : [{ invoice: invoice.detail }],
+      ),
+  });
+
 const INVOICE_DETAIL_TEXT_FIELD_PATHS = deriveTextFieldPaths(
-  invoiceDetailTextFieldSpecs(""),
+  invoicePageDetailTextFieldSpecs(""),
 );
 
 /** Resolve the accessible workspace that owns a time entry, or null. */
@@ -567,15 +578,9 @@ const loadUserNames = async ({
 const listTimeEntriesArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
-      matter_id: v.optional(
-        uuidInputSchema(
-          "Matter ID to list time entries in; required unless " +
-            "time_entry_id is given.",
-        ),
-      ),
-      time_entry_id: v.optional(
-        uuidInputSchema("Time entry ID to read in detail"),
-      ),
+      matter_id: v.optional(uuidInputSchema("Matter to list in")),
+      ids: listIdsInput(),
+      detail: listDetailInput(),
       document_id: v.optional(
         v.pipe(
           v.string(),
@@ -624,14 +629,13 @@ const listTimeEntriesArgsSchema = nullAsAbsent(
         description: "nextCursor from the previous page",
       }),
     }),
-    // List mode needs a workspace to scope to; detail mode uses time_entry_id
-    // alone.
+    // A list needs a workspace to scope to; a full read finds its entry's.
     v.forward(
       v.partialCheck(
-        [["matter_id"], ["time_entry_id"]],
-        ({ matter_id, time_entry_id }) =>
-          time_entry_id !== undefined || matter_id !== undefined,
-        "Provide matter_id to list entries, or time_entry_id to read one entry",
+        [["matter_id"], ["ids"], ["detail"]],
+        ({ matter_id, ids, detail }) =>
+          matter_id !== undefined || (ids !== undefined && detail === "full"),
+        'Provide matter_id to list entries, or one id in ids with detail "full" to read one entry',
       ),
       ["matter_id"],
     ),
@@ -690,9 +694,14 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
     BILLING_MATTER_READ_PERMISSION,
   );
 
-  // Detail mode.
-  if (input.time_entry_id !== undefined) {
-    const timeEntryId = brandPersistedTimeEntryId(input.time_entry_id);
+  const selection = resolveListSelection(input);
+  if (!selection.ok) {
+    return selection.refusal;
+  }
+
+  // A full read: a page of the one entry, found by its id alone.
+  if (selection.full !== undefined) {
+    const timeEntryId = brandPersistedTimeEntryId(selection.full);
     const workspaceId = await resolveTimeEntryWorkspace({
       context,
       timeEntryId,
@@ -703,7 +712,7 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
     // A supplied matter_id must name the entry's own matter; otherwise an entry
     // from a different accessible matter would be returned.
     if (input.matter_id !== undefined && input.matter_id !== workspaceId) {
-      return errorResult("time_entry_id does not belong to matter_id");
+      return errorResult("The time entry does not belong to matter_id");
     }
     const row = await context.scopedDb((tx) =>
       tx
@@ -734,7 +743,7 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
     const entry = {
       ...entryRow,
       rateAtEntry: canReadBilling ? entryRow.rateAtEntry : null,
-      // Detail mode may be reached by time_entry_id alone (no matter_id), so
+      // A full read may be reached by the entry's id alone (no matter_id), so
       // carry the resolved owning workspace on the row itself; the chat
       // ref-mediation layer reads it to mint the entity's ref instead of
       // relying on an input arg that can be absent.
@@ -743,27 +752,27 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
         ? (userNames.get(entryRow.userId) ?? null)
         : null,
     };
+    const payload = projectionPayload(LIST_TIME_ENTRIES_PROJECTION, {
+      visibility: canReview
+        ? TIME_ENTRY_VISIBILITY.ALL_ENTRIES
+        : TIME_ENTRY_VISIBILITY.OWN_ENTRIES,
+      entries: [entry],
+      nextCursor: null,
+    });
 
     const textFields = runTextFieldSpecs(
       timeEntryTextFieldSpecs({
-        items: (payload: { entry: TimeEntryTextItem }) => [payload.entry],
-        pathPrefix: "entry",
+        items: (page: { entries: readonly TimeEntryTextItem[] }) =>
+          page.entries,
+        pathPrefix: "entries[]",
         workspaceId,
       }),
-      { entry },
+      payload,
     );
-    return structuredEgressPlan({
-      payload: projectionPayload(LIST_TIME_ENTRIES_DETAIL_PROJECTION, {
-        visibility: canReview
-          ? TIME_ENTRY_VISIBILITY.ALL_ENTRIES
-          : TIME_ENTRY_VISIBILITY.OWN_ENTRIES,
-        entry,
-      }),
-      textFields,
-    });
+    return structuredEgressPlan({ payload, textFields });
   }
 
-  // List mode. matter_id is guaranteed present by the schema.
+  // A list. matter_id is guaranteed present by the schema.
   const requestedWorkspaceId = input.matter_id ?? "";
   const workspaceId = ensureWorkspaceAccess({
     context,
@@ -808,6 +817,12 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
       .where(
         and(
           ...accessConditions,
+          selection.ids === undefined
+            ? undefined
+            : inArray(
+                timeEntries.id,
+                selection.ids.map((id) => brandPersistedTimeEntryId(id)),
+              ),
           input.document_id === undefined
             ? undefined
             : eq(
@@ -854,6 +869,7 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
 
   const entries = page.items.map((row) => ({
     ...row,
+    workspaceId,
     rateAtEntry: canReadBilling ? row.rateAtEntry : null,
     userName: row.userId ? (userNames.get(row.userId) ?? null) : null,
   }));
@@ -869,7 +885,7 @@ const handleListTimeEntriesTool: TypedMcpToolHandler<
   );
 
   return structuredEgressPlan({
-    payload: projectionPayload(LIST_TIME_ENTRIES_LIST_PROJECTION, {
+    payload: projectionPayload(LIST_TIME_ENTRIES_PROJECTION, {
       visibility: canReview
         ? TIME_ENTRY_VISIBILITY.ALL_ENTRIES
         : TIME_ENTRY_VISIBILITY.OWN_ENTRIES,
@@ -1362,13 +1378,9 @@ const handleResolveRateTool: McpToolHandler<
 const listInvoicesArgsSchema = nullAsAbsent(
   v.pipe(
     v.strictObject({
-      matter_id: v.optional(
-        uuidInputSchema(
-          "Matter ID to list invoices in; required unless invoice_id is " +
-            "given.",
-        ),
-      ),
-      invoice_id: v.optional(uuidInputSchema("Invoice ID to read in detail")),
+      matter_id: v.optional(uuidInputSchema("Matter to list in")),
+      ids: listIdsInput(),
+      detail: listDetailInput(),
       document_type: v.optional(
         v.pipe(
           v.picklist(NUMBER_SERIES_DOCUMENT_TYPES),
@@ -1387,10 +1399,10 @@ const listInvoicesArgsSchema = nullAsAbsent(
     }),
     v.forward(
       v.partialCheck(
-        [["matter_id"], ["invoice_id"]],
-        ({ matter_id, invoice_id }) =>
-          invoice_id !== undefined || matter_id !== undefined,
-        "Provide matter_id to list invoices, or invoice_id to read one invoice",
+        [["matter_id"], ["ids"], ["detail"]],
+        ({ matter_id, ids, detail }) =>
+          matter_id !== undefined || (ids !== undefined && detail === "full"),
+        'Provide matter_id to list invoices, or one id in ids with detail "full" to read one invoice',
       ),
       ["matter_id"],
     ),
@@ -1555,10 +1567,26 @@ const handleListInvoicesTool: TypedMcpToolHandler<
   }
   const input = parsed.output;
 
-  // Detail mode.
-  if (input.invoice_id !== undefined) {
-    const invoiceId = brandPersistedInvoiceId(input.invoice_id);
-    const workspaceId = await resolveInvoiceWorkspace({
+  const selection = resolveListSelection(input);
+  if (!selection.ok) {
+    return selection.refusal;
+  }
+
+  // A full read finds its invoice's matter by the invoice's id alone; a list
+  // is of one matter, which the schema guarantees is named.
+  let workspaceId: SafeId<"workspace"> | null;
+  let detail: ListedInvoice["detail"];
+  if (selection.full === undefined) {
+    workspaceId = ensureWorkspaceAccess({
+      context,
+      workspaceId: input.matter_id ?? "",
+    });
+    if (!workspaceId) {
+      return notFoundResult("Matter not found or not accessible");
+    }
+  } else {
+    const invoiceId = brandPersistedInvoiceId(selection.full);
+    workspaceId = await resolveInvoiceWorkspace({
       context,
       invoiceId,
       ...(input.matter_id === undefined ? {} : { matterId: input.matter_id }),
@@ -1574,28 +1602,9 @@ const handleListInvoicesTool: TypedMcpToolHandler<
     if (!invoiceRow) {
       return notFoundResult("Invoice not found or not accessible");
     }
-    const invoice = invoiceDetailView(invoiceRow, workspaceId);
-
-    const textFields = runTextFieldSpecs(
-      invoiceDetailTextFieldSpecs(workspaceId),
-      { invoice },
-    );
-
-    return structuredEgressPlan({
-      payload: projectionPayload(LIST_INVOICES_DETAIL_PROJECTION, { invoice }),
-      textFields,
-    });
+    detail = invoiceDetailView(invoiceRow, workspaceId);
   }
-
-  // List mode. matter_id is guaranteed present by the schema.
-  const requestedWorkspaceId = input.matter_id ?? "";
-  const workspaceId = ensureWorkspaceAccess({
-    context,
-    workspaceId: requestedWorkspaceId,
-  });
-  if (!workspaceId) {
-    return notFoundResult("Matter not found or not accessible");
-  }
+  const listedWorkspaceId = workspaceId;
 
   const cursor =
     input.cursor === undefined ? null : invoicePageCursor.decode(input.cursor);
@@ -1609,7 +1618,7 @@ const handleListInvoicesTool: TypedMcpToolHandler<
       .select({
         id: invoices.id,
         clientId: invoices.clientId,
-        matterShare: invoiceMatterShare(invoices, workspaceId),
+        matterShare: invoiceMatterShare(invoices, listedWorkspaceId),
         invoiceNumber: invoices.invoiceNumber,
         documentType: invoices.documentType,
         originalInvoiceId: invoices.originalInvoiceId,
@@ -1626,12 +1635,25 @@ const handleListInvoicesTool: TypedMcpToolHandler<
       .from(invoices)
       .where(
         and(
-          invoiceTouchesMatter(invoices, workspaceId),
+          // A full read already resolved its invoice's matter, including an
+          // empty client invoice or credit note reached through its client
+          // or original, so only a listing is narrowed to the matter's rows.
+          selection.full === undefined
+            ? invoiceTouchesMatter(invoices, listedWorkspaceId)
+            : undefined,
           invoiceWithinMatterAllowlist(
             invoices,
             context.accessibleWorkspaceIds,
           ),
-          input.document_type === undefined
+          selection.ids === undefined
+            ? undefined
+            : inArray(
+                invoices.id,
+                selection.ids.map((id) => brandPersistedInvoiceId(id)),
+              ),
+          // A full read names its invoice, so what narrows a listing does
+          // not apply to it.
+          input.document_type === undefined || selection.full !== undefined
             ? undefined
             : eq(invoices.documentType, input.document_type),
           cursor === null
@@ -1654,7 +1676,7 @@ const handleListInvoicesTool: TypedMcpToolHandler<
       invoicePageCursor.encode(item.createdAtCursor, item.id),
   });
 
-  const invoiceList = page.items.map(
+  let invoiceList: ListedInvoice[] = page.items.map(
     ({
       createdAtCursor: _createdAtCursor,
       paidAmount,
@@ -1670,19 +1692,34 @@ const handleListInvoicesTool: TypedMcpToolHandler<
       }),
     }),
   );
+  if (selection.full !== undefined) {
+    // A full read answers the one invoice it names, or says it is not there.
+    const found = fullReadPage(invoiceList, selection.full);
+    if (found === undefined || detail === undefined) {
+      return notFoundResult("Invoice not found or not accessible");
+    }
+    found[0].detail = detail;
+    invoiceList = found;
+  }
 
-  const textFields = runTextFieldSpecs(invoiceListTextFieldSpecs(workspaceId), {
+  const payload = projectionPayload(LIST_INVOICES_PROJECTION, {
     invoices: invoiceList,
+    nextCursor: page.nextCursor,
   });
+  const textFields = [
+    ...runTextFieldSpecs(invoiceListTextFieldSpecs(listedWorkspaceId), payload),
+    ...runTextFieldSpecs(
+      invoicePageDetailTextFieldSpecs(listedWorkspaceId),
+      payload,
+    ),
+  ];
 
-  return structuredEgressPlan({
-    payload: projectionPayload(LIST_INVOICES_LIST_PROJECTION, {
-      invoices: invoiceList,
-      nextCursor: page.nextCursor,
-    }),
-    textFields,
-  });
+  return structuredEgressPlan({ payload, textFields });
 };
+
+type ListedInvoice = v.InferInput<
+  typeof LIST_INVOICES_PROJECTION
+>["invoices"][number];
 
 // --- get_usage ----------------------------------------------------------
 
@@ -1733,13 +1770,11 @@ const BILLING_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List time entries in a matter, or read one entry in detail. Pass " +
-      "time_entry_id to get a single entry. Otherwise pass matter_id to " +
-      "list the matter's entries, optionally filtered by document_id (the " +
-      "item the time was logged against), user_id, a date-worked range (date_from/" +
-      "date_to, ISO YYYY-MM-DD), and status. Returns each entry's id, entity, " +
-      "user, date, minutes, rate (minor currency units), currency, narrative, " +
-      "and status. The response includes visibility: all_entries for billing " +
+      "List time entries in a matter: pass matter_id, or one id in ids " +
+      'with detail "full" to read that entry wherever it is; ' +
+      "filter by document_id, user_id, date worked and status. " +
+      "Rates are in minor currency " +
+      "units. The response includes visibility: all_entries for billing " +
       "reviewers, or own_entries when the caller can see only their own time; " +
       "own_entries is not a matter total.",
     inputSchema: listTimeEntriesArgsSchema,
@@ -1753,10 +1788,7 @@ const BILLING_TOOL_DEFINITIONS = [
     readClass: "tenant",
     anonymized: {
       exposure: "anonymize",
-      textFields: [
-        ...TIME_ENTRY_LIST_TEXT_FIELD_PATHS,
-        ...TIME_ENTRY_DETAIL_TEXT_FIELD_PATHS,
-      ],
+      textFields: [...TIME_ENTRY_LIST_TEXT_FIELD_PATHS],
     },
     feature: "FEATURE_TIME_BILLING",
     featureId: "time-billing",
@@ -1865,13 +1897,12 @@ const BILLING_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List invoices in a matter or read one. Pass invoice_id for one " +
-      "invoice: lines with their recorded source values, totals with the VAT " +
-      "breakdown, taxable supply date, seller profile id, buyer, and attached " +
-      "time entries and expenses; a client invoice needs access to every " +
-      "matter it bills. Otherwise pass matter_id to list. Returns id, number " +
-      "(null before numbering), document type, original invoice id, " +
-      "reference, status, dates, currency and total (integer minor units).",
+      "List invoices in a matter (pass matter_id). number is null before " +
+      "numbering; totals are integer minor units. " +
+      'detail "full" adds the invoice\'s lines with ' +
+      "their recorded source values, totals with the VAT breakdown, taxable " +
+      "supply date, seller profile id, buyer, and attached time entries and " +
+      "expenses; a client invoice needs access to every matter it bills.",
     inputSchema: listInvoicesArgsSchema,
     jsonSchemaProjectionWaiver: {
       ignoreActions: ["partial_check"],

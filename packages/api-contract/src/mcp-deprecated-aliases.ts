@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { STELLA_MCP_TOOL_NAMES } from "./mcp-tool-names.gen";
 
 /**
@@ -17,7 +19,9 @@ import type { STELLA_MCP_TOOL_NAMES } from "./mcp-tool-names.gen";
  * projections and the in-app chat only ever see the new names.
  *
  * MCP_SURFACE_FOLLOW_UP: the change that follows the next stable release
- * - deletes every row below, and this module with the last of them;
+ * - deletes every row below, and this module with the last of them: the
+ *   renamed keys and, in `MCP_DEPRECATED_SINGLE_READS`, each list tool's own
+ *   id input with the top-level keys its one-record answer had;
  * - takes ISO dates on search_boe_legislation `date_from`/`date_to` and
  *   converts them for the publisher in the handler;
  * - moves list_audit_log, update_organization_settings,
@@ -120,6 +124,27 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
   outputAlias("lookup_court_proceeding", "sourceUrl", "source_url", [
     "proceeding",
   ]),
+  outputAlias("check_counterparty", "sourceUrl", "source_url", [
+    "lists",
+    "[]",
+    "possibleMatches",
+    "[]",
+  ]),
+  outputAlias("read_case_law_decision", "sourceUrl", "source_url", [
+    "items",
+    "[]",
+    "decision",
+    "bodySource",
+  ]),
+  outputAlias("read_case_law_decision", "sourceUrl", "source_url", [
+    "items",
+    "[]",
+    "decision",
+    "bodySource",
+    "provenance",
+    "records",
+    "[]",
+  ]),
   inputAlias("read_statute_provisions", "document_id", "consolidation_id", [
     "items",
     "[]",
@@ -147,6 +172,106 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
   outputAlias("prepare_feedback", "next_step", "nextStep"),
   outputAlias("submit_feedback", "next_step", "nextStep"),
 ];
+
+/** The inputs every list tool selects records and their depth with. */
+export const MCP_LIST_IDS_INPUT = "ids";
+export const MCP_LIST_DETAIL_INPUT = "detail";
+export const MCP_LIST_DETAIL_LEVELS = ["summary", "full"] as const;
+export type McpListDetailLevel = (typeof MCP_LIST_DETAIL_LEVELS)[number];
+/** The key of a listed record that holds what `detail: "full"` adds. */
+export const MCP_LIST_ITEM_DETAIL = "detail";
+
+/** Where one key of the earlier one-record answer is read from the listed record. */
+export type McpSingleReadLegacyKey =
+  | { key: string; from: "item" }
+  | { key: string; from: "detail" }
+  | { key: string; from: "detail-field"; field: string }
+  | { key: string; from: "item-field"; field: string }
+  | {
+      key: string;
+      from: "fields";
+      item: readonly string[];
+      detail: readonly string[];
+    };
+
+/**
+ * A list tool that used to read one record through an id input of its own.
+ * That input now means `ids: [id]` with `detail: "full"`. A call that still
+ * sends it is answered with the page every caller gets and, beside it, the
+ * top-level keys the earlier answer had, each read from the one listed record.
+ */
+export type McpDeprecatedSingleRead = {
+  tool: AliasedTool;
+  old: string;
+  /** The key of the page's records. */
+  items: string;
+  legacy: readonly McpSingleReadLegacyKey[];
+  removeAfter: "next stable release";
+};
+
+const singleRead = (
+  tool: AliasedTool,
+  old: string,
+  items: string,
+  legacy: readonly McpSingleReadLegacyKey[],
+): McpDeprecatedSingleRead => ({
+  tool,
+  old,
+  items,
+  legacy,
+  removeAfter: "next stable release",
+});
+
+const detailFields = (...fields: readonly string[]): McpSingleReadLegacyKey[] =>
+  fields.map((field) => ({ key: field, from: "detail-field", field }));
+
+export const MCP_DEPRECATED_SINGLE_READS: readonly McpDeprecatedSingleRead[] = [
+  singleRead("list_matters", "matter_id", "matters", [
+    {
+      key: "matter",
+      from: "fields",
+      item: ["id", "name", "reference", "status"],
+      detail: ["clientName"],
+    },
+    ...detailFields("overview", "contacts", "contactsOverflow", "members"),
+  ]),
+  singleRead("list_tasks", "task_id", "tasks", [
+    { key: "task", from: "detail" },
+  ]),
+  singleRead("list_clauses", "clause_id", "clauses", [
+    { key: "clause", from: "detail" },
+    { key: "version", from: "item-field", field: "version" },
+  ]),
+  singleRead("list_playbooks", "playbook_id", "items", [
+    { key: "playbook", from: "detail" },
+  ]),
+  singleRead(
+    "list_templates",
+    "template_id",
+    "templates",
+    detailFields(
+      "name",
+      "fields",
+      "conditions",
+      "computed",
+      "arrays",
+      "warnings",
+      "configure",
+    ),
+  ),
+  // A time entry's row is the whole entry: a full read adds no `detail`.
+  singleRead("list_time_entries", "time_entry_id", "entries", [
+    { key: "entry", from: "item" },
+  ]),
+  singleRead("list_invoices", "invoice_id", "invoices", [
+    { key: "invoice", from: "detail" },
+  ]),
+];
+
+export const mcpDeprecatedSingleReadFor = (
+  toolName: string,
+): McpDeprecatedSingleRead | undefined =>
+  MCP_DEPRECATED_SINGLE_READS.find((row) => row.tool === toolName);
 
 /** One tool's rows for one side of the wire. */
 export const mcpDeprecatedAliasesFor = (
@@ -239,14 +364,44 @@ export const resolveDeprecatedInputAliases = (
   toolName: string,
   args: Record<string, unknown>,
 ):
-  | { ok: true; value: Record<string, unknown> }
+  | {
+      ok: true;
+      value: Record<string, unknown>;
+      /** Set when the call read one record through the tool's earlier id input. */
+      singleRead?: McpDeprecatedSingleRead;
+    }
   | { ok: false; issues: McpAliasIssue[] } => {
   const aliases = mcpDeprecatedAliasesFor(toolName, "input");
-  if (aliases.length === 0) {
+  const single = mcpDeprecatedSingleReadFor(toolName);
+  if (aliases.length === 0 && (single === undefined || !(single.old in args))) {
     return { ok: true, value: args };
   }
   const value: Record<string, unknown> = structuredClone(args);
   const issues: McpAliasIssue[] = [];
+  let readOne: McpDeprecatedSingleRead | undefined;
+  if (single !== undefined && single.old in value) {
+    const old = value[single.old];
+    Reflect.deleteProperty(value, single.old);
+    if (!isUnset(old)) {
+      const ids = value[MCP_LIST_IDS_INPUT];
+      const detail = value[MCP_LIST_DETAIL_INPUT];
+      if (
+        (!isUnset(ids) && !agree(ids, [old])) ||
+        (!isUnset(detail) && detail !== "full")
+      ) {
+        issues.push({
+          path: single.old,
+          message: `${single.old} is the deprecated way to read one record and disagrees with ${MCP_LIST_IDS_INPUT} or ${MCP_LIST_DETAIL_INPUT}; send ${MCP_LIST_IDS_INPUT} with ${MCP_LIST_DETAIL_INPUT} "full" only.`,
+        });
+      } else {
+        Object.assign(value, {
+          [MCP_LIST_IDS_INPUT]: [old],
+          [MCP_LIST_DETAIL_INPUT]: "full",
+        });
+        readOne = single;
+      }
+    }
+  }
   for (const alias of aliases) {
     for (const { record, path } of locatedRecordsAt(value, alias.within, "")) {
       if (!(alias.old in record)) {
@@ -281,5 +436,75 @@ export const resolveDeprecatedInputAliases = (
       record[alias.new] = old;
     }
   }
-  return issues.length === 0 ? { ok: true, value } : { ok: false, issues };
+  if (issues.length > 0) {
+    return { ok: false, issues };
+  }
+  return readOne === undefined
+    ? { ok: true, value }
+    : { ok: true, value, singleRead: readOne };
+};
+
+const pick = (
+  source: unknown,
+  fields: readonly string[],
+): Record<string, unknown> =>
+  isRecord(source)
+    ? Object.fromEntries(
+        fields.flatMap((field) =>
+          field in source ? [[field, source[field]]] : [],
+        ),
+      )
+    : {};
+
+/**
+ * The top-level keys the earlier one-record answer had, read from the one
+ * record of the page that replaced it. A key whose source the record does not
+ * carry is left out, as the earlier answer left it out.
+ */
+export const legacySingleReadKeys = (
+  row: McpDeprecatedSingleRead,
+  payload: Record<string, unknown>,
+): Record<string, unknown> => {
+  const items = payload[row.items];
+  const item: unknown = Array.isArray(items) ? items[0] : undefined;
+  if (!isRecord(item)) {
+    return {};
+  }
+  const detail = item[MCP_LIST_ITEM_DETAIL];
+  return Object.fromEntries(
+    row.legacy.flatMap((source) => {
+      const value = legacyValue(source, item, detail);
+      return value === undefined ? [] : [[source.key, value]];
+    }),
+  );
+};
+
+const legacyValue = (
+  source: McpSingleReadLegacyKey,
+  item: Record<string, unknown>,
+  detail: unknown,
+): unknown => {
+  switch (source.from) {
+    case "item": {
+      return item;
+    }
+    case "detail": {
+      return detail;
+    }
+    case "detail-field": {
+      return isRecord(detail) ? detail[source.field] : undefined;
+    }
+    case "item-field": {
+      return item[source.field];
+    }
+    case "fields": {
+      return isRecord(detail)
+        ? { ...pick(item, source.item), ...pick(detail, source.detail) }
+        : undefined;
+    }
+    default: {
+      source satisfies never;
+      return panic("Unknown legacy key source");
+    }
+  }
 };

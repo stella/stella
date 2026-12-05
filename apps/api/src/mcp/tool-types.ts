@@ -346,7 +346,6 @@ export type McpCliToolAnnotation = {
   excluded?: true;
   scope?: McpCliToolScope;
   itemsKey?: string;
-  singleReadWhen?: string;
   columns?: readonly string[];
   /**
    * The tool answers one window of long text, paged by `cursor`. `textPath`
