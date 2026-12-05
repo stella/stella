@@ -1,5 +1,6 @@
-//! Desktop HTTP identity has one owner. Clippy rejects raw clients outside
-//! this module, including constructors reached through imports or aliases.
+//! Desktop HTTP identity and TLS have one owner. Clippy rejects raw clients
+//! outside this module, including constructors reached through imports or
+//! aliases.
 
 #![allow(
   clippy::disallowed_types,
@@ -15,6 +16,20 @@ const LOCAL_CLIENT_IDENTITY: &str = concat!("desktop/", env!("CARGO_PKG_VERSION"
 /// connection after this long, so no request waits on an unreachable host
 /// forever.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The TLS provider of every desktop connection: aws-lc-rs, which with
+/// `prefer-post-quantum` offers the hybrid X25519MLKEM768 key share first.
+pub(crate) fn tls_provider() -> rustls::crypto::CryptoProvider {
+  rustls::crypto::aws_lc_rs::default_provider()
+}
+
+/// Makes `tls_provider` the process default before any client exists:
+/// reqwest builds every client, the updater's included, on that default.
+pub(crate) fn install_tls_provider() {
+  if tls_provider().install_default().is_err() {
+    tracing::error!("a TLS provider was installed before the desktop's own");
+  }
+}
 
 /// The identity every desktop request carries, for the one connection that
 /// is not made through reqwest: the runner's WebSocket upgrade.
@@ -58,7 +73,18 @@ impl DesktopHttpClient {
     Self::build(options, false)
   }
 
+  /// Like `new`, without proxies from the environment: for tests whose
+  /// server is a local listener.
+  #[cfg(test)]
+  pub fn new_direct(options: HttpClientOptions) -> reqwest::Result<Self> {
+    Self::builder(options, true).no_proxy().build().map(Self)
+  }
+
   fn build(options: HttpClientOptions, referer: bool) -> reqwest::Result<Self> {
+    Self::builder(options, referer).build().map(Self)
+  }
+
+  fn builder(options: HttpClientOptions, referer: bool) -> reqwest::ClientBuilder {
     #[allow(
       clippy::disallowed_methods,
       reason = "construct the identified desktop client"
@@ -77,7 +103,7 @@ impl DesktopHttpClient {
     if let Some(timeout) = options.timeout {
       builder = builder.timeout(timeout);
     }
-    builder.build().map(Self)
+    builder
   }
 
   pub fn get(&self, url: impl reqwest::IntoUrl) -> reqwest::RequestBuilder {
@@ -190,7 +216,8 @@ mod tests {
         reqwest::redirect::Policy::default(),
       ] {
         let client =
-          DesktopHttpClient::new(HttpClientOptions { timeout, redirect }).unwrap();
+          DesktopHttpClient::new_direct(HttpClientOptions { timeout, redirect })
+            .unwrap();
         for request in [client.get(&url), client.post(&url)] {
           let response = request.send().await.unwrap();
           assert_eq!(response.text().await.unwrap(), DESKTOP_HTTP_USER_AGENT);
@@ -198,5 +225,45 @@ mod tests {
       }
     }
     server.abort();
+  }
+
+  #[tokio::test]
+  async fn clients_offer_post_quantum_key_exchange_first() {
+    install_tls_provider();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let url = format!("https://{address}/");
+    let accepting = listener.try_clone().unwrap();
+    let server = std::thread::spawn(move || {
+      let (mut stream, _) = accepting.accept().unwrap();
+      stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+      let mut acceptor = rustls::server::Acceptor::default();
+      loop {
+        let read = acceptor.read_tls(&mut stream).unwrap();
+        assert_ne!(read, 0, "no ClientHello reached the listener");
+        if let Some(accepted) = acceptor.accept().unwrap() {
+          return accepted.client_hello().named_groups().map(<[_]>::to_vec);
+        }
+      }
+    });
+    let client = DesktopHttpClient::new_direct(HttpClientOptions {
+      timeout: Some(Duration::from_secs(10)),
+      redirect: reqwest::redirect::Policy::none(),
+    })
+    .unwrap();
+    // The server reads the ClientHello and hangs up.
+    assert!(client.get(&url).send().await.is_err());
+    // A client that failed before reaching the listener would leave the
+    // server blocked in accept; this empty connection then fails it instead.
+    // Otherwise it waits unaccepted in the backlog of the still-open listener.
+    drop(std::net::TcpStream::connect(address).unwrap());
+    let groups = server.join().unwrap().unwrap();
+    assert_eq!(
+      groups.first(),
+      Some(&rustls::NamedGroup::X25519MLKEM768),
+      "{groups:?}"
+    );
   }
 }
