@@ -70,6 +70,10 @@ const seedUsage = async (db: GatedTestDb, history: number) => {
   await db
     .delete(templates)
     .where(eq(templates.organizationId, ORGANIZATION_ID));
+  // Each size reseeds the same items, so clear only the rows this fixture just
+  // deleted out of their index ranges. Rows seeded below stay unvacuumed, as
+  // recent uses are in production.
+  await db.execute(sql`VACUUM library_usage_items, library_usage_events`);
   const itemCount = DUE_ITEMS + HISTORY_ITEMS;
   await db.insert(templates).values(
     Array.from({ length: itemCount }, (_, index) => ({
