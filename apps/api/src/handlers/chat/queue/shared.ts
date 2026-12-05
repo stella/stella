@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
+import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
 
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -48,6 +49,17 @@ export const queuedMessageInlineFile = () =>
     status: 422,
     code: CHAT_QUEUE_ERROR_CODE.inlineFile,
     message: "Upload a queued message's files before queueing it",
+  });
+
+/**
+ * The refusal for changing a queued message someone else queued: only its
+ * sender edits or sends it; they or the thread's owner remove or move it.
+ */
+export const notQueuedMessageSender = () =>
+  new HandlerError({
+    status: 403,
+    code: CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender,
+    message: "Someone else queued this message, so only they can change it.",
   });
 
 export const queuedMessageInvalid = () =>

@@ -511,7 +511,6 @@
     "apps/api/src/scripts/seed-migration-rehearsal-plan.ts": 1
   },
   "require-polite-publisher-fetch/require-polite-publisher-fetch": {
-    "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-throttle.ts": 1,
     "scripts/check-api-deployment.ts": 1,
     "scripts/check-public-law-pages.ts": 1,
     "scripts/check-railway-smoke.ts": 1,

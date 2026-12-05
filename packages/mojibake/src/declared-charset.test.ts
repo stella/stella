@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { encodeText } from "./charsets.js";
-import { decodeDeclared } from "./declared-charset.js";
+import { decodeDeclared, decodeUtf8 } from "./declared-charset.js";
 import { UDHR_ARTICLE_1 } from "./udhr-article-1.fixture.js";
 
 const windows1250 = (text: string): Uint8Array => {
@@ -13,6 +13,11 @@ const windows1250 = (text: string): Uint8Array => {
 };
 
 const SENTENCE = UDHR_ARTICLE_1.sk;
+
+test("fixed UTF-8 ignores a UTF-16 BOM and replaces invalid UTF-8", () => {
+  expect(decodeUtf8(Uint8Array.of(0xef, 0xbb, 0xbf, 0x61))).toBe("a");
+  expect(decodeUtf8(Uint8Array.of(0xff, 0xfe, 0x3c, 0x00))).toBe("��<\0");
+});
 
 describe("bytes read as the charset they declare", () => {
   test("an XML declaration in the document", () => {

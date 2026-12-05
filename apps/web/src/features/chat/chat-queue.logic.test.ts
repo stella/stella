@@ -44,6 +44,7 @@ const item = (
   preview: `Message ${id}`,
   revision: 0,
   runTarget: null,
+  senderUserId: "user-sender",
   sendMode: CHAT_SEND_MODE.rawOverride,
   ...overrides,
 });

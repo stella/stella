@@ -22,6 +22,7 @@ type CycleCounts = {
   /** Decisions the dedup short-circuit dropped as already stored, unchanged. */
   skipped: number;
   pagesProcessed: number;
+  escalatedListingStopKind?: IngestionStopKind | undefined;
   /**
    * Whether the cursor ended the cycle at a new listing position.
    *
@@ -65,9 +66,12 @@ export const cycleMadeProgress = ({
   outcome,
   pagesProcessed,
   holdCheckpointStopKind,
+  escalatedListingStopKind,
 }: CycleResult): boolean =>
-  pagesProcessed > 0 ||
-  (outcome === CYCLE_OUTCOME.COMPLETED && holdCheckpointStopKind === undefined);
+  escalatedListingStopKind === undefined &&
+  (pagesProcessed > 0 ||
+    (outcome === CYCLE_OUTCOME.COMPLETED &&
+      holdCheckpointStopKind === undefined));
 
 /**
  * What a cycle says about the source's productivity, independent of how the
@@ -371,7 +375,11 @@ export const cycleStopKind = (
 ): IngestionStopKind => {
   switch (cycle.outcome) {
     case CYCLE_OUTCOME.COMPLETED:
-      return cycle.holdCheckpointStopKind ?? INGESTION_STOP_KIND.INTERNAL_ERROR;
+      return (
+        cycle.escalatedListingStopKind ??
+        cycle.holdCheckpointStopKind ??
+        INGESTION_STOP_KIND.INTERNAL_ERROR
+      );
     case CYCLE_OUTCOME.FAILED:
     case CYCLE_OUTCOME.TIMEOUT:
       return cycle.stopKind;

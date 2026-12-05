@@ -22,7 +22,7 @@ import type {
 import { useMentionProviders } from "@/components/chat-mention-providers";
 import { buildSourceMentionOptions } from "@/features/chat/chat-source-mentions";
 import { useFormatter } from "@/i18n/formatting-context";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -184,7 +184,7 @@ export const useGlobalChatMentionRegistration = () => {
   const { registerExtension } = useChatEditorExtensions();
   const mentionProviders = useMentionProviders();
   const publicLawEnabled = isPublicLawEnabled();
-  const locale = useI18nStore((state) => state.loadedLang);
+  const locale = useI18nStore(selectLoadedLang);
   const country = defaultCaseLawCountryForLocale(locale);
   const queryClient = useQueryClient();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();

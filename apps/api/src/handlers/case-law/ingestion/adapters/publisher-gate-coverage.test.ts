@@ -5,6 +5,9 @@ import nodePath from "node:path";
 import { repoRelativePath } from "@stll/portable-path";
 
 const caseLawRoot = nodePath.resolve(import.meta.dirname, "../..");
+const repoRoot = nodePath.resolve(caseLawRoot, "../../../../..");
+const NALUS_TRANSPORT =
+  "packages/case-law-ingestion-core/src/publisher-nalus.ts";
 
 /**
  * The trees a publisher request can leave from: the crawl, the backfills and
@@ -21,7 +24,7 @@ const SCANNED_TREES = ["ingestion", "judges"] as const;
  * modules below may reach the network directly, and every other module has to
  * ask `fetchPublisher` or `fetchWithRetry` for the slot first.
  *
- * Paths are relative to the case-law handler root.
+ * Paths are relative to the repository root.
  */
 const DIRECT_FETCH_MODULES = {
   /**
@@ -29,12 +32,12 @@ const DIRECT_FETCH_MODULES = {
    * module's own, and it reserves the shared slot through the policy map.
    * `cz-us-throttle.test.ts` asserts the reservation happens per request.
    */
-  "ingestion/adapters/cz-us-throttle.ts": "reserve",
+  [NALUS_TRANSPORT]: "reserve",
   /**
    * The roster import: its origin pinning is its own, and it reserves the
    * court site's slot before each request.
    */
-  "judges/import-cz-us-roster.ts": "reserve",
+  "apps/api/src/handlers/case-law/judges/import-cz-us-roster.ts": "reserve",
 } as const;
 
 /**
@@ -83,19 +86,22 @@ const modulesUnder = (tree: string): readonly string[] =>
     )
     .map((entry) =>
       repoRelativePath(
-        caseLawRoot,
+        repoRoot,
         nodePath.resolve(entry.parentPath, entry.name),
       ),
     );
 
-const scannedModules = SCANNED_TREES.flatMap(modulesUnder).toSorted();
+const scannedModules = [
+  ...SCANNED_TREES.flatMap(modulesUnder),
+  NALUS_TRANSPORT,
+].toSorted();
 
 const gatedModules = scannedModules.filter(
   (entry) => !(entry in DIRECT_FETCH_MODULES),
 );
 
 const sourceOf = async (entry: string): Promise<string> =>
-  await Bun.file(nodePath.resolve(caseLawRoot, entry)).text();
+  await Bun.file(nodePath.resolve(repoRoot, entry)).text();
 
 const codeOf = async (entry: string): Promise<string> =>
   withoutComments(await sourceOf(entry));
@@ -131,9 +137,15 @@ describe("every publisher request goes through the gate", () => {
   test("the scan reaches past the adapters", () => {
     // The trees, not one directory: a backfill beside the crawl and the
     // roster import are the modules the adapter-only scan never reached.
-    expect(scannedModules).toContain("ingestion/cz-us-judges-backfill.ts");
-    expect(scannedModules).toContain("judges/import-cz-us-roster.ts");
-    expect(scannedModules).toContain("ingestion/adapters/cz-us.ts");
+    expect(scannedModules).toContain(
+      "apps/api/src/handlers/case-law/ingestion/cz-us-judges-backfill.ts",
+    );
+    expect(scannedModules).toContain(
+      "apps/api/src/handlers/case-law/judges/import-cz-us-roster.ts",
+    );
+    expect(scannedModules).toContain(
+      "apps/api/src/handlers/case-law/ingestion/adapters/cz-us.ts",
+    );
   });
 
   test("the list of modules allowed to fetch directly is not stale", async () => {

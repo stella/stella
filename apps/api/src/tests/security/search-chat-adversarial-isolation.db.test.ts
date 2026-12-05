@@ -1277,6 +1277,7 @@ describe("1. Cross-tenant isolation (Org A owner -> Org B)", () => {
     expect(expandB?.messages).toEqual([]);
 
     const memoryRes = await buildMemoryPromptParts({
+      contextMode: "private",
       featureAccessSnapshot: aiMemorySnapshotFor(fx.ownerA),
       hydrateRefs: refRegistry.hydrateAssistantTextRefs,
       organizationId: fx.ownerA.organizationId,
@@ -1288,7 +1289,25 @@ describe("1. Cross-tenant isolation (Org A owner -> Org B)", () => {
     expect(memoryRes.isOk()).toBe(true);
     if (memoryRes.isOk()) {
       expect(memoryRes.value).toContain("ALPHA_FIRM_WIDE_MEMORY");
+      expect(memoryRes.value).toContain("ALPHA_OWNER_PRIVATE_MEMORY");
       expect(memoryRes.value).not.toContain("BETA_FOREIGN_ORG_MEMORY");
+    }
+    // In a shared thread the same turn reads the firm's memories but none of
+    // the owner's own.
+    const sharedMemoryRes = await buildMemoryPromptParts({
+      contextMode: "shared",
+      featureAccessSnapshot: aiMemorySnapshotFor(fx.ownerA),
+      hydrateRefs: refRegistry.hydrateAssistantTextRefs,
+      organizationId: fx.ownerA.organizationId,
+      userId: fx.ownerA.userId,
+      contextMatterIds: [fx.matterB],
+      workspaceId: fx.matterA_accessible,
+      safeDb: ownerSafe,
+    });
+    expect(sharedMemoryRes.isOk()).toBe(true);
+    if (sharedMemoryRes.isOk()) {
+      expect(sharedMemoryRes.value).toContain("ALPHA_FIRM_WIDE_MEMORY");
+      expect(sharedMemoryRes.value).not.toContain("ALPHA_OWNER_PRIVATE_MEMORY");
     }
 
     // Positive authorized control: ownerB CAN read own thread, revision, file mapping, active draft, and memory
@@ -1344,6 +1363,7 @@ describe("1. Cross-tenant isolation (Org A owner -> Org B)", () => {
       expect(ownerBDraft.value).toBe(true);
     }
     const ownerBMem = await buildMemoryPromptParts({
+      contextMode: "private",
       featureAccessSnapshot: aiMemorySnapshotFor(fx.ownerB),
       hydrateRefs: createChatRefRegistry().hydrateAssistantTextRefs,
       organizationId: fx.ownerB.organizationId,
@@ -1707,6 +1727,7 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
     const snapshot = aiMemorySnapshotFor(fx.memberA);
 
     const memoryRes = await buildMemoryPromptParts({
+      contextMode: "private",
       featureAccessSnapshot: snapshot,
       hydrateRefs: refRegistry.hydrateAssistantTextRefs,
       organizationId: fx.memberA.organizationId,
@@ -2244,6 +2265,7 @@ describe("5. Live membership revocation", () => {
       expect(expandAfter?.messages).toEqual([]);
 
       const memoryAfter = await buildMemoryPromptParts({
+        contextMode: "private",
         featureAccessSnapshot: aiMemorySnapshotFor(fx.memberA),
         hydrateRefs: refRegistry.hydrateAssistantTextRefs,
         organizationId: fx.memberA.organizationId,

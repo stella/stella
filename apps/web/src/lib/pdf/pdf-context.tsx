@@ -15,7 +15,7 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { RecoverableViewerBoundary } from "@/components/viewer/recoverable-viewer-boundary";
 import type { ViewerSurface } from "@/components/viewer/recoverable-viewer-boundary";
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
@@ -316,7 +316,10 @@ const createPDFStore = ({
             handlerId: "createPDFStore.addAnonymizationEntityByText:failure",
           },
         });
-        notifyUserError(located.error, getTranslator()("errors.actionFailed"));
+        notifyUserError(
+          located.error,
+          getCoreTranslator()("errors.actionFailed"),
+        );
         return 0;
       }
       const newEntities = located.value;

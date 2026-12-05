@@ -39,6 +39,11 @@ const selectNoChatMessages = () => ({
 });
 
 const threadData: ChatThreadState["data"] = {
+  writeAccess: {
+    writer: { type: "owner" },
+    contextMode: "private",
+    runTargets: "any",
+  },
   chatModel: null,
   chatReasoningEffort: null,
   chatLocalRunTarget: null,

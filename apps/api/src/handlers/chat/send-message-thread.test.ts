@@ -22,6 +22,13 @@ const organizationId = toSafeId<"organization">(
   "00000000-0000-0000-0000-000000000001",
 );
 const userId = toSafeId<"user">("00000000-0000-0000-0000-000000000002");
+/** What a thread read selects about its owner and shares, for the caller's own private thread. */
+const OWN_PRIVATE_THREAD = {
+  userId,
+  sharedRole: null,
+  shared: false,
+  coworkShared: false,
+};
 const threadId = toSafeId<"chatThread">("00000000-0000-0000-0000-000000000003");
 const workspaceId = toSafeId<"workspace">(
   "00000000-0000-0000-0000-000000000004",
@@ -80,7 +87,7 @@ describe("send-message thread loading", () => {
         where: {
           id: { eq: threadId },
           organizationId: { eq: organizationId },
-          userId: { eq: userId },
+          RAW: expect.any(Function),
         },
       }),
     );
@@ -125,6 +132,7 @@ describe("send-message thread loading", () => {
               return null;
             }
             return {
+              ...OWN_PRIVATE_THREAD,
               chatModel: null,
               chatReasoningEffort: null,
               contextMatterIds: [],
@@ -324,7 +332,8 @@ describe("the decision a thread is about", () => {
       insert,
       query: {
         chatThreads: {
-          findFirst: async () => await Promise.resolve(existingThread),
+          findFirst: async () =>
+            await Promise.resolve({ ...OWN_PRIVATE_THREAD, ...existingThread }),
         },
         chatThreadCompactions: {
           findFirst: async () => await Promise.resolve(null),

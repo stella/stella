@@ -5,7 +5,7 @@ import { createDetached, type DetachedOperand } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
 
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
 import { telemetryErrorType } from "@/lib/analytics/error-diagnostics";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -198,7 +198,7 @@ export const notifyUserError = <Cause>(
     occurrence,
   });
   if (refusal) {
-    const t = getTranslator();
+    const t = getCoreTranslator();
     stellaToast.add({
       id: refusal.code,
       title: t(refusal.messageKey),

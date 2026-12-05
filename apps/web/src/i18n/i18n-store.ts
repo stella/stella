@@ -2,7 +2,8 @@ import { createContext, createElement, use } from "react";
 import type { PropsWithChildren } from "react";
 
 import { createIsomorphicFn } from "@tanstack/react-start";
-import { createFormatter, createTranslator } from "use-intl/core";
+import { panic, Result } from "better-result";
+import { createFormatter } from "use-intl/core";
 import { create, useStore } from "zustand";
 
 import type folioEn from "@stll/folio-react/messages/en";
@@ -21,13 +22,15 @@ import {
   initializeRequestI18n,
 } from "@/i18n/request-i18n.server";
 import { shellMessages } from "@/i18n/shell-messages";
-import type { LocaleMessages } from "@/i18n/shell-messages";
+import type { CoreMessages, LocaleMessages } from "@/i18n/shell-messages";
 import { resolveAppTimeZone, SERVER_I18N_TIME_ZONE } from "@/i18n/time-zone";
 import {
-  createShellTranslator,
+  createTranslators,
+  getCoreTranslator as getBrowserCoreTranslator,
   getTranslator as getBrowserTranslator,
-  setTranslator,
+  setTranslators,
 } from "@/i18n/translator";
+import type { Translators } from "@/i18n/translator";
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import type { PresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { persistPresentationPrefs } from "@/lib/account/presentation-prefs/provider";
@@ -61,7 +64,7 @@ type MissingSupportedLanguage = Exclude<
 true satisfies MissingSupportedLanguage extends never ? true : never;
 
 export type SupportedLanguage = UiLocale;
-export type { LocaleMessages };
+export type { CoreMessages, LocaleMessages };
 
 type DomainLoaders = {
   [Domain in MessageDomain]: () => Promise<DomainCatalogs[Domain]>;
@@ -202,23 +205,40 @@ export const loadLocaleMessages = async (
   return withFolioMessages(messages, folioCatalog);
 };
 
-setTranslator(createShellTranslator(intlErrorHandlers("en")));
+const shellTranslators = createTranslators(
+  { status: "shell" },
+  intlErrorHandlers(defaultLanguage),
+);
+setTranslators(shellTranslators);
 
+const requestTranslators = (): Translators => {
+  const state = currentI18nStore().getState();
+  const cached = requestTranslatorCache.get(state);
+  if (cached) {
+    return cached;
+  }
+  const ready = selectReadyCatalog(state);
+  const translators = createTranslators(
+    ready === null
+      ? { status: "shell" }
+      : { status: "ready", locale: ready.lang, messages: ready.messages },
+    intlErrorHandlers(selectLoadedLang(state)),
+  );
+  requestTranslatorCache.set(state, translators);
+  return translators;
+};
+
+/** Translates `core` keys: valid before the root has loaded a locale. */
+export const getCoreTranslator = createIsomorphicFn()
+  .server(() => requestTranslators().core)
+  .client(() => getBrowserCoreTranslator());
+
+/**
+ * Translates any key of the whole catalog: valid once the root has loaded a
+ * locale (see `@/i18n/translator`).
+ */
 export const getTranslator = createIsomorphicFn()
-  .server(() => {
-    const state = currentI18nStore().getState();
-    const cached = requestTranslators.get(state);
-    if (cached) {
-      return cached;
-    }
-    const translator = createTranslator({
-      locale: state.loadedLang,
-      messages: state.messages,
-      ...intlErrorHandlers(state.loadedLang),
-    });
-    requestTranslators.set(state, translator);
-    return translator;
-  })
+  .server(() => requestTranslators().full)
   .client(() => getBrowserTranslator());
 
 type CalendarPreference = PresentationPrefs["calendar"];
@@ -368,18 +388,30 @@ export const getFormatter = createIsomorphicFn()
   )
   .client(() => formatter);
 
-type State = {
+type ReadyCatalog = {
+  status: "ready";
   lang: SupportedLanguage;
   messages: LocaleMessages;
-  loadedLang: SupportedLanguage;
-  // True while `messages` is the whole catalog of `lang`; false while a
-  // locale streams in and before the first one has loaded (the shell).
-  isLoaded: boolean;
-  // True once the first locale has loaded; false only while the store holds
-  // the shell. Latches on and never resets, so a
-  // later language switch (which flips isLoaded false while the new locale
-  // streams in) cannot send the app back to the boot spinner and unmount it.
-  hasLoadedOnce: boolean;
+};
+
+/**
+ * The message catalog the store holds. `messages` exists only where one
+ * locale's whole catalog has loaded; before that the app has the shell, the
+ * English `core` domain in the startup bundle.
+ */
+type CatalogState =
+  // Before the first locale loads, and after that load fails (the next load
+  // retries).
+  | { status: "shell" }
+  // The first locale is loading; the shell renders meanwhile.
+  | { status: "first-load"; lang: SupportedLanguage }
+  | ReadyCatalog
+  // A switch to `lang` is loading. The previous catalog keeps rendering, so
+  // the app stays mounted and swaps the locale in place.
+  | { status: "switching"; lang: SupportedLanguage; from: ReadyCatalog };
+
+type State = {
+  catalog: CatalogState;
   // Server-readable region subtag for regional formatting and the first day of week.
   region: string;
   regionalFormat: RegionalFormatPreference;
@@ -399,6 +431,98 @@ type Actions = {
   setWeekStart: (weekStart: WeekStartPreference) => void;
 };
 
+/** The whole catalog that renders, or null while only the shell is loaded. */
+export const selectReadyCatalog = ({
+  catalog,
+}: Pick<State, "catalog">): ReadyCatalog | null => {
+  switch (catalog.status) {
+    case "shell":
+    case "first-load":
+      return null;
+    case "ready":
+      return catalog;
+    case "switching":
+      return catalog.from;
+    default:
+      catalog satisfies never;
+      return panic(`Unhandled catalog status: ${String(catalog)}`);
+  }
+};
+
+/** The language messages render in; the shell is English. */
+export const selectLoadedLang = (
+  state: Pick<State, "catalog">,
+): SupportedLanguage => {
+  const ready = selectReadyCatalog(state);
+  return ready === null ? defaultLanguage : ready.lang;
+};
+
+/** The language the reader chose: the one loading, else the one rendered. */
+export const selectLang = ({
+  catalog,
+}: Pick<State, "catalog">): SupportedLanguage => {
+  switch (catalog.status) {
+    case "shell":
+      return defaultLanguage;
+    case "first-load":
+    case "ready":
+    case "switching":
+      return catalog.lang;
+    default:
+      catalog satisfies never;
+      return panic(`Unhandled catalog status: ${String(catalog)}`);
+  }
+};
+
+/**
+ * The messages React renders: the whole catalog once a locale is ready,
+ * before that the shell's `core` domain.
+ */
+export const selectRenderedMessages = (
+  state: Pick<State, "catalog">,
+): LocaleMessages | CoreMessages => {
+  const ready = selectReadyCatalog(state);
+  return ready === null ? shellMessages : ready.messages;
+};
+
+/** The catalog while `lang` loads: what rendered before keeps rendering. */
+const loadingCatalog = (
+  catalog: CatalogState,
+  lang: SupportedLanguage,
+): CatalogState => {
+  switch (catalog.status) {
+    case "shell":
+    case "first-load":
+      return { status: "first-load", lang };
+    case "ready":
+      return { status: "switching", lang, from: catalog };
+    case "switching":
+      return { status: "switching", lang, from: catalog.from };
+    default:
+      catalog satisfies never;
+      return panic(`Unhandled catalog status: ${String(catalog)}`);
+  }
+};
+
+/** The catalog after a load failed or was abandoned: what rendered before it. */
+const catalogBeforeLoad = (catalog: CatalogState): CatalogState => {
+  switch (catalog.status) {
+    case "first-load":
+      return { status: "shell" };
+    case "switching":
+      return catalog.from;
+    // Written directly meanwhile (`useI18nStore.setState`).
+    case "shell":
+    case "ready":
+      return catalog;
+    default:
+      catalog satisfies never;
+      return panic(`Unhandled catalog status: ${String(catalog)}`);
+  }
+};
+
+// The load that owns the catalog state; a newer load or a restored catalog
+// supersedes every load before it.
 let loadRequestId = 0;
 
 const refreshFormatter = (
@@ -420,67 +544,31 @@ export const synchronizeFormatterTimeZone = (timeZone: string): void => {
   refreshFormatter(formatterLocale, timeZone);
 };
 
-type ApplyMessagesArgs = {
-  lang: SupportedLanguage;
-  messages: LocaleMessages;
-  region: string;
-  regionalFormat: RegionalFormatPreference;
-  calendar: CalendarPreference;
-  numberingSystem: NumberingPreference;
-  weekStart: WeekStartPreference;
-};
-
-const applyMessages = ({
-  lang,
-  messages,
-  region,
-  regionalFormat,
-  calendar,
-  numberingSystem,
-  weekStart,
-}: ApplyMessagesArgs): void => {
-  setTranslator(
-    createTranslator({
-      locale: buildMessageLocale({
-        lang,
-        region,
-        regionalFormat,
-        numberingSystem,
-      }),
-      messages,
-      ...intlErrorHandlers(lang),
-    }),
+/** Rebuild the non-React translators and formatter from a store state. */
+const applyLocaleState = (state: State): void => {
+  const ready = selectReadyCatalog(state);
+  const lang = selectLoadedLang(state);
+  setTranslators(
+    createTranslators(
+      ready === null
+        ? { status: "shell" }
+        : {
+            status: "ready",
+            // The translator's digits follow the number system too.
+            locale: buildMessageLocale({
+              lang,
+              region: state.region,
+              regionalFormat: state.regionalFormat,
+              numberingSystem: state.numberingSystem,
+            }),
+            messages: ready.messages,
+          },
+      intlErrorHandlers(lang),
+    ),
   );
   refreshFormatter(
     buildFormattingLocale({
       lang,
-      region,
-      regionalFormat,
-      calendar,
-      numberingSystem,
-      weekStart,
-    }),
-  );
-};
-
-/** Rebuild the non-React formatter from the current store state. */
-const recomputeFormatterForState = (state: State): void => {
-  // The translator's digits follow the number system too (buildMessageLocale).
-  setTranslator(
-    createTranslator({
-      locale: buildMessageLocale({
-        lang: state.loadedLang,
-        region: state.region,
-        regionalFormat: state.regionalFormat,
-        numberingSystem: state.numberingSystem,
-      }),
-      messages: state.messages,
-      ...intlErrorHandlers(state.loadedLang),
-    }),
-  );
-  refreshFormatter(
-    buildFormattingLocale({
-      lang: state.loadedLang,
       region: state.region,
       regionalFormat: state.regionalFormat,
       calendar: state.calendar,
@@ -493,14 +581,9 @@ const recomputeFormatterForState = (state: State): void => {
 export type I18nState = State & Actions;
 
 const browserI18nStore = create<I18nState>()((set, get) => ({
-  lang: defaultLanguage,
-  // Only the shell (`core`) until a locale loads; see shellMessages.
-  messages: shellMessages,
-  loadedLang: "en",
-  isLoaded: false,
   // Router hydration supplies the request catalogue before the first render.
-  // The default store stays unready until that snapshot exists.
-  hasLoadedOnce: false,
+  // The default store holds the shell until that snapshot exists.
+  catalog: { status: "shell" },
   region: defaultRegion,
   regionalFormat: "auto",
   calendar: "auto",
@@ -511,106 +594,94 @@ const browserI18nStore = create<I18nState>()((set, get) => ({
     if (!isCurrent()) {
       return;
     }
-    const state = get();
-    if (state.loadedLang === lang && state.isLoaded) {
-      set({ lang, hasLoadedOnce: true });
-      // The catalog is already loaded (e.g. restored on boot), but rehydrated
-      // formatting prefs still need to reach the shared formatter, which
-      // was initialized as plain English/UTC.
-      recomputeFormatterForState(get());
+    const { catalog } = get();
+    const rendered = selectReadyCatalog({ catalog });
+    if (rendered?.lang === lang) {
+      // The catalog already renders (e.g. restored on boot, or a switch back
+      // before the previous switch landed, which this one supersedes).
+      // Rehydrated formatting prefs still need to reach the shared
+      // formatter, which was initialized as plain English/UTC.
+      if (catalog.status === "switching") {
+        loadRequestId += 1;
+        set({ catalog: rendered });
+      }
+      applyLocaleState(get());
       return;
     }
 
     loadRequestId += 1;
     const requestId = loadRequestId;
-    set({ lang, isLoaded: false });
+    set({ catalog: loadingCatalog(catalog, lang) });
 
-    let messages: LocaleMessages;
-    try {
-      messages = await loadLocaleMessages(lang);
-    } catch (error) {
-      if (requestId !== loadRequestId || !isCurrent()) {
-        return;
-      }
+    const loaded = await Result.tryPromise({
+      try: async () => await loadLocaleMessages(lang),
+      catch: (cause) => cause,
+    });
+    if (requestId !== loadRequestId) {
+      // A newer load or a restored catalog owns the state.
+      return;
+    }
+    if (!isCurrent()) {
+      // The caller abandoned this load: what rendered before it stays.
+      const restored = catalogBeforeLoad(get().catalog);
+      applyLocaleState({ ...get(), catalog: restored });
+      set({ catalog: restored });
+      return;
+    }
 
-      const fallback = get();
-      applyMessages({
-        lang: fallback.loadedLang,
-        messages: fallback.messages,
-        region: fallback.region,
-        regionalFormat: fallback.regionalFormat,
-        calendar: fallback.calendar,
-        numberingSystem: fallback.numberingSystem,
-        weekStart: fallback.weekStart,
-      });
-      set({
-        lang: fallback.loadedLang,
-        // Before any locale has loaded the store still holds the shell,
-        // which stays unloaded so the next attempt loads again.
-        isLoaded: fallback.hasLoadedOnce,
-        hasLoadedOnce: fallback.hasLoadedOnce,
-      });
+    if (loaded.isErr()) {
+      const restored = catalogBeforeLoad(get().catalog);
+      applyLocaleState({ ...get(), catalog: restored });
+      set({ catalog: restored });
       // The UI stays in the previous language; tell the user the switch
       // did not happen. The toast renders in that previous language.
-      getAnalytics().captureError(error, {
+      getAnalytics().captureError(loaded.error, {
         fingerprintKey: "loadMessages:failure",
         scope: { type: "handler", handlerId: "loadMessages:failure" },
       });
-      notifyUserError(error, getTranslator()("common.languageLoadFailed"));
+      notifyUserError(
+        loaded.error,
+        getCoreTranslator()("common.languageLoadFailed"),
+      );
       return;
     }
 
-    if (requestId !== loadRequestId || !isCurrent()) {
-      return;
-    }
-
-    const { region, regionalFormat, calendar, numberingSystem, weekStart } =
-      get();
-    applyMessages({
+    const ready: ReadyCatalog = {
+      status: "ready",
       lang,
-      messages,
-      region,
-      regionalFormat,
-      calendar,
-      numberingSystem,
-      weekStart,
-    });
-    set({
-      lang,
-      messages,
-      loadedLang: lang,
-      isLoaded: true,
-      hasLoadedOnce: true,
-    });
+      messages: loaded.value,
+    };
+    applyLocaleState({ ...get(), catalog: ready });
+    set({ catalog: ready });
   },
 
   setCalendar: (calendar) => {
     set({ calendar });
     persistPresentationPrefs(() => ({ calendar }));
-    recomputeFormatterForState(get());
+    applyLocaleState(get());
   },
 
   setNumberingSystem: (numberingSystem) => {
     set({ numberingSystem });
     persistPresentationPrefs(() => ({ numberingSystem }));
-    recomputeFormatterForState(get());
+    applyLocaleState(get());
   },
 
   setRegionalFormat: (regionalFormat) => {
     set({ regionalFormat });
     persistPresentationPrefs(() => ({ regionalFormat }));
-    recomputeFormatterForState(get());
+    applyLocaleState(get());
   },
 
   setWeekStart: (weekStart) => {
     set({ weekStart });
     persistPresentationPrefs(() => ({ weekStart }));
-    recomputeFormatterForState(get());
+    applyLocaleState(get());
   },
 }));
 
-const requestTranslators = new WeakMap([
-  [browserI18nStore.getInitialState(), getBrowserTranslator()],
+const requestTranslatorCache = new WeakMap([
+  [browserI18nStore.getInitialState(), shellTranslators],
 ]);
 
 let clientInitialState = browserI18nStore.getInitialState();
@@ -669,7 +740,7 @@ export const synchronizeFormattingPreferences = (
     return;
   }
   browserI18nStore.setState(preferences);
-  recomputeFormatterForState(browserI18nStore.getState());
+  applyLocaleState(browserI18nStore.getState());
 };
 
 type RenderedLocaleOptions = {
@@ -683,11 +754,7 @@ const renderedLocaleState = ({
   prefs,
 }: RenderedLocaleOptions): I18nState => ({
   ...browserI18nStore.getInitialState(),
-  lang: locale,
-  loadedLang: locale,
-  messages,
-  hasLoadedOnce: true,
-  isLoaded: true,
+  catalog: { status: "ready", lang: locale, messages },
   region: prefs.region,
   regionalFormat: prefs.regionalFormat,
   calendar: prefs.calendar,
@@ -699,18 +766,23 @@ export const initializeRenderedLocale = createIsomorphicFn()
     initializeRequestI18n(renderedLocaleState(options)),
   )
   .client((options: RenderedLocaleOptions) => {
+    loadRequestId += 1;
     clientInitialState = renderedLocaleState(options);
     browserI18nStore.setState(clientInitialState);
-    applyMessages(clientInitialState);
+    applyLocaleState(clientInitialState);
   });
 
-/** Apply an account locale after hydration without replacing the SSR snapshot. */
+/**
+ * Apply an account locale after hydration without replacing the SSR snapshot.
+ * It supersedes any load in flight, which can no longer replace it.
+ */
 export const applyClientDocumentLocale = (
   options: RenderedLocaleOptions,
 ): void => {
+  loadRequestId += 1;
   const state = renderedLocaleState(options);
   browserI18nStore.setState(state);
-  applyMessages(state);
+  applyLocaleState(state);
 };
 
 /**
@@ -721,7 +793,7 @@ export const applyClientDocumentLocale = (
 export const getFormattingLocale = (): string => {
   const state = useI18nStore.getState();
   return buildFormattingLocale({
-    lang: state.loadedLang,
+    lang: selectLoadedLang(state),
     region: state.region,
     regionalFormat: state.regionalFormat,
     calendar: state.calendar,
@@ -732,4 +804,4 @@ export const getFormattingLocale = (): string => {
 
 /** The message language, without regional formatting overrides. */
 export const getMessageLocale = (): SupportedLanguage =>
-  useI18nStore.getState().loadedLang;
+  selectLoadedLang(useI18nStore.getState());

@@ -3,6 +3,7 @@
     "activeTurnId": null,
     "messages": [],
     "olderCursor": null,
+    "shared": false,
     "lastActivityAt": null
   },
   "scenario": "allow-in-conversation",
@@ -225,6 +226,7 @@
               }
             ],
             "olderCursor": null,
+            "shared": false,
             "lastActivityAt": "2026-01-01T00:00:10.000Z"
           }
         }
@@ -598,6 +600,7 @@
               }
             ],
             "olderCursor": null,
+            "shared": false,
             "lastActivityAt": "2026-01-01T00:00:21.000Z"
           }
         }
@@ -1000,6 +1003,7 @@
               }
             ],
             "olderCursor": null,
+            "shared": false,
             "lastActivityAt": "2026-01-01T00:00:28.000Z"
           }
         }

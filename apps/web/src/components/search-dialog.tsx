@@ -159,7 +159,7 @@ import { invalidateGroupedChatThreads } from "@/features/chat/queries";
 import { useCommandActions } from "@/features/command-palette/hooks/use-command-actions";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
-import { useI18nStore } from "@/i18n/i18n-store";
+import { selectLoadedLang, useI18nStore } from "@/i18n/i18n-store";
 import {
   useOwnerScopedState,
   useStorageOwner,
@@ -737,7 +737,7 @@ export const SearchDialog = ({
   const locale = useFormattingLocale();
   // The AI search API caps locale at 16 chars; send the base language, not the
   // formatting locale (which may carry a region and -u- extensions).
-  const apiLocale = useI18nStore((s) => s.loadedLang);
+  const apiLocale = useI18nStore(selectLoadedLang);
   const readingLanguages = useCaseLawReadingLanguages();
   const navigate = useNavigate();
   const router = useRouter();

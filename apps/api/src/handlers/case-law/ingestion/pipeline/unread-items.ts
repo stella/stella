@@ -1,4 +1,5 @@
-import { panic, Result } from "better-result";
+// parser-output-unchanged: The read-outcome hash keeps its existing field order and document parsing is unchanged.
+import { panic } from "better-result";
 /**
  * Listed items whose read did not produce them, and what each costs the page.
  *
@@ -20,21 +21,21 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import type {
-  IngestionResult,
-  UnreadListedItem,
-  UnreadOutcome,
+import {
+  type IngestionResult,
+  type UnreadListedItem,
+  type UnreadOutcome,
+  withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-// parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
-import { createSha256 } from "@stll/sha256/bun";
+import {
+  ORDERED_DOCUMENT_HOLD_KEY,
+  type OrderedDocumentHoldState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  type PlainTextMetadataValue,
-  toPlainTextMetadataObject,
-} from "@/api/lib/case-law/plain-text";
+import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
 import {
   READ_OUTCOME_METADATA_KEY,
   type StoredReadOutcome,
@@ -124,33 +125,11 @@ const storedOutcome = (
   }
 };
 
-const contentHash = (input: string): string =>
-  createSha256().update(input).digest("hex");
-
-/**
- * The listing-only row an unread item stores: the adapter's listing with the
- * typed outcome in its metadata. The outcome joins the hash, so a row an
- * earlier listing-only observation stored is rewritten to carry it.
- */
 const terminalListing = (
   { listing, outcome }: UnreadListedItem,
   consecutiveCycles: number,
-): IngestionResult => {
-  const stored = storedOutcome(outcome, consecutiveCycles);
-  const metadata = toPlainTextMetadataObject({
-    [READ_OUTCOME_METADATA_KEY]: stored,
-  });
-  if (Result.isError(metadata)) {
-    return panic(
-      `Unread outcome is not plain metadata: ${metadata.error.message}`,
-    );
-  }
-  return {
-    ...listing,
-    metadata: { ...listing.metadata, ...metadata.value },
-    rawHash: contentHash(`${listing.rawHash}|${JSON.stringify(stored)}`),
-  };
-};
+): IngestionResult =>
+  withStoredReadOutcome(listing, storedOutcome(outcome, consecutiveCycles));
 
 const EMPTY_UNREAD_ITEMS: readonly UnreadListedItem[] = [];
 
@@ -208,27 +187,27 @@ export const planUnreadItems = (
   };
 };
 
-type WriteStreaksOptions = {
+type SourceReadStateWrite = {
   scopedDb: IngestionScopedDb;
   sourceId: SafeId<"caseLawSource">;
   leaseToken: SafeId<"caseLawSourceIngestionLease">;
-  streaks: UnavailableStreaks;
 };
 
-/**
- * Store the counts under the source's lease; an empty set removes the key.
- * Returns whether the lease still held the row.
- */
-export const writeUnavailableStreaks = async ({
+/** Store the read state under the held source lease. */
+const writeSourceReadState = async ({
   scopedDb,
   sourceId,
   leaseToken,
-  streaks,
-}: WriteStreaksOptions): Promise<boolean> => {
+  key,
+  value,
+}: SourceReadStateWrite & {
+  key: typeof UNAVAILABLE_ITEMS_CONFIG_KEY | typeof ORDERED_DOCUMENT_HOLD_KEY;
+  value: UnavailableStreaks | OrderedDocumentHoldState | null;
+}): Promise<boolean> => {
   const config =
-    Object.keys(streaks).length === 0
-      ? sql`coalesce(${caseLawSources.config}, '{}'::jsonb) - ${UNAVAILABLE_ITEMS_CONFIG_KEY}::text`
-      : sql`jsonb_set(coalesce(${caseLawSources.config}, '{}'::jsonb), ${`{${UNAVAILABLE_ITEMS_CONFIG_KEY}}`}::text[], ${JSON.stringify(streaks)}::text::jsonb)`;
+    value === null
+      ? sql`coalesce(${caseLawSources.config}, '{}'::jsonb) - ${key}::text`
+      : sql`jsonb_set(coalesce(${caseLawSources.config}, '{}'::jsonb), ${`{${key}}`}::text[], ${JSON.stringify(value)}::text::jsonb)`;
   const written = await scopedDb(
     async (tx) =>
       // audit: skip — public case-law corpus bookkeeping, no workspace data
@@ -246,6 +225,28 @@ export const writeUnavailableStreaks = async ({
   );
   return written.length > 0;
 };
+
+export const writeUnavailableStreaks = async ({
+  streaks,
+  ...lease
+}: SourceReadStateWrite & { streaks: UnavailableStreaks }): Promise<boolean> =>
+  await writeSourceReadState({
+    ...lease,
+    key: UNAVAILABLE_ITEMS_CONFIG_KEY,
+    value: Object.keys(streaks).length === 0 ? null : streaks,
+  });
+
+export const writeOrderedDocumentHold = async ({
+  state,
+  ...lease
+}: SourceReadStateWrite & {
+  state: OrderedDocumentHoldState | null;
+}): Promise<boolean> =>
+  await writeSourceReadState({
+    ...lease,
+    key: ORDERED_DOCUMENT_HOLD_KEY,
+    value: state,
+  });
 
 /** Whether two count sets are the same, so an unchanged one is not rewritten. */
 export const sameStreaks = (

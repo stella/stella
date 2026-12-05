@@ -246,6 +246,7 @@ const serve = ({ waiting }: { waiting: boolean }) => {
           preview: textOf(id),
           revision: 0,
           runTarget: null,
+          senderUserId: "user-sender",
           sendMode: "raw-override",
         })),
       });
