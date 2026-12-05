@@ -308,7 +308,7 @@ describe("invoice export", () => {
     const response = await handler.handler(
       context(
         "own",
-        { format: "ledes_1998b", invoiceIds: [issuedId], include_text: true },
+        { format: "ledes_1998b", invoiceIds: [issuedId], includeText: true },
         events,
       ),
     );

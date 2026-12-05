@@ -6,6 +6,7 @@ import {
   measureConnectTool,
 } from "@/api/mcp/connect-tool-weights";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
+import { SURFACE_EXCEPTIONS } from "@/api/mcp/surface-vocabulary";
 
 import committedWeights from "../../mcp-connect-tool-weights.json" with { type: "json" };
 
@@ -39,11 +40,13 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // The one-release FileDelivery transition lists separate read-only comparison
 // and reformat tools while retaining the authorized legacy write contracts;
 // with its new inputs and migration descriptions it adds 7,802 characters.
-// Deleting the paths in FILE_DELIVERY_LEGACY_PATHS
-// (`lib/file-delivery/output-aliases.ts`) lowers this budget by their share.
-// These measured limits include that shape; lower them as tools shrink.
-const TOTAL_CONNECT_CHAR_BUDGET = 156_270;
-const PER_TOOL_CONNECT_CHAR_CAP = 8179;
+// The ceilings are `connectBudgetCeilings` in surface-vocabulary.json: each
+// equals the measurement, and the surface file's base comparison lets it
+// only fall, so a shrinking tool lowers it in the same change.
+const {
+  totalConnectCharacters: TOTAL_CONNECT_CHAR_CEILING,
+  perToolConnectCharacters: PER_TOOL_CONNECT_CHAR_CEILING,
+} = SURFACE_EXCEPTIONS.connectBudgetCeilings;
 
 describe("MCP connect-time tool budget", () => {
   const current = connectToolWeights(DEFAULT_MCP_TOOL_DEFINITIONS);
@@ -52,18 +55,16 @@ describe("MCP connect-time tool budget", () => {
     expect(committedWeights).toEqual(current);
   });
 
-  test("the registry stays within total and per-tool connect budgets", () => {
+  test("the registry's total and largest tool equal their ceilings", () => {
+    const largest = Math.max(...current.tools.map((tool) => tool.totalChars));
     expect(
       current.totals.characters,
-      `Connect-time definitions use ${String(current.totals.characters)} characters; budget is ${String(TOTAL_CONNECT_CHAR_BUDGET)}`,
-    ).toBeLessThanOrEqual(TOTAL_CONNECT_CHAR_BUDGET);
-
-    for (const tool of current.tools) {
-      expect(
-        tool.totalChars,
-        `${tool.name} uses ${String(tool.totalChars)} connect-time characters; cap is ${String(PER_TOOL_CONNECT_CHAR_CAP)}`,
-      ).toBeLessThanOrEqual(PER_TOOL_CONNECT_CHAR_CAP);
-    }
+      `Connect-time definitions use ${String(current.totals.characters)} characters; the ceiling is ${String(TOTAL_CONNECT_CHAR_CEILING)}. A smaller surface lowers connectBudgetCeilings.totalConnectCharacters to it; a larger one is shortened instead.`,
+    ).toBe(TOTAL_CONNECT_CHAR_CEILING);
+    expect(
+      largest,
+      `The largest tool uses ${String(largest)} connect-time characters; the ceiling is ${String(PER_TOOL_CONNECT_CHAR_CEILING)}. A smaller one lowers connectBudgetCeilings.perToolConnectCharacters to it; a larger one is shortened instead.`,
+    ).toBe(PER_TOOL_CONNECT_CHAR_CEILING);
   });
 
   test("the estimator counts prose and schema JSON at their own rates", () => {

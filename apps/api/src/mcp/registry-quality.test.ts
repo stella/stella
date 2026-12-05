@@ -1019,7 +1019,7 @@ describe("MCP registry annotation coherence", () => {
  * Advertised input property names. The anonymized surface is a projection of
  * the same definitions, so checking the default surface covers both.
  *
- * The set is exact and empty: every advertised name, at every depth, must be
+ * The set is exact: every advertised name, at every depth, must be
  * snake_case. Payloads that mirror internal camelCase models (`save_clause`
  * body paragraphs, `configure_template_fields` field entries) carry their own snake_case
  * input schema and map onto the model at the tool boundary, so a new

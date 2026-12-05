@@ -7,12 +7,19 @@
  * every tool, so a new tool cannot introduce a second spelling of something
  * the surface already named.
  *
- * Where the catalogue does not yet meet a rule, the gap is an exact list: the
- * list can only shrink, and an entry that no longer applies fails until it is
- * removed.
+ * Where the catalogue does not yet meet a rule, the gap is an exact list in
+ * the `exceptions` of `surface-vocabulary.json`: the list can only shrink,
+ * and an entry that no longer applies fails until it is removed. The names
+ * the rules hold the catalogue to are that file's `vocabulary`, which grows
+ * with the surface. The rules themselves are the
+ * functions of `surface-rules.ts`, which `surface-rules.test.ts` runs over a
+ * tool that breaks each one.
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import {
   MCP_ALIAS_ARRAY_ITEMS,
@@ -31,69 +38,119 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
 import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
-import { toMcpTools } from "@/api/mcp/gateway/list-tools";
+import {
+  resolveMcpToolOutputContract,
+  toMcpTools,
+} from "@/api/mcp/gateway/list-tools";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import {
+  type GitRead,
+  surfaceBaseRevision,
+  surfaceFileAtBase,
+} from "@/api/mcp/surface-base-revision";
+import {
+  echoedSubtreeGaps,
+  inspectCapabilityInputs,
+  inspectSurface,
+  misnamedCapabilityInputs,
+  misnamedCapabilityPagingInputs,
+  misnamedOutputIds,
+  misnamedPagingInputs,
+  misnamedPagingOutputs,
+  nonCalendarDateCapabilityInputs,
+  nonCalendarDateInputs,
+  nonIsoDateDescriptions,
+  OPEN_OBJECT,
+  openCapabilityInputObjects,
+  type SchemaProperty,
+  supersededInputs,
+  type SurfaceTool,
+  toolNameGaps,
+  uniqueSorted,
+} from "@/api/mcp/surface-rules";
+import {
+  echoLooserKey,
+  parseSurfaceVocabulary,
+  SURFACE_ECHOES,
+  SURFACE_EXCEPTIONS,
+  SURFACE_VOCABULARY,
+  SURFACE_VOCABULARY_PATH,
+  surfaceExceptionGrowth,
+} from "@/api/mcp/surface-vocabulary";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
-
-type SchemaProperty = {
-  /** `tool.outer.inner`, array items and union branches sharing the path. */
-  path: string;
-  name: string;
-  depth: number;
-  schema: unknown;
-};
-
-const SCHEMA_BRANCH_KEYWORDS = ["allOf", "anyOf", "oneOf"] as const;
-
-/** Every property a schema declares, at any depth the wire admits. */
-const collectProperties = (
-  schema: unknown,
-  path: string,
-  depth: number,
-  found: SchemaProperty[],
-): void => {
-  if (!isRecord(schema)) {
-    return;
-  }
-  if (isRecord(schema["properties"])) {
-    for (const [name, property] of Object.entries(schema["properties"])) {
-      const propertyPath = `${path}.${name}`;
-      found.push({ path: propertyPath, name, depth, schema: property });
-      collectProperties(property, propertyPath, depth + 1, found);
-    }
-  }
-  collectProperties(schema["items"], path, depth, found);
-  collectProperties(schema["additionalProperties"], path, depth, found);
-  for (const keyword of SCHEMA_BRANCH_KEYWORDS) {
-    const branches = schema[keyword];
-    if (Array.isArray(branches)) {
-      for (const branch of branches) {
-        collectProperties(branch, path, depth, found);
-      }
-    }
-  }
-};
-
-const uniqueSorted = (values: readonly string[]): string[] =>
-  [...new Set(values)].toSorted();
+import {
+  deriveMcpOutputSchema,
+  mcpOutputSchemaSource,
+} from "@/api/mcp/valibot-tool-definition";
+import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 
 /**
  * The wire, as a client lists it: the advanced audience carries every default
  * tool and the law audience its own `search`/`fetch`.
  */
-const wireTools = (["advanced", "law"] as const).flatMap((mode) =>
+const AUDIENCES = ["advanced", "law"] as const;
+
+const wireTools = AUDIENCES.flatMap((mode) =>
   toMcpTools(listStaticMcpToolDefinitions(mode), { mode }),
 );
+
+/**
+ * Each tool's output as its handler states it. The listing widens what lies
+ * deep in a payload and publishes a value list as examples, so the keys and
+ * values a result really carries are read from here.
+ */
+const exactOutputTools: SurfaceTool[] = AUDIENCES.flatMap((mode) =>
+  listStaticMcpToolDefinitions(mode).flatMap(({ name }) => {
+    const contract = resolveMcpToolOutputContract(name, mode);
+    const outputSchema =
+      contract === undefined
+        ? undefined
+        : mcpOutputSchemaSource(
+            deriveMcpOutputSchema(contract.outputSchemaSource, {
+              customSchemaProjection: "chat-string-ids",
+            }),
+          );
+    return outputSchema === undefined ? [] : [{ name, outputSchema }];
+  }),
+);
+
+const wireInputs = inspectSurface(wireTools, "inputSchema");
+const wireOutputs = inspectSurface(wireTools, "outputSchema");
+const exactOutputs = inspectSurface(exactOutputTools, "outputSchema");
+const capabilities = inspectCapabilityInputs(repositoryCapabilityCatalog);
+
+const exactlyStated = new Set(exactOutputTools.map(({ name }) => name));
+
+/**
+ * Where no rule can read. An output is read as its handler states it, and as
+ * listed only for a tool whose handler states none.
+ */
+const unreadPlaces = uniqueSorted([
+  ...wireInputs.blind,
+  ...exactOutputs.blind,
+  ...wireOutputs.blind.filter(
+    (place) => !exactlyStated.has(place.split(/[. ]/u)[0] ?? ""),
+  ),
+  ...wireTools
+    .filter(({ outputSchema }) => outputSchema === undefined)
+    .map(({ name }) => `${name} (no output schema)`),
+  // A capability's open request objects are counted per capability below.
+  ...capabilities.blind.filter((place) => !place.endsWith(OPEN_OBJECT)),
+]);
 
 const collectWireProperties = (
   side: "inputSchema" | "outputSchema",
 ): SchemaProperty[] => {
-  const found: SchemaProperty[] = [];
-  for (const tool of wireTools) {
-    collectProperties(tool[side], tool.name, 0, found);
+  if (side === "inputSchema") {
+    return wireInputs.properties;
   }
-  return found;
+  // A key the listing folded away is still a key of the payload.
+  const listed = new Set(wireOutputs.properties.map(({ path }) => path));
+  return [
+    ...wireOutputs.properties,
+    ...exactOutputs.properties.filter(({ path }) => !listed.has(path)),
+  ];
 };
 
 /** Where a deprecated name sits on the wire, in this file's path spelling. */
@@ -137,64 +194,7 @@ const outputProperties: readonly SchemaProperty[] = wireOutputProperties.filter(
 
 // --- ids -----------------------------------------------------------------
 
-/**
- * Every id an input may be named, with the one thing it identifies. A caller
- * that read `document_id` on one tool passes `document_id` to the next, so a
- * second name for the same thing is a call that fails validation.
- */
-const ID_INPUT_NAMES: Readonly<Record<string, string>> = {
-  id: "an entry's own id inside a list the caller sends back (contact details, site notes)",
-  matter_id: "a matter",
-  document_id: "a matter document or folder",
-  version_id: "one version of a matter document",
-  compare_with_version_id: "the other version in a two-version read",
-  base_version_id: "the version a comparison starts from",
-  target_version_id: "the version a comparison ends at",
-  target_version_ids: "the versions a comparison ends at",
-  parent_id: "the folder or category a record sits under",
-  property_id: "a matter property (column)",
-  file_property_id: "the file property a comparison reads",
-  file_id: "a file the host attached",
-  template_id: "a document template",
-  contact_id: "a contact",
-  client_id: "the contact a matter is for",
-  matter_contact_id: "one contact's role on one matter",
-  originating_attorney_id: "the member who brought a client in",
-  responsible_attorney_id: "the member responsible for a client",
-  user_id: "a workspace member",
-  remove_assignee_user_id: "the member a task is taken from",
-  task_id: "a task",
-  list_id: "a task list",
-  list_section_id: "a section of a task list",
-  link_entity_id:
-    "what a task links to: a document, a folder or another task, so no narrower name fits",
-  unlink_link_id: "one task link to remove",
-  clause_id: "a clause",
-  category_id: "a clause category",
-  playbook_id: "a playbook",
-  source_id: "a source: a playbook position's, or a case-law publisher's",
-  remove_source_ids: "playbook sources to remove",
-  annotation_id: "a reader annotation",
-  target_id:
-    "what an annotation is on, read together with target_type (a decision or a statute)",
-  time_entry_id: "a time entry",
-  ids: "the listed records a list tool's page is kept to",
-  timezone_id: "an IANA time zone",
-  decision_id: "a case-law decision",
-  decision_ids: "case-law decisions",
-  consolidation_id: "one consolidated version of a statute",
-  guidance_id: "a regulator guidance document",
-  law_id: "a law in the Spanish official gazette",
-  block_id: "a block of text inside a law or a document",
-  base_upload_id: "the staged file a comparison starts from",
-  target_upload_id: "the staged file a comparison ends at",
-  resource_id:
-    "an audit-log resource, read together with resource_type because the log spans every kind",
-  request_id: "the request a feedback report is about",
-  company_id: "a company's registration number in a business register",
-  tax_id: "a tax registration number",
-  vat_id: "a VAT registration number",
-};
+const ID_INPUT_NAMES = SURFACE_VOCABULARY.idInputNames;
 
 const ID_NAME = /(?:^|_)ids?$/u;
 
@@ -219,96 +219,32 @@ const ownIdNameOf = (listToolName: string): string => {
 
 // --- dates ---------------------------------------------------------------
 
-const DATE_NAME = /^(?:date|as_of)$|^date_(?:from|to|worked|of_birth)$|_date$/u;
-
 /**
- * Date inputs that are not a plain ISO calendar date, each with the reason.
- * Everything else named like a date declares `format: "date"`.
+ * Each place a rule reads, by what the vocabulary says it means and by what
+ * the exceptions still excuse. A place is listed in one of the two.
  */
-const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE: Readonly<
-  Record<string, string>
-> = {
-  "list_audit_log.date_from":
-    "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
-  "list_audit_log.date_to":
-    "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
-  "save_contact.date_of_birth":
-    "a birth date may be known only to the year or month, so it is read as a partial ISO date",
-  "check_counterparty.subject.date_of_birth":
-    "a birth date may be known only to the year or month, so it is read as a partial ISO date",
-  "search_boe_legislation.date_from":
-    "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
-  "search_boe_legislation.date_to":
-    "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
+const meantAndExcused = (
+  meant: Readonly<Record<string, string>>,
+  excused: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> => {
+  const both = Object.keys(meant).filter((key) => Object.hasOwn(excused, key));
+  return both.length === 0
+    ? { ...meant, ...excused }
+    : panic(
+        `${both.join(", ")} is both meant in the vocabulary and excused in the exceptions; keep the one that says why`,
+      );
 };
 
-const declaresCalendarDate = (schema: unknown): boolean => {
-  if (!isRecord(schema)) {
-    return false;
-  }
-  if (schema["format"] === "date") {
-    return true;
-  }
-  return SCHEMA_BRANCH_KEYWORDS.some((keyword) => {
-    const branches = schema[keyword];
-    return Array.isArray(branches) && branches.some(declaresCalendarDate);
-  });
-};
+const DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE = meantAndExcused(
+  SURFACE_VOCABULARY.nonCalendarDateInputs,
+  SURFACE_EXCEPTIONS.dateInputsThatAreNotACalendarDate,
+);
 
 // --- filters and paging --------------------------------------------------
 
-/**
- * Names a top-level input may not carry, with the name the surface settled
- * on. A caller that learned `query` on one search sends `query` to the next.
- */
-const SUPERSEDED_INPUT_NAMES: Readonly<Record<string, string>> = {
-  q: "query",
-  search: "query",
-  term: "query",
-  keyword: "query",
-  from: "date_from",
-  to: "date_to",
-  since: "date_from",
-  until: "date_to",
-  start_date: "date_from",
-  end_date: "date_to",
-  country_code: "country",
-  nation: "country",
-  lang: "language",
-  locale_code: "language",
-  page_size: "limit",
-  per_page: "limit",
-  max_results: "limit",
-  offset: "cursor",
-  page_token: "cursor",
-  next_cursor: "cursor",
-  resume_after: "<stream>_cursor",
-  entity_id: "document_id",
-};
-
-/**
- * Top-level inputs that keep a second name for something the surface names
- * elsewhere, each with the reason it is not the same thing. Shrink only.
- */
-const INPUT_NAME_EXCEPTIONS: Readonly<Record<string, string>> = {
-  "read_case_law_decision.page":
-    "a page number applies to every decision of a batch read and is random access, which one opaque cursor cannot express",
-  "search_guidance.jurisdiction":
-    "guidance is issued by supranational bodies too (EU), which are not a country",
-};
-
-/**
- * An input that continues something other than the next page: a search that
- * was still running hands back a token to collect the same page, not the
- * following one, so it is deliberately not a cursor.
- */
-const NON_PAGING_CONTINUATIONS: ReadonlySet<string> = new Set([
-  "continuation_token",
-  "continuationToken",
-]);
-
-const INPUT_CURSOR_NAME = /^(?:[a-z]+_)*cursor$/u;
-const OUTPUT_CURSOR_NAME = /^next(?:[A-Z][a-z]+)*Cursor$/u;
+const INPUT_NAME_EXCEPTIONS = SURFACE_EXCEPTIONS.inputNameExceptions;
+const SEMANTIC_NAMES = SURFACE_VOCABULARY.semanticNames;
+const capabilityInputs = capabilities.properties;
 
 // --- output casing -------------------------------------------------------
 
@@ -324,39 +260,15 @@ const PUBLISHER_LINK_SYNONYMS: ReadonlySet<string> = new Set([
   "publisherUrl",
 ]);
 
-/**
- * Output subtrees that are the next call's input, echoed so the caller copies
- * rather than infers. They are input-shaped, so they keep input casing; each
- * entry names the call that accepts the echo.
- */
-const ECHOED_INPUT_SUBTREES: Readonly<Record<string, string>> = {
-  "create_template.fields": "configure_template_fields `fields`",
-  "create_template.configure": "configure_template_fields",
-  "configure_template_fields.fields": "configure_template_fields `fields`",
-  "configure_template_fields.configure": "configure_template_fields",
-  "prepare_file_comparison.next": "compare_documents",
-  "prepare_file_comparison_from_links.next": "compare_documents",
-  "prepare_feedback.report": "submit_feedback",
-  "prepare_feedback.approval_token": "submit_feedback `approval_token`",
-};
+const ECHOED_INPUT_SUBTREES = SURFACE_ECHOES;
 
-/**
- * Snake_case output keys still to be renamed. Shrink only.
- *
- * The Spanish gazette tool passes the publisher's own field names through.
- */
-const SNAKE_CASE_OUTPUT_DEBT: readonly string[] = [
-  "search_boe_legislation.data.diario_numero",
-  "search_boe_legislation.data.estado_consolidacion",
-  "search_boe_legislation.data.fecha_actualizacion",
-  "search_boe_legislation.data.fecha_disposicion",
-  "search_boe_legislation.data.fecha_publicacion",
-  "search_boe_legislation.data.fecha_vigencia",
-  "search_boe_legislation.data.numero_oficial",
-  "search_boe_legislation.data.url_eli",
-  "search_boe_legislation.data.url_html_consolidada",
-  "search_boe_legislation.data.vigencia_agotada",
-];
+/** Snake_case keys spelled as a value, and the ones still to be renamed. */
+const SNAKE_CASE_OUTPUT_DEBT = Object.keys(
+  meantAndExcused(
+    SURFACE_VOCABULARY.valueSpelledOutputKeys,
+    SURFACE_EXCEPTIONS.snakeCaseOutputDebt,
+  ),
+).toSorted();
 
 const isInsideEchoedInput = (path: string): boolean =>
   Object.keys(ECHOED_INPUT_SUBTREES).some(
@@ -377,8 +289,10 @@ const isInsideEchoedInput = (path: string): boolean =>
  * registry lookup changes merged after it bring the estimate to 59,690
  * tokens.
  */
-const MODEL_VISIBLE_TOOL_CEILING = 80;
-const MODEL_VISIBLE_TOKEN_CEILING = 59_688;
+const {
+  modelVisibleTools: MODEL_VISIBLE_TOOL_CEILING,
+  modelVisibleTokens: MODEL_VISIBLE_TOKEN_CEILING,
+} = SURFACE_EXCEPTIONS.connectBudgetCeilings;
 const MODEL_VISIBLE_TOOL_TARGET = 45;
 const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
 
@@ -424,7 +338,9 @@ describe("MCP deprecated aliases", () => {
   test("every alias is listed beside the name that replaced it", () => {
     const listed = {
       input: new Set(wireInputProperties.map(({ path }) => path)),
-      output: new Set(wireOutputProperties.map(({ path }) => path)),
+      // What the listing declares: an alias is declared there and nowhere
+      // else, so a key only the handler's own schema states is not counted.
+      output: new Set(wireOutputs.properties.map(({ path }) => path)),
     };
     const missing = MCP_DEPRECATED_ALIASES.flatMap((alias) => {
       const old = aliasPath(alias);
@@ -628,6 +544,313 @@ describe("MCP deprecated aliases", () => {
   });
 });
 
+describe("MCP surface vocabulary", () => {
+  const FILE = {
+    vocabulary: SURFACE_VOCABULARY,
+    exceptions: SURFACE_EXCEPTIONS,
+  };
+
+  test("the exceptions only shrink from the revision this change started at", () => {
+    const cwd = fileURLToPath(new URL("../../../../", import.meta.url));
+    // Hooks may export selectors for another repository; cwd owns this read.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+    );
+    const git: GitRead = (args) => {
+      const result = Bun.spawnSync(["git", ...args], { cwd, env });
+      return {
+        ok: result.exitCode === 0,
+        out: new TextDecoder().decode(result.stdout).trim(),
+      };
+    };
+    const base = surfaceBaseRevision({
+      env: process.env,
+      git,
+      readEvent: (): unknown =>
+        JSON.parse(
+          readFileSync(process.env["GITHUB_EVENT_PATH"] ?? "", "utf-8"),
+        ),
+    });
+    // A base that cannot be established is a failure, never a pass.
+    expect(base).toMatchObject({ ok: true });
+    const revision = base.ok ? base.revision : "";
+    // A base without the file is the change that introduces it only while
+    // main has none either; anything else that cannot be read is a failure.
+    const prior = surfaceFileAtBase({
+      git,
+      revision,
+      path: SURFACE_VOCABULARY_PATH,
+    });
+    expect(prior).toMatchObject({ ok: true });
+    const priorFile: unknown = prior.ok ? prior.file : undefined;
+    expect(
+      surfaceExceptionGrowth(FILE, priorFile),
+      `An entry was added to the exceptions of ${SURFACE_VOCABULARY_PATH}, or a ceiling in them rose. That section only shrinks and its ceilings only fall: bring the tool to the rule (reuse the settled name, or rename with an alias row; shorten a description or a schema) instead of listing it past the rule.`,
+    ).toEqual([]);
+  });
+
+  test("an added exception is growth, a removed or reworded one is not", () => {
+    const base = {
+      vocabulary: { idInputNames: { matter_id: "a matter" } },
+      exceptions: {
+        inputNameExceptions: { "read_things.page": "random access here" },
+        snakeCaseOutputDebt: {},
+      },
+    };
+    expect(
+      surfaceExceptionGrowth(
+        {
+          ...base,
+          exceptions: {
+            inputNameExceptions: { "read_things.page": "a page is a number" },
+          },
+        },
+        base,
+      ),
+    ).toEqual([]);
+    expect(
+      surfaceExceptionGrowth(
+        {
+          ...base,
+          exceptions: {
+            inputNameExceptions: {
+              "read_things.page": "random access here",
+              "list_things.offset": "kept",
+            },
+            snakeCaseOutputDebt: { "list_things.items.thing_id": "kept" },
+          },
+        },
+        base,
+      ),
+    ).toEqual([
+      "inputNameExceptions.list_things.offset",
+      "snakeCaseOutputDebt.list_things.items.thing_id",
+    ]);
+  });
+
+  test("a table the base lacks brings no entries with it", () => {
+    const current = {
+      vocabulary: {},
+      exceptions: {
+        inputNameExceptions: { "read_things.page": "random access here" },
+        toolNameExceptions: {
+          search_gazette_laws: "kept",
+          thing_coverage: "kept",
+        },
+        connectBudgetCeilings: { tools: 10 },
+      },
+    };
+    // The base has the file: a table it lacks is refused entry by entry,
+    // whether the base's section is there or not.
+    expect(
+      surfaceExceptionGrowth(current, {
+        vocabulary: {},
+        exceptions: {
+          inputNameExceptions: { "read_things.page": "random access here" },
+        },
+      }),
+    ).toEqual([
+      "toolNameExceptions.search_gazette_laws",
+      "toolNameExceptions.thing_coverage",
+      "connectBudgetCeilings.tools",
+    ]);
+    expect(surfaceExceptionGrowth(current, { vocabulary: {} })).toEqual([
+      "inputNameExceptions.read_things.page",
+      "toolNameExceptions.search_gazette_laws",
+      "toolNameExceptions.thing_coverage",
+      "connectBudgetCeilings.tools",
+    ]);
+    // An empty table is a rule the catalogue already meets.
+    expect(
+      surfaceExceptionGrowth(
+        { exceptions: { toolNameExceptions: {} } },
+        { exceptions: {} },
+      ),
+    ).toEqual([]);
+  });
+
+  test("only the change that introduces the file starts with entries", () => {
+    const current = {
+      vocabulary: {},
+      exceptions: { toolNameExceptions: { search_gazette_laws: "kept" } },
+    };
+    expect(surfaceExceptionGrowth(current, null)).toEqual([]);
+    expect(surfaceExceptionGrowth(current, {})).toEqual([
+      "toolNameExceptions.search_gazette_laws",
+    ]);
+  });
+
+  test("the tables an exception may sit in are a closed set", () => {
+    expect(
+      parseSurfaceVocabulary({
+        ...FILE,
+        exceptions: {
+          ...SURFACE_EXCEPTIONS,
+          descriptionLengthDebt: {
+            list_things: "kept for now, shortened later",
+          },
+        },
+      }),
+    ).toEqual({
+      ok: false,
+      issue:
+        'exceptions.descriptionLengthDebt: Invalid key: Expected never but received "descriptionLengthDebt"',
+    });
+  });
+
+  test("an echo's looser places only shrink, and pointing it elsewhere lists them anew", () => {
+    const looser = (
+      key: string,
+      places: readonly Record<string, string>[],
+    ) => ({
+      exceptions: { echoesLooserThanInput: { [key]: places } },
+    });
+    const target = "make_thing.fields -> save_thing.fields";
+    const label = { at: "label", keyword: "enum" };
+    const hint = { at: "hint", keyword: "enum" };
+    const base = looser(target, [label, hint]);
+    // Dropping a looser place, or writing one's fields in another order, is
+    // not growth.
+    expect(
+      surfaceExceptionGrowth(
+        looser(target, [{ keyword: "enum", at: "hint" }]),
+        base,
+      ),
+    ).toEqual([]);
+    // A looser place the base did not excuse.
+    expect(
+      surfaceExceptionGrowth(
+        looser(target, [
+          label,
+          hint,
+          { at: "visible_when", keyword: "enum" },
+          // Another keyword at a place already listed is a new excuse.
+          { at: "hint", keyword: "maxLength" },
+        ]),
+        base,
+      ),
+    ).toEqual([
+      `echoesLooserThanInput.${target}.at="visible_when",keyword="enum"`,
+      `echoesLooserThanInput.${target}.at="hint",keyword="maxLength"`,
+    ]);
+    // The same echo pointed at another tool, another input, or the whole call.
+    for (const elsewhere of [
+      "make_thing.fields -> keep_thing.values",
+      "make_thing.fields -> save_thing",
+    ]) {
+      expect(
+        surfaceExceptionGrowth(looser(elsewhere, [label, hint]), base),
+      ).toEqual([`echoesLooserThanInput.${elsewhere}`]);
+    }
+    // Looser places where the base listed none.
+    expect(
+      surfaceExceptionGrowth(base, {
+        exceptions: { echoesLooserThanInput: {} },
+      }),
+    ).toEqual([`echoesLooserThanInput.${target}`]);
+  });
+
+  test("every echo's looser places name an echo of the vocabulary", () => {
+    for (const [echo, entry] of Object.entries(
+      SURFACE_VOCABULARY.echoedInputSubtrees,
+    )) {
+      // An echo stated with no looser place is as tight as its input.
+      expect(SURFACE_ECHOES[echo]?.looserThanInput).toEqual(
+        SURFACE_EXCEPTIONS.echoesLooserThanInput[echoLooserKey(echo, entry)] ??
+          [],
+      );
+    }
+    const echoKeys = new Set(
+      Object.entries(SURFACE_VOCABULARY.echoedInputSubtrees).map(
+        ([echo, entry]) => echoLooserKey(echo, entry),
+      ),
+    );
+    expect(
+      Object.keys(SURFACE_EXCEPTIONS.echoesLooserThanInput).filter(
+        (key) => !echoKeys.has(key),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a ceiling moves down, never up", () => {
+    const base = {
+      exceptions: { connectBudgetCeilings: { tokens: 500, tools: 10 } },
+    };
+    expect(
+      surfaceExceptionGrowth(
+        { exceptions: { connectBudgetCeilings: { tokens: 480, tools: 10 } } },
+        base,
+      ),
+    ).toEqual([]);
+    expect(
+      surfaceExceptionGrowth(
+        { exceptions: { connectBudgetCeilings: { tokens: 520, tools: 11 } } },
+        base,
+      ),
+    ).toEqual([
+      "connectBudgetCeilings.tokens (500 to 520)",
+      "connectBudgetCeilings.tools (10 to 11)",
+    ]);
+  });
+
+  test("the vocabulary grows, and what it gains states what it stands for", () => {
+    const base = {
+      vocabulary: { idInputNames: { matter_id: "a matter" }, toolVerbs: {} },
+      exceptions: {},
+    };
+    expect(
+      surfaceExceptionGrowth(
+        {
+          vocabulary: {
+            idInputNames: { matter_id: "a matter", hearing_id: "a hearing" },
+            toolVerbs: { archive: "puts a record away" },
+          },
+          exceptions: {},
+        },
+        base,
+      ),
+    ).toEqual([]);
+    expect(
+      parseSurfaceVocabulary({
+        ...FILE,
+        vocabulary: {
+          ...SURFACE_VOCABULARY,
+          idInputNames: { hearing_id: "hearing" },
+        },
+      }),
+    ).toEqual({
+      ok: false,
+      issue: "vocabulary.idInputNames.hearing_id: Say what the name stands for",
+    });
+  });
+
+  test("an exception without a stated reason is refused", () => {
+    expect(parseSurfaceVocabulary(FILE).ok).toBe(true);
+    expect(
+      parseSurfaceVocabulary({
+        ...FILE,
+        exceptions: {
+          ...SURFACE_EXCEPTIONS,
+          inputNameExceptions: { "list_things.page": "legacy" },
+        },
+      }),
+    ).toEqual({
+      ok: false,
+      issue:
+        "exceptions.inputNameExceptions.list_things.page: A reason states why in a sentence",
+    });
+    expect(
+      parseSurfaceVocabulary({
+        ...FILE,
+        vocabulary: {
+          ...SURFACE_VOCABULARY,
+          echoedInputSubtrees: { "make_thing.next": { tool: "save_thing" } },
+        },
+      }).ok,
+    ).toBe(false);
+  });
+});
+
 describe("MCP surface consistency", () => {
   test("an id input uses the one name its concept has", () => {
     const unknown = uniqueSorted(
@@ -637,7 +860,7 @@ describe("MCP surface consistency", () => {
     );
     expect(
       unknown,
-      "An id input is named outside ID_INPUT_NAMES. A caller reuses the id name another tool taught it, so one concept has one name: reuse the listed name, or add the new concept with what it identifies.",
+      "An id input is named outside idInputNames (surface-vocabulary.json). A caller reuses the id name another tool taught it, so one concept has one name: reuse the listed name, or add the new concept to the vocabulary with what it identifies.",
     ).toEqual([]);
   });
 
@@ -646,6 +869,60 @@ describe("MCP surface consistency", () => {
     expect(
       Object.keys(ID_INPUT_NAMES).filter((name) => !used.has(name)),
       "An id name no tool takes any more stays in ID_INPUT_NAMES. Remove it, so the list is the surface's vocabulary and not its history.",
+    ).toEqual([]);
+  });
+
+  test("a tool is named by a listed verb and what it acts on, never by its source", () => {
+    const exceptions = meantAndExcused(
+      SURFACE_VOCABULARY.connectorToolNames,
+      SURFACE_EXCEPTIONS.toolNameExceptions,
+    );
+    const verbs = SURFACE_VOCABULARY.toolVerbs;
+    const names = uniqueSorted(wireTools.map((tool) => tool.name));
+    expect(
+      toolNameGaps(
+        names.filter((name) => !Object.hasOwn(exceptions, name)),
+        verbs,
+      ),
+      "A tool name is not verb_noun with a verb of toolVerbs (surface-vocabulary.json), or it carries the name of a register, gazette or publisher. Take the verb the surface already uses for the act, and name the tool for what it returns: a second source is then an input, not a second tool.",
+    ).toEqual([]);
+    expect(
+      Object.keys(exceptions).filter(
+        (name) =>
+          !names.includes(name) || toolNameGaps([name], verbs).length === 0,
+      ),
+      "A toolNameExceptions or connectorToolNames entry names a tool that is gone or that now meets the rule. Remove it.",
+    ).toEqual([]);
+    const used = new Set(names.map((name) => name.split("_")[0]));
+    expect(
+      Object.keys(verbs).filter((verb) => !used.has(verb)),
+      "A verb no tool starts with any more stays in toolVerbs. Remove it, so the list is the surface's vocabulary and not its history.",
+    ).toEqual([]);
+  });
+
+  test("an output id is named as the input that takes it", () => {
+    const publicReadTools = new Set(
+      (["advanced", "law"] as const)
+        .flatMap((mode) => listStaticMcpToolDefinitions(mode))
+        .filter((definition) => definition.readClass === "public")
+        .map((definition) => definition.name),
+    );
+    expect(
+      misnamedOutputIds({
+        outputs: outputProperties,
+        idInputNames: ID_INPUT_NAMES,
+        outputOnlyIdNames: SURFACE_VOCABULARY.outputIdNames,
+        publicReadTools,
+      }),
+      "An output id is not named as the input that takes it. A caller passes back what it was handed: name it the camelCase of the id input (`matterId` for `matter_id`), not a storage name the inputs replaced, and not a workspace record's name on a tool that reads public law. An id no input takes is named in outputIdNames. outputIdNameDebt only shrinks.",
+    ).toEqual(Object.keys(SURFACE_EXCEPTIONS.outputIdNameDebt).toSorted());
+
+    const used = new Set(outputProperties.map(({ name }) => name));
+    expect(
+      Object.keys(SURFACE_VOCABULARY.outputIdNames).filter(
+        (name) => !used.has(name),
+      ),
+      "An output id name no payload carries any more stays in outputIdNames. Remove it.",
     ).toEqual([]);
   });
 
@@ -706,95 +983,75 @@ describe("MCP surface consistency", () => {
   });
 
   test("a date input is an ISO calendar date", () => {
-    const notCalendarDates = uniqueSorted(
-      inputProperties
-        .filter(
-          ({ name, schema }) =>
-            DATE_NAME.test(name) && !declaresCalendarDate(schema),
-        )
-        .map(({ path }) => path),
-    );
     expect(
-      notCalendarDates,
-      'A date input does not declare format "date". Every date on this surface is ISO YYYY-MM-DD, which is also what lets the shared reader repair the spellings a model writes; a publisher\'s own format is converted in the handler. State the reason in DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE if the value really is something else.',
+      nonCalendarDateInputs(inputProperties, SURFACE_VOCABULARY),
+      'A date input admits something other than format "date"; in a union, every alternative but null has to enforce it. Every date on this surface is ISO YYYY-MM-DD, which is also what lets the shared reader repair the spellings a model writes; a publisher\'s own format is converted in the handler. A date that means another kind of time on purpose is stated in nonCalendarDateInputs; dateInputsThatAreNotACalendarDate only shrinks.',
     ).toEqual(Object.keys(DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE).toSorted());
 
-    const compactDates = uniqueSorted(
-      inputProperties
-        .filter(
-          ({ path, schema }) =>
-            !(path in DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE) &&
-            isRecord(schema) &&
-            typeof schema["description"] === "string" &&
-            /YYYYMMDD|DD\.MM\.YYYY|MM\/DD\/YYYY/u.test(schema["description"]),
-        )
-        .map(({ path }) => path),
-    );
     expect(
-      compactDates,
+      nonIsoDateDescriptions(inputProperties).filter(
+        (path) =>
+          !Object.hasOwn(DATE_INPUTS_THAT_ARE_NOT_A_CALENDAR_DATE, path),
+      ),
       "An input describes a date format other than ISO. Take YYYY-MM-DD and convert it for the upstream in the handler.",
     ).toEqual([]);
   });
 
   test("a filter or paging input uses the name the surface settled on", () => {
-    const superseded = uniqueSorted(
-      inputProperties
-        .filter(
-          ({ depth, name, path }) =>
-            depth === 0 &&
-            (name in SUPERSEDED_INPUT_NAMES ||
-              name === "page" ||
-              name === "jurisdiction") &&
-            !(path in INPUT_NAME_EXCEPTIONS),
-        )
-        .map(
-          ({ path, name }) =>
-            `${path} (use ${SUPERSEDED_INPUT_NAMES[name] ?? "the settled name"})`,
-        ),
-    );
     expect(
-      superseded,
-      "A top-level input carries a name this surface replaced. A caller sends the name the last tool taught it, so a second spelling is a validation error on the first attempt.",
+      supersededInputs(inputProperties, {
+        ...INPUT_NAME_EXCEPTIONS,
+        ...SEMANTIC_NAMES,
+      }),
+      "An input carries a name this surface replaced, at the top of the arguments or inside a nested object. A caller sends the name the last tool taught it, so a second spelling is a validation error on the first attempt. An input that means something else by the name states that meaning under semanticNames (surface-vocabulary.json).",
     ).toEqual([]);
 
-    const exceptionsInUse = new Set(inputProperties.map(({ path }) => path));
     expect(
-      Object.keys(INPUT_NAME_EXCEPTIONS).filter(
-        (path) => !exceptionsInUse.has(path),
+      Object.keys(INPUT_NAME_EXCEPTIONS).filter((path) =>
+        supersededInputs(inputProperties, {}).every(
+          (found) => !found.startsWith(`${path} `),
+        ),
       ),
-      "An INPUT_NAME_EXCEPTIONS entry names an input that no longer exists. Remove it.",
+      "An inputNameExceptions entry names an input that is gone or that now carries the settled name. Remove it.",
+    ).toEqual([]);
+  });
+
+  test("a stated meaning is for a name the rules would otherwise refuse", () => {
+    // What the date rule reads as a date by its name alone.
+    const readByName = {
+      dateNames: SURFACE_VOCABULARY.dateNames,
+      semanticNames: {},
+    };
+    const refused = new Set([
+      ...supersededInputs(inputProperties, {}).map((found) =>
+        found.slice(0, found.indexOf(" ")),
+      ),
+      ...misnamedCapabilityInputs(capabilityInputs),
+      ...nonCalendarDateInputs(inputProperties, readByName),
+      ...nonCalendarDateCapabilityInputs(capabilityInputs, readByName),
+    ]);
+    expect(
+      Object.keys(SEMANTIC_NAMES).filter((path) => !refused.has(path)),
+      "A semanticNames entry names an input that is gone, or one no rule reads as a replaced name or a date. Remove it.",
+    ).toEqual([]);
+    expect(
+      Object.keys(SEMANTIC_NAMES).filter(
+        (path) =>
+          Object.hasOwn(INPUT_NAME_EXCEPTIONS, path) ||
+          Object.hasOwn(SURFACE_EXCEPTIONS.capabilityInputNameExceptions, path),
+      ),
+      "An input is listed both as meaning something else and as still to be renamed. It is one or the other.",
     ).toEqual([]);
   });
 
   test("paging continues by cursor, and a second stream by <stream>_cursor", () => {
-    const inputs = uniqueSorted(
-      inputProperties
-        .filter(
-          ({ name }) =>
-            /cursor|token$/u.test(name) &&
-            name !== "approval_token" &&
-            !NON_PAGING_CONTINUATIONS.has(name) &&
-            !INPUT_CURSOR_NAME.test(name),
-        )
-        .map(({ path }) => path),
-    );
     expect(
-      inputs,
+      misnamedPagingInputs(inputProperties),
       "A paging input is not `cursor` or `<stream>_cursor`. One rule is stated at connect time, so every tool continues the same way.",
     ).toEqual([]);
 
-    const outputs = uniqueSorted(
-      outputProperties
-        .filter(
-          ({ name, path }) =>
-            /cursor/iu.test(name) &&
-            !OUTPUT_CURSOR_NAME.test(name) &&
-            !isInsideEchoedInput(path),
-        )
-        .map(({ path }) => path),
-    );
     expect(
-      outputs,
+      misnamedPagingOutputs(outputProperties, isInsideEchoedInput),
       "A paging output is not `nextCursor` or `next<Stream>Cursor`. The caller passes it back as `cursor` or `<stream>_cursor`, and the pairing only works when the names follow the rule.",
     ).toEqual([]);
   });
@@ -836,6 +1093,73 @@ describe("MCP surface consistency", () => {
     ).toEqual([]);
   });
 
+  test("a capability input uses the name the capabilities settled on", () => {
+    expect(
+      misnamedCapabilityInputs(capabilityInputs).filter(
+        (path) => !Object.hasOwn(SEMANTIC_NAMES, path),
+      ),
+      "An input of a capability carries a name the capabilities replaced, or a snake_case one. describe_capability hands these schemas to the same caller the tools teach: take `query`, `dateFrom` / `dateTo`, `country`, `language`, `limit` and `cursor`, in camelCase. capabilityInputNameExceptions only shrinks; an input that means something else by the name states that meaning under semanticNames.",
+    ).toEqual(
+      Object.keys(SURFACE_EXCEPTIONS.capabilityInputNameExceptions).toSorted(),
+    );
+  });
+
+  test("a capability date input is an ISO calendar date", () => {
+    const listed = meantAndExcused(
+      SURFACE_VOCABULARY.capabilityNonCalendarDateInputs,
+      SURFACE_EXCEPTIONS.capabilityDateInputsThatAreNotACalendarDate,
+    );
+    expect(
+      nonCalendarDateCapabilityInputs(capabilityInputs, SURFACE_VOCABULARY),
+      'A capability input named like a date admits something other than format "date"; in a union, every alternative but null has to enforce it. The caller the tools teach ISO YYYY-MM-DD reads these schemas too. capabilityDateInputsThatAreNotACalendarDate only shrinks.',
+    ).toEqual(Object.keys(listed).toSorted());
+    expect(
+      nonIsoDateDescriptions(capabilityInputs).filter(
+        (path) => !Object.hasOwn(listed, path),
+      ),
+      "A capability input describes a date format other than ISO. Take YYYY-MM-DD and convert it for the upstream in the route.",
+    ).toEqual([]);
+  });
+
+  test("a capability paging input is a cursor", () => {
+    expect(
+      misnamedCapabilityPagingInputs(capabilityInputs),
+      "A capability continues a list with something other than `cursor` or `<stream>Cursor`. One rule is stated at connect time, and describe_capability hands these schemas to the same caller.",
+    ).toEqual([]);
+  });
+
+  test("an echoed subtree is what the call it names takes", () => {
+    expect(
+      echoedSubtreeGaps({
+        senders: exactOutputTools,
+        receivers: wireTools,
+        echoes: ECHOED_INPUT_SUBTREES,
+      }),
+      "An output subtree listed in the vocabulary's echoedInputSubtrees may hold a value the call it is copied into refuses. The caller sends the echo back as written, so the echo is typed as that input is: the same keys, every required one always present, no value the input does not name, every bound of the input kept to. An echoesLooserThanInput place excuses one keyword of the input at one place: the bound or the undecided keyword the answer names, or else type, enum or const, required, additionalProperties, items, anyOf or oneOf.",
+    ).toEqual([]);
+  });
+
+  test("every schema place is one the rules can read", () => {
+    expect(
+      unreadPlaces,
+      "A schema has a place the rules above cannot read: a value of any shape, an object of any keys, an array of anything, or a reference that resolves to nothing. Declare what the place holds; for a map whose keys are data, state it in keyedMaps, and for a value whose shape another party decides, in valuesShapedElsewhere. unreadSchemaPlaces only shrinks, and an entry that is readable now is removed.",
+    ).toEqual(
+      Object.keys(
+        meantAndExcused(
+          meantAndExcused(
+            SURFACE_VOCABULARY.keyedMaps,
+            SURFACE_VOCABULARY.valuesShapedElsewhere,
+          ),
+          SURFACE_EXCEPTIONS.unreadSchemaPlaces,
+        ),
+      ).toSorted(),
+    );
+    expect(
+      openCapabilityInputObjects(repositoryCapabilityCatalog),
+      "A capability's request has a different number of objects that take keys they do not declare. A new request object refuses the keys it does not name (a strict object); openCapabilityInputObjects only falls, and a capability that closed one lowers its count.",
+    ).toEqual(SURFACE_EXCEPTIONS.openCapabilityInputObjects);
+  });
+
   test("the default audience stays inside its connect budget", () => {
     // The listing a client is sent, deprecated aliases included.
     const visible = toMcpTools(listStaticMcpToolDefinitions("default"), {
@@ -848,14 +1172,17 @@ describe("MCP surface consistency", () => {
           .estimatedTokens,
       0,
     );
+    // Each ceiling equals the measurement: a smaller surface lowers it in the
+    // same change, and the surface file's base comparison keeps it from
+    // rising.
     expect(
       visible.length,
-      `The default audience hands a model ${String(visible.length)} tools; the ceiling is ${String(MODEL_VISIBLE_TOOL_CEILING)} and the target ${String(MODEL_VISIBLE_TOOL_TARGET)}. Every tool is read at connect whether or not the task needs it: merge into an existing tool, or move a rarely used one behind the capability tools.`,
-    ).toBeLessThanOrEqual(MODEL_VISIBLE_TOOL_CEILING);
+      `The default audience hands a model ${String(visible.length)} tools; the ceiling is ${String(MODEL_VISIBLE_TOOL_CEILING)} and the target ${String(MODEL_VISIBLE_TOOL_TARGET)}. Every tool is read at connect whether or not the task needs it: merge into an existing tool, or move a rarely used one behind the capability tools. Fewer tools lower connectBudgetCeilings.modelVisibleTools to the count.`,
+    ).toBe(MODEL_VISIBLE_TOOL_CEILING);
     expect(
       tokens,
-      `The default audience's tool list is an estimated ${String(tokens)} tokens at connect; the ceiling is ${String(MODEL_VISIBLE_TOKEN_CEILING)} and the target ${String(MODEL_VISIBLE_TOKEN_TARGET)}. Shorten the description or the schema before adding to it.`,
-    ).toBeLessThanOrEqual(MODEL_VISIBLE_TOKEN_CEILING);
+      `The default audience's tool list is an estimated ${String(tokens)} tokens at connect; the ceiling is ${String(MODEL_VISIBLE_TOKEN_CEILING)} and the target ${String(MODEL_VISIBLE_TOKEN_TARGET)}. Shorten the description or the schema before adding to it; a shorter list lowers connectBudgetCeilings.modelVisibleTokens to the estimate.`,
+    ).toBe(MODEL_VISIBLE_TOKEN_CEILING);
     expect(MODEL_VISIBLE_TOOL_TARGET).toBeLessThan(MODEL_VISIBLE_TOOL_CEILING);
     expect(MODEL_VISIBLE_TOKEN_TARGET).toBeLessThan(
       MODEL_VISIBLE_TOKEN_CEILING,

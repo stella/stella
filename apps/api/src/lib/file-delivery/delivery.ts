@@ -33,29 +33,49 @@ export type FileDelivery = v.InferOutput<typeof fileDeliverySchema>;
 
 const includeTextDescription =
   "Include a bounded window of the existing PDF or DOCX text layer. If the file is a scan, save it into a matter to use background OCR.";
-const textCursorDescription =
-  "Pass the prior text.nextCursor with include_text to read the next window.";
 
+/**
+ * The tool input that asks for text. A tool reads further windows through
+ * read_file_delivery_text, so it takes no cursor here.
+ */
 export const fileDeliveryTextInput = {
   include_text: v.optional(
     v.pipe(v.boolean(), v.description(includeTextDescription)),
   ),
-  text_cursor: v.optional(
-    v.pipe(fileDeliveryTextCursorSchema, v.description(textCursorDescription)),
-  ),
 };
 
-export const fileDeliveryTextQuery = {
-  include_text: v.optional(
-    v.pipe(booleanFromString(), v.description(includeTextDescription)),
+/** The same choice on an API route, named in the route's camelCase. */
+const fileDeliveryRouteTextInput = <
+  TIncludeText extends v.GenericSchema<unknown, boolean>,
+  TTextCursor extends v.GenericSchema<unknown, number>,
+>(
+  includeText: TIncludeText,
+  textCursor: TTextCursor,
+) => ({
+  includeText: v.optional(
+    v.pipe(includeText, v.description(includeTextDescription)),
   ),
-  text_cursor: v.optional(
+  textCursor: v.optional(
     v.pipe(
-      numberFromString(fileDeliveryTextCursorSchema),
-      v.description(textCursorDescription),
+      textCursor,
+      v.description(
+        "Pass the prior text.nextCursor with includeText to read the next window.",
+      ),
     ),
   ),
-};
+});
+
+/** A route body's text choice. */
+export const fileDeliveryRestTextInput = fileDeliveryRouteTextInput(
+  v.boolean(),
+  fileDeliveryTextCursorSchema,
+);
+
+/** A route query's text choice, read from its string values. */
+export const fileDeliveryRestTextQuery = fileDeliveryRouteTextInput(
+  booleanFromString(),
+  numberFromString(fileDeliveryTextCursorSchema),
+);
 
 export const fileDeliveryUrlSchema = v.pipe(
   v.string(),

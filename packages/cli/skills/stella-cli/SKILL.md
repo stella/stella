@@ -391,7 +391,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella task save`
   - optional: --task-id, --matter-id, --name, --status (open|in_progress|in_review|done|cancelled), --priority (none|urgent|high|medium|low), --item-type (task|fact|issue|requirement|event), --list-id, --list-section-id, --description, --due-date, --workflow-reason, --assignee, --remove-assignee-user-id, --link-entity-id, --unlink-link-id
 - `stella template configure-fields`
-  - `--template-id` — Template to configure, as returned by create_template or list_templates (string)
+  - `--template-id` — Template id from create_template or list_templates (string)
   - via `--input` only: fields
 - `stella template create`
   - optional: --template-id, --name, --docx-base64, --file.download-url, --file.file-id, --file.mime-type, --file.file-name, --file <path>

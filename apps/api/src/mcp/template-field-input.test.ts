@@ -1,6 +1,10 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as v from "valibot";
 
+import {
+  mcpItemAliasConflict,
+  resolveDeprecatedInputAliases,
+} from "@stll/api-contract/mcp-deprecated-aliases";
 import type {
   FieldSource,
   fieldSourceToolInputSchema,
@@ -15,6 +19,7 @@ import {
   toTemplateFieldWireInput,
 } from "@/api/mcp/template-field-input";
 import { configureTemplateFieldsArgsSchema } from "@/api/mcp/template-tools";
+import { toTemplateDetailPayload } from "@/api/mcp/template-tools-text-fields";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const TEMPLATE_ID = "6f1f4d1e-59b0-4b4f-9a35-4b0ba0f7a1c9";
@@ -63,6 +68,19 @@ const PERSISTED_KEYS_FOLDED_INTO_SOURCE = [
 const isFoldedIntoSource = (key: string): boolean =>
   PERSISTED_KEYS_FOLDED_INTO_SOURCE.some((folded) => folded === key);
 
+/**
+ * What a described field reports about the document rather than about the
+ * field's own configuration. An entry takes these back so a described field
+ * is an entry as it stands, and stores none of them.
+ */
+const DESCRIBED_ONLY_KEYS = ["visible_when"] as const;
+
+/** Whether a key, in either spelling, is one a described field reports. */
+const isDescribedOnly = (key: string): boolean =>
+  DESCRIBED_ONLY_KEYS.some(
+    (described) => described === key || camelize(described) === key,
+  );
+
 describe("template field input schema", () => {
   test("preserves the persisted source union in the portable schema", () => {
     expectTypeOf<
@@ -71,9 +89,161 @@ describe("template field input schema", () => {
   });
 
   test("advertises the persisted tool-input keys in snake_case, bar the ones source folds up", () => {
-    expect(sortedCamelKeys(advertised)).toEqual(
-      sortedKeys(persisted).filter((key) => !isFoldedIntoSource(key)),
+    expect(
+      sortedCamelKeys(advertised).filter((key) => !isDescribedOnly(key)),
+    ).toEqual(sortedKeys(persisted).filter((key) => !isFoldedIntoSource(key)));
+    expect(sortedKeys(advertised)).toEqual(
+      expect.arrayContaining([...DESCRIBED_ONLY_KEYS]),
     );
+  });
+
+  test("a described template's fields go back as configure entries, unchanged", () => {
+    // What create_template, list_templates and configure_template_fields
+    // answer with: one field under a branch condition, one under none.
+    const described = toTemplateDetailPayload(
+      asTestRaw<Parameters<typeof toTemplateDetailPayload>[0]>(TEMPLATE_ID),
+      asTestRaw<Parameters<typeof toTemplateDetailPayload>[1]>({
+        fields: [
+          {
+            path: "company",
+            label: "Company",
+            inputType: "text",
+            required: true,
+            visibleWhen: "type == 'corp'",
+          },
+          {
+            path: "signed_on",
+            label: null,
+            inputType: "date",
+            required: false,
+            dateFormat: { locale: "cs", style: "long" },
+            visibleWhen: null,
+          },
+        ],
+        arrays: [],
+        conditions: [],
+      }),
+    );
+    expect(described.fields.map((field) => field.visible_when)).toEqual([
+      "type == 'corp'",
+      null,
+    ]);
+
+    // The fields exactly as the payload carries them, read under the names
+    // the tool takes, through the schema it parses its arguments with.
+    const sent = resolveDeprecatedInputAliases("configure_template_fields", {
+      template_id: TEMPLATE_ID,
+      fields: structuredClone(described.fields),
+    });
+    if (!sent.ok) {
+      throw new Error(JSON.stringify(sent.issues));
+    }
+    const copiedBack = v.safeParse(
+      configureTemplateFieldsArgsSchema,
+      sent.value,
+    );
+    expect(copiedBack.issues).toBeUndefined();
+    expect(copiedBack.success).toBe(true);
+    expect(
+      (copiedBack.success ? copiedBack.output.fields : []).map(
+        (field) => field.visible_when,
+      ),
+    ).toEqual(["type == 'corp'", null]);
+
+    // What the document decides is read off the entry and not stored.
+    const stored = (copiedBack.success ? copiedBack.output.fields : []).map(
+      toFieldMetaToolInput,
+    );
+    expect(stored).toEqual([
+      { path: "company", label: "Company", inputType: "text", required: true },
+      {
+        path: "signed_on",
+        inputType: "date",
+        required: false,
+        dateFormat: { locale: "cs", style: "long" },
+      },
+    ]);
+
+    // The call the payload spells out goes back as it stands too.
+    expect(
+      v.safeParse(
+        configureTemplateFieldsArgsSchema,
+        structuredClone(described.configure),
+      ).success,
+    ).toBe(true);
+  });
+
+  test("a described field served under both condition keys goes back as one entry", () => {
+    // A listed client of the previous release reads the condition under
+    // `visibleWhen`, so the answer carries it under both keys.
+    const served = [
+      { path: "company", visible_when: "type == 'corp'" },
+      { path: "signed_on", visible_when: null },
+    ].map((field) => ({ ...field, visibleWhen: field.visible_when }));
+
+    const sent = resolveDeprecatedInputAliases("configure_template_fields", {
+      template_id: TEMPLATE_ID,
+      fields: served,
+    });
+    if (!sent.ok) {
+      throw new Error(JSON.stringify(sent.issues));
+    }
+    const parsed = v.safeParse(configureTemplateFieldsArgsSchema, sent.value);
+
+    expect(parsed.issues).toBeUndefined();
+    expect(parsed.output).toEqual({
+      template_id: TEMPLATE_ID,
+      fields: [
+        { path: "company", visible_when: "type == 'corp'" },
+        { path: "signed_on", visible_when: null },
+      ],
+    });
+  });
+
+  test("an entry whose two condition keys disagree is refused on its own", () => {
+    const entry = {
+      path: "company",
+      visible_when: "type == 'corp'",
+      visibleWhen: "type == 'llc'",
+    };
+    const sent = resolveDeprecatedInputAliases("configure_template_fields", {
+      template_id: TEMPLATE_ID,
+      fields: [{ path: "other" }, entry],
+    });
+    if (!sent.ok) {
+      throw new Error(JSON.stringify(sent.issues));
+    }
+
+    expect(mcpItemAliasConflict("configure_template_fields", entry)).toEqual(
+      expect.objectContaining({ old: "visibleWhen", new: "visible_when" }),
+    );
+    expect(
+      v.safeParse(configureTemplateFieldsArgsSchema, sent.value).success,
+    ).toBe(false);
+  });
+
+  test("a condition stated as none disagrees with one under the earlier key", () => {
+    // `null` states that the field is under no condition, so it is not a
+    // placeholder the earlier key may fill in.
+    for (const entry of [
+      { path: "company", visible_when: null, visibleWhen: "type == 'llc'" },
+      { path: "company", visible_when: "type == 'llc'", visibleWhen: null },
+    ]) {
+      const sent = resolveDeprecatedInputAliases("configure_template_fields", {
+        template_id: TEMPLATE_ID,
+        fields: [entry],
+      });
+      if (!sent.ok) {
+        throw new Error(JSON.stringify(sent.issues));
+      }
+
+      expect(mcpItemAliasConflict("configure_template_fields", entry)).toEqual(
+        expect.objectContaining({ old: "visibleWhen", new: "visible_when" }),
+      );
+      expect(
+        v.safeParse(configureTemplateFieldsArgsSchema, sent.value).success,
+      ).toBe(false);
+    }
   });
 
   test("refuses the flat derived keys the source union replaced", () => {
@@ -346,7 +516,9 @@ describe("template field input schema", () => {
       condition: "type == 'corp'",
     });
 
-    expect(sortedKeys(censusField)).toEqual(sortedKeys(advertised));
+    expect(sortedKeys(censusField)).toEqual(
+      sortedKeys(advertised).filter((key) => !isDescribedOnly(key)),
+    );
     // Every derived half arrives folded into the one `source` property, never
     // beside it: a manifest that broke the single-source invariant still
     // serializes as exactly one branch.
@@ -416,6 +588,17 @@ describe("template field input schema", () => {
     ).toBe(true);
   });
 
+  test("keeps a described condition's null as a field under no condition", () => {
+    const parsed = parseFieldsOverlay([
+      { path: "company", visible_when: null },
+    ]);
+
+    expect(parsed.success).toBe(true);
+    expect(parsed.output).toMatchObject({
+      fields: [{ path: "company", visible_when: null }],
+    });
+  });
+
   test("does not erase null typos borrowed from a different schema level", () => {
     const parsed = parseFieldsOverlay([
       { path: "company", validation: { ai_prompt: null } },
@@ -435,7 +618,8 @@ describe("template field input schema", () => {
    */
   describe("reads null as absence for every declared optional property", () => {
     for (const key of Object.keys(advertised)) {
-      if (key === "path") {
+      // A described condition's null is a value: a field under no condition.
+      if (key === "path" || isDescribedOnly(key)) {
         continue;
       }
       test(`fields[].${key}`, () => {
