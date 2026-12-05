@@ -16,12 +16,14 @@ import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 import { ADAPTER_MODULES } from "./adapter-registry-lazy";
+import { resetPublisherGateFixtures } from "./publisher-request-gate";
 
 const testFetchState = createTestFetch();
 
 const time = Date.now();
 const cacheDirectories: string[] = [];
 beforeEach(() => {
+  resetPublisherGateFixtures();
   setSystemTime(new Date(time));
 });
 const createCacheDirectory = () => {
@@ -108,7 +110,7 @@ describe("registered adapters classify source availability", () => {
           httpStatus: status,
           stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
         });
-        // fetchWithRetry returns the final response; prove the session boundary ran.
+        // Preserve the session diagnostic through the transport boundary.
         expect(page.error.message).toContain(
           `the portal opened no session (${status})`,
         );
@@ -116,9 +118,8 @@ describe("registered adapters classify source availability", () => {
     },
   );
 
-  test("a successful landing without the required session is an adapter error", async () => {
-    // A successful response with an unexpected session shape is a contract
-    // failure; availability cannot be inferred from a missing cookie.
+  test("a landing without the required session is unavailable", async () => {
+    // The expected session is wholly absent from the response.
     testFetchState.set(
       asFetchMock(
         async () =>
@@ -133,7 +134,7 @@ describe("registered adapters classify source availability", () => {
     });
     expect(page.isErr()).toBe(true);
     if (page.isErr()) {
-      expect(page.error.stopKind).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
+      expect(page.error.stopKind).toBe(INGESTION_STOP_KIND.SOURCE_UNREACHABLE);
       expect(page.error.message).toContain(
         "the portal opened no session (200)",
       );

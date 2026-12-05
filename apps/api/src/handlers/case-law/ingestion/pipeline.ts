@@ -1,11 +1,23 @@
+// parser-output-unchanged: Cycle deadline classification at fetch settlement leaves parsed decisions unchanged.
 import { panic, Result } from "better-result";
 
 import {
   ADAPTER_TIMEOUT,
   MAX_SYNC_PAGES,
 } from "@stll/case-law-ingestion-core/case-law-consts";
-import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  PUBLISHER_REQUEST,
+  withStoredReadOutcome,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  cooldownOf,
+  heldDocumentReason,
+  MAX_DOCUMENT_CANARY_SKIPS,
+  mayReadDocumentCanary,
+  type OrderedDocumentHoldState,
+  orderedDocumentHoldState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import type { DocumentStageObserver } from "@stll/legal-atlas/document-fetch-diagnostics";
 import {
@@ -17,6 +29,7 @@ import {
   type IngestionPipelineResult,
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
+import { Temporal } from "@stll/time";
 
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import type { caseLawSources } from "@/api/db/schema";
@@ -37,6 +50,10 @@ import {
 import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
+  type DocumentCanaryOutcome,
+  readDocumentCanary,
+} from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
+import {
   captureFailureEvidence,
   ingestionFailureRecordIdentity,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence";
@@ -55,6 +72,7 @@ import {
   loadUnavailableStreaks,
   planUnreadItems,
   sameStreaks,
+  writeOrderedDocumentHold,
   writeUnavailableStreaks,
 } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { refreshNextSourceStoredTotal } from "@/api/handlers/case-law/ingestion/source-totals";
@@ -252,6 +270,7 @@ type LogCycleTerminationOptions = {
     adapterKey: string;
     cursor: string;
     reason: string;
+    cooldownUntil?: string | undefined;
     inserted: number;
     skipped: number;
   };
@@ -281,6 +300,22 @@ const logCycleTermination = ({
   }
 };
 
+const publisherErrorReason = (
+  message: string,
+  cooldown: string | undefined,
+): string =>
+  cooldown === undefined || message.includes(cooldown)
+    ? message
+    : `${message} (cooldown until ${cooldown})`;
+
+const cursorAfterPage = (
+  page: SyncPage,
+  canary: DocumentCanaryOutcome | undefined,
+): string | null =>
+  canary?.type === "served"
+    ? (page.orderedDocumentHold?.resumeCursor ?? page.nextCursor)
+    : page.nextCursor;
+
 /**
  * What a page asks the database to write: its decisions, supplements and
  * unread items.
@@ -289,8 +324,12 @@ const pageItemCount = ({
   decisions,
   supplements,
   unreadItems,
+  orderedDocumentHold,
 }: SyncPage): number =>
-  decisions.length + (supplements?.length ?? 0) + (unreadItems?.length ?? 0);
+  decisions.length +
+  (supplements?.length ?? 0) +
+  (unreadItems?.length ?? 0) +
+  (orderedDocumentHold === undefined ? 0 : 1);
 
 /** An aggregate count cannot certify records the adapter omitted. */
 const unsettledBuildFailureCount = ({
@@ -356,6 +395,8 @@ const runScopedIngestionPipeline = async ({
     adapterKey: adapter.key,
     config: source.config,
   });
+  let orderedHold = orderedDocumentHoldState(source.config);
+  const progress: { escalatedListingStopKind?: IngestionStopKind } = {};
   let inserted = 0;
   let skipped = 0;
   let searchVectorFailures = 0;
@@ -388,6 +429,32 @@ const runScopedIngestionPipeline = async ({
   const maxPages = maxPagesOverride ?? adapter.maxSyncPages ?? MAX_SYNC_PAGES;
   const pageTimeout = adapter.pageTimeoutMs ?? ADAPTER_TIMEOUT.PAGE;
 
+  const applyHoldCheckpoint = (
+    held: NonNullable<SyncPage["holdCheckpoint"]>,
+    nextCursor: string | null,
+  ): void => {
+    if (held.reason === undefined) {
+      heldCheckpoint = {
+        holdCheckpoint: { stopKind: held.stopKind, cursorBefore: cursor },
+      };
+    } else {
+      haltReason = held.reason;
+      termination = failedCycleTermination(held.stopKind);
+      logCycleTermination({
+        termination,
+        attributes: {
+          adapterKey: adapter.key,
+          cursor: nextCursor ?? "",
+          reason: haltReason,
+          cooldownUntil: held.cooldownUntil,
+          inserted,
+          skipped,
+        },
+      });
+    }
+    cursor = nextCursor;
+  };
+
   const fetchObservedPage = async (
     fetchCursor: string | null,
     pageSignal: AbortSignal,
@@ -409,16 +476,17 @@ const runScopedIngestionPipeline = async ({
                 pageSignal,
                 onDocumentObservation,
               ),
-            catch: (cause) =>
-              new AdapterFetchError({
+            catch: (cause) => ({
+              error: new AdapterFetchError({
                 message: cause instanceof Error ? cause.message : String(cause),
                 adapterKey: adapter.key,
                 cursor: fetchCursor,
                 cause,
-                stopKind: pageSignal.aborted
-                  ? INGESTION_STOP_KIND.DEADLINE
-                  : ingestionStopKindOf(cause, "adapter"),
               }),
+              stopKind: pageSignal.aborted
+                ? INGESTION_STOP_KIND.DEADLINE
+                : ingestionStopKindOf(cause, "adapter"),
+            }),
           });
           // A failed fetch is graded when it settles. One that settled before
           // our page or cycle signal fired is the publisher's (or the
@@ -427,8 +495,7 @@ const runScopedIngestionPipeline = async ({
           // Only a fetch that settled after the signal is a deadline.
           if (Result.isError(fetched)) {
             return {
-              error: fetched.error,
-              stopKind: fetched.error.stopKind,
+              ...fetched.error,
               type: "fetch-error",
             } as const;
           }
@@ -507,17 +574,18 @@ const runScopedIngestionPipeline = async ({
     if (observedPageResult.value.type === "fetch-error") {
       // Expected operational failure: record one halt in the event/log path;
       // the runner, rather than every attempt, captures sustained stalls.
-      const reason = `Page fetch failed: ${observedPageResult.value.error.message}`;
-      // Graded when the fetch settled, not now: a signal that fired after a
-      // publisher failure, while the page waited on the database, does not
-      // turn that failure into our deadline.
-      const pageStopKind = observedPageResult.value.stopKind;
+      const { error, stopKind: pageStopKind } = observedPageResult.value;
+      const reason = publisherErrorReason(
+        `Page fetch failed: ${error.message}`,
+        cooldownOf(error),
+      );
       STOP_LOGGER[pageStopKind](
         "case_law.ingestion.adapter_halted",
         sanitizeErrorAttributesForOutput({
           adapterKey: adapter.key,
           cursor: cursor ?? "",
-          httpStatus: String(observedPageResult.value.error.httpStatus ?? ""),
+          httpStatus: String(error.httpStatus ?? ""),
+          cooldownUntil: cooldownOf(error),
           reason,
           stopKind: pageStopKind,
           inserted,
@@ -580,6 +648,135 @@ const runScopedIngestionPipeline = async ({
     }
   };
 
+  const persistDocumentHold = async (
+    nextHold: OrderedDocumentHoldState | null,
+  ): Promise<string | null> => {
+    if (nextHold === null && orderedHold === undefined) {
+      return null;
+    }
+    await sourceLease.beforeDatabaseMark();
+    if (
+      !(await writeOrderedDocumentHold({
+        scopedDb,
+        sourceId: source.id,
+        leaseToken: sourceLease.leaseToken,
+        state: nextHold,
+      }))
+    ) {
+      termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
+      return "Source ingestion lease was lost; cursor held for retry";
+    }
+    orderedHold = nextHold ?? undefined;
+    return null;
+  };
+
+  const inspectDocumentCanary = async (
+    page: SyncPage,
+  ): Promise<DocumentCanaryOutcome | undefined> => {
+    const held = page.orderedDocumentHold;
+    if (held === undefined) {
+      return undefined;
+    }
+    if (
+      held.resumeCursor === undefined ||
+      !mayReadDocumentCanary(
+        held.state,
+        Temporal.Now.instant().epochMilliseconds,
+      )
+    ) {
+      return undefined;
+    }
+    const timeout = AbortSignal.timeout(pageTimeout);
+    return await readDocumentCanary({
+      scopedDb,
+      sourceId: source.id,
+      state: held.state,
+      buildDecision: adapter.reconciliation.buildDecision,
+      identityOfStoredListing: adapter.reconciliation.identityOfStoredListing,
+      withRemoteEffect: sourceLease.beforeRemoteEffect,
+      signal:
+        deadline === undefined
+          ? timeout
+          : AbortSignal.any([deadline.signal, timeout]),
+    });
+  };
+
+  const settleOrderedDocumentHold = async ({
+    page,
+    observation,
+    canary,
+  }: {
+    page: SyncPage;
+    observation: { order: bigint; observedAt: Date };
+    canary: DocumentCanaryOutcome | undefined;
+  }): Promise<string | null> => {
+    const held = page.orderedDocumentHold;
+    if (held === undefined) {
+      return await persistDocumentHold(null);
+    }
+    cursor = page.unreadItemsHoldCursor ?? cursor;
+    const { removedIds = [] } = canary ?? {};
+    const { removedCanaryIds = [] } = held.state;
+    const state = {
+      ...held.state,
+      ...(canary === undefined
+        ? {}
+        : { canaryAttempted: canary.type !== "removal-limit" }),
+      ...(removedIds.length === 0
+        ? {}
+        : {
+            removedCanaryIds: [...removedCanaryIds, ...removedIds],
+          }),
+    };
+    if (canary?.type === "served") {
+      const failures = s3UploadFailures;
+      const halted = await applyPageDecisions({
+        decisions: [withStoredReadOutcome(held.listing, held.state.marker)],
+        observation,
+        requireStoredDecisions: true,
+      });
+      if (halted !== null) {
+        return (await persistDocumentHold(state)) ?? halted;
+      }
+      if (s3UploadFailures === failures) {
+        const failed = await persistDocumentHold(null);
+        if (
+          failed === null &&
+          pagesProcessed === 0 &&
+          page.decisions.length === 0
+        ) {
+          progress.escalatedListingStopKind = held.state.marker.stopKind;
+        }
+        return failed;
+      }
+      termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
+      return (
+        (await persistDocumentHold(state)) ??
+        "Could not store the held listing; cursor held for retry"
+      );
+    }
+
+    const persistFailed = await persistDocumentHold(state);
+    if (persistFailed !== null) {
+      return persistFailed;
+    }
+    const { marker } = state;
+    const failure = canary?.type === "unavailable" ? canary.error : undefined;
+    termination = failedCycleTermination(failure?.stopKind ?? marker.stopKind);
+    const cooldown =
+      failure === undefined ? marker.cooldownUntil : cooldownOf(failure);
+    return heldDocumentReason(
+      state,
+      publisherErrorReason(
+        canary?.type === "none" ||
+          (state.removedCanaryIds?.length ?? 0) >= MAX_DOCUMENT_CANARY_SKIPS
+          ? "no servable canary"
+          : (failure?.message ?? marker.reason),
+        cooldown,
+      ),
+    );
+  };
+
   /**
    * Apply a page's decisions in admitted parts, each settled before the
    * next starts. Every part carries the page's one observation; the first
@@ -594,7 +791,9 @@ const runScopedIngestionPipeline = async ({
   const applyPageDecisions = async ({
     decisions,
     observation,
+    requireStoredDecisions = false,
   }: {
+    requireStoredDecisions?: boolean;
     decisions: SyncPage["decisions"];
     observation: { order: bigint; observedAt: Date };
   }): Promise<string | null> => {
@@ -673,6 +872,14 @@ const runScopedIngestionPipeline = async ({
             : batchStopKind(applied.halt),
         );
         return batchHalt;
+      }
+      if (
+        requireStoredDecisions &&
+        (applied.settlements.length !== batch.batchRecords.length ||
+          applied.settlements.some(({ type }) => type === "unsettled"))
+      ) {
+        termination = failedCycleTermination(INGESTION_STOP_KIND.ADAPTER_ERROR);
+        return "The held listing was not stored; cursor held for retry";
       }
     }
     return null;
@@ -785,9 +992,11 @@ const runScopedIngestionPipeline = async ({
    */
   const settlePageUnreadItems = async ({
     unreadItems,
+    holdCursor,
     observation,
   }: {
     unreadItems: SyncPage["unreadItems"];
+    holdCursor: SyncPage["unreadItemsHoldCursor"];
     observation: { order: bigint; observedAt: Date };
   }): Promise<string | null> => {
     if (
@@ -837,6 +1046,9 @@ const runScopedIngestionPipeline = async ({
       }
       return null;
     }
+    if (holdCursor !== undefined) {
+      cursor = holdCursor;
+    }
     termination = failedCycleTermination(
       INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
     );
@@ -851,9 +1063,11 @@ const runScopedIngestionPipeline = async ({
   const applyPage = async ({
     page,
     observation,
+    canary,
   }: {
     page: SyncPage;
     observation: { order: bigint; observedAt: Date };
+    canary: DocumentCanaryOutcome | undefined;
   }): Promise<string | null> => {
     const s3FailuresBefore = s3UploadFailures;
     const halted = await applyPageDecisions({
@@ -876,25 +1090,39 @@ const runScopedIngestionPipeline = async ({
       termination = failedCycleTermination(INGESTION_STOP_KIND.ADAPTER_ERROR);
       return `${unsettled} adapter item build failure(s) lack replayable per-item outcomes; cursor held for retry`;
     }
+    if (page.orderedDocumentHold !== undefined) {
+      return await settleOrderedDocumentHold({ page, observation, canary });
+    }
+    if (
+      orderedHold !== undefined &&
+      page.decisions.some(
+        ({ sourceDocumentId }) => sourceDocumentId === orderedHold?.documentId,
+      )
+    ) {
+      const cleared = await persistDocumentHold(null);
+      if (cleared !== null) {
+        return cleared;
+      }
+    }
     return await settlePageUnreadItems({
       unreadItems: page.unreadItems,
+      holdCursor: page.unreadItemsHoldCursor,
       observation,
     });
   };
 
-  while (pagesProcessed < maxPages) {
-    const observedPage = await fetchNextObservedPage();
-    if (observedPage.type === "halt") {
-      haltReason = observedPage.reason;
-      termination = failedCycleTermination(observedPage.stopKind);
-      break;
-    }
-
+  type ObservedPage = Exclude<
+    Awaited<ReturnType<typeof fetchNextObservedPage>>,
+    { type: "halt" }
+  >;
+  const applyObservedPage = async (
+    { observationOrder, page }: ObservedPage,
+    canary?: DocumentCanaryOutcome,
+  ): Promise<boolean> => {
     // Order the observation after the source response exists. A request-start
     // token can invert two overlapping responses and make an older payload
     // dominate a newer one. The source lease prevents those fetches from
     // overlapping; this durable token orders the resulting database writes.
-    const { observationOrder, page } = observedPage;
     checkpointObservationOrder = observationOrder;
     publisherAnsweredPages += publisherAnsweredCount(page);
     const observedAt = new Date();
@@ -905,17 +1133,17 @@ const runScopedIngestionPipeline = async ({
     if (pageSlot === PAGE_SLOT.CYCLE_ENDED) {
       haltReason = CYCLE_HALT_REASON.TIMEOUT;
       termination = failedCycleTermination(INGESTION_STOP_KIND.DEADLINE);
-      break;
+      return false;
     }
     const pageT0 = performance.now();
     const insertedBefore = inserted;
     const skippedBefore = skipped;
     const s3FailuresBefore = s3UploadFailures;
     try {
-      // db-await-in-loop: one application pass per page, its decisions and then its supplements, before the cursor moves
       haltReason = await applyPage({
         page,
         observation: { order: observationOrder, observedAt },
+        canary,
       });
 
       const pageInserted = inserted - insertedBefore;
@@ -952,31 +1180,52 @@ const runScopedIngestionPipeline = async ({
             skipped,
           },
         });
-        break;
+        return false;
       }
 
       if (page.holdCheckpoint !== undefined) {
-        heldCheckpoint = {
-          holdCheckpoint: { ...page.holdCheckpoint, cursorBefore: cursor },
-        };
-        cursor = page.nextCursor;
-        break;
+        applyHoldCheckpoint(page.holdCheckpoint, page.nextCursor);
+        return false;
       }
-      cursor = page.nextCursor;
-      pagesProcessed++;
+      cursor = cursorAfterPage(page, canary);
+      return true;
     } finally {
       if (dbSlot && pageSlot === PAGE_SLOT.HELD) {
         dbSlot.release();
       }
     }
+  };
 
-    // Stop on exhaustion or a cursor already visited.
+  let terminalHoldPage: ObservedPage | undefined;
+  while (pagesProcessed < maxPages) {
+    const observedPage = await fetchNextObservedPage();
+    if (observedPage.type === "halt") {
+      haltReason = observedPage.reason;
+      termination = failedCycleTermination(observedPage.stopKind);
+      break;
+    }
+    const { page } = observedPage;
+    if (page.orderedDocumentHold !== undefined) {
+      terminalHoldPage = observedPage;
+      break;
+    }
+    if (!(await applyObservedPage(observedPage))) {
+      break;
+    }
+    pagesProcessed++;
     if (!page.nextCursor || recentCursors.has(page.nextCursor)) {
       break;
     }
 
     if (adapter.minRequestIntervalMs > 0) {
       await Bun.sleep(adapter.minRequestIntervalMs);
+    }
+  }
+
+  if (terminalHoldPage !== undefined) {
+    const canary = await inspectDocumentCanary(terminalHoldPage.page);
+    if (await applyObservedPage(terminalHoldPage, canary)) {
+      pagesProcessed++;
     }
   }
 
@@ -1026,6 +1275,7 @@ const runScopedIngestionPipeline = async ({
     s3UploadFailures,
     pagesProcessed,
     nextCursor: cursor,
+    ...progress,
   };
   if (haltReason === null) {
     return {

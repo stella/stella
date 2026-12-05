@@ -1,9 +1,12 @@
-import { eq } from "drizzle-orm";
+import { eq, exists, sql } from "drizzle-orm";
 
-import { chatThreads } from "@/api/db/schema";
+import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
+
+import { chatThreads, chatThreadShares } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { resolveFeatureAccess } from "@/api/lib/auth/feature-access/context";
 import type { SafeId } from "@/api/lib/branded-types";
+import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
 import {
   AI_MEMORY_FEATURE_ID,
@@ -16,6 +19,12 @@ type ThreadMemoryAccessOptions = {
   userId?: SafeId<"user">;
 };
 
+/**
+ * Whether what is written into a thread now may become memory: the feature is
+ * on for the writer, and the thread is shared with no one (a shared thread's
+ * content is everyone's it is shared with, never one person's memory). Every
+ * message insert and compaction checkpoint asks here.
+ */
 export const isThreadMemoryEnabled = async ({
   tx,
   threadId,
@@ -29,12 +38,31 @@ export const isThreadMemoryEnabled = async ({
       .select({
         organizationId: chatThreads.organizationId,
         userId: chatThreads.userId,
+        // Any share at all, the caller's row security permitting: a
+        // co-worker sees the share naming them, the owner and the root
+        // connection every share.
+        shared: sql<boolean>`${exists(
+          tx
+            .select({ one: sql`1` })
+            .from(chatThreadShares)
+            .where(eq(chatThreadShares.threadId, chatThreads.id)),
+        )}`,
       })
       .from(chatThreads)
       .where(eq(chatThreads.id, threadId))
       .limit(1)
   ).at(0);
   if (!thread) {
+    return false;
+  }
+  if (
+    !personalContextAllowed(
+      thread.shared
+        ? CHAT_THREAD_CONTEXT_MODE.shared
+        : CHAT_THREAD_CONTEXT_MODE.private,
+      "memoryWrites",
+    )
+  ) {
     return false;
   }
   const decision = await resolveFeatureAccess({

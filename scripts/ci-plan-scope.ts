@@ -637,6 +637,8 @@ const deriveNormalScopeFacts = (
     "scripts/bundle-baseline.ts",
     "scripts/bundle-baseline.json",
     "scripts/bundle-startup-*",
+    "scripts/ci/web-startup-bundle-gates.sh",
+    ".github/actions/build-e2e-web/*",
     "VERSION",
     "bun.lock",
     "bunfig.toml",

@@ -23,7 +23,10 @@ import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { createCalendarTools } from "@/api/handlers/chat/tools/calendar-tools";
-import { getChatTools } from "@/api/handlers/chat/tools/chat-tools";
+import {
+  getChatTools,
+  NEVER_EXECUTED_DOWNLOAD_SOURCE,
+} from "@/api/handlers/chat/tools/chat-tools";
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import { SHOW_APP_DEPLOYMENT_FEATURE } from "@/api/handlers/chat/tools/show-app-tool";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
@@ -182,6 +185,8 @@ const buildChatToolsForScenario = ({
   return getChatTools({
     activeFile,
     activeSkillContext,
+    // The canary sends tool schemas only; no tool runs.
+    downloadSource: NEVER_EXECUTED_DOWNLOAD_SOURCE,
     visualTools: {
       origin: createVisualResourceOrigin(),
       store: () => panic("The provider canary must not publish views."),

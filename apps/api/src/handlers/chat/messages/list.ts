@@ -43,7 +43,7 @@ import {
   readableChatThreadPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
 import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
-import { readerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
+import { callerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
   EMPTY_CHAT_THREAD_ATTACHED_FILES,
   readChatThreadAttachedFiles,
@@ -420,8 +420,10 @@ const getMessages = createSafeRootHandler(
         const page = unwrapTxRead(
           await loadChatMessagePage({ tx, threadId, userId: ownerUserId }),
         );
+        // Decided by the page's own snapshot: a thread first shared after
+        // the thread read may hold a new co-worker's message on this page.
         // A private thread names no one, so its page pays for no lookup.
-        const authorship = thread.shared
+        const authorship = page.shared
           ? await readChatThreadAuthorshipOnTx({
               tx,
               organizationId: session.activeOrganizationId,
@@ -656,9 +658,11 @@ const getMessages = createSafeRootHandler(
         forkedFromMessageId: thread.forkedFromMessageId,
         parent,
       }),
-      messages: readerView
-        ? readerVisibleMessages(page.messages)
-        : page.messages,
+      messages: callerVisibleMessages({
+        authorship,
+        callerId: user.id,
+        messages: page.messages,
+      }),
       olderCursor: page.olderCursor,
       contextMatterIds: thread.contextMatterIds,
       lastActivityAt: page.lastActivityAt,

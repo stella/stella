@@ -100,6 +100,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 39103
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 39811
       }
     ],
     "anthropic/extended": [
@@ -202,6 +206,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 39594
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 40300
       }
     ],
     "bedrock/default": [
@@ -300,6 +308,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 39369
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 40087
       }
     ],
     "bedrock/extended": [
@@ -398,6 +410,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 39858
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 40575
       }
     ],
     "google/default": [
@@ -492,6 +508,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 38085
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 38791
       }
     ],
     "google/extended": [
@@ -582,6 +602,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 38562
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 39270
       }
     ],
     "mistral/default": [
@@ -680,6 +704,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 40745
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41530
       }
     ],
     "mistral/extended": [
@@ -778,6 +806,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 41271
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 42055
       }
     ],
     "openai/default": [
@@ -876,6 +908,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 40309
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41083
       }
     ],
     "openai/extended": [
@@ -974,6 +1010,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 40825
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41598
       }
     ],
     "openrouter-anthropic/default": [
@@ -1072,6 +1112,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 40671
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41431
       }
     ],
     "openrouter-anthropic/extended": [
@@ -1170,6 +1214,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 41183
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41942
       }
     ],
     "openrouter/default": [
@@ -1268,6 +1316,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 40671
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41431
       }
     ],
     "openrouter/extended": [
@@ -1366,6 +1418,10 @@
       {
         "reason": "chat gains read_file_delivery_text and a chat-projectable reformat_into_template_download",
         "tokens": 41183
+      },
+      {
+        "reason": "adds the Czech filing list and fetch, 706-785 tokens, Czech-practice organisations only",
+        "tokens": 41942
       }
     ]
   },

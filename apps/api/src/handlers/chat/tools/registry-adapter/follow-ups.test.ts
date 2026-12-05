@@ -19,7 +19,10 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { invoiceDetailRowFixture } from "@/api/tests/helpers/invoice-tool-fixtures";
+import {
+  invoiceDetailRowFixture,
+  invoiceListRowFixture,
+} from "@/api/tests/helpers/invoice-tool-fixtures";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
@@ -145,7 +148,7 @@ describe("follow-up (b): read_document propertyId path", () => {
 });
 
 describe("follow-up (a): detail-mode workspace resolution from the fetched row", () => {
-  test("list_time_entries by time_entry_id alone resolves the entry's entity ref", async () => {
+  test("list_time_entries by one id in full resolves the entry's entity ref", async () => {
     const refRegistry = createChatRefRegistry();
     const tx = {
       query: {
@@ -177,7 +180,7 @@ describe("follow-up (a): detail-mode workspace resolution from the fetched row",
     const result = await runRegistryReadTool({
       // No matter_id: the workspace is unknowable from args and must come from
       // the fetched row. Before the fix this failed closed at entry.entityId.
-      args: { time_entry_id: TE_UUID },
+      args: { ids: [TE_UUID], detail: "full" },
       context: buildContext(tx),
       refRegistry,
       toolName: "list_time_entries",
@@ -186,7 +189,7 @@ describe("follow-up (a): detail-mode workspace resolution from the fetched row",
     expect(Result.isError(result)).toBe(false);
     const payload = result.unwrap();
     expect(payload).toMatchObject({
-      entry: { entityId: "ent_1", workspaceId: "mat_1" },
+      entries: [{ entityId: "ent_1", workspaceId: "mat_1" }],
     });
     expect(JSON.stringify(payload)).not.toContain(ENTITY_UUID);
     expect(analytics.exceptions()).toEqual([]);
@@ -199,6 +202,11 @@ describe("follow-up (a): detail-mode workspace resolution from the fetched row",
       const predicates: ReturnType<PgDialect["sqlToQuery"]>[] = [];
       const dialect = new PgDialect();
       const tx = {
+        // The listing the full read's one record comes from.
+        select: () =>
+          chainable([
+            invoiceListRowFixture({ id: INV_UUID, reference: "REF-1" }),
+          ]),
         query: {
           invoices: {
             findFirst: async (
@@ -258,7 +266,8 @@ describe("follow-up (a): detail-mode workspace resolution from the fetched row",
 
       const result = await runRegistryReadTool({
         args: {
-          invoice_id: INV_UUID,
+          ids: [INV_UUID],
+          detail: "full",
           ...(matterSource === "explicit"
             ? {
                 matter_id: refRegistry.toMatterRef(
@@ -280,10 +289,14 @@ describe("follow-up (a): detail-mode workspace resolution from the fetched row",
       expect(Result.isError(result)).toBe(false);
       const payload = result.unwrap();
       expect(payload).toMatchObject({
-        invoice: {
-          workspaceId: "mat_1",
-          timeEntries: [{ entityId: "ent_1", entity: { id: "ent_1" } }],
-        },
+        invoices: [
+          {
+            detail: {
+              workspaceId: "mat_1",
+              timeEntries: [{ entityId: "ent_1", entity: { id: "ent_1" } }],
+            },
+          },
+        ],
       });
       const serialized = JSON.stringify(payload);
       // The entity/workspace tenant UUIDs are fully replaced by refs.

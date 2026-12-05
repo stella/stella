@@ -191,15 +191,14 @@ export const partialObservationFromMetadata = (
   ) {
     return { caseNumberIsPlaceholder, detail: OBSERVATION_DETAIL.LISTING_ONLY };
   }
+  const detail = isRecord(value)
+    ? value[PARTIAL_OBSERVATION_FIELD.DETAIL]
+    : undefined;
   if (
-    isRecord(value) &&
-    value[PARTIAL_OBSERVATION_FIELD.DETAIL] ===
-      OBSERVATION_DETAIL.SECONDARY_REFUSED
+    detail === OBSERVATION_DETAIL.SECONDARY_REFUSED ||
+    detail === OBSERVATION_DETAIL.SECONDARY_PENDING
   ) {
-    return {
-      caseNumberIsPlaceholder,
-      detail: OBSERVATION_DETAIL.SECONDARY_REFUSED,
-    };
+    return { caseNumberIsPlaceholder, detail };
   }
   return { caseNumberIsPlaceholder, detail: OBSERVATION_DETAIL.COMPLETE };
 };

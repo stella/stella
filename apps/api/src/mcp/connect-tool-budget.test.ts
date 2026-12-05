@@ -43,7 +43,7 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // (`lib/file-delivery/output-aliases.ts`) lowers this budget by their share.
 // lookup_business_registry adds the Czech energy licence register with holder and facility filters (1,351 characters, 6 of them its configure_template_fields option).
 // These measured limits include that shape; lower them as tools shrink.
-const TOTAL_CONNECT_CHAR_BUDGET = 158_193;
+const TOTAL_CONNECT_CHAR_BUDGET = 157_621;
 const PER_TOOL_CONNECT_CHAR_CAP = 8179;
 
 describe("MCP connect-time tool budget", () => {

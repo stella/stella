@@ -11,6 +11,8 @@ import { FormattingProvider } from "@/i18n/formatting-context";
 import {
   buildFormattingLocale,
   buildMessageLocale,
+  selectLoadedLang,
+  selectRenderedMessages,
   synchronizeFormatterTimeZone,
   synchronizeFormattingPreferences,
   useI18nStore,
@@ -36,8 +38,8 @@ const DialogTranslations = ({ children }: PropsWithChildren) => {
 
 export const I18nProvider = ({ children }: PropsWithChildren) => {
   const { prefs } = usePresentationPrefs();
-  const locale = useI18nStore((s) => s.loadedLang);
-  const messages = useI18nStore((s) => s.messages);
+  const locale = useI18nStore(selectLoadedLang);
+  const messages = useI18nStore(selectRenderedMessages);
   const timeZone = useHydrationSafeTimeZone(synchronizeFormatterTimeZone);
 
   useExternalSyncEffect(

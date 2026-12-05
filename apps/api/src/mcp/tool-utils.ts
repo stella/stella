@@ -63,7 +63,11 @@ import { stripSearchHighlightMarkup } from "@/api/lib/search/highlight";
 import { isRecord } from "@/api/lib/type-guards";
 import { getAccessibleWorkspaceId } from "@/api/mcp/context";
 import type { McpRequestContext } from "@/api/mcp/context";
-import type { McpErrorCode, McpValidationIssue } from "@/api/mcp/error-codes";
+import type {
+  McpErrorAttachment,
+  McpErrorCode,
+  McpValidationIssue,
+} from "@/api/mcp/error-codes";
 import {
   classifyHandlerRefusal,
   projectMcpRefusal,
@@ -411,7 +415,7 @@ export const oauthScopeRecoveryHint = ({
 
 /**
  * Structured tool-error envelope. The single text content is
- * `{"error":{"code","message","hint?","issues?","retryable?","retryAfterMs?","requestId?"}}`;
+ * `{"error":{"code","message","hint?","issues?","attachments?","retryable?","retryAfterMs?","requestId?"}}`;
  * `isError` is set so MCP clients still treat it as a failure. Undefined
  * `hint`/`issues`/`retryable` are omitted so the serialized shape stays minimal
  * (an empty `issues` array is treated as absent). Agents branch on `code`;
@@ -425,6 +429,7 @@ export const structuredErrorResult = ({
   code,
   hint,
   issues,
+  attachments,
   message,
   retryable,
   retryAfterMs,
@@ -433,6 +438,7 @@ export const structuredErrorResult = ({
   code: McpErrorCode;
   hint?: string | undefined;
   issues?: readonly McpValidationIssue[] | undefined;
+  attachments?: readonly McpErrorAttachment[] | undefined;
   message: string;
   retryable?: boolean | undefined;
   retryAfterMs?: number | undefined;
@@ -444,6 +450,7 @@ export const structuredErrorResult = ({
     message,
     ...(hint === undefined ? {} : { hint }),
     ...(issues === undefined || issues.length === 0 ? {} : { issues }),
+    ...(attachments === undefined ? {} : { attachments }),
     ...(retryable === undefined ? {} : { retryable }),
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
     ...(contactUrl === undefined ? {} : { contactUrl }),
