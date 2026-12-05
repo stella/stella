@@ -154,6 +154,63 @@ describe(RULE, () => {
     ).toEqual([6, 8, 11, 14, 17, 20]);
   });
 
+  test("guards every validated configuration object a config module builds", async () => {
+    expect(
+      await lint(
+        [
+          'import { envBase, corpusStorageMode } from "@/api/env-base";',
+          'import { envDocumentProcessingWorker as worker } from "@/api/env-document-processing-worker";',
+          'import { envConverter } from "@/api/env-converter";',
+          'import { envBaseServerSchema } from "@/api/env-base-schema";',
+          'envBase.CORPUS_STORAGE_MODE = "off";',
+          'Object.assign(envBase, { CORPUS_MEMBER_LAYOUT: "packs" });',
+          "worker.SCHEDULED_JOBS_MODE = undefined;",
+          'Reflect.set(envConverter, "A", "x");',
+          "const mode = corpusStorageMode();",
+          "envBaseServerSchema.A = undefined;",
+        ].join("\n"),
+      ),
+    ).toEqual([5, 6, 7, 8]);
+  });
+
+  test("treats object spreads and Object.assign results as copies", async () => {
+    expect(
+      await lint(
+        [
+          'import { env } from "@/api/env";',
+          "const copy = { ...env };",
+          'copy.AI_PROVIDER = "openai";',
+          "copy.KILL_SWITCHES.chat = true;",
+          "const assigned = Object.assign({}, env);",
+          'assigned.AI_PROVIDER = "openai";',
+          "assigned.KILL_SWITCHES.chat = true;",
+          "const held = { settings: env };",
+          'held.settings.AI_PROVIDER = "openai";',
+          'held.other = "x";',
+        ].join("\n"),
+      ),
+    ).toEqual([4, 7, 9]);
+  });
+
+  test("reports reflective writes into the state or a copy's shared values", async () => {
+    expect(
+      await lint(
+        [
+          'import { env } from "@/api/env";',
+          "const copy = { ...env };",
+          'Reflect.set(copy, "AI_PROVIDER", "openai");',
+          'Reflect.set(copy.KILL_SWITCHES, "chat", true);',
+          'Reflect.defineProperty(copy.KILL_SWITCHES, "chat", { value: true });',
+          'Object.defineProperty(env, "AI_PROVIDER", { value: "openai" });',
+          'Object.assign(copy, { AI_PROVIDER: "openai" });',
+          "Object.assign(copy.KILL_SWITCHES, { chat: true });",
+          "const assign = Object.assign;",
+          "assign(Object.assign({}, env).KILL_SWITCHES, { chat: true });",
+        ].join("\n"),
+      ),
+    ).toEqual([4, 5, 6, 8, 10]);
+  });
+
   test("does not exempt a test just because it shares the owner name", async () => {
     expect(
       await lintSingleRule(RULE, 'process.env.A = "x";', {
