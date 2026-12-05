@@ -138,6 +138,13 @@ describe("a printed list of case numbers", () => {
     ["91-8647 & 91-8743", ["91-8647", "91-8743"]],
     ["91-8647&amp;91-8743", ["91-8647", "91-8743"]],
     ["91-8647(L) 91-8743(CON)", ["91-8647(L)", "91-8743(CON)"]],
+    [
+      "Nos. 720, 72 Docket 23-1550, 23-1551",
+      ["Nos. 720", "72", "Docket 23-1550", "23-1551"],
+    ],
+    ["Docket No. 23-1550", ["Docket No. 23-1550"]],
+    ["12-345 through Docket 12-349", ["12-345 through Docket 12-349"]],
+
     ["91-8647 to 91-8743, and 91-8745", ["91-8647 to 91-8743", "91-8745"]],
   ])("reads each number from %j", (value, expected) => {
     expect(readCaseNumberList(value).numbers).toEqual(expected);

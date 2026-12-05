@@ -35,7 +35,10 @@ import * as v from "valibot";
 
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import { stripUsDocketPrefix } from "./citation-prefix.js";
+import {
+  stripUsDocketPrefix,
+  US_DOCKET_PREFIX_SOURCE,
+} from "./citation-prefix.js";
 import { stripDangerousChars } from "./text-sanitize.js";
 
 export const DECISION_IDENTIFIER_TYPES = {
@@ -208,6 +211,10 @@ const GROUPING_COMMA = /(?<=\p{Nd}),\p{Nd}{3}(?!\p{Nd})/uy;
 const SEMICOLON_SEPARATOR = /;/gu;
 const ITEM_SEPARATOR = /&|,|(?<![\p{L}\p{M}\p{N}])and(?![\p{L}\p{M}\p{N}])/giu;
 const RANGE_END = /(?:^|\s)(?:to|through|\p{Pd})\s*$/iu;
+const INLINE_DOCKET_LABEL = new RegExp(
+  String.raw`(?<=\s)${US_DOCKET_PREFIX_SOURCE}`,
+  "giu",
+);
 
 const COMPACT_DOCKET =
   /^\p{Nd}+(?:[\p{Pd}/:][\p{L}\p{Nd}]+)+(?:\([^()\s]+\))*$/u;
@@ -318,19 +325,26 @@ const splitAtRepeatedLabel = (item: string): string[] => {
   );
 };
 
-/** Whitespace alone needs a complete docket-shaped token on both sides. */
-const splitAtAdjacentDockets = (item: string): string[] => {
-  const starts = [0];
+/** A new label or two adjacent docket-shaped tokens delimit successive numbers. */
+const splitAtDocketBoundaries = (item: string): string[] => {
+  const starts = new Set([0]);
+  for (const { index } of item.matchAll(INLINE_DOCKET_LABEL)) {
+    const before = item.slice(0, index);
+    if (DIGIT.test(before) && !RANGE_END.test(before)) {
+      starts.add(index);
+    }
+  }
   let previousWasDocket = false;
   for (const { 0: token, index } of item.matchAll(/\S+/gu)) {
     const isDocket = COMPACT_DOCKET.test(token) && !DATE_TOKEN.test(token);
     if (previousWasDocket && isDocket) {
-      starts.push(index);
+      starts.add(index);
     }
     previousWasDocket = isDocket;
   }
-  return starts.map((start, index) =>
-    item.slice(start, starts[index + 1] ?? item.length).trim(),
+  const orderedStarts = [...starts].toSorted((left, right) => left - right);
+  return orderedStarts.map((start, index) =>
+    item.slice(start, orderedStarts[index + 1] ?? item.length).trim(),
   );
 };
 
@@ -372,7 +386,7 @@ export const readCaseNumberList = (
     numbers: listItems(docket, whole, "semicolon").flatMap((group) =>
       listItems(docket, group, "item").flatMap(({ start, end }) =>
         splitAtRepeatedLabel(docket.slice(start, end).trim()).flatMap(
-          splitAtAdjacentDockets,
+          splitAtDocketBoundaries,
         ),
       ),
     ),
