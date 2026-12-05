@@ -10,14 +10,14 @@ import {
 import type { FolioRoomJournalError } from "@stll/folio-core/server";
 
 import {
+  loadFolioCollabRoomRecords,
+  readFolioCollabRecordsSeed,
+} from "@/api/lib/entity-versions/folio-collab-room-records";
+import {
   openScannedRoomBase,
   replayRoomJournalOverScannedDocx,
 } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import {
-  readFolioCollabRecordsSeed,
-  readFolioCollabRoomRecords,
-} from "@/api/lib/folio-collab-room-records";
 import type { FolioCollabSnapshotTarget } from "@/api/lib/folio-collab-rooms";
 
 /**
@@ -55,7 +55,7 @@ export const materializeRoomOverScannedDocx = async ({
 export const materializeFolioCollabRoomRecords = async (
   value: FolioCollabSnapshotTarget,
 ) => {
-  const loaded = await readFolioCollabRoomRecords(value);
+  const loaded = await loadFolioCollabRoomRecords(value, "read");
   if (loaded.isErr()) {
     return Result.err(loaded.error);
   }

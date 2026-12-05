@@ -6,7 +6,7 @@ import { createTestState } from "@stll/test-state";
 import { env } from "@/api/env";
 import { folioCollabRoute } from "@/api/handlers/folio-collab/routes";
 import { createHttpApp } from "@/api/http/app";
-import { FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES } from "@/api/lib/folio-collab-room-records";
+import { FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES } from "@/api/lib/entity-versions/folio-collab-room-records";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { folioCollabBudget } from "@/api/lib/rate-limit/dedicated-budgets";
 import { serveForTest } from "@/api/tests/helpers/test-server";

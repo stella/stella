@@ -2,10 +2,13 @@ import { Result } from "better-result";
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 
 import { FOLIO_COLLAB_RECORD_REFUSAL } from "@stll/api-contract/folio-collab";
-import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
-import type { CanonicalRoomRecord } from "@stll/folio-core/controller/canonicalRoomAuthority";
+import {
+  workspaceAcceptsWrites,
+  type WorkspaceStatus,
+} from "@stll/api-contract/workspace-status";
 import { decodeRoomRecord } from "@stll/folio-core/controller/canonicalRoomAuthority";
 
+import { resultTx, safeDbFromScoped } from "@/api/db/safe-db";
 import {
   folioCollabRoomRecords,
   folioCollabRooms,
@@ -13,6 +16,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FileKey } from "@/api/lib/file-key";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
@@ -27,6 +31,8 @@ import { DOCX_MIME_TYPE } from "@/api/mime-types";
 export const FOLIO_COLLAB_RECORDS_MAX_BATCH = 256;
 export const FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 export const FOLIO_COLLAB_RECORDS_MAX_INTEGER = 2_147_483_647;
+/** The most records one takeover or materialization reads back. */
+export const FOLIO_COLLAB_RECORDS_MAX_LOG = 65_536;
 const roomScope = (value: FolioCollabSnapshotTarget) =>
   and(
     eq(folioCollabRooms.id, value.roomId),
@@ -39,19 +45,14 @@ const recordScope = (value: FolioCollabSnapshotTarget) =>
     eq(folioCollabRoomRecords.workspaceId, value.workspaceId),
   );
 
-const lockRoom = async (
-  tx: Transaction,
-  value: FolioCollabSnapshotTarget,
-  mode: "share" | "update",
-) => {
-  // Follow snapshot-store's workspace-before-room lock order. Shared workspace
-  // locks let unrelated rooms append concurrently while excluding access revocation.
-  const workspace = await withAggregateRowQuery({
-    aggregate: "workspace",
+const workspaceLock = (tx: Transaction, value: FolioCollabSnapshotTarget) =>
+  ({
     id: { id: value.workspaceId, organizationId: value.organizationId },
+    // Follow snapshot-store's workspace-before-room lock order. Shared workspace
+    // locks let unrelated rooms append concurrently while excluding access revocation.
     mode: "share",
     tx,
-    select: (lockTx) =>
+    select: (lockTx: Transaction) =>
       lockTx
         .select({
           id: workspaces.id,
@@ -59,16 +60,44 @@ const lockRoom = async (
           status: workspaces.status,
         })
         .from(workspaces),
+  }) as const;
+
+const roomLock = (
+  tx: Transaction,
+  value: FolioCollabSnapshotTarget,
+  mode: "share" | "update",
+) =>
+  ({
+    id: { id: value.roomId, workspaceId: value.workspaceId },
+    mode,
+    tx,
+    select: (lockTx: Transaction) =>
+      lockTx
+        .select({
+          id: folioCollabRooms.id,
+          workspaceId: folioCollabRooms.workspaceId,
+          authorityTerm: folioCollabRooms.authorityTerm,
+          propertyId: folioCollabRooms.propertyId,
+          sourceVersionId: folioCollabRooms.sourceVersionId,
+        })
+        .from(folioCollabRooms),
+  }) as const;
+
+const roomNotFound = () =>
+  new HandlerError({
+    status: 404,
+    code: "not_found",
+    message: "Collaborative editing room not found.",
   });
+
+/** The locked room, once its workspace still accepts collaborative writes. */
+const lockedRoom = <TRoom>(
+  workspace: { rows: readonly { status: WorkspaceStatus }[] },
+  room: { rows: readonly TRoom[] },
+) => {
   const scope = workspace.rows.at(0);
   if (!scope) {
-    return Result.err(
-      new HandlerError({
-        status: 404,
-        code: "not_found",
-        message: "Collaborative editing room not found.",
-      }),
-    );
+    return Result.err(roomNotFound());
   }
   if (!workspaceAcceptsWrites(scope.status)) {
     return Result.err(
@@ -79,33 +108,8 @@ const lockRoom = async (
       }),
     );
   }
-
-  const rooms = await withAggregateRowQuery({
-    aggregate: "folioCollabRoom",
-    id: { id: value.roomId, workspaceId: value.workspaceId },
-    mode,
-    tx,
-    select: (lockTx) =>
-      lockTx
-        .select({
-          id: folioCollabRooms.id,
-          workspaceId: folioCollabRooms.workspaceId,
-          authorityTerm: folioCollabRooms.authorityTerm,
-          propertyId: folioCollabRooms.propertyId,
-          sourceVersionId: folioCollabRooms.sourceVersionId,
-        })
-        .from(folioCollabRooms),
-  });
-  const room = rooms.rows.at(0);
-  return room
-    ? Result.ok(room)
-    : Result.err(
-        new HandlerError({
-          status: 404,
-          code: "not_found",
-          message: "Collaborative editing room not found.",
-        }),
-      );
+  const locked = room.rows.at(0);
+  return locked === undefined ? Result.err(roomNotFound()) : Result.ok(locked);
 };
 
 const folioCollabRecordsSeedUnavailable = () =>
@@ -130,68 +134,74 @@ export const readFolioCollabRecordsSeed = async (seedKey: FileKey) =>
         ? folioCollabRecordsSeedUnavailable()
         : new HandlerError({
             status: 503,
-            code: "service_unavailable",
+            code: "upstream_unavailable",
             message: "Collaborative room source file could not be read.",
             hint: "Retry with a fresh takeover before serving the room.",
             cause,
           }),
   });
 
+const roomUnreadable = (message: string) =>
+  new HandlerError({
+    status: 409,
+    code: "folio_collab_room_unreadable",
+    message,
+    hint: "Stop serving the room and have the stored records inspected.",
+  });
+
+/** The stored log in sequence order, each entry exactly as it was appended. */
 const loadRecords = async (
   tx: Transaction,
   value: FolioCollabSnapshotTarget,
 ) => {
-  const records: CanonicalRoomRecord[] = [];
-  while (true) {
-    // db-await-in-loop: The restore protocol needs the entire locked room log, read in bounded index ranges.
-    const page = await tx
+  const read = await readBounded(
+    tx
       .select({
         seq: folioCollabRoomRecords.seq,
         record: folioCollabRoomRecords.record,
       })
       .from(folioCollabRoomRecords)
-      .where(
-        and(
-          recordScope(value),
-          gte(folioCollabRoomRecords.seq, records.length),
-        ),
-      )
-      .orderBy(folioCollabRoomRecords.seq)
-      .limit(FOLIO_COLLAB_RECORDS_MAX_BATCH);
-
-    for (const { seq, record } of page) {
-      const decoded = decodeRoomRecord(record);
-      if (seq !== records.length || decoded === undefined) {
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            code: "folio_collab_room_unreadable",
-            message: "Collaborative room records could not be loaded.",
-            hint: "Stop serving the room and have the stored records inspected.",
-          }),
-        );
-      }
-      records.push(decoded);
-    }
-    if (
-      page.length < FOLIO_COLLAB_RECORDS_MAX_BATCH ||
-      records.length > FOLIO_COLLAB_RECORDS_MAX_INTEGER
-    ) {
-      return Result.ok(records);
-    }
+      .where(recordScope(value))
+      .orderBy(folioCollabRoomRecords.seq),
+    FOLIO_COLLAB_RECORDS_MAX_LOG,
+  );
+  if (read.type === "overflow") {
+    return Result.err(
+      roomUnreadable(
+        "Collaborative room record log exceeds the recovery limit.",
+      ),
+    );
   }
+  const records: unknown[] = [];
+  for (const { seq, record } of read.rows) {
+    if (seq !== records.length || decodeRoomRecord(record) === undefined) {
+      return Result.err(
+        roomUnreadable("Collaborative room records could not be loaded."),
+      );
+    }
+    records.push(record);
+  }
+  return Result.ok(records);
 };
 
-const loadRoomRecords = async (
+/**
+ * Load a room's committed log under its room lock. `takeOver` also issues the
+ * next holder term; `read` leaves the term unchanged.
+ */
+export const loadFolioCollabRoomRecords = async (
   value: FolioCollabSnapshotTarget,
   mode: "read" | "takeOver",
 ) =>
-  await value.scopedDb(async (tx) => {
-    const locked = await lockRoom(
-      tx,
-      value,
-      mode === "takeOver" ? "update" : "share",
-    );
+  await resultTx(safeDbFromScoped(value.scopedDb), async (tx) => {
+    const workspace = await withAggregateRowQuery({
+      aggregate: "workspace",
+      ...workspaceLock(tx, value),
+    });
+    const rooms = await withAggregateRowQuery({
+      aggregate: "folioCollabRoom",
+      ...roomLock(tx, value, mode === "takeOver" ? "update" : "share"),
+    });
+    const locked = lockedRoom(workspace, rooms);
     if (locked.isErr()) {
       return Result.err(locked.error);
     }
@@ -209,12 +219,9 @@ const loadRoomRecords = async (
     if (mode === "takeOver") {
       if (term === FOLIO_COLLAB_RECORDS_MAX_INTEGER) {
         return Result.err(
-          new HandlerError({
-            status: 409,
-            code: "folio_collab_room_unreadable",
-            message: "Collaborative room has exhausted its authority terms.",
-            hint: "Stop serving the room and have its authority state inspected.",
-          }),
+          roomUnreadable(
+            "Collaborative room has exhausted its authority terms.",
+          ),
         );
       }
       term += 1;
@@ -226,12 +233,6 @@ const loadRoomRecords = async (
     }
     return Result.ok({ term, records: loaded.value, seedKey });
   });
-
-export const takeOverFolioCollabRoom = (value: FolioCollabSnapshotTarget) =>
-  loadRoomRecords(value, "takeOver");
-
-export const readFolioCollabRoomRecords = (value: FolioCollabSnapshotTarget) =>
-  loadRoomRecords(value, "read");
 
 type AppendFolioCollabRoomRecordsOptions = {
   value: FolioCollabSnapshotTarget;
@@ -266,8 +267,16 @@ export const appendFolioCollabRoomRecords = async ({
   if (records.length === 0) {
     return Result.err(emptyFolioCollabRecordBatchError());
   }
-  return await value.scopedDb(async (tx) => {
-    const locked = await lockRoom(tx, value, "update");
+  return await resultTx(safeDbFromScoped(value.scopedDb), async (tx) => {
+    const workspace = await withAggregateRowQuery({
+      aggregate: "workspace",
+      ...workspaceLock(tx, value),
+    });
+    const rooms = await withAggregateRowQuery({
+      aggregate: "folioCollabRoom",
+      ...roomLock(tx, value, "update"),
+    });
+    const locked = lockedRoom(workspace, rooms);
     if (locked.isErr()) {
       return Result.err(locked.error);
     }

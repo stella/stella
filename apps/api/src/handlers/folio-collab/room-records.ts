@@ -11,9 +11,9 @@ import {
   FOLIO_COLLAB_RECORDS_MAX_BATCH,
   FOLIO_COLLAB_RECORDS_MAX_INTEGER,
   FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES,
+  loadFolioCollabRoomRecords,
   readFolioCollabRecordsSeed,
-  takeOverFolioCollabRoom,
-} from "@/api/lib/folio-collab-room-records";
+} from "@/api/lib/entity-versions/folio-collab-room-records";
 import { resolveFolioCollabServiceRoom } from "@/api/lib/folio-collab-service-room";
 import {
   actionSizeErrorResponse,
@@ -24,13 +24,6 @@ import { isRecord } from "@/api/lib/type-guards";
 import { verifyFolioCollabServiceCaller } from "./service-credentials";
 
 const roomId = resourceIdSchema("folioCollabRoom");
-const roomRecordsConfig = {
-  effect: "write",
-  contract: "patch",
-  accountAccess: ACCOUNT_ACCESS.sandbox,
-  mcp: { type: "internal", reason: "session_token_exchange" },
-} as const;
-
 export const boundFolioCollabRecordsRequest: Middleware = async (
   ctx,
   inner,
@@ -46,7 +39,14 @@ export const boundFolioCollabRecordsRequest: Middleware = async (
 
 export const takeOverFolioCollabRoomHandler = createSafeTokenHandler(
   {
-    ...roomRecordsConfig,
+    effect: "write",
+    contract: "patch",
+    accountAccess: ACCOUNT_ACCESS.sandbox,
+    mcp: { type: "internal", reason: "session_token_exchange" },
+    aggregateMutation: {
+      type: "aggregate",
+      aggregates: ["workspace", "folioCollabRoom"],
+    },
     contentDelivery: {
       type: "none",
       reason:
@@ -59,11 +59,9 @@ export const takeOverFolioCollabRoomHandler = createSafeTokenHandler(
     const value = yield* Result.await(
       resolveFolioCollabServiceRoom(body.roomId),
     );
-    const taken = await takeOverFolioCollabRoom(value);
-    if (taken.isErr()) {
-      return Result.err(taken.error);
-    }
-    const { term, records, seedKey } = taken.value;
+    const { term, records, seedKey } = yield* Result.await(
+      loadFolioCollabRoomRecords(value, "takeOver"),
+    );
     // The transaction has committed before object I/O. If the read fails,
     // a fresh takeover is required and the issued term is never reused.
     const seed = yield* Result.await(readFolioCollabRecordsSeed(seedKey));
@@ -94,7 +92,14 @@ const verifyRoomAppendCaller: VerifyCaller<void> = async (input) => {
 
 export const appendFolioCollabRoomRecordsHandler = createSafeTokenHandler(
   {
-    ...roomRecordsConfig,
+    effect: "write",
+    contract: "patch",
+    accountAccess: ACCOUNT_ACCESS.sandbox,
+    mcp: { type: "internal", reason: "session_token_exchange" },
+    aggregateMutation: {
+      type: "aggregate",
+      aggregates: ["workspace", "folioCollabRoom"],
+    },
     contentDelivery: {
       type: "none",
       reason:
