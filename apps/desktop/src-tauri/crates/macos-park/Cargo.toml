@@ -20,6 +20,9 @@ undocumented_unsafe_blocks = "deny"
 bare_urls = "deny"
 broken_intra_doc_links = "deny"
 
+[dependencies]
+url = "2"
+
 [[test]]
 name = "panel_lifecycle"
 harness = false

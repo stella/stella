@@ -126,29 +126,29 @@ impl Fixture {
           .as_ref()
           .map_or_else(|| "unknown".into(), ToString::to_string),
       );
-      if let Some(previous) = previous {
-        if front_pid != Some(self.target.pid) {
-          if front_pid != Some(previous.target.pid) {
-            refused = "NSWorkspace did not report the source fixture as frontmost";
-            let _elapsed = wait_for(ATTEMPT_WAIT, || {
-              is_foreground(previous.target).then_some(())
-            });
-            continue;
-          }
-          let receipt = previous.directory.join("yielded");
-          let _old_receipt = fs::remove_file(&receipt);
-          previous.send(&format!("yield {}", self.target.pid))?;
-          let yielded = wait_for(ATTEMPT_WAIT, || {
-            let value = fs::read_to_string(&receipt).ok()?;
-            let _cleanup = fs::remove_file(&receipt);
-            Some(value == "yes")
+      if let Some(previous) = previous
+        && front_pid != Some(self.target.pid)
+      {
+        if front_pid != Some(previous.target.pid) {
+          refused = "NSWorkspace did not report the source fixture as frontmost";
+          let _elapsed = wait_for(ATTEMPT_WAIT, || {
+            is_foreground(previous.target).then_some(())
           });
-          if yielded != Some(true) {
-            refused = "the source fixture did not acknowledge yieldActivation(to:)";
-            continue;
-          }
-          self.send("focus")?;
+          continue;
         }
+        let receipt = previous.directory.join("yielded");
+        let _old_receipt = fs::remove_file(&receipt);
+        previous.send(&format!("yield {}", self.target.pid))?;
+        let yielded = wait_for(ATTEMPT_WAIT, || {
+          let value = fs::read_to_string(&receipt).ok()?;
+          let _cleanup = fs::remove_file(&receipt);
+          Some(value == "yes")
+        });
+        if yielded != Some(true) {
+          refused = "the source fixture did not acknowledge yieldActivation(to:)";
+          continue;
+        }
+        self.send("focus")?;
       }
       let mut was_frontmost = false;
       if wait_for(ATTEMPT_WAIT, || {
