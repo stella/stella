@@ -67,7 +67,7 @@ const LAWS = [
   },
   {
     id: "clean-retirement",
-    law: "After stop or stopAll the instance reports no role and the stopped room never asks for the lease again; once the history settles no sleeper remains.",
+    law: "After stop or stopAll the instance reports no role, and a stopped or replaced room never asks for the lease again: a running room asks once as it starts and once per renewal period after each answer. Once the history settles no sleeper remains.",
     authority:
       "room-authority.ts, retire: 'Stop the room's renewals and its authority, and give its lease back'",
     limits: SHARED_LIMITS,
@@ -98,8 +98,8 @@ type InstanceObservation = {
   leaseHolder: boolean;
   /** A late grant was just delivered to this instance, in this role. */
   lateGrant?: { from: Role } | undefined;
-  /** A room this instance stopped asked for the lease. */
-  askedWhileRetired: boolean;
+  /** The instance asked for the lease when no running room was due to. */
+  strayAcquire: boolean;
 };
 
 type Observation = {
@@ -166,10 +166,10 @@ const lawViolations = ({
         detail: `instance ${index} reports ${String(instance.role)} at ${now}; the lease allows ${instance.allowed.map(String).join(" or ")}`,
       });
     }
-    if (instance.askedWhileRetired) {
+    if (instance.strayAcquire) {
       violations.push({
         law: "clean-retirement",
-        detail: `instance ${index} asked for the lease for a room it stopped`,
+        detail: `instance ${index} asked for the lease when no running room was due to`,
       });
     }
   }
@@ -203,6 +203,8 @@ const REACHES = [
   "start while a start replaces the room",
   "stop while a start replaces the room",
   "release lost before it ran",
+  "stop as a renewal wakes",
+  "start as a renewal wakes",
 ] as const;
 type Reach = (typeof REACHES)[number];
 const reached = new Set<Reach>();
@@ -244,6 +246,9 @@ type Incarnation = {
   validUntil: number | undefined;
   hasServed: boolean;
   acquiresInFlight: number;
+  acquiresSent: number;
+  /** When its renewal is due: one period after its latest answer. */
+  renewalDueAt: number | undefined;
 };
 
 type Script = {
@@ -265,7 +270,9 @@ type InstanceModel = {
   /** Scripts sent and not answered yet, in the order they were sent. */
   queue: Script[];
   requests: number;
-  askedWhileRetired: boolean;
+  strayAcquire: boolean;
+  /** A stop or start the history lands as this instance's next sleep wakes. */
+  onWake: "stop" | "start" | undefined;
   /** Whether this holder's latest release was lost before it ran. */
   lastReleaseLost: boolean;
 };
@@ -288,7 +295,8 @@ const createWorld = (count: number, timing: Timing) => {
     live: undefined,
     queue: [],
     requests: 0,
-    askedWhileRetired: false,
+    strayAcquire: false,
+    onWake: undefined,
     lastReleaseLost: false,
   }));
   const starts: StartOp[] = [];
@@ -356,20 +364,31 @@ const createWorld = (count: number, timing: Timing) => {
           opened(op);
         }
       }
-      if (kind === "acquire") {
-        if (state.live === undefined) {
-          state.askedWhileRetired = true;
-        } else {
-          state.live.acquiresInFlight += 1;
-          if (state.live.phase === "registering") {
-            state.live.phase = "opening";
-          }
+      // The model credits an acquire to the running room only when that
+      // room is due to ask: first as it starts, then one renewal period
+      // after each answer. Any other acquire came from a room that no
+      // longer runs, whatever the instance runs now.
+      const now = clock.monotonic();
+      const live = state.live;
+      const due =
+        live?.acquiresInFlight === 0 &&
+        (live.acquiresSent === 0 ||
+          (live.renewalDueAt !== undefined && now >= live.renewalDueAt));
+      const incarnation = kind === "acquire" && due ? live : undefined;
+      if (kind === "acquire" && !due) {
+        state.strayAcquire = true;
+      }
+      if (incarnation !== undefined) {
+        incarnation.acquiresSent += 1;
+        incarnation.acquiresInFlight += 1;
+        if (incarnation.phase === "registering") {
+          incarnation.phase = "opening";
         }
       }
       state.queue.push({
         kind,
         instance,
-        incarnation: kind === "acquire" ? state.live : undefined,
+        incarnation,
         requestedAt: clock.monotonic(),
         ttl: Number(ttl ?? 0),
         ran: false,
@@ -384,7 +403,33 @@ const createWorld = (count: number, timing: Timing) => {
   const docs = model.map(() => new Y.Doc());
   const authorities = model.map((state, index) =>
     createRoomAuthorities({
-      clock,
+      clock: {
+        monotonic: () => clock.monotonic(),
+        sleep: async (milliseconds, options) => {
+          await clock.sleep(milliseconds, options);
+          // Lands before the code that slept runs on: a stop or start that
+          // arrives as a renewal wakes, before its request leaves.
+          const interrupt = state.onWake;
+          if (interrupt !== undefined) {
+            state.onWake = undefined;
+            const renewal =
+              milliseconds === timing.leaseRenewMs &&
+              state.live?.renewalDueAt === clock.monotonic();
+            if (renewal) {
+              reached.add(
+                interrupt === "stop"
+                  ? "stop as a renewal wakes"
+                  : "start as a renewal wakes",
+              );
+            }
+            if (interrupt === "stop") {
+              beginStop(index, false);
+            } else {
+              beginStart(index);
+            }
+          }
+        },
+      },
       coordination: {
         type: "redis",
         redis: redisFor(index),
@@ -463,7 +508,7 @@ const createWorld = (count: number, timing: Timing) => {
         grantValidUntil: state.live?.validUntil,
         leaseHolder: holder === state.holder,
         lateGrant: late?.instance === index ? { from: late.from } : undefined,
-        askedWhileRetired: state.askedWhileRetired,
+        strayAcquire: state.strayAcquire,
       })),
       settled,
     };
@@ -489,6 +534,7 @@ const createWorld = (count: number, timing: Timing) => {
       return;
     }
     const now = clock.monotonic();
+    live.renewalDueAt = now + timing.leaseRenewMs;
     const validUntil =
       script.requestedAt + timing.leaseTtlMs - timing.leaseDriftMs;
     if (granted && now < validUntil) {
@@ -568,7 +614,8 @@ const createWorld = (count: number, timing: Timing) => {
     check(observe());
   };
 
-  const start = async (instance: number) => {
+  /** Starts the room on an instance, as the model and the code see it. */
+  function beginStart(instance: number) {
     const state = model[instance]!;
     if (state.live?.phase === "registering") {
       reached.add("start while a start replaces the room");
@@ -583,6 +630,8 @@ const createWorld = (count: number, timing: Timing) => {
       validUntil: undefined,
       hasServed: false,
       acquiresInFlight: 0,
+      acquiresSent: 0,
+      renewalDueAt: undefined,
     };
     const op: StartOp = {
       instance,
@@ -606,11 +655,10 @@ const createWorld = (count: number, timing: Timing) => {
         opened(op);
       }),
     );
-    await quiesce();
-    check(observe());
-  };
+  }
 
-  const stop = async (instance: number, all: boolean) => {
+  /** Stops the room on an instance, as the model and the code see it. */
+  function beginStop(instance: number, all: boolean) {
     const state = model[instance]!;
     if (state.live !== undefined && state.live.acquiresInFlight > 0) {
       reached.add("stop while acquire in flight");
@@ -624,6 +672,23 @@ const createWorld = (count: number, timing: Timing) => {
         ? authorities[instance]!.stopAll()
         : authorities[instance]!.stop(ROOM.roomName),
     );
+  }
+
+  const start = async (instance: number) => {
+    beginStart(instance);
+    await quiesce();
+    check(observe());
+  };
+
+  const stop = async (instance: number, all: boolean) => {
+    beginStop(instance, all);
+    await quiesce();
+    check(observe());
+  };
+
+  /** Arms a stop or start to land as the instance's next sleep wakes. */
+  const onNextWake = async (instance: number, interrupt: "stop" | "start") => {
+    model[instance]!.onWake = interrupt;
     await quiesce();
     check(observe());
   };
@@ -653,6 +718,7 @@ const createWorld = (count: number, timing: Timing) => {
   const settle = async () => {
     await deliverEverything();
     for (const index of model.keys()) {
+      model[index]!.onWake = undefined;
       model[index]!.live = undefined;
       pending.push(authorities[index]!.stopAll());
     }
@@ -687,6 +753,7 @@ const createWorld = (count: number, timing: Timing) => {
     deliver,
     fail,
     model,
+    onNextWake,
     runNext,
     settle,
     start,
@@ -708,6 +775,7 @@ type Step =
   | { type: "stopAll"; instance: number }
   | { type: "advance"; milliseconds: number }
   | { type: "advanceToNext" }
+  | { type: "onNextWake"; instance: number; interrupt: "stop" | "start" }
   | { type: "run"; waiting: number }
   | { type: "deliver"; waiting: number }
   | { type: "fail"; waiting: number; ranFirst: boolean };
@@ -751,6 +819,14 @@ const stepArbitrary: fc.Arbitrary<Step> = fc.oneof(
   { arbitrary: fc.record({ type: fc.constant("advanceToNext") }), weight: 3 },
   {
     arbitrary: fc.record({
+      type: fc.constant("onNextWake"),
+      instance: instanceArbitrary,
+      interrupt: fc.constantFrom("stop", "start"),
+    }),
+    weight: 2,
+  },
+  {
+    arbitrary: fc.record({
       type: fc.constant("run"),
       waiting: instanceArbitrary,
     }),
@@ -789,6 +865,9 @@ const perform = async (world: World, step: Step) => {
       return;
     case "advanceToNext":
       await world.advance("next");
+      return;
+    case "onNextWake":
+      await world.onNextWake(step.instance % world.count, step.interrupt);
       return;
     case "run": {
       const instance = world.waiting(step.waiting);
@@ -852,7 +931,7 @@ describe("room authority lease", () => {
       allowed: ["serving"],
       grantValidUntil: 10,
       leaseHolder: true,
-      askedWhileRetired: false,
+      strayAcquire: false,
     } as const;
     const lawsOf = (observation: Observation) =>
       lawViolations(observation).map(({ law }) => law);
@@ -914,7 +993,7 @@ describe("room authority lease", () => {
             ...valid,
             allowed: [undefined],
             role: undefined,
-            askedWhileRetired: true,
+            strayAcquire: true,
           },
         ],
       }),
