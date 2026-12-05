@@ -7,9 +7,11 @@ import ts from "typescript6";
 // it advertises, or an `UncheckedMcpToolName`; a plain string fails
 // typecheck. Tests also reach a handler through `mcpToolHandler(<SET>, name)`
 // from the owner below, typed the same way. What the types cannot see is held
-// here: a raw handler read around both, each unchecked exemption with its
-// count and reason, and a cast or predicate that mints a tool name type
-// outside the two places that make one (this last across api sources too).
+// here: a raw handler read around both; each unchecked or resolved name
+// with its count and reason, each called in place; a tool name type imported
+// into a test, or McpCallToolName used other than as a constraint; and a
+// cast, type argument or predicate that mints a tool name type outside the
+// two places that make one (this last across api sources too).
 // The `mcp-tool-handler-maps` and `unchecked-mcp-tool-*` ownership rows hold
 // source files to the first two; confine-owner skips tests, so this census
 // holds the api's test files to them.
@@ -18,7 +20,19 @@ const API_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const OWNER = "src/tests/helpers/mcp-tool-args.ts";
 /** The two modules that may mint a tool name type: the guard and the helper. */
 const NAME_TYPE_OWNERS = new Set([OWNER, "src/mcp/static-tool-definitions.ts"]);
-const NAME_TYPES = new Set(["RegisteredMcpToolName", "UncheckedMcpToolName"]);
+const NAME_TYPES = new Set([
+  "McpCallToolName",
+  "RegisteredMcpToolName",
+  "UncheckedMcpToolName",
+]);
+/** The name type a generic wrapper may constrain its `TName` to. */
+const CALL_NAME_TYPE = "McpCallToolName";
+/** The helpers a test must call in place, so each call is counted. */
+const COUNTED_HELPERS = new Set([
+  "resolveMcpToolName",
+  "uncheckedMcpToolHandler",
+  "uncheckedMcpToolName",
+]);
 const HANDLER_MAP_ROW = "../../scripts/ownership/mcp-tool-handler-maps.ts";
 const TEST_FILE_PATTERNS = [
   "src/**/*.test.{ts,tsx}",
@@ -32,8 +46,6 @@ const SOURCE_FILE_PATTERNS = [
   "scripts/**/*.{ts,tsx}",
 ];
 const HANDLER_MAP_SUFFIX = "_TOOL_HANDLERS";
-/** A tool set, named `*_TOOL_SET` like every set the registry composes. */
-const TOOL_SET_SUFFIX = "_TOOL_SET";
 
 const RULES = {
   "handler-map":
@@ -48,8 +60,16 @@ const RULES = {
     "calls uncheckedMcpToolHandler; send the advertised input instead.",
   "unchecked-without-reason":
     "calls an unchecked helper without a literal, non-empty reason.",
+  "resolve-tool-name":
+    "calls resolveMcpToolName, which reads a request's name; send a literal name or uncheckedMcpToolName(...) instead.",
+  "helper-reference":
+    "names resolveMcpToolName or an unchecked helper other than by calling it, so its calls go uncounted; call it in place.",
+  "tool-name-type-import":
+    "imports a tool name type, which can mint a name past the census; take the name from a literal or uncheckedMcpToolName instead.",
+  "call-name-annotation":
+    "types a value as McpCallToolName, which drops the literal name; use it only as a type parameter's constraint.",
   "tool-name-cast":
-    "mints a tool name type by a cast or a type predicate; take the name from resolveMcpToolName or uncheckedMcpToolName instead.",
+    "mints a tool name type by a cast, a type argument or a type predicate; take the name from resolveMcpToolName or uncheckedMcpToolName instead.",
 } as const;
 type Rule = keyof typeof RULES;
 
@@ -92,6 +112,13 @@ const ALLOWED: readonly Allowance[] = [
     count: 1,
     reason:
       "Sends {} to each time-billing tool the mode lists, which is refused before its input is read.",
+  },
+  {
+    file: "src/mcp/capability-tools.test.ts",
+    rule: "tool-name-type-import",
+    count: 1,
+    reason:
+      "Imports McpCallToolName only to constrain a generic call wrapper's TName, which call-name-annotation holds it to.",
   },
   {
     file: "src/mcp/capability-tools.test.ts",
@@ -177,10 +204,24 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/mcp/list-selection.db.test.ts",
+    rule: "tool-name-type-import",
+    count: 1,
+    reason:
+      "Imports McpCallToolName only to constrain a generic call wrapper's TName, which call-name-annotation holds it to.",
+  },
+  {
+    file: "src/mcp/list-selection.db.test.ts",
     rule: "unchecked-tool-name",
     count: 1,
     reason:
       "Sends the earlier single-id input to each list tool, which the alias layer reads as ids.",
+  },
+  {
+    file: "src/mcp/null-tolerance.test.ts",
+    rule: "tool-name-type-import",
+    count: 1,
+    reason:
+      "Imports McpCallToolName only to constrain a generic call wrapper's TName, which call-name-annotation holds it to.",
   },
   {
     file: "src/mcp/null-tolerance.test.ts",
@@ -226,6 +267,13 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/mcp/search-index-unavailable.test.ts",
+    rule: "tool-name-type-import",
+    count: 1,
+    reason:
+      "Imports McpCallToolName only to constrain a generic call wrapper's TName, which call-name-annotation holds it to.",
+  },
+  {
+    file: "src/mcp/search-index-unavailable.test.ts",
     rule: "unchecked-tool-name",
     count: 1,
     reason:
@@ -244,6 +292,13 @@ const ALLOWED: readonly Allowance[] = [
     count: 7,
     reason:
       "Sends list_matters a query key it refuses, and names skill and external MCP tools only the gateway dispatches.",
+  },
+  {
+    file: "src/mcp/tools.test.ts",
+    rule: "tool-name-type-import",
+    count: 1,
+    reason:
+      "Imports McpCallToolName only to constrain a generic call wrapper's TName, which call-name-annotation holds it to.",
   },
   {
     file: "src/mcp/tools.test.ts",
@@ -267,10 +322,24 @@ const ALLOWED: readonly Allowance[] = [
   },
   {
     file: "src/mcp/write-tool-authority.test.ts",
-    rule: "unchecked-tool-name",
+    rule: "resolve-tool-name",
+    count: 3,
+    reason:
+      "Checks that the guard returns every name unchanged, and that an unknown name it resolves gets the raw name's answer.",
+  },
+  {
+    file: "src/mcp/write-tool-authority.test.ts",
+    rule: "tool-name-type-import",
     count: 1,
     reason:
-      "Dispatches an unknown name raw, as dispatch took it before resolveMcpToolName, to compare the two answers.",
+      "Imports McpCallToolName only to constrain a generic call wrapper's TName, which call-name-annotation holds it to.",
+  },
+  {
+    file: "src/mcp/write-tool-authority.test.ts",
+    rule: "unchecked-tool-name",
+    count: 2,
+    reason:
+      "Dispatches an unknown name raw, as dispatch took it before resolveMcpToolName, to compare the two answers, and sends one over HTTP, where the server reads it from the request.",
   },
   {
     file: "src/mcp/write-tool-role-matrix.test.ts",
@@ -278,6 +347,13 @@ const ALLOWED: readonly Allowance[] = [
     count: 3,
     reason:
       "Probes each write tool by name with arguments its case picks, and sends the gate-probe key no schema declares, to read where dispatch stops.",
+  },
+  {
+    file: "src/tests/helpers/mcp-http-tool-call.ts",
+    rule: "tool-name-type-import",
+    count: 1,
+    reason:
+      "Imports McpCallToolName only to constrain a generic call wrapper's TName, which call-name-annotation holds it to.",
   },
   {
     file: "src/tests/helpers/mcp-tool-args.test.ts",
@@ -290,6 +366,20 @@ const ALLOWED: readonly Allowance[] = [
     rule: "unchecked-tool-handler",
     count: 2,
     reason: "Tests the unchecked accessor itself.",
+  },
+  {
+    file: "src/tests/security/mcp-adversarial-isolation.db.test.ts",
+    rule: "tool-name-type-import",
+    count: 1,
+    reason:
+      "Imports McpCallToolName only to constrain a generic call wrapper's TName, which call-name-annotation holds it to.",
+  },
+  {
+    file: "src/tests/security/multipart-json-fields.test.ts",
+    rule: "handlers-access",
+    count: 1,
+    reason:
+      "Destructures the HTTP route handlers loadMultipartHandlers finds, which are no tool set.",
   },
   {
     file: "src/tests/security/rls-agent-skill-binding.test.ts",
@@ -379,10 +469,34 @@ const isLiteralReason = (node: ts.Expression | undefined) =>
 
 type Use = { readonly rule: Rule; readonly line: number };
 
+/** The name a type reference resolves by: `X`, or `X` in `module.X`. */
+const typeReferenceName = ({ typeName }: ts.TypeReferenceNode) =>
+  (ts.isIdentifier(typeName) ? typeName : typeName.right).text;
+
+/**
+ * Whether naming a counted helper here is a call to it or a plain import of
+ * it. An alias, a re-export, a type query, or the bare function passed or
+ * bound as a value would let its calls go uncounted.
+ */
+const isCallOrImport = (node: ts.Identifier) => {
+  const { parent } = node;
+  if (ts.isImportSpecifier(parent)) {
+    return parent.propertyName === undefined;
+  }
+  // `helpers.uncheckedMcpToolName(...)` is a call through a namespace.
+  const callee =
+    ts.isPropertyAccessExpression(parent) && parent.name === node
+      ? parent
+      : node;
+  return (
+    ts.isCallExpression(callee.parent) && callee.parent.expression === callee
+  );
+};
+
 const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
   const uses: Use[] = [];
   if (
-    ![HANDLER_MAP_SUFFIX, "handlers", "McpTool"].some((needle) =>
+    ![HANDLER_MAP_SUFFIX, "handlers", "McpTool", "ToolName"].some((needle) =>
       file.source.includes(needle),
     )
   ) {
@@ -400,16 +514,41 @@ const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
     if (ts.isIdentifier(node)) {
       if (mapNames.has(node.text)) {
         record("handler-map", node);
+      } else if (COUNTED_HELPERS.has(node.text) && !isCallOrImport(node)) {
+        record("helper-reference", node);
       }
     } else if (
-      ts.isBindingElement(node) &&
-      (node.propertyName ?? node.name).getText(sourceFile) === "handlers" &&
-      ts.isVariableDeclaration(node.parent.parent) &&
-      node.parent.parent.initializer
-        ?.getText(sourceFile)
-        .endsWith(TOOL_SET_SUFFIX) === true
+      ts.isImportSpecifier(node) &&
+      NAME_TYPES.has((node.propertyName ?? node.name).text)
     ) {
-      // `const { handlers } = MATTER_TOOL_SET`: the set's raw handler map.
+      record("tool-name-type-import", node);
+    } else if (
+      ts.isImportTypeNode(node) &&
+      node.qualifier !== undefined &&
+      NAME_TYPES.has(
+        (ts.isIdentifier(node.qualifier)
+          ? node.qualifier
+          : node.qualifier.right
+        ).text,
+      )
+    ) {
+      record("tool-name-type-import", node);
+    } else if (
+      ts.isTypeReferenceNode(node) &&
+      typeReferenceName(node) === CALL_NAME_TYPE &&
+      !(
+        ts.isTypeParameterDeclaration(node.parent) &&
+        node.parent.constraint === node
+      )
+    ) {
+      record("call-name-annotation", node);
+    } else if (
+      ts.isBindingElement(node) &&
+      ts.isObjectBindingPattern(node.parent) &&
+      (node.propertyName ?? node.name).getText(sourceFile) === "handlers"
+    ) {
+      // `const { handlers } = set`: whatever the initializer, a tool set's
+      // raw handler map is bound by this name.
       record("handlers-access", node);
     } else if (
       ts.isElementAccessExpression(node) &&
@@ -440,6 +579,8 @@ const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
         if (!isLiteralReason(node.arguments[2])) {
           record("unchecked-without-reason", node);
         }
+      } else if (callee === "resolveMcpToolName") {
+        record("resolve-tool-name", node);
       }
     }
     ts.forEachChild(node, visit);
@@ -450,9 +591,13 @@ const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
 
 /** Whether `type` names a tool name type anywhere, as in `X | undefined`. */
 const namesToolNameType = (type: ts.Node): boolean =>
-  (ts.isTypeReferenceNode(type) &&
-    ts.isIdentifier(type.typeName) &&
-    NAME_TYPES.has(type.typeName.text)) ||
+  (ts.isTypeReferenceNode(type) && NAME_TYPES.has(typeReferenceName(type))) ||
+  (ts.isImportTypeNode(type) &&
+    type.qualifier !== undefined &&
+    NAME_TYPES.has(
+      (ts.isIdentifier(type.qualifier) ? type.qualifier : type.qualifier.right)
+        .text,
+    )) ||
   (ts.forEachChild(type, (child) => namesToolNameType(child) || undefined) ??
     false);
 
@@ -472,7 +617,10 @@ const nameTypeCastsIn = (file: SourceFile): readonly Use[] => {
         namesToolNameType(node.type)) ||
       (ts.isTypePredicateNode(node) &&
         node.type !== undefined &&
-        namesToolNameType(node.type))
+        namesToolNameType(node.type)) ||
+      // `asTestRaw<UncheckedMcpToolName>(name)`: a type argument mints too.
+      ((ts.isCallExpression(node) || ts.isNewExpression(node)) &&
+        node.typeArguments?.some(namesToolNameType) === true)
     ) {
       casts.push({
         rule: "tool-name-cast",
@@ -660,6 +808,8 @@ describe("direct tool handler census", () => {
           "const { handlers: matterHandlers } = MATTER_TOOL_SET;",
           "const { definitions } = MATTER_TOOL_SET;",
           "const { handlers: routes } = await loadMultipartHandlers();",
+          "const { handlers } = mcpToolSet(MATTER_TOOLS);",
+          "const read = ({ handlers }: McpToolSet) => handlers;",
         ].join("\n"),
       ),
     ).toEqual([
@@ -669,10 +819,13 @@ describe("direct tool handler census", () => {
       at(4, "static-handler-lookup"),
       at(5, "handlers-access"),
       at(6, "handlers-access"),
+      at(8, "handlers-access"),
+      at(9, "handlers-access"),
+      at(10, "handlers-access"),
     ]);
   });
 
-  test("a cast or predicate that mints a tool name type is reported outside its two owners", () => {
+  test("a cast, type argument or predicate that mints a tool name type is reported outside its two owners", () => {
     const source = [
       'const name = "list_tasks" as RegisteredMcpToolName;',
       "const unchecked = <UncheckedMcpToolName>raw;",
@@ -680,6 +833,10 @@ describe("direct tool handler census", () => {
       "const isName = (name: string): name is RegisteredMcpToolName => true;",
       "function mark(name: string): asserts name is UncheckedMcpToolName {}",
       "const maybe = raw as UncheckedMcpToolName | undefined;",
+      "const raw = asTestRaw<UncheckedMcpToolName>(name);",
+      "const boxed = new Box<McpCallToolName>(name);",
+      'const typed = name as import("@/api/mcp/tools").McpCallToolName;',
+      "const kept = asTestRaw<string>(name);",
     ].join("\n");
     expect(
       nameTypeCastProblems([
@@ -693,6 +850,9 @@ describe("direct tool handler census", () => {
       `src/mcp/sample.test.ts:4 ${RULES["tool-name-cast"]}`,
       `src/mcp/sample.test.ts:5 ${RULES["tool-name-cast"]}`,
       `src/mcp/sample.test.ts:6 ${RULES["tool-name-cast"]}`,
+      `src/mcp/sample.test.ts:7 ${RULES["tool-name-cast"]}`,
+      `src/mcp/sample.test.ts:8 ${RULES["tool-name-cast"]}`,
+      `src/mcp/sample.test.ts:9 ${RULES["tool-name-cast"]}`,
       `${OWNER} mints tool name types but holds no mint; the census no longer sees them.`,
     ]);
     expect(nameTypeCastProblems([])).toEqual([
@@ -700,6 +860,60 @@ describe("direct tool handler census", () => {
         (owner) => `${owner} mints tool name types but was not scanned.`,
       ),
     ]);
+  });
+
+  test("a tool name type import, a McpCallToolName annotation and a helper named but not called are reported", () => {
+    expect(
+      census(
+        [
+          'import type { UncheckedMcpToolName } from "@/api/mcp/static-tool-definitions";',
+          'import { type McpCallToolName, type McpToolCall } from "@/api/mcp/tools";',
+          'import { uncheckedMcpToolName as widen } from "@/api/tests/helpers/mcp-tool-args";',
+          'import { uncheckedMcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";',
+          "const call = <const TName extends McpCallToolName>(toolName: TName) => toolName;",
+          "const loose = (toolName: McpCallToolName) => toolName;",
+          "let named: McpCallToolName | undefined;",
+          "const name = (raw: string) => resolve(raw);",
+          "const resolve = resolveMcpToolName;",
+          "names.map(uncheckedMcpToolName);",
+          "type Name = ReturnType<typeof uncheckedMcpToolName>;",
+          'export { resolveMcpToolName } from "@/api/mcp/static-tool-definitions";',
+          'type Unchecked = import("@/api/mcp/static-tool-definitions").UncheckedMcpToolName;',
+        ].join("\n"),
+      ),
+    ).toEqual([
+      at(1, "tool-name-type-import"),
+      at(2, "tool-name-type-import"),
+      at(3, "helper-reference"),
+      at(6, "call-name-annotation"),
+      at(7, "call-name-annotation"),
+      at(9, "helper-reference"),
+      at(10, "helper-reference"),
+      at(11, "helper-reference"),
+      at(12, "helper-reference"),
+      at(13, "tool-name-type-import"),
+    ]);
+  });
+
+  test("a resolved name is counted like an unchecked one", () => {
+    const calls = [
+      'resolveMcpToolName("list_tasks");',
+      "helpers.resolveMcpToolName(name);",
+    ].join("\n");
+    expect(census(calls)).toEqual([
+      at(1, "resolve-tool-name"),
+      at(2, "resolve-tool-name"),
+    ]);
+    expect(
+      census(calls, [
+        {
+          file: "src/mcp/sample.test.ts",
+          rule: "resolve-tool-name",
+          count: 2,
+          reason: "Compares the guard with the raw name.",
+        },
+      ]),
+    ).toEqual([]);
   });
 
   test("an unchecked call is held to its count and needs a literal reason", () => {
