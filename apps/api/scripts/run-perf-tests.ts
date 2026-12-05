@@ -2,6 +2,7 @@ import path from "node:path";
 
 import { isolateSharedTableDdlTests } from "./postgres-test-plan";
 import { runGatedTests, runTestBatches } from "./run-gated-tests";
+import { API_TEST_PRELOADS } from "./test-preloads";
 
 /**
  * Measures the public read surfaces on the search production serves, the
@@ -9,7 +10,6 @@ import { runGatedTests, runTestBatches } from "./run-gated-tests";
  * process of its own with the preload that switches it back on.
  */
 const REQUEST_WORK_FILE = "src/tests/query-perf/request-work.test.ts";
-const REQUEST_WORK_PRELOAD = "./src/tests/query-perf/request-work-env.ts";
 /** The search scorecard measures the same search path, in shard 2. */
 const SEARCH_SCORE_FILE = "src/tests/query-perf/search-score.test.ts";
 /** Engine requests per first page by caller, on the same path, in shard 2. */
@@ -54,7 +54,7 @@ if (
           batches: files
             .filter((file) => CORPUS_INDEX_FILES.has(file))
             .map((file) => [file]),
-          preload: REQUEST_WORK_PRELOAD,
+          preload: API_TEST_PRELOADS.requestWorkEnvironment,
         },
       ]) {
         if (batches.every((batch) => batch.length === 0)) {

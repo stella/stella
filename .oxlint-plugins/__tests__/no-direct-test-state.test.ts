@@ -82,6 +82,26 @@ describe(RULE, () => {
     ).toEqual([2, 3, 4, 5, 6, 8, 9]);
   });
 
+  test("rejects state writes in API test helpers but not in registered preloads", async () => {
+    const write =
+      'process.env.A = "x";\nBun.env.B = "y";\nconst read = process.env.A;';
+    const at = async (sourcePath: string) =>
+      await lintSingleRule(RULE, write, { sourcePath, cwd: "scratch" });
+    const [helper, runnerPreload, bunfigPreload, product] = await Promise.all([
+      at("apps/api/src/tests/helpers/chat-harness.ts"),
+      at("apps/api/src/tests/setup-env.ts"),
+      at("apps/api/src/tests/statement-ceiling-hooks.ts"),
+      at("apps/api/src/lib/configuration.ts"),
+    ]);
+
+    expect({ helper, runnerPreload, bunfigPreload, product }).toEqual({
+      helper: [1, 2],
+      runnerPreload: [],
+      bunfigPreload: [],
+      product: [],
+    });
+  });
+
   test("accepts reads, fixture calls, unrelated objects and shadowed names", async () => {
     expect(
       await lint(

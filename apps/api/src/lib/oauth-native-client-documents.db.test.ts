@@ -675,7 +675,7 @@ describe("stella mobile client document", () => {
     // the refusal is the attachment check's; the thread is scripted with no
     // run, so a model call on it would be recorded.
     const { access } = await mobileSignIn(browser);
-    const provider = installScriptedProvider();
+    const provider = installScriptedProvider({ testState });
     try {
       provider.script(threadId);
       const refusedFile = await send(access.token);

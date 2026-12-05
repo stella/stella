@@ -1448,9 +1448,7 @@ describe("who answers while the local mock is on", () => {
     mode: boolean | "force";
     orgConfig: OrgAIConfig | null;
   }) => {
-    // Capture the mode before the provider helper changes it.
-    testState.setConfig("USE_MOCK_AI", env.USE_MOCK_AI);
-    const provider = installScriptedProvider();
+    const provider = installScriptedProvider({ testState });
     testState.setConfig("USE_MOCK_AI", mode);
     // A factory an earlier case cached must not answer for this one.
     clearByokAdapterCache();
@@ -1500,9 +1498,7 @@ describe("who answers while the local mock is on", () => {
   });
 
   test("reports no mock where dispatch refuses the deployment's provider", () => {
-    // Capture the mode before the provider helper changes it.
-    testState.setConfig("USE_MOCK_AI", env.USE_MOCK_AI);
-    const provider = installScriptedProvider();
+    const provider = installScriptedProvider({ testState });
     const requirePersonalKey = env.REQUIRE_PERSONAL_AI_KEY;
     testState.setConfig("USE_MOCK_AI", true);
     testState.setConfig("REQUIRE_PERSONAL_AI_KEY", true);

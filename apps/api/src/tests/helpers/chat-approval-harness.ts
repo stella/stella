@@ -92,8 +92,10 @@ import { createRefStabilityLedger } from "@/api/tests/helpers/chat-ref-stability
 import { createTornDownRequest } from "@/api/tests/helpers/chat-request-teardown";
 import type { TornDownRequest } from "@/api/tests/helpers/chat-request-teardown";
 import { drainResponse } from "@/api/tests/helpers/chat-round-trip";
-import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
-import type { ScriptedRun } from "@/api/tests/helpers/chat-scripted-provider";
+import type {
+  installScriptedProvider,
+  ScriptedRun,
+} from "@/api/tests/helpers/chat-scripted-provider";
 import {
   offeredInteractionsOf,
   readThreadInvariantSnapshot,
@@ -283,7 +285,7 @@ export const createApprovalHarness = ({
   grantableApprovalConnectorId,
   ids,
   localRunOf,
-  model,
+  model: provider,
   organizationAIConfig = orgAIConfig,
   promptCachingEnabled = false,
   profile,
@@ -291,7 +293,6 @@ export const createApprovalHarness = ({
   scopedDb,
   sources = {},
   testDb,
-  textAdapterFactory,
   user,
   withDirectRefTool = false,
   workspaceId: homeWorkspaceId,
@@ -362,12 +363,8 @@ export const createApprovalHarness = ({
   withDirectRefTool?: boolean | undefined;
   /** Home matter supplied by the route's authorized workspace boundary. */
   workspaceId?: SafeId<"workspace"> | undefined;
-  /** Uses a local adapter through the same resolution seam as scripted replies. */
-  textAdapterFactory?: NonNullable<
-    Parameters<typeof installScriptedProvider>[0]
-  >["textAdapterFactory"];
-  /** Defaults to the scripted provider. */
-  model?: HarnessModel | undefined;
+  /** Usually `installScriptedProvider`; the harness restores it on `close`. */
+  model: HarnessModel;
   /** The organization's model selection; defaults to the harness's own. */
   organizationAIConfig?: OrgAIConfig | undefined;
   profile?: ChatHarnessProfile | undefined;
@@ -402,7 +399,6 @@ export const createApprovalHarness = ({
   // Every database access of a turn goes to the test database; one that
   // reaches the shared pools escaped it, and fails the test at `close`.
   const rootPoolConnectionsAtStart = rootPoolConnectionCount();
-  const provider = model ?? installScriptedProvider({ textAdapterFactory });
   const executions: string[] = [];
   // Built for each request, as a connector's tools are: a grant ungates the
   // request's own tool object.

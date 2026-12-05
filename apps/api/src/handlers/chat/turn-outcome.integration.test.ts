@@ -50,6 +50,7 @@ import { CHAT_ORACLE, violationsOf } from "@/api/tests/helpers/chat-oracles";
 import type { OracleViolation } from "@/api/tests/helpers/chat-oracles";
 import { createPromptPrefixLedger } from "@/api/tests/helpers/chat-prompt-prefix";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { TURN_STATUS_CLAIM } from "@/api/tests/helpers/chat-turn-outcome";
 import {
   createTestHandlerContext,
@@ -340,6 +341,7 @@ const prepareThread = async (
     run: (harness: ReturnType<typeof createApprovalHarness>) => Promise<void>,
   ) => {
     const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
       profile,
       ids,
       organizationAIConfig: orgConfigOf(provider, { fallback: false }),

@@ -113,6 +113,11 @@ process.env["CORPUS_INDEX_Q09_INGEST_TOPOLOGY"] ??= "single_ingester";
 process.env["GOTENBERG_URL"] ??= "http://localhost:3002";
 process.env["GOTENBERG_USERNAME"] ??= "test";
 process.env["GOTENBERG_PASSWORD"] ??= "test";
+// The web chat modules the chat harness loads parse the web environment as
+// they load; these match `apps/web/src/test-setup.ts`.
+process.env["VITE_API_URL"] ??= "http://localhost:3001";
+process.env["VITE_DOCUMENTS_BUCKET"] ??= "stella";
+process.env["VITE_DOCUMENTS_ENDPOINT"] ??= "http://localhost:9000";
 
 // The writes above precede every parse. From here on a fixture write panics
 // unless its key has a per-call reader listed: otherwise it could change only

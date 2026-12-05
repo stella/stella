@@ -18,6 +18,7 @@ import {
   partitionRunnerArguments,
   selectTestPaths,
 } from "./test-path-filters";
+import { API_TEST_PRELOADS } from "./test-preloads";
 
 export { discoverGatedTestFiles } from "./gated-test-files";
 
@@ -115,7 +116,7 @@ export const runTestBatches = async ({
             // runner-load races.
             "--max-concurrency=1",
             "--preload",
-            "./src/tests/setup-env.ts",
+            API_TEST_PRELOADS.environment,
             ...(preload ? ["--preload", preload] : []),
             ...(reporterPlan.argumentsByBatch.at(index) ?? []),
           ],

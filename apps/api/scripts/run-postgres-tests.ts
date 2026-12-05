@@ -32,6 +32,7 @@ import {
 import { preparePostgresTests } from "./prepare-postgres-tests";
 import { runGatedTests } from "./run-gated-tests";
 import { parseApiTestShard } from "./test-file-shards";
+import { API_TEST_PRELOADS } from "./test-preloads";
 import { durationSeconds } from "./test-timings";
 
 const shardValue = process.env["CI_POSTGRES_TEST_SHARD"];
@@ -202,7 +203,7 @@ process.exitCode = await runGatedTests({
               testArguments: [
                 "--max-concurrency=1",
                 "--preload",
-                "./src/tests/setup-env.ts",
+                API_TEST_PRELOADS.environment,
                 ...(preload ? ["--preload", preload] : []),
                 ...reporterArguments,
               ],
