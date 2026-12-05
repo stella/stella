@@ -116,6 +116,8 @@ type OrganizerCache = {
   rows: ExistingOrganizerRow[];
   deleteFolders: FolderDeletionSuggestion[];
   matter: OrganizerMatterDraft | null;
+  /** Files the suggestions judged by name alone. */
+  nameOnlyCount: number;
 };
 
 type FolderPreviewNode = {
@@ -268,6 +270,10 @@ const ExistingFileOrganizerBody = ({
   const [deleteFolders, setDeleteFolders] = useState<
     FolderDeletionSuggestion[]
   >(() => (cachedForFiles === null ? [] : cachedForFiles.deleteFolders));
+  // Files the suggestions judged by name alone.
+  const [nameOnlyCount, setNameOnlyCount] = useState(
+    () => cachedForFiles?.nameOnlyCount ?? 0,
+  );
   const suggestionRequestTokenRef = useRef(0);
 
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
@@ -640,6 +646,7 @@ const ExistingFileOrganizerBody = ({
     setCachedSuggestions(null);
     setRows(initialRows);
     setDeleteFolders([]);
+    setNameOnlyCount(0);
     setMatterDraft(null);
     setSuggestionStatus("generating");
 
@@ -744,12 +751,17 @@ const ExistingFileOrganizerBody = ({
 
       setRows(nextRows);
       setDeleteFolders(nextDeleteFolders);
+      const nextNameOnlyCount = data.coverage.filter(
+        (file) => file.basis === "name",
+      ).length;
+      setNameOnlyCount(nextNameOnlyCount);
       setMatterDraft(nextMatterDraft);
       setCachedSuggestions({
         key: requestKey,
         rows: nextRows,
         deleteFolders: nextDeleteFolders,
         matter: nextMatterDraft,
+        nameOnlyCount: nextNameOnlyCount,
       });
       setSuggestionStatus("ready");
     } catch (error) {
@@ -799,6 +811,11 @@ const ExistingFileOrganizerBody = ({
       </DialogHeader>
       <DialogPanel className="pt-0">
         <SummaryBar isGenerating={isGeneratingSuggestions} summary={summary} />
+        {!isGeneratingSuggestions && nameOnlyCount > 0 && (
+          <p className="text-muted-foreground text-sm">
+            {t("workspaces.importOrganizer.nameOnly", { count: nameOnlyCount })}
+          </p>
+        )}
         <UserInstructionsSection
           disabled={false}
           expanded={showInstructions}

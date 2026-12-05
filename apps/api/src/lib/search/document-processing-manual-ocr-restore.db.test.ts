@@ -21,6 +21,7 @@ import { requestAutomaticDocumentOcr } from "@/api/lib/document-processing-autom
 import {
   DOCUMENT_OCR_PROCESSOR_VERSION,
   DOCUMENT_PROCESSING_MAX_ATTEMPTS,
+  DOCUMENT_PROCESSING_WORKER_KINDS,
 } from "@/api/lib/document-processing-contract";
 import { persistManualOcrRun } from "@/api/lib/document-processing-request";
 import { claimDocumentProcessingAttempt } from "@/api/lib/document-processing-retry";
@@ -303,6 +304,7 @@ const expectClaimable = async (runId: SafeId<"documentProcessingRun">) => {
   const claimed = await testDb.transaction(
     async (tx) =>
       await claimDocumentProcessingAttempt({
+        kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
         database: asTestRaw<Transaction>(tx),
         runId,
         claimToken: "fresh-budget-worker",

@@ -41,6 +41,11 @@ export default {
           "Desktop runner doorbell over pub/sub; a lost ring waits for the periodic sweep or the desktop's reconnect, which read the queue from Postgres.",
       },
       {
+        path: "apps/api/src/lib/queue/keyed-bell.ts",
+        reason:
+          "Keyed bell over pub/sub; a lost ring or an outage only delays a reader until its bounded wait ends, and the reader reads Postgres.",
+      },
+      {
         path: "apps/api/src/lib/desktop-runner/runtime.ts",
         reason:
           "Hands the API factory to the desktop runner doorbell; without Redis the doorbell stays in process.",
@@ -49,6 +54,11 @@ export default {
         path: "apps/api/src/lib/bullmq-queue.ts",
         reason:
           "Queue transport. The shared facade owns lazy producer connections; BullMQ owns the key layout under its own prefix.",
+      },
+      {
+        path: "apps/api/src/lib/document-understanding/description-worker.ts",
+        reason:
+          "Queue transport: worker owns its dedicated blocking connection.",
       },
       {
         path: "apps/api/src/lib/document-deadline-scout-worker.ts",

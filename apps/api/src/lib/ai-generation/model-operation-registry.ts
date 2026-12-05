@@ -45,6 +45,7 @@ export const MODEL_OPERATION_MODULES = [
   "apps/api/src/lib/document-review/parties.ts",
   "apps/api/src/lib/document-review/reference-grade.ts",
   "apps/api/src/lib/document-translation/ai.ts",
+  "apps/api/src/lib/document-understanding/description-run.ts",
   "apps/api/src/lib/docx/ai-field-generator.ts",
   "apps/api/src/lib/flows/flow-executor.ts",
   "apps/api/src/lib/lists/verification/model-call.ts",
