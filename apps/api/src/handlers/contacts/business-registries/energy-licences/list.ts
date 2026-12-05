@@ -31,8 +31,8 @@ const megawatts = (description: string) =>
     ),
   );
 
-const querySchema = v.object({
-  q: v.optional(
+const querySchema = v.strictObject({
+  query: v.optional(
     v.pipe(
       businessRegistryQuerySchema,
       v.description("Narrow to one holder by IČO or the start of its name."),
@@ -64,7 +64,7 @@ export const createBusinessRegistryEnergyLicencesRoute = (
       contract: "patch",
       description:
         "Search the Czech energy licence register by licensed facility: municipality, street or cadastral area (each matched from its start), licence type, status and installed electric or thermal output. " +
-        "Set at least one facility filter; q narrows to one holder. A search matching more licences than one call reads is refused. Look a licence or holder up without a facility filter with lookup_business_registry and registry eru.",
+        "Set at least one facility filter; query narrows to one holder. A search matching more licences than one call reads is refused. Look a licence or holder up without a facility filter with lookup_business_registry and registry eru.",
       permissions: { workspace: ["read"] },
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: {
@@ -77,8 +77,8 @@ export const createBusinessRegistryEnergyLicencesRoute = (
       query: querySchema,
       response: safeHandlerResponseSchemas(LOOKUP_BUSINESS_REGISTRY_PROJECTION),
     },
-    async function* ({ query, session }) {
-      const { q, ...facilityQuery } = query;
+    async function* ({ query: input, session }) {
+      const { query: holder, ...facilityQuery } = input;
       const filter = presentFacilityFilter(facilityQuery);
       if (filter === null) {
         return yield* Result.err(
@@ -91,7 +91,7 @@ export const createBusinessRegistryEnergyLicencesRoute = (
         );
       }
       const result = await search({
-        query: q,
+        query: holder,
         facility: filter,
         observer: actionRequestObserver(
           session.activeOrganizationId,

@@ -2603,7 +2603,7 @@ const searchResponse = (
 
 /** The facility-search hint for a search that matched too many licences. */
 export const ERU_FACILITY_TOO_BROAD_HINT =
-  "Add a facility filter or narrow to one holder with q.";
+  "Add a facility filter or narrow to one holder with query.";
 
 /** An ERÚ failure on a facility search; a too-broad one names its own next step. */
 export const mapEruFacilityError = (error: unknown): HandlerError => {

@@ -57,7 +57,7 @@ const call = async (
 describe("Czech energy licence facility route", () => {
   const schema = businessRegistryEnergyLicences.config.query;
 
-  test("reads output bounds from the query string and takes no limit", () => {
+  test("reads output bounds from the query string and refuses undeclared keys", () => {
     expect(
       v.parse(schema, {
         city: "Lhotice",
@@ -69,16 +69,19 @@ describe("Czech energy licence facility route", () => {
       licence_type: "heat_generation",
       min_electric_mw: 0.5,
     });
-    expect(v.parse(schema, { city: "Lhotice", limit: "3" })).toEqual({
-      city: "Lhotice",
-    });
+    expect(v.safeParse(schema, { city: "Lhotice", limit: "3" }).success).toBe(
+      false,
+    );
+    expect(
+      v.safeParse(schema, { city: "Lhotice", q: "Teplárna" }).success,
+    ).toBe(false);
     expect(v.safeParse(schema, { min_thermal_mw: "-1" }).success).toBe(false);
     expect(v.safeParse(schema, { status: "expired" }).success).toBe(false);
   });
 
   test("a holder alone is refused with the next step, before any search", async () => {
     const searches: Search[] = [];
-    const refused = await call({ q: "Teplárna" }, searches);
+    const refused = await call({ query: "Teplárna" }, searches);
     expect(refused instanceof HttpStatusResponse && refused.code).toBe(400);
     expect(
       refused instanceof HttpStatusResponse ? refused.response : null,
@@ -89,9 +92,9 @@ describe("Czech energy licence facility route", () => {
     expect(searches).toEqual([]);
   });
 
-  test("the holder q and the facility filter reach the search", async () => {
+  test("the holder query and the facility filter reach the search", async () => {
     const searches: Search[] = [];
-    await call({ q: "Teplárna", city: "Lhotice" }, searches);
+    await call({ query: "Teplárna", city: "Lhotice" }, searches);
     expect(searches).toMatchObject([
       { query: "Teplárna", facility: { city: "Lhotice" } },
     ]);
