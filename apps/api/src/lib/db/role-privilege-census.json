@@ -9531,6 +9531,8 @@
         "column:public.case_law_source_arrivals.source_id:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.case_law_sources.adapter_key:SELECT:EFFECTIVE",
         "column:public.case_law_sources.adapter_key:SELECT:GRANTOR:census_admin:GRANTABLE:false",
+        "column:public.case_law_sources.decision_identifier_backfill_version:SELECT:EFFECTIVE",
+        "column:public.case_law_sources.decision_identifier_backfill_version:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.case_law_sources.descriptor:SELECT:EFFECTIVE",
         "column:public.case_law_sources.descriptor:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.case_law_sources.enabled:SELECT:EFFECTIVE",
