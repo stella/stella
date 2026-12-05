@@ -30,6 +30,7 @@ import {
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
   corpusReadFailureIsPermanent,
+  readCorpusAtAuthoritativePointer,
   readCorpusText,
 } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
@@ -62,6 +63,7 @@ export const selectDocumentCanary = (
       textS3Key: row.textS3Key,
       contentHash: row.contentHash,
       sourceHash: row.sourceHash,
+      updatedAt: row.updatedAt,
     })
     .from(row)
     .where(
@@ -195,6 +197,21 @@ const storedCopyUnreadable = ({
     : { type: "unavailable", reason: "stored-copy-unreadable", copy, error };
 };
 
+/** The text object the row names now, which a re-store may have moved. */
+const currentTextKey = async (
+  scopedDb: IngestionScopedDb,
+  id: CanaryCandidate["id"],
+): Promise<string | null> => {
+  const [row] = await scopedDb(
+    async (tx) =>
+      await tx
+        .select({ textS3Key: caseLawDecisions.textS3Key })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id)),
+  );
+  return row?.textS3Key ?? null;
+};
+
 /**
  * A candidate without inline text keeps it in its corpus object, which the
  * selection cannot see into: read it back through the served-text reader
@@ -228,17 +245,26 @@ const readStoredText = async ({
             contentHash: candidate.contentHash,
             decisionId: candidate.id,
             corpusReadEnabled: true,
+            // A row stored again after it was selected points elsewhere: a
+            // missing object is read again at the row's current pointer, so
+            // only an object the row still names counts as gone.
             readStore: async () =>
               textS3Key === null
                 ? null
-                : await readCorpusText(textS3Key, {
-                    ...corpus.readBytes,
-                    signal,
-                    readTombstones: async (locations) =>
-                      await scopedDb(
-                        async (tx) =>
-                          await corpusTombstoneReaderForTx(tx)(locations),
-                      ),
+                : await readCorpusAtAuthoritativePointer({
+                    storedKey: textS3Key,
+                    read: async (storedKey) =>
+                      await readCorpusText(storedKey, {
+                        ...corpus.readBytes,
+                        signal,
+                        readTombstones: async (locations) =>
+                          await scopedDb(
+                            async (tx) =>
+                              await corpusTombstoneReaderForTx(tx)(locations),
+                          ),
+                      }),
+                    rereadStoredKey: async () =>
+                      await currentTextKey(scopedDb, candidate.id),
                   }),
             // The selection found no text in the row's own column.
             readRow: async () => await Promise.resolve(null),
@@ -398,7 +424,13 @@ const readCanaryOutcome = async ({
         state: { ...state, skippedCanaries: retained },
       }),
   );
-  for (const candidate of candidates) {
+  // The selection returns at most a cycle's skips, read one at a time: the
+  // first candidate that is not stepped over ends the search.
+  for (let index = 0; index < MAX_CANARY_SKIPS_PER_CYCLE; index += 1) {
+    const candidate = candidates[index];
+    if (candidate === undefined) {
+      break;
+    }
     const read =
       (await readStoredText({ candidate, corpus, scopedDb, ...readOptions })) ??
       (await readCandidate({
@@ -414,6 +446,9 @@ const readCanaryOutcome = async ({
       reason: read.reason,
       contentHash: candidate.contentHash,
       sourceHash: candidate.sourceHash,
+      ...(candidate.sourceHash === null
+        ? { revisedAt: candidate.updatedAt.toISOString() }
+        : {}),
     });
   }
   const remaining = MAX_DOCUMENT_CANARY_SKIPS - retained.length;
@@ -452,6 +487,7 @@ const retainedCanarySkips = async (
               id: row.id,
               contentHash: row.contentHash,
               sourceHash: row.sourceHash,
+              updatedAt: row.updatedAt,
             })
             .from(row)
             .where(
@@ -461,16 +497,20 @@ const retainedCanarySkips = async (
               )})`,
             ),
       )
-    ).map(({ id, ...hashes }) => [String(id), hashes] as const),
+    ).map(({ id, ...identity }) => [String(id), identity] as const),
   );
   // A hash the entry did not record (one carried over from an earlier hold)
-  // is not compared: such an entry lapses only when its row is gone.
-  return prior.filter(({ id, contentHash, sourceHash }) => {
+  // is not compared: such an entry lapses only when its row is gone. A row
+  // without a source hash, then and now, is known by when it was written.
+  return prior.filter(({ id, contentHash, sourceHash, revisedAt }) => {
     const current = stored.get(id);
     return (
       current !== undefined &&
       (contentHash === undefined || current.contentHash === contentHash) &&
-      (sourceHash === undefined || current.sourceHash === sourceHash)
+      (sourceHash === undefined || current.sourceHash === sourceHash) &&
+      (revisedAt === undefined ||
+        current.sourceHash !== null ||
+        current.updatedAt.toISOString() === revisedAt)
     );
   });
 };

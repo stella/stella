@@ -35,6 +35,12 @@ const canarySkip = v.object({
    */
   contentHash: v.optional(v.nullable(v.string())),
   sourceHash: v.optional(v.nullable(v.string())),
+  /**
+   * When the row was last written, recorded only for a row without a source
+   * hash (a legacy row, or one whose raw payload was never stored): its
+   * identity then, so a re-store still makes it a candidate again.
+   */
+  revisedAt: v.optional(v.string()),
 });
 
 export type DocumentCanarySkip = v.InferOutput<typeof canarySkip>;

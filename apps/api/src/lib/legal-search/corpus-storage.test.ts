@@ -562,6 +562,7 @@ describe("readCorpusPayloadOrFallback", () => {
         new CorpusMemberTombstonedError({
           message: "Fixture member is not served",
           location: "pack:fixture:0:1",
+          refusal: "erased",
         }),
       );
     const counted = () => {
@@ -614,6 +615,7 @@ describe("classifyCorpusReadFailure", () => {
   const refusal = new CorpusMemberTombstonedError({
     message: "Fixture member is not served",
     location: "pack:fixture:0:1",
+    refusal: "erased",
   });
   const invalid = new StoredCorpusValidationError({
     message: "Fixture payload failed validation",
@@ -716,10 +718,44 @@ describe("classifyCorpusReadFailure", () => {
     message: "Fixture object is absent",
     key: "corpus/text.zst",
   });
+  const statusUnread = new CorpusMemberTombstonedError({
+    message: "Fixture member status could not be read",
+    location: "pack:fixture:0:1",
+    refusal: "status-unread",
+  });
   test.each([
     {
-      name: "a member the store does not serve",
+      name: "an erased member",
       error: wrapped(refusal),
+      permanent: true,
+    },
+    {
+      name: "a member whose status could not be read",
+      error: wrapped(unavailable(wrapped(statusUnread))),
+      permanent: false,
+    },
+    {
+      name: "a member past its byte ceiling",
+      error: wrapped(
+        unavailable(
+          wrapped(new PayloadBudgetError({ message: "Fixture over ceiling" })),
+        ),
+      ),
+      permanent: true,
+    },
+    {
+      name: "a member whose bytes do not match its digest",
+      error: wrapped(
+        unavailable(
+          wrapped(
+            new CorpusMemberDigestMismatchError({
+              message: "Fixture digest mismatch",
+              location: "pack:fixture:0:1",
+              digest: "0",
+            }),
+          ),
+        ),
+      ),
       permanent: true,
     },
     {
@@ -1113,7 +1149,8 @@ describe("readCorpusBytesAt", () => {
     );
 
     expect(rejection).toBeInstanceOf(CorpusMemberTombstonedError);
-    expect(rejection).toMatchObject({ location: address });
+    expect(rejection).toMatchObject({ location: address, refusal: "erased" });
+    expect(corpusReadFailureIsPermanent(rejection)).toBe(true);
     expect(ranges).toBe(0);
     expect(asked).toEqual([[address]]);
   });
@@ -1141,9 +1178,12 @@ describe("readCorpusBytesAt", () => {
       );
 
       expect(rejection).toBeInstanceOf(CorpusMemberTombstonedError);
+      // Not served now, and not for good: the lookup may answer next time.
       expect(rejection).toMatchObject({
         location: formatCorpusLocation(location),
+        refusal: "status-unread",
       });
+      expect(corpusReadFailureIsPermanent(rejection)).toBe(false);
       expect(ranges).toBe(0);
     });
 

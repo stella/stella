@@ -63,7 +63,10 @@ import {
 } from "@/api/lib/errors/read-outcome";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import {
+  formatCorpusLocation,
+  parseCorpusLocation,
+} from "@/api/lib/legal-search/corpus-location";
 import {
   CorpusPackError,
   type EncodedPack,
@@ -120,6 +123,8 @@ const transferred: EncodedPack[] = [];
 const unreadablePacks = new Set<string>();
 /** Packs the corpus object store no longer holds. */
 const lostPacks = new Set<string>();
+/** Packs whose bytes come back other than they were stored. */
+const alteredPacks = new Set<string>();
 /** Runs before each corpus read, where a lost lease or an ending cycle lands. */
 let beforePackRead: (() => Promise<void>) | undefined;
 /** Reads stored raw payloads kept out of their rows, where a test sets one. */
@@ -170,7 +175,11 @@ const corpus: CaseLawCorpusDependencies = {
       if (pack === undefined || unreadablePacks.has(key)) {
         throw new Error(`Pack not readable: ${key}`);
       }
-      return await Promise.resolve(pack.bytes.slice(offset, offset + length));
+      const bytes = pack.bytes.slice(offset, offset + length);
+      if (alteredPacks.has(key)) {
+        bytes[0] = ((bytes[0] ?? 0) + 1) % 256;
+      }
+      return await Promise.resolve(bytes);
     },
   },
 };
@@ -1145,6 +1154,159 @@ describe("a listed item whose read stays unavailable", () => {
         sourceHash: lost.sourceHash,
       },
     ]);
+  });
+
+  test("real KIO cycles step over a canary whose stored text does not match its recorded digest", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const { rows } = await kioPublisherServing([]);
+    const altered = await storeDecision(
+      sourceId,
+      storedKio("30317", rows[9], FULL_TEXT),
+    );
+    // The bytes come back other than the address recorded: every read of
+    // this stored copy gives the same answer.
+    alteredPacks.add(textPackOf(altered));
+    const failures = watchStoredCopyFailures();
+    try {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const held = await runSourceCycle(sourceId);
+        expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+        if (attempt === 3) {
+          expect(held.stopKind).not.toBe(INGESTION_STOP_KIND.INTERNAL_ERROR);
+          expect(held.haltReason).toContain("no servable canary");
+        }
+      }
+      expect(failures.records()).toEqual([
+        expect.objectContaining({ decisionId: altered.id, phase: "text" }),
+      ]);
+    } finally {
+      failures.restore();
+      alteredPacks.clear();
+    }
+    expect((await holdOf(sourceId))?.skippedCanaries).toEqual([
+      expect.objectContaining({
+        id: altered.id,
+        reason: "stored-copy-unreadable",
+      }),
+    ]);
+  });
+
+  test("a canary stored again elsewhere while its text is read is read at its new place", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const { rows } = await kioPublisherServing(["30317"]);
+    const moved = await storeDecision(
+      sourceId,
+      storedKio("30317", rows[9], FULL_TEXT),
+    );
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      expect(await runSourceCycle(sourceId)).toMatchObject({
+        nextCursor: cursor,
+        outcome: "failed",
+      });
+    }
+
+    // After the canary is chosen, the writer moves its text to another pack
+    // and the old one is gone: the read follows the row to its new place.
+    const location = parseCorpusLocation(
+      moved.textS3Key ?? panic("Expected a text object"),
+    );
+    if (location.type !== "packed") {
+      panic("Expected a packed text object");
+    }
+    const original =
+      transferred.find(({ packKey }) => packKey === location.packKey) ??
+      panic("Expected the canary's pack");
+    const movedKey = `${location.packKey}.moved`;
+    beforePackRead = async () => {
+      beforePackRead = undefined;
+      transferred.push({ ...original, packKey: movedKey });
+      lostPacks.add(location.packKey);
+      await db
+        .update(caseLawDecisions)
+        .set({
+          textS3Key: formatCorpusLocation({ ...location, packKey: movedKey }),
+        })
+        .where(eq(caseLawDecisions.id, moved.id));
+    };
+    const failures = watchStoredCopyFailures();
+    try {
+      expect(await runSourceCycle(sourceId)).toMatchObject({
+        nextCursor: "2025-09:1+0",
+        outcome: "completed",
+      });
+      expect(failures.records()).toEqual([]);
+    } finally {
+      failures.restore();
+      beforePackRead = undefined;
+      lostPacks.clear();
+    }
+  });
+
+  test("a canary without a source hash is a candidate again once its row is written again", async () => {
+    resetPublisherGateFixtures();
+    const cursor = "2025-09:0+0";
+    const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+    const { rows } = await kioPublisherServing(["30317"]);
+    const listing = encodeSourceRawEnvelope({
+      listing: JSON.stringify(rows[9]),
+    });
+    const canaryId = await insertCanary({
+      sourceId,
+      documentId: "30317",
+      payload: rows[9],
+      createdAt: new Date("2025-09-03"),
+      fulltext: FULL_TEXT,
+    });
+    // A legacy row: no source hash and no content hash, its listing kept out
+    // of the row, and the store no longer holds that listing.
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRaw: null, sourceRawS3Key: `raw/${canaryId}` })
+      .where(eq(caseLawDecisions.id, canaryId));
+    storedRawReader = async () => await Promise.resolve(Result.ok(null));
+    try {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        expect(await runSourceCycle(sourceId)).toMatchObject({
+          nextCursor: cursor,
+          outcome: "failed",
+        });
+      }
+    } finally {
+      storedRawReader = undefined;
+    }
+    const before =
+      (await decisionRow(sourceId, "30317")) ?? panic("Expected the canary");
+    expect(before.sourceHash).toBeNull();
+    expect((await holdOf(sourceId))?.skippedCanaries).toEqual([
+      {
+        id: canaryId,
+        reason: "removed",
+        contentHash: null,
+        sourceHash: null,
+        revisedAt: before.updatedAt.toISOString(),
+      },
+    ]);
+
+    // The row is written again with its listing, still without a source
+    // hash: when it was written is what changed.
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRaw: listing, sourceRawS3Key: null })
+      .where(eq(caseLawDecisions.id, canaryId));
+    const after =
+      (await decisionRow(sourceId, "30317")) ?? panic("Expected the canary");
+    expect(after.sourceHash).toBeNull();
+    expect(after.updatedAt.getTime()).toBeGreaterThan(
+      before.updatedAt.getTime(),
+    );
+    expect(await runSourceCycle(sourceId)).toMatchObject({
+      nextCursor: "2025-09:1+0",
+      outcome: "completed",
+    });
   });
 
   test("a canary whose text is only in its row is a candidate again once it is stored again", async () => {
