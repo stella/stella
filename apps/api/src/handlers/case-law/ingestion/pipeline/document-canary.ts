@@ -85,7 +85,7 @@ export const selectDocumentCanary = (
 };
 
 /** Which of the candidate's stored copies a read needed. */
-export type StoredCanaryCopy = "listing" | "text";
+type StoredCanaryCopy = "listing" | "text";
 
 type CanaryUnavailable =
   /** The publisher did not serve the candidate this cycle. */
