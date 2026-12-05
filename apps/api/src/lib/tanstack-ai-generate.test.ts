@@ -6085,6 +6085,37 @@ describe("a model request's failure is recorded once, after its last send", () =
     ]);
   });
 
+  // Recording the request's end fails: the fault is reported apart, and the
+  // caller still receives the error that ended the request.
+  test("a fault recording an unsent end leaves the request's own error", async () => {
+    const family = createTanStackAIAnalyticsCallbacks({
+      analytics: {
+        capture: () => {
+          throw new TypeError("The analytics transport is down");
+        },
+        flush: async () => undefined,
+        identifyOrganizationGroup: () => undefined,
+      },
+      dataClass: "customer",
+      feature: "test.unsent-record-fault",
+      modelTier: MANAGED_MODEL_TIER.standard,
+      traceId: "trace-unsent-record-fault",
+    });
+    const unavailable = new Error("No model is available");
+
+    const outcome = await settle(
+      async () =>
+        await resolveRunModel({
+          abortSignal: undefined,
+          analytics: family,
+          generation: undefined,
+          resolve: async () => await Promise.reject(unavailable),
+        }),
+    );
+
+    expect(failureOf(outcome)).toBe(unavailable);
+  });
+
   test("a run's model that resolves records nothing", async () => {
     const family = requestAnalytics();
 

@@ -1235,7 +1235,29 @@ const createFamilyMember = (
   // - it returned, or its reader closed it: after its signal fired, the
   //   abort ended it; unaborted, no model request happened, so nothing is
   //   recorded.
-  const captureUnsentEnd = ({ end, abortSignal }: UnsentRequestEnd) => {
+  //
+  // Runs from the request's scope as it ends: a fault here is reported,
+  // never thrown in place of the request's own outcome.
+  const captureUnsentEnd = (ended: UnsentRequestEnd) => {
+    const captured = Result.try({
+      try: () => {
+        recordUnsentEnd(ended);
+      },
+      catch: (error) => error,
+    });
+    if (Result.isError(captured)) {
+      observeFailure(captured.error, {
+        sink: VERDICT_RECORD_FAILED,
+        ctx: {
+          feature: config.feature,
+          source: "analytics.tanstack_ai",
+          traceId: config.traceId,
+        },
+      });
+    }
+  };
+
+  const recordUnsentEnd = ({ end, abortSignal }: UnsentRequestEnd) => {
     const signal = abortSignal?.aborted === true ? abortSignal : undefined;
     switch (end.type) {
       case "threw":
