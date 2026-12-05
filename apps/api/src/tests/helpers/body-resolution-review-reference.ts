@@ -39,7 +39,7 @@ export const readBodyResolutionReviewReference = async () => {
   const bytes = await Bun.file(file).bytes();
   if (
     sha256Hex(bytes) !==
-    "76cdb57cca93745543c02e08e1148afa41e734874eb62fccd639cdd91d80d44a"
+    "05571c641a6b72fe7b0fcb763e1052a04c8b6e3ca48542ad64a53b13bbaa46dd"
   ) {
     panic(
       "Recorded body resolution review output changed without a capture update",

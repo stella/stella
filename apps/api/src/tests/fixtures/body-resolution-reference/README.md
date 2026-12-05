@@ -131,4 +131,8 @@ quotes come from the web reader's DOM selection function on that markup.
 React client hydration is outside this oracle's scope. Mobile coverage
 records the page model returned by the real HTTP parser and page builder.
 
-Review snapshot SHA-256: `76cdb57cca93745543c02e08e1148afa41e734874eb62fccd639cdd91d80d44a`.
+The MCP `bodySource` of the two section-collection cases records its publisher
+link as `source_url`, the MCP surface's one snake_case payload key; the rest of
+the capture keeps the BASE outputs.
+
+Review snapshot SHA-256: `05571c641a6b72fe7b0fcb763e1052a04c8b6e3ca48542ad64a53b13bbaa46dd`.
