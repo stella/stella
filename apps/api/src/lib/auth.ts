@@ -3459,28 +3459,14 @@ export const createAuth = (
   });
 };
 
-/**
- * The deployment addresses an auth instance captures when it is built: the
- * machine-token issuer and MCP resource (public URL, else the auth URL) and
- * the web origin it verifies OAuth clients against.
- */
-const authAddresses = () =>
-  `${env.PUBLIC_URL ?? ""} ${env.BETTER_AUTH_URL} ${env.FRONTEND_URL}`;
+let _auth: ReturnType<typeof createAuth> | undefined;
 
-let builtAuth:
-  { addresses: string; auth: ReturnType<typeof createAuth> } | undefined;
-
-/**
- * One auth instance per set of deployment addresses. A deployment's addresses
- * are fixed, so it builds one; a test that sets another address gets an
- * instance that issues and verifies under it, never one an earlier test built.
- */
 export const getAuth = () => {
-  const addresses = authAddresses();
-  if (builtAuth?.addresses !== addresses) {
-    builtAuth = { addresses, auth: createAuth() };
+  if (_auth) {
+    return _auth;
   }
-  return builtAuth.auth;
+  _auth = createAuth();
+  return _auth;
 };
 
 /** Read the rate-limit subject at the session validation boundary. */
