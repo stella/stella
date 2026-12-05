@@ -304,6 +304,7 @@ const recordingJudge = (
           latencyMs: Math.round(performance.now() - startedAt),
           message: result.error.message,
         });
+        record.usage = addUsage(record.usage, result.error.usage);
         return result;
       }
       const { verdict, rationale, latencyMs, usage } = result.value;

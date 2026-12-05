@@ -219,7 +219,10 @@ const fakeJudge: EvalJudge = {
             await Promise.resolve(
               text === "unreadable"
                 ? Result.err(
-                    new JudgeError({ message: "the judge call failed" }),
+                    new JudgeError({
+                      message: "the judge call failed",
+                      usage: JUDGE_USAGE,
+                    }),
                   )
                 : Result.ok({
                     verdict: text.endsWith("?")
@@ -313,7 +316,7 @@ describe("an eval that declares a judge", () => {
     });
   });
 
-  test("a judge call that fails is recorded as failed, with no verdict", async () => {
+  test("a judge call that fails is recorded as failed, with its tokens and no verdict", async () => {
     const { runs } = (await runJudged()).unwrap();
 
     expect(runs.at(1)).toMatchObject({
@@ -327,7 +330,7 @@ describe("an eval that declares a judge", () => {
             message: "the judge call failed",
           },
         ],
-        usage: null,
+        usage: JUDGE_USAGE,
       },
     });
     expect(runs.at(1)?.judge?.calls.at(0)).not.toHaveProperty("verdict");

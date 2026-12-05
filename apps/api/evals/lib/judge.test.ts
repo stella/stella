@@ -6,6 +6,7 @@ import {
   buildJudgePrompt,
   JUDGE_SYSTEM_PROMPT,
   JUDGE_VERDICT,
+  JudgeError,
 } from "./judge";
 import type { JudgeGenerate } from "./judge";
 
@@ -70,6 +71,21 @@ describe("askJudge", () => {
     expect(result.isErr() && result.error.message).toStartWith(
       "the judge answer did not parse",
     );
+  });
+
+  test("a failed call keeps the tokens its generate reports", async () => {
+    const result = await ask(async () => {
+      await Promise.resolve();
+      throw new JudgeError({ message: "no valid answer", usage: USAGE });
+    });
+
+    expect(result.isErr() && result.error.usage).toEqual(USAGE);
+  });
+
+  test("an answer that does not parse keeps the tokens it spent", async () => {
+    const result = await ask(answering("yes"));
+
+    expect(result.isErr() && result.error.usage).toEqual(USAGE);
   });
 
   test("a blank text is an error and calls no model", async () => {

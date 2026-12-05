@@ -45,7 +45,7 @@ const SCENARIOS: Scenario[] = JUDGE_CRITERION_IDS.flatMap((criterionId) =>
   })),
 );
 
-type RunDetail = { cases: JudgedCase[] };
+type RunDetail = { cases: JudgedCase[]; failedCalls: number };
 
 const runScenario = async ({
   model,
@@ -78,6 +78,8 @@ const runScenario = async ({
   for (const { kind, text, answer } of answers) {
     if (Result.isError(answer)) {
       failures.push(`judge: ${answer.error.message}`);
+      promptTokens += answer.error.usage?.promptTokens ?? 0;
+      completionTokens += answer.error.usage?.completionTokens ?? 0;
       continue;
     }
     const { verdict, rationale, usage } = answer.value;
@@ -98,7 +100,7 @@ const runScenario = async ({
       completionTokens,
       totalTokens: promptTokens + completionTokens,
     },
-    detail: { cases: judged },
+    detail: { cases: judged, failedCalls: failures.length },
   };
 };
 
@@ -116,5 +118,8 @@ await runEvalCli({
     },
   ],
   summarize: (details) =>
-    summarizeJudgedCases(details.flatMap(({ cases }) => cases)),
+    summarizeJudgedCases(
+      details.flatMap(({ cases }) => cases),
+      details.reduce((sum, { failedCalls }) => sum + failedCalls, 0),
+    ),
 });

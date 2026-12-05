@@ -128,7 +128,11 @@ where an English pattern cannot.
   judge model gets it wrong.
 - A judge call that fails, or an answer that does not parse, is never a "no":
   the run that needed it is an `error` with an issue that starts with
-  `judge:`.
+  `judge:`. The tokens a failed call spent still count in the judge's total.
+- The judge does not change model. The shared generation path can send a
+  call to another model when the first gives no valid answer; the judge
+  treats that as a failed call, so every verdict comes from the named judge
+  model.
 - The rationale is for a person reading the `--json` file. No outcome
   depends on it.
 

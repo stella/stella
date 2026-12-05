@@ -16,7 +16,7 @@ const RATIONALE_MAX_LENGTH = 400;
 const JUDGE_DEADLINE_MS = 60_000;
 
 // The rationale comes first so the model reasons before it commits.
-export const JUDGE_OUTPUT_SCHEMA = v.object({
+const JUDGE_OUTPUT_SCHEMA = v.object({
   rationale: v.pipe(v.string(), v.maxLength(RATIONALE_MAX_LENGTH)),
   verdict: v.picklist(Object.values(JUDGE_VERDICT)),
 });
@@ -47,9 +47,11 @@ export const buildJudgePrompt = (statement: string, text: string): string =>
 
 export class JudgeError extends TaggedError("JudgeError")<{
   message: string;
+  /** The tokens the failed call spent, when they are known. */
+  usage: TokenUsage | null;
 }> {}
 
-export type JudgeAnswer = {
+type JudgeAnswer = {
   verdict: JudgeVerdict;
   /** For a person reading the record; no outcome depends on it. */
   rationale: string;
@@ -67,7 +69,8 @@ type JudgeGenerateRequest<TModel> = {
   deadlineMs: number;
 };
 
-/** One structured-output model call. Rejects when the call fails. */
+/** One structured-output model call. Rejects when the call fails, with a
+ *  `JudgeError` when it knows the tokens the failed call spent. */
 export type JudgeGenerate<TModel> = (
   request: JudgeGenerateRequest<TModel>,
 ) => Promise<{ output: unknown; usage: TokenUsage | null }>;
@@ -91,7 +94,9 @@ export const askJudge = async <TModel>({
   text,
 }: AskJudgeArgs<TModel>): Promise<JudgeResult> => {
   if (text.trim() === "") {
-    return Result.err(new JudgeError({ message: "there is no text to judge" }));
+    return Result.err(
+      new JudgeError({ message: "there is no text to judge", usage: null }),
+    );
   }
   const startedAt = performance.now();
   const generated = await Result.tryPromise({
@@ -106,6 +111,7 @@ export const askJudge = async <TModel>({
     catch: (error) =>
       new JudgeError({
         message: `the judge call failed: ${error instanceof Error ? error.message : String(error)}`,
+        usage: error instanceof JudgeError ? error.usage : null,
       }),
   });
   if (Result.isError(generated)) {
@@ -116,6 +122,7 @@ export const askJudge = async <TModel>({
     return Result.err(
       new JudgeError({
         message: `the judge answer did not parse: ${v.summarize(parsed.issues)}`,
+        usage: generated.value.usage,
       }),
     );
   }

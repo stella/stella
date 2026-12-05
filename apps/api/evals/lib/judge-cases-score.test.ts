@@ -52,6 +52,7 @@ describe("summarizeJudgedCases", () => {
           { kind: JUDGE_CASE_KIND.wrong, yes: 0, no: 10 },
           { kind: JUDGE_CASE_KIND.nearMiss, yes: 1, no: 9 },
         ]),
+        0,
       ),
     ).toBe(
       "right replies accepted 19/20 (95.0%), wrong replies rejected 19/20 (95.0%), bar 95% in both: met",
@@ -78,6 +79,18 @@ describe("summarizeJudgedCases", () => {
       counts: [{ kind: JUDGE_CASE_KIND.right, yes: 20, no: 0 }],
     },
   ])("the bar is not met when $name", ({ counts }) => {
-    expect(summarizeJudgedCases(judged(counts))).toEndWith("NOT met");
+    expect(summarizeJudgedCases(judged(counts), 0)).toEndWith("NOT met");
+  });
+
+  test("the bar is not established when a judge call failed, whatever the answered cases show", () => {
+    expect(
+      summarizeJudgedCases(
+        judged([
+          { kind: JUDGE_CASE_KIND.right, yes: 20, no: 0 },
+          { kind: JUDGE_CASE_KIND.nearMiss, yes: 0, no: 20 },
+        ]),
+        2,
+      ),
+    ).toEndWith("bar 95% in both: NOT established, 2 judge call(s) failed");
   });
 });

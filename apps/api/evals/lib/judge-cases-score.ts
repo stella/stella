@@ -7,7 +7,7 @@ import { JUDGE_VERDICT } from "./judge";
 import type { JudgeVerdict } from "./judge";
 
 /** The share of each group a judge model must get right. */
-export const JUDGE_BAR = 0.95;
+const JUDGE_BAR = 0.95;
 
 export const JUDGE_CASE_KIND = {
   right: "right",
@@ -65,12 +65,27 @@ const share = ({ correct, total }: GroupTally): string =>
     ? "0/0"
     : `${String(correct)}/${String(total)} (${((correct / total) * 100).toFixed(1)}%)`;
 
-export const summarizeJudgedCases = (cases: readonly JudgedCase[]): string => {
-  const { accepted, rejected } = tallyJudgedCases(cases);
-  const met = meetsBar(accepted) && meetsBar(rejected);
+const barVerdict = (
+  { accepted, rejected }: JudgeCaseTotals,
+  failedCalls: number,
+): string => {
+  // The totals leave out a case whose judge call failed, so they cannot show
+  // that the bar is met.
+  if (failedCalls > 0) {
+    return `NOT established, ${String(failedCalls)} judge call(s) failed`;
+  }
+  return meetsBar(accepted) && meetsBar(rejected) ? "met" : "NOT met";
+};
+
+/** `failedCalls`: cases the judge gave no answer for; they are in no total. */
+export const summarizeJudgedCases = (
+  cases: readonly JudgedCase[],
+  failedCalls: number,
+): string => {
+  const totals = tallyJudgedCases(cases);
   return [
-    `right replies accepted ${share(accepted)}`,
-    `wrong replies rejected ${share(rejected)}`,
-    `bar ${String(JUDGE_BAR * 100)}% in both: ${met ? "met" : "NOT met"}`,
+    `right replies accepted ${share(totals.accepted)}`,
+    `wrong replies rejected ${share(totals.rejected)}`,
+    `bar ${String(JUDGE_BAR * 100)}% in both: ${barVerdict(totals, failedCalls)}`,
   ].join(", ");
 };

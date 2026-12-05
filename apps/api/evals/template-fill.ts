@@ -79,11 +79,11 @@ import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { resolveChatModelTargets } from "./lib/chat-model-targets";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
 import type { EvalColumn, EvalRunResult } from "./lib/harness";
-import { JUDGE_VERDICT } from "./lib/judge";
-import type { JudgeVerdict } from "./lib/judge";
 import type { JudgeAsk, JudgeCriterionId } from "./lib/judge-criteria";
 import { EVAL_JUDGE } from "./lib/judge-model";
 import { runEvalModelTurn } from "./lib/model-turn";
+import { scoreUnfilledAsk } from "./lib/template-fill-score";
+import type { AskJudgement } from "./lib/template-fill-score";
 
 // A bare id resolves through whichever configured provider rates it (GPT
 // models may come from OpenAI or OpenRouter); Claude ids are pinned to
@@ -888,13 +888,6 @@ const runModelTurn = async ({
 
 // ── Scoring ───────────────────────────────────────────────
 
-/** What the judge made of an ask scenario's reply. */
-type AskJudgement =
-  /** Nothing to judge: the model called fill_template or wrote no reply. */
-  | { type: "not-asked" }
-  | { type: "answered"; verdict: JudgeVerdict }
-  | { type: "failed"; message: string };
-
 const VERDICT_OUTCOME = {
   pass: EVAL_OUTCOME.pass,
   asked: EVAL_OUTCOME.pass,
@@ -921,35 +914,6 @@ type ScoreRunArgs = {
   fillCalls: readonly FillCall[];
   trace: readonly ToolTrace[];
   askJudgement: AskJudgement;
-};
-
-/** A reply with no fill call passes only when the judge confirms it asks for
- *  the omitted fact; a question about anything else does not. */
-const scoreUnfilledAsk = (
-  askJudgement: AskJudgement,
-): Pick<RunScore, "verdict" | "typeErrors"> => {
-  switch (askJudgement.type) {
-    case "not-asked":
-      return {
-        verdict: "no-call",
-        typeErrors: ["wrote no reply and did not call fill_template"],
-      };
-    case "failed":
-      return {
-        verdict: "error",
-        typeErrors: [`judge: ${askJudgement.message}`],
-      };
-    case "answered":
-      return askJudgement.verdict === JUDGE_VERDICT.yes
-        ? { verdict: "asked", typeErrors: [] }
-        : {
-            verdict: "no-call",
-            typeErrors: ["the reply did not ask for the omitted fact"],
-          };
-    default:
-      askJudgement satisfies never;
-      return panic("Unhandled ask judgement");
-  }
 };
 
 const scoreRun = ({
