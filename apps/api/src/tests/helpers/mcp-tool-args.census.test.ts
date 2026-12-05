@@ -198,9 +198,9 @@ const ALLOWED: readonly Allowance[] = [
   {
     file: "src/mcp/knowledge-tools.test.ts",
     rule: "unchecked-tool-name",
-    count: 2,
+    count: 3,
     reason:
-      'Sends save_clause a camelCase listKind body key, and save_playbook a null guidance and the unnormalized answer_type "INT ".',
+      'Sends save_clause a camelCase listKind body key and the removed listLevel and list_level depth keys, and save_playbook a null guidance and the unnormalized answer_type "INT ".',
   },
   {
     file: "src/mcp/legal-resolve-tools.test.ts",
@@ -302,9 +302,9 @@ const ALLOWED: readonly Allowance[] = [
   {
     file: "src/mcp/tools.test.ts",
     rule: "unchecked-tool-name",
-    count: 19,
+    count: 20,
     reason:
-      "Sends deprecated aliases (document_id, entity_id, q, resume_after, range bounds, the matter_id single read), values outside an enum or type, keys a schema refuses, and a name no set registers.",
+      "Sends deprecated aliases (document_id, entity_id, q, resume_after, range bounds, the matter_id single read), values outside an enum or type, keys a schema refuses (entity_id to a switched-off save_time_entry), and a name no set registers.",
   },
   {
     file: "src/mcp/web-handoff-links.test.ts",

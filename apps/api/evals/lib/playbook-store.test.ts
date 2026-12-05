@@ -4,7 +4,11 @@ import * as v from "valibot";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import type { serializeToolResult } from "@/api/mcp/tool-utils";
-import { handleMcpToolCall } from "@/api/mcp/tools";
+import {
+  handleMcpToolCall,
+  type McpToolCall,
+  type McpToolCallInput,
+} from "@/api/mcp/tools";
 
 import {
   ACCESSIBLE_MATTER_IDS,
@@ -18,19 +22,26 @@ import { createPlaybookStore } from "./playbook-store";
  * scoped document lookup behind a position's `sources`.
  */
 
-const call = async (
+const call = async <
+  const TName extends "save_playbook" | "list_playbooks",
+  TArgs extends McpToolCallInput<TName>,
+>(
   store: ReturnType<typeof createPlaybookStore>,
-  toolName: "save_playbook" | "list_playbooks",
-  args: Record<string, unknown>,
+  toolName: TName,
+  args: McpToolCall<TName, TArgs>["args"],
 ): Promise<unknown> => {
   const result: ReturnType<typeof serializeToolResult> =
-    await handleMcpToolCall({ args, context: store.context, toolName });
+    await handleMcpToolCall<TName, TArgs>({
+      args,
+      context: store.context,
+      toolName,
+    });
   const text = result.content.at(0);
   return text?.type === "text" ? JSON.parse(text.text) : null;
 };
 
 const position = (issue: string, sources: string[]) => ({
-  mode: "extract",
+  mode: "extract" as const,
   issue,
   ask: { question: `What is the ${issue}?` },
   sources,

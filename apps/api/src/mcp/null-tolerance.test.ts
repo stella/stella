@@ -5,6 +5,7 @@ import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-exec
 
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
+import type { McpToolCallInput } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
@@ -182,7 +183,7 @@ const call = async (toolName: string, args: Record<string, unknown>) =>
 
 const invokeValidateOnly = async (
   capability: string,
-  input: Record<string, unknown>,
+  input: NonNullable<McpToolCallInput<"read_capability">["input"]>,
 ) =>
   await handleMcpToolCall({
     args: { capability, input, validate_only: true },

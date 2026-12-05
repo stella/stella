@@ -187,6 +187,7 @@ import {
   isDocumentsMcpCapabilityAllowed,
   listMcpTools,
   type McpToolCall,
+  type McpToolCallInput,
 } from "@/api/mcp/tools";
 import {
   docxWindowTextCache,
@@ -286,10 +287,13 @@ const outputCheckedTools = new Set<string>();
  * exclude request receipts. A relayed third-party tool resolves no contract
  * and is exempt.
  */
-const handleMcpToolCall = async <const TName extends string>(
-  call: McpToolCall<TName>,
+const handleMcpToolCall = async <
+  const TName extends string,
+  TArgs extends McpToolCallInput<TName>,
+>(
+  call: McpToolCall<TName, TArgs>,
 ): ReturnType<typeof dispatchMcpToolCall> => {
-  const result = await dispatchMcpToolCall(call);
+  const result = await dispatchMcpToolCall<TName, TArgs>(call);
   const outputSchema = resolveMcpToolOutputContract(
     call.toolName,
     call.mode,
@@ -315,12 +319,13 @@ const handleMcpToolCall = async <const TName extends string>(
 
 const handleMcpToolCallWithCapturedObserver = async <
   const TName extends string,
+  TArgs extends McpToolCallInput<TName>,
 >(
-  call: McpToolCall<TName>,
+  call: McpToolCall<TName, TArgs>,
 ) => {
   const capture = spyOn(actionCostContext, "actionRequestObserver");
   try {
-    const result = await handleMcpToolCall(call);
+    const result = await handleMcpToolCall<TName, TArgs>(call);
     expect(capture.mock.calls.length).toBeGreaterThan(0);
     for (const args of capture.mock.calls) {
       expect(args).toEqual([
@@ -2403,7 +2408,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     const callWith = async (
       runEntityCheck: typeof runEntityCheckForTest,
-      args: McpToolCall<"check_counterparty">["args"],
+      args: McpToolCallInput<"check_counterparty">,
     ) => {
       const baseContext = createContext();
       return await handleMcpToolCall({
@@ -2576,7 +2581,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
       const callSanctions = async (
         runSanctionsCheck: typeof runSanctionsCheckForTest,
-        subject: McpToolCall<"check_counterparty">["args"]["subject"],
+        subject: McpToolCallInput<"check_counterparty">["subject"],
       ) => {
         const baseContext = createContext();
         return await handleMcpToolCall({
@@ -4014,22 +4019,28 @@ describe("OpenAI-compatible MCP tools", () => {
   test("pending public countries return typed unavailable through real MCP output contracts", async () => {
     const calls = [
       {
-        toolName: "search_case_law",
-        args: { country: "AUT", queries: ["synthetic"] },
+        call: async () =>
+          await handleMcpToolCall({
+            toolName: "search_case_law",
+            args: { country: "AUT", queries: ["synthetic"] },
+            context: createContext(),
+            mode: "default",
+          }),
         expectedDomain: "caseLaw",
       },
       {
-        toolName: "search_legislation",
-        args: { country: "AUT", query: "synthetic" },
+        call: async () =>
+          await handleMcpToolCall({
+            toolName: "search_legislation",
+            args: { country: "AUT", query: "synthetic" },
+            context: createContext(),
+            mode: "default",
+          }),
         expectedDomain: "legislation",
       },
     ];
-    for (const { expectedDomain, ...call } of calls) {
-      const result = await handleMcpToolCall({
-        ...call,
-        context: createContext(),
-        mode: "default",
-      });
+    for (const { expectedDomain, call } of calls) {
+      const result = await call();
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
         status: "unavailable",
@@ -4396,7 +4407,7 @@ describe("OpenAI-compatible MCP tools", () => {
       });
     const search = async (
       context: AuthorizedMcpRequestContext,
-      args: McpToolCall<"search_case_law">["args"],
+      args: McpToolCallInput<"search_case_law">,
     ) =>
       await handleMcpToolCall({ args, context, toolName: "search_case_law" });
     const statusOf = (result: Awaited<ReturnType<typeof search>>) => {
@@ -4417,7 +4428,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const progressOnceStored = async (
       context: AuthorizedMcpRequestContext,
       hasProgress: (workId: string) => boolean,
-      args: McpToolCall<"search_case_law">["args"],
+      args: McpToolCallInput<"search_case_law">,
     ) => {
       const continuation_token = tokenOf(await search(context, args));
       await waitFor(
@@ -4642,7 +4653,7 @@ describe("OpenAI-compatible MCP tools", () => {
       };
       const compatSearch = async (
         context: AuthorizedMcpRequestContext,
-        args: McpToolCall<"search">["args"],
+        args: McpToolCallInput<"search">,
       ) => await handleMcpToolCall({ args, context, toolName: "search" });
 
       test("waits for a search that finishes within the wait", async () => {
@@ -8765,7 +8776,7 @@ describe("OpenAI-compatible MCP tools", () => {
   describe("case_law_coverage", () => {
     const readCoverage = mock(async () => CASE_LAW_COVERAGE_FIXTURE);
     const call = async (
-      args: Record<string, unknown>,
+      args: McpToolCallInput<"case_law_coverage">,
       readCaseLawCoverageHandler: NonNullable<
         AuthorizedMcpRequestContext["testDependencies"]
       >["readCaseLawCoverageHandler"] = readCoverage,
@@ -8965,7 +8976,7 @@ describe("OpenAI-compatible MCP tools", () => {
     status: string;
   };
 
-  type ReadDecisionArgs = McpToolCall<"read_case_law_decision">["args"];
+  type ReadDecisionArgs = McpToolCallInput<"read_case_law_decision">;
 
   const readDecisions = async (
     args: ReadDecisionArgs,
@@ -12275,7 +12286,10 @@ describe("OpenAI-compatible MCP tools", () => {
           context: createBillingContext({
             recordAuditEvent: createRecordAuditEventMock(),
           }),
-          toolName: "save_time_entry",
+          toolName: uncheckedMcpToolName(
+            "save_time_entry",
+            "sends document_id beside a disagreeing entity_id, which the schema lacks, to a switched-off tool",
+          ),
         });
         expectErrorEnvelope(result, {
           code: "feature_disabled",
@@ -12377,7 +12391,7 @@ describe("OpenAI-compatible MCP tools", () => {
           workspaceId: WORKSPACE_ID,
         }),
       });
-    const read = async (args: McpToolCall<"read_document">["args"]) =>
+    const read = async (args: McpToolCallInput<"read_document">) =>
       await handleMcpToolCall({
         args,
         context: readContext(),

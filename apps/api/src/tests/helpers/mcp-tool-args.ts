@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import type * as v from "valibot";
 
+import type { ExactMcpToolArgs } from "@/api/mcp/exact-tool-args";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 
@@ -70,52 +71,6 @@ export type McpToolSetInput<TSet extends HandledToolSet, TName extends string> =
   }
     ? v.InferInput<TSchema>
     : never;
-
-/** The member of the union `TShape` that `TArgs` is assignable to. */
-type MatchingShape<TArgs, TShape> = TShape extends unknown
-  ? TArgs extends TShape
-    ? TShape
-    : never
-  : never;
-
-/**
- * `TArgs` when it carries only keys `TShape` declares, at every depth; each
- * key `TShape` lacks becomes `never`, and so does an index signature where
- * `TShape` has none. A plain parameter of type `TShape` would accept a
- * `Record<string, unknown>` for a tool whose inputs are all optional, and an
- * object with extra keys when it is not a fresh literal.
- */
-type ExactMcpToolArgs<TArgs, TShape> = unknown extends TShape
-  ? TArgs
-  : // A branded string is an intersection with an object; it has no keys to
-    // check.
-    TArgs extends string | number | boolean | bigint | symbol | null | undefined
-    ? TArgs
-    : string extends keyof TShape
-      ? TArgs
-      : string extends keyof TArgs
-        ? never
-        : TArgs extends readonly (infer TElement)[]
-          ? TShape extends readonly (infer TShapeElement)[]
-            ? readonly ExactMcpToolArgs<TElement, TShapeElement>[]
-            : TArgs
-          : TArgs extends Date
-            ? TArgs
-            : TArgs extends object
-              ? [MatchingShape<TArgs, TShape>] extends [never]
-                ? TArgs
-                : {
-                    [TKey in keyof TArgs]: TKey extends keyof MatchingShape<
-                      TArgs,
-                      TShape
-                    >
-                      ? ExactMcpToolArgs<
-                          TArgs[TKey],
-                          Exclude<MatchingShape<TArgs, TShape>[TKey], undefined>
-                        >
-                      : never;
-                  }
-              : TArgs;
 
 const toolSetHandler = <TSet extends HandledToolSet>(
   set: TSet,

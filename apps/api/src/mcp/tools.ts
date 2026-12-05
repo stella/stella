@@ -42,6 +42,7 @@ import {
 } from "@/api/mcp/context";
 import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
 import { finalizeToolEgress } from "@/api/mcp/egress";
+import type { ExactMcpToolArgs } from "@/api/mcp/exact-tool-args";
 import {
   isMcpDescriptorFeatureEnabled,
   isMcpFeatureInputEnabled,
@@ -889,23 +890,31 @@ const handleAnyMcpToolCall = async ({
  * fails typecheck; a name read at run time (the MCP transport, a loop over
  * names) gets the open record the tool's schema checks when it runs.
  */
-type McpToolCallInput<TName extends string> = string extends TName
+export type McpToolCallInput<TName extends string> = string extends TName
   ? Record<string, unknown>
   : TName extends RegisteredMcpToolName
     ? RegisteredMcpToolInput<TName>
     : never;
 
-/** A call to `handleMcpToolCall` for `TName`, with the input it carries. */
-export type McpToolCall<TName extends string = string> = Omit<
-  McpToolCallArgs,
-  "args" | "toolName"
-> & {
-  args: McpToolCallInput<TName>;
+/**
+ * A call to `handleMcpToolCall` for `TName` that sends `TArgs`. For a literal
+ * name, `TArgs` is held to exactly the advertised input: an open record or a
+ * key the input lacks, at any depth, fails typecheck even when the object is
+ * not a fresh literal.
+ */
+export type McpToolCall<
+  TName extends string = string,
+  TArgs extends McpToolCallInput<TName> = McpToolCallInput<TName>,
+> = Omit<McpToolCallArgs, "args" | "toolName"> & {
+  args: TArgs & ExactMcpToolArgs<TArgs, McpToolCallInput<TName>>;
   toolName: TName;
 };
 
-export const handleMcpToolCall: <const TName extends string = string>(
-  call: McpToolCall<TName>,
+export const handleMcpToolCall: <
+  const TName extends string = string,
+  TArgs extends McpToolCallInput<TName> = McpToolCallInput<TName>,
+>(
+  call: McpToolCall<TName, TArgs>,
 ) => Promise<CallToolResult> = handleAnyMcpToolCall;
 
 type AuthorizedMcpToolCallOptions = Pick<

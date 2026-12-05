@@ -466,7 +466,10 @@ describe("MCP knowledge tools", () => {
       const result = await handleMcpToolCall({
         args: { title: "Terms", body: [{ text: "Item", [field]: 1 }] },
         context: createContext(),
-        toolName: "save_clause",
+        toolName: uncheckedMcpToolName(
+          "save_clause",
+          "sends a body paragraph the removed listLevel or list_level depth key",
+        ),
       });
       expect(result.isError).toBe(true);
       expect(parseToolPayload(result)).toMatchObject({

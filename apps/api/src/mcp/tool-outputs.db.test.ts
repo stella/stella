@@ -20,7 +20,7 @@ import { MCP_ALL_RESOURCE_SCOPES } from "@/api/mcp/constants";
 import { loadAccessibleMcpWorkspaces } from "@/api/mcp/context";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
-import { handleMcpToolCall } from "@/api/mcp/tools";
+import { handleMcpToolCall, type McpToolCallInput } from "@/api/mcp/tools";
 import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import {
@@ -199,11 +199,17 @@ type Seeded = {
   documentId?: string;
 };
 
+/** One call per step, its arguments typed by the tool it names. */
 type Step = {
-  readonly tool: RunToolName;
-  readonly args: (seeded: Seeded) => Record<string, unknown>;
-  readonly capture?: (payload: Record<string, unknown>, seeded: Seeded) => void;
-};
+  [TName in RunToolName]: {
+    readonly tool: TName;
+    readonly args: (seeded: Seeded) => McpToolCallInput<TName>;
+    readonly capture?: (
+      payload: Record<string, unknown>,
+      seeded: Seeded,
+    ) => void;
+  };
+}[RunToolName];
 
 const required = (value: string | undefined, name: string): string => {
   if (value === undefined) {

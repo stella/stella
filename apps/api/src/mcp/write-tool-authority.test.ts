@@ -24,7 +24,11 @@ import type { McpRequestResources } from "@/api/mcp/context";
 import { listOfferedStaticMcpToolDefinitions } from "@/api/mcp/gateway/static-tool-visibility";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import type { McpToolDefinition } from "@/api/mcp/tool-types";
-import { handleMcpToolCall, type McpToolCall } from "@/api/mcp/tools";
+import {
+  handleMcpToolCall,
+  type McpToolCall,
+  type McpToolCallInput,
+} from "@/api/mcp/tools";
 import {
   type AuthorizedMcpRequestContext,
   authorizeMcpToolContext,
@@ -307,13 +311,16 @@ describe("write tool permissions", () => {
    */
   const TRANSPORT_NAMES = ["dispatch", "http"] as const;
 
-  const callOver = async <const TName extends string>(
+  const callOver = async <
+    const TName extends string,
+    TArgs extends McpToolCallInput<TName>,
+  >(
     transport: (typeof TRANSPORT_NAMES)[number],
-    call: McpToolCall<TName>,
+    call: McpToolCall<TName, TArgs>,
   ) =>
     transport === "dispatch"
-      ? await handleMcpToolCall(call)
-      : await callMcpToolOverHttp({ ...call, mode: "default" });
+      ? await handleMcpToolCall<TName, TArgs>(call)
+      : await callMcpToolOverHttp<TName, TArgs>({ ...call, mode: "default" });
 
   const refusalOver = async ({
     context,

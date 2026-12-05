@@ -14,6 +14,7 @@ import {
 } from "./mcp-tool-args";
 
 const DOCUMENT_ID = "00000000-0000-4000-8000-000000000001";
+const OPEN_ARGS: Record<string, unknown> = { document_id: DOCUMENT_ID };
 
 describe("direct tool arguments", () => {
   test("pass through what the tool's input schema declares", () => {
@@ -88,12 +89,11 @@ describe("direct tool handlers", () => {
 const typedOnly = {
   open: (context: AuthorizedMcpRequestContext) => {
     const read = mcpToolHandler(DOCUMENT_TOOL_SET, "read_document");
-    const open: Record<string, unknown> = { document_id: DOCUMENT_ID };
     const withExtraKey = { document_id: DOCUMENT_ID, entity_id: DOCUMENT_ID };
     return [
       read({
         // @ts-expect-error an open record may carry any key, so it is refused
-        args: open,
+        args: OPEN_ARGS,
         context,
       }),
       read({
@@ -120,6 +120,26 @@ const typedOnly = {
     ];
   },
   dispatch: (context: McpToolCall["context"]) => [
+    handleMcpToolCall({
+      // @ts-expect-error an open record may carry any key, so it is refused
+      args: OPEN_ARGS,
+      context,
+      toolName: "read_document",
+    }),
+    handleMcpToolCall({
+      args: {
+        country: "CZE",
+        source: {
+          type: "citation",
+          citation: "89/2012 Sb.",
+          // @ts-expect-error a key the input lacks is refused at any depth
+          collection: "sb",
+        },
+        section: "1",
+      },
+      context,
+      toolName: "resolve_law_citation",
+    }),
     handleMcpToolCall({
       // @ts-expect-error entity_id was renamed to document_id
       args: { entity_id: DOCUMENT_ID },
