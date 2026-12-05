@@ -230,6 +230,133 @@ const decision = {
   },
 } satisfies ReaderDecision;
 
+test("publisher annotations retain accessible activation with a plaintext or absent body", () => {
+  const note = "Publisher headnote.";
+  const topMatter: DocumentAst = {
+    ...ast,
+    blocks: [
+      {
+        type: "paragraph",
+        role: "headnotes",
+        id: "note",
+        anchorId: "note",
+        plainText: note,
+        inlines: [{ type: "text", text: note }],
+      },
+    ],
+  };
+  for (const fulltext of [null, "Judgment plaintext."]) {
+    for (const anchorId of ["note", "fulltext:0"]) {
+      const documentAst = {
+        ...topMatter,
+        blocks: topMatter.blocks.map((block) => ({
+          ...block,
+          id: anchorId,
+          anchorId,
+        })),
+      };
+      const markup = renderReaderFixture(
+        <DecisionText
+          decision={{ ...decision, documentAst, fulltext }}
+          decisionId={decision.id}
+          isHydrated
+          annotationAnchors={[
+            {
+              id: "saved-note",
+              kind: "comment",
+              blockAnchorId: anchorId,
+              quote: note,
+              startOffset: 0,
+              endOffset: note.length,
+              color: null,
+              style: null,
+              activationLabel: "Open saved publisher annotation",
+            },
+          ]}
+          onAnnotationActivate={() => undefined}
+          placements={{
+            anchorsByPieceId: {},
+            provisionsByAnchorId: new Map(),
+            failures: [],
+          }}
+        />,
+      );
+      expect(markup).toContain("Open saved publisher annotation");
+      expect(markup).toContain(note);
+      expect(markup).toContain('class="sr-only"');
+      expect(markup.match(/Open saved publisher annotation/gu)).toHaveLength(1);
+      if (fulltext !== null && anchorId === "fulltext:0") {
+        expect(markup).not.toContain("Judgment plaintext.");
+        expect(markup.match(/data-anchor="fulltext:0"/gu)).toHaveLength(1);
+      }
+    }
+  }
+});
+
+test("a field supplement preserves saved selectors in the web anchor namespace", () => {
+  const note = "Same sentence.";
+  const anchorId = "supplement-abstract:0";
+  for (const collision of ["both", "id", "anchor"] as const) {
+    const documentAst: DocumentAst = {
+      ...ast,
+      blocks: [
+        {
+          type: "paragraph",
+          role: "headnotes",
+          id: collision === "anchor" ? "publisher-host-id" : anchorId,
+          anchorId: collision === "id" ? "publisher-host-anchor" : anchorId,
+          plainText: note,
+          inlines: [{ type: "text", text: note }],
+        },
+      ],
+    };
+    for (const fulltext of [null, "Judgment."]) {
+      const markup = renderReaderFixture(
+        <DecisionText
+          decision={{
+            ...decision,
+            documentAst,
+            fulltext,
+            textFields: {
+              ...decision.textFields,
+              abstract: { type: TEXT_FIELD_TYPE.PRESENT, text: note },
+            },
+          }}
+          decisionId={decision.id}
+          isHydrated
+          annotationAnchors={[
+            {
+              id: "saved-selector",
+              kind: "comment",
+              blockAnchorId: anchorId,
+              quote: note,
+              startOffset: 0,
+              endOffset: note.length,
+              color: null,
+              style: null,
+              activationLabel: "Open the preserved selector",
+            },
+          ]}
+          onAnnotationActivate={() => undefined}
+          placements={{
+            anchorsByPieceId: {},
+            provisionsByAnchorId: new Map(),
+            failures: [],
+          }}
+        />,
+      );
+      // MAIN's preexisting field/host ambiguity is retained without rekeying.
+      expect(markup).not.toContain(`${anchorId}-2`);
+      expect(
+        markup.match(new RegExp(`data-anchor="${anchorId}"`, "gu")),
+      ).toHaveLength(collision === "id" ? 1 : 2);
+      if (fulltext !== null) {
+        expect(markup).not.toContain("Judgment.");
+      }
+    }
+  }
+});
+
 test("publisher headings and caption information share one translated disclosure across analysis sections", async () => {
   const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
   GlobalRegistrator.register();

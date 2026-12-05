@@ -663,6 +663,8 @@
     "openSource": "Originalquelle öffnen",
     "retry": "Erneut versuchen",
     "share": "Teilen",
+    "textPending": "Der Entscheidungstext wird noch abgerufen",
+    "textReadFailed": "Der Entscheidungstext konnte nicht geladen werden",
     "textUnavailable": "Für diese Entscheidung liegt kein Text vor",
     "title": "Rechtsprechung"
   },

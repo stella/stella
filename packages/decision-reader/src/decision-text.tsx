@@ -5,6 +5,7 @@ import { panic } from "better-result";
 
 import type { ProvisionPlacementFailure } from "@stll/api-contract/provision-placement";
 import {
+  buildFulltextParagraphBlocks,
   firstDissentBlock,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
@@ -83,9 +84,9 @@ import { useReaderAdapters, useReaderMessages } from "./reader-adapters";
 import { ReaderInsetBox } from "./reader-inset-box";
 import type { ReaderSearchMatchRange } from "./reader-search";
 import {
+  decisionBodyContent,
+  decisionDrawnBlocks,
   decisionTopMatter,
-  editorialSupplementBlocks,
-  supplementBlockAnchorId,
   topMatterBlocks,
 } from "./reader-text-pieces.logic";
 import type {
@@ -297,19 +298,19 @@ const EditorialSupplementBody = ({
   annotationAnchors,
   pieceId,
   ranges,
-  text,
+  blocks,
   variant,
 }: {
   activeMatchIndex: number;
   annotationAnchors: readonly AnnotationAnchorSource[];
   pieceId: string;
   ranges: ReaderSearchMatchRange[];
-  text: string;
+  blocks: Extract<TopMatterSource, { type: "text" }>["blocks"];
   variant: "abstract" | "legal-sentence";
 }) => (
   <div className="space-y-3">
-    {editorialSupplementBlocks(text).map((block) => {
-      const blockAnchorId = supplementBlockAnchorId(pieceId, block.start);
+    {blocks.map((block) => {
+      const blockAnchorId = block.anchorId;
       const anchors = annotationTextAnchors(
         annotationAnchors.filter(
           (annotation) => annotation.blockAnchorId === blockAnchorId,
@@ -424,7 +425,7 @@ const TopMatterBody = ({
         annotationAnchors={annotationAnchors}
         pieceId={source.pieceId}
         ranges={rangesForPiece(rangesByPieceId, source.pieceId)}
-        text={source.text}
+        blocks={source.blocks}
         variant={variant}
       />
     );
@@ -1354,6 +1355,16 @@ export const DecisionText = ({
   const messages = useReaderMessages();
 
   const ast = parseDocumentAst(decision.documentAst);
+  const admittedBody = decisionBodyContent({
+    ast,
+    caseNumberType: decision.caseNumberType,
+    fulltext: decision.fulltext,
+    textFields: decision.textFields,
+  });
+  const addsPlaintext =
+    admittedBody.supplementDiagnostic === null &&
+    admittedBody.content.type === "fulltext" &&
+    admittedBody.visibleBlocks.length > 0;
   const visibleBlocks = visibleDecisionBlocks(ast, decision.caseNumberType);
   const wrappedRuns = wrappedParagraphRuns(visibleBlocks);
   const topMatter = decisionTopMatter({
@@ -1368,10 +1379,9 @@ export const DecisionText = ({
   const bodyBlocks = visibleBlocks.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );
-  const renderedBlocks = [
-    ...topMatterBlocks(topMatter),
-    ...bodyBlocks,
-  ] satisfies Block[];
+  const renderedBlocks = addsPlaintext
+    ? decisionDrawnBlocks(admittedBody)
+    : ([...topMatterBlocks(topMatter), ...bodyBlocks] satisfies Block[]);
   const footnotes = footnoteParts(renderedBlocks);
   const caption = decisionCaption({
     blocks: bodyBlocks,
@@ -1489,6 +1499,15 @@ export const DecisionText = ({
             sectionMap,
             wrappedRuns,
           })}
+          {addsPlaintext && (
+            <FulltextFallback
+              activeMatchIndex={NO_ACTIVE_MATCH}
+              anchorsByPieceId={anchorsByPieceId}
+              notesByAnchorId={supplementsByAnchorId}
+              rangesByPieceId={NO_SEARCH_RANGES}
+              paragraphs={admittedBody.fulltextBlocks}
+            />
+          )}
         </article>
       );
     }
@@ -1532,7 +1551,7 @@ export const DecisionText = ({
             anchorsByPieceId={anchorsByPieceId}
             notesByAnchorId={supplementsByAnchorId}
             rangesByPieceId={NO_SEARCH_RANGES}
-            text={decision.fulltext}
+            paragraphs={buildFulltextParagraphBlocks(decision.fulltext)}
           />
         </article>
       );
@@ -1588,8 +1607,16 @@ export const DecisionText = ({
     decision.fulltext,
   );
   const drawnBlocks =
-    visibleBlocks.length === 0 && decision.fulltext
-      ? [...renderedBlocks, ...placementBlocks]
+    (addsPlaintext || visibleBlocks.length === 0) && decision.fulltext
+      ? [
+          ...renderedBlocks,
+          ...placementBlocks.filter(
+            (block) =>
+              !renderedBlocks.some(
+                ({ anchorId }) => anchorId === block.anchorId,
+              ),
+          ),
+        ]
       : renderedBlocks;
   const drawnAnchorIds = new Set(drawnBlocks.map((block) => block.anchorId));
   const trailingNotes =

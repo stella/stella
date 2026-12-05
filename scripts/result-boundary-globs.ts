@@ -46,6 +46,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/mobile/src/connection/**/*.{ts,tsx}",
   "apps/mobile/src/i18n/**/*.{ts,tsx}",
   "apps/mobile/src/state/**/*.{ts,tsx}",
+  "apps/mobile/src/test-support/**/*.{ts,tsx}",
   "apps/mobile/src/app/thread/**/*.{ts,tsx}",
   "apps/mobile/src/app/law/**/*.{ts,tsx}",
   "apps/mobile/src/app/task/**/*.{ts,tsx}",

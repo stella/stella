@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 
 import { panic } from "better-result";
 
-import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 import type {
   CaptionLineKind,
   DecisionCaption,
@@ -1839,48 +1838,44 @@ export const FulltextFallback = ({
   anchorsByPieceId,
   notesByAnchorId,
   rangesByPieceId,
-  text,
+  paragraphs,
 }: {
   activeMatchIndex: number;
   anchorsByPieceId?: Record<string, TextAnchor[]> | undefined;
   /** Content drawn after the paragraph whose anchor it is keyed by. */
   notesByAnchorId?: ReadonlyMap<string, ReactNode> | undefined;
   rangesByPieceId: Record<string, ReaderMarkRange[]>;
-  text: string;
-}) => {
-  const paragraphs = buildFulltextParagraphBlocks(text);
+  paragraphs: readonly ParagraphBlock[];
+}) => (
+  <>
+    {paragraphs.map((paragraph) => {
+      const pieceId = paragraph.anchorId;
 
-  return (
-    <>
-      {paragraphs.map((paragraph) => {
-        const pieceId = paragraph.id;
-
-        return (
-          <Fragment key={pieceId}>
-            <p
-              className={cn(
-                LEGAL_TEXT_CLASS_NAME,
-                READER_PROSE_CLASS,
-                "mb-[var(--reader-paragraph-gap)] last:mb-0",
-              )}
-              data-anchor={pieceId}
-              id={pieceId}
-            >
-              <InlineContent
-                activeMatchIndex={activeMatchIndex}
-                anchors={anchorsForPiece(anchorsByPieceId, pieceId)}
-                inlines={paragraph.inlines}
-                pieceId={pieceId}
-                ranges={rangesForPiece(rangesByPieceId, pieceId)}
-              />
-            </p>
-            {notesByAnchorId?.get(paragraph.anchorId)}
-          </Fragment>
-        );
-      })}
-    </>
-  );
-};
+      return (
+        <Fragment key={paragraph.id}>
+          <p
+            className={cn(
+              LEGAL_TEXT_CLASS_NAME,
+              READER_PROSE_CLASS,
+              "mb-[var(--reader-paragraph-gap)] last:mb-0",
+            )}
+            data-anchor={pieceId}
+            id={pieceId}
+          >
+            <InlineContent
+              activeMatchIndex={activeMatchIndex}
+              anchors={anchorsForPiece(anchorsByPieceId, pieceId)}
+              inlines={paragraph.inlines}
+              pieceId={pieceId}
+              ranges={rangesForPiece(rangesByPieceId, pieceId)}
+            />
+          </p>
+          {notesByAnchorId?.get(paragraph.anchorId)}
+        </Fragment>
+      );
+    })}
+  </>
+);
 
 const ReaderTooltip = ({
   children,
