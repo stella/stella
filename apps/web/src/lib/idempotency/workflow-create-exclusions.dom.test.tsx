@@ -284,6 +284,7 @@ test("the organizer creates folders before move rename and delete without a repl
         deleteFolders: [
           { entityId: oldFolderId, folderPath: "Old", reason: "Empty" },
         ],
+        coverage: [],
       });
     }
     return Response.json({ entityId: folderId });
