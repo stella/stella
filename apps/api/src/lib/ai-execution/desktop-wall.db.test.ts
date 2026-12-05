@@ -1153,9 +1153,16 @@ describe("where a stored result ran lives as long as the result", () => {
       handler: createGetThreadRecap(deps),
       input: { params: { threadId }, query: {} },
       read: (response) => response["recap"],
-    }).finally(async () => {
-      await computer.stop();
-    });
+    }).then(
+      async (value) => {
+        await computer.stop();
+        return value;
+      },
+      async (error: unknown) => {
+        await computer.stop();
+        throw error;
+      },
+    );
 
     expect(answered).toEqual({
       text: "You agreed to sign the lease on 5 May.",
