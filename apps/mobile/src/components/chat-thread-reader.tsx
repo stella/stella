@@ -76,11 +76,7 @@ type ThreadScope = {
  * own and opens it. A retry after a lost answer reuses the copy's id, kept
  * with the chat it copies, so it never makes two copies.
  */
-export const useContinueInOwnChat = ({
-  matterId,
-  source,
-  threadId,
-}: ThreadScope) => {
+const useContinueInOwnChat = ({ matterId, source, threadId }: ThreadScope) => {
   const t = useTranslations("chat");
   const openThread = useOpenThread();
   const { end } = useSession();
@@ -127,7 +123,7 @@ export const useContinueInOwnChat = ({
 };
 
 /** "Continue in my own chat", and why the last try did not, if it did not. */
-export const ContinueInOwnChatButton = (scope: ThreadScope) => {
+const ContinueInOwnChatButton = (scope: ThreadScope) => {
   const t = useTranslations("chat.share");
   const copy = useContinueInOwnChat(scope);
   return (

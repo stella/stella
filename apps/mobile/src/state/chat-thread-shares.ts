@@ -17,7 +17,7 @@ import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 
 /** A person a shared thread names: a member with their face, or one who left. */
-export const chatThreadPersonSchema = v.variant("type", [
+const chatThreadPersonSchema = v.variant("type", [
   v.object({
     type: v.literal("member"),
     id: v.string(),

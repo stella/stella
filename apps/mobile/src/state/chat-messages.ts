@@ -412,7 +412,7 @@ export const sentEntry = ({
  * A page's messages with who wrote each, as the page names them: in a shared
  * thread, a member's message names its sender and an answer whom it answered.
  */
-export const withAuthors = (
+const withAuthors = (
   entries: readonly ChatEntry[],
   authorship: ChatThreadAuthorship,
 ): ChatEntry[] => {
