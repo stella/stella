@@ -78,7 +78,7 @@ import {
   reviewMayReplaceSql,
 } from "@/api/scripts/apply-reviewed-citation-labels-plan";
 import type { ReviewedCitationLabelEntry } from "@/api/scripts/apply-reviewed-citation-labels-plan";
-import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const connect = (pglite: Awaited<ReturnType<typeof createTestPglite>>) =>
@@ -797,7 +797,7 @@ describe("reviewed citation labels", () => {
       expect(citationKey.length).toBeGreaterThan(CITATION_STORAGE_WIDTHS.key);
       await db
         .update(caseLawCitations)
-        .set({ citationKey: legacyCitationKeyFixture(citationKey) })
+        .set({ citationKey: citationFixtureKeyOf(citationKey) })
         .where(eq(caseLawCitations.id, labelled.id));
       const entry = {
         ...labelFor({ ...labelled, citationKey }, POLARITY.POSITIVE),

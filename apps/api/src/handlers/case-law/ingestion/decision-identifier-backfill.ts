@@ -2,7 +2,6 @@ import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
 import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { segmentDecision } from "@stll/case-law-parsers/segment-decision";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type {
   DecisionIdentifiers,
@@ -41,6 +40,11 @@ import {
   normalizeDecisionIdentifierIn,
   retainedCitationIdentity,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import {
+  CITATION_CONTEXT_HEAP_COST,
+  citationContextHeapBytesSql,
+  readCitationContext,
+} from "@/api/handlers/case-law/ingestion/decision-identifier-citation-context";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -95,6 +99,8 @@ type BackfillCheckpointBase = {
   decisionsScanned: number;
   citationsScanned: number;
   repairedCount: number;
+  firstTypedCitationCount: number;
+  lastCompletedFirstTypedCitationCount: number;
   verificationRetryCount: number;
   verificationRetryAfter: string | null;
 };
@@ -228,6 +234,10 @@ const readCheckpoint = (result: unknown): BackfillCheckpoint | null => {
     decisionsScanned: numberOf(row["decisionsScanned"]),
     citationsScanned: numberOf(row["citationsScanned"]),
     repairedCount: numberOf(row["repairedCount"]),
+    firstTypedCitationCount: numberOf(row["firstTypedCitationCount"]),
+    lastCompletedFirstTypedCitationCount: numberOf(
+      row["lastCompletedFirstTypedCitationCount"],
+    ),
     verificationRetryCount: numberOf(row["verificationRetryCount"]),
     verificationRetryAfter:
       row["verificationRetryAfter"] instanceof Date
@@ -287,6 +297,8 @@ const loadCheckpoint = async (
              decisions_scanned AS "decisionsScanned",
              citations_scanned AS "citationsScanned",
              repaired_count AS "repairedCount",
+             first_typed_citation_count AS "firstTypedCitationCount",
+             last_completed_first_typed_citation_count AS "lastCompletedFirstTypedCitationCount",
              verification_retry_count AS "verificationRetryCount",
              verification_retry_after AS "verificationRetryAfter",
              completed_at AS "completedAt"
@@ -397,25 +409,11 @@ type CitationRow = {
   citingJurisdiction: string;
   language: string;
   sectionIndex: number | null;
-  sections: ReturnType<typeof readCitationSections>;
+  sections: ReturnType<typeof readCitationContext>;
   citedCourtCountry: string | null;
   citationKey: string | null;
   identifierType: string | null;
   normalizedIdentifierValue: string | null;
-};
-
-const readCitationSections = (sections: unknown) => {
-  if (!Array.isArray(sections)) {
-    return [];
-  }
-  const parsed = sections.map((section) =>
-    isRecord(section) &&
-    typeof section["text"] === "string" &&
-    typeof section["index"] === "number"
-      ? { index: section["index"], text: section["text"] }
-      : null,
-  );
-  return parsed.every((section) => section !== null) ? parsed : [];
 };
 
 const readCitationRows = (result: unknown): CitationRow[] =>
@@ -442,10 +440,7 @@ const readCitationRows = (result: unknown): CitationRow[] =>
             citingJurisdiction: row["citingJurisdiction"],
             language: row["language"],
             sectionIndex: row["sectionIndex"],
-            sections:
-              row["sections"] === null && typeof row["fulltext"] === "string"
-                ? segmentDecision(row["fulltext"])
-                : readCitationSections(row["sections"]),
+            sections: readCitationContext(row["sections"], row["fulltext"]),
             citedCourtCountry: row["citedCourtCountry"],
             citationKey: row["citationKey"],
             identifierType: row["identifierType"],
@@ -549,31 +544,41 @@ export const citationRowsSql = ({
     ? sql`decision.id, citation.id`
     : sql`citation.id`;
   const pageOrder = usRekey ? sql`citing_decision_id, id` : sql`id`;
+  const capacity = LIMITS.caseLawDecisionSectionCacheMaxHeapBytes;
+  const contextCost = citationContextHeapBytesSql({
+    sections: sql`decision.sections`,
+    fulltext: sql`decision.fulltext`,
+  });
+  // Rank only the bounded keys up front. The recursive step prices the next
+  // body only while the prior prefix fits; the first overflow stops the walk.
   return sql`
-    WITH candidate_ids AS MATERIALIZED (
+    WITH RECURSIVE candidate_ids AS MATERIALIZED (
       SELECT citation.id, decision.id AS citing_decision_id
       FROM case_law_citations citation
       JOIN case_law_decisions decision ON decision.id = citation.citing_decision_id
       WHERE ${sourceScope} ${cursorPredicate}
       ORDER BY ${candidateOrder}
       LIMIT ${batchSize}
-    ), candidates AS (
-      SELECT *,
+    ), candidates AS MATERIALIZED (
+      SELECT id, citing_decision_id,
              row_number() OVER (ORDER BY ${pageOrder}) AS page_position,
-             row_number() OVER (PARTITION BY citing_decision_id ORDER BY id) AS citation_in_decision
+             row_number() OVER (PARTITION BY citing_decision_id ORDER BY id) = 1 AS first_citation
       FROM candidate_ids
-    ), context_bytes AS (
-      SELECT candidates.page_position,
-             COALESCE(octet_length(decision.sections::text), octet_length(decision.fulltext), 0) AS bytes
-      FROM candidates
-      JOIN case_law_decisions decision ON decision.id = candidates.citing_decision_id
-      WHERE candidates.citation_in_decision = 1
     ), packed AS (
-      SELECT candidates.*,
-             context_bytes.page_position IS NOT NULL AS first_citation,
-             sum(COALESCE(context_bytes.bytes, 0)) OVER (ORDER BY candidates.page_position) AS used_bytes
-      FROM candidates
-      LEFT JOIN context_bytes ON context_bytes.page_position = candidates.page_position
+      SELECT NULL::uuid AS id, NULL::uuid AS citing_decision_id,
+             0::bigint AS page_position, false AS first_citation, 0::bigint AS used_bytes
+      UNION ALL
+      SELECT candidates.id, candidates.citing_decision_id, candidates.page_position,
+             candidates.first_citation,
+             packed.used_bytes + ${CITATION_CONTEXT_HEAP_COST.citationRow}::bigint
+             + CASE WHEN candidates.first_citation THEN (
+                 SELECT ${contextCost}
+                 FROM case_law_decisions decision
+                 WHERE decision.id = candidates.citing_decision_id
+               ) ELSE 0 END
+      FROM packed
+      JOIN candidates ON candidates.page_position = packed.page_position + 1
+      WHERE packed.used_bytes <= ${capacity}
     )
     SELECT citation.id::text AS id, citation.citation_text AS "citationText",
            decision.id::text AS "citingDecisionId", decision.country AS "citingJurisdiction",
@@ -588,7 +593,7 @@ export const citationRowsSql = ({
     FROM packed
     JOIN case_law_citations citation ON citation.id = packed.id
     JOIN case_law_decisions decision ON decision.id = packed.citing_decision_id
-    WHERE packed.page_position = 1 OR packed.used_bytes <= ${LIMITS.caseLawDecisionSectionCacheMaxHeapBytes}
+    WHERE packed.page_position = 1 OR packed.used_bytes <= ${capacity}
     ORDER BY packed.page_position
     ${lock ? sql`FOR UPDATE OF citation` : sql``}
   `;
@@ -624,6 +629,7 @@ const resetCheckpoint = async (
             THEN 0 ELSE decisions_scanned END,
         citations_scanned = 0, completed_at = NULL,
         repaired_count = CASE WHEN ${kind} = 'new-pass' THEN 0 ELSE repaired_count END,
+        first_typed_citation_count = CASE WHEN ${kind} = 'new-pass' THEN 0 ELSE first_typed_citation_count END,
         verification_retry_count = CASE WHEN ${kind} <> 'verification-retry' THEN 0
           ELSE LEAST(verification_retry_count + 1, ${MAX_DECISION_IDENTIFIER_BACKFILL_RESTARTS}) END,
         verification_retry_after = CASE
@@ -978,7 +984,7 @@ const citationProjectionOfPage = () => {
       (type) => type === row.identifierType,
     );
     let citations = contextualCitations.get(row.citingDecisionId);
-    if (citations === undefined && row.sections.length > 0) {
+    if (citations === undefined) {
       citations = extractContextualCitationIdentities(row.sections, {
         country: citingJurisdiction,
         language: row.language,
@@ -986,7 +992,7 @@ const citationProjectionOfPage = () => {
       contextualCitations.set(row.citingDecisionId, citations);
     }
     const actual = retainedCitationIdentity({
-      contextual: citations ?? [],
+      contextual: citations,
       citationText,
       sectionIndex: row.sectionIndex,
       jurisdiction,
@@ -1017,6 +1023,7 @@ type CitationPageWriteRow = {
   normalized_value: string | null;
   citation_key: CitationKey | null;
   write_citation_key: boolean;
+  first_typing: boolean;
 };
 
 const projectCitationPage = async (
@@ -1061,6 +1068,7 @@ const projectCitationPage = async (
         normalized_value: checked.value,
         citation_key: citationKey ?? null,
         write_citation_key: citationKey !== undefined,
+        first_typing: row.identifierType === null && type !== null,
       } satisfies CitationPageWriteRow;
     }),
   );
@@ -1079,11 +1087,12 @@ const projectCitationPage = async (
   ))`;
   const writtenCitationKey = sql`CASE WHEN projected.write_citation_key
     THEN projected.citation_key ELSE citation.citation_key END`;
-  const repaired = executedRows(
+  const changes = executedRows(
     await tx.execute(sql`
     WITH projected AS (
       SELECT * FROM jsonb_to_recordset(${projected}::text::jsonb) AS row(
-        id uuid, type varchar, normalized_value varchar, citation_key varchar, write_citation_key boolean
+        id uuid, type varchar, normalized_value varchar, citation_key varchar,
+          write_citation_key boolean, first_typing boolean
       )
     )
     UPDATE case_law_citations citation
@@ -1125,9 +1134,17 @@ const projectCitationPage = async (
       AND (citation.identifier_type IS DISTINCT FROM projected.type
         OR citation.normalized_identifier_value IS DISTINCT FROM projected.normalized_value
         OR NOT ${storedCitationKeyUnchanged})
-    RETURNING citation.id
+    RETURNING projected.first_typing AS "firstTyping"
   `),
-  ).length;
+  );
+  let firstTyped = 0;
+  for (const change of changes) {
+    if (!isRecord(change) || typeof change["firstTyping"] !== "boolean") {
+      return panic("Citation typing update returned no classification");
+    }
+    firstTyped += Number(change["firstTyping"]);
+  }
+  const repaired = changes.length - firstTyped;
   const citationsScanned = checkpoint.citationsScanned + rows.length;
   await tx.execute(sql`
     UPDATE case_law_decision_identifier_backfills
@@ -1135,6 +1152,7 @@ const projectCitationPage = async (
         citation_cursor_decision_id = ${last.citingDecisionId}::uuid,
         citations_scanned = ${citationsScanned},
         repaired_count = repaired_count + ${repaired},
+        first_typed_citation_count = first_typed_citation_count + ${firstTyped},
         updated_at = clock_timestamp()
     WHERE version = ${version}
   `);
@@ -1264,6 +1282,7 @@ const completeBackfill = async (tx: Transaction, version: BackfillVersion) => {
     SET phase = ${CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE},
         cursor_id = NULL, citation_cursor_decision_id = NULL, completed_at = clock_timestamp(),
         last_completed_repaired_count = repaired_count,
+        last_completed_first_typed_citation_count = first_typed_citation_count,
         last_completed_at = clock_timestamp(),
         verification_retry_count = 0,
         verification_retry_after = NULL,

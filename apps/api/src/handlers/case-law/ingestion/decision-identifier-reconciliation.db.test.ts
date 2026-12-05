@@ -23,7 +23,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
-import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -113,11 +113,13 @@ const afterCooldown = async () => {
   );
 };
 
-const lastCompletedRepairs = async () =>
+const lastCompletedCounts = async () =>
   (
     await db
       .select({
         repairs: caseLawDecisionIdentifierBackfills.lastCompletedRepairedCount,
+        firstTyped:
+          caseLawDecisionIdentifierBackfills.lastCompletedFirstTypedCitationCount,
       })
       .from(caseLawDecisionIdentifierBackfills)
       .where(
@@ -126,7 +128,7 @@ const lastCompletedRepairs = async () =>
           DECISION_IDENTIFIER_RECONCILIATION_VERSION,
         ),
       )
-  ).at(0)?.repairs;
+  ).at(0);
 
 beforeEach(async () => {
   client = await createTestPglite();
@@ -162,7 +164,7 @@ beforeEach(async () => {
     id: citationId,
     citingDecisionId: citingId,
     citationText: CITED_ECLI,
-    citationKey: legacyCitationKeyFixture(CITED_ECLI.toLowerCase()),
+    citationKey: citationFixtureKeyOf(CITED_ECLI),
     resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
     resolutionAttemptedAt: new Date("2026-08-24T10:00:00.000Z"),
   });
@@ -212,7 +214,7 @@ test("a decision without identifier rows gets them on the next pass, and its ECL
     },
   ]);
   // The pass repaired two aged decisions and the untyped ECLI citation.
-  expect(await lastCompletedRepairs()).toBe(3);
+  expect(await lastCompletedCounts()).toEqual({ repairs: 2, firstTyped: 1 });
 
   await resolveCitationBatch(scopedDb, { limit: 100, after: null });
   expect(
@@ -228,16 +230,16 @@ test("a decision without identifier rows gets them on the next pass, and its ECL
 
 test("a pass over complete rows reports zero repairs", async () => {
   await completePass(startedAt);
-  expect(await lastCompletedRepairs()).toBe(3);
+  expect(await lastCompletedCounts()).toEqual({ repairs: 2, firstTyped: 1 });
   await completePass(await afterCooldown());
-  expect(await lastCompletedRepairs()).toBe(0);
+  expect(await lastCompletedCounts()).toEqual({ repairs: 0, firstTyped: 0 });
 });
 
 test("decisions inside the grace window are repaired but not reported", async () => {
   const recentId = createSafeId<"caseLawDecision">();
   const agedId = createSafeId<"caseLawDecision">();
   await completePass(startedAt);
-  expect(await lastCompletedRepairs()).toBe(3);
+  expect(await lastCompletedCounts()).toEqual({ repairs: 2, firstTyped: 1 });
   const thirdPass = await afterCooldown();
   await db.insert(caseLawDecisions).values([
     {
@@ -277,7 +279,7 @@ test("decisions inside the grace window are repaired but not reported", async ()
         ),
       ),
   ).toEqual([{ type: DECISION_IDENTIFIER_TYPES.ECLI }]);
-  expect(await lastCompletedRepairs()).toBe(1);
+  expect(await lastCompletedCounts()).toEqual({ repairs: 1, firstTyped: 0 });
   expect(diagnosticCourts).toEqual(["Ú".repeat(48)]);
   expect(
     Buffer.byteLength(diagnosticCourts[0] ?? "", "utf-8"),
@@ -313,6 +315,7 @@ test("verification retries preserve repairs and pause a poison row until bounded
     await db
       .select({
         repairedCount: caseLawDecisionIdentifierBackfills.repairedCount,
+        firstTyped: caseLawDecisionIdentifierBackfills.firstTypedCitationCount,
       })
       .from(caseLawDecisionIdentifierBackfills)
       .where(
@@ -322,12 +325,12 @@ test("verification retries preserve repairs and pause a poison row until bounded
         ),
       )
   ).at(0);
-  expect(checkpoint?.repairedCount).toBe(3);
+  expect(checkpoint).toEqual({ repairedCount: 2, firstTyped: 1 });
 
   await db
     .update(caseLawDecisions)
     .set({ caseNumber: "IV. ÚS 2/26" })
     .where(eq(caseLawDecisions.id, poisonId));
   await completePass(new Date(new Date(paused.retryAfter).getTime() + 1));
-  expect(await lastCompletedRepairs()).toBe(4);
+  expect(await lastCompletedCounts()).toEqual({ repairs: 3, firstTyped: 1 });
 });

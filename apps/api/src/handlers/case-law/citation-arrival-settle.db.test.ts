@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -22,7 +23,7 @@ import {
 } from "@/api/handlers/case-law/citation-resolution-status";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { legacyCitationKeyFixture } from "@/api/tests/helpers/citation-fixtures";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -122,7 +123,7 @@ const waitingCitation = (key: string, text: string) => ({
   id: createSafeId<"caseLawCitation">(),
   citingDecisionId: citing,
   citationText: text,
-  citationKey: legacyCitationKeyFixture(key),
+  citationKey: citationFixtureKeyOf(key),
   identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   normalizedIdentifierValue: key,
   resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
@@ -243,7 +244,12 @@ test("a write settles at most the cap and leaves the rest to the walk", async ()
       cited: caseLawCitations.citedDecisionId,
     })
     .from(caseLawCitations)
-    .where(eq(caseLawCitations.citationKey, legacyCitationKeyFixture(key)));
+    .where(
+      eq(
+        caseLawCitations.citationKey,
+        citationFixtureKeyOf(key) ?? panic("fixture key is empty"),
+      ),
+    );
   expect(
     rows.filter(
       (row) =>

@@ -484,7 +484,7 @@ const ownColumnCondition = (own: OwnColumnKeys | null) => {
 
 const usLegacyIdentifierSource = (
   tx: Pick<CaseLawPublicReadTransaction, "select">,
-  sourceId: SQLWrapper = publishedCaseLawDecisions.sourceId,
+  sourceId: SQLWrapper,
 ) =>
   inArray(
     sourceId,
@@ -499,24 +499,26 @@ const usLegacyIdentifierSource = (
       ),
   );
 
-type LegacyScopedUsDocketKeysOptions = {
+type LegacyUsDocketDecisionIdsOptions = {
+  tx: Pick<CaseLawPublicReadTransaction, "select">;
   country: string | undefined;
   locator: DecisionIdentityLocator;
   canonical: readonly string[];
-  scope?: "family" | "exact";
+  scope: "family" | "exact";
 };
 
-const legacyScopedUsDocketKeys = ({
+const legacyUsDocketDecisionIds = ({
+  tx,
   country,
   locator,
   canonical,
-  scope = "family",
-}: LegacyScopedUsDocketKeysOptions): string[] => {
+  scope,
+}: LegacyUsDocketDecisionIdsOptions) => {
   if (
     !readsUsReporterCitations(country) ||
     (locator.kind !== "docket" && locator.kind !== "reference")
   ) {
-    return [];
+    return null;
   }
   let legacy: string[];
   if (locator.kind === "reference") {
@@ -528,33 +530,12 @@ const legacyScopedUsDocketKeys = ({
   } else {
     legacy = docketFamilyCitationKeys(locator, country, "legacy");
   }
-  return legacy.filter((key) => key.length > 0 && !canonical.includes(key));
-};
-
-const legacyUsIdentifierDecisionIds = (
-  tx: Pick<CaseLawPublicReadTransaction, "select">,
-  keys: readonly string[],
-) =>
-  tx
-    .select({ id: publishedCaseLawDecisions.id })
-    .from(publishedCaseLawDecisions)
-    .where(
-      and(
-        usLegacyIdentifierSource(tx),
-        inArray(
-          publishedCaseLawDecisions.id,
-          identifierRowDecisionIds({
-            rows: [{ type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, keys }],
-            tx,
-          }),
-        ),
-      ),
-    );
-
-const legacyUsDocketDecisionIds = (
-  tx: Pick<CaseLawPublicReadTransaction, "select">,
-  keys: readonly [string, ...string[]],
-) => {
+  const [first, ...rest] = legacy.filter(
+    (key) => key.length > 0 && !canonical.includes(key),
+  );
+  if (first === undefined) {
+    return null;
+  }
   const primary = tx
     .select({
       id: publishedCaseLawDecisions.id,
@@ -583,16 +564,18 @@ const legacyUsDocketDecisionIds = (
         DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       ),
     );
-  // UNION ALL lets the planner push the one bound key predicate into both
-  // indexed reads.
-  const stored = unionAll(primary, parallel).as("legacy_us_docket_keys");
+  // Exact ranking requires a typed docket. Family discovery also admits the
+  // decision's own key with the same bound predicate pushed into both reads.
+  const stored = (
+    scope === "exact" ? parallel : unionAll(primary, parallel)
+  ).as("legacy_us_docket_keys");
   return tx
     .select({ id: stored.id })
     .from(stored)
     .where(
       and(
         usLegacyIdentifierSource(tx, stored.sourceId),
-        caseNumberKeyAmongSql(stored.storedKey, keys),
+        caseNumberKeyAmongSql(stored.storedKey, [first, ...rest]),
       ),
     );
 };
@@ -712,18 +695,15 @@ export const decisionIdsNamedBy = ({
               ),
             ),
         );
-  const [legacyUsKey, ...otherLegacyUsKeys] = legacyScopedUsDocketKeys({
+  const legacyUsIds = legacyUsDocketDecisionIds({
+    tx,
     country,
     locator,
     canonical: mainDocketKeys,
+    scope: "family",
   });
   const withLegacyUsKey =
-    legacyUsKey === undefined
-      ? withUsKeys
-      : unionAll(
-          withUsKeys,
-          legacyUsDocketDecisionIds(tx, [legacyUsKey, ...otherLegacyUsKeys]),
-        );
+    legacyUsIds === null ? withUsKeys : unionAll(withUsKeys, legacyUsIds);
   if (familyKey === null) {
     return withLegacyUsKey;
   }
@@ -921,15 +901,14 @@ export const lookupDecisionsByIdentity = async ({
           values: [],
         }),
       });
-      const legacy = legacyScopedUsDocketKeys({
+      const legacy = legacyUsDocketDecisionIds({
+        tx,
         country,
         locator,
         canonical: caseNumberKeys,
         scope: "exact",
       });
-      return legacy.length === 0
-        ? [canonical]
-        : [unionAll(canonical, legacyUsIdentifierDecisionIds(tx, legacy))];
+      return legacy === null ? [canonical] : [unionAll(canonical, legacy)];
     });
     const [firstExactSet, ...otherExactSets] = exactDocketSets.map((ids) =>
       inArray(publishedCaseLawDecisions.id, ids),

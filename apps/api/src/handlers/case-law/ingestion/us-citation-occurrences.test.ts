@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { docketReaderEntryArbitrary } from "@stll/api-contract/decision-docket-identity.fixtures";
 import { parseUsReporterReference } from "@stll/api-contract/us-reporter-citation";
 import type { CitationOpinionScope } from "@stll/case-law-ingestion-core/ingestion-types";
 import { CitationScopesRejectedError } from "@stll/case-law-parsers/citation-scopes";
@@ -138,7 +139,33 @@ test("retained US anchors recover full reporter and labelled docket identities",
     identifierType: "case-number",
     identifierValue: "No. C05-8426 (CON)",
   });
-  expect(recover("C‑883/99")).toBeUndefined();
+  expect(recover("C-883/99")).toEqual({
+    identifierType: "case-number",
+    identifierValue: "C-883/99",
+  });
+});
+
+test("retained citation fallback covers typed main docket fixtures", () => {
+  assertProperty(
+    "retained citation fallback covers typed main docket fixtures",
+    fc.property(
+      docketReaderEntryArbitrary,
+      ({ jurisdiction, filed, entry }) => {
+        for (const citationText of [filed, entry]) {
+          // Main's final text classifier assigned a type without context.
+          const identity = retainedCitationIdentity({
+            contextual: [],
+            citationText,
+            sectionIndex: null,
+            jurisdiction,
+            storedType: undefined,
+          });
+          expect(identity?.identifierType).toBeDefined();
+        }
+      },
+    ),
+    { numRuns: 300, seed: propertySeed() },
+  );
 });
 
 const textOf = (blocks: readonly Block[], occurrence: UsCitationOccurrence) => {

@@ -204,7 +204,7 @@ export const shownDecisionIdentifiers = (
     .filter(
       ({ type, value }) => type !== primary.type || value !== primary.value,
     )
-    .toSorted(
+    .sort(
       (left, right) =>
         PRESENTATION_ORDER[left.type] - PRESENTATION_ORDER[right.type] ||
         compareDecisionIdentifierKeys(left, right),
@@ -407,7 +407,7 @@ const splitAtDocketBoundaries = (item: string): string[] => {
     }
     previousWasDocket = isDocket;
   }
-  const orderedStarts = [...starts].toSorted((left, right) => left - right);
+  const orderedStarts = [...starts].sort((left, right) => left - right);
   return orderedStarts.map((start, index) =>
     item.slice(start, orderedStarts[index + 1] ?? item.length).trim(),
   );
@@ -493,7 +493,7 @@ export const readCaseNumberList = (
           .map(readPrintedDocket),
       ),
     ),
-    remarks: remarks.toReversed(),
+    remarks: remarks.reverse(),
   };
 };
 

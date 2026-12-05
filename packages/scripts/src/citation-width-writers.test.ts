@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -7,7 +7,13 @@ import {
   replayPlanners,
   replayPlanValues,
 } from "./replay-plan-values";
-import { type Node, parseSource, walk } from "./syntax-tree";
+import {
+  isObjectLiteralProperty,
+  type Node,
+  type ParsedSource,
+  parseSource,
+  walk,
+} from "./syntax-tree";
 
 const apiRoot = path.resolve(import.meta.dir, "../../../apps/api");
 const fields = new Set([
@@ -24,7 +30,13 @@ const tables = new Set([
 const sqlWrite =
   /(?:\bINSERT\s+INTO\b[^()]*\([^)]*\b(?:citation_key|citation_text|cited_court_hint|normalized_identifier_value)\b)|(?:\bUPDATE\b(?:(?!\bSET\b)[\s\S])*?\bSET\b(?:(?!\bWHERE\b|\bRETURNING\b|\bFROM\b)[\s\S])*?\b(?:citation_key|citation_text|cited_court_hint|normalized_identifier_value)"?\s*=)/gisu;
 
-type Writer = { id: string; file: string; payload: string; expression: string };
+type Writer = {
+  id: string;
+  file: string;
+  payload: string;
+  expression: string;
+  rawCitedKey?: boolean;
+};
 type Declaration = {
   disposition: "bounded" | "copy" | "null" | "synthetic";
   reason: string;
@@ -181,7 +193,355 @@ const writtenFields = (node: Node): string[] | null => {
   });
 };
 
-const discoverWriters = (file: string, text: string): Writer[] => {
+const rawSqlBindings = ({ module, program }: ParsedSource) => {
+  const imports = new Map(
+    module.staticImports.flatMap(({ moduleRequest, entries }) =>
+      entries.flatMap(({ importName, localName, isType }) => {
+        if (isType) {
+          return [];
+        }
+        const kind: string = importName.kind;
+        return [
+          [
+            localName.value,
+            {
+              specifier: moduleRequest.value,
+              kind,
+              name: importName.name,
+            },
+          ] as const,
+        ];
+      }),
+    ),
+  );
+  const exports = module.staticExports.flatMap(({ entries }) =>
+    entries.filter(({ isType }) => !isType),
+  );
+  const constructors = new Set(["sql", "SQL"]);
+  const scopes = new Map<Node, readonly Node[]>();
+  const definitions = new Map<string, { value: Node; scope: Node }[]>();
+  const bind = (name: string, value: Node, scope: Node) => {
+    const values = definitions.get(name) ?? [];
+    values.push({ value, scope });
+    definitions.set(name, values);
+  };
+  walk(program, (node, ancestors) => {
+    const lexicalScopes = ancestors.filter(
+      ({ type }) => type === "BlockStatement" || type === "Program",
+    );
+    scopes.set(node, lexicalScopes);
+    const scope = lexicalScopes.at(-1) ?? program;
+    if (
+      node.type === "ImportDeclaration" &&
+      typeof node.source.value === "string" &&
+      node.source.value.startsWith("drizzle-orm")
+    ) {
+      for (const binding of node.specifiers) {
+        if (
+          binding.type === "ImportSpecifier" &&
+          ["sql", "SQL"].includes(propertyName(binding.imported) ?? "")
+        ) {
+          constructors.add(binding.local.name);
+        }
+      }
+    }
+    if (
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init
+    ) {
+      bind(node.id.name, node.init, scope);
+    }
+    if (node.type === "FunctionDeclaration" && node.id && node.body) {
+      bind(node.id.name, node, scope);
+    }
+    if (
+      node.type === "AssignmentExpression" &&
+      node.left.type === "Identifier"
+    ) {
+      bind(node.left.name, node.right, scope);
+    }
+  });
+  return { constructors, definitions, scopes, imports, exports, program };
+};
+
+type SqlSource = { file: string; node: Node };
+type ReadSqlSource = (file: string) => string | undefined;
+
+const sqlSourceModules = (read: ReadSqlSource) => {
+  const parsed = new Map<string, ReturnType<typeof rawSqlBindings>>();
+  const add = (file: string, source: ParsedSource) => {
+    const bindings = rawSqlBindings(source);
+    parsed.set(file, bindings);
+    return bindings;
+  };
+  const get = (file: string) => {
+    const existing = parsed.get(file);
+    if (existing) {
+      return existing;
+    }
+    const source = read(file);
+    return source === undefined
+      ? undefined
+      : add(file, parseSource(file, source));
+  };
+  const resolve = (from: string, specifier: string) => {
+    if (!specifier.startsWith("@/api/") && !specifier.startsWith(".")) {
+      return undefined;
+    }
+    const base = specifier.startsWith("@/api/")
+      ? path.posix.join("src", specifier.slice("@/api/".length))
+      : path.posix.join(path.posix.dirname(from), specifier);
+    if (!base.startsWith("src/")) {
+      return undefined;
+    }
+    return [
+      base,
+      base.replace(/\.js$/u, ".ts"),
+      `${base}.ts`,
+      `${base}/index.ts`,
+    ].find((file) => file.endsWith(".ts") && get(file));
+  };
+  const exported = (
+    file: string,
+    name: string,
+    seen = new Set<string>(),
+  ): SqlSource[] => {
+    // These are the branded outputs of the canonical owner. The producer
+    // assertions below check that it always mints them from checked strings.
+    if (
+      (file === "src/handlers/case-law/citations/decision-references.ts" &&
+        (name === "citationReferenceIdentity" ||
+          name === "deriveDecisionReferences")) ||
+      (file === "src/handlers/case-law/ingestion/pipeline/citations.ts" &&
+        name === "citationRowOf")
+    ) {
+      return [];
+    }
+    const key = `${file}:${name}`;
+    if (seen.has(key)) {
+      return [];
+    }
+    seen.add(key);
+    const bindings = get(file);
+    if (!bindings) {
+      return [];
+    }
+    const explicit = bindings.exports.find(({ exportName }) => {
+      const kind: string = exportName.kind;
+      return (
+        exportName.name === name || (name === "default" && kind === "Default")
+      );
+    });
+    if (!explicit) {
+      return name === "default"
+        ? []
+        : bindings.exports.flatMap(({ moduleRequest, importName }) => {
+            const target = moduleRequest && resolve(file, moduleRequest.value);
+            const kind: string = importName.kind;
+            return target && kind === "AllButDefault"
+              ? exported(target, name, seen)
+              : [];
+          });
+    }
+    if (explicit.moduleRequest) {
+      const target = resolve(file, explicit.moduleRequest.value);
+      return target
+        ? exported(target, explicit.importName.name ?? "default", seen)
+        : [];
+    }
+    const localName = explicit.localName.name;
+    if (localName) {
+      const imported = bindings.imports.get(localName);
+      if (imported && imported.kind !== "NamespaceObject") {
+        const target = resolve(file, imported.specifier);
+        return target ? exported(target, imported.name ?? "default", seen) : [];
+      }
+      return (bindings.definitions.get(localName) ?? []).flatMap(
+        ({ scope, value }) =>
+          scope === bindings.program ? [{ file, node: value }] : [],
+      );
+    }
+    const defaultExport = bindings.program.body.find(
+      (statement) => statement.type === "ExportDefaultDeclaration",
+    );
+    return defaultExport?.type === "ExportDefaultDeclaration"
+      ? [{ file, node: defaultExport.declaration }]
+      : [];
+  };
+  return { get, add, resolve, exported };
+};
+
+type SqlSourceModules = ReturnType<typeof sqlSourceModules>;
+
+const sqlProducerBody = (node: Node) =>
+  node.type === "ArrowFunctionExpression" ||
+  node.type === "FunctionExpression" ||
+  node.type === "FunctionDeclaration"
+    ? node.body
+    : null;
+
+const citedKeyUsesSql = (payload: SqlSource, modules: SqlSourceModules) => {
+  const walkBindings = (
+    root: SqlSource,
+    matches: (part: SqlSource, ancestors: readonly Node[]) => boolean,
+    depth: "row" | "value" = "value",
+  ): boolean => {
+    const visited = new Set<Node>();
+    let found = false;
+    const scan = ({ file, node }: SqlSource) => {
+      if (visited.has(node)) {
+        return;
+      }
+      visited.add(node);
+      const body = sqlProducerBody(node);
+      if (body) {
+        if (body.type === "BlockStatement") {
+          walk(body, (part) => {
+            if (sqlProducerBody(part) !== null) {
+              return "skip-children";
+            }
+            if (part.type === "ReturnStatement" && part.argument) {
+              scan({ file, node: part.argument });
+              return "skip-children";
+            }
+            return undefined;
+          });
+        } else {
+          scan({ file, node: body });
+        }
+        return;
+      }
+      const bindings = modules.get(file);
+      if (!bindings) {
+        return;
+      }
+      walk(node, (part, ancestors) => {
+        if (found) {
+          return "skip-children";
+        }
+        if (matches({ file, node: part }, ancestors)) {
+          found = true;
+          return "skip-children";
+        }
+        if (
+          depth === "row" &&
+          isObjectLiteralProperty(part, ancestors.at(-1))
+        ) {
+          return "skip-children";
+        }
+        // A width expression can derive from a SQL-backed schema, but the
+        // result of repeating a literal string is itself always a string.
+        if (
+          depth === "value" &&
+          part.type === "CallExpression" &&
+          part.callee.type === "MemberExpression" &&
+          part.callee.object.type === "Literal" &&
+          typeof part.callee.object.value === "string" &&
+          propertyName(part.callee.property, part.callee.computed) === "repeat"
+        ) {
+          return "skip-children";
+        }
+        if (
+          part.type === "MemberExpression" &&
+          part.object.type === "Identifier"
+        ) {
+          const namespace = bindings.imports.get(part.object.name);
+          const member = propertyName(part.property, part.computed);
+          if (namespace?.kind === "NamespaceObject" && member !== null) {
+            const target = modules.resolve(file, namespace.specifier);
+            if (target) {
+              for (const value of modules.exported(target, member)) {
+                scan(value);
+              }
+            }
+          }
+        }
+        if (part.type !== "Identifier") {
+          return undefined;
+        }
+        const parent = ancestors.at(-1);
+        if (
+          (parent?.type === "MemberExpression" &&
+            parent.property === part &&
+            !parent.computed) ||
+          (parent !== undefined &&
+            isObjectLiteralProperty(parent, ancestors.at(-2)) &&
+            parent.key === part &&
+            !parent.shorthand &&
+            !parent.computed)
+        ) {
+          return undefined;
+        }
+        const definitionsOfName = bindings.definitions.get(part.name) ?? [];
+        for (const scope of (bindings.scopes.get(part) ?? []).toReversed()) {
+          const localDefinitions = definitionsOfName.filter(
+            (definition) => definition.scope === scope,
+          );
+          if (localDefinitions.length > 0) {
+            for (const { value } of localDefinitions) {
+              scan({ file, node: value });
+            }
+            return undefined;
+          }
+        }
+        const imported = bindings.imports.get(part.name);
+        if (imported && imported.kind !== "NamespaceObject") {
+          const target = modules.resolve(file, imported.specifier);
+          if (target) {
+            for (const value of modules.exported(
+              target,
+              imported.name ?? "default",
+            )) {
+              scan(value);
+            }
+          }
+        }
+        return undefined;
+      });
+    };
+    scan(root);
+    return found;
+  };
+  return walkBindings(
+    payload,
+    ({ file, node }, ancestors) =>
+      isObjectLiteralProperty(node, ancestors.at(-1)) &&
+      propertyName(node.key, node.computed) === "citationKey" &&
+      walkBindings(
+        { file, node: node.value },
+        ({ file: ownerFile, node: expression }) => {
+          const owner = modules.get(ownerFile);
+          if (expression.type === "Identifier") {
+            return owner?.constructors.has(expression.name) === true;
+          }
+          if (
+            expression.type !== "MemberExpression" ||
+            expression.object.type !== "Identifier"
+          ) {
+            return false;
+          }
+          const namespace = owner?.imports.get(expression.object.name);
+          const member = propertyName(expression.property, expression.computed);
+          return (
+            namespace?.kind === "NamespaceObject" &&
+            namespace.specifier.startsWith("drizzle-orm") &&
+            (member === "sql" || member === "SQL")
+          );
+        },
+      ),
+    "row",
+  );
+};
+
+const citedKeySqlWrite =
+  /(?:\bINSERT\s+INTO\s+(?:"?\w+"?\.)?"?case_law_citations"?\s*\([^)]*\bcitation_key\b|\bUPDATE\s+(?:"?\w+"?\.)?"?case_law_citations"?\b(?:(?!\bSET\b)[\s\S])*?\bSET\b(?:(?!\bWHERE\b|\bRETURNING\b|\bFROM\b)[\s\S])*?\bcitation_key"?\s*=)/isu;
+
+const discoverWriters = (
+  file: string,
+  text: string,
+  sqlModules = sqlSourceModules(() => undefined),
+): Writer[] => {
   const source = parseSource(file, text);
   const aliases = new Map([...tables].map((name) => [name, name]));
   const planners = replayPlanners(source.program);
@@ -230,9 +590,10 @@ const discoverWriters = (file: string, text: string): Writer[] => {
     return tableOf(member.object);
   };
   const found: Writer[] = [];
+  let indexedSqlBindings = false;
   const counts = new Map<string, number>();
   walk(source.program, (node, ancestors) => {
-    const add = (kind: string, payload: string) => {
+    const add = (kind: string, payload: string, rawCitedKey = false) => {
       const base = `${file}:${ownerOf([...ancestors, node])}:${kind}`;
       const count = (counts.get(base) ?? 0) + 1;
       counts.set(base, count);
@@ -241,6 +602,7 @@ const discoverWriters = (file: string, text: string): Writer[] => {
         file,
         payload,
         expression: text.slice(node.start, node.end),
+        ...(rawCitedKey ? { rawCitedKey } : {}),
       });
     };
     if (
@@ -279,7 +641,16 @@ const discoverWriters = (file: string, text: string): Writer[] => {
             payload;
           const written = writtenFields(values);
           if (name === "values" || written === null || written.length > 0) {
-            add(`orm-${name}-${table}`, text.slice(values.start, values.end));
+            if (table === "caseLawCitations" && !indexedSqlBindings) {
+              sqlModules.add(file, source);
+              indexedSqlBindings = true;
+            }
+            add(
+              `orm-${name}-${table}`,
+              text.slice(values.start, values.end),
+              table === "caseLawCitations" &&
+                citedKeyUsesSql({ file, node: values }, sqlModules),
+            );
           }
         }
       }
@@ -294,7 +665,7 @@ const discoverWriters = (file: string, text: string): Writer[] => {
         .join(" EXPR ");
     }
     if (sqlText !== undefined && sqlWrite.test(sqlText)) {
-      add("sql", sqlText);
+      add("sql", sqlText, citedKeySqlWrite.test(sqlText));
     }
     sqlWrite.lastIndex = 0;
   });
@@ -432,6 +803,123 @@ const producerText = (source: string, name: string): string => {
   return result;
 };
 
+const rawCitationKeys = [
+  "citationKeyOf",
+  "bareCitationKey",
+  "caseNumberKeyIn",
+  "boundedCitationKey",
+];
+
+const citedKeySqlOwners = new Set([
+  "src/handlers/case-law/ingestion/decision-identifier-backfill.ts:projectCitationPage:sql:1",
+]);
+
+// These SQL fixtures exercise historical or invalid rows, or copy a seeded
+// decision's key at rehearsal scale. Ordinary fixtures use the key owner.
+const fixtureSqlProbes: ReadonlyMap<string, RegExp> = new Map([
+  [
+    "src/handlers/case-law/citation-resolution.db.test.ts:module:sql:1",
+    /INSERT INTO case_law_citations \(id, citing_decision_id, citation_text, citation_key\)\s+VALUES \(\s*EXPR\s*,\s*EXPR\s*, '\?', ''\s*\)/u,
+  ],
+  [
+    "src/db/online-repairs-beside-writer.postgres.test.ts:seed:sql:1",
+    /INSERT INTO case_law_citations \(id, citing_decision_id, citation_text, citation_key\) VALUES \('[ ]*EXPR[ ]*', '[ ]*EXPR[ ]*', '21 Cdo 1234\/2019', '21 Cdo 1234\/2019'\)/u,
+  ],
+  [
+    "src/scripts/seed-migration-rehearsal-plan.ts:case_law_citations:sql:1",
+    /'sp\. zn\. ' \|\| cited\.case_number,\s+CASE WHEN g\.k % 10 BETWEEN 7 AND 8 THEN cited\.citation_key END,\s+'precedent',/u,
+  ],
+]);
+
+const isOwnedFixtureQuery = (writer: Writer, source: string) =>
+  writer.id ===
+    "src/tests/query-plans/citation-arrivals-plan.db.test.ts:module:sql:2" &&
+  /'citation ' \|\| g\.n,\s+\(\$1::text\[\]\)\[g\.k\]/u.test(writer.payload) &&
+  /const citationKeys = Array\.from\([\s\S]*?return citationFixtureKeyOf\(/u.test(
+    source,
+  ) &&
+  /\x60,\s*\[citationKeys\],\s*\)/u.test(source);
+
+const readApiSqlSource: ReadSqlSource = (file) => {
+  const absolute = path.join(apiRoot, file);
+  return existsSync(absolute) ? readFileSync(absolute, "utf-8") : undefined;
+};
+
+const rawCitationKeyProblems = (
+  input: ReadonlyMap<string, string>,
+  read: ReadSqlSource = () => undefined,
+) => {
+  const modules = sqlSourceModules((file) => input.get(file) ?? read(file));
+  const problems = new Set<string>();
+  for (const [file, text] of input) {
+    const detected =
+      file.includes(".test.") &&
+      !text.includes("caseLawCitations") &&
+      !text.includes("case_law_citations")
+        ? []
+        : discoverWriters(file, text, modules);
+    for (const writer of detected) {
+      if (
+        writer.rawCitedKey &&
+        !citedKeySqlOwners.has(writer.id) &&
+        !fixtureSqlProbes.get(writer.id)?.test(writer.payload) &&
+        !isOwnedFixtureQuery(writer, text)
+      ) {
+        problems.add(`${writer.id}:raw-sql-citation-key`);
+      }
+    }
+    if (
+      file.endsWith(".test.ts") ||
+      !rawCitationKeys.some((name) => text.includes(name))
+    ) {
+      continue;
+    }
+    const source = parseSource(file, text);
+    const aliases = new Map(rawCitationKeys.map((name) => [name, name]));
+    for (const statement of source.program.body) {
+      if (statement.type !== "ImportDeclaration") {
+        continue;
+      }
+      for (const binding of statement.specifiers) {
+        if (binding.type !== "ImportSpecifier") {
+          continue;
+        }
+        const imported = propertyName(binding.imported);
+        if (imported !== null && rawCitationKeys.includes(imported)) {
+          aliases.set(binding.local.name, imported);
+        }
+      }
+    }
+    const writesKeys = detected.length > 0;
+    walk(source.program, (node, ancestors) => {
+      if (ancestors.some(({ type }) => type === "ImportDeclaration")) {
+        return;
+      }
+      let name: string | null = null;
+      if (node.type === "Identifier") {
+        name = node.name;
+      } else if (node.type === "MemberExpression" && node.computed) {
+        name = propertyName(node.property, true);
+      }
+      const rawKey = name === null ? undefined : aliases.get(name);
+      if (rawKey === undefined || (rawKey !== "citationKeyOf" && !writesKeys)) {
+        return;
+      }
+      const owner = ownerOf(ancestors);
+      const isCanonicalOwner =
+        rawKey === "citationKeyOf" &&
+        ((file === "src/handlers/case-law/ingestion/citation-extractor.ts" &&
+          (owner === "citationKeyOf" || owner === "decisionCitationKeyOf")) ||
+          (file === "src/handlers/case-law/citations/decision-references.ts" &&
+            owner === "citationReferenceIdentity"));
+      if (!isCanonicalOwner) {
+        problems.add(`${file}:${owner}:${rawKey}`);
+      }
+    });
+  }
+  return [...problems];
+};
+
 const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
   const problems: string[] = [];
   const requireProducer = (
@@ -560,6 +1048,7 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
 };
 
 test("registered writers keep the checked values in their production path", () => {
+  expect(rawCitationKeyProblems(sources, readApiSqlSource)).toEqual([]);
   expect(producerProblems(sources)).toEqual([]);
   expect(boundedPayloadProblems(writers)).toEqual([]);
   for (const writer of writers) {
@@ -582,6 +1071,121 @@ test("registered writers keep the checked values in their production path", () =
       );
     }
   }
+});
+
+test("ordinary citation fixtures mint keys through the same owner", () => {
+  const fixtures = new Map(
+    [...new Bun.Glob("src/**/*.ts").scanSync({ cwd: apiRoot })].flatMap(
+      (file) => {
+        if (!file.endsWith(".test.ts") && !file.startsWith("src/tests/")) {
+          return [];
+        }
+        const text = readFileSync(path.join(apiRoot, file), "utf-8");
+        return text.includes("caseLawCitations") ||
+          text.includes("case_law_citations")
+          ? [[file, text]]
+          : [];
+      },
+    ),
+  );
+  expect(rawCitationKeyProblems(fixtures, readApiSqlSource)).toEqual([]);
+});
+
+test("citation key writes reject tagged SQL, SQL fragments and their aliases", () => {
+  const file = "src/tests/new-citation-fixture.test.ts";
+  const cases = [
+    'db.update(caseLawCitations).set({citationKey: sql.raw("unsafe")});',
+    "db.insert(caseLawCitations).values({citationKey: sql`unsafe`});",
+    'import { sql as fragment } from "drizzle-orm"; const original = fragment`unsafe`; const alias = original; const rows = [{citationKey: alias}]; db.insert(caseLawCitations).values(rows);',
+    'import { sql as fragment } from "drizzle-orm"; const helper = () => fragment.empty(); db.update(caseLawCitations).set({["citationKey"]: helper()});',
+    "const statement = sql`UPDATE case_law_citations AS cited SET citation_key = 123`; db.execute(statement);",
+    'const statement = sql`INSERT INTO "case_law_citations" (citation_key) VALUES (123)`; db.execute(statement);',
+  ];
+  for (const text of cases) {
+    expect(rawCitationKeyProblems(new Map([[file, text]]))).toEqual([
+      expect.stringMatching(/:raw-sql-citation-key$/u),
+    ]);
+  }
+  expect(
+    rawCitationKeyProblems(
+      new Map([
+        [
+          file,
+          "const fragment = sql`open`; db.update(caseLawCitations).set({citationKey: citationFixtureKeyOf(otherText), resolutionStatus: fragment});",
+        ],
+      ]),
+    ),
+  ).toEqual([]);
+});
+
+test("citation key writes follow SQL fragments and helper returns across API imports", () => {
+  const file = "src/tests/new-citation-fixture.test.ts";
+  const modules = new Map([
+    [
+      "src/lib/raw-citation-input.ts",
+      'import { sql as fragment } from "drizzle-orm"; export const rawKey = fragment.raw("unsafe"); export function rawHelper() { return rawKey; }',
+    ],
+    [
+      "src/lib/citation-key-alias.ts",
+      'import { rawKey as local } from "./raw-citation-input"; export { local as renamed }; export { rawHelper as keyFromHelper } from "./raw-citation-input.js";',
+    ],
+    [
+      "src/lib/citation-key-exports.ts",
+      'export * from "./citation-key-alias";',
+    ],
+    [
+      "src/lib/safe-citation-input.ts",
+      'export function readKey() { return "ordinary text"; }',
+    ],
+  ]);
+  const cases = [
+    'import { rawKey as alias } from "@/api/lib/raw-citation-input"; db.insert(caseLawCitations).values({ citationKey: alias });',
+    'import { rawHelper as keyFor } from "../lib/raw-citation-input.ts"; db.update(caseLawCitations).set({ citationKey: keyFor() });',
+    'import { renamed } from "@/api/lib/citation-key-alias"; db.insert(caseLawCitations).values({ citationKey: renamed });',
+    'import { keyFromHelper } from "@/api/lib/citation-key-alias"; db.insert(caseLawCitations).values({ citationKey: keyFromHelper() });',
+    'import * as keys from "@/api/lib/citation-key-exports"; db.update(caseLawCitations).set({ citationKey: keys.renamed });',
+  ];
+  for (const text of cases) {
+    expect(
+      rawCitationKeyProblems(new Map([[file, text]]), (module) =>
+        modules.get(module),
+      ),
+    ).toEqual([expect.stringMatching(/:raw-sql-citation-key$/u)]);
+  }
+  expect(
+    rawCitationKeyProblems(
+      new Map([
+        [
+          file,
+          'import { readKey } from "../lib/safe-citation-input"; db.update(caseLawCitations).set({ citationKey: readKey() });',
+        ],
+      ]),
+      (module) => modules.get(module),
+    ),
+  ).toEqual([]);
+});
+
+test("raw citation keys cannot reach another writer through an alias or helper", () => {
+  const extractor = "@/api/handlers/case-law/ingestion/citation-extractor";
+  const writer = "src/scripts/new-citation-writer.ts";
+  const escaped = "src/scripts/new-citation-key-helper.ts";
+  expect(
+    rawCitationKeyProblems(
+      new Map([
+        [
+          writer,
+          `import { bareCitationKey as rawKey } from "${extractor}"; const key = rawKey(text); db.update(caseLawCitations).set({citationKey: key});`,
+        ],
+        [
+          escaped,
+          `import { citationKeyOf as rawKey } from "${extractor}"; export const key = rawKey(text);`,
+        ],
+      ]),
+    ),
+  ).toEqual([
+    `${writer}:module:bareCitationKey`,
+    `${escaped}:module:citationKeyOf`,
+  ]);
 });
 
 test("a producer bypass cannot hide behind a registered writer", () => {

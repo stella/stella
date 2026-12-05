@@ -1827,6 +1827,14 @@ export const caseLawDecisionIdentifierBackfills = p.pgTable(
       .bigint("citations_scanned", { mode: "number" })
       .notNull()
       .default(0),
+    firstTypedCitationCount: p
+      .bigint("first_typed_citation_count", { mode: "number" })
+      .notNull()
+      .default(0),
+    lastCompletedFirstTypedCitationCount: p
+      .bigint("last_completed_first_typed_citation_count", { mode: "number" })
+      .notNull()
+      .default(0),
     completedAt: timestamptz("completed_at"),
     repairedCount: p.integer("repaired_count").notNull().default(0),
     lastCompletedRepairedCount: p
