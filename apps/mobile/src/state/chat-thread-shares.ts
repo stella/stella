@@ -3,11 +3,13 @@ import * as v from "valibot";
 
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import {
+  CHAT_MESSAGE_REWRITE_KINDS,
   CHAT_THREAD_ACCESS_TYPE,
   CHAT_THREAD_PARTICIPANT_ROLES,
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   CHAT_THREAD_SHARE_TARGETS,
   CHAT_THREAD_SHARING,
+  type ChatMessageRewriteMark,
   type ChatThreadAccess,
   type ChatThreadAuthorship,
   type ChatThreadParticipantRole,
@@ -46,6 +48,14 @@ export const chatThreadAccessSchema = v.variant("type", [
   }),
 ]) satisfies v.GenericSchema<unknown, ChatThreadAccess>;
 
+/** Who last rewrote a message of a shared thread (edited or regenerated it), and when. */
+const chatMessageRewriteMarkSchema = v.object({
+  rewriteId: v.string(),
+  kind: v.picklist(CHAT_MESSAGE_REWRITE_KINDS),
+  editor: v.nullable(chatThreadPersonSchema),
+  editedAt: v.string(),
+}) satisfies v.GenericSchema<unknown, ChatMessageRewriteMark>;
+
 /** Who wrote a page of a thread: no one in a private one. */
 export const chatThreadAuthorshipSchema = v.variant("type", [
   v.object({ type: v.literal("private") }),
@@ -53,7 +63,11 @@ export const chatThreadAuthorshipSchema = v.variant("type", [
     type: v.literal("shared"),
     owner: chatThreadPersonSchema,
     authors: v.array(
-      v.object({ messageId: v.string(), author: chatThreadPersonSchema }),
+      v.object({
+        messageId: v.string(),
+        author: chatThreadPersonSchema,
+        rewrite: v.nullable(chatMessageRewriteMarkSchema),
+      }),
     ),
   }),
 ]) satisfies v.GenericSchema<unknown, ChatThreadAuthorship>;
