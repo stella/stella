@@ -347,6 +347,26 @@ describe("the identifiers", () => {
     ]);
   });
 
+  test("original-jurisdiction labels stay with each docket in a list", () => {
+    const planned = plan(
+      courtListenerRecord({
+        citations: [],
+        docket: docketRow({ docket_number: "No. 5, Orig., No. 6, Orig." }),
+      }),
+    );
+
+    expect(planned.caseNumber).toBe("No. 5, Orig.");
+    expect(planned.identifiers.map(({ value }) => value)).toEqual([
+      "No. 5, Orig.",
+      "No. 6, Orig.",
+    ]);
+    expect(
+      planned.identifiers.map((identifier) =>
+        normalizeDecisionIdentifierIn("USA", identifier),
+      ),
+    ).toEqual(["5 orig", "6 orig"]);
+  });
+
   test("a docket list item past the stored length still rejects the cluster", () => {
     expect(
       rejectionOf(

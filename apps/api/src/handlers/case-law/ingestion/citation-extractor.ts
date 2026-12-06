@@ -1707,6 +1707,9 @@ export const decisionIdentifiersFromStoredMetadata = ({
   );
   const aliases: DecisionIdentifier[] = [];
   for (const value of storedAliases) {
+    if (aliases.length >= capacity) {
+      break;
+    }
     const candidate = {
       type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       value,
@@ -1720,9 +1723,6 @@ export const decisionIdentifiersFromStoredMetadata = ({
     }
     seen.add(normalized);
     aliases.push(candidate);
-    if (aliases.length === capacity) {
-      break;
-    }
   }
   return decisionIdentifiersFromStoredCandidates(
     { caseNumber, caseNumberType, ecli, jurisdiction },

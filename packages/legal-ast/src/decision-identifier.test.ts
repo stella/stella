@@ -137,12 +137,17 @@ describe("a printed list of case numbers", () => {
     ["No. 74-82651 (L), No. 74-82652 (CON)", ["74-82651", "74-82652"]],
     ["No. 46 (6,871), No. 47 (Q. Z.)", ["46", "47"]],
     ["No. 57-683/57-684", ["57-683", "57-684"]],
+    ["57-683/57-684/57-685", ["57-683", "57-684", "57-685"]],
     ["No. 57-683/57-684 (CON)", ["57-683", "57-684"]],
     ["No. 57-683 / No. 57-684 (CON)", ["57-683", "57-684"]],
     ["22 Cdo 816/2025", ["22 cdo 816/2025"]],
     ["C-826/24", ["c-826/24"]],
     ["Misc. 23; No. 24, Misc.", ["23", "24"]],
     ["No. 24, Misc., No. 27", ["24", "27"]],
+    ["No. 5, Orig., No. 6, Orig.", ["5 orig", "6 orig"]],
+    ["Docket Nos, No, 12-345, 12-346", ["12-345", "12-346"]],
+    ["No. 12-345,346-789", ["12-345", "346-789"]],
+    ["No. 6,783", ["6,783"]],
     ["No. 74-82651 (L, CON), No. 74-82652", ["74-82651", "74-82652"]],
   ])(
     "normalizes the printed docket %j to idempotent keys",
@@ -176,6 +181,31 @@ describe("a printed list of case numbers", () => {
       },
     ]);
   });
+
+  test.each([
+    ["No. 12-345 (see No. 12-346)", "12-345", "(see No. 12-346)"],
+    ["No. 46 (formerly No. 47)", "46", "(formerly No. 47)"],
+    ["Case 46 (formerly Case 47)", "case 46", "(formerly Case 47)"],
+  ])(
+    "%j protects the embedded label and separates an adjacent docket",
+    (printed, expectedKey, qualifier) => {
+      const { items } = readCaseNumberList(`${printed} No. 48`);
+      expect(
+        items.map(({ original, key, suffixQualifiers }) => ({
+          original,
+          key,
+          suffixQualifiers,
+        })),
+      ).toEqual([
+        {
+          original: printed,
+          key: expectedKey,
+          suffixQualifiers: [{ type: "docket-suffix", value: qualifier }],
+        },
+        { original: "No. 48", key: "48", suffixQualifiers: [] },
+      ]);
+    },
+  );
 
   test("court labels and consolidation connectors delimit bare docket keys", () => {
     const { items } = readCaseNumberList(
@@ -294,6 +324,14 @@ describe("a printed list of case numbers", () => {
       "No. 123, Misc.",
       "No. 124, Misc.",
       "No. 125",
+    ]);
+  });
+
+  test("original jurisdiction labels belong to the preceding docket", () => {
+    expect(printedNumbers("No. 5, Orig., No. 6, Orig., No. 7")).toEqual([
+      "No. 5, Orig.",
+      "No. 6, Orig.",
+      "No. 7",
     ]);
   });
 

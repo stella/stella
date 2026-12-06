@@ -139,19 +139,65 @@ const LEADING_US_DOCKET_LABEL = new RegExp(
   String.raw`^(?:\(\s*)?${US_DOCKET_PREFIX_SOURCE}`,
   "iu",
 );
+const CHAINED_DOCKET_LABEL = new RegExp(
+  String.raw`(?:${US_DOCKET_LABELS.map(labelPattern).join("|")}),\s*`,
+  "iuy",
+);
+const NUMBER_TOKEN_AT_START = new RegExp(`^${NUMBER_TOKEN_SOURCE}`, "u");
+
+const docketLabelPrefixOf = (value: string): string => {
+  const direct = LEADING_US_DOCKET_LABEL.exec(value)?.[0];
+  if (direct !== undefined) {
+    return direct;
+  }
+  const start = /^\(\s*/u.exec(value)?.[0].length ?? 0;
+  CHAINED_DOCKET_LABEL.lastIndex = start;
+  let end = start;
+  while (CHAINED_DOCKET_LABEL.test(value)) {
+    end = CHAINED_DOCKET_LABEL.lastIndex;
+  }
+  return end > start && NUMBER_TOKEN_AT_START.test(value.slice(end))
+    ? value.slice(0, end)
+    : "";
+};
+
 const MISCELLANEOUS_LABEL = String.raw`misc\.?`;
 const MISCELLANEOUS_DOCKET_SUFFIX = new RegExp(
   String.raw`(?:,\s*|(?<=\s))${MISCELLANEOUS_LABEL}$`,
   "iu",
 );
-const MISCELLANEOUS_DOCKET_LABEL = new RegExp(`^${MISCELLANEOUS_LABEL}$`, "iu");
+const ORIGINAL_DOCKET_LABEL = String.raw`orig(?:inal|\.)?`;
+const POSTFIX_DOCKET_LABEL = new RegExp(
+  `^(?:${MISCELLANEOUS_LABEL}|${ORIGINAL_DOCKET_LABEL})$`,
+  "iu",
+);
 
-export const isMiscellaneousDocketLabel = (value: string): boolean =>
-  MISCELLANEOUS_DOCKET_LABEL.test(value.trim());
+export const isPostfixDocketLabel = (value: string): boolean =>
+  POSTFIX_DOCKET_LABEL.test(value.trim());
 const PARENTHETICAL_DOCKET_SUFFIX = /\([^()]*\)$/u;
-const ORIGINAL_DOCKET =
-  /^(?:\d{2}o(?<electronic>\d{1,4})|(?<printed>\d{1,4}),?\s+orig(?:inal|\.)?)$/iu;
+const ORIGINAL_DOCKET = new RegExp(
+  String.raw`^(?:\d{2}o(?<electronic>\d{1,4})|(?<printed>\d{1,4}),?\s+${ORIGINAL_DOCKET_LABEL})$`,
+  "iu",
+);
 const RANGE_CONNECTOR = /(?<=\s)(?:to|thru|through|\p{Pd})\s+/iu;
+const TRAILING_DOCKET_PERIOD = /(?<=[\p{Nd})])\.$|(?<=\p{Pd} *[ivxlcdm]+)\.$/iu;
+
+const withoutDocketWrapper = (value: string): string => {
+  if (!value.startsWith("(")) {
+    return value;
+  }
+  let depth = 0;
+  for (const { 0: character, index } of value.matchAll(/[()]/gu)) {
+    depth += character === "(" ? 1 : -1;
+    if (depth === 0) {
+      const after = value.slice(index + 1);
+      return after === "" || after === "."
+        ? value.slice(1, index).trim()
+        : value;
+    }
+  }
+  return value;
+};
 
 type DocketLabel = { type: "docket-label"; value: string };
 type DocketSuffix = { type: "docket-suffix"; value: string };
@@ -173,12 +219,12 @@ const labelOf = (prefix: string): DocketLabel => ({
 
 export const readPrintedDocket = (text: string): PrintedDocket => {
   const original = text.trim();
-  const prefix = LEADING_US_DOCKET_LABEL.exec(original)?.[0] ?? "";
-  let number = original
+  const unwrapped = withoutDocketWrapper(original);
+  const prefix = docketLabelPrefixOf(unwrapped);
+  let number = unwrapped
     .slice(prefix.length)
     .replace(/^(?<bare>\p{Nd}+(?:,\p{Nd}{3})*)\)$/u, "$<bare>")
-    .replace(/(?<=[\p{Nd})])\.$/u, "")
-    .replace(/(?<part>\p{Pd} *[ivxlcdm]+)\.$/iu, "$<part>");
+    .replace(TRAILING_DOCKET_PERIOD, "");
   const suffixQualifiers: (DocketLabel | DocketSuffix)[] = [];
   for (;;) {
     const suffix = PARENTHETICAL_DOCKET_SUFFIX.exec(number);
@@ -196,13 +242,12 @@ export const readPrintedDocket = (text: string): PrintedDocket => {
     if (suffix !== null) {
       number = number.replace(/\p{Pd}$/u, "").trimEnd();
     }
+    number = number.replace(TRAILING_DOCKET_PERIOD, "");
   }
   const range = RANGE_CONNECTOR.exec(number);
   const endStart = range === null ? 0 : range.index + range[0].length;
   const endLabel =
-    range === null
-      ? ""
-      : (LEADING_US_DOCKET_LABEL.exec(number.slice(endStart))?.[0] ?? "");
+    range === null ? "" : docketLabelPrefixOf(number.slice(endStart));
   if (endLabel !== "") {
     number =
       number.slice(0, endStart) + number.slice(endStart + endLabel.length);
@@ -216,12 +261,16 @@ export const readPrintedDocket = (text: string): PrintedDocket => {
     firstEndpoint,
     lastEndpoint,
   ];
-  const originalDocket = ORIGINAL_DOCKET.exec(number)?.groups;
+  const keyNumber = normalizeUnicode(number, "NFC").replace(
+    /[\uFF10-\uFF19]/gu,
+    (digit) => normalizeUnicode(digit, "NFKC"),
+  );
+  const originalDocket = ORIGINAL_DOCKET.exec(keyNumber)?.groups;
   const originalNumber =
     originalDocket?.["electronic"] ?? originalDocket?.["printed"];
   const key =
     originalNumber === undefined
-      ? normalizeUnicode(number, "NFC")
+      ? keyNumber
           .replace(/\u00ad/gu, "")
           .replace(/[\p{Pd}\u2212]/gu, "-")
           .replace(/\s+/gu, " ")

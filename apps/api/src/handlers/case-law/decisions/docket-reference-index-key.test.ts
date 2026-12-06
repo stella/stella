@@ -261,6 +261,26 @@ test("scoped and unscoped US lookups bind the deduplicated owner spellings", () 
   }
 });
 
+test("a scoped US part selector retrieves the canonical family and the exact printed docket", () => {
+  const part = parseDecisionQuery("No. 74-8637 - II.", {
+    grammar: DECISION_DOCKET_GRAMMARS.USA,
+  });
+  if (part.type !== "identifier" || part.kind !== "docket") {
+    panic("Expected a labelled US docket selector");
+  }
+  const locator = decisionIdentityLocatorOf(part);
+  const { identifierRows, ownColumn } = decisionIdentityReadKeys({
+    country: "USA",
+    locator,
+  });
+  expect(ownColumn?.keys).toContain("74-8637");
+  expect(ownColumn?.keys).toContain("74-8637-ii");
+  expect(
+    identifierRows.find(({ type }) => type === "case-number")?.keys,
+  ).toEqual(ownColumn?.keys);
+  expect(docketFamilyKeyToRead({ country: "USA", locator })).toBeNull();
+});
+
 test("unscoped US range lookup adds its three keys alongside the existing key", () => {
   const value = "Nos. 74-82651 thru 74-82654";
   const { ownColumn } = decisionIdentityReadKeys({
