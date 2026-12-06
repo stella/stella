@@ -5,6 +5,7 @@ import type { HarnessFailure } from "../events";
 import type {
   ClaudeRateLimitInfo,
   ClaudeResultMessage,
+  ClaudeStartupResult,
   ClaudeUsageWindows,
 } from "./protocol";
 
@@ -42,6 +43,38 @@ const isLoginRequired = (result: ClaudeResultMessage): boolean =>
   result.subtype === "success" &&
   result.is_error &&
   LOGIN_REQUIRED_TEXT.test(result.result ?? "");
+
+/**
+ * How a CLI before 2.1.337, which does not mark the calls in
+ * `permission_denials`, says auto mode refused calls it could not check.
+ */
+const ACTIONS_UNCHECKED_TEXT = /\bauto mode could not check some actions\b/iu;
+
+/**
+ * The calls auto mode refused unchecked, by tool name, or `null` when the
+ * result does not say auto mode stopped the turn. The typed mark on
+ * `permission_denials` names them; the wording is read only when no call
+ * carries the mark, as from an older CLI, and names none.
+ */
+const uncheckedActions = (
+  result: ClaudeResultMessage,
+  message: string,
+): readonly string[] | null => {
+  const tools = new Set(
+    (result.permission_denials ?? []).flatMap((denial) =>
+      denial.auto_mode_unchecked === undefined ? [] : [denial.tool_name],
+    ),
+  );
+  if (tools.size > 0) {
+    return [...tools];
+  }
+  return ACTIONS_UNCHECKED_TEXT.test(message) ? [] : null;
+};
+
+const uncheckedMessage = (tools: readonly string[]): string =>
+  `Auto could not check ${
+    tools.length === 0 ? "some actions" : `these actions (${tools.join(", ")})`
+  }, so they did not run. To run them, switch the chat's permission level to Ask and send your message again.`;
 
 const latest = (instants: readonly Temporal.Instant[]): string | null => {
   let max: Temporal.Instant | null = null;
@@ -142,9 +175,65 @@ export const classifyResultFailure = ({
   if (assistantError === RATE_LIMIT_ERROR) {
     return { type: "usage_limit", message, resetsAt: latest(rejectedResets) };
   }
+  const unchecked = uncheckedActions(result, message);
+  if (unchecked !== null) {
+    return { type: "actions_unchecked", message: uncheckedMessage(unchecked) };
+  }
   return {
     type: "provider_error",
     message,
     code: assistantError ?? result.subtype,
   };
+};
+
+/**
+ * Why the CLI refused to start. `session_not_found`: the session to resume,
+ * or the entry a fork keeps through, is not there, so the turn starts fresh
+ * from the portable transcript and says why; `sandbox_unavailable`: the
+ * sandbox it was told to require cannot run; `start_rejected`: any other
+ * refusal.
+ */
+export type ClaudeStartupRefusal = {
+  reason: "session_not_found" | "sandbox_unavailable" | "start_rejected";
+  message: string;
+};
+
+/** The typed startup reasons stella acts on; any other is a refusal. */
+const STARTUP_FAILURE_REASONS: ReadonlyMap<
+  string,
+  ClaudeStartupRefusal["reason"]
+> = new Map<string, ClaudeStartupRefusal["reason"]>([
+  ["resume_target_not_found", "session_not_found"],
+  ["sandbox_required_unavailable", "sandbox_unavailable"],
+]);
+
+/** A CLI before typed startup reasons, in its own wording. */
+const SANDBOX_REFUSAL = "Sandbox required but unavailable";
+const SESSION_MISSING =
+  /no conversation found|no message found with message\.uuid/iu;
+
+/**
+ * Classify a startup refusal. A typed `startup_failure_reason` decides
+ * whenever the CLI writes one; the wording is read only from a CLI that
+ * writes none.
+ */
+export const classifyStartupRefusal = ({
+  errors,
+  startup_failure_reason: typed,
+}: ClaudeStartupResult): ClaudeStartupRefusal => {
+  const message =
+    errors.join("\n").trim() || "The harness could not start the session.";
+  if (typed !== undefined) {
+    return {
+      reason: STARTUP_FAILURE_REASONS.get(typed) ?? "start_rejected",
+      message,
+    };
+  }
+  if (message.startsWith(SANDBOX_REFUSAL)) {
+    return { reason: "sandbox_unavailable", message };
+  }
+  if (SESSION_MISSING.test(message)) {
+    return { reason: "session_not_found", message };
+  }
+  return { reason: "start_rejected", message };
 };

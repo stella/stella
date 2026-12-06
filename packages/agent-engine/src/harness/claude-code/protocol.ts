@@ -298,6 +298,17 @@ export const CLAUDE_DROPPED_COMMAND_STATES: ReadonlySet<string> = new Set([
   "refused",
 ]);
 
+/**
+ * A call the CLI refused without asking. `auto_mode_unchecked` (from 2.1.337)
+ * says auto mode refused it because its safety check could not judge the
+ * call, not because it judged the call unsafe; its values name why
+ * (`no_check_in_session`, `no_verdict`), and new ones may come.
+ */
+const PermissionDenialSchema = v.object({
+  tool_name: v.string(),
+  auto_mode_unchecked: v.optional(v.string()),
+});
+
 export const ResultMessageSchema = v.object({
   type: v.literal("result"),
   subtype: v.string(),
@@ -325,7 +336,20 @@ export const ResultMessageSchema = v.object({
   user_message_uuids: v.optional(v.array(v.string())),
   /** The same, from a CLI that names only the last one. */
   user_message_uuid: v.optional(v.string()),
+  /** The calls of the turn the CLI refused without asking. */
+  permission_denials: v.optional(v.array(PermissionDenialSchema)),
 });
+
+/**
+ * The result a CLI writes when it refuses to start, before it answers
+ * `initialize`. `startup_failure_reason` types the cause on newer releases;
+ * an older one says it only in `errors`.
+ */
+export const StartupResultSchema = v.object({
+  errors: v.array(v.string()),
+  startup_failure_reason: v.optional(v.string()),
+});
+export type ClaudeStartupResult = v.InferOutput<typeof StartupResultSchema>;
 
 /**
  * Origins of work the CLI started on its own, never a message written to it.
@@ -344,6 +368,15 @@ export const SystemMessageSchema = v.object({
   type: v.literal("system"),
   subtype: v.string(),
 });
+
+/**
+ * A notice the CLI writes for its host. `settings_not_in_effect`: settings it
+ * was given failed validation and were dropped, so they do not apply.
+ */
+export const InformationalMessageSchema = v.object({
+  tag: v.optional(v.string()),
+});
+export const CLAUDE_SETTINGS_NOT_IN_EFFECT = "settings_not_in_effect";
 
 export const ApiRetryMessageSchema = v.object({
   attempt: v.number(),
