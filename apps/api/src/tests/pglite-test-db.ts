@@ -300,6 +300,7 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "removal_checkpoint",
   "ingestion_lease_token",
   "ingestion_lease_expires_at",
+  "ingestion_lease_reconciliation",
   "ingestion_lease_purpose",
   "decision_merge_epoch",
   "reported_total",
@@ -482,6 +483,8 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT INSERT ON TABLE "system_audit_runs" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_decision_aliases" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_completeness_census" TO stella_ingestion`,
+  `GRANT SELECT (source_id, slice, phase, pages_done, total_pages, expires_at) ON TABLE "case_law_reconciliation_walks" TO stella`,
+  `GRANT SELECT, INSERT ON TABLE "case_law_reconciliation_walk_pages" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_decision_alias_moved_identities" TO stella_ingestion`,
   caseLawDecisionViewGrantStatement("later", "stella_ingestion"),
   `
@@ -578,12 +581,17 @@ export const ROLE_GRANT_STATEMENTS = [
   `
     GRANT SELECT ("last_complete_listing_at") ON TABLE "case_law_sources" TO stella_ingestion
   `,
+  `
+    GRANT SELECT ("ingestion_lease_reconciliation") ON TABLE "case_law_sources" TO stella_ingestion
+  `,
   // Ingestion-owned case-law tables the migrations grant one by one, as they
   // were added. `pglite-role-grants.test.ts` holds this list and the
   // migrations to agreement, so the next such table cannot be forgotten here.
   `
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
       "case_law_reconciliation_items",
+      "case_law_reconciliation_walks",
+      "case_law_whole_source_rollover_charges",
       "case_law_removal_reconciliation_items",
       "case_law_search_backfill_failures",
       "case_law_coverage_slices",
