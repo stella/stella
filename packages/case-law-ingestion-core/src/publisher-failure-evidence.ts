@@ -53,9 +53,13 @@ const domExceptionNameDescriptor: TypedPropertyDescriptor<unknown> | undefined =
 const domExceptionName = domExceptionNameDescriptor?.get;
 
 const ownErrorCause = (error: object): unknown =>
-  Result.try(() => ({
-    value: Object.getOwnPropertyDescriptor(error, "cause")?.value as unknown,
-  })).unwrapOr({ value: undefined }).value;
+  Result.try(() => {
+    const value: unknown = Object.getOwnPropertyDescriptor(
+      error,
+      "cause",
+    )?.value;
+    return { value };
+  }).unwrapOr({ value: undefined }).value;
 
 const transportNameOf = (
   error: object,
