@@ -31,6 +31,14 @@
 // checkout root, a package.json read the planner does not compare, and an
 // import that does not resolve. Imports resolve as Bun resolves them at run
 // time, through the importer's tsconfig paths and workspace package exports.
+// An import that resolves into node_modules changes only with the lockfile,
+// so the installed packages the jobs load must be exactly the planner's
+// DESKTOP_RUST_PACKAGES, whose lockfile entries it compares; likewise the
+// workspace packages they import by name, with the export subpaths they
+// import, and those whose files import an installed or workspace package,
+// must be DESKTOP_RUST_WORKSPACES. A job that
+// runs Bun reads its settings from the checkout root, so the planner must
+// select the jobs for each of them.
 //
 //   bun scripts/check-desktop-rust-inputs.ts
 
@@ -49,6 +57,8 @@ import { isPathInside, repoRelativePath } from "@stll/portable-path";
 import { matchesRootInput } from "./check-test-input-coverage.ts";
 import {
   DESKTOP_RUST_MANIFEST_FIELDS,
+  DESKTOP_RUST_PACKAGES,
+  DESKTOP_RUST_WORKSPACES,
   desktopRustJobs,
   desktopRustRequired,
 } from "./ci-plan-scope.ts";
@@ -56,6 +66,12 @@ import {
   type ImportResolver,
   sourceImportClosure,
 } from "./detect-route-smoke-changes.ts";
+import {
+  INSTALL_SETTINGS,
+  packageClosure,
+  parseLockfile,
+  WORKSPACE_DEPENDENCY_FIELDS,
+} from "./landing-deploy-scope.ts";
 
 // The gated jobs' local actions are listed from disk, so a Markdown file in
 // one is an input of this check.
@@ -73,6 +89,11 @@ const TOOLCHAIN_FILE = "apps/desktop/rust-toolchain.toml";
 const TASK_NAME = "@stll/desktop#test:native";
 const PLANNER_SCRIPT = "scripts/ci-plan-scope.ts";
 const WORKFLOW = ".github/workflows/ci.yml";
+const NODE_MODULES = "node_modules";
+const LOCKFILE = "bun.lock";
+const SUBPATH_IMPORT_PREFIX = "#";
+const BUN_COMMAND = "bun";
+const SCOPE_PREFIX = "@";
 // Prefixes that name the checkout root, or the running action's directory.
 const WORKSPACE_PREFIX =
   /\$\{\{\s*github\.workspace\s*\}\}\/|\$GITHUB_WORKSPACE\/|\$\{GITHUB_WORKSPACE\}\//gu;
@@ -461,6 +482,19 @@ type WorkflowScan = {
   readonly prefixedPath: RegExp;
   /** Scripts whose import closure is already queued. */
   readonly importsFollowed: Set<string>;
+  /** Installed packages the reached imports load. */
+  readonly packages: Set<string>;
+  /**
+   * Directories of workspaces imported by name, with the export subpaths
+   * imported, or importing a package.
+   */
+  readonly workspaces: Map<string, Set<string>>;
+  /** The workspace package each directory belongs to, once looked up. */
+  readonly directoryWorkspaces: Map<string, WorkspaceManifest | undefined>;
+  /** Whether a reached step or script runs Bun. */
+  runsBun: boolean;
+  /** Whether the planner selects the desktop Rust jobs for the files. */
+  readonly selects: (files: readonly string[]) => boolean;
 };
 
 /** Where a step or script text comes from, and the action it runs in. */
@@ -497,6 +531,12 @@ const enclosingAction = (file: string) => {
     : undefined;
 };
 
+/** Whether a `run:` string calls Bun, directly or through a wrapper. */
+const runsBun = (run: string) =>
+  run
+    .split(/[\s;&|()"']/u)
+    .some((word) => path.posix.basename(word) === BUN_COMMAND);
+
 /** Queues the paths a step or script names and rejects package scripts. */
 const scanText = (
   scan: WorkflowScan,
@@ -519,6 +559,7 @@ const scanText = (
         `    Fix: take the value from a step the planner models, or add the fields to DESKTOP_RUST_MANIFEST_FIELDS in ${PLANNER_SCRIPT} and teach this check the read.`,
     );
   }
+  scan.runsBun ||= runsBun(text);
   const call = packageScriptCall(text);
   if (call !== undefined) {
     scan.errors.push(
@@ -605,9 +646,157 @@ const scanStep = (scan: WorkflowScan, step: unknown, source: TextSource) => {
 };
 
 /**
+ * The package a file installed under node_modules belongs to, from its
+ * innermost node_modules directory, as Bun's global store and nested
+ * installs both lay it out.
+ */
+const installedPackage = (file: string) => {
+  const parts = file.split(path.sep);
+  const index = parts.lastIndexOf(NODE_MODULES);
+  const name = index === -1 ? undefined : parts[index + 1];
+  if (name === undefined) {
+    return undefined;
+  }
+  return name.startsWith(SCOPE_PREFIX)
+    ? `${name}/${parts[index + 2] ?? ""}`
+    : name;
+};
+
+type WorkspaceManifest = {
+  readonly directory: string;
+  readonly name: string | undefined;
+  /** Whether the package.json declares `exports`, which the planner compares. */
+  readonly declaresExports: boolean;
+  /** The dependency names it declares, aliases included. */
+  readonly dependencies: ReadonlySet<string>;
+};
+
+const EXPORT_ROOT = ".";
+
+/** The workspace at a directory, recorded with no export subpath yet. */
+const workspaceSubpaths = (scan: WorkflowScan, directory: string) => {
+  const subpaths = scan.workspaces.get(directory) ?? new Set<string>();
+  scan.workspaces.set(directory, subpaths);
+  return subpaths;
+};
+
+/** A bare specifier's package name: `@scope/name/sub` is `@scope/name`. */
+const specifierPackage = (specifier: string) => {
+  const [first = "", second = ""] = specifier.split("/");
+  return first.startsWith(SCOPE_PREFIX) ? `${first}/${second}` : first;
+};
+
+const isBareSpecifier = (specifier: string) =>
+  !specifier.startsWith(".") && !path.isAbsolute(specifier);
+
+/** The nearest package.json at or above a repository directory. */
+const directoryWorkspace = (
+  scan: WorkflowScan,
+  directory: string,
+): WorkspaceManifest | undefined => {
+  if (scan.directoryWorkspaces.has(directory)) {
+    return scan.directoryWorkspaces.get(directory);
+  }
+  const manifest = path.join(scan.root, directory, MANIFEST);
+  let workspace: WorkspaceManifest | undefined;
+  if (existsSync(manifest)) {
+    const parsed: unknown = JSON.parse(readFileSync(manifest, "utf-8"));
+    const declared = isRecord(parsed) ? parsed["name"] : undefined;
+    workspace = {
+      directory,
+      name: typeof declared === "string" ? declared : undefined,
+      declaresExports: isRecord(parsed) && parsed["exports"] !== undefined,
+      dependencies: new Set(
+        WORKSPACE_DEPENDENCY_FIELDS.flatMap((field) => {
+          const ranges = isRecord(parsed) ? parsed[field] : undefined;
+          return isRecord(ranges) ? Object.keys(ranges) : [];
+        }),
+      ),
+    };
+  } else if (directory !== ".") {
+    workspace = directoryWorkspace(scan, path.posix.dirname(directory));
+  }
+  scan.directoryWorkspaces.set(directory, workspace);
+  return workspace;
+};
+
+/**
+ * The package.json named `name` at or above a directory. A nested manifest
+ * under a resolved target, such as an unnamed `dist/package.json`, does
+ * not own a bare import of the package.
+ */
+const namedWorkspace = (
+  scan: WorkflowScan,
+  { directory, name }: { directory: string; name: string },
+): WorkspaceManifest | undefined => {
+  const workspace = directoryWorkspace(scan, directory);
+  if (workspace === undefined || workspace.name === name) {
+    return workspace;
+  }
+  return workspace.directory === "."
+    ? undefined
+    : namedWorkspace(scan, {
+        directory: path.posix.dirname(workspace.directory),
+        name,
+      });
+};
+
+/**
+ * The lockfile key an installed import loads: its package name, or the
+ * alias the importer's package.json declares for it (`npm:` aliases install
+ * under the real name but lock under the alias). An import the check cannot
+ * tie to a key is an error.
+ */
+const lockfileKey = (
+  scan: WorkflowScan,
+  { importer, specifier, installed }: InstalledImport,
+) => {
+  const name = specifierPackage(specifier);
+  if (isBareSpecifier(specifier) && name === installed) {
+    return installed;
+  }
+  const importerWorkspace = directoryWorkspace(
+    scan,
+    path.posix.dirname(importer),
+  );
+  if (
+    isBareSpecifier(specifier) &&
+    importerWorkspace?.dependencies.has(name) === true
+  ) {
+    return name;
+  }
+  scan.errors.push(
+    `${importer} imports "${specifier}", installed as "${installed}", without declaring it as a dependency, so the planner cannot tell which lockfile entry it loads.\n` +
+      `    Fix: import the package by the name its package.json declares.`,
+  );
+  return undefined;
+};
+
+type InstalledImport = {
+  readonly importer: string;
+  readonly specifier: string;
+  readonly installed: string;
+};
+
+/** Records the workspace whose declared dependencies an importer resolves. */
+const recordImporterWorkspace = (scan: WorkflowScan, importer: string) => {
+  const workspace = directoryWorkspace(scan, path.posix.dirname(importer));
+  if (workspace?.name === undefined) {
+    scan.errors.push(
+      `${importer} imports a package but belongs to no named package.json, so the planner cannot tell which declared dependencies it resolves.\n` +
+        `    Fix: give its package.json a name.`,
+    );
+    return;
+  }
+  workspaceSubpaths(scan, workspace.directory);
+};
+
+/**
  * Resolves an import as Bun does at run time: through the importer's
  * tsconfig paths and each workspace package's exports. A failure is an
- * error, so an import this check cannot place never goes unchecked.
+ * error, so an import this check cannot place never goes unchecked. An
+ * installed package is recorded rather than followed: it changes only with
+ * the lockfile, whose entries for it the planner compares.
  */
 const installedImports =
   (scan: WorkflowScan): ImportResolver =>
@@ -622,12 +811,51 @@ const installedImports =
         // Bun returns a real path only where it followed a symlink.
         const root = realpathSync(scan.root);
         const file = realpathSync(resolved);
-        // Installed third-party code changes only with bun.lock.
+        const installed = installedPackage(file);
+        if (installed !== undefined) {
+          const key = lockfileKey(scan, { importer, specifier, installed });
+          if (key !== undefined) {
+            scan.packages.add(key);
+          }
+          recordImporterWorkspace(scan, importer);
+          return [];
+        }
         if (!isPathInside(root, file)) {
+          scan.errors.push(
+            `${importer} imports "${specifier}", which resolves to ${file}, outside the repository and node_modules, so the planner cannot tell when it changes.\n` +
+              `    Fix: import a repository file or an installed package.`,
+          );
           return [];
         }
         const relative = repoRelativePath(root, file);
-        return relative.split("/").includes("node_modules") ? [] : [relative];
+        // The importer's package.json `imports` field resolves a # import.
+        if (specifier.startsWith(SUBPATH_IMPORT_PREFIX)) {
+          recordImporterWorkspace(scan, importer);
+          return [relative];
+        }
+        // A workspace package imported by name, through its node_modules link.
+        const name = specifierPackage(specifier);
+        const workspace = isBareSpecifier(specifier)
+          ? namedWorkspace(scan, {
+              directory: path.posix.dirname(relative),
+              name,
+            })
+          : undefined;
+        if (workspace?.name === name) {
+          const subpath = `${EXPORT_ROOT}${specifier.slice(name.length)}`;
+          workspaceSubpaths(scan, workspace.directory).add(subpath);
+          recordImporterWorkspace(scan, importer);
+          // Without exports a subpath resolves straight to a file path,
+          // which the planner does not compare.
+          if (subpath !== EXPORT_ROOT && !workspace.declaresExports) {
+            const manifest = path.posix.join(workspace.directory, MANIFEST);
+            scan.errors.push(
+              `${importer} imports "${specifier}", a subpath of a workspace without exports, so the planner cannot tell when its resolution changes.\n` +
+                `    Fix: add an exports entry for "${subpath}" to ${manifest}.`,
+            );
+          }
+        }
+        return [relative];
       },
       err: () => {
         scan.errors.push(
@@ -693,7 +921,7 @@ const followReached = (scan: WorkflowScan) => {
       continue;
     }
     reached.add(target);
-    if (!desktopRustRequired([target])) {
+    if (!scan.selects([target])) {
       scan.errors.push(
         `${from} reaches "${target}", which the planner does not select the desktop Rust jobs for.\n` +
           `    Fix: ${BY_PATH_FIX}.`,
@@ -704,14 +932,145 @@ const followReached = (scan: WorkflowScan) => {
 };
 
 /**
+ * The planner compares only lockfile entries for the installed packages the
+ * jobs load, so none of them may link to a workspace, whose files would
+ * then load with no path selecting the jobs.
+ */
+const compareLockLinks = (scan: WorkflowScan): readonly string[] => {
+  if (scan.packages.size === 0) {
+    return [];
+  }
+  const lockPath = path.join(scan.root, LOCKFILE);
+  const lock = existsSync(lockPath)
+    ? Result.try(() =>
+        parseLockfile(Bun.JSONC.parse(readFileSync(lockPath, "utf-8"))),
+      ).unwrapOr(undefined)
+    : undefined;
+  if (lock === undefined) {
+    return [
+      `The desktop Rust jobs load installed packages, but ${LOCKFILE} is missing or does not parse, so this check cannot tell what they resolve to.\n` +
+        `    Fix: restore ${LOCKFILE}.`,
+    ];
+  }
+  const closure = packageClosure(lock, [...scan.packages]);
+  if (closure.type === "missing") {
+    return [
+      `${LOCKFILE} installs no ${closure.names.join(", ")}, which the desktop Rust jobs load.\n` +
+        `    Fix: regenerate ${LOCKFILE}.`,
+    ];
+  }
+  const linked = [...closure.closure.workspaceDirectories].toSorted();
+  return linked.length === 0
+    ? []
+    : [
+        `The desktop Rust jobs' lockfile links installed packages they load to workspace ${linked.join(", ")}; the planner compares only lockfile entries there, so an edit to its files would not select the jobs.\n` +
+          `    Fix: import the workspace directly from a file the jobs reach, or drop the link.`,
+      ];
+};
+
+/** The planner selection this check holds to what the gated jobs read. */
+type PlannerLists = {
+  readonly manifestFields: readonly string[];
+  readonly packages: readonly string[];
+  readonly workspaces: Readonly<Record<string, readonly string[]>>;
+  readonly selects: (files: readonly string[]) => boolean;
+};
+
+const PLANNER_LISTS = {
+  manifestFields: DESKTOP_RUST_MANIFEST_FIELDS,
+  packages: DESKTOP_RUST_PACKAGES,
+  workspaces: DESKTOP_RUST_WORKSPACES,
+  selects: desktopRustRequired,
+} satisfies PlannerLists;
+
+/** Bun reads its root settings on every run, so a job that runs Bun reads them. */
+const compareBunSettings = (scan: WorkflowScan): readonly string[] =>
+  scan.runsBun
+    ? INSTALL_SETTINGS.filter((setting) => !scan.selects([setting])).map(
+        (setting) =>
+          `The desktop Rust jobs run Bun, which reads "${setting}" from the checkout root, but the planner does not select them for it.\n` +
+          `    Fix: add it to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}.`,
+      )
+    : [];
+
+const difference = (left: readonly string[], right: readonly string[]) =>
+  left.filter((entry) => !right.includes(entry));
+
+type LoadedList = {
+  readonly loaded: ReadonlySet<string>;
+  readonly listed: readonly string[];
+};
+
+/** What the jobs load must be what the planner compares in the lockfile. */
+const comparePackages = ({
+  loaded: loadedSet,
+  listed,
+}: LoadedList): readonly string[] => {
+  const loaded = [...loadedSet].toSorted();
+  const compared = [...listed].toSorted();
+  if (JSON.stringify(loaded) === JSON.stringify(compared)) {
+    return [];
+  }
+  const replacement = [
+    "export const DESKTOP_RUST_PACKAGES = [",
+    ...loaded.map((name) => `  ${JSON.stringify(name)},`),
+    "] as const;",
+  ].join("\n");
+  return [
+    `The desktop Rust jobs load installed packages the planner does not compare (${JSON.stringify(difference(loaded, compared))}), or it compares installed packages they no longer load (${JSON.stringify(difference(compared, loaded))}), so a lockfile change to one would not select them.\n` +
+      `    Fix: set DESKTOP_RUST_PACKAGES in ${PLANNER_SCRIPT} to:\n${replacement}`,
+  ];
+};
+
+type LoadedWorkspaces = {
+  readonly loaded: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly listed: Readonly<Record<string, readonly string[]>>;
+};
+
+/**
+ * The workspaces the jobs load, and the export subpaths they import from
+ * each, must be those whose bun.lock and package.json entries the planner
+ * compares.
+ */
+const compareWorkspaces = ({
+  loaded,
+  listed,
+}: LoadedWorkspaces): readonly string[] => {
+  const sorted = (entries: Iterable<[string, Iterable<string>]>) =>
+    [...entries]
+      .map(
+        ([directory, subpaths]) =>
+          [directory, [...subpaths].toSorted()] as const,
+      )
+      .toSorted(([left], [right]) => (left < right ? -1 : 1));
+  const actual = sorted(loaded);
+  const compared = sorted(Object.entries(listed));
+  if (JSON.stringify(actual) === JSON.stringify(compared)) {
+    return [];
+  }
+  const replacement = [
+    "export const DESKTOP_RUST_WORKSPACES = {",
+    ...actual.map(
+      ([directory, subpaths]) =>
+        `  ${JSON.stringify(directory)}: ${JSON.stringify(subpaths)},`,
+    ),
+    "} as const;",
+  ].join("\n");
+  return [
+    `The desktop Rust jobs load workspace packages and export subpaths ${JSON.stringify(Object.fromEntries(actual))}, but the planner compares ${JSON.stringify(Object.fromEntries(compared))}, so a lockfile or package.json change to one would not select them.\n` +
+      `    Fix: set DESKTOP_RUST_WORKSPACES in ${PLANNER_SCRIPT} to:\n${replacement}`,
+  ];
+};
+
+/**
  * Everything a gated job runs, followed through scripts, local actions and
  * imports, must select the jobs; none of it may call a package script; and
- * the package.json fields its steps read must be the ones the planner
- * compares.
+ * the package.json fields its steps read and the installed packages it
+ * loads must be the ones the planner compares.
  */
 export const checkDesktopRustWorkflow = (
   root: string,
-  comparedManifestFields: readonly string[] = DESKTOP_RUST_MANIFEST_FIELDS,
+  planner: PlannerLists = PLANNER_LISTS,
 ): readonly string[] => {
   const scan: WorkflowScan = {
     root,
@@ -720,6 +1079,11 @@ export const checkDesktopRustWorkflow = (
     manifestFields: new Set(),
     ...repoPathPatterns(root),
     importsFollowed: new Set(),
+    packages: new Set(),
+    workspaces: new Map(),
+    directoryWorkspaces: new Map(),
+    runsBun: false,
+    selects: planner.selects,
   };
   const workflowText = readFileSync(path.join(root, WORKFLOW), "utf-8");
   const jobs = desktopRustJobs(workflowText);
@@ -750,17 +1114,29 @@ export const checkDesktopRustWorkflow = (
   }
   followReached(scan);
   const read = [...scan.manifestFields].toSorted();
-  const compared = [...comparedManifestFields].toSorted();
+  const compared = [...planner.manifestFields].toSorted();
   if (JSON.stringify(read) !== JSON.stringify(compared)) {
     scan.errors.push(
       `The desktop Rust jobs read package.json fields ${JSON.stringify(read)}, but the planner compares ${JSON.stringify(compared)}.\n` +
         `    Fix: make DESKTOP_RUST_MANIFEST_FIELDS in ${PLANNER_SCRIPT} list exactly the fields they read.`,
     );
   }
-  return scan.errors;
+  return [
+    ...scan.errors,
+    ...comparePackages({ loaded: scan.packages, listed: planner.packages }),
+    ...compareLockLinks(scan),
+    ...compareWorkspaces({
+      loaded: scan.workspaces,
+      listed: planner.workspaces,
+    }),
+    ...compareBunSettings(scan),
+  ];
 };
 
-export const checkDesktopRustInputs = (root: string): readonly string[] => {
+export const checkDesktopRustInputs = (
+  root: string,
+  planner: PlannerLists = PLANNER_LISTS,
+): readonly string[] => {
   const errors: string[] = [];
   const embeds = new Map<string, Embed>();
 
@@ -823,7 +1199,7 @@ export const checkDesktopRustInputs = (root: string): readonly string[] => {
   }
 
   for (const target of [...embeds.keys(), TOOLCHAIN_FILE]) {
-    if (!desktopRustRequired([target])) {
+    if (!planner.selects([target])) {
       errors.push(
         `${PLANNER_SCRIPT} does not select the desktop Rust jobs for "${target}".\n` +
           `    Fix: add the path to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}.`,
@@ -831,7 +1207,7 @@ export const checkDesktopRustInputs = (root: string): readonly string[] => {
     }
   }
 
-  errors.push(...checkDesktopRustWorkflow(root));
+  errors.push(...checkDesktopRustWorkflow(root, planner));
   return errors;
 };
 
@@ -847,7 +1223,7 @@ const main = (): number => {
     return 1;
   }
   console.log(
-    "desktop Rust inputs: OK (every include_str!/include_bytes! embed is a declared input the CI planner selects, and the gated jobs run only paths it selects).",
+    "desktop Rust inputs: OK (every include_str!/include_bytes! embed is a declared input the CI planner selects, and the gated jobs run only paths it selects and load only packages it compares).",
   );
   return 0;
 };

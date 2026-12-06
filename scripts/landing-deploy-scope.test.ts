@@ -15,6 +15,7 @@ import {
   decide,
   LANDING_PACKAGE,
   type Lockfile,
+  packageClosure,
   parseLockfile,
   type Revision,
   workspaceClosure,
@@ -363,3 +364,58 @@ for (const key of [
     });
   });
 }
+
+test("a package closure takes every installed copy of a name and what each resolves to", () => {
+  const lock = lockfile({
+    "@scope/loaded": [
+      "@scope/loaded@1.0.0",
+      "",
+      { dependencies: { shared: "^2.0.0" } },
+      "sha512-scoped",
+    ],
+    "@scope/loaded/shared": ["shared@2.0.0", "", {}, "sha512-shared-2"],
+    "app/@scope/loaded": ["@scope/loaded@0.9.0", "", {}, "sha512-scoped-0"],
+  });
+  const closure = packageClosure(lock, ["@scope/loaded", "styles"]);
+
+  expect(
+    closure.type === "resolved"
+      ? [...closure.closure.packageKeys].toSorted()
+      : closure,
+  ).toEqual([
+    "@scope/loaded",
+    "@scope/loaded/shared",
+    "app/@scope/loaded",
+    "styles",
+  ]);
+  expect(packageClosure(lock, ["styles", "absent"])).toEqual({
+    type: "missing",
+    names: ["absent"],
+  });
+});
+
+test("a workspace closure follows optional peers, and a package closure only required ones", () => {
+  const lock = lockfile({
+    site: [
+      "site@1.0.0",
+      "",
+      {
+        peerDependencies: { styles: "^1.0.0", tooling: ">=1" },
+        optionalPeers: ["tooling"],
+      },
+      "sha512-site",
+    ],
+  });
+
+  expect(
+    [
+      ...(workspaceClosure(lock, LANDING_PACKAGE)?.packageKeys ?? []),
+    ].toSorted(),
+  ).toEqual(["@stll/ui", "site", "styles", "tooling"]);
+  const closure = packageClosure(lock, ["site"]);
+  expect(
+    closure.type === "resolved"
+      ? [...closure.closure.packageKeys].toSorted()
+      : closure,
+  ).toEqual(["site", "styles"]);
+});
