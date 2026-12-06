@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
 
+import { escapeRegExp } from "@stll/text-normalize";
+
+import { SETTING_USER_ID } from "@/api/db/rls";
 import * as schema from "@/api/db/schema";
 
 /**
@@ -194,14 +197,10 @@ describe("chat-derived rows carry the thread's data scope", () => {
   test("owner-only chat tables admit no share in their write policies", () => {
     // What only the owner writes, whoever co-works in the thread: the thread's
     // existence (insert and delete; its updates are guarded column by column
-    // in the database), the history of edited messages, what the owner's
-    // search indexes, and every person's own state.
+    // in the database), what the owner's search indexes, and every person's
+    // own state. Revisions are their writer's own (the test below).
     const OWNER_ONLY_WRITES = new Map<PgTable, string>([
       [schema.chatThreads, "creating and deleting a thread is its owner's"],
-      [
-        schema.chatMessageRevisions,
-        "editing a message is its owner's until edits by others are recorded",
-      ],
       [schema.chatSecrets, "a secret is one person's, in one thread"],
       [
         schema.chatThreadSearchDocuments,
@@ -234,6 +233,36 @@ describe("chat-derived rows carry the thread's data scope", () => {
     );
 
     expect(admitted).toEqual([]);
+  });
+
+  test("a revision is written only under its writer's own name", () => {
+    // A co-worker edits the answers of the turns they sent in a shared
+    // thread, so the revision policies admit shares; each write still binds
+    // the revision's recorded writer to the request's own user.
+    const writerBinding = new RegExp(
+      [
+        "chat_message_revisions\\.created_by\\s*=\\s*\\(\\s*SELECT\\s+current_setting\\(\\s*",
+        escapeRegExp(`'${SETTING_USER_ID}'`),
+        "\\s*,\\s*true\\s*\\)\\s*\\)",
+      ].join(""),
+      "u",
+    );
+    const dialect = new PgDialect();
+    const writes = getTableConfig(schema.chatMessageRevisions).policies.filter(
+      (policy) => policy.for !== "select",
+    );
+    const unbound = writes.flatMap((policy) =>
+      [policy.withCheck, policy.using]
+        .filter((clause) => clause !== undefined)
+        .filter((clause) => !writerBinding.test(dialect.sqlToQuery(clause).sql))
+        .map(() => policy.name),
+    );
+
+    expect(writes.map((policy) => policy.name)).not.toEqual([]);
+    expect(writes.filter((policy) => policy.withCheck === undefined)).toEqual(
+      [],
+    );
+    expect(unbound).toEqual([]);
   });
 
   test("pointer-only exemptions name tables that still reference threads", () => {
