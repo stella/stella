@@ -149,17 +149,72 @@ const OPTIONS_WITH_VALUE = new Set([
 // Options that run a workspace's script rather than the root manifest's.
 const WORKSPACE_OPTIONS = new Set(["--cwd", "--filter", "-F", "--workspaces"]);
 
+const ASSIGNMENT = /^[A-Za-z_]\w*=/u;
+// Commands that run the rest of their words as a command, and their options
+// that take the next word as a value.
+const WRAPPER_VALUE_OPTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  [
+    ["command", new Set<string>()],
+    [
+      "env",
+      new Set(["-C", "-S", "-u", "--chdir", "--split-string", "--unset"]),
+    ],
+    ["exec", new Set(["-a"])],
+    ["nice", new Set(["-n", "--adjustment"])],
+    ["time", new Set(["-f", "-o", "--format", "--output"])],
+  ],
+);
+// `command -v` and `-V` describe a command instead of running it.
+const LOOKUP_OPTIONS = new Set(["-V", "-v"]);
+
+/**
+ * Where the executable starts in a command's words: past variable
+ * assignments and wrappers such as `env`, `exec`, `command`, `time` and
+ * `nice`, with their options. `undefined` when the command runs nothing.
+ */
+const executableIndex = (words: readonly string[]): number | undefined => {
+  let index = 0;
+  for (;;) {
+    while (ASSIGNMENT.test(words[index] ?? "")) {
+      index += 1;
+    }
+    const valueOptions = WRAPPER_VALUE_OPTIONS.get(words[index] ?? "");
+    if (valueOptions === undefined) {
+      return index;
+    }
+    const wrapper = words[index];
+    index += 1;
+    for (
+      let word = words[index];
+      word?.startsWith("-") === true;
+      word = words[index]
+    ) {
+      index += 1;
+      if (word === "--") {
+        break;
+      }
+      if (wrapper === "command" && LOOKUP_OPTIONS.has(word)) {
+        return undefined;
+      }
+      if (valueOptions.has(word)) {
+        index += 1;
+      }
+    }
+  }
+};
+
 /**
  * The root package.json script a `bun` command runs: `bun run <name>` or the
  * `bun <name>` shorthand, after Bun's options. Commands, file paths and
  * workspace runs (`--filter`, `--cwd`) name no root script.
  */
 const rootScriptOf = (words: readonly string[]): string | undefined => {
-  if (words[0] !== "bun") {
+  const start = executableIndex(words);
+  if (start === undefined || words[start] !== "bun") {
     return undefined;
   }
   let viaRun = false;
-  for (let index = 1; index < words.length; index += 1) {
+  for (let index = start + 1; index < words.length; index += 1) {
     const word = words[index] ?? "";
     const option = word.split("=", 1)[0] ?? word;
     if (WORKSPACE_OPTIONS.has(option)) {

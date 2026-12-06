@@ -36,6 +36,7 @@ const SCRIPTS = {
   lint: "oxlint",
   fmt: "prettier --check .",
   x: "echo root x",
+  outer: "CI=1 bun run lint",
 };
 
 type Revision = { workflow: string; manifest: string };
@@ -72,6 +73,10 @@ test("selects the desktop Rust jobs when a script they reach changes", () => {
   expect(reaches("bun run env:check-crate-sources", "env:readers")).toBe(true);
 });
 
+test("reaches a script a root script runs after an assignment", () => {
+  expect(reaches("bun run outer", "lint")).toBe(true);
+});
+
 test.each([
   ["a later line of a multiline step", "echo setup\nbun run lint"],
   ["a chained command", "echo setup && bun run lint"],
@@ -79,6 +84,16 @@ test.each([
   ["a quoted script name", 'bun run "lint"'],
   ["the bun shorthand after options", "bun --silent lint"],
   ["a continued line", "bun run \\\n  lint"],
+  ["a command after an assignment", "CI=1 bun run lint"],
+  ["a command after assignments", "CI=1 FORCE_COLOR=0 bun run lint"],
+  ["env with assignments", "env CI=1 bun run lint"],
+  ["env with options", "env -i -u HOME -C . -- CI=1 bun run lint"],
+  ["exec", "exec bun run lint"],
+  ["exec with a name", "exec -a runner bun run lint"],
+  ["command", "command bun run lint"],
+  ["time", "time -p bun run lint"],
+  ["nice", "nice -n 10 bun run lint"],
+  ["stacked wrappers", "CI=1 exec env FORCE_COLOR=0 nice bun run lint"],
 ])("reaches a script named in %s", (_label, rustRun) => {
   expect(reaches(rustRun, "lint")).toBe(true);
 });
@@ -91,6 +106,7 @@ test.each([
   ["a file", "bun run scripts/lint.ts", "lint"],
   ["a comment", "# bun run lint\necho done", "lint"],
   ["a quoted argument", "echo 'bun run lint'", "lint"],
+  ["a command lookup", "command -v bun run lint", "lint"],
 ] as const)("does not read %s as a root script", (_label, rustRun, script) => {
   expect(reaches(rustRun, script)).toBe(false);
 });
