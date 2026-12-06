@@ -27,7 +27,7 @@ import {
 const FIXTURE_PLANNER = {
   manifestFields: DESKTOP_RUST_MANIFEST_FIELDS,
   packages: [],
-  workspaces: [],
+  workspaces: {},
   selects: desktopRustRequired,
 };
 
@@ -644,7 +644,7 @@ describe("checkDesktopRustInputs", () => {
     );
     const reached = checkDesktopRustWorkflow(root, {
       ...FIXTURE_PLANNER,
-      workspaces: ["@fixture/probe", "fixture-root"],
+      workspaces: { ".": [], "packages/probe": ["."] },
     })
       .map((error) => /reaches "([^"]+)"/u.exec(error)?.[1] ?? error)
       .toSorted();
@@ -707,7 +707,7 @@ describe("checkDesktopRustInputs", () => {
     const planner = {
       ...FIXTURE_PLANNER,
       packages: ["@scope/listed", "listed"],
-      workspaces: ["@stll/api"],
+      workspaces: { "apps/api": [] },
     };
 
     expect(checkDesktopRustWorkflow(root, planner)).toEqual([]);
@@ -761,9 +761,10 @@ describe("checkDesktopRustInputs", () => {
         "apps/api/src/http/status.ts": "export const local = 1;\n",
         "packages/probe/package.json": JSON.stringify({
           name: "@fixture/probe",
-          exports: { ".": "./src/index.ts" },
+          exports: { ".": "./src/index.ts", "./extra": "./src/extra.ts" },
         }),
         "packages/probe/src/index.ts": "export const probe = 1;\n",
+        "packages/probe/src/extra.ts": "export const extra = 1;\n",
       },
       nativeTestInputs: ["src-tauri/**"],
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
@@ -777,30 +778,41 @@ describe("checkDesktopRustInputs", () => {
     const reachedProbe = (errors: readonly string[]) =>
       errors.filter((error) => !error.includes('reaches "packages/probe/'));
 
-    expect(
-      reachedProbe(
-        checkDesktopRustWorkflow(root, {
-          ...FIXTURE_PLANNER,
-          workspaces: ["@fixture/probe", "@stll/api"],
-        }),
-      ),
-    ).toEqual([]);
+    const planner = {
+      ...FIXTURE_PLANNER,
+      workspaces: { "apps/api": [], "packages/probe": ["."] },
+    };
+    expect(reachedProbe(checkDesktopRustWorkflow(root, planner))).toEqual([]);
     const errors = reachedProbe(
       checkDesktopRustWorkflow(root, {
         ...FIXTURE_PLANNER,
-        workspaces: ["@stll/api"],
+        workspaces: { "apps/api": [] },
       }),
     );
     expect(errors).toHaveLength(1);
-    expect(errors.at(0)).toContain('does not compare (["@fixture/probe"])');
+    expect(errors.at(0)).toContain('but the planner compares {"apps/api":[]}');
     expect(errors.at(0)).toContain(
       [
-        "export const DESKTOP_RUST_WORKSPACES = [",
-        '  "@fixture/probe",',
-        '  "@stll/api",',
-        "] as const;",
+        "export const DESKTOP_RUST_WORKSPACES = {",
+        '  "apps/api": [],',
+        '  "packages/probe": ["."],',
+        "} as const;",
       ].join("\n"),
     );
+
+    write(
+      root,
+      SMOKE_SERVER,
+      [
+        'import { probe } from "@fixture/probe";',
+        'import { extra } from "@fixture/probe/extra";',
+        "export const server = [probe, extra];",
+        "",
+      ].join("\n"),
+    );
+    expect(
+      reachedProbe(checkDesktopRustWorkflow(root, planner)).at(0),
+    ).toContain('  "packages/probe": [".","./extra"],');
   });
 
   test("requires the planner to select Bun's root settings when a gated job runs Bun", () => {
@@ -938,8 +950,10 @@ describe("checkDesktopRustInputs", () => {
       `installed packages the planner does not compare (${JSON.stringify(DESKTOP_RUST_PACKAGES)})`,
     );
     expect(errors.at(1)).toContain(
-      `workspace packages the planner does not compare (${JSON.stringify(DESKTOP_RUST_WORKSPACES)})`,
+      `workspace packages and export subpaths ${JSON.stringify(DESKTOP_RUST_WORKSPACES)}, but the planner compares {}`,
     );
-    expect(DESKTOP_RUST_WORKSPACES).toContain("@stll/api-contract");
+    expect(Object.keys(DESKTOP_RUST_WORKSPACES)).toContain(
+      "packages/api-contract",
+    );
   });
 });

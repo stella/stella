@@ -423,7 +423,40 @@ type PackageRevision = {
   lock?: string;
   patchedLock?: boolean;
   patch?: string;
+  /** Workspace manifest overrides, by path. */
+  manifests?: Record<string, string>;
 };
+
+const CONTRACT_MANIFEST = {
+  name: "@fixture/contract",
+  version: "1.0.0",
+  type: "module",
+  exports: { ".": "./src/index.ts" },
+  scripts: { build: "tsc" },
+  dependencies: { loaded: "^1.0.0", unrelated: "^1.0.0" },
+  devDependencies: { tooling: "^1.0.0" },
+};
+
+const WORKSPACE_MANIFESTS: Record<string, string> = {
+  "apps/api/package.json": JSON.stringify({
+    name: "@stll/api",
+    dependencies: {
+      "@fixture/contract": "workspace:*",
+      loaded: "^1.0.0",
+      unrelated: "^1.0.0",
+    },
+  }),
+  "packages/contract/package.json": JSON.stringify(CONTRACT_MANIFEST),
+};
+
+const contractManifest = (overrides: Record<string, unknown>) => ({
+  manifests: {
+    "packages/contract/package.json": JSON.stringify({
+      ...CONTRACT_MANIFEST,
+      ...overrides,
+    }),
+  },
+});
 
 const PATCHED_LOCK = lockText().replace(
   '"packages": {',
@@ -444,11 +477,19 @@ const rustScopeForLock = (
         desktopRustPackagesChanged({
           ...range,
           packages: ["loaded"],
-          workspaces: ["@fixture/contract", "@stll/api"],
+          workspaces: { "apps/api": [], "packages/contract": ["."] },
           read: (revision, file) => {
             const side = revision === range.base ? base : head;
             if (file.startsWith("patches/")) {
               return side.patch ?? "patch";
+            }
+            if (file.endsWith("package.json")) {
+              const manifest =
+                side.manifests?.[file] ?? WORKSPACE_MANIFESTS[file];
+              if (manifest === undefined) {
+                return panic(`unexpected manifest read ${file}`);
+              }
+              return manifest;
             }
             return (
               side.lock ??
@@ -556,13 +597,55 @@ test.each(["bunfig.toml", ".npmrc"])(
   },
 );
 
-test("only an install input consults the desktop Rust package detector", () => {
+const CONTRACT_CHANGE = ["packages/contract/package.json"];
+
+test("a loaded workspace manifest change runs the desktop Rust jobs only when it changes how its modules resolve", () => {
+  for (const overrides of [
+    { exports: { ".": "./dist/index.js" } },
+    { imports: { "#internal": "./src/internal.ts" } },
+    { main: "./dist/index.js" },
+    { type: "commonjs" },
+    { name: "@fixture/renamed" },
+    { dependencies: { loaded: "^1.1.0", unrelated: "^1.0.0" } },
+  ]) {
+    expect(
+      rustScopeForLock({}, contractManifest(overrides), CONTRACT_CHANGE),
+      JSON.stringify(overrides),
+    ).toBe("true");
+  }
+  for (const overrides of [
+    { version: "1.1.0" },
+    { scripts: { build: "tsc -b" } },
+    { exports: { ".": "./src/index.ts", "./extra": "./src/extra.ts" } },
+    { devDependencies: { tooling: "^2.0.0" } },
+    { dependencies: { loaded: "^1.0.0", unrelated: "^2.0.0" } },
+  ]) {
+    expect(
+      rustScopeForLock({}, contractManifest(overrides), CONTRACT_CHANGE),
+      JSON.stringify(overrides),
+    ).toBe("false");
+  }
+});
+
+test("the desktop Rust jobs run when a loaded workspace manifest does not parse", () => {
+  expect(
+    rustScopeForLock(
+      {},
+      { manifests: { "packages/contract/package.json": "{ unclosed" } },
+      CONTRACT_CHANGE,
+    ),
+  ).toBe("true");
+});
+
+test("only an install input or a workspace manifest consults the desktop Rust package detector", () => {
   const consulted: string[] = [];
   for (const file of [
     "bun.lock",
     "package.json",
     "patches/x.patch",
+    "packages/contract/package.json",
     "docs/guide.md",
+    "docs/package.json.md",
   ]) {
     computeChangedFileScope(
       { ...detectorInput("pull_request"), changedFiles: [file] },
@@ -574,7 +657,12 @@ test("only an install input consults the desktop Rust package detector", () => {
       }),
     );
   }
-  expect(consulted).toEqual(["bun.lock", "package.json", "patches/x.patch"]);
+  expect(consulted).toEqual([
+    "bun.lock",
+    "package.json",
+    "patches/x.patch",
+    "packages/contract/package.json",
+  ]);
 });
 
 test("the repository lockfile installs every package the desktop Rust jobs load", () => {
