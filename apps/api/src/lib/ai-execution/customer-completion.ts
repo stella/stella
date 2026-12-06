@@ -743,20 +743,27 @@ export type CompletionSession = {
 };
 
 export const createCompletionSession = (): CompletionSession => {
-  let chosen: Promise<Decided> | null = null;
-  let stopped: FallbackReason | null = null;
+  // Read after each await: another call of the request may stop the
+  // computer while this one waits for the place.
+  const state: {
+    chosen: Promise<Decided> | null;
+    stopped: FallbackReason | null;
+  } = { chosen: null, stopped: null };
   const executions: AIExecutionRecord[] = [];
+  const stoppedPlace = (): Decided | null =>
+    state.stopped === null ? null : { type: "cloud", reason: state.stopped };
   return {
     place: async (choose) => {
-      if (stopped !== null) {
-        return { type: "cloud", reason: stopped };
+      const before = stoppedPlace();
+      if (before !== null) {
+        return before;
       }
-      chosen ??= choose();
-      const decided = await chosen;
-      return stopped === null ? decided : { type: "cloud", reason: stopped };
+      state.chosen ??= choose();
+      const decided = await state.chosen;
+      return stoppedPlace() ?? decided;
     },
     stop: (reason) => {
-      stopped ??= reason;
+      state.stopped ??= reason;
     },
     record: (execution) => {
       executions.push(execution);

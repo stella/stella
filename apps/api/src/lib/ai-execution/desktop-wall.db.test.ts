@@ -304,7 +304,7 @@ const serveComputer = (
         }
         served.add(runId);
         received.push(v.parse(desktopRunnerServerMessageSchema, payload));
-        const sequence = Array.isArray(behaviours) ? behaviours : [behaviours];
+        const sequence = ([] as readonly Behaviour[]).concat(behaviours);
         const behaviour =
           sequence[Math.min(served.size, sequence.length) - 1] ??
           panic("The computer was given no behaviour");
