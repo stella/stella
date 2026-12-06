@@ -111,6 +111,11 @@ export const AcpInitializeResponseSchema = v.object({
           resume: v.nullish(looseRecord),
           list: v.nullish(looseRecord),
           additionalDirectories: v.nullish(looseRecord),
+          /**
+           * Present: the agent takes a system prompt on `session/new`,
+           * `session/load` and `session/resume`, in `append` mode at least.
+           */
+          systemPrompt: v.nullish(looseRecord),
         }),
       ),
     }),
@@ -200,6 +205,44 @@ export const ACP_STOP_REASONS = [
   "refusal",
   "cancelled",
 ] as const;
+type AcpStopReason = (typeof ACP_STOP_REASONS)[number];
+
+export const isAcpStopReason = (reason: string): reason is AcpStopReason =>
+  ACP_STOP_REASONS.some((known) => known === reason);
+
+/**
+ * The session updates stella can take in place of agent messages
+ * (`clientCapabilities.session`): context compaction and notices. Without
+ * them an agent may report either as answer text.
+ */
+export const ACP_CLIENT_SESSION_CAPABILITIES = {
+  compaction: {},
+  notices: {},
+} as const;
+
+export const ACP_COMPACTION_STATUSES = [
+  "in_progress",
+  "completed",
+  "failed",
+  "cancelled",
+] as const;
+
+export const ACP_NOTICE_SEVERITIES = ["info", "warning", "error"] as const;
+type AcpNoticeSeverity = (typeof ACP_NOTICE_SEVERITIES)[number];
+
+export const isAcpNoticeSeverity = (
+  severity: string,
+): severity is AcpNoticeSeverity =>
+  ACP_NOTICE_SEVERITIES.some((known) => known === severity);
+
+/**
+ * stella's instructions as a session's system prompt. Only `append`: an
+ * `override` would replace the agent's own tool and safety guidance.
+ */
+export type AcpSystemPrompt = {
+  mode: "append";
+  content: [{ type: "text"; text: string }];
+};
 
 export const AcpPromptResponseSchema = v.object({
   stopReason: v.string(),
@@ -320,6 +363,21 @@ export const AcpSessionUpdateSchema = v.variant("sessionUpdate", [
   v.object({
     sessionUpdate: v.literal("current_mode_update"),
     currentModeId: v.string(),
+  }),
+  v.object({
+    sessionUpdate: v.literal("compaction_update"),
+    compactionId: v.string(),
+    status: v.string(),
+  }),
+  v.object({
+    sessionUpdate: v.literal("compaction_summary_chunk"),
+    compactionId: v.string(),
+    content: ContentBlock,
+  }),
+  v.object({
+    sessionUpdate: v.literal("notice"),
+    severity: v.string(),
+    title: v.string(),
   }),
 ]);
 export type AcpSessionUpdate = v.InferOutput<typeof AcpSessionUpdateSchema>;
