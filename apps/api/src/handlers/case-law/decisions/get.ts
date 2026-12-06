@@ -15,6 +15,7 @@ import {
   readWholeDecisionHeadnote,
 } from "@stll/case-law-ingestion-core/decision-text";
 import { DECISION_JUDGE_ROLE_RANK } from "@stll/case-law-ingestion-core/judges-consts";
+import { shownDecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import {
   hasUsableAst,
@@ -1102,6 +1103,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       ecli: decision.ecli,
     });
 
+    const shown = shownDecisionIdentifiers(
+      decisionIdentifierProjection(decision.identifiers, decision),
+      decision,
+    );
+
     return withResolvedDecisionBody(
       {
         ...decisionTextCompletionReasons({ type: "eligible" }),
@@ -1115,10 +1121,13 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         caseNumberType: decision.caseNumberType,
         slug: decision.slug,
         ecli: decision.ecli,
-        identifiers: decisionIdentifierProjection(
-          decision.identifiers,
-          decision,
-        ),
+        identifiers: shown.identifiers,
+        ...(shown.identifiersOmitted === 0
+          ? {}
+          : {
+              identifiersOmitted: shown.identifiersOmitted,
+              identifiersOmittedByType: shown.identifiersOmittedByType,
+            }),
         court: decision.court,
         courtId: decision.courtId,
         courtAbbreviation: presentation.courtAbbreviation,

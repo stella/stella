@@ -315,6 +315,7 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "stored_total_last_outcome",
   "stored_total_last_outcome_since",
   "import_snapshot_date",
+  schema.caseLawSources.decisionIdentifierBackfillVersion.name,
 ] as const;
 
 /**
@@ -432,7 +433,10 @@ export const grantedPublicLawColumns = (
         if (
           !installedColumns?.has(column) ||
           (CASE_LAW_DECISION_VIEWS.some((view) => view === relation) &&
-            CASE_LAW_DECISION_PENDING_VIEW_COLUMNS.has(column))
+            CASE_LAW_DECISION_PENDING_VIEW_COLUMNS.has(column)) ||
+          (relation === getTableName(schema.caseLawSources) &&
+            column ===
+              schema.caseLawSources.decisionIdentifierBackfillVersion.name)
         ) {
           return [];
         }

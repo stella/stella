@@ -24,6 +24,7 @@ import {
   planReviewedCitationLabels,
 } from "@/api/scripts/apply-reviewed-citation-labels-plan";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 
 import { CITATION_REVIEW_ORIGIN } from "./consts";
 import { applyCitationReviews, applyDoctrineReviews } from "./reviews";
@@ -67,10 +68,14 @@ describe.skipIf(!enabled)("review text revisions on Postgres", () => {
               ],
               contentHash: "a".repeat(64),
             });
+            const citationKey = citationFixtureKeyOf("fixture-key");
+            if (citationKey === null) {
+              throw new TypeError("Expected a canonical fixture citation key");
+            }
             const citation = {
               id: createSafeId<"caseLawCitation">(),
               citingDecisionId: decisionId,
-              citationKey: "fixture-key",
+              citationKey,
               citationText: "A 12/2020",
               sectionIndex: 0,
               polarity: "negative",

@@ -69,6 +69,7 @@ import {
   unsettledCitationSql,
 } from "@/api/handlers/case-law/citation-resolution-status";
 import { CITATION_SHEET_NUMBER_MAX_LENGTH } from "@/api/handlers/case-law/citation-sheet-number";
+import type { CitationKey } from "@/api/handlers/case-law/citations/decision-references";
 import type { SliceWalkReason } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import {
   AI_CITATION_REVIEW_ORIGINS,
@@ -487,6 +488,11 @@ export const caseLawSources = p.pgTable(
      * is public bookkeeping and kept apart from the sync cursor.
      */
     importSnapshotDate: p.date("import_snapshot_date"),
+    /** Verified completion record for this source's one-shot identifier pass. */
+    decisionIdentifierBackfillVersion: p.varchar(
+      "decision_identifier_backfill_version",
+      { length: 32 },
+    ),
     observationOrder: p
       .bigint("observation_order", { mode: "bigint" })
       .default(0n)
@@ -1026,7 +1032,7 @@ export const caseLawDecisions = p.pgTable(
       .default(DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
       .notNull(),
     /**
-     * `caseNumber` under `bareCitationKey`. A citation's text canonicalizes
+     * The jurisdiction's key for `caseNumber`. A citation's text canonicalizes
      * to the same key, so resolution is an indexed equality join rather than
      * a scan. Null when the case number does not canonicalize, which keeps
      * unresolvable rows out of the join instead of matching on "", and when
@@ -1852,12 +1858,21 @@ export const caseLawDecisionIdentifierBackfills = p.pgTable(
       .notNull()
       .default(CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS),
     cursorId: p.uuid("cursor_id"),
+    citationCursorDecisionId: p.uuid("citation_cursor_decision_id"),
     decisionsScanned: p
       .bigint("decisions_scanned", { mode: "number" })
       .notNull()
       .default(0),
     citationsScanned: p
       .bigint("citations_scanned", { mode: "number" })
+      .notNull()
+      .default(0),
+    firstTypedCitationCount: p
+      .bigint("first_typed_citation_count", { mode: "number" })
+      .notNull()
+      .default(0),
+    lastCompletedFirstTypedCitationCount: p
+      .bigint("last_completed_first_typed_citation_count", { mode: "number" })
       .notNull()
       .default(0),
     completedAt: timestamptz("completed_at"),
@@ -3122,8 +3137,10 @@ export const caseLawCitations = p.pgTable(
       onDelete: "set null",
     }),
     citationText: p.varchar("citation_text", { length: 512 }).notNull(),
-    /** `citationText` under `bareCitationKey`; joins to a decision's own key. */
-    citationKey: p.varchar("citation_key", { length: 128 }),
+    /** The jurisdiction-aware key for `citationText`, used to find its holder. */
+    citationKey: p
+      .varchar("citation_key", { length: 128 })
+      .$type<CitationKey>(),
     /** Typed lookup identity; null only on rows written before its rollout. */
     identifierType: p
       .varchar("identifier_type", { length: 32 })
