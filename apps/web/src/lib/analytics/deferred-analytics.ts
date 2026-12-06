@@ -16,8 +16,7 @@ export type CallSnapshot = {
  * loads does: an explicit timestamp turns off the SDK's clock-skew
  * correction, so a call made while the SDK is ready leaves the time to it.
  */
-export type CaptureTime =
-  { type: "live" } | { type: "replayed"; timestamp: Date };
+type CaptureTime = { type: "live" } | { type: "replayed"; timestamp: Date };
 
 /** The page a call was made on, and whose clock its time comes from. */
 export type CaptureContext = {
