@@ -373,7 +373,10 @@ describe("SSR admission", () => {
       }
       expect(lines).toHaveLength(1);
       clock.advance(10_000);
-      const parsed = lines.map((line) => JSON.parse(line));
+      const parsed = lines.map((line) => {
+        const diagnostic: unknown = JSON.parse(line);
+        return diagnostic;
+      });
       expect(parsed).toEqual([
         {
           severity: "WARNING",
