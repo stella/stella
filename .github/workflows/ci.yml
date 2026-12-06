@@ -6538,6 +6538,12 @@ jobs:
         with:
           bun-version-file: "package.json"
 
+      # The crate fetch above unpacked the cited crates' sources; this script
+      # imports no packages, so it runs before any install.
+      - name: Verify crate environment readers
+        if: matrix.os == 'macos'
+        run: bun run env:check-crate-sources
+
       - name: Install desktop transport smoke dependencies
         if: matrix.os == 'macos'
         uses: $/.github/actions/ci-install

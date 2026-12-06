@@ -178,6 +178,7 @@ export const PLUGIN_FIXTURE_INPUTS = [
   ),
   "$TURBO_ROOT$/scripts/check-rust-test-determinism.ts",
   "$TURBO_ROOT$/scripts/rust-test-determinism-scan.ts",
+  "$TURBO_ROOT$/scripts/rust-source-mask.ts",
   "$TURBO_ROOT$/scripts/check-rust-test-determinism.test.ts",
   "$TURBO_ROOT$/scripts/rust-test-determinism-reviewed-boundaries.json",
   ...DEPENDENCY_CACHE_INPUTS,

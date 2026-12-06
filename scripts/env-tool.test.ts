@@ -1366,7 +1366,7 @@ describe("catalog keys without a reader", () => {
     file: "src/lin.rs",
   } as const;
 
-  type Fixture = { cargoRegistrySource: string; root: string };
+  type Fixture = { root: string };
 
   const withInstalledDependencies = (run: (fixture: Fixture) => void) => {
     const root = mkdtempSync(path.join(tmpdir(), "env-readers-"));
@@ -1389,16 +1389,6 @@ describe("catalog keys without a reader", () => {
         path.join(root, "bun.lock"),
         '{ "packages": { "example-sdk": ["example-sdk@1.2.3"] } }\n',
       );
-      const cargoRegistrySource = path.join(root, "cargo-registry-src");
-      const crateRoot = path.join(cargoRegistrySource, "example-dirs-7.0.0");
-      mkdirSync(path.join(crateRoot, "src"), { recursive: true });
-      writeFileSync(
-        path.join(crateRoot, "src", "lin.rs"),
-        [
-          '// PLANTED_UNREAD_KEY: env::var_os("PLANTED_UNREAD_KEY")',
-          'pub fn state_dir() -> Option<PathBuf> { env::var_os("SDK_READ_KEY").map(PathBuf::from) }',
-        ].join("\n"),
-      );
       mkdirSync(path.join(root, "apps", "desktop", "src-tauri"), {
         recursive: true,
       });
@@ -1412,21 +1402,20 @@ describe("catalog keys without a reader", () => {
           "",
         ].join("\n"),
       );
-      run({ cargoRegistrySource, root });
+      run({ root });
     } finally {
       rmSync(root, { force: true, recursive: true });
     }
   };
 
   const failuresFor = (
-    { cargoRegistrySource, root }: Fixture,
+    { root }: Fixture,
     dependencyReaders: Parameters<
       typeof unreadEnvKeyFailures
     >[0]["dependencyReaders"],
     reads = new Set(["PLANTED_UNREAD_KEY", "READ_KEY"]),
   ) =>
     unreadEnvKeyFailures({
-      cargoRegistrySource,
       dependencyReaders,
       names,
       reads,
@@ -1442,8 +1431,18 @@ describe("catalog keys without a reader", () => {
           new Set(["READ_KEY"]),
         ),
       ).toEqual([
-        "PLANTED_UNREAD_KEY: nothing reads it. Remove it from its schema and scripts/env-catalog.ts, or, when an installed dependency reads it by name, cite that package or crate, its version and file in DEPENDENCY_ENV_READERS.",
+        "PLANTED_UNREAD_KEY: nothing reads it. Remove it from its schema and scripts/env-catalog.ts, or, when an installed dependency reads it by name, cite that package or crate, its version and file in DEPENDENCY_ENV_READERS (scripts/env-dependency-readers.ts).",
       ]);
+    });
+  });
+
+  test("verifies a crate citation by its Cargo.lock pin alone", () => {
+    withInstalledDependencies((fixture) => {
+      expect(
+        failuresFor(fixture, {
+          SDK_READ_KEY: { ...crateReader, file: "src/not-unpacked-here.rs" },
+        }),
+      ).toEqual([]);
     });
   });
 
@@ -1487,28 +1486,9 @@ describe("catalog keys without a reader", () => {
       { ...crateReader, version: "7.0.1" },
       "SDK_READ_KEY: DEPENDENCY_ENV_READERS cites example-dirs@7.0.1, which apps/desktop/src-tauri/Cargo.lock does not lock from crates.io.",
     ],
-    [
-      "a crate file outside the crate",
-      { ...crateReader, file: "../example-dirs-7.0.0/../../bun.lock" },
-      "SDK_READ_KEY: example-dirs@7.0.0 ../example-dirs-7.0.0/../../bun.lock resolves outside the package.",
-    ],
   ])("rejects a dependency reader citing %s", (_label, reader, failure) => {
     withInstalledDependencies((fixture) => {
       expect(failuresFor(fixture, { SDK_READ_KEY: reader })).toEqual([failure]);
-    });
-  });
-
-  test("rejects a cited file that only mentions the name in a comment", () => {
-    withInstalledDependencies((fixture) => {
-      expect(
-        failuresFor(
-          fixture,
-          { PLANTED_UNREAD_KEY: crateReader, SDK_READ_KEY: npmReader },
-          new Set(["READ_KEY"]),
-        ),
-      ).toEqual([
-        "PLANTED_UNREAD_KEY: example-dirs@7.0.0 src/lin.rs does not look it up.",
-      ]);
     });
   });
 
@@ -1533,21 +1513,6 @@ describe("catalog keys without a reader", () => {
         }),
       ).toEqual([
         "SDK_READ_KEY: example-sdk@1.2.3 dist/link.js resolves outside the package.",
-      ]);
-    });
-  });
-
-  test("fails, naming the location, when the crate source is absent", () => {
-    withInstalledDependencies((fixture) => {
-      const cargoRegistrySource = path.join(fixture.root, "no-registry");
-
-      expect(
-        failuresFor(
-          { ...fixture, cargoRegistrySource },
-          { SDK_READ_KEY: crateReader },
-        ),
-      ).toEqual([
-        `SDK_READ_KEY: the source of example-dirs@7.0.0 is not at ${path.join(cargoRegistrySource, "example-dirs-7.0.0")}; run cargo fetch --locked --manifest-path apps/desktop/src-tauri/Cargo.toml.`,
       ]);
     });
   });

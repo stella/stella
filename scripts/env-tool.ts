@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import * as v from "valibot";
@@ -47,8 +47,6 @@ import {
   AMBIENT_ENV_KEYS,
   API_ENV_SCHEMA,
   COLLAB_ENV_SCHEMA,
-  DEPENDENCY_ENV_READERS,
-  type DependencyEnvReader,
   DEPLOYMENT_ENV_KEYS,
   ENV_CATALOG,
   ENV_CREDENTIAL_KIND,
@@ -61,7 +59,13 @@ import {
   TOOLING_ENV_KEYS,
   WEB_ENV_SCHEMA,
 } from "./env-catalog";
-import { maskRustProductionCode } from "./rust-test-determinism-scan";
+import {
+  cratePinFailure,
+  DEPENDENCY_ENV_READERS,
+  type DependencyEnvReader,
+  findRustEnvLookups,
+  isInside,
+} from "./env-dependency-readers";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const API_EXAMPLE_PATH = path.join(REPO_ROOT, "apps/api/.env.example");
@@ -871,6 +875,9 @@ export const findEnvNameMentions = (
   names: ReadonlySet<string>,
 ): ReadonlySet<string> => {
   const reads = new Set<string>();
+  if (![...names].some((name) => text.includes(name))) {
+    return reads;
+  }
   if (!SCRIPT_FILE_PATTERN.test(file)) {
     const named = file.endsWith(".rs")
       ? [...text.matchAll(RUST_ENV_NAME_LITERAL_PATTERN)].map((match) =>
@@ -882,9 +889,6 @@ export const findEnvNameMentions = (
         reads.add(name);
       }
     }
-    return reads;
-  }
-  if (![...names].some((name) => text.includes(name))) {
     return reads;
   }
   const read = (name: string | null | undefined) => {
@@ -980,19 +984,17 @@ const importCandidates = (file: string, specifier: string) => {
 const ENV_SCHEMA_FILE_PATTERN =
   /^apps\/[^/]+\/src\/env(?:-[^/]+)?-schema\.ts$/u;
 
-// Lookups only: a constant or comment naming the key reads nothing.
-const RUST_ENV_LOOKUP_PATTERN =
-  /\b(?:env\s*::\s*var(?:_os)?\s*\(|(?:option_)?env\s*!\s*\()/gu;
-const RUST_ENV_NAME_ARGUMENT_PATTERN = /^\s*"([A-Z][A-Z0-9_]*)"/u;
-
-const findRustEnvLookups = (file: string, text: string) => {
-  const code = maskRustProductionCode(text, file);
-  return [...code.matchAll(RUST_ENV_LOOKUP_PATTERN)].flatMap((match) => {
-    const name = RUST_ENV_NAME_ARGUMENT_PATTERN.exec(
-      text.slice(match.index + match[0].length),
-    )?.[1];
-    return name === undefined ? [] : [name];
-  });
+const findRustLookups = (file: string, text: string) => {
+  const lookups = findRustEnvLookups(text);
+  switch (lookups.type) {
+    case "unparseable":
+      return panic(`cannot parse a test item at ${file}:${lookups.line}`);
+    case "names":
+      return lookups.names;
+    default:
+      lookups satisfies never;
+      return panic("Unknown Rust lookup outcome");
+  }
 };
 
 const findScriptEnvLookups = (
@@ -1103,7 +1105,7 @@ export const findEnvNameReads = ({
   }
   let found: readonly string[];
   if (file.endsWith(".rs")) {
-    found = findRustEnvLookups(file, text);
+    found = findRustLookups(file, text);
   } else if (SCRIPT_FILE_PATTERN.test(file)) {
     found = findScriptEnvLookups(file, text, envModules);
   } else {
@@ -1128,24 +1130,6 @@ const isEnvReaderSource = (file: string) =>
 
 const ENV_READER_WORKSPACES = ["apps/api", "apps/collab", "apps/web", "."];
 
-/**
- * Where `cargo fetch` unpacks crates.io sources: the one location crate
- * citations are verified against. CI jobs without Rust have no copy, and the
- * check then fails rather than passing unverified.
- */
-export const CARGO_REGISTRY_SOURCE = path.join(
-  process.env["CARGO_HOME"] ?? path.join(homedir(), ".cargo"),
-  "registry",
-  "src",
-  "index.crates.io-1949cf8c6b5b557f",
-);
-
-const CRATES_IO_SOURCE =
-  "registry+https://github.com/rust-lang/crates.io-index";
-
-const isInside = (parent: string, child: string) =>
-  child.startsWith(`${parent}${path.sep}`);
-
 const installedPackageRoot = (root: string, name: string) => {
   const realRoot = realpathSync(root);
   for (const workspace of ENV_READER_WORKSPACES) {
@@ -1160,112 +1144,39 @@ const installedPackageRoot = (root: string, name: string) => {
   return undefined;
 };
 
-const locksCrate = (lockfile: string, crate: string, version: string) =>
-  readFileSync(lockfile, "utf-8")
-    .split("[[package]]")
-    .some(
-      (entry) =>
-        entry.includes(`\nname = "${crate}"\n`) &&
-        entry.includes(`\nversion = "${version}"\n`) &&
-        entry.includes(`\nsource = "${CRATES_IO_SOURCE}"\n`),
-    );
+type NpmEnvReader = Extract<DependencyEnvReader, { type: "npm" }>;
 
-type DependencyEnvReaderFailureOptions = {
-  cargoRegistrySource: string;
+type NpmReaderFailureOptions = {
   name: string;
-  reader: DependencyEnvReader;
+  reader: NpmEnvReader;
   root: string;
 };
 
-/** The cited dependency's verified root, or why it cannot be verified. */
-const citedDependencyRoot = ({
-  cargoRegistrySource,
-  name,
-  reader,
-  root,
-}: DependencyEnvReaderFailureOptions):
-  | { type: "root"; directory: string }
-  | { type: "failure"; failure: string } => {
-  switch (reader.type) {
-    case "npm": {
-      const cited = `${reader.package}@${reader.version}`;
-      const directory = installedPackageRoot(root, reader.package);
-      if (directory === undefined) {
-        return {
-          type: "failure",
-          failure: `${name}: DEPENDENCY_ENV_READERS cites ${reader.package}, which this checkout does not install.`,
-        };
-      }
-      const manifest = v.safeParse(
-        v.object({ name: v.string(), version: v.string() }),
-        JSON.parse(readFileSync(path.join(directory, "package.json"), "utf-8")),
-      );
-      const installed = manifest.success
-        ? `${manifest.output.name}@${manifest.output.version}`
-        : "an unversioned copy";
-      const locked = readFileSync(
-        path.join(root, "bun.lock"),
-        "utf-8",
-      ).includes(`"${cited}"`);
-      return installed === cited && locked
-        ? { type: "root", directory }
-        : {
-            type: "failure",
-            failure: `${name}: DEPENDENCY_ENV_READERS cites ${cited}, but this checkout installs ${installed}.`,
-          };
-    }
-    case "crate": {
-      const cited = `${reader.crate}@${reader.version}`;
-      const lockfile = path.join(root, reader.lockfile);
-      if (
-        !existsSync(lockfile) ||
-        !locksCrate(lockfile, reader.crate, reader.version)
-      ) {
-        return {
-          type: "failure",
-          failure: `${name}: DEPENDENCY_ENV_READERS cites ${cited}, which ${reader.lockfile} does not lock from crates.io.`,
-        };
-      }
-      const directory = path.join(
-        cargoRegistrySource,
-        `${reader.crate}-${reader.version}`,
-      );
-      if (!existsSync(directory)) {
-        const manifest = path.posix.join(
-          path.posix.dirname(reader.lockfile),
-          "Cargo.toml",
-        );
-        return {
-          type: "failure",
-          failure: `${name}: the source of ${cited} is not at ${directory}; run cargo fetch --locked --manifest-path ${manifest}.`,
-        };
-      }
-      return { type: "root", directory: realpathSync(directory) };
-    }
-    default:
-      reader satisfies never;
-      return panic("Unknown dependency environment reader");
+const npmReaderFailure = ({ name, reader, root }: NpmReaderFailureOptions) => {
+  const cited = `${reader.package}@${reader.version}`;
+  const packageRoot = installedPackageRoot(root, reader.package);
+  if (packageRoot === undefined) {
+    return `${name}: DEPENDENCY_ENV_READERS cites ${reader.package}, which this checkout does not install.`;
   }
-};
-
-const dependencyEnvReaderFailure = (
-  options: DependencyEnvReaderFailureOptions,
-) => {
-  const { name, reader } = options;
-  const dependency = citedDependencyRoot(options);
-  if (dependency.type === "failure") {
-    return dependency.failure;
+  const manifest = v.safeParse(
+    v.object({ name: v.string(), version: v.string() }),
+    JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf-8")),
+  );
+  const installed = manifest.success
+    ? `${manifest.output.name}@${manifest.output.version}`
+    : "an unversioned copy";
+  if (
+    installed !== cited ||
+    !readFileSync(path.join(root, "bun.lock"), "utf-8").includes(`"${cited}"`)
+  ) {
+    return `${name}: DEPENDENCY_ENV_READERS cites ${cited}, but this checkout installs ${installed}.`;
   }
-  const cited =
-    reader.type === "npm"
-      ? `${reader.package}@${reader.version}`
-      : `${reader.crate}@${reader.version}`;
-  const file = path.join(dependency.directory, reader.file);
+  const file = path.join(packageRoot, reader.file);
   if (!existsSync(file)) {
     return `${name}: ${cited} has no ${reader.file}.`;
   }
   const resolved = realpathSync(file);
-  if (!isInside(dependency.directory, resolved)) {
+  if (!isInside(packageRoot, resolved)) {
     return `${name}: ${cited} ${reader.file} resolves outside the package.`;
   }
   return findEnvNameReads({
@@ -1278,8 +1189,34 @@ const dependencyEnvReaderFailure = (
     : `${name}: ${cited} ${reader.file} does not look it up.`;
 };
 
+type DependencyEnvReaderFailureOptions = {
+  name: string;
+  reader: DependencyEnvReader;
+  root: string;
+};
+
+/**
+ * An npm citation is verified against the install; a crate citation against
+ * its Cargo.lock pin only, since crate sources exist only where `cargo fetch`
+ * ran (`env:check-crate-sources` reads them there).
+ */
+const dependencyEnvReaderFailure = ({
+  name,
+  reader,
+  root,
+}: DependencyEnvReaderFailureOptions) => {
+  switch (reader.type) {
+    case "npm":
+      return npmReaderFailure({ name, reader, root });
+    case "crate":
+      return cratePinFailure({ name, reader, root });
+    default:
+      reader satisfies never;
+      return panic("Unknown dependency environment reader");
+  }
+};
+
 type UnreadEnvKeyFailuresOptions = {
-  cargoRegistrySource: string;
   dependencyReaders: Readonly<Record<string, DependencyEnvReader>>;
   names: ReadonlySet<string>;
   reads: ReadonlySet<string>;
@@ -1292,7 +1229,6 @@ type UnreadEnvKeyFailuresOptions = {
  * configures nothing.
  */
 export const unreadEnvKeyFailures = ({
-  cargoRegistrySource,
   dependencyReaders,
   names,
   reads,
@@ -1304,18 +1240,13 @@ export const unreadEnvKeyFailures = ({
     if (reader !== undefined) {
       const failure = reads.has(name)
         ? `${name}: stella reads it by name; drop its DEPENDENCY_ENV_READERS entry.`
-        : dependencyEnvReaderFailure({
-            cargoRegistrySource,
-            name,
-            reader,
-            root,
-          });
+        : dependencyEnvReaderFailure({ name, reader, root });
       if (failure !== undefined) {
         failures.push(failure);
       }
     } else if (!reads.has(name)) {
       failures.push(
-        `${name}: nothing reads it. Remove it from its schema and scripts/env-catalog.ts, or, when an installed dependency reads it by name, cite that package or crate, its version and file in DEPENDENCY_ENV_READERS.`,
+        `${name}: nothing reads it. Remove it from its schema and scripts/env-catalog.ts, or, when an installed dependency reads it by name, cite that package or crate, its version and file in DEPENDENCY_ENV_READERS (scripts/env-dependency-readers.ts).`,
       );
     }
   }
@@ -1365,7 +1296,6 @@ const auditEnvironment = async () => {
     }
   }
   const unread = unreadEnvKeyFailures({
-    cargoRegistrySource: CARGO_REGISTRY_SOURCE,
     dependencyReaders: DEPENDENCY_ENV_READERS,
     names: schemaKeys,
     reads,
