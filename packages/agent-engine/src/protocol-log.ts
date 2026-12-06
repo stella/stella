@@ -992,6 +992,24 @@ const ACP_SESSION_UPDATES = {
     title: SIZE,
     description: SIZE,
   },
+  subagent_update: {
+    sessionId: IDENTIFIER,
+    title: SIZE,
+    description: SIZE,
+    capabilities: SIZE,
+    state: SIZE,
+    cwd: SIZE,
+    additionalDirectories: SIZE,
+  },
+  session_message: {
+    messageId: IDENTIFIER,
+    senderSessionId: IDENTIFIER,
+    recipientSessionId: IDENTIFIER,
+    senderMessageId: IDENTIFIER,
+    recipientMessageId: IDENTIFIER,
+    content: SIZE,
+  },
+  session_message_chunk: { messageId: IDENTIFIER, content: SIZE },
 } as const satisfies Record<string, Fields>;
 
 const ACP_SESSION = { sessionId: IDENTIFIER } as const;

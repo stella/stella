@@ -739,3 +739,127 @@ describe("AcpTurnSession stop reasons, compaction and notices", () => {
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
 });
+
+describe("AcpTurnSession child sessions", () => {
+  const childSession = () => {
+    const { client } = createFakeClient();
+    const session = new AcpTurnSession({
+      gracePeriodMs: 200,
+      detached: (p) => {
+        void p;
+      },
+      displayName: "Fake agent",
+      mcpNames: { stella: "stella", others: [] },
+      policy: { approvals: "auto", network: "open", fs: "workspace" },
+      workspaceDir: "/tmp/chat",
+      unreadablePaths: [],
+      onPromptError: () => undefined,
+    });
+    session.attach(client);
+    const send = (sessionId: string, update: Record<string, unknown>) => {
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId,
+        update,
+      });
+    };
+    const toolCall = (sessionId: string, toolCallId: string) => {
+      send(sessionId, {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title: "Search",
+        kind: "search",
+        status: "in_progress",
+      });
+    };
+    return { session, send, toolCall };
+  };
+
+  const started = (events: readonly HarnessEvent[]) =>
+    events.flatMap((event) =>
+      event.type === "tool.started"
+        ? [{ id: event.toolCall.id, parentCallId: event.toolCall.parentCallId }]
+        : [],
+    );
+
+  test("a child announced while the session's history replays is not the turn's", async () => {
+    const { session, send, toolCall } = childSession();
+    session.loading("sess-main");
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-old",
+      state: { state: "running" },
+    });
+    toolCall("child-old", "replayed");
+    session.loaded();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    toolCall("child-old", "live");
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(started(events)).toEqual([]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a child's own child shows under the child's step, a child is never moved to another parent, and the turn's end closes open steps", async () => {
+    const { session, send, toolCall } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-b",
+    });
+    send("child-a", {
+      sessionUpdate: "subagent_update",
+      sessionId: "grandchild",
+      state: { state: "running" },
+    });
+    // child-b cannot claim child-a's child, nor announce the main session.
+    send("child-b", {
+      sessionUpdate: "subagent_update",
+      sessionId: "grandchild",
+    });
+    send("child-b", {
+      sessionUpdate: "subagent_update",
+      sessionId: "sess-main",
+    });
+    toolCall("grandchild", "call-1");
+    // The same call id in another session is another call.
+    toolCall("sess-main", "call-1");
+    // Only the session that announced a child reports its state.
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "grandchild",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    send("child-a", {
+      sessionUpdate: "subagent_update",
+      sessionId: "grandchild",
+      state: { state: "idle", stopReason: "error" },
+    });
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(started(events)).toEqual([
+      { id: "child-a:subagent:1", parentCallId: undefined },
+      { id: "grandchild:subagent:2", parentCallId: "child-a:subagent:1" },
+      { id: "grandchild:call-1", parentCallId: "grandchild:subagent:2" },
+      { id: "call-1", parentCallId: undefined },
+    ]);
+    expect(
+      events.flatMap((event) =>
+        event.type === "tool.completed"
+          ? [[event.toolCall.id, event.result.status]]
+          : [],
+      ),
+    ).toEqual([
+      ["grandchild:subagent:2", "failed"],
+      ["grandchild:call-1", "cancelled"],
+      ["call-1", "cancelled"],
+      ["child-a:subagent:1", "cancelled"],
+    ]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+});

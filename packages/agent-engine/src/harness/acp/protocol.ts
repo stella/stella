@@ -220,6 +220,29 @@ export const ACP_CLIENT_SESSION_CAPABILITIES = {
   notices: {},
 } as const;
 
+/**
+ * stella reads the child sessions an agent exposes for its subagents
+ * (`clientCapabilities.subagents`): their steps show under the subagent's
+ * own step. Without it an agent reports a subagent's work through the
+ * parent session, if at all.
+ */
+export const ACP_CLIENT_SUBAGENT_CAPABILITIES = {} as const;
+
+/**
+ * The foreground states a child session reports. Any other value is kept
+ * as not known: it never ends the subagent's step.
+ */
+const ACP_SUBAGENT_STATES = [
+  "running",
+  "requires_action",
+  "idle",
+  "unknown",
+] as const;
+export type AcpSubagentState = (typeof ACP_SUBAGENT_STATES)[number];
+
+export const isAcpSubagentState = (state: string): state is AcpSubagentState =>
+  ACP_SUBAGENT_STATES.some((known) => known === state);
+
 export const ACP_COMPACTION_STATUSES = [
   "in_progress",
   "completed",
@@ -264,6 +287,16 @@ export const acpBlockText = (block: AcpContentBlock): string | null => {
   const text: unknown = Reflect.get(block, "text");
   return block.type === "text" && typeof text === "string" ? text : null;
 };
+
+/** The text of every readable text block in `entries`, in order. */
+export const acpEntriesText = (entries: readonly unknown[]): string =>
+  entries
+    .flatMap((entry) => {
+      const block = v.safeParse(ContentBlock, entry);
+      const text = block.success ? acpBlockText(block.output) : null;
+      return text === null ? [] : [text];
+    })
+    .join("");
 
 export const ACP_TOOL_KINDS = [
   "read",
@@ -378,6 +411,37 @@ export const AcpSessionUpdateSchema = v.variant("sessionUpdate", [
     sessionUpdate: v.literal("notice"),
     severity: v.string(),
     title: v.string(),
+  }),
+  /**
+   * The session this update arrives on created the child `sessionId` (the
+   * first update for it) or patches what it said about the child. Only
+   * sent to a client that advertised `subagents`.
+   */
+  v.object({
+    sessionUpdate: v.literal("subagent_update"),
+    sessionId: v.pipe(v.string(), v.nonEmpty()),
+    title: v.nullish(v.string()),
+    description: v.nullish(v.string()),
+    state: v.nullish(
+      v.object({ state: v.string(), stopReason: v.nullish(v.string()) }),
+    ),
+  }),
+  /**
+   * A message one session sent another, as it stands in the transcript of
+   * the session it arrives on. An absent sender is unchanged; `null` clears
+   * it. Content items stella cannot read are skipped.
+   */
+  v.object({
+    sessionUpdate: v.literal("session_message"),
+    messageId: v.string(),
+    senderSessionId: v.nullish(v.string()),
+    content: v.nullish(v.array(v.unknown())),
+  }),
+  /** One more content block of a `session_message`. */
+  v.object({
+    sessionUpdate: v.literal("session_message_chunk"),
+    messageId: v.string(),
+    content: ContentBlock,
   }),
 ]);
 export type AcpSessionUpdate = v.InferOutput<typeof AcpSessionUpdateSchema>;
