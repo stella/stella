@@ -23,7 +23,7 @@ export const registerCitationStorageBoundsChecker = (
   activeCitationStorageBoundsChecker = checker;
 };
 
-export const fitsCitationStorageField = (
+export const checkCitationStorageField = (
   field: CitationStorageField,
   value: string,
 ): boolean => {

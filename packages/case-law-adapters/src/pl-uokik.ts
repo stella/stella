@@ -18,7 +18,7 @@ import {
   ADAPTER_TIMEOUT,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
-import { fitsCitationStorageField } from "@stll/case-law-ingestion-core/citation-storage-bounds-hook";
+import { checkCitationStorageField as fitsCitationStorageField } from "@stll/case-law-ingestion-core/citation-storage-bounds-hook";
 import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
