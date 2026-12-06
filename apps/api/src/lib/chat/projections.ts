@@ -2416,6 +2416,9 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
         v.strictObject({ divisions: v.number(), provisions: v.number() }),
       ),
     ),
+    // Released clients read this flag; it is true exactly when
+    // `outlineOmitted` is set.
+    outlineTruncated: v.optional(v.boolean()),
     resourceName: passthroughId(),
     status: v.string(),
     text: v.nullable(contentText()),

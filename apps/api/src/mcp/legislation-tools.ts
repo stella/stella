@@ -761,6 +761,7 @@ const readStatutePageContext = async ({
     : { outline: [], outlineOmitted: null };
   return {
     ...navigation,
+    outlineTruncated: navigation.outlineOmitted !== null,
     versions: versionsPage.items.map((version) => ({
       amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
       documentId: version.id,
