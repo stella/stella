@@ -109,6 +109,21 @@ test("git merge driver writes merged output on clean merge and leaves ours untou
     const conflict = runMergeDriver({ basePath, oursPath, theirsPath });
     expect(Result.isError(conflict)).toBe(true);
     expect(readFileSync(oursPath, "utf-8")).toBe(conflictOurs);
+
+    // Object-prototype property names must not be silently dropped during validation.
+    writeFileSync(basePath, '{\n  "constructor": "Old"\n}\n');
+    const protoOurs = '{\n  "a": "A",\n  "constructor": "Ours"\n}\n';
+    writeFileSync(oursPath, protoOurs);
+    writeFileSync(theirsPath, '{\n  "b": "B",\n  "constructor": "Theirs"\n}\n');
+    const protoConflict = runMergeDriver({ basePath, oursPath, theirsPath });
+    expect(Result.isError(protoConflict)).toBe(true);
+    if (
+      Result.isError(protoConflict) &&
+      protoConflict.error.type === "conflict"
+    ) {
+      expect(protoConflict.error.keys).toEqual(["constructor"]);
+    }
+    expect(readFileSync(oursPath, "utf-8")).toBe(protoOurs);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

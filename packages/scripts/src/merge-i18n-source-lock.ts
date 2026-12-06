@@ -10,11 +10,8 @@
 
 import { Result } from "better-result";
 import { readFileSync, writeFileSync } from "node:fs";
-import * as v from "valibot";
 
 import { serializeSourceLock, type SourceLock } from "./i18n-check";
-
-const SourceLockSchema = v.record(v.string(), v.string());
 
 export type SourceLockParseFailure = {
   readonly type: "parse";
@@ -53,24 +50,29 @@ export const parseSourceLockJson = (
   if (Result.isError(parsed)) {
     return parsed;
   }
-  if (Array.isArray(parsed.value)) {
+  if (
+    typeof parsed.value !== "object" ||
+    parsed.value === null ||
+    Array.isArray(parsed.value)
+  ) {
     return Result.err({
       type: "parse",
       label,
       message: `${label}: expected a flat JSON object of string values`,
     });
   }
-  const validated = v.safeParse(SourceLockSchema, parsed.value);
-  if (!validated.success) {
-    return Result.err({
-      type: "parse",
-      label,
-      message: `${label}: expected a flat JSON object of string values`,
-    });
+  const entries: [string, string][] = [];
+  for (const [key, entryValue] of Object.entries(parsed.value)) {
+    if (typeof entryValue !== "string") {
+      return Result.err({
+        type: "parse",
+        label,
+        message: `${label}: expected a flat JSON object of string values`,
+      });
+    }
+    entries.push([key, entryValue]);
   }
-  const entries = Object.entries(validated.output).toSorted(([a], [b]) =>
-    compareCodeUnit(a, b),
-  );
+  entries.sort(([a], [b]) => compareCodeUnit(a, b));
   return Result.ok(new Map(entries));
 };
 
