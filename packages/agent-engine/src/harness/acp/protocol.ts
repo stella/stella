@@ -327,6 +327,12 @@ const ToolCallContent = v.variant("type", [
     newText: v.string(),
   }),
   v.object({ type: v.literal("terminal"), terminalId: v.string() }),
+  /**
+   * The call works on another session, such as a subagent's child session
+   * it started or waits on. Only sent to a client that advertised
+   * `subagents`.
+   */
+  v.object({ type: v.literal("session"), sessionId: v.string() }),
 ]);
 export type AcpToolCallContent = v.InferOutput<typeof ToolCallContent>;
 

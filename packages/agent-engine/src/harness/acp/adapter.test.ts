@@ -664,6 +664,7 @@ describe("ACP adapter over a stdio agent", () => {
     expect(
       received().find(({ method }) => method === "initialize")?.params,
     ).toMatchObject({ clientCapabilities: { subagents: {} } });
+    // The subagent's step sits in the call that started it.
     const step = {
       id: `${FAKE_ACP_CHILD_SESSION}:subagent:1`,
       name: HARNESS_TOOL_NAMES.nativeTool,
@@ -671,10 +672,12 @@ describe("ACP adapter over a stdio agent", () => {
         tool: "subagent",
         detail: { kind: "subagent", description: "Reads the leases." },
       },
+      parentCallId: "task-1",
     };
     expect(
       ofType(events, "tool.started").map(({ toolCall }) => toolCall),
     ).toEqual([
+      expect.objectContaining({ id: "task-1" }),
       step,
       expect.objectContaining({
         id: `${FAKE_ACP_CHILD_SESSION}:call-1`,
@@ -691,8 +694,9 @@ describe("ACP adapter over a stdio agent", () => {
     expect(completed.map(({ toolCall }) => toolCall.id)).toEqual([
       `${FAKE_ACP_CHILD_SESSION}:call-1`,
       step.id,
+      "task-1",
     ]);
-    expect(completed.at(-1)?.result).toMatchObject({
+    expect(completed.at(1)?.result).toMatchObject({
       status: "succeeded",
       localOutput: {
         type: "conversation",

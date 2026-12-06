@@ -276,6 +276,11 @@ type ChildSession = {
   parent: string;
   title: string | null;
   description: string | null;
+  /**
+   * The call of the announcing session that first named this child in its
+   * content (`session`): the call that started it, which its steps sit in.
+   */
+  startedBy: string | null;
   step: SubagentStep | null;
 };
 
@@ -952,6 +957,7 @@ export class AcpTurnSession {
       parent: outer,
       title: null,
       description: null,
+      startedBy: null,
       step: null,
     };
     if (update.title !== undefined) {
@@ -968,9 +974,10 @@ export class AcpTurnSession {
       return;
     }
     switch (state) {
+      // The step opens with the child's first update, not its state: by
+      // then the call that started it has had the chance to name it.
       case "running":
       case "requires_action":
-        this.subagentStep(child);
         return;
       case "idle":
         this.endSubagentStep(
@@ -986,14 +993,46 @@ export class AcpTurnSession {
     }
   }
 
-  /** The child's open step, opened (and its parents' first) if it has none. */
+  /**
+   * The child sessions `call` names in its content that the call's own
+   * session announced: the first call to name one started it. A call of
+   * another session, or a later one, says nothing about where it started.
+   */
+  private linkStartedChildren(call: TrackedCall, of: ChildSession | null) {
+    const session = of === null ? this.sessionId : of.id;
+    for (const entry of call.state.content) {
+      if (entry.type !== "session") {
+        continue;
+      }
+      const child = this.children.get(entry.sessionId);
+      if (child?.parent === session && child.startedBy === null) {
+        child.startedBy = call.state.id;
+      }
+    }
+  }
+
+  /** Where a new step of `child` sits, as `subagentStep` says. */
+  private stepParentOf(child: ChildSession): string | null {
+    const startedBy =
+      child.startedBy === null ? undefined : this.calls.get(child.startedBy);
+    if (startedBy !== undefined) {
+      // A step never sits in a call chat has not been shown.
+      return this.open(startedBy).id;
+    }
+    const parent = this.children.get(child.parent);
+    return parent === undefined ? null : this.subagentStep(parent).call.id;
+  }
+
+  /**
+   * The child's open step, opened if it has none: inside the call that
+   * started it, else inside the step of the session that announced it
+   * (opened first), else on the main thread.
+   */
   private subagentStep(child: ChildSession): SubagentStep {
     if (child.step !== null) {
       return child.step;
     }
-    const parent = this.children.get(child.parent);
-    const parentCallId =
-      parent === undefined ? null : this.subagentStep(parent).call.id;
+    const parentCallId = this.stepParentOf(child);
     this.flushText();
     this.subagentStepCount += 1;
     const call = stepOfSubagent(
@@ -1116,6 +1155,7 @@ export class AcpTurnSession {
     };
     call.state = state;
     this.calls.set(state.id, call);
+    this.linkStartedChildren(call, child);
     // A call opens once it runs: the input an agent streams in while the
     // call is pending is then complete.
     if (state.status !== "pending") {
@@ -1243,6 +1283,7 @@ export class AcpTurnSession {
     };
     call.state = state;
     this.calls.set(state.id, call);
+    this.linkStartedChildren(call, child);
     const optionOf = (kind: string) =>
       request.options.find((option) => option.kind === kind)?.optionId ?? null;
     const answer = (outcome: AcpPermissionOutcome) => {

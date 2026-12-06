@@ -862,4 +862,46 @@ describe("AcpTurnSession child sessions", () => {
     ]);
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
+
+  test("a child's step sits in the call of the announcing session that first named it", async () => {
+    const { session, send, toolCall } = childSession();
+    session.begin("sess-main", { type: "fresh" });
+    const collected = collectEvents(session.turn());
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-a",
+    });
+    send("sess-main", {
+      sessionUpdate: "subagent_update",
+      sessionId: "child-b",
+    });
+    const naming = (sessionId: string, toolCallId: string, child: string) => {
+      send(sessionId, {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title: "Task",
+        kind: "think",
+        status: "pending",
+        content: [{ type: "session", sessionId: child }],
+      });
+    };
+    // child-b did not announce child-a: its call says nothing of it.
+    naming("child-b", "wait-1", "child-a");
+    naming("sess-main", "spawn-1", "child-a");
+    // A later call naming the child (waiting on it) does not move it.
+    naming("sess-main", "wait-2", "child-a");
+    toolCall("child-a", "call-1");
+    session.prompted(Promise.resolve(Result.ok({ stopReason: "end_turn" })));
+    const events = await collected;
+    expect(started(events)).toEqual([
+      { id: "child-b:subagent:1", parentCallId: undefined },
+      // The pending call is shown before a step sits in it.
+      { id: "spawn-1", parentCallId: undefined },
+      { id: "child-a:subagent:2", parentCallId: "spawn-1" },
+      { id: "child-a:call-1", parentCallId: "child-a:subagent:2" },
+      // Calls still pending show as the turn ends them.
+      { id: "child-b:wait-1", parentCallId: "child-b:subagent:1" },
+      { id: "wait-2", parentCallId: undefined },
+    ]);
+  });
 });

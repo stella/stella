@@ -607,6 +607,17 @@ const FAKE_ACP_SCENARIOS = {
         state: { state: "running" },
       },
     },
+    // The call that started the subagent names its session.
+    {
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "task-1",
+        title: "Task",
+        kind: "think",
+        status: "in_progress",
+        content: [{ type: "session", sessionId: FAKE_ACP_CHILD_SESSION }],
+      },
+    },
     {
       update: {
         sessionUpdate: "session_message",
@@ -655,6 +666,13 @@ const FAKE_ACP_SCENARIOS = {
         sessionUpdate: "subagent_update",
         sessionId: FAKE_ACP_CHILD_SESSION,
         state: { state: "idle", stopReason: "end_turn" },
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "task-1",
+        status: "completed",
       },
     },
     text("agent_message_chunk", "The leases end in 2027."),
