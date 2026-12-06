@@ -355,6 +355,9 @@ export type ChatRuntime = ChatActivitySession & {
   /** Answer the latest message again: a regeneration, which the server
    *  takes only for a message it stores. */
   reload: (options?: ChatSendMessageOptions) => Promise<void>;
+  /** Replace the shown messages. A write the server stored, shown without
+   *  reading the thread again, goes through `showSavedChatMessages`, so an
+   *  older thread read never takes it off the page. */
   setMessages: (messages: PersistedChatMessage[]) => void;
   /** Show the thread as the server stores it, after a request the server did
    *  not accept: its messages replace the page's, and the request's error
@@ -1525,6 +1528,20 @@ export const createChatRuntime = ({
     }
   };
 
+  /** Settles once the interrupt submission now running has ended, rejecting
+   *  with its error; joins the answers already waiting on it. */
+  const awaitInterruptSubmission = async (): Promise<void> =>
+    await new Promise((resolve, reject) => {
+      const waiter = interruptSubmissionWaiter ?? {
+        resolutions: [],
+        sawResuming: true,
+      };
+      waiter.sawResuming = true;
+      waiter.resolutions.push({ apply: () => undefined, reject, resolve });
+      interruptSubmissionWaiter = waiter;
+      observeInterruptSubmission(client.getInterruptState());
+    });
+
   const resolveNativeInterrupt = async (
     resolveInterrupt: () => void,
   ): Promise<void> =>
@@ -2119,7 +2136,8 @@ export const createChatRuntime = ({
         try {
           await withBody(options, async () => {
             try {
-              await client.addToolResult({
+              const resumingBefore = client.getInterruptState().resuming;
+              const continued = client.addToolResult({
                 tool: result.tool,
                 toolCallId: result.toolCallId,
                 output: result.output,
@@ -2128,6 +2146,18 @@ export const createChatRuntime = ({
                   ? {}
                   : { errorText: result.errorText }),
               });
+              // A result the turn paused on resolves its interrupt, and
+              // TanStack posts the continuation on its own: the call above
+              // returns before the server answered it. The result is added
+              // once that submission ran, as a continuation the stream posts
+              // is, so a refused one fails this call and its caller can add
+              // the result again.
+              const resumedInterrupt =
+                !resumingBefore && client.getInterruptState().resuming;
+              await continued;
+              if (resumedInterrupt) {
+                await awaitInterruptSubmission();
+              }
               if (
                 operation.rejection !== undefined &&
                 isSettledTurnRefusal(operation.rejection)

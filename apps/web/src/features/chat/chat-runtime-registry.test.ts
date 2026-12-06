@@ -21,7 +21,9 @@ import {
   __resetChatRequestStateForTests,
   acquireChatRuntime,
   currentChatRuntime,
+  showSavedChatMessages,
 } from "@/features/chat/chat-runtime-registry";
+import { nextChatThreadTick } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -52,6 +54,8 @@ const buildThreadData = (
   olderCursor: null,
   contextMatterIds: [],
   lastActivityAt: null,
+  // Each thread read the test builds sets out after the ones before it.
+  readAt: nextChatThreadTick(),
   threadRevision: null,
   activeSkill: null,
   access: { type: "owner" as const, sharing: "private" as const },
@@ -378,6 +382,41 @@ describe("the runtime a surface shows now", () => {
     );
     expect(currentChatRuntime(shown)).toBe(again);
     expect(currentChatRuntime(rebuilt)).toBe(again);
+  });
+
+  test("keeps a stored write it shows over a thread read that set out before it", () => {
+    const queryClient = new QueryClient();
+    const shown = acquireFor(queryClient, buildThreadData());
+    // A read sets out, then the page shows a write the server stored.
+    const older = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:05.000Z",
+      threadRevision: "revision-before-save",
+    });
+    const saved = [
+      {
+        id: assistantMessageId,
+        role: "assistant" as const,
+        parts: [{ type: "text" as const, content: "Saved to the matter." }],
+      },
+    ];
+    showSavedChatMessages(shown, saved);
+
+    // The older read lands on every render without rebuilding the runtime.
+    expect(acquireFor(queryClient, older)).toBe(shown);
+    expect(acquireFor(queryClient, older)).toBe(shown);
+    expect(currentChatRuntime(shown)).toBe(shown);
+    expect(shown.getSnapshot().messages).toEqual(saved);
+
+    // A read that set out after the write rebuilds it as stored.
+    const later = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:06.000Z",
+      messages: saved,
+      threadRevision: "revision-after-save",
+    });
+    const rebuilt = acquireFor(queryClient, later);
+    expect(rebuilt).not.toBe(shown);
+    expect(currentChatRuntime(shown)).toBe(rebuilt);
+    expect(rebuilt.getSnapshot().messages).toEqual(saved);
   });
 });
 

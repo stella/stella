@@ -55,6 +55,7 @@ import {
   matchesChatThread,
   matchesChatThreadAcrossScopes,
   mergeGroupedChatThreadPages,
+  nextChatThreadTick,
 } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
@@ -3326,6 +3327,8 @@ describe("acquireChatRuntime reconcile", () => {
     olderCursor: null,
     contextMatterIds: [],
     lastActivityAt: null,
+    // Each thread read the test builds sets out after the ones before it.
+    readAt: nextChatThreadTick(),
     threadRevision: null,
     activeSkill: null,
     threadExists: true,

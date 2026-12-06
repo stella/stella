@@ -32,8 +32,9 @@ import {
   chatThreadOptions,
   invalidateChatThread,
   invalidateChatThreadLists,
+  nextChatThreadTick,
 } from "./queries";
-import type { ChatThreadFetched } from "./queries";
+import type { ChatThreadFetched, ChatThreadTick } from "./queries";
 
 /**
  * Durable identity of the THREAD a registry entry streams into: org +
@@ -132,6 +133,34 @@ const seedSignalsEqual = (
   left.lastActivityAt === right.lastActivityAt &&
   left.lastMessageId === right.lastMessageId &&
   left.threadRevision === right.threadRevision;
+
+/**
+ * The latest point each registered runtime is known to hold the thread as
+ * stored: the read it was built from, then each stored write the page showed
+ * on it without reading the thread again (`showSavedChatMessages`).
+ */
+const runtimesKnownAt = new WeakMap<ChatRuntime, ChatThreadTick>();
+
+/**
+ * Whether a thread read tells `entry`'s runtime something it does not hold:
+ * it differs from the read the runtime was built from (the seed) and set out
+ * after the runtime last learned of the thread. A read that set out before
+ * that may lack what the runtime shows, so it never rebuilds or replaces it,
+ * and the seed never moves to it; the next read decides.
+ */
+const isNewerThreadRead = ({
+  data,
+  entry,
+  seed,
+}: {
+  data: ChatThreadFetched;
+  entry: ChatRuntimeRegistryEntry;
+  seed: ChatRuntimeSeedSignal;
+}): boolean =>
+  !seedSignalsEqual(entry.seed, seed) &&
+  data.readAt >
+    (runtimesKnownAt.get(entry.runtime) ??
+      panic("A registered chat runtime has no known thread read"));
 
 /**
  * What the stored thread still has open for the member, under the keys a
@@ -383,6 +412,21 @@ export const showStoredChatThread = async (
 };
 
 /**
+ * Show on `runtime` what a write the server stored changed, when the page
+ * shows it without reading the thread again (a draft saved to a matter). A
+ * thread read that set out before this may not hold the write, so it never
+ * rebuilds this runtime from what it read (`isNewerThreadRead`); a read that
+ * sets out later does.
+ */
+export const showSavedChatMessages = (
+  runtime: ChatRuntime,
+  messages: PersistedChatMessage[],
+): void => {
+  runtime.setMessages(messages);
+  runtimesKnownAt.set(runtime, nextChatThreadTick());
+};
+
+/**
  * What became of a new chat's first message, which the page sent before it
  * moved to the chat (`startRouteHandoffMessage`): `sent` once the server took
  * its turn, or stored the message before the request failed; `refused` when
@@ -473,7 +517,7 @@ const findBusyChatRuntimeEntryForThread = ({
     if (entry.threadIdentity !== threadIdentity) {
       continue;
     }
-    const hasAuthoritativeRefresh = !seedSignalsEqual(entry.seed, seed);
+    const hasAuthoritativeRefresh = isNewerThreadRead({ data, entry, seed });
     const disposition = getChatRuntimeReconcileDisposition({
       data,
       hasAuthoritativeRefresh,
@@ -626,9 +670,13 @@ export type AcquireChatRuntimeArgs = {
  *      refetch landing: cached data is still pre-send, the frozen seed
  *      is too, so the runtime — which holds the finished turn
  *      internally — is kept and the transcript never flickers back.
+ *      A read that set out before the runtime last learned of the thread
+ *      (`isNewerThreadRead`: a stored write shown on it since) is kept the
+ *      same way, whatever its signal: it may lack that write.
  *   4. Rebuild: the refetch (or a cross-tab/device background refetch)
- *      delivered messages the exact-key runtime was not built from, or
- *      no entry exists. Build from the CURRENT caller's live getters and
+ *      delivered messages the exact-key runtime was not built from, and set
+ *      out after the runtime last learned of the thread, or no entry
+ *      exists. Build from the CURRENT caller's live getters and
  *      fresh sanitized messages (the pre-registry design rebuilt on
  *      every queryFn run; this is the idle-only equivalent). This is
  *      also forced when an authoritative transcript resolves what the
@@ -659,12 +707,15 @@ export const acquireChatRuntime = ({
   const threadIdentity = chatThreadIdentity({ activeOrganizationId, key });
   const seed = toChatRuntimeSeedSignal(data);
   const existing = chatRuntimeRegistry.get(registryKey);
+  const existingRefreshed =
+    existing !== undefined &&
+    isNewerThreadRead({ data, entry: existing, seed });
   const existingDisposition =
     existing === undefined
       ? null
       : getChatRuntimeReconcileDisposition({
           data,
-          hasAuthoritativeRefresh: !seedSignalsEqual(existing.seed, seed),
+          hasAuthoritativeRefresh: existingRefreshed,
           runtime: existing.runtime,
         });
   // Priority 1: busy runtime under the exact registry key.
@@ -679,7 +730,7 @@ export const acquireChatRuntime = ({
     existingDisposition !== null &&
     acknowledgesRefresh(existingDisposition)
   ) {
-    if (!seedSignalsEqual(existing.seed, seed)) {
+    if (existingRefreshed) {
       advanceAcknowledgedSeed({
         runtime: existing.runtime,
         seed,
@@ -709,12 +760,13 @@ export const acquireChatRuntime = ({
     });
     return busyEntry.runtime;
   }
-  // Priority 3: idle exact-key reattach on an unchanged signal.
+  // Priority 3: idle exact-key reattach on a read that tells the runtime
+  // nothing newer: an unchanged signal, or a read older than what it shows.
   if (
     existing !== undefined &&
     existingDisposition !==
       CHAT_RUNTIME_RECONCILE_DISPOSITION.replaceStaleMemberWait &&
-    seedSignalsEqual(existing.seed, seed)
+    !existingRefreshed
   ) {
     return existing.runtime;
   }
@@ -737,7 +789,7 @@ export const acquireChatRuntime = ({
     if (
       staleKey !== registryKey &&
       entry.threadIdentity === threadIdentity &&
-      !seedSignalsEqual(entry.seed, seed)
+      isNewerThreadRead({ data, entry, seed })
     ) {
       chatRuntimeRegistry.delete(staleKey);
     }
@@ -802,6 +854,7 @@ export const acquireChatRuntime = ({
     );
   }
   builtRuntimes.set(runtime, { key: registryKey, runtime });
+  runtimesKnownAt.set(runtime, data.readAt);
   chatRuntimeRegistry.set(registryKey, {
     runtime,
     seed,
