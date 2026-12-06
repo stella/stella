@@ -8,7 +8,7 @@ import {
   caseLawDecisionAliasMovedIdentities as movedIdentities,
   caseLawDecisions as decisions,
   caseLawDecisionSourceIdentities as identities,
-  caseLawDecisionSupplements as supplements,
+  caseLawDecisionSupplements,
   caseLawHeldDecisionAttachments as attachments,
   caseLawIsirAttachmentRaw as ownership,
   caseLawIsirStruckOffProceedings as fence,
@@ -90,12 +90,12 @@ const noLiveRawReference = (tx: Transaction) =>
     ),
     notExists(
       tx
-        .select({ id: supplements.decisionId })
-        .from(supplements)
+        .select({ id: caseLawDecisionSupplements.decisionId })
+        .from(caseLawDecisionSupplements)
         .where(
           and(
-            rawOwnerOrCanonical(tx, supplements.decisionId),
-            eq(supplements.sourceRawS3Key, ownership.rawKey),
+            rawOwnerOrCanonical(tx, caseLawDecisionSupplements.decisionId),
+            eq(caseLawDecisionSupplements.sourceRawS3Key, ownership.rawKey),
           ),
         ),
     ),
