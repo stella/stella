@@ -26,6 +26,7 @@ import { installRouteEffectProbe } from "@/api/http/route-effect-probe";
 import {
   CASE_LAW_DECISION_PENDING_VIEW_COLUMNS,
   CASE_LAW_DECISION_VIEWS,
+  CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
   caseLawDecisionViewGrantStatement,
   CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
@@ -55,6 +56,7 @@ import {
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
   installPgliteCaseLawSitemapChanges,
+  installPgliteCaseLawSourceAttempts,
   installPgliteCaseLawSourceRedistribution,
   installPgliteChatMessageRevisionsRls,
   installPgliteChatRunLogRls,
@@ -306,6 +308,9 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "reported_total",
   "reported_total_as_of",
   "reported_total_origin",
+  "reported_total_read_at",
+  "reported_total_unreadable_since",
+  "reported_total_error_tag",
   "stored_total",
   "stored_total_as_of",
   "stored_total_attempted_at",
@@ -383,7 +388,10 @@ const CORPUS_PROJECTION_REVISION_TABLE_SQL = quoteSqlIdentifier(
  */
 const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
   new Set(
-    [CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION]
+    [
+      CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
+      CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
+    ]
       .flatMap(publicLawColumnPairs)
       .map(({ relation, column }) => `${relation}.${column}`),
   );
@@ -1053,6 +1061,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCaseLawRankingSignalChanges(db);
   await installPgliteCorpusProjectionDeleteTasks(db);
   await installPgliteCaseLawPopulationCounts(db);
+  await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);
   await installPgliteInvoiceLinks(db);

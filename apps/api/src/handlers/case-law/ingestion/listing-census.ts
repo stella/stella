@@ -402,13 +402,21 @@ export type RunListingCensusOptions = InspectListingCensusOptions & {
   /** The ingestion role protects publisher requests with the source lease. */
   publisherProbeDb?: ScopedDb;
   sleep: (ms: number) => Promise<void>;
+  /**
+   * Read when a slice's count returns. The last slice's time dates the read
+   * of the publisher, apart from the range end the total describes.
+   */
+  clock: () => Date;
 };
 
 type RecordSliceOptions = {
   tx: Transaction;
   adapterKey: string;
   sourceId: SafeId<"caseLawSource">;
+  /** The end of the census range: the day its total describes. */
   asOf: Date;
+  /** When this run read the publisher; orders the total against other reads. */
+  readAt: Date;
   observed: ListingCensusCheckpoint | null;
   next: ListingCensusCheckpoint;
 };
@@ -426,6 +434,7 @@ export const recordSlice = async ({
   asOf,
   next,
   observed,
+  readAt,
   sourceId,
   tx,
 }: RecordSliceOptions): Promise<RecordedSlice> => {
@@ -468,6 +477,7 @@ export const recordSlice = async ({
         total: next.total,
         asOf,
         origin: sourceTotalOriginOf(SOURCE_TOTAL_BASIS.OWN_LISTING),
+        readAt,
       });
       return "completed";
     default: {
@@ -657,6 +667,7 @@ export const runListingCensus = async (
     if (Result.isError(counted)) {
       return counted;
     }
+    const readAt = options.clock();
     const range = {
       fromSlice: checkpoint.fromSlice,
       toSlice: checkpoint.toSlice,
@@ -690,6 +701,7 @@ export const runListingCensus = async (
           adapterKey: adapter.key,
           sourceId: plan.sourceId,
           asOf: plan.asOf,
+          readAt,
           observed: previous,
           next,
         }),

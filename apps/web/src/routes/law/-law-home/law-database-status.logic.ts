@@ -83,10 +83,10 @@ export const caseLawSourcesBehind = (
   sources: readonly CaseLawStatusSource[],
 ): CaseLawSourcesBehind => {
   const tracked = sources.filter(
-    ({ health }) => health !== "disabled" && health !== "snapshot",
+    ({ health }) => health.state !== "disabled" && health.state !== "snapshot",
   );
   const behind = tracked
-    .filter(({ health }) => health !== "current")
+    .filter(({ health }) => health.state !== "current")
     // ISO 8601 UTC instants compare correctly as strings.
     .toSorted(({ lastSyncAt: left }, { lastSyncAt: right }) => {
       if (left === null) {
