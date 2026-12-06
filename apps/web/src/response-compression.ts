@@ -131,14 +131,32 @@ const varies = (headers: Headers, name: string): boolean =>
     .map((member) => member.trim().toLowerCase())
     .some((member) => member === VARY_ANY || member === name) ?? false;
 
+/** Passes each chunk on only once it is proven to be bytes. */
+const bytesOnly = (): TransformStream<unknown, Uint8Array> =>
+  new TransformStream<unknown, Uint8Array>({
+    transform: (chunk, controller) => {
+      if (chunk instanceof Uint8Array) {
+        controller.enqueue(chunk);
+        return;
+      }
+      controller.error(
+        new TypeError(
+          "The response encoder produced a chunk that is not bytes",
+        ),
+      );
+    },
+  });
+
 /**
  * `encoder` as the stream pair a response body pipes through.
  *
  * `@types/node` declares `Duplex.toWeb` with its own `node:stream/web`
  * classes, which the TypeScript DOM library treats as unrelated to the global
- * streams a `Response` uses (their reader signatures differ). The runtime has
- * one implementation: the check proves the pair is the global classes, and
- * the encoder, in byte mode, only ever yields bytes.
+ * streams a `Response` uses (their reader signatures differ), and gives their
+ * chunks no type. The runtime has one implementation: the `instanceof` check
+ * proves the pair is the global classes. The encoder accepts any chunk, so it
+ * stands as a sink of the body's bytes; what it yields is checked chunk by
+ * chunk before it reaches the response.
  */
 const encoderStreams = (
   encoder: Duplex,
@@ -150,7 +168,9 @@ const encoderStreams = (
   ) {
     return panic("Duplex.toWeb returned streams of another implementation");
   }
-  return { readable, writable };
+  const encoded: ReadableStream<unknown> = readable;
+  const input: WritableStream<unknown> = writable;
+  return { readable: encoded.pipeThrough(bytesOnly()), writable: input };
 };
 
 /**
