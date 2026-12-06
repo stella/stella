@@ -167,7 +167,8 @@ type RuleSourceOptions = {
   errors: string[];
 };
 
-const NAMED_IMPORT = /^(import|export) \{ ([^}]+) \} from "([^"]+)";$/u;
+// Parser source comparison normalizes specifiers and removes the padding inside braces.
+const NAMED_IMPORT = /^(import|export) \{([^}]+)\} from "([^"]+)";$/u;
 
 const projectSource = ({
   file,
@@ -261,18 +262,21 @@ const projectSource = ({
       outside.push(line);
       continue;
     }
-    const unowned = bindings.split(", ").filter((binding) => {
-      const identifier = binding.split(" as ").at(0) ?? "";
-      const owner = imports.get(`${specifier}:${identifier}`);
-      if (owner === undefined) {
-        return true;
-      }
-      record(owner, `${declaration} ${binding} from ${specifier}`);
-      return false;
-    });
+    const unowned = bindings
+      .split(",")
+      .map((binding) => binding.trim())
+      .filter((binding) => {
+        const identifier = binding.split(" as ").at(0) ?? "";
+        const owner = imports.get(`${specifier}:${identifier}`);
+        if (owner === undefined) {
+          return true;
+        }
+        record(owner, `${declaration} ${binding} from ${specifier}`);
+        return false;
+      });
     if (unowned.length > 0) {
       outside.push(
-        `${declaration} { ${unowned.join(", ")} } from "${specifier}";`,
+        `${declaration} {${unowned.join(", ")}} from "${specifier}";`,
       );
     }
   }

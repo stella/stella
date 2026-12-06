@@ -2080,6 +2080,7 @@ type RuleFixtureOptions = {
   baselineSources?: readonly string[];
   adapterVersions?: FixtureOptions["versions"];
   independent?: true;
+  ownsImports?: true;
 };
 
 const sharedRuleFixture = ({
@@ -2091,6 +2092,7 @@ const sharedRuleFixture = ({
   baselineSources,
   adapterVersions,
   independent,
+  ownsImports,
 }: RuleFixtureOptions = {}) => {
   const files = fixture({
     adapters: ["A", "B", "C"],
@@ -2113,6 +2115,16 @@ const sharedRuleFixture = ({
           sources: [
             {
               path: SHARED_RULE_FILE,
+              ...(ownsImports === true
+                ? {
+                    imports: [
+                      {
+                        specifier: "./rule-imports",
+                        names: ["prior", "next"],
+                      },
+                    ],
+                  }
+                : {}),
               regions: [
                 {
                   from: "export const helper =",
@@ -2240,6 +2252,59 @@ test("a shared rule replay cannot cover independent parser code in the same file
       head: sharedRuleFixture({ ...changing, adapterVersions: { A: 2, B: 2 } }),
     }),
   ).toEqual([]);
+});
+
+test("scoped import ownership survives normalized specifiers", () => {
+  const sources = ["test-a", "test-b"];
+  const withImports = (
+    files: Map<string, string>,
+    rule: "prior" | "next",
+    other: "neutral" | "unowned",
+  ) => {
+    files.set(
+      `${PARSERS}rule-imports.ts`,
+      [
+        "export const prior = () => 'prior';",
+        "export const next = () => 'next';",
+        "export const neutral = () => 'neutral';",
+        "export const unowned = () => 'unowned';",
+      ].join("\n"),
+    );
+    files.set(
+      SHARED_RULE_FILE,
+      [
+        `import { ${rule} as detector, ${other} as external } from "./rule-imports";`,
+        "export const helper = () => detector();",
+        "export const other = () => external();",
+      ].join("\n"),
+    );
+    return files;
+  };
+  const existing = { ownsImports: true, ruleVersion: 1 } as const;
+  const advanced = { ...existing, ruleVersion: 2, replaySources: sources };
+  const base = withImports(sharedRuleFixture(existing), "prior", "neutral");
+  expect(
+    checkParserVersions({
+      base,
+      head: withImports(sharedRuleFixture(existing), "next", "neutral"),
+    }),
+  ).toContain(
+    `Shared text rule rtf-residue: version 1 must exceed base 1; changed: ${SHARED_RULE_FILE}`,
+  );
+  expect(
+    checkParserVersions({
+      base,
+      head: withImports(sharedRuleFixture(advanced), "next", "neutral"),
+    }),
+  ).toEqual([]);
+  expect(
+    checkParserVersions({
+      base,
+      head: withImports(sharedRuleFixture(advanced), "next", "unowned"),
+    }),
+  ).toContain(
+    `test-a: parser version 1 must exceed base 1; changed: ${SHARED_RULE_FILE}`,
+  );
 });
 
 test("a shared lexer change keeps its independent parser version requirement", () => {
