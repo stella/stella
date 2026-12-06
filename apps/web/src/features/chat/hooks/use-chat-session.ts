@@ -1255,10 +1255,12 @@ export const useChatSession = ({
             const { item } = queued;
             // A step the run waits on the member's approval for is declined,
             // explicitly, as the member's own Deny would: the message goes
-            // to the run instead of that step.
+            // to the run instead of that step. Only the steps it still waits
+            // on once the message is queued: one answered meanwhile (on
+            // another device) is not the run's to hear again.
             // The decision goes first: the run hears it, then the message.
             const declined = Promise.all(
-              localApprovalIds.map(
+              pendingLocalRunApprovalIds(running.getSnapshot().messages).map(
                 async (requestId) =>
                   await running.resolveToolApproval({
                     id: requestId,

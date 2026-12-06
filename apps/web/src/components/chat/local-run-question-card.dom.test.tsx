@@ -47,6 +47,7 @@ const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { invalidateChatThread } = await import("@/features/chat/queries");
 const { toSafeId } = await import("@/lib/safe-id");
+const { detached } = await import("@/lib/detached");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
@@ -424,9 +425,105 @@ const answeredElsewherePage = () => {
   };
 };
 
+const APPROVAL_REQUEST_ID = "00000000-0000-7000-8000-0000000000b9";
+const APPROVAL_CALL_ID = "local:run-1:item_format";
+
+/** A step the run asks the member to approve, beside its running turn. */
+const approvalRequest = (
+  status: "pending" | "resolved" = "pending",
+): ChatLocalRunRequest => ({
+  requestId: APPROVAL_REQUEST_ID,
+  toolCallId: APPROVAL_CALL_ID,
+  status,
+  ask: {
+    kind: "approval",
+    message: "Run the formatter over the draft",
+    reason: null,
+    toolName: "command_execution",
+    input: { command: "format draft.txt" },
+    approvalKind: null,
+    decisions: ["approve", "approve_for_session", "deny"],
+  },
+});
+
+/** The thread while its run, which takes messages mid-turn, waits on the
+ *  member's approval of a step. */
+const approvingPage = () => {
+  const asking = askingPage();
+  return {
+    ...asking,
+    activeTurnSteering: "steerable" as const,
+    messages: asking.messages.map((message) =>
+      message.id === ANSWER_MESSAGE_ID
+        ? {
+            ...message,
+            metadata: {
+              [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: [approvalRequest()],
+            },
+            parts: [{ type: "text", content: "One thing first." }],
+          }
+        : message,
+    ),
+  };
+};
+
+/** The run restating its approval request in `status`. */
+const restatedApproval = (
+  status: "pending" | "resolved",
+): Record<string, unknown> => ({
+  type: "TEXT_MESSAGE_START",
+  messageId: ANSWER_MESSAGE_ID,
+  role: "assistant",
+  timestamp: 20,
+  metadata: {
+    [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: [approvalRequest(status)],
+  },
+});
+
+/** The joined run asks for the approval and goes on waiting for it. */
+const approvingRun: ChatEvents = (runId) => [
+  { type: "RUN_STARTED", runId, threadId: THREAD_ID, timestamp: 1 },
+  {
+    type: "TEXT_MESSAGE_START",
+    messageId: ANSWER_MESSAGE_ID,
+    role: "assistant",
+    timestamp: 2,
+  },
+  {
+    type: "TEXT_MESSAGE_CONTENT",
+    messageId: ANSWER_MESSAGE_ID,
+    delta: "One thing first.",
+    timestamp: 3,
+  },
+  { type: "TEXT_MESSAGE_END", messageId: ANSWER_MESSAGE_ID, timestamp: 4 },
+  {
+    type: "TOOL_CALL_START",
+    toolCallId: APPROVAL_CALL_ID,
+    toolCallName: "command_execution",
+    toolName: "command_execution",
+    timestamp: 5,
+  },
+  {
+    type: "TOOL_CALL_ARGS",
+    toolCallId: APPROVAL_CALL_ID,
+    delta: '{"command":"format draft.txt"}',
+    timestamp: 6,
+  },
+  {
+    type: "TOOL_CALL_END",
+    toolCallId: APPROVAL_CALL_ID,
+    toolCallName: "command_execution",
+    toolName: "command_execution",
+    input: { command: "format draft.txt" },
+    timestamp: 7,
+  },
+  restatedApproval("pending"),
+];
+
 type ThreadPage =
   | ReturnType<typeof askingPage>
   | ReturnType<typeof answeredElsewherePage>
+  | ReturnType<typeof approvingPage>
   | typeof EMPTY_PAGE;
 
 /** The events a chat request streams back, given the run id it names. */
@@ -505,8 +602,18 @@ const answeredRun = (
 
 const serveThread = ({
   page: firstPage = askingPage(),
+  joined = askingRun,
+  held,
 }: {
   page?: ThreadPage;
+  /** What the joined turn's stream replays. */
+  joined?: ChatEvents;
+  /** Answers a request itself, or `null` to leave it to this server. */
+  held?: (
+    method: string,
+    pathname: string,
+    body: () => Promise<Record<string, unknown>>,
+  ) => Promise<Response | null>;
 } = {}) => {
   const encoder = new TextEncoder();
   /** The chat requests the page posted: a send, never a resume. */
@@ -549,6 +656,10 @@ const serveThread = ({
       unexpected.push(`${method} ${url.href}`);
       return Response.json({}, { status: 404 });
     }
+    const answered = await held?.(method, url.pathname, bodyOf);
+    if (answered !== undefined && answered !== null) {
+      return answered;
+    }
     if (
       method === "GET" &&
       url.pathname === `/v1/chat/threads/${THREAD_ID}/messages`
@@ -587,7 +698,7 @@ const serveThread = ({
         new ReadableStream<Uint8Array>({
           start: (controller) => {
             running = { controller, runId: RUN_ID };
-            write(askingRun(RUN_ID));
+            write(joined(RUN_ID));
           },
         }),
         { headers: { "content-type": "text/event-stream" } },
@@ -646,6 +757,8 @@ const serveThread = ({
       page = next;
       revision += 1;
     },
+    /** The run's stream the page joined goes on with `events`. */
+    send: write,
     /** The run's stream the page joined finishes, its question not
      *  answered on it. */
     endStream: () => {
@@ -866,6 +979,85 @@ describe("a local run's question beside its running turn", () => {
       });
     });
     expect(delivery).toBe("not_sent");
+    expect(server.answers).toEqual([]);
+    expect(server.unexpected).toEqual([]);
+  });
+
+  // A message sent while the run waits on approvals declines them, then is
+  // handed to the run. It is queued first; an approval answered elsewhere
+  // while it is queued is not the run's to hear again, and the message goes
+  // to the run at once rather than after the turn.
+  test("a message sent over an approval answered elsewhere meanwhile goes to the run at once", async () => {
+    const queueWrite = Promise.withResolvers<undefined>();
+    const queued: unknown[] = [];
+    const steers: unknown[] = [];
+    const server = serveThread({
+      page: approvingPage(),
+      joined: approvingRun,
+      held: async (method, pathname, body) => {
+        if (method === "POST" && pathname.endsWith("/steer")) {
+          steers.push(await body());
+          return Response.json({ steer: { type: "queued" } });
+        }
+        if (
+          method !== "POST" ||
+          pathname !== `/v1/chat/threads/${THREAD_ID}/queue`
+        ) {
+          return null;
+        }
+        queued.push(await body());
+        await queueWrite.promise;
+        return Response.json({
+          item: {
+            attachmentCount: 0,
+            createdAt: "2026-01-01T00:00:12.000Z",
+            id: "00000000-0000-7000-8000-0000000000c9",
+            position: 1,
+            preview: "Use the short form",
+            revision: 0,
+            runTarget: null,
+            senderUserId: "00000000-0000-7000-8000-00000000aaaa",
+            sendMode: "raw-override",
+          },
+        });
+      },
+    });
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      threadId: THREAD_ID,
+    });
+    // The page asks the member to approve the step.
+    await within(live.view.container).findByRole("button", {
+      name: messages.chat.approval.deny,
+    });
+    await act(async () => {
+      detached(
+        live.session().sendMessage({
+          content: "Use the short form",
+          id: toSafeId<"chatMessage">("00000000-0000-7000-8000-0000000000c8"),
+        }),
+        "local-run-question-card.send",
+      );
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(queued).toHaveLength(1);
+    });
+
+    // The approval is answered on another device while the message is
+    // queued; the run restates it resolved.
+    await act(async () => {
+      server.send([restatedApproval("resolved")]);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      queueWrite.resolve(undefined);
+    });
+
+    await waitFor(() => {
+      expect(steers).toHaveLength(1);
+    });
+    // Nothing answers the step again.
     expect(server.answers).toEqual([]);
     expect(server.unexpected).toEqual([]);
   });

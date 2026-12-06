@@ -1688,9 +1688,9 @@ test("a retry of an answer a thread refresh followed regenerates nothing", async
 
 // Allowing a tool for the rest of the chat stores the grant before the step
 // is approved. A thread read landing in that write may show the step already
-// answered elsewhere and the turn waiting on its next one: the approval then
-// goes to the chat the page shows, which no longer asks it, and no turn goes
-// on where the page does not show it.
+// answered elsewhere and the turn waiting on its next one: the chat the page
+// shows no longer asks that step, so the approval is not sent anywhere, no
+// turn goes on where the page does not show it, and the chat shows no error.
 test("an approval a thread refresh overtakes goes to the chat the page shows", async () => {
   let stored: ThreadResponse = waitingOnFirstSearch;
   const grantWrite = Promise.withResolvers<undefined>();
@@ -1725,6 +1725,16 @@ test("an approval a thread refresh overtakes goes to the chat the page shows", a
   stored = waitingOnNextSearch;
   await refreshThread(client);
   await showsMessage(ui, NEXT_ASK_ID);
+  // Every chat error the page shows from here on, however briefly.
+  let showedError = false;
+  const errors = new MutationObserver(() => {
+    showedError ||= ui.container.textContent.includes(messages.chat.sendError);
+  });
+  errors.observe(ui.container, {
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
   const readsBefore = grantReads;
   await testing.act(async () => {
     grantWrite.resolve(undefined);
@@ -1747,6 +1757,8 @@ test("an approval a thread refresh overtakes goes to the chat the page shows", a
       status: "resolved",
     },
   ]);
+  errors.disconnect();
+  expect(showedError).toBe(false);
   expect(unexpected).toEqual([]);
 });
 
