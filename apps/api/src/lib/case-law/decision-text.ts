@@ -1,2 +1,29 @@
-// parser-output-unchanged: implementation moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-export * from "@stll/case-law-ingestion-core/decision-text";
+// parser-output-unchanged: explicit re-exports preserve the owner and all bindings.
+export {
+  ADAPTERS_DECLARING_ABSENT_TEXT,
+  DECISION_TEXT_FIELD,
+  SOURCE_ABSENT_TEXT,
+  TEXT_ABSENCE_REASON,
+  TEXT_FIELD_TYPE,
+  absentDecisionTextFields,
+  absentTextComparison,
+  absentTextComparisonsFor,
+  absentTextField,
+  checkedDecisionMetadata,
+  presentTextField,
+  preserveStoredTextAfterParseFailure,
+  readDecisionHeadnote,
+  readDecisionKeywords,
+  readDecisionTextMetadata,
+  readStoredDecisionTextAbsence,
+  readTextField,
+  readWholeDecisionHeadnote,
+  sourceTextField,
+  splitStoredDecisionTextMetadata,
+  storeDecisionTextFields,
+  storeTextField,
+  type DecisionHeadnotePreview,
+  type DecisionTextFields,
+  type TextAbsenceReason,
+  type TextField,
+} from "@stll/case-law-ingestion-core/decision-text";

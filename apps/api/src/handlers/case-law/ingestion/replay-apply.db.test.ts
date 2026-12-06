@@ -1297,7 +1297,7 @@ test("replay persists a newly derived reasons role and converges without changin
   await sourceLease.release();
 });
 
-test.each(["r o z h o d o l :", "Body text.\u0000"])(
+test.each(["r o z h o d o l :", "Body text.\u200B"])(
   "sanitized replay reaches a fixed point for %p",
   async (text) => {
     const fixture = await replayConvergenceFixture(text);
