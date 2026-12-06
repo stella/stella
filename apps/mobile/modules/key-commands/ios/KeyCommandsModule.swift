@@ -14,12 +14,15 @@ public class KeyCommandsModule: Module {
   }
 }
 
-/// One shortcut the app declares: what the key is, and the name the iPad's
-/// shortcut overlay shows while ⌘ is held.
+/// One shortcut the app declares: what the key is, the name the iPad's
+/// shortcut overlay shows while ⌘ is held, and whether holding the key down
+/// runs it again and again, as an arrow moving through a list does. A
+/// shortcut that opens, closes or toggles something runs once per press.
 private struct Shortcut {
   let id: String
   let input: String
   let modifiers: UIKeyModifierFlags
+  let repeats: Bool
   let title: String
 }
 
@@ -46,6 +49,7 @@ final class KeyCommandsView: ExpoView {
         discoverabilityTitle: shortcut.title
       )
       command.wantsPriorityOverSystemBehavior = true
+      command.repeatBehavior = shortcut.repeats ? .repeatable : .nonRepeatable
       return command
     }
   }
@@ -105,7 +109,8 @@ final class KeyCommandsView: ExpoView {
       }
       return Shortcut(
         id: id, input: Self.specialInputs[input] ?? input,
-        modifiers: modifiers, title: title)
+        modifiers: modifiers, repeats: command["repeats"] as? Bool ?? false,
+        title: title)
     }
     takeFocusIfFree()
   }

@@ -1,10 +1,8 @@
-import { useHeaderHeight } from "expo-router/react-navigation";
-import { KeyboardAvoidingView, Platform } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { ChatThreadView } from "@/components/chat-thread-view";
-import { screenStyles } from "@/components/empty-state-screen";
 import { EntityDetailSheet } from "@/components/entity-detail-sheet";
+import { KeyboardAvoidingPane } from "@/components/keyboard-avoiding-pane";
 import { MatterEntities } from "@/components/matter-entities";
 import { MatterName } from "@/components/matter-name";
 import { Pane } from "@/components/pane";
@@ -23,16 +21,11 @@ import { useSession } from "@/connection/session-provider";
  */
 export const ThreadPane = ({ thread }: { thread: ThreadSelection }) => {
   const t = useTranslations("chat");
-  const headerHeight = useHeaderHeight();
   const { state } = useSession();
 
   return (
     <Pane title={thread.title ?? t("threadTitle")}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={headerHeight}
-        style={screenStyles.screen}
-      >
+      <KeyboardAvoidingPane>
         {state.status === "signed-in" ? (
           <ChatThreadView
             dictated={undefined}
@@ -43,7 +36,7 @@ export const ThreadPane = ({ thread }: { thread: ThreadSelection }) => {
             threadId={thread.threadId}
           />
         ) : null}
-      </KeyboardAvoidingView>
+      </KeyboardAvoidingPane>
     </Pane>
   );
 };
