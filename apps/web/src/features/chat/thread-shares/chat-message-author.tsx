@@ -1,10 +1,10 @@
 import { useTranslations } from "use-intl";
 
+import { threadPersonName } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import { cn } from "@stll/ui/utils";
 
 import { UserIdentity } from "@/components/user-avatar";
-import { threadPersonName } from "@/features/chat/thread-shares/thread-share-reader.logic";
 
 /**
  * Who sent a member's message in a shared thread, above the message: their

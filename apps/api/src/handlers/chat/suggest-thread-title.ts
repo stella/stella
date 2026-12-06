@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { normalizePersistedChatMessageContent } from "@/api/handlers/chat/chat-message-parts";
 import {
   assertChatThreadScopeMatches,
@@ -17,6 +20,13 @@ import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { aiHandlerError } from "@/api/lib/ai-error";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerTextDeps,
+  generateCustomerText,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -60,11 +70,19 @@ const anonymizedConversationError = () =>
 // the recap uses. Read-only by contract: the only title writer stays
 // `PATCH /threads/:threadId/title`, which owns titleSource stamping, the
 // audit event, and search re-indexing.
+/** Where a title is suggested: the member's computer or the cloud. */
+type SuggestTitleCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps & Partial<Pick<CustomerTextDeps, "generateText">>;
+
 export const createSuggestThreadTitle = ({
   generateTextForTask = generateTanStackTextForTask,
   admit,
+  completionDeps = customerCompletionDeps,
 }: {
   admit?: typeof withActionAdmission;
+  /** The running service's own by default. */
+  completionDeps?: SuggestTitleCompletionDeps;
   /** External model-dispatch boundary; supplied by focused integration tests. */
   generateTextForTask?: typeof generateTanStackTextForTask | undefined;
 } = {}) =>
@@ -213,28 +231,35 @@ export const createSuggestThreadTitle = ({
                 const generated = yield* Result.await(
                   Result.tryPromise({
                     try: async () =>
-                      await generateTextForTask({
-                        userId: modelAdmission.userId,
-                        dataClass: "customer",
-                        abortSignal: actionSignal,
-                        deadlineMs: SUGGEST_TITLE_TIMEOUT_MS,
-                        analytics: aiAnalytics,
-                        caching: resolveCaching({
-                          promptCachingEnabled: checked.promptCachingEnabled,
+                      await generateCustomerText(
+                        {
+                          userId: modelAdmission.userId,
+                          dataClass: "customer",
+                          abortSignal: actionSignal,
+                          deadlineMs: SUGGEST_TITLE_TIMEOUT_MS,
+                          analytics: aiAnalytics,
+                          caching: resolveCaching({
+                            promptCachingEnabled: checked.promptCachingEnabled,
+                            task: "short-text",
+                            scopeKey: checked.threadId,
+                          }),
+                          finishPolicy: TITLE_FINISH_POLICY,
+                          maxOutputTokens: TITLE_MAX_OUTPUT_TOKENS,
+                          organizationId: checked.organizationId,
+                          admission: modelAdmission,
+                          orgAIConfig: checked.orgAIConfig,
+                          managedAIResidency: checked.managedAIResidency,
+                          prompt: buildThreadTitlePrompt(titleMessages),
                           task: "short-text",
-                          scopeKey: checked.threadId,
-                        }),
-                        finishPolicy: TITLE_FINISH_POLICY,
-                        maxOutputTokens: TITLE_MAX_OUTPUT_TOKENS,
-                        organizationId: checked.organizationId,
-                        admission: modelAdmission,
-                        orgAIConfig: checked.orgAIConfig,
-                        managedAIResidency: checked.managedAIResidency,
-                        prompt: buildThreadTitlePrompt(titleMessages),
-                        task: "short-text",
-                        serviceTier: "standard",
-                        tenantWorkspaceIds,
-                      }),
+                          serviceTier: "standard",
+                          tenantWorkspaceIds,
+                        },
+                        {
+                          generateText: async (cloud) =>
+                            await generateTextForTask(cloud),
+                          ...completionDeps(checked.safeDb),
+                        },
+                      ),
                     catch: (error) => {
                       aiAnalytics.captureError(error);
                       return aiHandlerError(error, {
@@ -251,7 +276,7 @@ export const createSuggestThreadTitle = ({
           ),
         );
 
-        const title = cleanGeneratedTitle(text);
+        const title = cleanGeneratedTitle(text.text);
         if (title.length === 0) {
           return Result.err(
             new HandlerError({
@@ -262,7 +287,10 @@ export const createSuggestThreadTitle = ({
           );
         }
 
-        return Result.ok({ title });
+        return Result.ok({
+          title,
+          ranOn: ranOnOf(text.execution),
+        } satisfies OwnedResult<{ title: string }>);
       });
     });
   });

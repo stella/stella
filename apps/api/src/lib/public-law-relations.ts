@@ -120,6 +120,16 @@ export const COLLECTION_OBSERVATION_COLUMN_GRANTS_BY_RELATION = {
 } as const satisfies PublicLawColumnGrantsByRelation;
 
 /**
+ * Expansion release: permit whether a decision's text may be shown, on both
+ * decision views, before a later release grants the column and its reader
+ * requires it. This release neither grants the column nor reads it.
+ */
+export const DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION = {
+  case_law_published_decisions: { text_withdrawn_at: "permitted" },
+  case_law_unredacted_decisions: { text_withdrawn_at: "permitted" },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
  * Expansion release: tolerate these future public census grants without
  * requiring the relation or reading it. Deploy this declaration before the
  * follow-up migration grants the columns and its readers require them.
@@ -487,10 +497,14 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   },
   [CASE_LAW_DECISION_VIEWS[0]]: {
     ...CASE_LAW_DECISION_VIEW_COLUMN_GRANTS,
+    ...DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION.case_law_published_decisions,
     normalized_s3_key: "required",
     source_observed_at: "required",
   },
-  [CASE_LAW_DECISION_VIEWS[1]]: CASE_LAW_DECISION_VIEW_COLUMN_GRANTS,
+  [CASE_LAW_DECISION_VIEWS[1]]: {
+    ...CASE_LAW_DECISION_VIEW_COLUMN_GRANTS,
+    ...DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION.case_law_unredacted_decisions,
+  },
   case_law_collection_bodies: {
     host_decision_id: "required",
     collection_source_id: "required",

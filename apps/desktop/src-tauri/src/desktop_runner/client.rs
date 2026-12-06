@@ -1109,12 +1109,12 @@ fn socket_config() -> WebSocketConfig {
 
 /// The client configuration every `wss` connection uses: the system's
 /// certificate verification, as the desktop's HTTP client does.
-fn tls_connector() -> Result<Connector, String> {
+pub(super) fn tls_connector() -> Result<Connector, String> {
   static CONFIG: OnceLock<Result<Arc<rustls::ClientConfig>, String>> = OnceLock::new();
   CONFIG
     .get_or_init(|| {
       use rustls_platform_verifier::BuilderVerifierExt;
-      let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+      let provider = Arc::new(crate::http_client::tls_provider());
       rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .and_then(BuilderVerifierExt::with_platform_verifier)
