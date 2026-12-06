@@ -6979,6 +6979,9 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(first.statute.matches?.hitCount).toBe(limit + 2);
       const cursor = first.nextCursor;
       expect(cursor).toBeString();
+      if (cursor === null) {
+        return panic("Expected a matches cursor on the first page");
+      }
 
       const second = await query({ query: "valné hromady", cursor });
       expect(
@@ -7005,14 +7008,18 @@ describe("OpenAI-compatible MCP tools", () => {
         createStatuteVersionsPage(),
       );
       const textWindow = await query({});
-      expect(textWindow.nextCursor).toBeString();
+      const textCursor = textWindow.nextCursor;
+      expect(textCursor).toBeString();
+      if (textCursor === null) {
+        return panic("Expected a text window cursor");
+      }
       expect(
         validationEnvelope(
           await handleMcpToolCall({
             args: {
               eli: STATUTE_ELI,
               query: "valné hromady",
-              cursor: textWindow.nextCursor,
+              cursor: textCursor,
             },
             context: createContext(),
             toolName: "read_statute",
