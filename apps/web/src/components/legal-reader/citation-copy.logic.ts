@@ -189,6 +189,9 @@ const insideOuterMarks = (
   return closesWhatItOpens(inner, quotation) ? inner.trim() : null;
 };
 
+/** Punctuation a sentence closes on, after a quotation it carries. */
+const TRAILING_SENTENCE_PUNCTUATION = /[\s.,;:!?…)\]]+$/u;
+
 /**
  * The passage without the source's own outer quotation marks: a selection
  * that starts on the document's opening mark, ends on its closing mark, or
@@ -199,6 +202,13 @@ const insideOuterMarks = (
  */
 const withoutOuterQuotationMarks = (passage: string): string => {
   const text = passage.trim();
+  // `„X“.`: a selection that runs past the closing mark into the sentence's
+  // own punctuation. Czech practice sets that punctuation outside the quote,
+  // so it belongs to the sentence the copy no longer sits in, and goes.
+  const beforeSentencePunctuation = text.replace(
+    TRAILING_SENTENCE_PUNCTUATION,
+    "",
+  );
   const tries = [
     { open: true, close: true },
     { open: true, close: false },
@@ -209,7 +219,11 @@ const withoutOuterQuotationMarks = (passage: string): string => {
       if (quotation.edges === "both" && !(edges.open && edges.close)) {
         continue;
       }
-      const inner = insideOuterMarks(text, quotation, edges);
+      const inner =
+        insideOuterMarks(text, quotation, edges) ??
+        (edges.close && beforeSentencePunctuation !== text
+          ? insideOuterMarks(beforeSentencePunctuation, quotation, edges)
+          : null);
       if (inner !== null) {
         return inner;
       }

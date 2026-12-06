@@ -190,3 +190,33 @@ describe("a passage selected with its own quotation marks is quoted once", () =>
     }
   });
 });
+
+describe("a quotation closed before the sentence's punctuation is quoted once", () => {
+  const marks = quotationMarksFor({ country: null, language: "cs" });
+
+  // Czech practice sets the surrounding sentence's punctuation outside the
+  // closing mark; in a copied citation that sentence is no longer around the
+  // quotation, so its punctuation goes with it.
+  test.each(["„", ""])(
+    "the punctuation after a closing mark goes with the source's marks (opening %p)",
+    (open) => {
+      for (const tail of ["“.", "“,", "“;", "“:", "“)", "“).", "“?"]) {
+        expect(quoteIn(marks, `${open}nabídková cena${tail}`)).toBe(
+          "„nabídková cena“",
+        );
+      }
+    },
+  );
+
+  test("the quotation's own closing punctuation stays inside it", () => {
+    expect(quoteIn(marks, "zadavatel posoudil cenu.")).toBe(
+      "„zadavatel posoudil cenu.“",
+    );
+    expect(quoteIn(marks, "„zadavatel posoudil cenu.“")).toBe(
+      "„zadavatel posoudil cenu.“",
+    );
+    expect(quoteIn(marks, "„zadavatel posoudil cenu.")).toBe(
+      "„zadavatel posoudil cenu.“",
+    );
+  });
+});
