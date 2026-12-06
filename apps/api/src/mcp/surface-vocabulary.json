@@ -172,7 +172,6 @@
       "conflict-checks.list": 1,
       "conflict-checks.review": 1,
       "contacts.business-registries.check": 1,
-      "contacts.business-registries.lookup": 1,
       "contacts.create": 7,
       "contacts.delete": 1,
       "contacts.export": 1,

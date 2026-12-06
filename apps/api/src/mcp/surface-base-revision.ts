@@ -19,12 +19,16 @@ const COMMIT_SHA = /^[0-9a-f]{40}$/u;
 /** What a push names as the commit before a branch that had none. */
 const NO_COMMIT = "0".repeat(40);
 
-/** Where each event that has a base records it in its payload. */
+/**
+ * Where each event that has a base records it in its payload. A merge
+ * group's `base_sha` is not one: it is the queue entry ahead of the group,
+ * and the group also carries that entry's changes (see
+ * `scripts/merge-target-base.sh`).
+ */
 const EVENT_BASE_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
   // A push carries the commit the branch pointed at before it.
   ["push", ["before"]],
   ["pull_request", ["pull_request", "base", "sha"]],
-  ["merge_group", ["merge_group", "base_sha"]],
 ]);
 
 const fieldAt = (payload: unknown, fields: readonly string[]): unknown => {
@@ -87,8 +91,10 @@ export const surfaceBaseRevision = ({
   // ancestor would pass for a base and compare the file with a commit from
   // before an entry was removed, or from before the file existed.
   const fields = EVENT_BASE_FIELDS.get(eventName);
-  // The workflow exports the queue's base for a merge group, and only a
-  // merge group reads it: any other event names its own base.
+  // A merge group is compared with where it left its target branch: the
+  // base the workflow resolves for it when one is handed down, and
+  // otherwise where HEAD left origin/main, below. Only a merge group reads
+  // the exported base: any other event names its own.
   const exported =
     eventName === "merge_group" ? env["MERGE_GROUP_BASE_SHA"] : undefined;
   const named: unknown =
@@ -157,7 +163,9 @@ export const surfaceBaseRevision = ({
  * Otherwise the base is a commit from before, against which nothing would
  * count as added, and the comparison fails. The tested commit being main's
  * own tip is the one case where main says nothing about what came before:
- * the base is then main's earlier state itself.
+ * main's earlier state is then the commit before the tip. Without the file
+ * there, the tip is the commit that adds it; with it, the tip changes a file
+ * that already stood, and is compared with it whatever older base was named.
  */
 export const surfaceFileAtBase = ({
   git,
@@ -168,15 +176,9 @@ export const surfaceFileAtBase = ({
   revision: string;
   path: string;
 }): { ok: true; file: unknown } | { ok: false; problem: string } => {
-  const listed = git(["ls-tree", "--name-only", revision, "--", path]);
-  if (!listed.ok) {
-    return { ok: false, problem: `${revision} cannot be read` };
-  }
-  if (listed.out !== "") {
-    const shown = git(["show", `${revision}:${path}`]);
-    return shown.ok
-      ? { ok: true, file: parsed(shown.out) }
-      : { ok: false, problem: `${path} cannot be read at ${revision}` };
+  const atBase = heldAt(git, revision, path);
+  if (atBase.state !== "absent") {
+    return fileOf(atBase);
   }
   const head = git(["rev-parse", "--verify", "HEAD^{commit}"]);
   const main = git(["rev-parse", "--verify", "origin/main^{commit}"]);
@@ -184,7 +186,17 @@ export const surfaceFileAtBase = ({
     return { ok: false, problem: "origin/main is not in this checkout" };
   }
   if (main.out === head.out) {
-    return { ok: true, file: null };
+    const before = git(["rev-parse", "--verify", "HEAD^^{commit}"]);
+    if (!before.ok) {
+      return {
+        ok: false,
+        problem: "the commit before HEAD is not in this checkout",
+      };
+    }
+    const atBefore = heldAt(git, before.out, path);
+    return atBefore.state === "absent"
+      ? { ok: true, file: null }
+      : fileOf(atBefore);
   }
   // Where the change left main is looked at, so a lookup that fails is a
   // base that cannot be read, not a fork without the file.
@@ -193,15 +205,9 @@ export const surfaceFileAtBase = ({
     return { ok: false, problem: "no merge base with origin/main" };
   }
   if (fork.out !== head.out && fork.out !== revision) {
-    const atFork = git(["ls-tree", "--name-only", fork.out, "--", path]);
-    if (!atFork.ok) {
-      return { ok: false, problem: `${fork.out} cannot be read` };
-    }
-    if (atFork.out !== "") {
-      const shown = git(["show", `${fork.out}:${path}`]);
-      return shown.ok
-        ? { ok: true, file: parsed(shown.out) }
-        : { ok: false, problem: `${path} cannot be read at ${fork.out}` };
+    const atFork = heldAt(git, fork.out, path);
+    if (atFork.state !== "absent") {
+      return fileOf(atFork);
     }
   }
   const onMain = git(["ls-tree", "--name-only", main.out, "--", path]);
@@ -215,5 +221,32 @@ export const surfaceFileAtBase = ({
         problem: `origin/main has ${path} and the base ${revision} does not`,
       };
 };
+
+/** What one commit holds at a path: the file, nothing, or what stopped the read. */
+type Held =
+  | { state: "held"; file: unknown }
+  | { state: "absent" }
+  | { state: "unreadable"; problem: string };
+
+const heldAt = (git: GitRead, commit: string, path: string): Held => {
+  const listed = git(["ls-tree", "--name-only", commit, "--", path]);
+  if (!listed.ok) {
+    return { state: "unreadable", problem: `${commit} cannot be read` };
+  }
+  if (listed.out === "") {
+    return { state: "absent" };
+  }
+  const shown = git(["show", `${commit}:${path}`]);
+  return shown.ok
+    ? { state: "held", file: parsed(shown.out) }
+    : { state: "unreadable", problem: `${path} cannot be read at ${commit}` };
+};
+
+const fileOf = (
+  held: Exclude<Held, { state: "absent" }>,
+): { ok: true; file: unknown } | { ok: false; problem: string } =>
+  held.state === "held"
+    ? { ok: true, file: held.file }
+    : { ok: false, problem: held.problem };
 
 const parsed = (text: string): unknown => JSON.parse(text);

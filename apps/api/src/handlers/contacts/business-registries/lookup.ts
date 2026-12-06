@@ -68,7 +68,7 @@ const facilityOf = (query: LookupQuery): RegistryFacilityFilter | undefined => {
     : undefined;
 };
 
-const querySchema = v.object({
+const querySchema = v.strictObject({
   purpose: v.optional(
     v.pipe(
       v.literal("commercial-register-extract"),

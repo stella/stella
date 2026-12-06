@@ -33,6 +33,7 @@ import {
 
 import {
   CHECK_COUNTERPARTY_PROJECTION,
+  LIST_TEMPLATES_PROJECTION,
   READ_CASE_LAW_DECISION_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { isRecord } from "@/api/lib/type-guards";
@@ -305,6 +306,7 @@ const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
 const PAYLOAD_SCHEMAS_THE_WIRE_LEAVES_OPEN: Readonly<Record<string, unknown>> =
   {
     check_counterparty: CHECK_COUNTERPARTY_PROJECTION,
+    list_templates: LIST_TEMPLATES_PROJECTION,
     read_case_law_decision: READ_CASE_LAW_DECISION_PROJECTION,
   };
 
@@ -542,6 +544,30 @@ describe("MCP deprecated aliases", () => {
       isError: true,
     };
     expect(withDeprecatedOutputAliases("search_guidance", failed)).toBe(failed);
+  });
+
+  test("a full template read serves each field's condition under both names", () => {
+    const structuredContent = {
+      nextCursor: null,
+      templates: [
+        { id: "t1", detail: { fields: [{ path: "a", visible_when: "x" }] } },
+      ],
+    };
+    const served = withDeprecatedOutputAliases("list_templates", {
+      content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+      structuredContent,
+    });
+    expect(served.structuredContent).toEqual({
+      nextCursor: null,
+      templates: [
+        {
+          id: "t1",
+          detail: {
+            fields: [{ path: "a", visible_when: "x", visibleWhen: "x" }],
+          },
+        },
+      ],
+    });
   });
 });
 
