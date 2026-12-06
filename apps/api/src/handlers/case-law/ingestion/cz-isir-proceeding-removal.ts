@@ -2,6 +2,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
 import type { CheckPublisherProceedings } from "@stll/case-law-ingestion-core/ingestion-types";
+import { mapWithConcurrency } from "@stll/concurrency";
 import { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 import { CZ_ISIR_METADATA_KEY } from "@stll/legal-ast/cz-isir-decision";
 import { Temporal } from "@stll/time";
@@ -14,7 +15,7 @@ import {
 } from "@/api/db/schema";
 import { removeHeldAttachmentAtPublisher } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
-import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   isKeyedIsirStrikeOff,
   type KeyedIsirStrikeOff,
@@ -24,6 +25,7 @@ import {
 import { eraseDecisionReconciliationPayloadsTx } from "@/api/lib/legal-search/reconciliation-store";
 import { logger } from "@/api/lib/observability/logger";
 import { deleteS3ObjectWithSignal } from "@/api/lib/s3";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 const REMOVAL_PAGE_LIMIT = 32;
 
@@ -74,8 +76,7 @@ export const czIsirProceedingRemoval =
         strikeOffs: keyed,
       });
       await scopedDb(async (tx) => {
-        // audit: skip — discard retained inputs for exactly the withdrawn proceeding.
-        await tx
+        const removed = await tx
           .delete(caseLawIngestionFailureEvidence)
           .where(
             and(
@@ -85,7 +86,19 @@ export const czIsirProceedingRemoval =
                 keyed,
               ),
             ),
-          );
+          )
+          .returning({
+            identity: caseLawIngestionFailureEvidence.recordIdentity,
+          });
+        await recordSystemAudit(tx, "system:case-law-isir-strike-off", {
+          subject: createSafeId<"systemScriptRun">(),
+          counts: {
+            fencedProceedings: 0,
+            removedEvidence: removed.length,
+            withdrawnAliases: 0,
+            withdrawnIdentities: 0,
+          },
+        });
       });
       await removeStruckOffRecords({
         scopedDb,
@@ -157,68 +170,74 @@ const removeStruckOffRecords = async ({
     fractionalSecondDigits: 3,
   });
   const rawSignal = signal ?? new AbortController().signal;
-  for (const decision of decisions.slice(0, REMOVAL_PAGE_LIMIT)) {
-    signal?.throwIfAborted();
-    if (decision.sourceDocumentId === null) {
-      continue;
-    }
-    // db-await-in-loop: each exact decision takes the removal owner's ordered locks.
-    await beforeRemoval();
-    const outcome = await removeDecision({
-      scopedDb,
-      decisionId: decision.id,
-      evidence: {
-        type: "publisher-absence",
-        absence: "isir-proceeding-strike-off",
-        decisionId: decision.id,
-        sourceId,
-        sourceDocumentId: decision.sourceDocumentId,
-        sourceObservationOrder:
-          decision.sourceObservationOrder?.toString() ?? null,
-        sourceObservedAt: decision.sourceObservedAt?.toISOString() ?? null,
-        observedAt,
-      },
-    });
-    if (outcome.isErr()) {
-      await Promise.reject(outcome.error);
-      return;
-    }
-    if (outcome.value.type === "superseded") {
-      await Promise.reject(
-        new ConcurrentModificationError({
-          message: "ISIR removal candidate changed before erasure",
-        }),
-      );
-      return;
-    }
-    // A pending erasure has a durable accepted claim independent of feed replay.
-  }
-  for (const {
-    sourceDocumentId,
-    sourceRawS3Key,
-    documentBodyS3Key,
-  } of attachments.slice(0, REMOVAL_PAGE_LIMIT)) {
-    signal?.throwIfAborted();
-    // db-await-in-loop: each attachment's retained raw key remains recoverable until erasure succeeds.
-    await beforeRemoval();
-    for (const key of new Set([sourceRawS3Key, documentBodyS3Key])) {
-      if (key !== null) {
-        await deleteRaw(key, rawSignal);
+  await mapWithConcurrency({
+    items: decisions.slice(0, REMOVAL_PAGE_LIMIT),
+    limit: 1,
+    operation: async (decision): Promise<void> => {
+      signal?.throwIfAborted();
+      if (decision.sourceDocumentId === null) {
+        return;
       }
-    }
-    // db-await-in-loop: the retained listing is erased before the attachment key is removed.
-    await scopedDb(
-      async (tx) =>
-        await eraseDecisionReconciliationPayloadsTx(tx, [
-          { sourceId, sourceDocumentId },
-        ]),
-    );
-    await removeHeldAttachmentAtPublisher({
-      scopedDb,
-      sourceId,
+      await beforeRemoval();
+      const outcome = await removeDecision({
+        scopedDb,
+        decisionId: decision.id,
+        evidence: {
+          type: "publisher-absence",
+          absence: "isir-proceeding-strike-off",
+          decisionId: decision.id,
+          sourceId,
+          sourceDocumentId: decision.sourceDocumentId,
+          sourceObservationOrder:
+            decision.sourceObservationOrder?.toString() ?? null,
+          sourceObservedAt: decision.sourceObservedAt?.toISOString() ?? null,
+          observedAt,
+        },
+      });
+      if (outcome.isErr()) {
+        await Promise.reject(outcome.error);
+        return;
+      }
+      if (outcome.value.type === "superseded") {
+        await Promise.reject(
+          new ConcurrentModificationError({
+            message: "ISIR removal candidate changed before erasure",
+          }),
+        );
+        return;
+      }
+      // A pending erasure has a durable accepted claim independent of feed replay.
+    },
+  });
+  await mapWithConcurrency({
+    items: attachments.slice(0, REMOVAL_PAGE_LIMIT),
+    limit: 1,
+    operation: async ({
       sourceDocumentId,
-    });
-  }
+      sourceRawS3Key,
+      documentBodyS3Key,
+    }) => {
+      signal?.throwIfAborted();
+      await beforeRemoval();
+      for (const key of new Set([sourceRawS3Key, documentBodyS3Key])) {
+        if (key !== null) {
+          await deleteRaw(key, rawSignal);
+        }
+      }
+      // The retained listing is erased before the attachment key is removed.
+      await scopedDb(
+        async (tx) =>
+          await eraseDecisionReconciliationPayloadsTx(tx, [
+            { sourceId, sourceDocumentId },
+          ]),
+      );
+      await removeHeldAttachmentAtPublisher({
+        scopedDb,
+        sourceId,
+        sourceDocumentId,
+      });
+    },
+  });
   if (
     decisions.length > REMOVAL_PAGE_LIMIT ||
     attachments.length > REMOVAL_PAGE_LIMIT

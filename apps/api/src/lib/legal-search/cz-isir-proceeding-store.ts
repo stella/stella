@@ -11,11 +11,12 @@ import { CZ_ISIR_METADATA_KEY } from "@stll/legal-ast/cz-isir-decision";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawIsirStruckOffProceedings as fence } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   lockCaseLawProceedingWriter,
   lockCaseLawSourceIngestionLease,
 } from "@/api/lib/db/aggregate-lock";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 const proceedingSchema = v.object({
   fileMark: v.string(),
@@ -63,11 +64,20 @@ export const rememberIsirStrikeOffs = async ({
       );
       return;
     }
-    // audit: skip — the permanent publisher restriction is keyed by its proceeding.
-    await tx
+    const inserted = await tx
       .insert(fence)
       .values(strikeOffs.map((key) => ({ ...key, sourceId })))
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ actionId: fence.actionId });
+    await recordSystemAudit(tx, "system:case-law-isir-strike-off", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: {
+        fencedProceedings: inserted.length,
+        removedEvidence: 0,
+        withdrawnAliases: 0,
+        withdrawnIdentities: 0,
+      },
+    });
   });
 
 type ProceedingLookup = {

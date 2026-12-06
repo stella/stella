@@ -1307,11 +1307,10 @@ if (!databaseUrl || !runPostgresTests) {
           metadata: metadata("KSSCEUL"),
         },
       ]);
-      await db.insert(caseLawDecisionAliases).values([
-        { retiredDecisionId: mirror, canonicalDecisionId: older },
-        { retiredDecisionId: retiredIsir, canonicalDecisionId: host },
-      ]);
+      // The alias trigger requires the retired publisher's identity to have
+      // moved to the canonical row before the alias is registered.
       await db.insert(caseLawDecisionSourceIdentities).values([
+        { decisionId: older, sourceId: otherSource, sourceDocumentId: "903" },
         { decisionId: host, sourceId: otherSource, sourceDocumentId: "905" },
         { decisionId: host, sourceId: registerSource, sourceDocumentId: "907" },
         {
@@ -1319,6 +1318,10 @@ if (!databaseUrl || !runPostgresTests) {
           sourceId: registerSource,
           sourceDocumentId: "alternate-907",
         },
+      ]);
+      await db.insert(caseLawDecisionAliases).values([
+        { retiredDecisionId: mirror, canonicalDecisionId: older },
+        { retiredDecisionId: retiredIsir, canonicalDecisionId: host },
       ]);
       await db.insert(caseLawDecisionAliasMovedIdentities).values({
         retiredDecisionId: retiredIsir,

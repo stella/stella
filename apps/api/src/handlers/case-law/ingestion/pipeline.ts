@@ -2,7 +2,6 @@
 import { panic, Result } from "better-result";
 
 import {
-  ADAPTER_KEYS,
   ADAPTER_TIMEOUT,
   MAX_SYNC_PAGES,
 } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -11,7 +10,10 @@ import {
   PUBLISHER_REQUEST,
   withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  CheckPublisherProceedings,
+  SyncPage,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   type CanaryPublisherPart,
   cooldownOf,
@@ -41,7 +43,6 @@ import { Temporal } from "@stll/time";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import type { caseLawSources } from "@/api/db/schema";
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
-import { czIsirProceedingRemoval } from "@/api/handlers/case-law/ingestion/cz-isir-proceeding-removal";
 import {
   applyDecisionBatch,
   recordIngestionFailures,
@@ -156,6 +157,7 @@ type PipelineInput = {
   onDocumentObservation?: DocumentStageObserver;
   source: typeof caseLawSources.$inferSelect;
   sourceLease: CaseLawSourceIngestionLease;
+  checkPublisherProceedings?: CheckPublisherProceedings | undefined;
   scopedDb: IngestionScopedDb;
   countStoredTotalSource?: Parameters<
     typeof refreshNextSourceStoredTotal
@@ -468,6 +470,7 @@ const publisherHeldResult = (
 const runScopedIngestionPipeline = async ({
   source,
   sourceLease,
+  checkPublisherProceedings,
   scopedDb,
   acquireStoredTotalAdmission,
   countStoredTotalSource,
@@ -488,15 +491,6 @@ const runScopedIngestionPipeline = async ({
     panic(`Unknown adapter: ${source.adapterKey}`);
   }
   const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
-  const checkPublisherProceedings =
-    adapter.key === ADAPTER_KEYS.CZ_ISIR
-      ? czIsirProceedingRemoval({
-          scopedDb,
-          sourceId: source.id,
-          leaseToken: sourceLease.leaseToken,
-          beforeRemoval: sourceLease.beforeDatabaseMark,
-        })
-      : undefined;
 
   const partRetries = crawlPartRetryOwner({
     scopedDb,
