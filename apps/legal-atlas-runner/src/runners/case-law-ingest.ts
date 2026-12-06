@@ -1124,7 +1124,7 @@ export const runCaseLawIngest = async (
     // ends it is canonical storage, where a new row carries no Postgres text
     // to project. Rows created meanwhile stay pending, and the backfill
     // catches them up if the mode is ever rolled back.
-    if (corpusStorageMode === "canonical") {
+    if (corpusStorageMode() === "canonical") {
       return;
     }
     let pollMs = SEARCH_INDEX_INTERVAL_MS;
