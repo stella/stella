@@ -106,7 +106,7 @@ the code under test picks its model by role, or `resolveChatModelTargets`
 the provider keys in `.env` and accept the same model ids.
 
 On the harness: `extraction.ts`, `suggest-changes-precision.ts`,
-`graph-tools.ts`, `template-fill.ts`, `create-document-drafting.ts`,
+`graph-tools.ts`, `statute-coverage.ts`, `template-fill.ts`, `create-document-drafting.ts`,
 `playbook-clause-extraction.ts`, `playbook-authoring.ts`,
 `playbook-builder.ts`, `template-authoring.ts`, `agent-orientation.ts` and
 `judge-cases.ts`.
@@ -189,6 +189,16 @@ English.
   navigating by returned ids only, the direct filter, and quoting the exact
   text. A run passes when every step that applies to its scenario holds. Runs
   only with an explicit `--models` list.
+- `statute-coverage.ts`: asked about one party's legal form, does a model find
+  the rule the act states for that form beside the general one, and answer
+  from it? The model gets `read_statute` as the default audience lists it and
+  the legislation workflow reference as its system prompt; calls run through
+  the production tool pipeline over a synthetic abridged Business
+  Corporations Act (`src/tests/fixtures/business-corporations-act-excerpt.ts`),
+  so no corpus is read. Scores whether it searched the act with `query`,
+  whether its searches surfaced the general and the form's anchors, and
+  whether the answer cites the form's section (`§ 311`, `§ 421`). A run
+  passes on the last two. Runs only with an explicit `--models` list.
 - `create-document-drafting.ts`: can a model write legal source the
   docx-core compiler accepts, how much does the compiler normalize, and does
   literal markdown leak into the document? A run passes when the source
