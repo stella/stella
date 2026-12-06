@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as v from "valibot";
 
 import {
+  mcpAliasConflictMessage,
   mcpItemAliasConflict,
   resolveDeprecatedInputAliases,
 } from "@stll/api-contract/mcp-deprecated-aliases";
@@ -18,7 +19,10 @@ import {
   toFieldMetaToolInput,
   toTemplateFieldWireInput,
 } from "@/api/mcp/template-field-input";
-import { configureTemplateFieldsArgsSchema } from "@/api/mcp/template-tools";
+import {
+  configureTemplateFieldsArgsSchema,
+  parseConfigureEntries,
+} from "@/api/mcp/template-tools";
 import { toTemplateDetailPayload } from "@/api/mcp/template-tools-text-fields";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -220,6 +224,45 @@ describe("template field input schema", () => {
     expect(
       v.safeParse(configureTemplateFieldsArgsSchema, sent.value).success,
     ).toBe(false);
+  });
+
+  test("the tool refuses that entry whole and applies its siblings", () => {
+    const sent = resolveDeprecatedInputAliases("configure_template_fields", {
+      template_id: TEMPLATE_ID,
+      fields: [
+        { path: "other" },
+        {
+          path: "company",
+          label: "Company",
+          visible_when: "type == 'corp'",
+          visibleWhen: "type == 'llc'",
+        },
+        // Both names with one value are one condition stated twice.
+        { path: "agreed", visible_when: "x", visibleWhen: "x" },
+      ],
+    });
+    if (!sent.ok) {
+      throw new Error(JSON.stringify(sent.issues));
+    }
+
+    const parsed = parseConfigureEntries(sent.value);
+    if (parsed.type !== "parsed") {
+      throw new Error("the request was refused as a whole");
+    }
+    expect(parsed.applied).toEqual([0, 2]);
+    expect(parsed.fields.map((field) => field.path)).toEqual([
+      "other",
+      "agreed",
+    ]);
+    expect(parsed.issues).toEqual([
+      expect.objectContaining({
+        index: 1,
+        message: mcpAliasConflictMessage({
+          old: "visibleWhen",
+          new: "visible_when",
+        }),
+      }),
+    ]);
   });
 
   test("a condition stated as none disagrees with one under the earlier key", () => {

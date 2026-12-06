@@ -178,7 +178,15 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
     "fields",
     "[]",
   ]),
-  // The earlier one-template answer's own `fields`.
+  // A full read's template detail, and the earlier one-template answer's
+  // own `fields`, which are cloned from that detail apart from it.
+  outputAlias("list_templates", "visibleWhen", "visible_when", [
+    "templates",
+    "[]",
+    "detail",
+    "fields",
+    "[]",
+  ]),
   outputAlias("list_templates", "visibleWhen", "visible_when", [
     "fields",
     "[]",
