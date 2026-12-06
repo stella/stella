@@ -329,6 +329,8 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "case_law_replay_batches",
   "case_law_replay_blocked",
   "case_law_replay_daily_rows",
+  // Retained-input retry charges belong to the replay owner.
+  "case_law_replay_evidence_daily_rows",
   "case_law_replay_source_progress",
   "case_law_replay_audit_events",
   "eu_completion_receipts",
@@ -430,8 +432,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // A source's record held as an attachment to another source's decision:
   // ingestion state only, never read through the request role.
   "case_law_held_decision_attachments",
-  // Replay inputs contain publisher bodies and remain ingestion-only.
+  // Retained inputs and their retry accounting are ingestion-only.
   "case_law_ingestion_failure_evidence",
+  "case_law_failure_evidence_retry_records",
   // Only ingestion may read or mutate the saved listing pages and charges.
   "case_law_reconciliation_walk_pages",
   "case_law_whole_source_rollover_charges",
@@ -1359,11 +1362,28 @@ describe("RLS table grants", () => {
     ).toEqual([]);
   });
 
-  test("deny-stella control-plane tables revoke all privileges from stella", () => {
+  test("deny-stella control-plane tables revoke privileges and keep them revoked", () => {
     const revokedTables = new Set<string>();
+    const grantsAfterRevoke: string[] = [];
 
     for (const path of migrationSqlFiles()) {
       for (const statement of sqlStatements(readFileSync(path, "utf-8"))) {
+        const grant = stellaTableGrant(statement);
+        const schemaGrant =
+          grant?.type === "all_tables_in_schema" &&
+          grant.schemas.includes("public");
+        const tableGrants = grant?.type === "tables" ? grant.tables : [];
+        const targets = schemaGrant ? revokedTables : tableGrants;
+        for (const table of targets) {
+          if (
+            revokedTables.has(table) &&
+            POST_BOOTSTRAP_DENY_STELLA_TABLES.has(table)
+          ) {
+            grantsAfterRevoke.push(
+              `${nodePath.basename(nodePath.dirname(path))}: ${table}`,
+            );
+          }
+        }
         const upper = statement.toUpperCase();
         if (!upper.startsWith("REVOKE ALL PRIVILEGES ON TABLE ")) {
           continue;
@@ -1381,6 +1401,7 @@ describe("RLS table grants", () => {
       }
     }
 
+    expect(grantsAfterRevoke).toEqual([]);
     for (const table of POST_BOOTSTRAP_DENY_STELLA_TABLES) {
       expect(revokedTables.has(table)).toBe(true);
     }

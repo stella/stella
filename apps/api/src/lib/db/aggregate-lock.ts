@@ -39,6 +39,8 @@ import type {
 } from "@/api/db/online-migration-connection";
 import type {
   caseLawDecisions,
+  caseLawFailureEvidenceRetryRecords,
+  caseLawIngestionFailureEvidence,
   caseLawReconciliationItems,
   InvoiceStatus,
   legislationSources,
@@ -2968,6 +2970,35 @@ export const lockCaseLawDecisionRows = async ({
   `);
 };
 
+/** Lock the lifetime retry record before acquiring any observation tuple. */
+export const lockCaseLawFailureEvidenceRetryBudget = async ({
+  tx,
+  records,
+  key,
+}: {
+  tx: Pick<Transaction, "select">;
+  records: typeof caseLawFailureEvidenceRetryRecords;
+  key: SQL;
+}) => (await tx.select().from(records).where(key).for("update").limit(1)).at(0);
+
+/** Lock the exact retained observation so erasure and replacement serialize with its write. */
+export const lockCaseLawFailureEvidenceClaim = async ({
+  tx,
+  evidence,
+  claim,
+}: {
+  tx: Pick<Transaction, "select">;
+  evidence: typeof caseLawIngestionFailureEvidence;
+  claim: SQL;
+}): Promise<boolean> => {
+  const match = await tx
+    .select({ order: evidence.observationOrder })
+    .from(evidence)
+    .where(claim)
+    .for("update")
+    .limit(1);
+  return match.length !== 0;
+};
 /** Lock the source's decision before completion reads its stored payload. */
 export const lockCaseLawCompletionDecision = async ({
   tx,
@@ -3122,6 +3153,20 @@ export const lockLegislationVersionRows = async (
     .orderBy(asc(legislationDocuments.id))
     .limit(documentIds.length)
     .for("update");
+};
+
+/**
+ * Fence replay's shared source/day ledgers after the generation checkpoint
+ * and before any reservation row, decision lock, or allowance read.
+ */
+export const lockCaseLawReplayDailyBudget = async (
+  tx: ExecuteTransaction,
+  { sourceId, utcDay }: { sourceId: SafeId<"caseLawSource">; utcDay: string },
+): Promise<void> => {
+  const identity = `case-law-replay-daily-budget:${sourceId}:${utcDay}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
+  );
 };
 
 /** Acquire one replay reservation after its checkpoint and before its decision. */

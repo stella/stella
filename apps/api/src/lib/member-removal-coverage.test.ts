@@ -86,6 +86,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_decisions.extraction_warnings",
   "case_law_decisions.analysis",
   "case_law_decisions.metadata",
+  "case_law_decisions.shared_text_rule_versions",
+  "case_law_decisions.shared_text_rule_evidence",
   // Source raw part presence stores only typed flags and skip reasons.
   "case_law_decisions.source_raw_part_presence",
   // A publisher's typed metadata of a public decision and the identifiers it

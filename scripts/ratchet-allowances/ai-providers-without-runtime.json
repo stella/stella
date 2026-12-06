@@ -1,5 +1,0 @@
-{
-  "metric": "ai-providers-without-runtime",
-  "delta": 2,
-  "reason": "Introduces AI_PROVIDERS_WITHOUT_RUNTIME with the two providers AI_PROVIDERS already listed without a runtime (openai_compatible, huggingface), replacing the custom adapter kind; the list only shrinks from here."
-}

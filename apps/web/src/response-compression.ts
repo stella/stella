@@ -158,7 +158,7 @@ const bytesOnly = (): TransformStream<unknown, Uint8Array> =>
  * stands as a sink of the body's bytes; what it yields is checked chunk by
  * chunk before it reaches the response.
  */
-const encoderStreams = (
+export const encoderStreams = (
   encoder: Duplex,
 ): ReadableWritablePair<Uint8Array, Uint8Array> => {
   const { readable, writable } = Duplex.toWeb(encoder);

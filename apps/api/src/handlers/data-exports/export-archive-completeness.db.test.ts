@@ -218,6 +218,8 @@ const TABLE_CLASSIFICATIONS = {
   caseLawReplayBatches: RESEARCH_CORPUS_EXCLUSION,
   caseLawReplayBlocked: RESEARCH_CORPUS_EXCLUSION,
   caseLawReplayDailyRows: RESEARCH_CORPUS_EXCLUSION,
+  caseLawReplayEvidenceDailyRows: RESEARCH_CORPUS_EXCLUSION,
+  caseLawFailureEvidenceRetryRecords: RESEARCH_CORPUS_EXCLUSION,
   caseLawReplaySourceProgress: RESEARCH_CORPUS_EXCLUSION,
   caseLawWholeSourceRolloverCharges: RESEARCH_CORPUS_EXCLUSION,
   caseLawResearchAnswers: RESEARCH_CORPUS_EXCLUSION,

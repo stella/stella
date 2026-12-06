@@ -1833,6 +1833,33 @@ const failListedItem = async (options: IngestItemOptions, error: unknown) => {
   }
 };
 
+const settleOutOfScopeListing = async (
+  options: Pick<
+    IngestItemOptions,
+    "item" | "lease" | "reconciliation" | "sourceId" | "turn"
+  >,
+): Promise<boolean> => {
+  const { item, lease, reconciliation, turn } = options;
+  const inScope = reconciliation.listingInScope?.(
+    item.payload,
+    lease.source.config ?? {},
+  );
+  if (inScope === undefined) {
+    return false;
+  }
+  if (inScope.isErr()) {
+    return await Promise.reject(inScope.error);
+  }
+  if (inScope.value) {
+    return false;
+  }
+  // Drop the retained listing so widening can discover it again without
+  // having to prove that the publisher revised the document.
+  await beforeReconciliationMark(lease, turn);
+  await resolveReconciliationItem(lease.fencedDb, resolutionOf(options));
+  return true;
+};
+
 /** Build and store one listed item, parking publisher and pipeline failures. */
 const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
   const {
@@ -2214,6 +2241,12 @@ const ingestListedWithinRequestDay = async ({
 }: IngestListedWithinRequestDayOptions): Promise<
   "spent" | "ingested" | true
 > => {
+  if (
+    listed.reconciliation.listingInScope !== undefined &&
+    (await settleOutOfScopeListing(listed))
+  ) {
+    return "ingested";
+  }
   const ingestion = ingestWithinRequestDay({
     adapterKey: listed.adapterKey,
     lease: listed.lease,
@@ -2457,7 +2490,10 @@ const listSliceForReconciliation = async ({
               listingEndsAt !== undefined && listingObservedAt === undefined;
             listingObservedAt ??= requestAt;
             continuation?.observe(requestAt);
-            const page = await reconciliation.listSlicePage(options);
+            const page = await reconciliation.listSlicePage({
+              ...options,
+              config: lease.source.config,
+            });
             options.signal?.throwIfAborted();
             lastPageReadAt = now();
             turn.progress("page");
@@ -3367,7 +3403,10 @@ const verifyParkedSlice = async ({
             listingObservedAt ??= now();
             continuation.observe(listingObservedAt);
             options.signal?.throwIfAborted();
-            const page = await reconciliation.listSlicePage(options);
+            const page = await reconciliation.listSlicePage({
+              ...options,
+              config: lease.source.config,
+            });
             turn.progress("page");
             return page;
           },
