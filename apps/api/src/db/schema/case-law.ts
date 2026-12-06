@@ -5387,7 +5387,9 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
       )}) AND ${t.retryHoldReason} IN (${sql.join(
         EVIDENCE_RETRY_HOLD_REASONS.map((value) => sql.raw(`'${value}'`)),
         sql`, `,
-      )}) AND ${t.retryAttempts} >= 0 AND ${t.retryReadmissions} >= 0`,
+      )}) AND ${t.retryAttempts} >= 0 AND ${t.retryReadmissions} >= 0
+      AND (${t.retryState} = ${sql.raw(`'${EVIDENCE_RETRY_STATE.RESERVED}'`)}) = (${t.retryClaimOrder} IS NOT NULL)
+      AND (${t.retryState} = ${sql.raw(`'${EVIDENCE_RETRY_STATE.HELD}'`)}) = (${t.retryHoldReason} IS NOT NULL)`,
     ),
     ...caseLawIngestionOnlyPolicies(),
   ],

@@ -16,6 +16,8 @@ ALTER TABLE "case_law_ingestion_failure_evidence"
     AND "retry_state" IN ('pending', 'reserved', 'waiting', 'held')
     AND "retry_hold_reason" IN ('exhausted', 'missing-input', 'unsupported-source', 'invalid-evidence', 'permanent-refusal', 'superseded')
     AND "retry_attempts" >= 0 AND "retry_readmissions" >= 0
+    AND ("retry_state" = 'reserved') = ("retry_claim_order" IS NOT NULL)
+    AND ("retry_state" = 'held') = ("retry_hold_reason" IS NOT NULL)
   ) NOT VALID;--> statement-breakpoint
 
 CREATE TABLE "case_law_replay_evidence_daily_rows" (

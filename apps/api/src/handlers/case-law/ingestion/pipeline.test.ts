@@ -1047,13 +1047,12 @@ describe("runIngestionPipeline — failure records", () => {
               };
             }
             return Object.assign(Promise.resolve([]), {
-              onConflictDoNothing: () =>
-                Object.assign(Promise.resolve([]), {
-                  returning: async () =>
-                    initializeRetryRecord && retryRecord !== undefined
-                      ? [{ key: retryRecord.recordKey }]
-                      : [],
-                }),
+              onConflictDoNothing: () => ({
+                returning: async () =>
+                  initializeRetryRecord && retryRecord !== undefined
+                    ? [{ key: retryRecord.recordKey }]
+                    : [],
+              }),
               onConflictDoUpdate: async () => [],
             });
           },
