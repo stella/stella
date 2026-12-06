@@ -616,11 +616,18 @@ describe("ÚOHS JSON-LD", () => {
   test.each([
     "Citované rozhodnutí Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne:29. června 2012",
     "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr\n\nV Brně dne:29. června 2012",
+    "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne:\n29. června 2012",
     "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne:31. června 2012",
     "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne29. června 2012",
   ])("rejects a detached or malformed V Brně date: %s", (text) => {
     expect(czUohsLetterheadDate(text)).toBeUndefined();
   });
+
+  const referenceDateHeadings = (date: string) => [
+    `Číslo jednací: ÚOHS-40576/2022/162 Brno ${date}`,
+    `Číslo jednací: ÚOHS-40576/2022/162 V Brně dne ${date}`,
+    `Spisová značka: ÚOHS-R0143/2022/VZ\u00a0V\u00a0Brně\u00a0dne:\u00a0${date}`,
+  ];
 
   test.each([
     ["2 0. 12. 2022", "2022-12-20"],
@@ -629,22 +636,33 @@ describe("ÚOHS JSON-LD", () => {
     ["2 9. 0 2. 2 0 2 4", "2024-02-29"],
   ])("reads horizontal digit gaps in the labelled date %s", (date, iso) => {
     expect(czUohsLetterheadDate(`Datum, místo ${date}, Brno`)).toBe(iso);
-    expect(
-      czUohsLetterheadDate(`Číslo jednací: ÚOHS-40576/2022/162 Brno ${date}`),
-    ).toBe(iso);
+    for (const heading of referenceDateHeadings(date)) {
+      expect(czUohsLetterheadDate(heading), heading).toBe(iso);
+    }
   });
 
   test.each([
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2 9. 2. 2 0 2 3",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2\n0. 12. 2022",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 20. 1\n2. 2022",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 20. 12. 20\n22",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 20. 12. 2 0 2 2 3",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2 0. 12. 2022/162",
-    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2 0. prosince 2022",
-    "Podnět odkazuje na rozhodnutí ÚOHS-40576/2022/162 ze dne 2 0. 12. 2022 v Brně",
-  ])("does not promote %s to the issue date", (text) => {
-    expect(czUohsLetterheadDate(text)).toBeUndefined();
+    "1. 13. 2012",
+    "29. 2. 2011",
+    "2 9. 2. 2 0 2 3",
+    "2\n0. 12. 2022",
+    "20. 1\n2. 2022",
+    "20. 12. 20\n22",
+    "20. 12. 2 0 2 2 3",
+    "2 0. 12. 2022/162",
+    "2 0. prosince 2022",
+  ])("rejects malformed or impossible issue date %s", (date) => {
+    for (const heading of referenceDateHeadings(date)) {
+      expect(czUohsLetterheadDate(heading), heading).toBeUndefined();
+    }
+  });
+
+  test("does not promote a cited date with spaced digits to the issue date", () => {
+    expect(
+      czUohsLetterheadDate(
+        "Podnět odkazuje na rozhodnutí ÚOHS-40576/2022/162 ze dne 2 0. 12. 2022 v Brně",
+      ),
+    ).toBeUndefined();
   });
 
   test("the date of legal force is not the decision date", async () => {

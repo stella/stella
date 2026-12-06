@@ -907,7 +907,7 @@ const ISSUE_DATE = `(?:${PRINTED_DATE}|${GAPPED_ISSUE_DATE})`;
 const DATE_DIGIT_GAPS = new RegExp(`(?<=\\d)${HORIZONTAL_SPACE}+(?=\\d)`, "gu");
 const NORMALIZED_ISSUE_DATE = new RegExp(`^${PRINTED_DATE}$`, "u");
 const LETTERHEAD_REFERENCE = String.raw`(?:Č\.\s?j\.|Číslo jednací|Spisová značka):?\s*ÚOHS-[^\s]+`;
-const PLACE_AND_DAY = `V${HORIZONTAL_SPACE}+Brně${HORIZONTAL_SPACE}+dne(?:${HORIZONTAL_SPACE}*:\\s*|${HORIZONTAL_SPACE}+)`;
+const PLACE_AND_DAY = `V${HORIZONTAL_SPACE}+Brně${HORIZONTAL_SPACE}+dne(?:${HORIZONTAL_SPACE}*:${HORIZONTAL_SPACE}*|${HORIZONTAL_SPACE}+)`;
 // Each value must follow its own label: a date elsewhere in the head is not it.
 const LETTERHEAD_DATES = [
   new RegExp(`Datum,\\s*místo\\s+${ISSUE_DATE},\\s*Brno`, "u"),

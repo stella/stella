@@ -2,6 +2,10 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
+  READER_MISS_STATUS,
+  type ReaderMiss,
+} from "@stll/api-contract/case-law-text-field";
+import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -139,14 +143,26 @@ describe("ÚOHS stored document replay", () => {
       );
 
       rejectPublisherReads();
-      const replay = await reparse({
-        ...replayInput(decision),
-        decisionDate: null,
-        metadata: {
-          decisionDateAvailability: { status: "not-published-by-source" },
-        },
-      });
-      expect(replay).toEqual({ type: "parsed", result: decision });
+      const input = replayInput(decision);
+      const previousAvailability = [
+        { status: "not-published-by-source" },
+        {
+          status: READER_MISS_STATUS,
+          parserVersion: 22,
+          headersRead: true,
+        } satisfies ReaderMiss,
+      ] as const;
+      for (const decisionDateAvailability of previousAvailability) {
+        const replay = await reparse({
+          ...input,
+          decisionDate: null,
+          metadata: { decisionDateAvailability },
+        });
+        expect(replay, decisionDateAvailability.status).toEqual({
+          type: "parsed",
+          result: decision,
+        });
+      }
     },
   );
 
