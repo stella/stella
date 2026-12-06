@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "indexes-case-law-failure-evidence-retry-due-idx",
-  revision: 1639,
+  revision: 1640,
   lifecycle: "pending",
   type: "indexes",
   values: [CASE_LAW_EVIDENCE_RETRY_DUE_INDEX],

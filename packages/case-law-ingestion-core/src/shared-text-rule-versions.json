@@ -15,11 +15,11 @@
             "until": "  return Result.ok(v.parse(plainTextSchema, text));"
           },
           {
-            "after": "  for (;;) {",
+            "after": "  for (;; ) {",
             "until": "    const encoded = text;"
           },
           {
-            "from": "    if (decoded.value !== encoded) {",
+            "from": "    const decoded = Result.try({",
             "until": "    const normalized = decoded.value"
           }
         ],
@@ -96,22 +96,19 @@
           },
           {
             "from": "const KNOWN_RTF_CONTROLS ="
+          },
+          {
+            "from": "const afterFallbackCharacters =",
+            "until": "const readRtfInto ="
           }
         ]
-      },
-      {
-        "path": "packages/case-law-ingestion-core/src/plain-text-controls.ts"
       },
       {
         "path": "packages/case-law-ingestion-core/src/ingestion-types.ts",
         "regions": [
           {
-            "from": "    yield* validatePlainTextControls(raw.fulltext);",
-            "until": "    const sharedTextRuleEvidence = sharedRuleEvidenceBeforeProjection(raw);"
-          },
-          {
-            "from": "      raw.documentAst,",
-            "until": "      ...ownedText,"
+            "after": "  const identifiers = raw.identifiers;",
+            "until": "  const plainIdentifiers ="
           }
         ],
         "imports": [
@@ -120,6 +117,9 @@
             "names": ["validatePlainTextControls"]
           }
         ]
+      },
+      {
+        "path": "packages/case-law-ingestion-core/src/plain-text-controls.ts"
       }
     ],
     "replay": [

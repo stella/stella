@@ -538,6 +538,8 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
     ) {
       return Result.err(raw.plainTextOutcome["error"]);
     }
+    const sharedTextRuleEvidence = sharedRuleEvidenceBeforeProjection(raw);
+    const identifiers = raw.identifiers;
     yield* validatePlainTextControls(raw.fulltext);
     if ("blocks" in raw.documentAst) {
       for (const block of raw.documentAst.blocks) {
@@ -546,8 +548,6 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
         }
       }
     }
-    const sharedTextRuleEvidence = sharedRuleEvidenceBeforeProjection(raw);
-    const identifiers = raw.identifiers;
     const plainIdentifiers =
       identifiers === undefined
         ? undefined

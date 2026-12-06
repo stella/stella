@@ -924,8 +924,8 @@ describe("a dry run's preview equals what the write then changes", () => {
       SHARED_TEXT_RULE_CURRENT_VERSIONS,
     );
     expect(after.row.sharedTextRuleEvidence).toEqual(evidence);
-    expect(previewed(report).otherColumnsChanged.toSorted()).toEqual(
-      otherColumnsOfDifference(before, after),
+    expect(otherColumnsOfDifference(before, after)).toEqual(
+      previewed(report).otherColumnsChanged.toSorted(),
     );
   });
 

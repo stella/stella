@@ -45,6 +45,5 @@ export const EVIDENCE_RETRY_HOLD_REASONS = [
 ] as const;
 
 export type EvidenceRetryClass = (typeof EVIDENCE_RETRY_CLASSES)[number];
-export type EvidenceRetryState = (typeof EVIDENCE_RETRY_STATES)[number];
 export type EvidenceRetryHoldReason =
   (typeof EVIDENCE_RETRY_HOLD_REASONS)[number];
