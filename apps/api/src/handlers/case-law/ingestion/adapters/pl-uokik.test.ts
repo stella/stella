@@ -16,6 +16,7 @@ import { plCommonCourtRulingKeys } from "@stll/case-law-adapters/pl-common-court
 import { plSupremeCourtRulingKeys } from "@stll/case-law-adapters/pl-sn-ruling-keys";
 import {
   decodeSourceRawEnvelope,
+  encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   STORED_RAW_REPARSE_REJECTION,
   withSourceRawObjects,
@@ -1672,28 +1673,53 @@ describe("replaying a stored envelope", () => {
     );
     expect(quarantined.plainTextOutcome.type).toBe("item_build_failed");
     expect(quarantined.metadata["decisionFiles"]).toBeUndefined();
-    const observation = captureFailureEvidence({
-      record: { type: "decision", decision: quarantined },
-      observation: { order: 1n, observedAt: new Date("2026-01-01") },
-    }).unwrap();
-    const decoded = decodeFailureEvidenceRetryInput(
-      { ...observation, sourceKey: plUokikAdapter.key },
-      { maxEncodedBytes: 4_000_000, maxDecodedBytes: 4_000_000 },
-    );
-    if (decoded.type !== "ready") {
-      panic("Expected the retained attachment evidence to decode");
-    }
-    expect(decoded.input.metadata).toEqual({});
-    expect(
-      await rederiveFailureEvidenceFromStoredRaw({
+    const replayCapture = async (input: IngestionResult) => {
+      const observation = captureFailureEvidence({
+        record: { type: "decision", decision: input },
+        observation: { order: 1n, observedAt: new Date("2026-01-01") },
+      }).unwrap();
+      const decoded = decodeFailureEvidenceRetryInput(
+        { ...observation, sourceKey: plUokikAdapter.key },
+        { maxEncodedBytes: 4_000_000, maxDecodedBytes: 4_000_000 },
+      );
+      if (decoded.type !== "ready") {
+        panic("Expected the retained attachment evidence to decode");
+      }
+      expect(decoded.input.metadata).toEqual({});
+      return await rederiveFailureEvidenceFromStoredRaw({
         decoded,
         registration: { key: plUokikAdapter.key, source: plUokikAdapter },
-      }),
-    ).toEqual({
+      });
+    };
+    const attachmentHashes = [bytes, secondBytes].map((file) =>
+      legacySha256Hex(file),
+    );
+    const quarantinedRaw = quarantined.sourceRaw ?? panic("Missing capture");
+    expect(quarantined.rawHash).toBe(
+      legacySha256Hex([quarantinedRaw, ...attachmentHashes].join("\n")),
+    );
+    expect(await replayCapture(quarantined)).toEqual({
       type: "refused",
       reason: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
       refusedTextRule: RTF_RESIDUE_RULE_ID,
     });
+
+    // Exercise successful rederivation with the same retained attachment context.
+    const recoveredRaw = encodeSourceRawEnvelope({
+      ...decodeSourceRawEnvelope(quarantinedRaw),
+      ...plUokikRawPartsOf(entry, detailHtml),
+    });
+    const recovered = await replayCapture({
+      ...quarantined,
+      sourceRaw: recoveredRaw,
+    });
+    if (recovered.type !== "ready" || recovered.item.type !== "decision") {
+      panic("Expected a decision from the retained attachment inputs");
+    }
+    expect(recovered.item.decision.sourceRaw).toBe(recoveredRaw);
+    expect(recovered.item.decision.rawHash).toBe(
+      legacySha256Hex([recoveredRaw, ...attachmentHashes].join("\n")),
+    );
   });
 
   test("replays the stored court ruling PDF to the ingestion fixed point without fetching", async () => {

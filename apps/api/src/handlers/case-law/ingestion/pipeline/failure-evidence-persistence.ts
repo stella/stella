@@ -437,20 +437,36 @@ const writeFailureEvidenceTx = async (
     return;
   }
   const prior = await newestFailureEvidence(tx, row);
+  // The record lock serializes inserts for the tuple. An already-retained
+  // tuple needs no INSERT, even when its observation watermark advances.
+  const [retained] = await tx
+    .select({ payloadHash: evidence.payloadHash })
+    .from(evidence)
+    .where(
+      and(
+        eq(evidence.sourceId, row.sourceId),
+        eq(evidence.recordIdentity, row.recordIdentity),
+        eq(evidence.payloadHash, row.payloadHash),
+        eq(evidence.errorType, row.errorType),
+      ),
+    )
+    .limit(1);
   if (
     !withdrawn &&
     (record.observationOrder > row.observationOrder ||
       (prior !== undefined && prior.observationOrder >= row.observationOrder))
   ) {
-    await tx
-      .insert(evidence)
-      .values({
-        ...row,
-        retryState: EVIDENCE_RETRY_STATE.HELD,
-        retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
-        legacyRefusalCheckedAt: row.observedAt,
-      })
-      .onConflictDoNothing();
+    if (retained === undefined) {
+      await tx
+        .insert(evidence)
+        .values({
+          ...row,
+          retryState: EVIDENCE_RETRY_STATE.HELD,
+          retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
+          legacyRefusalCheckedAt: row.observedAt,
+        })
+        .onConflictDoNothing();
+    }
     return;
   }
   const { observation, budget } = planFailureEvidenceObservation({
@@ -465,10 +481,12 @@ const writeFailureEvidenceTx = async (
     budget,
     recordFailureEvidenceAuditEvent,
   );
-  await tx
-    .insert(evidence)
-    .values({ ...row, ...observation })
-    .onConflictDoNothing();
+  if (retained === undefined) {
+    await tx
+      .insert(evidence)
+      .values({ ...row, ...observation })
+      .onConflictDoNothing();
+  }
   await transitionRetainedEvidenceObservation({
     tx,
     evidence,

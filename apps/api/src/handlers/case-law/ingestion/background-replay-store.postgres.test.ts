@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import {
   ADAPTER_KEYS,
@@ -11,7 +11,14 @@ import {
   STORED_RAW_REPARSE_REJECTION,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import { SHARED_TEXT_RULE_BASELINE_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import {
+  RTF_RESIDUE_RULE_ID,
+  SHARED_TEXT_RULE_BASELINE_EPOCH,
+  SHARED_TEXT_RULE_BASELINE_VERSIONS,
+  sharedTextRuleEpoch,
+  sharedTextRuleVersion,
+  type SharedTextRuleVersionVector,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { compareCodeUnit } from "@stll/collation";
 import type { Verdict } from "@stll/db-load-gate/health";
 import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
@@ -521,7 +528,9 @@ if (!databaseUrl || !enabled) {
         .set({ sourceRawS3Key: "fixture/new-generation" })
         .where(eq(caseLawDecisions.id, first.batch.decisionId));
       expect(await store.reserveBatch(source, "2026-10-02", verdict())).toEqual(
-        { type: "budget-exhausted" },
+        {
+          type: "budget-exhausted",
+        },
       );
       const newInput = await store.reserveBatch(
         source,
@@ -820,7 +829,9 @@ if (!databaseUrl || !enabled) {
         lastCompletedAt: new Date(Date.UTC(2026, 9, 1)),
       });
       expect(await store.reserveBatch(source, "2026-10-01", verdict())).toEqual(
-        { type: "budget-exhausted" },
+        {
+          type: "budget-exhausted",
+        },
       );
       const next = await store.reserveBatch(source, "2026-10-02", verdict());
       expect(next.type).toBe("reserved");
@@ -868,7 +879,9 @@ if (!databaseUrl || !enabled) {
       await persistParsedFixture(reserved.batch);
       await store.completeBatch(reserved.batch, applied(reserved.batch));
       expect(await store.reserveBatch(source, "2026-10-02", verdict())).toEqual(
-        { type: "budget-exhausted" },
+        {
+          type: "budget-exhausted",
+        },
       );
     });
 
@@ -2710,7 +2723,7 @@ if (!databaseUrl || !enabled) {
       const initial = createBackgroundReplayStore({
         db,
         now: () => clock,
-        targetSharedTextRuleEpoch: SHARED_TEXT_RULE_BASELINE_EPOCH,
+        targetSharedTextRuleVersions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
       });
 
       const first = await initial.previewBatch(source, null);
@@ -2740,12 +2753,16 @@ if (!databaseUrl || !enabled) {
         },
       });
 
-      const newEpoch = SHARED_TEXT_RULE_BASELINE_EPOCH + 1;
+      const versions = {
+        [RTF_RESIDUE_RULE_ID]:
+          sharedTextRuleVersion(RTF_RESIDUE_RULE_ID, null) + 1,
+      };
+      const newEpoch = sharedTextRuleEpoch(versions);
       clock += BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs + 1;
       const bumped = createBackgroundReplayStore({
         db,
         now: () => clock,
-        targetSharedTextRuleEpoch: newEpoch,
+        targetSharedTextRuleVersions: versions,
       });
       const resumed = await bumped.previewBatch(source, null);
       if (resumed.type !== "reserved") {
@@ -2756,32 +2773,43 @@ if (!databaseUrl || !enabled) {
         decisionId: ids[1],
         targetSharedTextRuleEpoch: newEpoch,
       });
-      expect(
+      const selectedAt = async (
+        decisionId: BackgroundReplayBatch["decisionId"],
+        targetSharedTextRuleVersions: SharedTextRuleVersionVector,
+      ) =>
         await selectScopeEnd({
           scopedDb,
           sourceId: source.id,
-          scope: { type: "decision", decisionId: apply.batch.decisionId },
+          scope: { type: "decision", decisionId },
           selection: {
             type: "background",
             currentParserVersion: source.currentParserVersion,
-            targetSharedTextRuleEpoch: SHARED_TEXT_RULE_BASELINE_EPOCH,
+            targetSharedTextRuleVersions,
             mode: "enrolled",
           },
-        }),
+        });
+
+      expect(
+        await selectedAt(
+          apply.batch.decisionId,
+          SHARED_TEXT_RULE_BASELINE_VERSIONS,
+        ),
       ).toBeNull();
-      expect(
-        await selectScopeEnd({
-          scopedDb,
-          sourceId: source.id,
-          scope: { type: "decision", decisionId: apply.batch.decisionId },
-          selection: {
-            type: "background",
-            currentParserVersion: source.currentParserVersion,
-            targetSharedTextRuleEpoch: newEpoch,
-            mode: "enrolled",
-          },
-        }),
-      ).toBe(apply.batch.decisionId);
+      // Stored as a current native parse, but a retained marker makes the
+      // row eligible for the shared rule's declared audience.
+      await persistParsedFixture(apply.batch);
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRaw: "Retained {marker}" })
+        .where(eq(caseLawDecisions.id, apply.batch.decisionId));
+      expect(await selectedAt(apply.batch.decisionId, versions)).toBeNull();
+      await db
+        .update(caseLawSources)
+        .set({ adapterKey: source.adapterKey })
+        .where(eq(caseLawSources.id, source.id));
+      expect(await selectedAt(apply.batch.decisionId, versions)).toBe(
+        apply.batch.decisionId,
+      );
       expect(
         await db
           .select()
@@ -2818,16 +2846,31 @@ if (!databaseUrl || !enabled) {
           .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
       ).toHaveLength(3);
 
-      // Leave only the rejected generation eligible, even after cursor wrap.
+      const clean = await initial.reserveBatch(enrolled, utcDay, verdict());
+      if (clean.type !== "reserved") {
+        panic("Expected a second apply reservation");
+      }
+      expect(clean.batch.decisionId).toBe(ids[1]);
+      await initial.completeBatch(clean.batch, {
+        ...applied(clean.batch),
+        report: {
+          ...applied(clean.batch).report,
+          outcome: REPLAY_ROW_OUTCOME.REJECTED,
+          rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+          detail: "fixture identity changed",
+        },
+      });
+      // Keep native parser lag on the clean row. The old rejection must
+      // still exclude it because the shared rule cannot change its output.
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRaw: "Clean retained input" })
+        .where(eq(caseLawDecisions.id, clean.batch.decisionId));
+      expect(await selectedAt(clean.batch.decisionId, versions)).toBeNull();
       await db
         .update(caseLawDecisions)
         .set({ parserVersion: source.currentParserVersion + 1 })
-        .where(
-          and(
-            eq(caseLawDecisions.sourceId, source.id),
-            ne(caseLawDecisions.id, apply.batch.decisionId),
-          ),
-        );
+        .where(eq(caseLawDecisions.id, ids[2]));
       const reopened = await bumped.reserveBatch(enrolled, utcDay, verdict());
       if (reopened.type !== "reserved") {
         panic("Expected the older rejection to be readmitted");
@@ -2846,7 +2889,7 @@ if (!databaseUrl || !enabled) {
       const initial = createBackgroundReplayStore({
         db,
         now: () => clock,
-        targetSharedTextRuleEpoch: SHARED_TEXT_RULE_BASELINE_EPOCH,
+        targetSharedTextRuleVersions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
       });
       const reserved = await initial.reserveBatch(source, utcDay, verdict());
       if (reserved.type !== "reserved") {
@@ -2854,11 +2897,15 @@ if (!databaseUrl || !enabled) {
       }
       expect(await initial.pickUpBatch(reserved.batch)).toBe("ready");
       clock += BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs + 1;
-      const newEpoch = SHARED_TEXT_RULE_BASELINE_EPOCH + 1;
+      const versions = {
+        [RTF_RESIDUE_RULE_ID]:
+          sharedTextRuleVersion(RTF_RESIDUE_RULE_ID, null) + 1,
+      };
+      const newEpoch = sharedTextRuleEpoch(versions);
       const bumped = createBackgroundReplayStore({
         db,
         now: () => clock,
-        targetSharedTextRuleEpoch: newEpoch,
+        targetSharedTextRuleVersions: versions,
       });
       const resumed = await bumped.pendingBatch(source, utcDay);
       if (resumed.type !== "reserved") {
@@ -2972,7 +3019,9 @@ if (!databaseUrl || !enabled) {
       });
       expect(
         await restarted.reserveBatch(enrolled, "2026-10-01", verdict()),
-      ).toEqual({ type: "budget-exhausted" });
+      ).toEqual({
+        type: "budget-exhausted",
+      });
       clock += 1000;
       const next = await restarted.previewBatch(source, null);
       if (next.type !== "reserved") {
@@ -3275,7 +3324,11 @@ if (!databaseUrl || !enabled) {
           .where(eq(caseLawReplayBatches.sourceId, source.id));
         expect(
           receipts.find((row) => row.firstDecisionId === ids[0]),
-        ).toMatchObject({ failed: 0, attempts: succeedsAt, retryAt: null });
+        ).toMatchObject({
+          failed: 0,
+          attempts: succeedsAt,
+          retryAt: null,
+        });
       }
     });
 

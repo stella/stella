@@ -212,34 +212,41 @@ class InternalWriterFailure extends TaggedError("InternalWriterFailure")<{
   message: string;
 }> {}
 
-test.each(["during raw upload", "during canonical write"] as const)(
-  "slot loss %s prevents commit",
-  async (when) => {
-    const lostSlot = new InternalWriterFailure({
-      message: "Heavy slot replaced",
-    });
-    const committed: string[] = [];
-    const transact: ScopedDb<string[]> = async (work) => {
-      const changes: string[] = [];
-      const result = await work(changes);
-      committed.push(...changes);
-      return result;
-    };
-    let active = when !== "during raw upload";
-    const fencedDb = guardRetainedFailureEvidenceDb(transact, async () => {
+test.each([
+  "during raw upload",
+  "during source lock",
+  "during canonical write",
+] as const)("slot loss %s prevents commit", async (when) => {
+  const lostSlot = new InternalWriterFailure({
+    message: "Heavy slot replaced",
+  });
+  const committed: string[] = [];
+  const transact: ScopedDb<string[]> = async (work) => {
+    const changes: string[] = [];
+    const result = await work(changes);
+    committed.push(...changes);
+    return result;
+  };
+  let active = when !== "during raw upload";
+  const fencedDb = guardRetainedFailureEvidenceDb(transact, {
+    assertSlot: async () => {
       if (!active) {
         throw lostSlot;
       }
-    });
-    const attempt = fencedDb(async (changes) => {
-      expect(active).toBe(true);
-      changes.push("canonical row and exact evidence claim");
-      active = false;
-    });
-    expect(await rejectionOf(attempt)).toBe(lostSlot);
-    expect(committed).toEqual([]);
-  },
-);
+    },
+    lockSourceLease: async (changes) => {
+      expect(changes).toEqual([]);
+      active = when !== "during source lock";
+    },
+  });
+  const attempt = fencedDb(async (changes) => {
+    expect(active).toBe(true);
+    changes.push("canonical row and exact evidence claim");
+    active = false;
+  });
+  expect(await rejectionOf(attempt)).toBe(lostSlot);
+  expect(committed).toEqual([]);
+});
 
 test("losing the source fence after parsing leaves the claim for recovery", async () => {
   const failure = new InternalWriterFailure({

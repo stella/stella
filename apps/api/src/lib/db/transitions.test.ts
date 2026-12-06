@@ -126,6 +126,13 @@ test("state-column ownership covers every scoped runtime transition", () => {
         scope: [],
         stateColumn: "phase",
       },
+      // One retained observation owns the retry state for its record and input.
+      {
+        tableName: "caseLawIngestionFailureEvidence",
+        key: "sourceId",
+        scope: ["recordIdentity", "payloadHash", "errorType"],
+        stateColumn: "retryState",
+      },
       outboundAction,
       // A provider event receipt moves by its event id.
       {

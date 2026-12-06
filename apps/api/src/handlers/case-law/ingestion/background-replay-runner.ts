@@ -11,8 +11,15 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
-import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  lockCaseLawSourceIngestionLease,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
+import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
+import {
+  type CaseLawSourceIngestionLease,
+  SOURCE_LEASE_LOSS_MESSAGE,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import type { CorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
 import { LIMITS } from "@/api/lib/limits";
 import { readS3ObjectBoundedIfPresent } from "@/api/lib/s3";
@@ -256,7 +263,22 @@ const createRetainedEvidenceReplay =
     const claimed =
       getLease() ?? panic("Retained replay apply lost its source lease");
     const lease = guardReplaySourceLease({ signal, assertSlot, claimed });
-    const scopedDb = guardRetainedFailureEvidenceDb(ingestionDb, liveSlot);
+    const scopedDb = guardRetainedFailureEvidenceDb(ingestionDb, {
+      assertSlot: liveSlot,
+      lockSourceLease: async (tx) => {
+        const owned = await lockCaseLawSourceIngestionLease({
+          tx,
+          sourceId: source.id,
+          leaseToken: claimed.leaseToken,
+          strength: "no key update",
+        });
+        if (!owned) {
+          throw new ConcurrentModificationError({
+            message: SOURCE_LEASE_LOSS_MESSAGE.rejected,
+          });
+        }
+      },
+    });
     return await runRetainedFailureEvidence(
       { source, claim, ...(signal === undefined ? {} : { signal }) },
       {

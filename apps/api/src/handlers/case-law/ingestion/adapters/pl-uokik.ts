@@ -1358,6 +1358,39 @@ const keptFilesOf = (files: readonly PlUokikFetchedFile[]): KeptFile[] =>
 const sha256 = (bytes: Uint8Array): string =>
   createSha256().update(bytes).digest("hex");
 
+const decisionRawFingerprint = (raw: string, kept: readonly KeptFile[]) =>
+  hashContent([raw, ...kept.map(({ bytes }) => sha256(bytes))].join("\n"));
+
+type QuarantinedAttachments = {
+  rawParts: SourceRawParts;
+  files: readonly PlUokikFetchedFile[];
+  kept: readonly KeptFile[];
+};
+
+/** Keep sidecar order with the raw input when quarantine drops the row metadata. */
+const retainQuarantinedAttachmentStatuses = (
+  decision: IngestionResult,
+  { rawParts, files, kept }: QuarantinedAttachments,
+): IngestionResult => {
+  if (
+    decision.plainTextOutcome.type !== "item_build_failed" ||
+    files.length === 0
+  ) {
+    return decision;
+  }
+  const sourceRaw = encodeSourceRawEnvelope({
+    ...rawParts,
+    [QUARANTINED_FILE_STATUSES_PART]: JSON.stringify(
+      files.map(({ status }) => status),
+    ),
+  });
+  return {
+    ...decision,
+    sourceRaw,
+    rawHash: decisionRawFingerprint(sourceRaw, kept),
+  };
+};
+
 type DocumentRead =
   | { type: "read"; output: ParsePlUokikDocumentOutput }
   /** The files hold no text layer: a scan. */
@@ -1760,9 +1793,7 @@ export const assemblePlUokikDecision = async ({
       ),
       // The files are stored beside the envelope rather than in it, so a
       // corrected file under an unchanged page has to change the hash too.
-      rawHash: hashContent(
-        [sourceRaw, ...kept.map(({ bytes }) => sha256(bytes))].join("\n"),
-      ),
+      rawHash: decisionRawFingerprint(sourceRaw, kept),
       parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.PL_UOKIK],
       documentAst,
       sourceRaw,
@@ -1777,19 +1808,11 @@ export const assemblePlUokikDecision = async ({
     },
     PL_UOKIK_METADATA_URL_SCHEMA,
   );
-  // Keep the sidecar order with the raw input when quarantine drops the row metadata.
-  const decision =
-    assembled.plainTextOutcome.type === "item_build_failed" && kept.length > 0
-      ? {
-          ...assembled,
-          sourceRaw: encodeSourceRawEnvelope({
-            ...rawParts,
-            [QUARANTINED_FILE_STATUSES_PART]: JSON.stringify(
-              files.map(({ status }) => status),
-            ),
-          }),
-        }
-      : assembled;
+  const decision = retainQuarantinedAttachmentStatuses(assembled, {
+    rawParts,
+    files,
+    kept,
+  });
   return listingOnly
     ? { type: "detail-unavailable", decision }
     : { type: "built", decision };
@@ -2221,15 +2244,13 @@ const reparsePlUokikStoredRaw = async (
     };
   }
 
-  const { [QUARANTINED_FILE_STATUSES_PART]: retainedStatuses, ...rawParts } =
-    read.parts;
-  // A decision stored without attachment objects replays from its listing
-  // and decision page, as it did before attachments were captured.
-  if (objects[FILE_OBJECT] === undefined) {
+  // Legacy captures without attachment inputs replay from the listing and decision page.
+  const retainedStatuses = read.parts[QUARANTINED_FILE_STATUSES_PART];
+  if (objects[FILE_OBJECT] === undefined && retainedStatuses === undefined) {
     return plUokikReplayOutcome(
       await assemblePlUokikDecision({
         entry: read.listing,
-        rawParts,
+        rawParts: read.parts,
         ...(isDetailStatus(storedStatus) ? { detailStatus: storedStatus } : {}),
       }),
     );
@@ -2284,7 +2305,7 @@ const reparsePlUokikStoredRaw = async (
   return plUokikReplayOutcome(
     await assemblePlUokikDecision({
       entry: read.listing,
-      rawParts,
+      rawParts: read.parts,
       files,
       ...(isDetailStatus(storedStatus) ? { detailStatus: storedStatus } : {}),
     }),

@@ -48,14 +48,21 @@ const INPUT_LIMITS = {
   maxDecodedBytes: LIMITS.corpusPayloadMaxDecompressedBytes,
 };
 
-/** A replaced slot cannot start or commit a retained decision transaction. */
+type RetainedEvidenceDbGuard<TTx> = {
+  assertSlot: () => Promise<void>;
+  lockSourceLease: (tx: TTx) => Promise<void>;
+};
+
+/** Hold the source lease through commit and roll back if the heavy slot is lost. */
 export const guardRetainedFailureEvidenceDb =
   <TTx>(
     scopedDb: ScopedDb<TTx>,
-    assertSlot: () => Promise<void>,
+    { assertSlot, lockSourceLease }: RetainedEvidenceDbGuard<TTx>,
   ): ScopedDb<TTx> =>
   async (work) =>
     await scopedDb(async (tx) => {
+      await assertSlot();
+      await lockSourceLease(tx);
       await assertSlot();
       const result = await work(tx);
       // Check inside the transaction so a loss during SQL locks or writes rolls it back.

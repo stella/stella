@@ -47,7 +47,9 @@ import {
 import type { ParserReparseScope } from "@stll/case-law-ingestion-core/parser-reparse-scopes";
 import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
-  SHARED_TEXT_RULE_CURRENT_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  sharedTextRuleEpoch,
+  type SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
@@ -314,9 +316,12 @@ type ReplaySelection =
       type: "background";
       adapterKey?: AdapterKey;
       currentParserVersion: number;
-      targetSharedTextRuleEpoch?: number;
+      targetSharedTextRuleVersions?: SharedTextRuleVersionVector;
       mode: "enrolled" | "dry-run";
     };
+
+const targetRuleEpoch = (target = SHARED_TEXT_RULE_CURRENT_VERSIONS) =>
+  sharedTextRuleEpoch(target);
 
 const OPERATOR_REPLAY_SELECTION = { type: "operator" } as const;
 
@@ -399,6 +404,7 @@ export const BACKGROUND_REPLAY_ARMS = REGISTERED_BACKGROUND_REPLAY_ARMS.filter(
 export const backgroundReplayArmPredicate = (
   arm: BackgroundReplayArm,
   currentParserVersion: number,
+  target = SHARED_TEXT_RULE_CURRENT_VERSIONS,
 ): SQL | undefined => {
   switch (arm) {
     case "unversioned":
@@ -406,10 +412,10 @@ export const backgroundReplayArmPredicate = (
     case "older-parser":
       return lt(caseLawDecisions.parserVersion, currentParserVersion);
     case "older-shared-text-rule":
-      return hasPendingSharedTextRuleVersion
+      return targetRuleEpoch(target) > SHARED_TEXT_RULE_BASELINE_EPOCH
         ? and(
             eq(caseLawDecisions.parserVersion, currentParserVersion),
-            olderSharedTextRule("replay"),
+            olderSharedTextRule("replay", target),
             or(
               eq(caseLawDecisions.parsedInputState, PARSED_INPUT_STATE.PARSED),
               and(
@@ -448,7 +454,10 @@ const sharedTextRuleEpochCanBeReplayed = (target: number) =>
   );
 
 /** Old writers may restore an earlier parser, but replay never downgrades one. */
-export const replayReadmissionInputPredicate = (targetParserVersion: number) =>
+export const replayReadmissionInputPredicate = (
+  targetParserVersion: number,
+  sharedRuleRejectionTarget?: SharedTextRuleVersionVector,
+) =>
   sql<boolean>`coalesce((${and(
     isNotNull(caseLawDecisions.sourceRawS3Key),
     isNull(caseLawDecisions.redactedAt),
@@ -460,8 +469,12 @@ export const replayReadmissionInputPredicate = (targetParserVersion: number) =>
       isNull(caseLawDecisions.parserVersion),
       lte(caseLawDecisions.parserVersion, targetParserVersion),
     ),
-    sharedTextRuleEpochCanBeReplayed(SHARED_TEXT_RULE_CURRENT_EPOCH),
-    not(parsedReplayInputPredicate(targetParserVersion)),
+    sharedTextRuleEpochCanBeReplayed(
+      targetRuleEpoch(sharedRuleRejectionTarget),
+    ),
+    sharedRuleRejectionTarget === undefined
+      ? not(parsedReplayInputPredicate(targetParserVersion))
+      : olderSharedTextRule("replay", sharedRuleRejectionTarget),
   )}), false)`;
 
 const REPLAY_READMISSION_DISPOSITIONS = [
@@ -499,13 +512,14 @@ export const canReadmitReplayBatch = (
 
 /** The selector and locked owner consume the same readmission dispositions. */
 export const replayBatchReadmissionPredicate = (
-  targetSharedTextRuleEpoch = SHARED_TEXT_RULE_CURRENT_EPOCH,
-) =>
-  sql<boolean>`coalesce((${or(
+  target = SHARED_TEXT_RULE_CURRENT_VERSIONS,
+) => {
+  const targetEpoch = sharedTextRuleEpoch(target);
+  return sql<boolean>`coalesce((${or(
     ...REPLAY_READMISSION_DISPOSITIONS.filter(
       (rule) =>
         rule.result !== "older-shared-rule" ||
-        targetSharedTextRuleEpoch > SHARED_TEXT_RULE_BASELINE_EPOCH,
+        targetEpoch > SHARED_TEXT_RULE_BASELINE_EPOCH,
     ).map((rule) =>
       and(
         eq(caseLawReplayBatches.status, rule.status),
@@ -523,14 +537,15 @@ export const replayBatchReadmissionPredicate = (
             )
           : undefined,
         rule.result === "older-shared-rule"
-          ? lt(
-              caseLawReplayBatches.sharedTextRuleEpoch,
-              targetSharedTextRuleEpoch,
+          ? and(
+              lt(caseLawReplayBatches.sharedTextRuleEpoch, targetEpoch),
+              olderSharedTextRule("replay", target),
             )
           : undefined,
       ),
     ),
   )}), false)`;
+};
 
 type BackgroundReplaySelection = Extract<
   ReplaySelection,
@@ -547,30 +562,38 @@ export const replayBlockedRawGeneration = (targetParserVersion: number) =>
     eq(caseLawReplayBlocked.parserVersionTo, targetParserVersion),
   );
 
-const sharedOrAdapterReplayScope = (adapterKey: AdapterKey | undefined) => {
+const sharedOrAdapterReplayScope = (
+  adapterKey: AdapterKey | undefined,
+  target: SharedTextRuleVersionVector | undefined,
+) => {
   const scope = parserScopePredicate(adapterKey);
-  return scope === undefined || !hasPendingSharedTextRuleVersion
+  return scope === undefined ||
+    targetRuleEpoch(target) === SHARED_TEXT_RULE_BASELINE_EPOCH
     ? scope
-    : or(scope, olderSharedTextRule("replay"));
+    : or(scope, olderSharedTextRule("replay", target));
 };
 
 const blockedReplayReceiptOutcome = ({
   currentParserVersion,
-  targetSharedTextRuleEpoch = SHARED_TEXT_RULE_CURRENT_EPOCH,
+  targetSharedTextRuleVersions,
 }: BackgroundReplaySelection) => {
+  const targetEpoch = targetRuleEpoch(targetSharedTextRuleVersions);
   const rejected = eq(
     caseLawReplayBlocked.outcome,
     REPLAY_ROW_OUTCOME.REJECTED,
   );
   const parsed = parsedReplayInputPredicate(currentParserVersion);
   // Keep the installed baseline on the original native receipt plan.
-  if (targetSharedTextRuleEpoch === SHARED_TEXT_RULE_BASELINE_EPOCH) {
+  if (targetEpoch === SHARED_TEXT_RULE_BASELINE_EPOCH) {
     return or(rejected, parsed);
   }
   return or(
     and(
       rejected,
-      gte(caseLawReplayBlocked.sharedTextRuleEpoch, targetSharedTextRuleEpoch),
+      or(
+        gte(caseLawReplayBlocked.sharedTextRuleEpoch, targetEpoch),
+        not(olderSharedTextRule("replay", targetSharedTextRuleVersions)),
+      ),
     ),
     and(ne(caseLawReplayBlocked.outcome, REPLAY_ROW_OUTCOME.REJECTED), parsed),
   );
@@ -583,9 +606,12 @@ const backgroundReplayExclusions = (
 ): SQL | undefined =>
   and(
     sharedTextRuleEpochCanBeReplayed(
-      selection.targetSharedTextRuleEpoch ?? SHARED_TEXT_RULE_CURRENT_EPOCH,
+      targetRuleEpoch(selection.targetSharedTextRuleVersions),
     ),
-    sharedOrAdapterReplayScope(selection.adapterKey),
+    sharedOrAdapterReplayScope(
+      selection.adapterKey,
+      selection.targetSharedTextRuleVersions,
+    ),
     // Durable reservations are recovered through pendingBatch; the sweep
     // must not bypass a row's backoff or reselect a terminal receipt.
     // Existence predicates let the planner combine receipt exclusions
@@ -618,8 +644,7 @@ const backgroundReplayExclusions = (
           // Reopening is bounded and fenced by the locked reservation owner.
           not(
             replayBatchReadmissionPredicate(
-              selection.targetSharedTextRuleEpoch ??
-                SHARED_TEXT_RULE_CURRENT_EPOCH,
+              selection.targetSharedTextRuleVersions,
             ),
           ),
         ),
@@ -647,8 +672,16 @@ export const replaySelectionPredicate = (
     case "background":
       return and(
         or(
-          ...BACKGROUND_REPLAY_ARMS.map((arm) =>
-            backgroundReplayArmPredicate(arm, selection.currentParserVersion),
+          ...(targetRuleEpoch(selection.targetSharedTextRuleVersions) ===
+          SHARED_TEXT_RULE_BASELINE_EPOCH
+            ? BACKGROUND_REPLAY_ARMS
+            : REGISTERED_BACKGROUND_REPLAY_ARMS
+          ).map((arm) =>
+            backgroundReplayArmPredicate(
+              arm,
+              selection.currentParserVersion,
+              selection.targetSharedTextRuleVersions,
+            ),
           ),
         ),
         backgroundReplayExclusions(selection, tx),

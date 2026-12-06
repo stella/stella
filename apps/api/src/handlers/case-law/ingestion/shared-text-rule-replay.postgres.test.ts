@@ -2,7 +2,12 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
+import {
+  absentDecisionTextFields,
+  TEXT_ABSENCE_REASON,
+} from "@stll/case-law-ingestion-core/decision-text";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   RTF_RESIDUE_RULE_ID,
   SHARED_TEXT_RULE_BASELINE_VERSIONS,
@@ -21,7 +26,11 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 
-import { encodeIngestionFailureEvidence } from "./pipeline/failure-evidence";
+import {
+  captureFailureEvidence,
+  encodeIngestionFailureEvidence,
+  ingestionFailureRecordIdentity,
+} from "./pipeline/failure-evidence";
 import {
   advanceStoredSharedTextRuleMetadata,
   buildSharedTextRuleBacklogQuery,
@@ -279,17 +288,36 @@ if (!databaseUrl || !enabled) {
           sharedTextRuleEvidence: { [RTF_RESIDUE_RULE_ID]: "absent" },
         },
       ]);
-      await db.insert(caseLawIngestionFailureEvidence).values({
-        ...encodeIngestionFailureEvidence({ refusal: "anonymous" }),
-        sourceId: consumer,
+      const quarantined = plainTextIngestionResult({
+        caseNumber: String.raw`{\rtf1 label}`,
+        country: base.country,
+        language: base.language,
+        court: base.court,
+        metadata: {},
+        rawHash: "synthetic-input",
+        sourceRaw: base.sourceRaw,
+        documentAst: {},
+        textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+      });
+      const capture = captureFailureEvidence({
+        record: { type: "decision", decision: quarantined },
+        observation: { order: 2n, observedAt: completedAt },
+      }).unwrap();
+      expect(capture.refusedTextRule).toBe(RTF_RESIDUE_RULE_ID);
+      expect(capture.sourceDocumentId).toBeString();
+      const identity = ingestionFailureRecordIdentity({
+        sourceDocumentId: quarantined.sourceDocumentId,
         recordIdentity: orphan,
-        sourceDocumentId: null,
-        identityKind: INGESTION_FAILURE_IDENTITY_KIND.CAPTURED_INPUT,
+        replayEvidence: capture,
+      });
+      if (identity === undefined) {
+        panic("Expected the fixture's retained input identity");
+      }
+      await db.insert(caseLawIngestionFailureEvidence).values({
+        ...capture,
+        ...identity,
+        sourceId: consumer,
         errorType: "fixture-refusal",
-        observationOrder: 1n,
-        observedAt: completedAt,
-        refusedTextRule: RTF_RESIDUE_RULE_ID,
-        refusedTextRuleVersion: baseline,
       });
       const amongNewRows = (ids: typeof decisions) =>
         ids.filter((id) => anonymousRows.includes(id));
@@ -297,6 +325,16 @@ if (!databaseUrl || !enabled) {
       expect(amongNewRows(await selected("metadata-only"))).toEqual([
         namedControl,
       ]);
+      await db
+        .update(caseLawIngestionFailureEvidence)
+        .set({ sourceDocumentId: null })
+        .where(
+          and(
+            eq(caseLawIngestionFailureEvidence.sourceId, consumer),
+            eq(caseLawIngestionFailureEvidence.recordIdentity, orphan),
+          ),
+        );
+      expect(amongNewRows(await selected("replay"))).toEqual([anonymous]);
       const audited = await db
         .select({ receiptId: caseLawReplayAuditEvents.resourceId })
         .from(caseLawReplayAuditEvents)

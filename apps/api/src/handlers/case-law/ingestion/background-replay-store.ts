@@ -21,6 +21,9 @@ import {
 import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_CURRENT_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  sharedTextRuleEpoch,
+  type SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import {
@@ -197,6 +200,7 @@ const lockReplayDecisionInput = async (
     BackgroundReplayBatch,
     "decisionId" | "source" | "targetParserVersion"
   >,
+  sharedRuleRejectionTarget?: SharedTextRuleVersionVector,
 ) => {
   await lockCaseLawDecisionRows({ tx, decisionIds: [batch.decisionId] });
   return (
@@ -211,6 +215,7 @@ const lockReplayDecisionInput = async (
         ),
         readmissionEligible: replayReadmissionInputPredicate(
           batch.targetParserVersion,
+          sharedRuleRejectionTarget,
         ),
       })
       .from(caseLawDecisions)
@@ -227,7 +232,7 @@ const lockReplayDecisionInput = async (
 type ReplayStoreOptions = {
   db: CaseLawRootHandle;
   now: () => number;
-  targetSharedTextRuleEpoch?: number;
+  targetSharedTextRuleVersions?: SharedTextRuleVersionVector;
   enrolment?: ReplayEnrolmentBySource;
   onLag?: (source: BackgroundReplaySource) => void;
   onBudgetExhausted?: (source: BackgroundReplaySource) => void;
@@ -241,6 +246,7 @@ type ReplayStoreOptions = {
 type ReplayStoreContext = {
   db: CaseLawRootHandle;
   now: () => number;
+  targetSharedTextRuleVersions: SharedTextRuleVersionVector;
   targetSharedTextRuleEpoch: number;
   enrolment: ReplayEnrolmentBySource;
   onLag: ReplayStoreOptions["onLag"];
@@ -310,6 +316,14 @@ const hasDailyAllowance = async ({
     ) {
       return true;
     }
+    const nativeReadmission = replayReadmissionInputPredicate(
+      source.currentParserVersion,
+    );
+    const joinedReadmission = hasPendingSharedTextRuleVersion
+      ? sql<boolean>`CASE WHEN ${eq(caseLawReplayBatches.status, "blocked")}
+          THEN ${replayReadmissionInputPredicate(source.currentParserVersion, SHARED_TEXT_RULE_CURRENT_VERSIONS)}
+          ELSE ${nativeReadmission} END`
+      : nativeReadmission;
     const recoverable = await tx
       .select({ id: caseLawReplayBatches.id })
       .from(caseLawReplayBatches)
@@ -326,7 +340,7 @@ const hasDailyAllowance = async ({
             caseLawDecisions.sourceRawS3Key,
             caseLawReplayBatches.sourceRawS3Key,
           ),
-          replayReadmissionInputPredicate(source.currentParserVersion),
+          joinedReadmission,
         ),
       )
       .where(
@@ -730,12 +744,12 @@ const chooseSource = async (
 type SelectNextOptions = {
   source: BackgroundReplaySource;
   after: BackgroundReplayBatch["decisionId"] | null;
-  targetSharedTextRuleEpoch: number;
+  targetSharedTextRuleVersions: SharedTextRuleVersionVector;
 };
 
 const selectNext = async (
   tx: Transaction,
-  { source, after, targetSharedTextRuleEpoch }: SelectNextOptions,
+  { source, after, targetSharedTextRuleVersions }: SelectNextOptions,
 ) => {
   if (!isReplayCrawlerKey(source.adapterKey)) {
     return null;
@@ -746,7 +760,7 @@ const selectNext = async (
     type: "background",
     adapterKey: source.adapterKey,
     currentParserVersion: source.currentParserVersion,
-    targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
     mode: source.mode,
   } as const;
   const until = await selectScopeEnd({
@@ -779,7 +793,12 @@ type PreviewBatchOptions = {
 };
 
 const previewBatch = async (
-  { db, now, targetSharedTextRuleEpoch }: ReplayStoreContext,
+  {
+    db,
+    now,
+    targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
+  }: ReplayStoreContext,
   { source, after }: PreviewBatchOptions,
 ): Promise<BackgroundReplayReservation | { type: "waiting" }> =>
   await withReplayTransaction(db, async (tx) => {
@@ -805,7 +824,7 @@ const previewBatch = async (
               .where(eq(caseLawDecisions.id, sql`${persisted}::uuid`))
               .limit(1)
           ).at(0)?.id ?? null);
-    const selection = { source, targetSharedTextRuleEpoch };
+    const selection = { source, targetSharedTextRuleVersions };
     let row = await selectNext(tx, { ...selection, after: cursorRow });
     if (!row && after === null && cursorRow !== null) {
       row = await selectNext(tx, { ...selection, after: null });
@@ -971,6 +990,7 @@ type PendingInTransactionOptions = {
   now: number;
   cursor: string | null;
   targetSharedTextRuleEpoch: number;
+  targetSharedTextRuleVersions: SharedTextRuleVersionVector;
 };
 
 const pendingInTransaction = async (
@@ -981,6 +1001,7 @@ const pendingInTransaction = async (
     now,
     cursor,
     targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
   }: PendingInTransactionOptions,
 ) => {
   const row = await lockCaseLawReplayPendingBatch({
@@ -1012,7 +1033,7 @@ const pendingInTransaction = async (
       await selectNext(tx, {
         source,
         after: cursorRow?.id ?? null,
-        targetSharedTextRuleEpoch,
+        targetSharedTextRuleVersions,
       })
     ) {
       return { type: "empty" } as const;
@@ -1204,7 +1225,12 @@ const reserveRetainedEvidence = async (
 };
 
 const pendingBatch = async (
-  { db, now, targetSharedTextRuleEpoch }: ReplayStoreContext,
+  {
+    db,
+    now,
+    targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
+  }: ReplayStoreContext,
   { source, utcDay }: PendingBatchOptions,
 ) =>
   await withReplayTransaction(db, async (tx) => {
@@ -1215,6 +1241,7 @@ const pendingBatch = async (
       now: now(),
       cursor: state.cursor,
       targetSharedTextRuleEpoch,
+      targetSharedTextRuleVersions,
     });
     if (pending.type !== "empty" || source.retainedEvidence !== "enrolled") {
       return pending;
@@ -1495,7 +1522,12 @@ const advanceSharedRuleMetadata = async (
 };
 
 const reserveBatch = async (
-  { db, now, targetSharedTextRuleEpoch }: ReplayStoreContext,
+  {
+    db,
+    now,
+    targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
+  }: ReplayStoreContext,
   { source, utcDay, verdict }: ReserveBatchOptions,
 ) =>
   await withReplayTransaction(db, async (tx) => {
@@ -1506,6 +1538,7 @@ const reserveBatch = async (
       now: now(),
       cursor: state.cursor,
       targetSharedTextRuleEpoch,
+      targetSharedTextRuleVersions,
     });
     if (pending.type !== "empty") {
       return pending;
@@ -1539,7 +1572,7 @@ const reserveBatch = async (
               .where(eq(caseLawDecisions.id, sql`${after}::uuid`))
               .limit(1)
           ).at(0);
-    const selection = { source, targetSharedTextRuleEpoch };
+    const selection = { source, targetSharedTextRuleVersions };
     let row = await selectNext(tx, {
       ...selection,
       after: cursorRow?.id ?? null,
@@ -1574,7 +1607,13 @@ const reserveBatch = async (
         );
       }
       const batch = reservationBatch(source, previous);
-      const current = await lockReplayDecisionInput(tx, batch);
+      const current = await lockReplayDecisionInput(
+        tx,
+        batch,
+        previous.status === "blocked"
+          ? targetSharedTextRuleVersions
+          : undefined,
+      );
       if (
         !canReadmitReplayBatch(previous, targetSharedTextRuleEpoch) ||
         previous.sourceRawS3Key !== row.sourceRawS3Key ||
@@ -2758,7 +2797,7 @@ const recordTick = async (
 export const createBackgroundReplayStore = ({
   db,
   now,
-  targetSharedTextRuleEpoch = SHARED_TEXT_RULE_CURRENT_EPOCH,
+  targetSharedTextRuleVersions = SHARED_TEXT_RULE_CURRENT_VERSIONS,
   enrolment = REPLAY_ENROLMENT,
   onLag,
   beforeCheckpoint,
@@ -2771,7 +2810,10 @@ export const createBackgroundReplayStore = ({
   const context = {
     db,
     now,
-    targetSharedTextRuleEpoch,
+    targetSharedTextRuleEpoch: sharedTextRuleEpoch(
+      targetSharedTextRuleVersions,
+    ),
+    targetSharedTextRuleVersions,
     enrolment,
     onLag,
     beforeCheckpoint,

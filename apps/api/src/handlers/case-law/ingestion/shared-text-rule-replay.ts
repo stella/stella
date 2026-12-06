@@ -10,6 +10,7 @@ import {
   type SQLWrapper,
 } from "drizzle-orm";
 
+import { PLAIN_TEXT_QUARANTINE_ID_PATTERN } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   RTF_RESIDUE_RULE_ID,
   SHARED_TEXT_RULE_BASELINE_EPOCH,
@@ -45,6 +46,9 @@ const hasRtfMarker = (text: SQLWrapper) =>
     false
   )`;
 
+const lacksPublisherIdentity = (id: SQLWrapper) =>
+  sql<boolean>`(${id} IS NULL OR ${id} ~ ${PLAIN_TEXT_QUARANTINE_ID_PATTERN})`;
+
 const rtfCondition = () => {
   const recorded = sql`${caseLawDecisions.sharedTextRuleEvidence} ->> ${RTF_RESIDUE_RULE_ID}`;
   const hasCoverage = sql<boolean>`coalesce(${recorded} IN ('present', 'absent'), false)`;
@@ -52,11 +56,11 @@ const rtfCondition = () => {
   // A captured envelope digest and a decision's source fingerprint identify
   // different bytes. An anonymous refusal is uncertainty within its source,
   // so only decisions with no publisher identity need the conservative replay.
-  const unboundRefusal = sql<boolean>`${caseLawDecisions.sourceDocumentId} IS NULL AND EXISTS (
+  const unboundRefusal = sql<boolean>`${lacksPublisherIdentity(caseLawDecisions.sourceDocumentId)} AND EXISTS (
     SELECT 1
     FROM ${caseLawIngestionFailureEvidence}
     WHERE ${caseLawIngestionFailureEvidence.sourceId} = ${caseLawDecisions.sourceId}
-      AND ${caseLawIngestionFailureEvidence.sourceDocumentId} IS NULL
+      AND ${lacksPublisherIdentity(caseLawIngestionFailureEvidence.sourceDocumentId)}
       AND ${caseLawIngestionFailureEvidence.refusedTextRule} = ${RTF_RESIDUE_RULE_ID}
   )`;
   const unknown = sql<boolean>`(NOT ${hasCoverage} AND ${inlineInput} IS NULL) OR (${unboundRefusal})`;
