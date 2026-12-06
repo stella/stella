@@ -35,6 +35,8 @@ const REFUSAL_KEYS = {
   [CHAT_THREAD_SHARE_REFUSAL_CODE.turnRunning]: "turnRunning",
   [CHAT_THREAD_SHARE_REFUSAL_CODE.notQueuedMessageSender]:
     "notQueuedMessageSender",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteWhileQueued]: "rewriteWhileQueued",
+  [CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteTooLong]: "rewriteTooLong",
   [CHAT_QUEUE_ERROR_CODE.senderFull]: "senderFull",
 } as const satisfies Record<SharedChatRefusalCode, string>;
 

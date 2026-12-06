@@ -377,6 +377,8 @@
       "notQueuedMessageSender": "Túto správu zaradil do frontu niekto iný, takže ju môže zmeniť len on.",
       "notSharedWithMatter": "Tento chat už nie je zdieľaný so svojím spisom.",
       "ownerOnly": "Toto môže urobiť len vlastník tohto chatu.",
+      "rewriteTooLong": "Tým by sa nahradilo viac ako 100 neskorších správ tohto zdieľaného chatu. Začnite od neskoršej správy alebo pokračujte vo vlastnom chate.",
+      "rewriteWhileQueued": "V rade tohto chatu čakajú správy niekoho iného. Skúste to znova, keď budú zodpovedané alebo odstránené.",
       "scopeLocked": "Táto správa by do chatu priniesla spisy, ktoré niekto z účastníkov nemôže otvoriť. Požiadajte vlastníka, aby ho z chatu odobral, alebo pokračujte vo vlastnom chate.",
       "scopeLockedMatters": "Nie všetci v tomto chate môžu otvoriť: {matters}. Požiadajte vlastníka, aby z chatu odobral tých, ktorí ich otvoriť nemôžu, alebo pokračujte vo vlastnom chate.",
       "senderFull": "V tomto chate už čaká toľko vašich správ, koľko môže mať jeden človek. Počkajte, kým sa niektoré odošlú.",

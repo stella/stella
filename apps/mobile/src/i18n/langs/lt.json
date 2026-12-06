@@ -377,6 +377,8 @@
       "notQueuedMessageSender": "Šią žinutę į eilę įtraukė kitas asmuo, todėl tik jis gali ją keisti.",
       "notSharedWithMatter": "Šis pokalbis nebebendrinamas su savo byla.",
       "ownerOnly": "Tai gali padaryti tik šio pokalbio savininkas.",
+      "rewriteTooLong": "Tai pakeistų daugiau nei 100 vėlesnių šio bendrinamo pokalbio žinučių. Pradėkite nuo vėlesnės žinutės arba tęskite savo pokalbyje.",
+      "rewriteWhileQueued": "Šio pokalbio eilėje laukia kito asmens žinutės. Bandykite dar kartą, kai į jas bus atsakyta arba jos bus pašalintos.",
       "scopeLocked": "Ši žinutė įtrauktų bylų, kurių kuris nors šio pokalbio dalyvis negali atidaryti. Paprašykite savininko pašalinti jį iš pokalbio arba tęskite savo pokalbyje.",
       "scopeLockedMatters": "Ne visi šiame pokalbyje gali atidaryti: {matters}. Paprašykite savininko pašalinti iš pokalbio tuos, kurie jų atidaryti negali, arba tęskite savo pokalbyje.",
       "senderFull": "Šiame pokalbyje jau laukia tiek jūsų žinučių, kiek gali turėti vienas asmuo. Palaukite, kol kai kurios bus išsiųstos.",
