@@ -180,7 +180,8 @@ const ORIGINAL_DOCKET = new RegExp(
   "iu",
 );
 const RANGE_CONNECTOR = /(?<=\s)(?:to|thru|through|\p{Pd})\s+/iu;
-const TRAILING_DOCKET_PERIOD = /(?<=[\p{Nd})])\.$|(?<=\p{Pd} *[ivxlcdm]+)\.$/iu;
+const TRAILING_DOCKET_PERIOD =
+  /(?<docketEnd>[\p{Nd})]|\p{Pd} *[ivxlcdm]+)\.$/iu;
 
 const withoutDocketWrapper = (value: string): string => {
   if (!value.startsWith("(")) {
@@ -224,7 +225,7 @@ export const readPrintedDocket = (text: string): PrintedDocket => {
   let number = unwrapped
     .slice(prefix.length)
     .replace(/^(?<bare>\p{Nd}+(?:,\p{Nd}{3})*)\)$/u, "$<bare>")
-    .replace(TRAILING_DOCKET_PERIOD, "");
+    .replace(TRAILING_DOCKET_PERIOD, "$<docketEnd>");
   const suffixQualifiers: (DocketLabel | DocketSuffix)[] = [];
   for (;;) {
     const suffix = PARENTHETICAL_DOCKET_SUFFIX.exec(number);
@@ -242,7 +243,7 @@ export const readPrintedDocket = (text: string): PrintedDocket => {
     if (suffix !== null) {
       number = number.replace(/\p{Pd}$/u, "").trimEnd();
     }
-    number = number.replace(TRAILING_DOCKET_PERIOD, "");
+    number = number.replace(TRAILING_DOCKET_PERIOD, "$<docketEnd>");
   }
   const range = RANGE_CONNECTOR.exec(number);
   const endStart = range === null ? 0 : range.index + range[0].length;
