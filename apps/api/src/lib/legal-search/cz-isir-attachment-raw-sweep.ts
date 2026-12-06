@@ -14,16 +14,21 @@ import {
   caseLawIsirStruckOffProceedings as fence,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { captureError } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { deleteS3ObjectWithSignal } from "@/api/lib/s3";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 const SWEEP_LIMIT = 16;
 const RETRY_DELAY_MS = 5 * 60_000;
 const SWEEP_TIMEOUT_MS = 60_000;
+
+const isirAttachmentDeleteFailed = failureSink({
+  event: "legalsearch.sweepIsirAttachmentRaw.delete_error",
+  expected: [],
+});
 
 const rawOwnerOrCanonical = (tx: Transaction, ownerId: SQLWrapper) =>
   sql`${ownerId} IN (
@@ -181,12 +186,10 @@ export const sweepIsirAttachmentRaw = async ({
       catch: (cause) => cause,
     });
     if (Result.isError(outcome)) {
-      captureError(
-        outcome.error,
-        handlerErrorContext("legalsearch.sweepIsirAttachmentRaw.delete_error", {
-          step: "sweepIsirAttachmentRaw.delete",
-        }),
-      );
+      observeFailure(outcome.error, {
+        sink: isirAttachmentDeleteFailed,
+        ctx: { step: "sweepIsirAttachmentRaw.delete" },
+      });
     } else {
       swept.push(key);
     }

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import type { PublisherProceedingKey } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -50,7 +51,9 @@ export const recordIsirAttachmentRawTx = async (
     .onConflictDoUpdate({
       target: ownership.rawKey,
       set: update.set,
-      setWhere: and(sameOwner, update.setWhere),
+      setWhere:
+        and(sameOwner, update.setWhere) ??
+        panic("ISIR raw ownership upsert requires its replay predicate"),
     })
     .returning({ key: ownership.rawKey });
   if (claimed.length === 0) {
