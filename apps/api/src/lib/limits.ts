@@ -952,6 +952,13 @@ export const LIMITS = {
    * whole structure; a read says when it was cut.
    */
   legislationOutlineHeadingsMax: 200,
+  /**
+   * Provisions one page of a statute `query` lists. Each carries a short
+   * snippet, so a page stays well inside one text window.
+   */
+  legislationQueryProvisionsMax: 25,
+  /** Characters of wording each provision a statute `query` lists carries. */
+  legislationQuerySnippetChars: 240,
   /** Governing wording entries one provision read carries beside its text. */
   legislationGoverningTextMax: 32,
   /**

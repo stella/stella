@@ -203,6 +203,10 @@ import {
   XLSX_MIME_TYPE,
 } from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
+import {
+  BUSINESS_CORPORATIONS_ACT_ELI,
+  BUSINESS_CORPORATIONS_ACT_EXCERPT_BLOCKS,
+} from "@/api/tests/fixtures/business-corporations-act-excerpt";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import {
   CASE_LAW_COVERAGE_EXPECTED,
@@ -6053,7 +6057,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(searchTool?.description).toContain("No facets are returned");
   });
 
-  test("advertises the statute read with the point-in-time date and the text cursor", async () => {
+  test("advertises the statute read with the point-in-time date, the text cursor and the in-act query", async () => {
     const readTool = (await listMcpTools(createContext())).find(
       (tool) => tool.name === "read_statute",
     );
@@ -6065,6 +6069,7 @@ describe("OpenAI-compatible MCP tools", () => {
       "language",
       "as_of",
       "cursor",
+      "query",
     ]);
     expect(schema?.properties?.["as_of"]).toMatchObject({
       type: "string",
@@ -6817,6 +6822,178 @@ describe("OpenAI-compatible MCP tools", () => {
           "The source licence does not permit AI use of the full text.",
         truncated: false,
       },
+    });
+  });
+
+  describe("read_statute query", () => {
+    const readExcerpt = ({ allowsDerivedAi = true } = {}) => {
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "expression",
+        id: STATUTE_ID,
+      });
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult({ allowsDerivedAi }),
+        eli: BUSINESS_CORPORATIONS_ACT_ELI,
+        documentAst: {
+          ...createStatuteAst(),
+          blocks: [...BUSINESS_CORPORATIONS_ACT_EXCERPT_BLOCKS],
+        },
+      });
+    };
+
+    type QueryPayload = {
+      nextCursor: string | null;
+      statute: {
+        matches?: {
+          hitCount: number;
+          provisions: {
+            anchor: string;
+            headingPath: string[];
+            snippet?: string;
+          }[];
+        };
+        outline?: unknown;
+        text: string | null;
+        versions?: unknown;
+      };
+    };
+
+    const query = async (args: Record<string, unknown>) =>
+      asTestRaw<QueryPayload>(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { eli: BUSINESS_CORPORATIONS_ACT_ELI, ...args },
+            context: createContext(),
+            toolName: "read_statute",
+          }),
+        ),
+      );
+
+    test("an inflected phrase lists each company form's own provision with the title it sits in", async () => {
+      readExcerpt();
+      const { nextCursor, statute } = await query({
+        query: "finanční asistenci",
+      });
+      expect(nextCursor).toBeNull();
+      expect(statute.text).toBeNull();
+      expect("outline" in statute || "versions" in statute).toBe(false);
+      expect(listStatuteVersionsHandlerMock).not.toHaveBeenCalled();
+      const provisions = statute.matches?.provisions ?? [];
+      expect(provisions.map(({ anchor }) => anchor)).toEqual([
+        "par_41",
+        "par_190",
+        "par_200",
+        "par_311",
+      ]);
+      const titleOf = (anchor: string) =>
+        provisions.find((provision) => provision.anchor === anchor)
+          ?.headingPath[1];
+      expect(titleOf("par_200")).toBe(
+        "HLAVA IV\nSPOLEČNOST S RUČENÍM OMEZENÝM",
+      );
+      expect(titleOf("par_311")).toBe("HLAVA V\nAKCIOVÁ SPOLEČNOST");
+      expect(provisions.every(({ snippet }) => snippet !== undefined)).toBe(
+        true,
+      );
+    });
+
+    test("a source that bars AI use answers anchors and headingPath without snippets", async () => {
+      readExcerpt({ allowsDerivedAi: false });
+      const { statute } = await query({ query: "finanční asistence" });
+      expect(statute).toMatchObject({
+        text: null,
+        textWithheldReason:
+          "The source licence does not permit AI use of the full text.",
+      });
+      const provisions = statute.matches?.provisions ?? [];
+      expect(provisions.map(({ anchor }) => anchor)).toContain("par_311");
+      expect(provisions.some((provision) => "snippet" in provision)).toBe(
+        false,
+      );
+    });
+
+    test("matches page through nextMatchesCursor, bound to the query", async () => {
+      readExcerpt();
+      const limit = LIMITS.legislationQueryProvisionsMax;
+      // Each section repeats the term, so a page holds `limit` of them.
+      const sections = Array.from({ length: limit + 2 }, (_, index) => [
+        {
+          id: `h${String(index)}`,
+          anchorId: `par_${String(index + 1)}`,
+          type: "heading" as const,
+          level: 3 as const,
+          inlines: [],
+          plainText: `§ ${String(index + 1)}`,
+        },
+        {
+          id: `p${String(index)}`,
+          anchorId: `par_${String(index + 1)}-odst_1`,
+          type: "paragraph" as const,
+          inlines: [],
+          plainText: "Valná hromada rozhoduje usnesením.",
+        },
+      ]).flat();
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult(),
+        documentAst: { ...createStatuteAst(), blocks: sections },
+      });
+      const first = await query({ query: "valné hromady" });
+      expect(first.statute.matches?.provisions).toHaveLength(limit);
+      expect(first.statute.matches?.hitCount).toBe(limit + 2);
+      const cursor = first.nextCursor;
+      expect(cursor).toBeString();
+
+      const second = await query({ query: "valné hromady", cursor });
+      expect(
+        second.statute.matches?.provisions.map(({ anchor }) => anchor),
+      ).toEqual([`par_${String(limit + 1)}`, `par_${String(limit + 2)}`]);
+      expect(second.nextCursor).toBeNull();
+
+      // A matches cursor continues its own query only, and a text window
+      // cursor is no matches cursor.
+      const wrongQuery = validationEnvelope(
+        await handleMcpToolCall({
+          args: { eli: STATUTE_ELI, query: "usnesení", cursor },
+          context: createContext(),
+          toolName: "read_statute",
+        }),
+      );
+      expect(wrongQuery["issues"]).toEqual([
+        expect.objectContaining({ path: "cursor" }),
+      ]);
+      readPublicLegislationHandlerMock.mockResolvedValue(
+        createStatuteReadResult(),
+      );
+      listStatuteVersionsHandlerMock.mockResolvedValue(
+        createStatuteVersionsPage(),
+      );
+      const textWindow = await query({});
+      expect(textWindow.nextCursor).toBeString();
+      expect(
+        validationEnvelope(
+          await handleMcpToolCall({
+            args: {
+              eli: STATUTE_ELI,
+              query: "valné hromady",
+              cursor: textWindow.nextCursor,
+            },
+            context: createContext(),
+            toolName: "read_statute",
+          }),
+        )["code"],
+      ).toBe("validation_error");
+    });
+
+    test("a query with no word is refused before the act is read", async () => {
+      expectValidationMessage(
+        await handleMcpToolCall({
+          args: { eli: STATUTE_ELI, query: " — " },
+          context: createContext(),
+          toolName: "read_statute",
+        }),
+        "query holds no word to match.",
+      );
+      expect(resolveStatuteExpressionMock).not.toHaveBeenCalled();
     });
   });
 
