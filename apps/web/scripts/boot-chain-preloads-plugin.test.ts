@@ -1,7 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { panic } from "better-result";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createLogger, createServer } from "vite";
 
 import {
   bootChainChunks,
+  bootChainPreloadsPlugin,
   lazyImportChunks,
 } from "./boot-chain-preloads-plugin";
 
@@ -125,5 +131,49 @@ describe("boot chain chunks", () => {
         moduleIds,
       }),
     ).toThrow("assets/vendor-auth.js");
+  });
+});
+
+describe("dev dependency scan", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "boot-chain-scan-"));
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  // The scan reads client sources as written, before Start strips their
+  // server-only code; a scan that fails skips pre-bundling, and the dev
+  // server then reloads the page whenever it meets a dependency late.
+  test("a client source importing the server table does not fail the scan", async () => {
+    writeFileSync(
+      path.join(root, "index.html"),
+      '<script type="module" src="/main.ts"></script>',
+    );
+    writeFileSync(
+      path.join(root, "main.ts"),
+      'export { bootChainPreloads } from "virtual:stella-boot-chain-preloads";',
+    );
+    const logger = createLogger("silent");
+    const errors: string[] = [];
+    const server = await createServer({
+      root,
+      configFile: false,
+      cacheDir: path.join(root, ".vite"),
+      customLogger: {
+        ...logger,
+        error: (message) => {
+          errors.push(message);
+        },
+      },
+      server: { middlewareMode: true, ws: false },
+      plugins: [bootChainPreloadsPlugin()],
+    });
+    const client = server.environments.client;
+    // The optimizer starts the scan once the environment listens.
+    await client.listen(server);
+    await (client.depsOptimizer ?? panic("The dev server optimizes no deps"))
+      .scanProcessing;
+    await server.close();
+
+    expect(errors).toEqual([]);
   });
 });

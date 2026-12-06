@@ -112,9 +112,15 @@ export const bootChainPreloadsPlugin = (): Plugin => {
   return {
     name: "stella-boot-chain-preloads",
     // Only the server reads the table; a client import fails to resolve.
-    resolveId(id) {
+    // The dev dependency scan reads client sources before Start strips
+    // their server-only code, so it meets the import: a resolved virtual id
+    // is external to it, while an unresolved one aborts the whole scan. The
+    // scan runs in the client environment and marks its resolves with
+    // `scan`, which Vite passes to plugins but leaves out of the hook type.
+    resolveId(id, _importer, options) {
       return id === BOOT_CHAIN_PRELOADS_MODULE &&
-        this.environment.name !== "client"
+        (this.environment.name !== "client" ||
+          ("scan" in options && options.scan === true))
         ? RESOLVED_MODULE
         : undefined;
     },
