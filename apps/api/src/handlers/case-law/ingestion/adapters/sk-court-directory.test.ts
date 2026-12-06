@@ -10,6 +10,7 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 
+import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import {
   createSkCourtRegistryReader,
   isSkCourtRegistryRecord,
@@ -387,6 +388,7 @@ describe("court registry enrichment", () => {
       ),
       // A served answer with no record states nothing about the court.
       () => new Response(null, { status: 204 }),
+      () => new Response(null),
       () => new Response(""),
     ]) {
       testFetchState.set(
@@ -402,6 +404,41 @@ describe("court registry enrichment", () => {
       false,
     );
   });
+
+  test.each([
+    ["cf-mitigated", "challenge"],
+    ["Retry-After", "30"],
+  ] as const)(
+    "keeps a null-body registry refusal with %s typed",
+    async (header, value) => {
+      let requests = 0;
+      testFetchState.set(
+        asFetchMock(async () => {
+          requests++;
+          return new Response(null, {
+            headers: new Headers([[header, value]]),
+          });
+        }),
+      );
+      await withPublisherGateFixture(
+        { redis: () => ({ send: () => 0 }), sleep: async () => undefined },
+        async () => {
+          const result = await createSkCourtRegistryReader()(
+            registry.registreGuid,
+          );
+          expect(result.isErr() ? result.error : null).toMatchObject({
+            stopKind: "publisher_refusal",
+            cause: {
+              refusalScope: "part",
+              responseStatus: 200,
+              cooldownUntil: expect.any(String),
+            },
+          });
+        },
+      );
+      expect(requests).toBe(1);
+    },
+  );
 
   test("a refused, absent or unusable registry record keeps the decision and advances the page", async () => {
     for (const [body, status, observation] of [

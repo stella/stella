@@ -45,6 +45,7 @@ const adapter = (
     },
     getTotalCount,
     reconciliation: {
+      heldRequiresDetail: false,
       revisionOf: (payload) => payload,
       firstSlice: "1970-01-01",
       sliceOf: () => "1970-01-01",

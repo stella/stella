@@ -67,6 +67,7 @@ const PARSED_GENERATION_COLUMNS = {
   sourceRaw: "parse-input-or-output",
   sourceRawS3Key: "parse-input-or-output",
   sourceRawContentType: "parse-input-or-output",
+  sourceRawPartPresence: "bookkeeping",
   sourceUrl: "parse-input-or-output",
   documentUrl: "parse-input-or-output",
   sourceDocumentId: "parse-input-or-output",

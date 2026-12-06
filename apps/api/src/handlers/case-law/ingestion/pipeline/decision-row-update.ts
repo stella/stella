@@ -493,7 +493,12 @@ export const describeRowUpdateTx = async (
       replacedBlockAnchors,
       storedPayloadUnchanged,
     },
-    rawArtifact: { s3UploadFailed, sourceRawS3Key, sourceRawContentType },
+    rawArtifact: {
+      s3UploadFailed,
+      sourceRawS3Key,
+      sourceRawContentType,
+      partPresence,
+    },
   } = write;
   // A refresh with no document of its own may not overwrite one.
   // Ordinary empty refreshes therefore guard a separate payload
@@ -541,7 +546,13 @@ export const describeRowUpdateTx = async (
           // attempt read may since have been moved, and writing it
           // back would point the row at an object nothing else
           // accounts for any more.
-          ...(s3UploadFailed ? {} : { sourceRawS3Key, sourceRawContentType }),
+          ...(s3UploadFailed
+            ? {}
+            : {
+                sourceRawS3Key,
+                sourceRawContentType,
+                sourceRawPartPresence: partPresence,
+              }),
         }),
     ...writtenPayload,
     // Partial observations preserve the authoritative detail hash.

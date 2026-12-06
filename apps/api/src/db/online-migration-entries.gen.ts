@@ -100,6 +100,7 @@ export { default as indexes_case_law_failure_evidence_retry_due_idx } from "./on
 export { default as indexes_case_law_ingestion_failures_source_record_uidx } from "./online-migration-entries/indexes-case-law-ingestion-failures-source-record-uidx";
 export { default as indexes_case_law_legacy_refusal_unchecked_idx } from "./online-migration-entries/indexes-case-law-legacy-refusal-unchecked-idx";
 export { default as indexes_case_law_parse_pending_index } from "./online-migration-entries/indexes-case-law-parse-pending-index";
+export { default as indexes_case_law_part_canaries } from "./online-migration-entries/indexes-case-law-part-canaries";
 export { default as indexes_case_law_population_counts_source_kind_idx } from "./online-migration-entries/indexes-case-law-population-counts-source-kind-idx";
 export { default as indexes_case_law_population_deltas_source_kind_idx } from "./online-migration-entries/indexes-case-law-population-deltas-source-kind-idx";
 export { default as indexes_case_law_population_projection_activity_idx } from "./online-migration-entries/indexes-case-law-population-projection-activity-idx";

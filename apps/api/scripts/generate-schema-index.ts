@@ -437,7 +437,7 @@ const tableForeignKeyColumns = (call: CallExpression): Set<string> => {
   return keys;
 };
 
-/** Rest bindings of getTableColumns keep every column except their other keys. */
+/** Rest bindings of getColumns keep every column except their other keys. */
 const findViewColumnProjections = (parsed: ParsedSource) => {
   const projections = new Map<
     string,
@@ -454,7 +454,7 @@ const findViewColumnProjections = (parsed: ParsedSource) => {
       if (
         id.type !== "ObjectPattern" ||
         init?.type !== "CallExpression" ||
-        calleeName(init.callee) !== "getTableColumns"
+        calleeName(init.callee) !== "getColumns"
       ) {
         continue;
       }

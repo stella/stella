@@ -52,6 +52,7 @@ export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
           observation: ObservedDecision;
         }
       | undefined;
+    unreadDetailIdentities?: readonly string[] | undefined;
     sourceId: SafeId<"caseLawSource">;
     decisionId: SafeId<"caseLawDecision">;
     /** The observation composed with the supplements its document takes in. */

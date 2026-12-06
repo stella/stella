@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, inArray, isNotNull, max, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, lte, max, sql } from "drizzle-orm";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { compareCodeUnit } from "@stll/collation";
@@ -18,6 +18,7 @@ import {
   caseLawIngestionFailures,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { lockSourceIdentitiesTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import {
   captureFailureEvidence,
   encodeIngestionFailureEvidence,
@@ -33,6 +34,7 @@ import {
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import {
   INGESTION_FAILURE_IDENTITY_KIND,
+  INGESTION_PARK_KIND,
   type IngestionFailureIdentityKind,
 } from "@/api/lib/case-law/ingestion-failure-identity";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
@@ -59,18 +61,6 @@ export class IngestionFailureEvidenceError extends TaggedError(
   }
 }
 
-/** Park kinds the pipeline records for review. */
-export const INGESTION_PARK_KIND = {
-  /** A declared record's publisher identity names no consistent host. */
-  HELD_IDENTITY_CONFLICT: "held-identity-conflict",
-  /**
-   * An observation whose identity a republication link points at another
-   * source's decision. No automatic consumer: an operator resolves it, for
-   * example by linking the pair again with this source's row canonical.
-   */
-  FOREIGN_OWNER: "foreign-owner",
-} as const;
-
 /** Which of a record's parked inputs the evidence keeps. */
 export const FAILURE_EVIDENCE_RETENTION = {
   /** Every distinct payload the record was parked with. */
@@ -84,30 +74,65 @@ type FailureEvidenceRetention =
 
 type FailureEvidenceRow = typeof caseLawIngestionFailureEvidence.$inferInsert;
 
+type FailureEvidenceIdentity = {
+  sourceId: SafeId<"caseLawSource">;
+  sourceDocumentId: string;
+};
+
+const evidenceTable = caseLawIngestionFailureEvidence;
+const evidenceAtIdentity = ({
+  sourceId,
+  sourceDocumentId,
+}: FailureEvidenceIdentity) =>
+  sql`${eq(evidenceTable.sourceId, sourceId)} AND ${eq(evidenceTable.sourceDocumentId, sourceDocumentId)}`;
+
+const deleteEvidenceTx = async (
+  tx: Transaction,
+  predicate: ReturnType<typeof evidenceAtIdentity>,
+): Promise<void> => {
+  // audit: skip — ingestion lifecycle for retained publisher inputs
+  await tx.delete(evidenceTable).where(predicate);
+};
+
 /** Clear retained inputs after canonical attachment or a host's withdrawal. */
 export const clearIngestionFailureEvidenceTx = async (
   tx: Transaction,
-  {
-    sourceId,
-    sourceDocumentId,
-  }: { sourceId: SafeId<"caseLawSource">; sourceDocumentId: string },
-): Promise<void> => {
-  // audit: skip — ingestion lifecycle for retained publisher inputs
-  await tx
-    .delete(caseLawIngestionFailureEvidence)
-    .where(
-      and(
-        eq(caseLawIngestionFailureEvidence.sourceId, sourceId),
-        eq(caseLawIngestionFailureEvidence.sourceDocumentId, sourceDocumentId),
-      ),
-    );
+  identity: FailureEvidenceIdentity,
+): Promise<void> => await deleteEvidenceTx(tx, evidenceAtIdentity(identity));
+
+export type UnreadDetailFence = FailureEvidenceIdentity & {
+  observationOrder: bigint;
 };
+
+const unreadDetailAtIdentity = (fence: UnreadDetailFence) =>
+  sql`${evidenceAtIdentity(fence)} AND ${eq(evidenceTable.errorType, INGESTION_PARK_KIND.UNREAD_DETAIL)} AND ${lte(evidenceTable.observationOrder, fence.observationOrder)}`;
+
+/** Find only evidence this complete observation can supersede. */
+export const supersedableUnreadDetailTx = async (
+  tx: Transaction,
+  fence: UnreadDetailFence,
+): Promise<boolean> => {
+  const matching = await tx
+    .select({ identity: evidenceTable.recordIdentity })
+    .from(evidenceTable)
+    .where(unreadDetailAtIdentity(fence))
+    .limit(1);
+  return matching.length > 0;
+};
+
+/** Clear only the unread listing superseded by a complete decision write. */
+export const clearUnreadDetailEvidenceTx = async (
+  tx: Transaction,
+  fence: UnreadDetailFence,
+): Promise<void> => await deleteEvidenceTx(tx, unreadDetailAtIdentity(fence));
 
 /** A takedown serializes with the same decision lock before dropping evidence. */
 const protectFailureEvidenceTx = async (
   tx: Transaction,
   row: FailureEvidenceRow,
-): Promise<Result<FailureEvidenceRow, IngestionFailureEvidenceError>> => {
+): Promise<
+  Result<FailureEvidenceRow | null, IngestionFailureEvidenceError>
+> => {
   if (row.sourceDocumentId === undefined || row.sourceDocumentId === null) {
     return Result.ok(row);
   }
@@ -172,6 +197,17 @@ const protectFailureEvidenceTx = async (
           reason: "owner-unavailable",
         }),
       );
+    }
+    if (
+      row.errorType === INGESTION_PARK_KIND.UNREAD_DETAIL &&
+      (await unreadDetailWasSupersededTx(
+        tx,
+        row.sourceId,
+        row.sourceDocumentId,
+        row.observationOrder,
+      ))
+    ) {
+      return Result.ok(null);
     }
     return Result.ok(row);
   }
@@ -454,7 +490,7 @@ export const writeIngestionFailureRowsTx = async (
     const protectedRow = await protectFailureEvidenceTx(tx, row);
     if (Result.isError(protectedRow)) {
       refusals.push(protectedRow.error);
-    } else {
+    } else if (protectedRow.value !== null) {
       protectedRows.push(protectedRow.value);
     }
   }
@@ -515,6 +551,41 @@ type ParkIngestionFailureOptions = {
   evidenceRetention?: FailureEvidenceRetention;
 };
 
+const unreadDetailWasSupersededTx = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+  sourceDocumentId: string,
+  order: bigint,
+): Promise<boolean> => {
+  const own = await tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        eq(caseLawDecisions.sourceId, sourceId),
+        eq(caseLawDecisions.sourceDocumentId, sourceDocumentId),
+        gte(caseLawDecisions.sourceObservationOrder, order),
+      ),
+    )
+    .limit(1);
+  if (own.length > 0) {
+    return true;
+  }
+  const attached = await tx
+    .select({ id: caseLawHeldDecisionAttachments.hostDecisionId })
+    .from(caseLawHeldDecisionAttachments)
+    .where(
+      and(
+        eq(caseLawHeldDecisionAttachments.sourceId, sourceId),
+        eq(caseLawHeldDecisionAttachments.sourceDocumentId, sourceDocumentId),
+        isNotNull(caseLawHeldDecisionAttachments.hostDecisionId),
+        gte(caseLawHeldDecisionAttachments.observationOrder, order),
+      ),
+    )
+    .limit(1);
+  return attached.length > 0;
+};
+
 /**
  * Certify a review park once its exact input and diagnostics are durable.
  * Refusals may retain diagnostic metadata while leaving the item unsettled.
@@ -531,6 +602,12 @@ export const parkIngestionFailureTx = async (
     evidenceRetention = FAILURE_EVIDENCE_RETENTION.EVERY_PAYLOAD,
   }: ParkIngestionFailureOptions,
 ): Promise<Result<void, IngestionFailureEvidenceError>> => {
+  if (
+    errorType === INGESTION_PARK_KIND.UNREAD_DETAIL &&
+    input.sourceDocumentId !== undefined
+  ) {
+    await lockSourceIdentitiesTx(tx, sourceId, [input.sourceDocumentId]);
+  }
   const captured = captureFailureEvidence({
     record: { type: "decision", decision: input },
     observation,

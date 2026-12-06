@@ -55,7 +55,6 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
-import { INGESTION_PARK_KIND } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import {
@@ -75,6 +74,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
@@ -855,12 +855,19 @@ describe("source-declared date observations", () => {
       )
       .returning({ id: caseLawDecisions.id })
       .toSQL();
+    const evidenceQueries: string[] = [];
     const updates: { sql: string; params: unknown[] }[] = [];
     const recorded = drizzle({
       client,
       relations: { ...relations, ...authRelationsPart },
       logger: {
         logQuery(query, params) {
+          if (
+            query.includes("case_law_ingestion_failure_evidence") ||
+            query.includes("pg_advisory_xact_lock")
+          ) {
+            evidenceQueries.push(query);
+          }
           if (query.startsWith("update ")) {
             updates.push({ sql: query, params });
           }
@@ -887,6 +894,9 @@ describe("source-declared date observations", () => {
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);
+    expect(evidenceQueries).toEqual([
+      expect.stringMatching(/^select .*case_law_ingestion_failure_evidence/iu),
+    ]);
   });
 
   const dateContract = async () => sourceContractForAdapter("hu-bhgy");

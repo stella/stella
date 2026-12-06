@@ -115,7 +115,7 @@ export const decisions = p.pgTable("decisions", {
   receipt: p.jsonb("replay_receipt"),
   evidence: p.jsonb("failure_evidence"),
 });
-const { receipt: _receipt, evidence, ...readColumns } = getTableColumns(decisions);
+const { receipt: _receipt, evidence, ...readColumns } = getColumns(decisions);
 export const publicDecisions = p.pgView("public_decisions").as((qb) =>
   qb.select(readColumns).from(decisions),
 );

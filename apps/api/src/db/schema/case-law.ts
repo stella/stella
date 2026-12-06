@@ -1,4 +1,4 @@
-import { eq, getTableColumns } from "drizzle-orm";
+import { eq, getColumns } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
@@ -32,6 +32,7 @@ import type {
   SharedTextRuleId,
   SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import type { SourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_TYPES,
@@ -1000,6 +1001,30 @@ const sourceContentChangedIndex = (t: {
     .on(t.sourceId, t.contentChangedAt, t.id)
     .where(isNotNull(t.contentChangedAt));
 
+const partCanaryIndexes = (t: {
+  sourceId: PgColumn;
+  createdAt: PgColumn;
+  id: PgColumn;
+  sourceRawPartPresence: SQLWrapper;
+  fulltext: SQLWrapper;
+  redactedAt: SQLWrapper;
+}) => [
+  p
+    .index("case_law_decisions_notice_canary_idx")
+    .on(t.sourceId, t.createdAt, t.id)
+    .where(sql`${t.sourceRawPartPresence} ->> 'notice' = 'present'`),
+  p
+    .index("case_law_decisions_formex_canary_idx")
+    .on(t.sourceId, t.createdAt, t.id)
+    .where(sql`${t.sourceRawPartPresence} ->> 'formex' = 'present'`),
+  p
+    .index("case_law_decisions_unknown_canary_idx")
+    .on(t.sourceId, t.createdAt, t.id)
+    .where(
+      sql`${isNull(t.sourceRawPartPresence)} AND ${isNotNull(t.fulltext)} AND ${isNull(t.redactedAt)}`,
+    ),
+];
+
 export const caseLawDecisions = p.pgTable(
   "case_law_decisions",
   {
@@ -1109,6 +1134,10 @@ export const caseLawDecisions = p.pgTable(
       length: 512,
     }),
     sourceRawContentType: p.varchar("source_raw_content_type", { length: 128 }),
+    /** Presence of the retained source parts. Null means the artifact has not been examined. */
+    sourceRawPartPresence: jsonb(
+      "source_raw_part_presence",
+    ).$type<SourceRawPartPresence>(),
     sourceUrl: p.varchar("source_url", { length: 2048 }),
     documentUrl: p.varchar("document_url", { length: 2048 }),
     /**
@@ -1420,6 +1449,7 @@ export const caseLawDecisions = p.pgTable(
     p
       .index("case_law_decisions_source_generation_cursor_idx")
       .on(t.sourceId, t.createdAt, t.id),
+    ...partCanaryIndexes(t),
     p.index("case_law_decisions_source_id_page_idx").on(t.sourceId, t.id),
     sourceWithheldIndex(t),
     sourceContentChangedIndex(t),
@@ -1603,13 +1633,14 @@ export const caseLawDecisions = p.pgTable(
   ],
 );
 
-// Derived views exclude replay owner receipts and failure evidence.
+// Keep ingestion-only state out of the decision read views.
 const {
+  sourceRawPartPresence: _partPresence,
   sharedTextRuleEpoch: _sharedTextRuleEpoch,
   sharedTextRuleVersions: _sharedTextRuleVersions,
   sharedTextRuleEvidence: _sharedTextRuleEvidence,
   ...caseLawDecisionReadColumns
-} = getTableColumns(caseLawDecisions);
+} = getColumns(caseLawDecisions);
 
 /** Published decisions, with columns and types derived from the base table. */
 export const publishedCaseLawDecisions = p
@@ -2793,6 +2824,7 @@ export const caseLawReconciliationItems = p.pgTable(
       .notNull(),
     attempts: p.integer().default(0).notNull(),
     nextAttemptAt: timestamptz("next_attempt_at"),
+    waitingOnPartHold: p.text("waiting_on_part_hold"),
     /** Error tags only; a raw message may carry more than an operator asked for. */
     lastError: p.text("last_error"),
     firstSeenAt: timestamptz("first_seen_at").defaultNow().notNull(),

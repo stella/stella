@@ -3,7 +3,11 @@ import { and, eq, inArray, not, or, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
-import type { DecisionJudgeInput } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  CzechDeclinedDecisionJudge,
+  DecisionJudgeInput,
+  PrintedDecisionJudge,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 
 import {
   caseLawDecisionJudges,
@@ -41,15 +45,23 @@ type DecisionCourt = {
   court: string;
 };
 
-type DecisionJudgeRow = typeof caseLawDecisionJudges.$inferInsert;
+type DecisionJudgeRow<Name extends string> =
+  typeof caseLawDecisionJudges.$inferInsert & { nameAsPrinted: Name };
+
+type PrintedJudge<Name extends string> = Omit<
+  PrintedDecisionJudge,
+  "nameAsPrinted"
+> & {
+  nameAsPrinted: Name;
+};
 
 /**
  * A judge with the key their row is stored under: the printed name's own, or
  * for a declined name the roster row it resolved to, which is then known.
  */
-type KeyedDecisionJudge = {
+type KeyedDecisionJudge<Name extends string = string> = {
   role: DecisionJudgeRole;
-  nameAsPrinted: string;
+  nameAsPrinted: Name;
   nameKey: string;
   judgeId: SafeId<"caseLawJudge"> | null;
 };
@@ -63,11 +75,11 @@ type KeyedDecisionJudge = {
  * sentence name stays one row. Position is the order within the role, as
  * printed.
  */
-const decisionJudgeRows = (
+const decisionJudgeRows = <Name extends string>(
   decisionId: SafeId<"caseLawDecision">,
-  judges: readonly KeyedDecisionJudge[],
-): DecisionJudgeRow[] => {
-  const rows = new Map<string, DecisionJudgeRow>();
+  judges: readonly KeyedDecisionJudge<Name>[],
+): DecisionJudgeRow<Name>[] => {
+  const rows = new Map<string, DecisionJudgeRow<Name>>();
   const nextPosition = new Map<DecisionJudgeRole, number>();
 
   for (const { role, nameAsPrinted, nameKey, judgeId } of judges) {
@@ -90,7 +102,40 @@ const decisionJudgeRows = (
     });
   }
 
-  return [...rows.values()];
+  return [...rows.values()].toSorted((left, right) => {
+    if (left.role === right.role) {
+      return left.position - right.position;
+    }
+    return left.role < right.role ? -1 : 1;
+  });
+};
+
+const keyedPrintedJudge = <Name extends string>({
+  role,
+  nameAsPrinted,
+}: PrintedJudge<Name>): KeyedDecisionJudge<Name> => ({
+  role,
+  nameAsPrinted,
+  nameKey: judgeNameKey(nameAsPrinted),
+  judgeId: null,
+});
+
+/** The printed statements a stored bench exposes in role and position order. */
+export const printedDecisionJudgesForStorage = <Name extends string>(
+  decisionId: SafeId<"caseLawDecision">,
+  judges: readonly (PrintedJudge<Name> | CzechDeclinedDecisionJudge)[],
+): PrintedJudge<Name>[] | null => {
+  if (
+    !judges.every(
+      (judge): judge is PrintedJudge<Name> =>
+        judge.czechDeclinedName === undefined,
+    )
+  ) {
+    return null;
+  }
+  return decisionJudgeRows(decisionId, judges.map(keyedPrintedJudge)).map(
+    ({ role, nameAsPrinted }) => ({ role, nameAsPrinted }),
+  );
 };
 
 const readDecisionCourt = async (
@@ -163,14 +208,7 @@ const keyedJudges = async (
 
   return judges.flatMap((judge): KeyedDecisionJudge[] => {
     if (judge.czechDeclinedName === undefined) {
-      return [
-        {
-          role: judge.role,
-          nameAsPrinted: judge.nameAsPrinted,
-          nameKey: judgeNameKey(judge.nameAsPrinted),
-          judgeId: null,
-        },
-      ];
+      return [keyedPrintedJudge(judge)];
     }
     const match = matchCzechDeclinedName(judge.czechDeclinedName, roster);
     switch (match.type) {

@@ -1,4 +1,12 @@
 import { panic, Result } from "better-result";
+import { and, eq, sql } from "drizzle-orm";
+import * as v from "valibot";
+
+import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 /**
  * A reported total for a source whose publisher states none, summed from the
  * publisher's own listing.
@@ -35,14 +43,10 @@ import { panic, Result } from "better-result";
  * take back out) and continues from there; the earlier slices are not listed
  * again.
  */
-import { and, eq, sql } from "drizzle-orm";
-import * as v from "valibot";
-
-import { apiDateTimeSchema } from "@stll/api-contract/api-date";
-import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
-import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  type CanaryPublisherPart,
+  orderedDocumentHoldState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
@@ -154,6 +158,13 @@ export type ListingCensusPlan = {
   toSlice: string;
   asOf: Date;
   start: ListingCensusStart;
+  publisherPartHold?: {
+    part: CanaryPublisherPart;
+    documentId: string;
+    recovery: "stored-document" | "held-part";
+    nextCanaryAt?: string;
+    recoveryOutcome?: "refused" | "unavailable" | "no-address";
+  };
 };
 
 type InspectListingCensusOptions = {
@@ -330,9 +341,25 @@ export const inspectListingCensus = async ({
     );
   }
 
+  const hold = orderedDocumentHoldState(row.config);
+  const publisherPartHold =
+    hold?.canaryPart !== undefined
+      ? {
+          part: hold.canaryPart,
+          documentId: hold.documentId,
+          recovery: hold.recoveryProbe ?? ("stored-document" as const),
+          ...(hold.recoveryProbeOutcome === undefined
+            ? {}
+            : { recoveryOutcome: hold.recoveryProbeOutcome }),
+          ...(hold.nextCanaryAt === undefined
+            ? {}
+            : { nextCanaryAt: hold.nextCanaryAt }),
+        }
+      : undefined;
   return Result.ok({
     sourceId: row.id,
     fromSlice,
+    ...(publisherPartHold === undefined ? {} : { publisherPartHold }),
     ...resolveStart({
       checkpoint: parsed?.output,
       fromSlice,

@@ -164,17 +164,17 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 636,
+    line: 647,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 431,
+    line: 477,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 497,
+    line: 543,
     kind: "pending",
   },
   {
@@ -185,11 +185,6 @@ export const REPLAY_WRITER_REGISTRY = [
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
       test: "source observation allocation always advances a stored counter",
     },
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/pipeline/unread-items.ts",
-    line: 214,
-    kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/polarity/rule-engine.ts",

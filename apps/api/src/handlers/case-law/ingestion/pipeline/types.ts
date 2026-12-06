@@ -163,6 +163,12 @@ export const DECISION_REFRESH = {
    * exactly where it was.
    */
   ALWAYS: "always",
+  /**
+   * Apply a completion whose stored statements were protected and whose
+   * approved receipt fences the canonical write. An optional part can stay
+   * pending while newly supplied surfaces are stored.
+   */
+  PROTECTED_SECONDARY_COMPLETION: "protected-secondary-completion",
 } as const;
 
 export type DecisionRefresh =
