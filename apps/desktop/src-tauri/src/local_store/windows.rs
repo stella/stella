@@ -171,7 +171,10 @@ impl Parent {
   }
 
   pub(super) fn rename_to(&self, destination: &Self) -> io::Result<()> {
-    fs::rename(&self.path, &destination.path)
+    super::contended_rename::retrying(
+      || fs::rename(&self.path, &destination.path),
+      std::thread::sleep,
+    )
   }
 
   pub(super) fn rename_to_with(
@@ -189,12 +192,17 @@ impl Parent {
     let destination = destination.path.to_str().ok_or_else(|| {
       io::Error::new(io::ErrorKind::InvalidInput, "invalid local file path")
     })?;
-    winsafe::MoveFileEx(
-      source,
-      Some(destination),
-      winsafe::co::MOVEFILE::WRITE_THROUGH,
+    super::contended_rename::retrying(
+      || {
+        winsafe::MoveFileEx(
+          source,
+          Some(destination),
+          winsafe::co::MOVEFILE::WRITE_THROUGH,
+        )
+        .map_err(|error| io::Error::from_raw_os_error(error.raw() as i32))
+      },
+      std::thread::sleep,
     )
-    .map_err(|error| io::Error::from_raw_os_error(error.raw() as i32))
   }
 
   pub(super) fn link_to(&self, destination: &Self) -> io::Result<()> {
