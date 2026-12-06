@@ -802,7 +802,8 @@ describe("responseBodyToReadableStream", () => {
       }).not.toThrow();
 
       expect(await reader.read()).toEqual({ done: true, value: undefined });
-      expect(await reader.closed).toBeUndefined();
+      // A cancelled reader stays closed: this rejects if a late event errored it.
+      await reader.closed;
     });
   });
 
