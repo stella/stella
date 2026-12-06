@@ -81,6 +81,7 @@
     "./internal-ui-transport": "./src/internal-ui-transport.ts",
     "./chat-secret": "./src/chat-secret.ts",
     "./chat-thread-shares": "./src/chat-thread-shares.ts",
+    "./chat-thread-seat": "./src/chat-thread-seat.ts",
     "./outbound-action": "./src/outbound-action.ts",
     "./chat-limit-reminder": "./src/chat-limit-reminder.ts",
     "./chat-tool-grants": "./src/chat-tool-grants.ts",

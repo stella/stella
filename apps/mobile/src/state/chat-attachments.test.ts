@@ -251,12 +251,21 @@ describe("sending a refused draft as written", () => {
       "file-refused": false,
       "file-not-anonymizable": false,
       "local-run-not-anonymizable": true,
-    } as const satisfies Record<SendRefusal, boolean>;
-    const isRefusal = (key: string): key is SendRefusal => key in refusals;
+    } as const satisfies Record<Exclude<SendRefusal, object>, boolean>;
+    const isRefusal = (key: string): key is keyof typeof refusals =>
+      key in refusals;
     for (const refusal of Object.keys(refusals).filter(isRefusal)) {
       expect(asWrittenGetsPast(refusal)).toBe(refusals[refusal]);
     }
     expect(asWrittenGetsPast(undefined)).toBe(false);
+    // A shared chat's refusal is not the computer's: sending as written does not help.
+    expect(
+      asWrittenGetsPast({
+        type: "shared-chat",
+        code: "chat_share_scope_locked",
+        matters: [],
+      }),
+    ).toBe(false);
   });
 
   test("goes as written on an anonymized thread, and otherwise as the thread sends", () => {

@@ -8,6 +8,7 @@ import {
   CHAT_THREAD_READ_STATE,
 } from "@stll/api-contract/chat";
 import type { ChatThreadPinState } from "@stll/api-contract/chat";
+import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import { assertProperty } from "@stll/property-testing";
 
 import type { Fetch } from "@/connection/http";
@@ -57,9 +58,11 @@ const summary = (
   id: string,
   updatedAt: string,
   {
+    access = OWN_ACCESS,
     matter,
     pinState = CHAT_THREAD_PIN_STATE.unpinned,
   }: {
+    access?: ChatThreadAccess;
     matter?: { id: string; name: string };
     pinState?: ChatThreadPinState;
   } = {},
@@ -72,7 +75,17 @@ const summary = (
   matterColor: null,
   pinState,
   readState: CHAT_THREAD_READ_STATE.read,
+  access,
 });
+
+const OWN_ACCESS: ChatThreadAccess = { type: "owner", sharing: "private" };
+
+const SHARED_WITH_ME: ChatThreadAccess = {
+  type: "participant",
+  role: "view",
+  owner: { type: "member", id: "user-2", name: "Petra Harbrook", image: null },
+  via: "member",
+};
 
 const run = (
   threadId: string,
@@ -118,6 +131,37 @@ describe("the chats list as an inbox", () => {
     ]);
     // A lifted thread keeps its own day, so its row still shows a date.
     expect(sections[0]?.data[0]?.day).toBe("earlier");
+  });
+
+  test("lists chats colleagues shared with the person after the pinned ones and before their own", () => {
+    const shared = { access: SHARED_WITH_ME };
+    const sections = inboxSections({
+      now: NOW,
+      runs: [],
+      searching: false,
+      threads: [
+        summary("kept", "2026-10-01T07:00:00.000Z", {
+          ...shared,
+          pinState: CHAT_THREAD_PIN_STATE.pinned,
+        }),
+        summary("mine", "2026-11-10T08:30:00.000Z"),
+        summary("theirs", "2026-11-10T08:00:00.000Z", shared),
+        summary("older", "2026-10-01T07:00:00.000Z", shared),
+      ],
+      timeZone: TIME_ZONE,
+    });
+    // A shared chat the person pinned stays with their pins.
+    expect(shape(sections)).toEqual([
+      ["pinned", [["kept", null]]],
+      [
+        "sharedWithMe",
+        [
+          ["theirs", null],
+          ["older", null],
+        ],
+      ],
+      ["today", [["mine", null]]],
+    ]);
   });
 
   test("lifts a run whose thread is not loaded yet, under the matter name a loaded thread gives", () => {
@@ -208,7 +252,8 @@ describe("the chats list as an inbox", () => {
             ),
           ]);
           expect(new Set(shown)).toEqual(expected);
-          // Sections come in one order: open runs, pinned, then by day.
+          // Sections come in one order: open runs, pinned, shared with the
+          // person, then by day.
           const rank = (key: (typeof sections)[number]["key"]) => {
             switch (key) {
               case "needsYou":
@@ -216,11 +261,13 @@ describe("the chats list as an inbox", () => {
                 return 0;
               case "pinned":
                 return 1;
+              case "sharedWithMe":
+                return 2;
               case "today":
               case "yesterday":
               case "week":
               case "earlier":
-                return 2;
+                return 3;
               default:
                 key satisfies never;
                 return panic("unknown inbox section");

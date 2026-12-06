@@ -70,7 +70,7 @@ jobs:
 
       - name: Provider request all-triples cover
         working-directory: apps/api
-        run: bun run test src/handlers/chat/provider-request-schemas.integration.test.ts
+        run: bun run test src/handlers/chat/provider-request-schemas-
         env:
           PROVIDER_REQUEST_COMBINATIONS: three-wise
           PROVIDER_REQUEST_SHARD: ${{ matrix.shard }}/2
@@ -129,7 +129,7 @@ jobs:
           shard=$(( round * SLOTS + SLOT ))
           echo "Round ${round}, shard ${shard} of $(( ROUNDS * SLOTS ))"
           PROVIDER_REQUEST_SHARD="${shard}/$(( ROUNDS * SLOTS ))" \
-            bun run test src/handlers/chat/provider-request-schemas.integration.test.ts
+            bun run test src/handlers/chat/provider-request-schemas-
         env:
           PROVIDER_REQUEST_COMBINATIONS: all
           ROUND_INPUT: ${{ github.event.inputs.round }}

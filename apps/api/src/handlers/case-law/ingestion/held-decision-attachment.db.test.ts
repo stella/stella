@@ -5,6 +5,7 @@
  * decision as usual, and the declaring source's record either attaches to it,
  * becomes a decision of its own, or is parked.
  */
+import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
@@ -15,6 +16,7 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createSha256 } from "@stll/sha256/node";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -23,21 +25,35 @@ import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawHeldDecisionAttachments,
+  caseLawIngestionFailureEvidence,
   caseLawSources,
 } from "@/api/db/schema";
 import { decisionIdsNamedBy } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
+  classifyObservation,
+  resolveExistingDecisionPolicy,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import {
+  DECISION_IDENTITY_OUTCOME,
+  observeDecision,
+  resolveDecisionIdentityTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { parkIngestionFailureTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import {
   type SourceContract,
   sourceContractForAdapter,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
-import type { SafeId } from "@/api/lib/branded-types";
+import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { selectAttachmentDocumentIds } from "@/api/lib/case-law/held-attachment-reads";
 import { readHeldDecisionAttachmentCensus } from "@/api/lib/case-law/held-decision-attachment-census";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { readStoredListingIdentities } from "@/api/lib/case-law/stored-listing-identities";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
@@ -293,6 +309,102 @@ if (!databaseUrl || !runPostgresTests) {
 
     const heldDecision = (sourceDocumentId = "ns-1", ecli = HELD_ECLI) =>
       observation({ sourceDocumentId, ecli });
+
+    // timeout: Coordinates two real transactions at the decision row lock.
+    test("a complete watermark clears an older park that commits while the write waits", async () => {
+      const { id: sourceId } = await createSource("unread-race");
+      const sourceDocumentId = "publisher-record";
+      const input = observation({ sourceDocumentId });
+      await store(sourceId, input, hostContract, 1);
+      const observed = observeDecision({ input, sourceId }).unwrap();
+      const resolved = await scopedDb(
+        async (tx) =>
+          await resolveDecisionIdentityTx(tx, {
+            ...observed,
+            sourceId,
+            statedEcliIdentity: hostContract.statedEcliIdentity,
+            proposedDecisionId: createSafeId<"caseLawDecision">(),
+          }),
+      );
+      if (
+        resolved.type !== DECISION_IDENTITY_OUTCOME.RESOLVED ||
+        resolved.existing === undefined
+      ) {
+        panic("Expected the existing own decision");
+      }
+      const { existing } = resolved;
+      const observedAt = new Date("2026-11-18T10:00:00Z");
+      const staged = Promise.withResolvers<null>();
+      const release = Promise.withResolvers<null>();
+      const park = scopedDb(async (tx) => {
+        (
+          await parkIngestionFailureTx(tx, {
+            input: { ...input, isListingOnly: true },
+            sourceId,
+            observation: { order: 2n, observedAt },
+            errorType: INGESTION_PARK_KIND.UNREAD_DETAIL,
+            errorMessage: "Detail pending",
+          })
+        ).unwrap();
+        staged.resolve(null);
+        await release.promise;
+      });
+      const evidence = async () =>
+        await db
+          .select({ errorType: caseLawIngestionFailureEvidence.errorType })
+          .from(caseLawIngestionFailureEvidence)
+          .where(eq(caseLawIngestionFailureEvidence.sourceId, sourceId));
+      await Promise.race([staged.promise, park]);
+      const writerStarted = Promise.withResolvers<number>();
+      const writerDb: ScopedDb = async (work) =>
+        await scopedDb(async (tx) => {
+          const [{ pid } = { pid: null }] = await tx.execute<{ pid: number }>(
+            sql`SELECT pg_backend_pid() AS pid`,
+            "objects",
+          );
+          writerStarted.resolve(pid ?? panic("Expected a PostgreSQL backend"));
+          return await work(tx);
+        });
+      const write = resolveExistingDecisionPolicy({
+        scopedDb: writerDb,
+        sourceId,
+        existing,
+        result: observed.observed,
+        shape: classifyObservation({ result: observed.observed, existing }),
+        observedAt,
+        observationOrder: 3n,
+        refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+        sourceFingerprintVersion: existing.sourceHashVersion,
+        sourceFingerprintFromStoredRaw: async () => input.rawHash,
+      });
+      try {
+        expect(await evidence()).toEqual([]);
+        const pid = await Promise.race([
+          writerStarted.promise,
+          write.then(() => panic("The writer did not reach the row update")),
+        ]);
+        await waitForExternalState({
+          description: "the watermark update waits for the staged park",
+          read: async () => {
+            const waiting = await db.execute<{ blocked: boolean }>(
+              sql`SELECT cardinality(pg_blocking_pids(${pid})) > 0 AS blocked`,
+              "objects",
+            );
+            return waiting.at(0)?.blocked === true;
+          },
+        });
+      } finally {
+        release.resolve(null);
+        await Promise.all([park, write]);
+      }
+      expect(await write).toEqual({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        inserted: false,
+        searchVectorFailed: false,
+      });
+      expect((await onlyRow(sourceId)).sourceObservationOrder).toBe(3n);
+      expect(await evidence()).toEqual([]);
+    }, 15_000);
 
     test("attaches by a differently spelled ECLI and leaves the host row as it was", async () => {
       const { host, collection, collectionContract } = await sources();
@@ -733,6 +845,7 @@ if (!databaseUrl || !runPostgresTests) {
         {
           adapterKey: collectionKey,
           hostVanished: { count: 0, sample: [] },
+          unreadDetail: { count: 0 },
           ownRowsMatchingHost: {
             count: 1,
             sample: [

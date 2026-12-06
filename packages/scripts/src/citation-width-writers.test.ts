@@ -1285,10 +1285,12 @@ test("raw citation keys cannot reach another writer through an alias or helper",
 
 test("a producer bypass cannot hide behind a registered writer", () => {
   const rowFile = "src/handlers/case-law/ingestion/pipeline/decision-row.ts";
-  const changedSink = (sources.get(rowFile) ?? "").replace(
+  const sourceRow = sources.get(rowFile) ?? "";
+  const changedSink = sourceRow.replace(
     ".set(set)",
     ".set({citationKey: supplied})",
   );
+  expect(changedSink).not.toBe(sourceRow);
   expect(boundedPayloadProblems(discoverWriters(rowFile, changedSink))).toEqual(
     [`${rowFile}:writeDecisionRow:orm-set-caseLawDecisions:1`],
   );

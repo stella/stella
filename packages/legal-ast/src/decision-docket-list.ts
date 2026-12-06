@@ -1,3 +1,5 @@
+// parser-output-unchanged: [cz-nss] Moving the docket-list parser preserves Czech identifier output.
+// parser-output-unchanged: [cz-us] Moving the docket-list parser preserves Czech identifier output.
 import {
   isMiscellaneousDocketLabel,
   readPrintedDocket,
