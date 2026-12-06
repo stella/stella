@@ -8,7 +8,7 @@
 //   git config merge.i18n-source-lock.driver \
 //     "bun packages/scripts/src/merge-i18n-source-lock.ts %O %A %B"
 
-import { Result, TaggedError } from "better-result";
+import { Result } from "better-result";
 import { readFileSync, writeFileSync } from "node:fs";
 import * as v from "valibot";
 
@@ -16,17 +16,20 @@ import { serializeSourceLock, type SourceLock } from "./i18n-check";
 
 const SourceLockSchema = v.record(v.string(), v.string());
 
-export class SourceLockParseError extends TaggedError("SourceLockParseError")<{
+export type SourceLockParseFailure = {
+  readonly type: "parse";
   readonly label: string;
   readonly message: string;
-}> {}
+};
 
-export class SourceLockConflictError extends TaggedError(
-  "SourceLockConflictError",
-)<{
+export type SourceLockConflictFailure = {
+  readonly type: "conflict";
   readonly keys: readonly string[];
   readonly message: string;
-}> {}
+};
+
+export type SourceLockMergeFailure =
+  SourceLockParseFailure | SourceLockConflictFailure;
 
 const compareCodeUnit = (left: string, right: string): number => {
   if (left < right) {
@@ -38,34 +41,32 @@ const compareCodeUnit = (left: string, right: string): number => {
 export const parseSourceLockJson = (
   text: string,
   label: string,
-): Result<SourceLock, SourceLockParseError> => {
+): Result<SourceLock, SourceLockParseFailure> => {
   const parsed = Result.try({
     try: (): unknown => JSON.parse(text),
-    catch: (cause) =>
-      new SourceLockParseError({
-        label,
-        message: `${label}: invalid JSON (${cause instanceof Error ? cause.message : String(cause)})`,
-      }),
+    catch: (cause): SourceLockParseFailure => ({
+      type: "parse",
+      label,
+      message: `${label}: invalid JSON (${cause instanceof Error ? cause.message : String(cause)})`,
+    }),
   });
   if (Result.isError(parsed)) {
     return parsed;
   }
   if (Array.isArray(parsed.value)) {
-    return Result.err(
-      new SourceLockParseError({
-        label,
-        message: `${label}: expected a flat JSON object of string values`,
-      }),
-    );
+    return Result.err({
+      type: "parse",
+      label,
+      message: `${label}: expected a flat JSON object of string values`,
+    });
   }
   const validated = v.safeParse(SourceLockSchema, parsed.value);
   if (!validated.success) {
-    return Result.err(
-      new SourceLockParseError({
-        label,
-        message: `${label}: expected a flat JSON object of string values`,
-      }),
-    );
+    return Result.err({
+      type: "parse",
+      label,
+      message: `${label}: expected a flat JSON object of string values`,
+    });
   }
   const entries = Object.entries(validated.output).toSorted(([a], [b]) =>
     compareCodeUnit(a, b),
@@ -84,7 +85,7 @@ export const mergeSourceLock = ({
   base,
   ours,
   theirs,
-}: MergeSourceLockOptions): Result<SourceLock, SourceLockConflictError> => {
+}: MergeSourceLockOptions): Result<SourceLock, SourceLockConflictFailure> => {
   const allKeys = [
     ...new Set([...base.keys(), ...ours.keys(), ...theirs.keys()]),
   ].toSorted(compareCodeUnit);
@@ -119,12 +120,11 @@ export const mergeSourceLock = ({
   }
 
   if (conflicts.length > 0) {
-    return Result.err(
-      new SourceLockConflictError({
-        keys: conflicts,
-        message: `Conflicting edits to ${String(conflicts.length)} i18n source lock key(s): ${conflicts.join(", ")}`,
-      }),
-    );
+    return Result.err({
+      type: "conflict",
+      keys: conflicts,
+      message: `Conflicting edits to ${String(conflicts.length)} i18n source lock key(s): ${conflicts.join(", ")}`,
+    });
   }
 
   return Result.ok(merged);
@@ -141,18 +141,15 @@ export const runMergeDriver = ({
   basePath,
   oursPath,
   theirsPath,
-}: RunMergeDriverOptions): Result<
-  void,
-  SourceLockParseError | SourceLockConflictError
-> => {
+}: RunMergeDriverOptions): Result<void, SourceLockMergeFailure> => {
   const readStage = (filePath: string, label: string) => {
     const text = Result.try({
       try: () => readFileSync(filePath, "utf-8"),
-      catch: (cause) =>
-        new SourceLockParseError({
-          label,
-          message: `${label}: could not read ${filePath} (${cause instanceof Error ? cause.message : String(cause)})`,
-        }),
+      catch: (cause): SourceLockParseFailure => ({
+        type: "parse",
+        label,
+        message: `${label}: could not read ${filePath} (${cause instanceof Error ? cause.message : String(cause)})`,
+      }),
     });
     if (Result.isError(text)) {
       return Result.err(text.error);
@@ -182,17 +179,16 @@ export const runMergeDriver = ({
     return merged;
   }
 
-  const writeResult = Result.try({
+  return Result.try({
     try: () => {
       writeFileSync(oursPath, serializeSourceLock(merged.value), "utf-8");
     },
-    catch: (cause) =>
-      new SourceLockParseError({
-        label: "ours",
-        message: `ours: could not write merged lock to ${oursPath} (${cause instanceof Error ? cause.message : String(cause)})`,
-      }),
+    catch: (cause): SourceLockParseFailure => ({
+      type: "parse",
+      label: "ours",
+      message: `ours: could not write merged lock to ${oursPath} (${cause instanceof Error ? cause.message : String(cause)})`,
+    }),
   });
-  return writeResult;
 };
 
 if (import.meta.main) {

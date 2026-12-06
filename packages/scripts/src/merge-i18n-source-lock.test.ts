@@ -75,7 +75,7 @@ test("fails closed on competing edits or update-vs-delete collisions", () => {
   const merged = mergeSourceLock({ base, ours, theirs });
   expect(Result.isError(merged)).toBe(true);
   if (Result.isError(merged)) {
-    expect(merged.error._tag).toBe("SourceLockConflictError");
+    expect(merged.error.type).toBe("conflict");
     expect(merged.error.keys).toEqual(["a.bothEdit", "b.editVsDelete"]);
   }
 });
@@ -114,7 +114,7 @@ test("git merge driver writes merged output on clean merge and leaves ours untou
   }
 });
 
-test("mergeSourceLock is symmetric for disjoint edits", () => {
+test("scripts.merge-i18n-source-lock.symmetry", () => {
   const dictArb = fc.dictionary(
     fc.stringMatching(/^[a-z]{1,6}\.[a-z]{1,6}$/u),
     fc.string({ maxLength: 20 }),
