@@ -1,5 +1,0 @@
-{
-  "metric": "api-lib-top-level-entries",
-  "delta": 1,
-  "reason": "document-understanding owns the per-file understanding record: its layers, the structure reader the extraction worker runs, and the record's one writer and reader."
-}

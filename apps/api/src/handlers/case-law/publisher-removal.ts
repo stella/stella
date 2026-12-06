@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -10,11 +10,15 @@ import {
   caseLawHeldDecisionAttachments,
 } from "@/api/db/schema";
 import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
-import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-law/ingestion/supplement-erasure";
+import {
+  clearOwnedErasureRecoveryTx,
+  redactCaseLawDecisionWithSupplementHolders,
+} from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { removeCaseLawDerivedRowsTx } from "@/api/handlers/case-law/removal-stores";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { invalidateCaseLawRemovalSnapshotsTx } from "@/api/lib/case-law/removal-snapshots";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { corpusProjectionRemovalIsPendingTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { eraseDecisionReconciliationPayloadsTx } from "@/api/lib/legal-search/reconciliation-store";
@@ -43,6 +47,7 @@ export const removePublisherDecision = async ({
     evidence,
     retryItem,
     leaseWaitMs: 0,
+    deferRecoverySettlement: true,
   });
   if (redacted.isErr()) {
     return redacted;
@@ -110,18 +115,19 @@ export const removePublisherDecision = async ({
         }
       }
       await eraseDecisionReconciliationPayloadsTx(tx, identities);
+      const scrubbed = replayWrite(caseLawDecisions, {
+        analysis: null,
+        metadata: {},
+        // The ordered source fingerprint remains a tombstone, not a new source observation.
+        parsedSourceHash: null,
+        parsedSourceHashVersion: null,
+        parsedSourceRawS3Key: null,
+      });
       // audit: skip — the canonical redaction records this removal in case_law_index_jobs.
       await tx
         .update(caseLawDecisions)
-        .set({
-          analysis: null,
-          metadata: {},
-          // The ordered source fingerprint remains a tombstone, not a new source observation.
-          parsedSourceHash: null,
-          parsedSourceHashVersion: null,
-          parsedSourceRawS3Key: null,
-        })
-        .where(inArray(caseLawDecisions.id, ids));
+        .set(scrubbed.set)
+        .where(and(scrubbed.setWhere, inArray(caseLawDecisions.id, ids)));
       const upload = (
         await tx
           .select({ id: caseLawCorpusUploadIntents.id })
@@ -140,10 +146,13 @@ export const removePublisherDecision = async ({
         // db-await-in-loop: every canonical row mutation reaches its write extension.
         await runDecisionWriteExtension(tx, row.id);
       }
-      return (
+      const pending =
         upload !== undefined ||
-        (await corpusProjectionRemovalIsPendingTx(tx, ids))
-      );
+        (await corpusProjectionRemovalIsPendingTx(tx, ids));
+      if (!pending && redacted.value.ownedRecovery !== undefined) {
+        await clearOwnedErasureRecoveryTx(tx, redacted.value.ownedRecovery);
+      }
+      return pending;
     },
   );
   const { redaction, holders } = redacted.value;

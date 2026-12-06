@@ -2249,11 +2249,6 @@
     "owner": "web",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
-  "apps/web/src/boot-prefetch.test.ts": {
-    "count": 1,
-    "owner": "web",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
   "apps/web/src/components/chat/chat-turn-duration.test.tsx": {
     "count": 2,
     "owner": "web",

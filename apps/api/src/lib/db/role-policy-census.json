@@ -1941,6 +1941,16 @@
   },
   {
     "schema": "public",
+    "table": "case_law_failure_evidence_retry_records",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
     "table": "case_law_fts_configs",
     "policy": "case_law_global_access",
     "command": "SELECT",
@@ -2048,6 +2058,46 @@
     "permissive": "PERMISSIVE",
     "using": "true",
     "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_isir_attachment_raw",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_isir_attachment_raw_scans",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_isir_struck_off_proceedings",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_isir_struck_off_proceedings",
+    "policy": "case_law_isir_struck_off_owner_read",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_isir_struck_off_proceedings'::regclass)::oid)))",
+    "withCheck": null
   },
   {
     "schema": "public",
@@ -2578,6 +2628,16 @@
     "permissive": "PERMISSIVE",
     "using": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_daily_rows'::regclass)::oid))",
     "withCheck": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_daily_rows'::regclass)::oid))"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_replay_evidence_daily_rows",
+    "policy": "case_law_replay_evidence_daily_rows_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_evidence_daily_rows'::regclass)::oid))",
+    "withCheck": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_evidence_daily_rows'::regclass)::oid))"
   },
   {
     "schema": "public",
@@ -7817,6 +7877,46 @@
     "roles": ["stella"],
     "permissive": "PERMISSIVE",
     "using": "(workspace_id = ANY ((( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting))::uuid[]))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "folio_collab_room_records",
+    "policy": "entity_feature_gate_maintenance",
+    "command": "ALL",
+    "roles": ["stella_entity_gate"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "folio_collab_room_records",
+    "policy": "folio_collab_room_records_owner",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('folio_collab_room_records'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('folio_collab_room_records'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "folio_collab_room_records",
+    "policy": "workspace_entity_feature",
+    "command": "ALL",
+    "roles": ["stella"],
+    "permissive": "RESTRICTIVE",
+    "using": "((entity_feature_gate = 'open'::text) OR ((entity_feature_gate = 'legal-lists'::text) AND ( SELECT ((COALESCE(NULLIF(current_setting('app.enabled_features'::text, true), ''::text), '[]'::text))::jsonb ? 'legal-lists'::text))))",
+    "withCheck": "((entity_feature_gate = 'open'::text) OR ((entity_feature_gate = 'legal-lists'::text) AND ( SELECT ((COALESCE(NULLIF(current_setting('app.enabled_features'::text, true), ''::text), '[]'::text))::jsonb ? 'legal-lists'::text))))"
+  },
+  {
+    "schema": "public",
+    "table": "folio_collab_room_records",
+    "policy": "workspace_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "(\nCASE\n    WHEN (workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n    ELSE (workspace_id IN ( SELECT aw.authorized_workspace_id\n       FROM stella_authorized_workspaces aw))\nEND AND (EXISTS ( SELECT 1\n   FROM folio_collab_rooms room\n  WHERE ((room.id = folio_collab_room_records.room_id) AND (room.workspace_id = folio_collab_room_records.workspace_id)))))",
     "withCheck": null
   },
   {

@@ -1,16 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import type { ChatThreadAuthorship } from "@stll/api-contract/chat-thread-shares";
-
-import {
-  queuedMessageRights,
-  queueSenderOf,
-  viewerActsOnTurn,
-} from "@/features/chat/thread-shares/thread-cowork.logic";
 import {
   type ChatThreadSeat,
+  queuedMessageRights,
   threadSeatOf,
-} from "@/features/chat/thread-shares/thread-share-reader.logic";
+  viewerActsOnTurn,
+} from "@stll/api-contract/chat-thread-seat";
+import type { ChatThreadAuthorship } from "@stll/api-contract/chat-thread-shares";
+
+import { queueSenderOf } from "@/features/chat/thread-shares/thread-cowork.logic";
 
 const OWNER_ID = "00000000-0000-7000-8000-0000000000b1";
 const COWORKER_ID = "00000000-0000-7000-8000-0000000000b2";

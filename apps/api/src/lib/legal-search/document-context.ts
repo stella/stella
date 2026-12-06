@@ -63,7 +63,7 @@ export const loadDocumentContext = async (
     return null;
   }
 
-  const corpus = corpusStorageMode !== "off";
+  const corpus = corpusStorageMode() !== "off";
   const { astS3Key, textS3Key } = decision;
 
   const documentAst = (

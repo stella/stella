@@ -5,7 +5,7 @@ export default {
   capability: "Recording where an owned AI action's stored result was produced",
   owner: ["apps/api/src/lib/ai-execution/execution-records.ts"],
   summary:
-    "recordAIExecution writes one metadata-only row, in the transaction that stores the result, naming the member's computer, harness and runner run or the reason the cloud answered; pruneAIExecutionRecords deletes only rows whose subject is gone, once they are past their retention window. " +
+    "recordAIExecution writes one metadata-only row, in the transaction that stores the result, naming the member's computer, harness and runner run or the reason the cloud answered; pruneAIExecutionRecords deletes only rows past their retention window whose subject is gone or that a newer record for the same subject and kind replaced. " +
     "No other module writes the table, so every record says the same thing the owner decided.",
   enforcement: {
     kind: "table-column-write",

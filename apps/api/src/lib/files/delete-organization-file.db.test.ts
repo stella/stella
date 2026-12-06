@@ -1,6 +1,8 @@
 import { Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
+
+import { createTestState } from "@stll/test-state";
 
 import {
   organizationFileObjects,
@@ -20,21 +22,23 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+const workerState = createTestState({
+  file: import.meta.path,
+  config: envDocumentProcessingWorker,
+});
 let testDb: TestDatabase;
 let ids: TestIds;
 let fake: FakeS3;
-const priorFlag = envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
 
-beforeAll(async () => {
+workerState.beforeAll(async () => {
   testDb = await getTestDb();
   ids = createTestIds();
   await setupRlsTestData(testDb, ids);
   fake = startFakeS3();
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = true;
+  workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
 });
 
 afterAll(async () => {
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = priorFlag;
   fake.stop();
   await testDb
     .delete(organizationFileObjects)

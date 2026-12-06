@@ -8,6 +8,11 @@ import {
   resetChatRequestStateForTests,
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
+import {
+  showLocalChatMessages,
+  showReadChatMessages,
+} from "@/features/chat/chat-runtime-registry";
+import { nextChatThreadTick } from "@/features/chat/queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -617,7 +622,7 @@ describe("every kind of send carries only the message it posts", () => {
         ),
     );
     expect(target).toBeGreaterThan(0);
-    page.runtime.setMessages(
+    showLocalChatMessages(page.runtime, () =>
       messages.slice(0, target + 1).map((message, index) =>
         index !== target
           ? message
@@ -664,14 +669,18 @@ describe("every kind of send carries only the message it posts", () => {
     const page = openScriptedPage([textAnswer]);
     // A stopped turn reloads the page; its partial answer is the thread's
     // last message.
-    page.runtime.setMessages([
-      ...page.runtime.getSnapshot().messages,
-      {
-        id: "stopped-answer",
-        parts: [{ content: "Drafting", type: "text" }],
-        role: "assistant",
-      },
-    ]);
+    showReadChatMessages(
+      page.runtime,
+      [
+        ...page.runtime.getSnapshot().messages,
+        {
+          id: "stopped-answer",
+          parts: [{ content: "Drafting", type: "text" }],
+          role: "assistant",
+        },
+      ],
+      nextChatThreadTick(),
+    );
     await askQuestion(page.runtime);
     expectEachSendPosts(page, [`user ${QUESTION_ID}`]);
   });

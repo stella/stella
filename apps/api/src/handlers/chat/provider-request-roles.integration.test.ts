@@ -104,7 +104,7 @@ const improvePrompt = createImprovePrompt(cloudOnlyCompletionDeps);
 const testState = createTestState({ file: import.meta.path, config: env });
 
 // Every provider request the chat surface builds besides the chat turn
-// (`provider-request-schemas.integration.test.ts`), each through the
+// (`provider-request-schemas-shard.ts`), each through the
 // production function that builds it, with the organization's real adapter
 // and a `fetch` that captures the request and answers from a recorded
 // response. No request leaves the process.

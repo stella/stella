@@ -58,8 +58,18 @@ import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-slee
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
 import { HUDOC_RAW_PART } from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
+import {
+  czIsirAdapter,
+  czIsirListingOnlyDecision,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-isir";
+import {
+  CZ_ISIR_DECISION_SCOPE,
+  czIsirDecisionAction,
+  readCzIsirActionPage,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-isir-feed";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
+import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import {
   countParkedItem,
@@ -98,6 +108,7 @@ import {
   acquireCaseLawSourceIngestionLease,
   withCaseLawSourceIngestionLease,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { rememberIsirStrikeOffs } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import type { ParkReconciliationItemResult } from "@/api/lib/legal-search/reconciliation-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -980,7 +991,8 @@ test.each([
 );
 
 test("settled slices do not fill the short window or change their check times", async () => {
-  const sourceId = await seedSource();
+  const config = { decisionScope: "fixture-scope" };
+  const sourceId = await seedSource(config);
 
   // The tip is already fresh, so priority 2 never fires and the short-slice
   // arm is what the unit actually exercises.
@@ -1041,7 +1053,15 @@ test("settled slices do not fill the short window or change their check times", 
     .limit(1);
   expect(untouchedCounts).toEqual({ reported: 2, collected: 1 });
 
-  expect(listed.map(({ slice }) => slice)).toEqual([OWED_SLICE, OWED_SLICE]);
+  expect(
+    listed.map(({ slice, config: listingConfig }) => ({
+      slice,
+      config: listingConfig,
+    })),
+  ).toEqual([
+    { slice: OWED_SLICE, config },
+    { slice: OWED_SLICE, config },
+  ]);
 });
 
 test("a walk of the slice that lists the whole source records its total", async () => {
@@ -1092,6 +1112,61 @@ test("a walk of the slice that lists the whole source records its total", async 
     origin: "listing-census",
   });
   expect(await walkTip(OWED_SLICE)).toEqual({ total: null, origin: null });
+});
+
+test("a walk dates the whole source's total by when its listing finished", async () => {
+  // Every clock reading is a second after the one before. The total carries
+  // the first reading after the last listing page answered, not one the walk
+  // takes later, after the listing.
+  let readings = 0;
+  let readingsAtLastPage: number | undefined;
+  let listedAt: Date | undefined;
+  const sourceId = await seedSource();
+  await runReconciliationWorkUnit({
+    adapterKey: `reconciliation-${sourceId}`,
+    sourceId,
+    reconciliation: {
+      ...stubReconciliation,
+      listSlicePage: async (options) => {
+        const page = await stubReconciliation.listSlicePage(options);
+        readingsAtLastPage = readings;
+        return page;
+      },
+      wholeSource: {
+        slice: day(0),
+        ingestBudget: 50,
+        dailyDocumentRequests: 4000,
+        documentRequestsOf: () => 1,
+      },
+    },
+    reparseStoredRaw: undefined,
+    scopedDb,
+    now: () => {
+      readings += 1;
+      const at = new Date(NOW.getTime() + readings * 1000);
+      if (readingsAtLastPage === readings - 1) {
+        listedAt = at;
+      }
+      return at;
+    },
+    fetchDelayMs: 0,
+    sleep: async () => {
+      await Promise.resolve();
+    },
+    sliceRetries: new Map(),
+  });
+  const [row] = await db
+    .select({
+      asOf: caseLawSources.reportedTotalAsOf,
+      readAt: caseLawSources.reportedTotalReadAt,
+    })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId));
+  const listingDate = listedAt ?? panic("expected the listing to be read");
+  // The walk read the clock again after the listing, so a later date was
+  // there to take.
+  expect(readings).toBeGreaterThan((readingsAtLastPage ?? readings) + 1);
+  expect(row).toEqual({ asOf: listingDate, readAt: listingDate });
 });
 
 test("a walk ingests no more than the unit's slice budget and defers the rest", async () => {
@@ -3853,8 +3928,147 @@ test.each(["fails", "changes"])(
   },
 );
 
+test.each(["scope change", "strike-off"] as const)(
+  "an ISIR %s clears an excluded parked listing without reading its PDF",
+  async (reason) => {
+    const broadScope = CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_INSOLVENCY_COURT;
+    const sourceId = await seedSource({ decisionScope: broadScope });
+    const file = new URL(
+      "adapters/__fixtures__/cz-isir-feed-page.xml",
+      import.meta.url,
+    );
+    const page = readCzIsirActionPage(await Bun.file(file).text()).unwrap();
+    const action =
+      page.actions.find(({ id }) => id === 65_000_689) ??
+      panic("fixture action missing");
+    const order =
+      reason === "scope change" ? { ...action, eventType: 66 } : action;
+    expect(czIsirDecisionAction(order, broadScope)).toEqual({
+      type: "decision",
+      documentId: "65350048",
+    });
+    await seedItem(sourceId, "document:65350048", {
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      attempts: 1,
+      nextAttemptAt: new Date(NOW.getTime() - 1),
+      payload: order,
+    });
+    await db
+      .update(caseLawSources)
+      .set({
+        config: {
+          decisionScope:
+            CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_SUBSTANTIVE_INSOLVENCY,
+        },
+      })
+      .where(eq(caseLawSources.id, sourceId));
+    if (reason === "strike-off") {
+      await db
+        .update(caseLawSources)
+        .set({ adapterKey: ADAPTER_KEYS.CZ_ISIR })
+        .where(eq(caseLawSources.id, sourceId));
+      expect(
+        await withCaseLawSourceIngestionLease(
+          { scopedDb, sourceId },
+          async (lease) => {
+            const offered = czIsirListingOnlyDecision(action, "65350049");
+            // Exercise the final writer with a usable issuing court; a listing
+            // with an unstated court parks before it reaches the write turn.
+            const attemptedSibling = plainTextIngestionResult({
+              ...offered,
+              caseNumber: "2 VSPH 100/2023",
+              caseNumberIsPlaceholder: false,
+              court: "Vrchní soud v Praze",
+              decisionDate: "2023-10-24",
+              sourceRaw: undefined,
+              sourceRawContentType: undefined,
+            });
+            let writeTurns = 0;
+            const outcome = (
+              await processDecision({
+                input: attemptedSibling,
+                sourceId,
+                scopedDb,
+                observationOrder: 1n,
+                observedAt: NOW,
+                graphTurn: async (write) => {
+                  writeTurns++;
+                  // The writer already passed its early check and planned a write.
+                  await rememberIsirStrikeOffs({
+                    scopedDb,
+                    sourceId,
+                    leaseToken: lease.leaseToken,
+                    strikeOffs: [
+                      {
+                        actionId: 81_530_365,
+                        courtCode: "MSPHAAB",
+                        fileMark: action.fileMark,
+                      },
+                    ],
+                  });
+                  return await write();
+                },
+              })
+            ).unwrap();
+            expect(writeTurns).toBe(1);
+            const unreadSibling = (
+              await processDecision({
+                input: offered,
+                sourceId,
+                scopedDb,
+                observationOrder: 2n,
+                observedAt: NOW,
+              })
+            ).unwrap();
+            expect(unreadSibling).toMatchObject({ inserted: false });
+            return outcome;
+          },
+        ),
+      ).toMatchObject({ inserted: false });
+    }
+
+    const requested = mock(
+      async () => await Promise.resolve(new Response(null, { status: 404 })),
+    );
+    testFetchState.set(asFetchMock(requested));
+    try {
+      expect(
+        await runUnitWith({
+          sourceId,
+          reconciliation: czIsirAdapter.reconciliation,
+        }),
+      ).toMatchObject({
+        type: "worked",
+        summary: {
+          unit: "parked-retries",
+          keyable: 1,
+          parked: 0,
+          terminal: 0,
+          written: 0,
+        },
+      });
+      expect(requested).not.toHaveBeenCalled();
+      expect(
+        await db
+          .select({ id: caseLawReconciliationItems.id })
+          .from(caseLawReconciliationItems)
+          .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+      ).toEqual([]);
+      expect(
+        await db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceId, sourceId)),
+      ).toEqual([]);
+    } finally {
+      testFetchState.restore();
+    }
+  },
+);
+
 test("a parked HUDOC retry applies with time remaining after slow verification", async () => {
-  const sourceId = await seedSource();
+  const config = { decisionScope: "fixture-scope" };
+  const sourceId = await seedSource(config);
   await seedFreshTip(sourceId);
   const row = hudocListing("001-181821");
   await seedItem(sourceId, `document:${row.columns.itemid}`, {
@@ -3882,6 +4096,10 @@ test("a parked HUDOC retry applies with time remaining after slow verification",
     summary: { unit: "parked-retries", parked: 1, deferred: 0 },
   });
   expect(listSlicePage).toHaveBeenCalledTimes(2);
+  expect(listSlicePage.mock.calls.map(([options]) => options.config)).toEqual([
+    config,
+    config,
+  ]);
   expect(builds).toEqual([row]);
 });
 

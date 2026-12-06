@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "Superseded failure evidence of a parked public case-law record is dropped when a newer observation of the same record is retained; this is ingestion bookkeeping on public data, not a user action."
-}

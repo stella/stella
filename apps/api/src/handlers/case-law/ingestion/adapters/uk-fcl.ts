@@ -656,12 +656,12 @@ export const ukFclAdapter = defineSourceAdapter({
     },
   },
   reparseStoredRaw: reparseUkFclStoredRaw,
+  // parser-output-unchanged: [uk-fcl] the total asks for every court the crawl ingests; parsed output is unchanged.
   async getTotalCount(signal) {
-    const url = `${ORIGIN}/atom.xml?per_page=10&court=uksc&court=ewca%2Fciv&court=ewca%2Fcrim&${UK_FCL_COURTS.filter(
-      (court) => court.startsWith("ewhc/"),
-    )
-      .map((court) => `court=${encodeURIComponent(court)}`)
-      .join("&")}`;
+    // Count the same courts that the sweep and the tip feed ingest.
+    const url = `${ORIGIN}/atom.xml?per_page=10&${UK_FCL_COURTS.map(
+      (court) => `court=${encodeURIComponent(court)}`,
+    ).join("&")}`;
     const counted = await requestAtom<number>(
       url,
       signal,

@@ -1,6 +1,10 @@
 import { panic, Result } from "better-result";
 
 import {
+  ADAPTER_MANIFESTS,
+  ADAPTER_SCHEDULE,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
   ADAPTER_KEYS,
   type AdapterKey,
   MAX_CYCLE_MS,
@@ -33,6 +37,10 @@ import {
 } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { observeDocumentStageSafely } from "@stll/legal-atlas/document-stage-observer";
 import {
+  type FailureRun,
+  NO_FAILURE_RUN,
+} from "@stll/legal-atlas/failure-backoff";
+import {
   CYCLE_OUTCOME,
   PUBLISHER_HELD_OUTCOME,
 } from "@stll/legal-atlas/ingestion-cycle";
@@ -59,12 +67,14 @@ import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline
 import {
   createReconciliationTurnHealth,
   expireReconciliationContinuations,
+  leasedPublisherProceedingCheck,
   runReconciliationWorkUnit,
   type SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
+  recordSourceReportedTotalUnreadable,
   runSourceStoredTotalMaintenanceTurn,
   setSourceReportedTotal,
   SOURCE_STORED_TOTAL_GLOBAL_SPACING,
@@ -124,10 +134,8 @@ import {
   CYCLE_CADENCE_DELAY_MS,
   type CycleCadence,
   cycleMadeProgress,
-  type FailureRun,
   INITIAL_CADENCE_STREAKS,
   type LoopPass,
-  NO_FAILURE_RUN,
   type RecordableCycleResult,
   stepCadence,
   stepLoopWait,
@@ -624,6 +632,15 @@ if (DISABLED_ADAPTER_KEYS.size > 0) {
   logInfo(`Disabled adapters: ${[...DISABLED_ADAPTER_KEYS].join(", ")}`);
 }
 
+/**
+ * The adapters the daemon runs on its own schedule. One whose manifest says
+ * its cycles run on request is run only when named on the command line.
+ */
+const STANDING_SOURCES = SOURCES.filter(
+  ({ adapterKey }) =>
+    ADAPTER_MANIFESTS[adapterKey].schedule === ADAPTER_SCHEDULE.STANDING,
+);
+
 const ensureSource = async (
   adapterKey: AdapterKey,
   name: string,
@@ -704,6 +721,10 @@ const runOneCycle = async (
             source,
             sourceLease,
             scopedDb: ingestionDb,
+            checkPublisherProceedings: leasedPublisherProceedingCheck(
+              sourceLease,
+              ingestionDb,
+            ),
             acquireStoredTotalAdmission:
               getStoredTotalMaintenance().acquireAdmission,
             dbSlot: dbWriteSemaphore,
@@ -1052,7 +1073,7 @@ export const runCaseLawIngest = async (
       : 1;
   }
 
-  if (SOURCES.length === 0) {
+  if (STANDING_SOURCES.length === 0) {
     logError("No adapters enabled. Check DISABLED_ADAPTERS env var.");
     return 1;
   }
@@ -1066,7 +1087,7 @@ export const runCaseLawIngest = async (
   writeHeartbeat();
 
   const adapterLoops: Promise<void>[] = [];
-  for (const source of SOURCES) {
+  for (const source of STANDING_SOURCES) {
     adapterLoops.push(runAdapterLoop(source));
   }
 
@@ -1116,7 +1137,7 @@ export const runCaseLawIngest = async (
     // ends it is canonical storage, where a new row carries no Postgres text
     // to project. Rows created meanwhile stay pending, and the backfill
     // catches them up if the mode is ever rolled back.
-    if (corpusStorageMode === "canonical") {
+    if (corpusStorageMode() === "canonical") {
       return;
     }
     let pollMs = SEARCH_INDEX_INTERVAL_MS;
@@ -1726,7 +1747,15 @@ export const runCaseLawIngest = async (
           total,
           asOf,
           origin: sourceTotalOriginOf(basis),
+          // The sweep reads the publisher at the moment its figure describes.
+          readAt: asOf,
         }),
+      recordUnreadable: async (unreadable) => {
+        await recordSourceReportedTotalUnreadable({
+          scopedDb: ingestionDb,
+          ...unreadable,
+        });
+      },
       report: (summary) => {
         // An adapter the sources table does not carry is registry drift: a
         // number was read from a publisher and then had nowhere to go. That

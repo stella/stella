@@ -1,0 +1,181 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import {
+  crateSourceFailures,
+  findRustEnvLookups,
+} from "./env-dependency-readers";
+
+const reader = {
+  type: "crate",
+  crate: "example-dirs",
+  version: "7.0.0",
+  lockfile: "apps/desktop/src-tauri/Cargo.lock",
+  file: "src/lin.rs",
+} as const;
+
+type Fixture = { cargoRegistrySource: string; root: string };
+
+const withUnpackedCrate = (source: string, run: (fixture: Fixture) => void) => {
+  const root = mkdtempSync(path.join(tmpdir(), "env-crate-sources-"));
+  try {
+    const cargoRegistrySource = path.join(root, "registry-src");
+    const crateRoot = path.join(cargoRegistrySource, "example-dirs-7.0.0");
+    mkdirSync(path.join(crateRoot, "src"), { recursive: true });
+    writeFileSync(path.join(crateRoot, "src", "lin.rs"), source);
+    writeFileSync(path.join(root, "outside.rs"), 'env::var_os("STATE_KEY");\n');
+    mkdirSync(path.join(root, "apps", "desktop", "src-tauri"), {
+      recursive: true,
+    });
+    writeFileSync(
+      path.join(root, reader.lockfile),
+      [
+        "[[package]]",
+        'name = "example-dirs"',
+        'version = "7.0.0"',
+        'source = "registry+https://github.com/rust-lang/crates.io-index"',
+        "",
+      ].join("\n"),
+    );
+    run({ cargoRegistrySource, root });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+const LOOKUP =
+  'pub fn state_dir() -> Option<PathBuf> { env::var_os("STATE_KEY").map(PathBuf::from) }\n';
+
+describe("crate source verification", () => {
+  test("accepts a cited crate file that looks the key up", () => {
+    withUnpackedCrate(LOOKUP, (fixture) => {
+      expect(
+        crateSourceFailures({ ...fixture, readers: { STATE_KEY: reader } }),
+      ).toEqual([]);
+    });
+  });
+
+  test("fails with the expected location when the source is absent", () => {
+    withUnpackedCrate(LOOKUP, ({ cargoRegistrySource, root }) => {
+      const absent = path.join(cargoRegistrySource, "absent");
+
+      expect(
+        crateSourceFailures({
+          cargoRegistrySource: absent,
+          readers: { STATE_KEY: reader },
+          root,
+        }),
+      ).toEqual([
+        `STATE_KEY: the source of example-dirs@7.0.0 is not at ${path.join(absent, "example-dirs-7.0.0")}; run cargo fetch --locked --manifest-path apps/desktop/src-tauri/Cargo.toml.`,
+      ]);
+    });
+  });
+
+  test.each([
+    ["a comment", '// env::var_os("STATE_KEY") was read here once.\n'],
+    ["a constant", 'const KEY: &str = "STATE_KEY";\n'],
+    [
+      "a test module",
+      '#[cfg(test)]\nmod tests {\n  fn read() { std::env::var_os("STATE_KEY"); }\n}\n',
+    ],
+  ])("rejects a cited file whose only mention is %s", (_label, source) => {
+    withUnpackedCrate(source, (fixture) => {
+      expect(
+        crateSourceFailures({ ...fixture, readers: { STATE_KEY: reader } }),
+      ).toEqual([
+        "STATE_KEY: example-dirs@7.0.0 src/lin.rs does not look it up.",
+      ]);
+    });
+  });
+
+  test("rejects a cited file outside the unpacked crate", () => {
+    withUnpackedCrate(LOOKUP, (fixture) => {
+      expect(
+        crateSourceFailures({
+          ...fixture,
+          readers: { STATE_KEY: { ...reader, file: "../../outside.rs" } },
+        }),
+      ).toEqual([
+        "STATE_KEY: example-dirs@7.0.0 ../../outside.rs resolves outside the crate.",
+      ]);
+    });
+  });
+
+  test("rejects a crate version the lockfile does not lock", () => {
+    withUnpackedCrate(LOOKUP, (fixture) => {
+      expect(
+        crateSourceFailures({
+          ...fixture,
+          readers: { STATE_KEY: { ...reader, version: "7.0.1" } },
+        }),
+      ).toEqual([
+        "STATE_KEY: DEPENDENCY_ENV_READERS cites example-dirs@7.0.1, which apps/desktop/src-tauri/Cargo.lock does not lock from crates.io.",
+      ]);
+    });
+  });
+});
+
+describe("Rust lookups outside test-only items", () => {
+  test.each([
+    [
+      "a cfg(test) const",
+      '#[cfg(test)]\nconst KEY: Option<&str> = option_env!("READ_KEY");',
+    ],
+    [
+      "a cfg(test) static",
+      '#[cfg(test)]\nstatic KEY: Option<&str> = option_env!("READ_KEY");',
+    ],
+    [
+      "a cfg(all(test, unix)) fn",
+      '#[cfg(all(test, unix))]\nfn read() -> Option<String> { std::env::var("READ_KEY").ok() }',
+    ],
+    [
+      "a cfg(all(unix, test)) let statement",
+      'fn main() {\n  #[cfg(all(unix, test))]\n  let key = std::env::var("READ_KEY");\n}',
+    ],
+    [
+      "a cfg(test) macro",
+      '#[cfg(test)]\nmacro_rules! key { () => { env!("READ_KEY") }; }',
+    ],
+    [
+      "a cfg(test) brace-delimited macro invocation",
+      '#[cfg(test)]\nthread_local! {\n  static KEY: Option<String> = std::env::var("READ_KEY").ok();\n}',
+    ],
+  ])("ignores %s", (_label, text) => {
+    expect(findRustEnvLookups(text)).toEqual({ type: "names", names: [] });
+  });
+
+  test.each([
+    [
+      "a cfg(any(test, unix)) const, which non-test builds enable",
+      '#[cfg(any(test, unix))]\nconst KEY: Option<&str> = option_env!("READ_KEY");',
+    ],
+    [
+      "a cfg(not(test)) const",
+      '#[cfg(not(test))]\nconst KEY: Option<&str> = option_env!("READ_KEY");',
+    ],
+    [
+      "a lookup after a test-only const",
+      '#[cfg(test)]\nconst KEY: &str = "x";\nconst VALUE: Option<&str> = option_env!("READ_KEY");',
+    ],
+    [
+      "a lookup after a test-only brace-delimited macro invocation",
+      '#[cfg(test)]\nthread_local! {\n  static HELD: u8 = 0;\n}\n\nfn read() -> Option<String> { std::env::var("READ_KEY").ok() }',
+    ],
+    [
+      "a lookup after a test-only macro invocation by path",
+      '#[cfg(test)]\nstd::thread_local! { static HELD: u8 = 0; }\nfn read() -> Option<String> { std::env::var("READ_KEY").ok() }',
+    ],
+    [
+      "a lookup after a test-only parenthesised macro invocation",
+      '#[cfg(test)]\nmake_tests!(a, b);\nfn read() -> Option<String> { std::env::var("READ_KEY").ok() }',
+    ],
+  ])("counts %s", (_label, text) => {
+    expect(findRustEnvLookups(text)).toEqual({
+      type: "names",
+      names: ["READ_KEY"],
+    });
+  });
+});

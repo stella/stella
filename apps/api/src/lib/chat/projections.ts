@@ -40,7 +40,10 @@ import {
 } from "@stll/business-registries/entity-checks";
 import { TEMPLATE_WARNING_CODES } from "@stll/docx-engine/template-warnings";
 import { DECISION_PARAGRAPH_NUMBERING } from "@stll/legal-ast/court-paragraph-number";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  decisionIdentifierOmissionCountsSchema,
+} from "@stll/legal-ast/decision-identifier";
 import { READER_TEXT_QUOTE_ORPHAN_REASONS } from "@stll/legal-ast/reader-text-quote";
 
 import { TIME_ENTRY_VISIBILITY } from "@/api/lib/billing-constants";
@@ -55,6 +58,7 @@ import {
   createPublisherCensusSchema,
 } from "@/api/lib/case-law/completeness-census-contract";
 import { CASE_LAW_COVERAGE_FRESHNESS } from "@/api/lib/case-law/coverage-freshness";
+import { CASE_LAW_COMPLETENESS_REASON } from "@/api/lib/case-law/coverage-verdict-contract";
 import {
   DECISION_READ_ABSENCE_STATUSES,
   DECISION_READ_STATUS,
@@ -1521,8 +1525,9 @@ export const GET_USAGE_PROJECTION = v.union([
   projectionBranch(GET_USAGE_ENTITLED_PROJECTION),
 ]);
 
-// Every reference a decision whose primary is not a docket answers to, its
-// docket included where it has one. Absent beside a docket primary.
+// The references a decision whose primary is not a docket answers to, its
+// docket included where it has one, as many as a read shows. Absent beside a
+// docket primary.
 const decisionIdentifiersProjection = v.optional(
   v.array(
     v.strictObject({
@@ -1537,6 +1542,132 @@ const publisherCensusProjection = v.union(
     v.pipe(v.string(), v.maxLength(maxBytes)),
   ).options.map((option) => projectionBranch(option)),
 );
+
+/**
+ * A source's state with what dates it. The handler is typed against this
+ * projection, so a state the coverage read adds fails to compile there.
+ */
+const caseLawSourceHealthProjection = v.variant("state", [
+  projectionBranch(
+    v.strictObject({
+      state: v.picklist(["current", "delayed", "stalled"]),
+      lastSyncAt: v.string(),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("failing"),
+      since: v.string(),
+      failedAttempts: v.number(),
+      lastSyncAt: v.nullable(v.string()),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("not-run"),
+      lastAttemptAt: v.nullable(v.string()),
+      lastSyncAt: v.nullable(v.string()),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({ state: v.picklist(["disabled", "snapshot", "unknown"]) }),
+  ),
+]);
+
+const caseLawPublishedCountUnreadableProjection = v.strictObject({
+  type: v.literal(CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE),
+  since: v.string(),
+});
+
+const caseLawCompletenessReasonProjection = v.variant("type", [
+  projectionBranch(
+    v.strictObject({
+      type: v.picklist([
+        CASE_LAW_COMPLETENESS_REASON.SELF_MEASURED,
+        CASE_LAW_COMPLETENESS_REASON.SNAPSHOT_DENOMINATOR,
+        CASE_LAW_COMPLETENESS_REASON.OPERATOR_STATED,
+        CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT,
+        CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED,
+        CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
+        CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED,
+        CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT,
+      ]),
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      type: v.picklist([
+        CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+        CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE,
+      ]),
+      asOf: v.string(),
+    }),
+  ),
+  projectionBranch(caseLawPublishedCountUnreadableProjection),
+]);
+
+const caseLawCompletenessMeasurementProjection = {
+  stored: v.number(),
+  storedAsOf: v.string(),
+  reported: v.number(),
+  reportedAsOf: v.string(),
+  reportedBy: v.picklist(["publisher", "listing", "operator"]),
+  publisherStatement: v.nullable(
+    v.variant("type", [
+      projectionBranch(
+        v.strictObject({
+          type: v.picklist(["stated-total", "search-results"]),
+        }),
+      ),
+      projectionBranch(
+        v.strictObject({
+          type: v.literal("derived"),
+          arithmetic: v.picklist(["sum", "difference"]),
+        }),
+      ),
+    ]),
+  ),
+};
+
+/** Complete, how many are missing, or not verified with every reason. */
+const caseLawSourceCompletenessProjection = v.variant("state", [
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("complete"),
+      ...caseLawCompletenessMeasurementProjection,
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("incomplete"),
+      missing: v.number(),
+      ...caseLawCompletenessMeasurementProjection,
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("unverified"),
+      reasons: v.array(caseLawCompletenessReasonProjection),
+      ...caseLawCompletenessMeasurementProjection,
+    }),
+  ),
+  projectionBranch(
+    v.strictObject({
+      state: v.picklist(["not-measured-yet", "not-counted-yet"]),
+      reasons: v.array(caseLawPublishedCountUnreadableProjection),
+    }),
+  ),
+]);
+
+const caseLawIngestionRunProjection = v.variant("state", [
+  projectionBranch(v.strictObject({ state: v.literal("running") })),
+  projectionBranch(
+    v.strictObject({
+      state: v.literal("not-running"),
+      lastEventAt: v.nullable(v.string()),
+    }),
+  ),
+]);
 
 const {
   summary: publicationProofSummaryFields,
@@ -1554,6 +1685,10 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
       status: v.picklist(Object.values(CASE_LAW_COVERAGE_FRESHNESS)),
       ageSeconds: v.number(),
     }),
+    // Every typed state below has its English sentence beside it; the
+    // sentence never carries a fact the typed value does not.
+    ingestionRun: caseLawIngestionRunProjection,
+    ingestionRunSentence: v.nullable(v.string()),
     countries: v.array(
       v.strictObject({
         country: v.string(),
@@ -1578,6 +1713,11 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
               ),
             ]),
             lastSyncAt: v.nullable(v.string()),
+            health: caseLawSourceHealthProjection,
+            healthSentence: v.string(),
+            completeness: caseLawSourceCompletenessProjection,
+            // The verdict first, then one sentence per reason.
+            completenessSentences: v.array(v.string()),
             decisionYearFrom: v.nullable(v.number()),
             decisionYearTo: v.nullable(v.number()),
             pendingTextCount: v.number(),
@@ -1840,6 +1980,9 @@ const caseLawDecisionProjection = v.strictObject({
   decisionType: v.optional(v.string()),
   ecli: v.optional(v.string()),
   identifiers: decisionIdentifiersProjection,
+  // The identifiers the decision stores beyond those listed; absent when none.
+  identifiersOmitted: v.optional(v.number()),
+  identifiersOmittedByType: v.optional(decisionIdentifierOmissionCountsSchema),
   language: v.optional(v.string()),
   // Publisher metadata less every value the fields beside it already state.
   metadata: v.optional(unenumeratedJson()),

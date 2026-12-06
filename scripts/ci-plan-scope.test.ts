@@ -23,6 +23,8 @@ import {
   type ChangedFileScopeInput,
   computeChangedFileScope,
   DEFAULT_DETECTORS,
+  desktopRustDefinitionChanged,
+  desktopRustJobs,
   failClosedServiceSuites,
   type ScopeOutput,
 } from "./ci-plan-scope";
@@ -93,6 +95,7 @@ const detectors = (
   landingBuild: () => false,
   landingDeploy: () => false,
   desktopBrowser: () => false,
+  desktopRustDefinition: () => false,
   ...overrides,
 });
 
@@ -116,6 +119,205 @@ test("pull requests and merge groups fail closed when package detection is unava
       expect(scope.package_checks_required).toBe(expected);
     }
   }
+});
+
+test("a ci.yml or package.json change runs the desktop Rust jobs only when it changes what they run", () => {
+  for (const file of [".github/workflows/ci.yml", "package.json"]) {
+    for (const { desktopRustDefinition, expected } of [
+      { desktopRustDefinition: () => false, expected: "false" },
+      { desktopRustDefinition: () => true, expected: "true" },
+      {
+        desktopRustDefinition: () => {
+          throw new Error("base unreadable");
+        },
+        expected: "true",
+      },
+      { desktopRustDefinition: () => "invalid", expected: "true" },
+    ]) {
+      const scope = computeChangedFileScope(
+        { ...detectorInput("pull_request"), changedFiles: [file] },
+        detectors({ desktopRustDefinition }),
+      );
+      expect(
+        { file, required: scope.desktop_rust_checks_required },
+        String(desktopRustDefinition),
+      ).toEqual({ file, required: expected });
+    }
+  }
+  let consulted = false;
+  computeChangedFileScope(
+    { ...detectorInput("pull_request"), changedFiles: ["docs/guide.md"] },
+    detectors({
+      desktopRustDefinition: () => {
+        consulted = true;
+        return true;
+      },
+    }),
+  );
+  expect(consulted).toBe(false);
+});
+
+const gatedWorkflow = ({
+  rustRun = "cargo test",
+  otherRun = "bun test",
+  extraJob = "",
+  header = "",
+} = {}) =>
+  [
+    header,
+    "jobs:",
+    "  desktop-rust-tests:",
+    "    if: needs.ci-plan.outputs.desktop_rust_checks_required == 'true'",
+    "    steps:",
+    `      - run: ${rustRun}`,
+    "  ci-checks:",
+    "    steps:",
+    `      - run: ${otherRun}`,
+    extraJob,
+    "",
+  ].join("\n");
+
+const MANIFEST = JSON.stringify({
+  packageManager: "bun@1.4.5",
+  engines: { bun: ">=1.4.5" },
+  scripts: { lint: "oxlint" },
+  devDependencies: { oxlint: "1.0.0" },
+});
+
+type DefinitionFiles = { workflow?: string; manifest?: string };
+
+/** The planner's Rust scope when ci.yml and package.json change. */
+const rustScope = (base: DefinitionFiles, head: DefinitionFiles) =>
+  computeChangedFileScope(
+    {
+      ...detectorInput("pull_request"),
+      changedFiles: [".github/workflows/ci.yml", "package.json"],
+    },
+    detectors({
+      desktopRustDefinition: (range) =>
+        desktopRustDefinitionChanged({
+          ...range,
+          read: (revision, file) => {
+            const side = revision === range.base ? base : head;
+            return file === "package.json"
+              ? (side.manifest ?? MANIFEST)
+              : (side.workflow ?? gatedWorkflow());
+          },
+        }),
+    }),
+  ).desktop_rust_checks_required;
+
+const rustScopeForWorkflow = (base: string, head: string) =>
+  rustScope({ workflow: base }, { workflow: head });
+
+const rustScopeForManifest = (head: Record<string, unknown>) =>
+  rustScope(
+    {},
+    { manifest: JSON.stringify({ ...JSON.parse(MANIFEST), ...head }) },
+  );
+
+test.each([
+  ["single-quoted", "needs['ci-plan'].outputs['desktop_rust_checks_required']"],
+  ["double-quoted", 'needs["ci-plan"].outputs["desktop_rust_checks_required"]'],
+  ["mixed", "needs[ 'ci-plan' ].outputs.desktop_rust_checks_required"],
+])(
+  "a job gated through the %s index form counts as a desktop Rust job",
+  (_label, reference) => {
+    const workflow = (run: string) =>
+      [
+        "jobs:",
+        "  desktop-rust-indexed:",
+        `    if: \${{ ${reference} == 'true' }}`,
+        "    steps:",
+        `      - run: ${run}`,
+        "",
+      ].join("\n");
+
+    expect(Object.keys(desktopRustJobs(workflow("cargo test")))).toEqual([
+      "desktop-rust-indexed",
+    ]);
+    expect(
+      rustScopeForWorkflow(
+        workflow("cargo test"),
+        workflow("cargo test --locked"),
+      ),
+    ).toBe("true");
+  },
+);
+
+test("the desktop Rust jobs run when a gated job changes, appears or disappears", () => {
+  const base = gatedWorkflow();
+  expect(rustScopeForWorkflow(base, base)).toBe("false");
+  expect(
+    rustScopeForWorkflow(base, gatedWorkflow({ otherRun: "bun test --bail" })),
+  ).toBe("false");
+  expect(
+    rustScopeForWorkflow(
+      base,
+      gatedWorkflow({ rustRun: "cargo test --locked" }),
+    ),
+  ).toBe("true");
+  const gatedJob = [
+    "  desktop-rust-lint:",
+    "    if: needs.ci-plan.outputs.desktop_rust_checks_required == 'true'",
+    "    steps:",
+    "      - run: cargo clippy",
+  ].join("\n");
+  expect(
+    rustScopeForWorkflow(base, gatedWorkflow({ extraJob: gatedJob })),
+  ).toBe("true");
+  expect(
+    rustScopeForWorkflow(gatedWorkflow({ extraJob: gatedJob }), base),
+  ).toBe("true");
+});
+
+test.each([
+  ["defaults", "defaults:\n  run:\n    shell: sh"],
+  ["env", "env:\n  CI_STRICT: '1'"],
+  ["permissions", "permissions:\n  contents: write"],
+])(
+  "the desktop Rust jobs run when the workflow %s they inherit change",
+  (_label, header) => {
+    expect(
+      rustScopeForWorkflow(gatedWorkflow(), gatedWorkflow({ header })),
+    ).toBe("true");
+  },
+);
+
+test("the desktop Rust jobs ignore workflow keys jobs do not inherit", () => {
+  expect(
+    rustScopeForWorkflow(
+      gatedWorkflow(),
+      gatedWorkflow({ header: "concurrency:\n  group: ci\nname: CI" }),
+    ),
+  ).toBe("false");
+});
+
+test("the desktop Rust jobs run when the Bun version package.json names changes", () => {
+  expect(rustScopeForManifest({ packageManager: "bun@1.4.6" })).toBe("true");
+  expect(rustScopeForManifest({ engines: { bun: ">=1.4.6" } })).toBe("true");
+  expect(
+    rustScopeForManifest({
+      scripts: { lint: "oxlint --deny-warnings" },
+      devDependencies: { oxlint: "1.1.0" },
+    }),
+  ).toBe("false");
+});
+
+test("the desktop Rust jobs run when ci.yml or package.json does not parse", () => {
+  expect(rustScopeForWorkflow(gatedWorkflow(), "jobs: [unclosed")).toBe("true");
+  expect(rustScopeForWorkflow(gatedWorkflow(), "name: no jobs\n")).toBe("true");
+  expect(rustScope({}, { manifest: "{ unclosed" })).toBe("true");
+});
+
+test("the desktop Rust definition comparison ignores key order", () => {
+  const head = gatedWorkflow().replace(
+    "    if: needs.ci-plan.outputs.desktop_rust_checks_required == 'true'\n    steps:\n      - run: cargo test",
+    () =>
+      "    steps:\n      - run: cargo test\n    if: needs.ci-plan.outputs.desktop_rust_checks_required == 'true'",
+  );
+  expect(head).not.toBe(gatedWorkflow());
+  expect(rustScopeForWorkflow(gatedWorkflow(), head)).toBe("false");
 });
 
 test("documentation and landing detector failures widen their workflow scopes", () => {
@@ -1004,6 +1206,63 @@ test("the real changed-file step preserves paths and fails closed on git failure
   }
   // Five planner processes; two build the repository's service graph cold.
 }, 30_000);
+
+// A desktop Rust job runs the crate source check by path, so a change to
+// that script or anything it imports has to select the job.
+test("a change to the crate source check or a module it imports runs the desktop Rust jobs", () => {
+  const root = nodePath.resolve(import.meta.dir, "..");
+  const runs = JSON.stringify(
+    desktopRustJobs(
+      readFileSync(nodePath.join(root, ".github/workflows/ci.yml"), "utf-8"),
+    ),
+  );
+  const entries = [...runs.matchAll(/\bscripts\/[\w./-]+\.ts\b/gu)].map(
+    ([entry]) => entry,
+  );
+  if (!entries.includes("scripts/env-dependency-readers.ts")) {
+    panic("no desktop Rust job runs scripts/env-dependency-readers.ts");
+  }
+  const closure = [...sourceImportClosure(entries, root)].filter((file) =>
+    existsSync(nodePath.join(root, file)),
+  );
+  expect(closure).toContain("scripts/rust-source-mask.ts");
+  for (const file of closure) {
+    expect({
+      file,
+      plan: runSelector([file], ["desktop_rust_checks_required"]),
+    }).toEqual({ file, plan: ["true"] });
+  }
+});
+
+// ci.yml runs the planner before the dependency install, and bunfig.toml
+// disables auto-install, so a package import fails before any fail-closed path.
+test("the planner and every module it imports load without installed packages", () => {
+  const root = nodePath.resolve(import.meta.dir, "..");
+  const packageImports = [
+    ...sourceImportClosure(["scripts/ci-plan-scope.ts"], root),
+  ]
+    .filter(
+      (file) =>
+        /\.[cm]?[jt]sx?$/u.test(file) && existsSync(nodePath.join(root, file)),
+    )
+    .flatMap((file) =>
+      new Bun.Transpiler({ loader: file.endsWith("x") ? "tsx" : "ts" })
+        .scanImports(
+          readFileSync(nodePath.join(root, file), "utf-8").replace(
+            /^#!.*/u,
+            "",
+          ),
+        )
+        .map(({ path: specifier }) => specifier)
+        .filter(
+          (specifier) =>
+            !/^(?:\.{1,2}\/|\/|node:|bun:)/u.test(specifier) &&
+            specifier !== "bun",
+        )
+        .map((specifier) => `${file} imports ${specifier}`),
+    );
+  expect(packageImports).toEqual([]);
+});
 
 // The planner selects every check, so a change to it or any module it imports
 // runs at least what an unknown scope runs.

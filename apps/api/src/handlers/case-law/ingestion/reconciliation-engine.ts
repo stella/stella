@@ -91,6 +91,7 @@ import {
   recordSliceCoverage,
   recordSliceWalkFailure,
 } from "@/api/handlers/case-law/ingestion/coverage-ledger";
+import { czIsirProceedingRemoval } from "@/api/handlers/case-law/ingestion/cz-isir-proceeding-removal";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   isHeldPublisherPartDeferral,
@@ -204,6 +205,7 @@ import {
   withRenewingCaseLawSourceIngestionLease,
   writeCaseLawSourceLeaseRenewal,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { isIsirProceedingStruckOff } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import {
   storedObservationHasDetail,
   storedObservationIsListingOnly,
@@ -1617,7 +1619,7 @@ const reportItemFailure = ({
     // class of defect but not the site. `error.frame` is the top stack
     // frame as `file:line:col`: code identity, not row data, and so inside
     // the same policy as the codes.
-    ...errorFingerprint(error),
+    ...errorFingerprint(error, "case-law"),
     ...errorSystemFields(error),
     ...pgErrorFields(error),
   });
@@ -1834,6 +1836,41 @@ const failListedItem = async (options: IngestItemOptions, error: unknown) => {
   if (failureDisposition !== "hold") {
     await parkListedItem(options, errorTag(error));
   }
+};
+
+const settleOutOfScopeListing = async (
+  options: Pick<
+    IngestItemOptions,
+    "item" | "lease" | "reconciliation" | "scopedDb" | "sourceId" | "turn"
+  >,
+): Promise<boolean> => {
+  const { item, lease, reconciliation, scopedDb, sourceId, turn } = options;
+  const inScope = reconciliation.listingInScope?.(
+    item.payload,
+    lease.source.config ?? {},
+  );
+  if (inScope === undefined) {
+    return false;
+  }
+  if (inScope.isErr()) {
+    return await Promise.reject(inScope.error);
+  }
+  if (inScope.value) {
+    const proceeding = reconciliation.proceedingOfListing?.(item.payload);
+    if (
+      lease.source.adapterKey !== ADAPTER_KEYS.CZ_ISIR ||
+      proceeding === undefined ||
+      proceeding === null ||
+      !(await isIsirProceedingStruckOff({ scopedDb, sourceId, proceeding }))
+    ) {
+      return false;
+    }
+  }
+  // A retained listing can fall outside the configured scope or be withdrawn
+  // after it was parked. Clear the row before any publisher request.
+  await beforeReconciliationMark(lease, turn);
+  await resolveReconciliationItem(lease.fencedDb, resolutionOf(options));
+  return true;
 };
 
 /** Build and store one listed item, parking publisher and pipeline failures. */
@@ -2217,6 +2254,12 @@ const ingestListedWithinRequestDay = async ({
 }: IngestListedWithinRequestDayOptions): Promise<
   "spent" | "ingested" | true
 > => {
+  if (
+    listed.reconciliation.listingInScope !== undefined &&
+    (await settleOutOfScopeListing(listed))
+  ) {
+    return "ingested";
+  }
   const ingestion = ingestWithinRequestDay({
     adapterKey: listed.adapterKey,
     lease: listed.lease,
@@ -2390,11 +2433,37 @@ const createSliceWalkCheckpoint = ({
   };
 };
 
+/** Bind publisher page effects to the same lease for crawl and reconciliation. */
+export const leasedPublisherProceedingCheck = (
+  lease: Pick<
+    ReconciliationLease,
+    "source" | "leaseToken" | "beforeDatabaseMark"
+  >,
+  scopedDb: ScopedDb,
+) =>
+  lease.source.adapterKey === ADAPTER_KEYS.CZ_ISIR
+    ? czIsirProceedingRemoval({
+        scopedDb,
+        sourceId: lease.source.id,
+        leaseToken: lease.leaseToken,
+        beforeRemoval: lease.beforeDatabaseMark,
+      })
+    : undefined;
+
+const leasedListingOptions = (
+  lease: ReconciliationLease,
+  scopedDb: ScopedDb,
+) => ({
+  config: lease.source.config,
+  checkPublisherProceedings: leasedPublisherProceedingCheck(lease, scopedDb),
+});
+
 const listSliceForReconciliation = async ({
   adapterKey,
   lease,
   now,
   reconciliation,
+  scopedDb,
   slice,
   sleep,
   signal,
@@ -2408,6 +2477,7 @@ const listSliceForReconciliation = async ({
   | "lease"
   | "now"
   | "reconciliation"
+  | "scopedDb"
   | "slice"
   | "sleep"
   | "signal"
@@ -2432,6 +2502,8 @@ const listSliceForReconciliation = async ({
     cause: PUBLICATION_LISTING_TIMEOUT,
   });
   let listingObservedAt = continuation?.observedAt();
+  let lastPageReadAt: Date | undefined;
+  const listingOptions = leasedListingOptions(lease, scopedDb);
   turn.enter("listing", LISTING_PROGRESS_WINDOW_MS);
   const listing = Result.flatten(
     await Result.tryPromise({
@@ -2459,12 +2531,16 @@ const listSliceForReconciliation = async ({
               listingEndsAt !== undefined && listingObservedAt === undefined;
             listingObservedAt ??= requestAt;
             continuation?.observe(requestAt);
-            const page = await reconciliation.listSlicePage(options);
+            const page = await reconciliation.listSlicePage({
+              ...options,
+              ...listingOptions,
+            });
             options.signal?.throwIfAborted();
+            lastPageReadAt = now();
             turn.progress("page");
             if (
               listingEndsAt !== undefined &&
-              now().getTime() >= listingEndsAt
+              lastPageReadAt.getTime() >= listingEndsAt
             ) {
               stopListing.abort(timeoutError);
             }
@@ -2510,6 +2586,9 @@ const listSliceForReconciliation = async ({
   return Result.ok({
     listing: listing.value,
     listingObservedAt,
+    // Replayed pages contain no new publisher read. A fully staged listing
+    // retains its original observation fence when the walk resumes.
+    listedAt: lastPageReadAt ?? listingObservedAt,
     proofObservedAt:
       publicationTurnStartedAt === undefined ? undefined : listingObservedAt,
   });
@@ -2530,6 +2609,7 @@ const settleListedSlice = async ({
   wholeSource,
   proofObservedAt,
   listingObservedAt,
+  listedAt,
   accountedByOwner,
   turn,
   publicationTurnStartedAt,
@@ -2553,6 +2633,8 @@ const settleListedSlice = async ({
   wholeSource: WholeSourceSlice | undefined;
   proofObservedAt: Date | undefined;
   listingObservedAt: Date;
+  /** When the listing finished: the date of the total it states. */
+  listedAt: Date;
   accountedByOwner: number;
   walk: ReconciliationWalk | undefined;
 }): Promise<ReconciliationUnitSummary> => {
@@ -2611,8 +2693,9 @@ const settleListedSlice = async ({
       scopedDb: lease.fencedDb,
       adapterKey,
       total: summary.keyable,
-      asOf: now(),
+      asOf: listedAt,
       origin: sourceTotalOriginOf(SOURCE_TOTAL_BASIS.OWN_LISTING),
+      readAt: listedAt,
     });
     turn.progress();
   }
@@ -2847,6 +2930,7 @@ const walkSlice = async ({
     lease,
     now,
     reconciliation,
+    scopedDb,
     slice,
     sleep,
     signal,
@@ -2860,7 +2944,7 @@ const walkSlice = async ({
       ? Result.ok({ type: "yielded", summary })
       : Result.err(proof.error);
   }
-  const { listing, listingObservedAt, proofObservedAt } = proof.value;
+  const { listing, listingObservedAt } = proof.value;
   const walk = continuation?.current();
   if (walk !== undefined && walk.phase !== "applying") {
     await updateReconciliationApplyPosition(lease.fencedDb, {
@@ -2997,10 +3081,10 @@ const walkSlice = async ({
   return Result.ok({
     type: "worked",
     summary: await settleListedSlice({
+      ...proof.value,
       publisherScope,
       adapterKey,
       lease,
-      listing,
       listedIdentityKeys: items.map(({ identityKey }) => identityKey),
       now,
       reason,
@@ -3009,8 +3093,6 @@ const walkSlice = async ({
       sourceId,
       summary,
       wholeSource,
-      proofObservedAt,
-      listingObservedAt,
       accountedByOwner,
       turn,
       publicationTurnStartedAt,
@@ -3326,6 +3408,7 @@ type VerifyParkedSliceOptions = Pick<
   | "lease"
   | "now"
   | "reconciliation"
+  | "scopedDb"
   | "signal"
   | "sleep"
   | "sourceId"
@@ -3344,6 +3427,7 @@ const verifyParkedSlice = async ({
   lease,
   now,
   reconciliation,
+  scopedDb,
   signal,
   sleep,
   sourceId,
@@ -3352,6 +3436,7 @@ const verifyParkedSlice = async ({
   continuation,
 }: VerifyParkedSliceOptions): Promise<VerifiedParkedSlice | true> => {
   let listingObservedAt = continuation.observedAt();
+  const listingOptions = leasedListingOptions(lease, scopedDb);
   turn.enter("listing", LISTING_PROGRESS_WINDOW_MS);
   const listed = (
     await Result.tryPromise({
@@ -3369,7 +3454,10 @@ const verifyParkedSlice = async ({
             listingObservedAt ??= now();
             continuation.observe(listingObservedAt);
             options.signal?.throwIfAborted();
-            const page = await reconciliation.listSlicePage(options);
+            const page = await reconciliation.listSlicePage({
+              ...options,
+              ...listingOptions,
+            });
             turn.progress("page");
             return page;
           },
@@ -3601,6 +3689,7 @@ const runParkedRetryBatch = async ({
           lease,
           now,
           reconciliation,
+          scopedDb,
           slice: cached.slice,
           sleep,
           sourceId,
@@ -4093,7 +4182,7 @@ const executeSliceUnit = async (
       reason,
       // Same reason as the item sink above: a walk that throws
       // without a code is otherwise reported as a bare tag.
-      ...errorFingerprint(error),
+      ...errorFingerprint(error, "case-law"),
       ...errorSystemFields(error),
       ...pgErrorFields(error),
     });

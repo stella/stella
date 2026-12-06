@@ -89,7 +89,7 @@ incremental = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [
+tauri = { version = "~2.13.0", features = [
   "macos-private-api",
   "tray-icon",
   "webview-data-url",
