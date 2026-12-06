@@ -1068,6 +1068,36 @@ test("a change to the crate source check or a module it imports runs the desktop
   }
 });
 
+// ci.yml runs the planner before the dependency install, and bunfig.toml
+// disables auto-install, so a package import fails before any fail-closed path.
+test("the planner and every module it imports load without installed packages", () => {
+  const root = nodePath.resolve(import.meta.dir, "..");
+  const packageImports = [
+    ...sourceImportClosure(["scripts/ci-plan-scope.ts"], root),
+  ]
+    .filter(
+      (file) =>
+        /\.[cm]?[jt]sx?$/u.test(file) && existsSync(nodePath.join(root, file)),
+    )
+    .flatMap((file) =>
+      new Bun.Transpiler({ loader: file.endsWith("x") ? "tsx" : "ts" })
+        .scanImports(
+          readFileSync(nodePath.join(root, file), "utf-8").replace(
+            /^#!.*/u,
+            "",
+          ),
+        )
+        .map(({ path: specifier }) => specifier)
+        .filter(
+          (specifier) =>
+            !/^(?:\.{1,2}\/|\/|node:|bun:)/u.test(specifier) &&
+            specifier !== "bun",
+        )
+        .map((specifier) => `${file} imports ${specifier}`),
+    );
+  expect(packageImports).toEqual([]);
+});
+
 // The planner selects every check, so a change to it or any module it imports
 // runs at least what an unknown scope runs.
 test("a change to the planner or a module it imports plans every wide check", () => {
