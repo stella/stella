@@ -310,6 +310,7 @@
       "earlier": "Anksčiau",
       "needsYou": "Laukia jūsų",
       "pinned": "Prisegti",
+      "sharedWithMe": "Bendrinama su manimi",
       "today": "Šiandien",
       "week": "Paskutinės 7 dienos",
       "working": "Vykdoma",
@@ -321,6 +322,16 @@
     "sendFileRefused": "Nepavyko išsiųsti failo, todėl žinutė nebuvo išsiųsta. Pašalinkite failą ir bandykite dar kartą.",
     "sendLocalRunNotAnonymizable": "Šis pokalbis anonimizuotas, o programavimo agentas jūsų kompiuteryje skaito jūsų dokumentus tokius, kokie jie yra, todėl jam niekas nebuvo išsiųsta.",
     "sendWithoutAnonymization": "Siųsti be anonimizavimo",
+    "share": {
+      "answering": "atsakymas, klausė {name}",
+      "continueFailed": "Nepavyko sukurti savo šio pokalbio kopijos. Bandykite dar kartą.",
+      "continueInOwnChat": "Tęsti savo pokalbyje",
+      "formerMember": "Buvęs narys",
+      "readerFooter": "Galite skaityti šį pokalbį. Siųsti žinučių jame gali tik {name}.",
+      "readerFooterFormerOwner": "Galite skaityti šį pokalbį. Siųsti žinučių jame gali tik jo savininkas.",
+      "sharedBy": "Bendrina: {name}",
+      "sharedByFormerMember": "Bendrina buvęs narys"
+    },
     "steerPrompt": "Siųsti agentui jam dirbant",
     "steerRefused": {
       "cannotSteer": "Šis agentas darbo metu nepriima žinučių.",

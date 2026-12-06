@@ -66,6 +66,7 @@ const adapter = (
     },
     getTotalCount,
     reconciliation: {
+      heldRequiresDetail: false,
       ...(publisherRefusalHoldMs === undefined
         ? {}
         : { publisherRefusalHoldMs }),

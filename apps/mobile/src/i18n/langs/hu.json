@@ -310,6 +310,7 @@
       "earlier": "Korábban",
       "needsYou": "Önre várnak",
       "pinned": "Rögzített",
+      "sharedWithMe": "Velem megosztva",
       "today": "Ma",
       "week": "Előző 7 nap",
       "working": "Folyamatban",
@@ -321,6 +322,16 @@
     "sendFileRefused": "Egy fájlt nem sikerült elküldeni, ezért az üzenet nem lett elküldve. Távolítsa el a fájlt, és próbálja újra.",
     "sendLocalRunNotAnonymizable": "Ez a beszélgetés anonimizált, a számítógépén futó kódoló ügynök pedig a dokumentumait eredeti formájukban olvassa, ezért semmi sem lett elküldve neki.",
     "sendWithoutAnonymization": "Küldés anonimizálás nélkül",
+    "share": {
+      "answering": "válasz neki: {name}",
+      "continueFailed": "Nem sikerült saját másolatot készíteni erről a csevegésről. Próbálja újra.",
+      "continueInOwnChat": "Folytatás saját csevegésben",
+      "formerMember": "Korábbi tag",
+      "readerFooter": "Ezt a csevegést elolvashatja. Üzenetet csak {name} küldhet benne.",
+      "readerFooterFormerOwner": "Ezt a csevegést elolvashatja. Üzenetet csak a tulajdonosa küldhet benne.",
+      "sharedBy": "Megosztotta: {name}",
+      "sharedByFormerMember": "Egy korábbi tag osztotta meg"
+    },
     "steerPrompt": "Küldés az ügynöknek munka közben",
     "steerRefused": {
       "cannotSteer": "Ez az ügynök munka közben nem fogad üzeneteket.",

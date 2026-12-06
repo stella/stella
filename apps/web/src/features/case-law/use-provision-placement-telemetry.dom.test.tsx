@@ -38,7 +38,6 @@ const reporter = () => {
         gaps.push(event);
       },
     },
-    client: null,
   } satisfies ComponentProps<typeof AnalyticsProvider>["value"];
   const tree = (options: TelemetryOptions) => (
     <StrictMode>

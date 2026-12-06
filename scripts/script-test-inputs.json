@@ -493,6 +493,7 @@
     "scripts/stylelint.test.ts": ["**"],
     "scripts/suppression-waivers.test.ts": ["**"],
     "scripts/tanstack-drift.test.ts": [
+      "apps/api/src/tests/helpers/provider-request-schema-shards.ts",
       "apps/api/src/tests/helpers/recorded-conversation-suites.ts",
       "packages/fetch/src/body-reader.ts",
       "packages/fetch/src/connection-failure.ts",

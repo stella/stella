@@ -15,11 +15,12 @@ const ROOT = path.resolve(import.meta.dir, "..");
 const REGISTRY = "https://registry.npmjs.org";
 const SCRIPT = "scripts/tanstack-drift.ts";
 const SUITES = "apps/api/src/tests/helpers/recorded-conversation-suites.ts";
+const SHARDS = "apps/api/src/tests/helpers/provider-request-schema-shards.ts";
 
 test("drift CLI bounds registry reads and preserves ordered catalog and patch outcomes", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "tanstack-drift-test-"));
   try {
-    for (const file of [SCRIPT, SUITES]) {
+    for (const file of [SCRIPT, SUITES, SHARDS]) {
       const target = path.join(root, file);
       mkdirSync(path.dirname(target), { recursive: true });
       copyFileSync(path.join(ROOT, file), target);

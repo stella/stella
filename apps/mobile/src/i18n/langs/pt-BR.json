@@ -310,6 +310,7 @@
       "earlier": "Anteriores",
       "needsYou": "Aguardando você",
       "pinned": "Fixadas",
+      "sharedWithMe": "Compartilhados comigo",
       "today": "Hoje",
       "week": "Últimos 7 dias",
       "working": "Em andamento",
@@ -321,6 +322,16 @@
     "sendFileRefused": "Não foi possível enviar um arquivo, então a mensagem não foi enviada. Remova o arquivo e tente novamente.",
     "sendLocalRunNotAnonymizable": "Esta conversa é anonimizada e o agente de programação do seu computador lê seus documentos como estão, então nada foi enviado a ele.",
     "sendWithoutAnonymization": "Enviar sem anonimização",
+    "share": {
+      "answering": "resposta para {name}",
+      "continueFailed": "Não foi possível criar sua própria cópia deste chat. Tente novamente.",
+      "continueInOwnChat": "Continuar no meu próprio chat",
+      "formerMember": "Ex-membro",
+      "readerFooter": "Você pode ler este chat. Só {name} pode enviar mensagens nele.",
+      "readerFooterFormerOwner": "Você pode ler este chat. Só a pessoa proprietária pode enviar mensagens nele.",
+      "sharedBy": "Compartilhado por {name}",
+      "sharedByFormerMember": "Compartilhado por um ex-membro"
+    },
     "steerPrompt": "Enviar ao agente enquanto ele trabalha",
     "steerRefused": {
       "cannotSteer": "Este agente não aceita mensagens enquanto trabalha.",

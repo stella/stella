@@ -38,6 +38,9 @@ export const ENUM_COLUMN_ROLES = {
     origin: ATTRIBUTE,
     scope: ATTRIBUTE,
   },
+  ai_execution_records: {
+    target: ATTRIBUTE,
+  },
   ai_memories: {
     kind: ATTRIBUTE,
     scope: ATTRIBUTE,

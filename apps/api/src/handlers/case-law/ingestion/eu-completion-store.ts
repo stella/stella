@@ -3,6 +3,7 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -16,6 +17,11 @@ import {
 } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
+import {
+  OBSERVATION_DETAIL,
+  PARTIAL_OBSERVATION_FIELD,
+  PARTIAL_OBSERVATION_KEY,
+} from "@stll/case-law-ingestion-core/partial-observation";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { type BatchState, initialBatchState } from "@stll/db-load-gate/health";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
@@ -47,12 +53,14 @@ import {
   replayWrite,
   replayWriteOutcome,
 } from "@/api/lib/case-law/replay-write";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import {
   permitsLifecycleMove,
   transitionLifecycle,
   transitionLifecycleBatch,
 } from "@/api/lib/db/transitions";
+import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
@@ -188,6 +196,7 @@ export type EuCompletionFailure = {
   code:
     | "timeout"
     | "publisher"
+    | "publisher-part"
     | "storage"
     | "parse"
     | "write"
@@ -545,6 +554,7 @@ type ReceiptTransitionOptions = {
     | {
         sourceHash: EuCompletionReceipt["claimedSourceHash"];
         observationOrder: EuCompletionReceipt["claimedObservationOrder"];
+        secondaryPending: boolean;
       }
     | undefined;
   at: Date;
@@ -562,6 +572,8 @@ const receiptTransition = ({
     (status === "publisher-refused" && refusal?.disposition !== "terminal") ||
     superseded;
   const deferred = retrying || released;
+  const morePartsPending =
+    status === "applied" && decision?.secondaryPending === true;
   return {
     status,
     detail: detail?.slice(0, 512) ?? null,
@@ -574,7 +586,8 @@ const receiptTransition = ({
           refusalProgress: refusal.progress,
           refusalHoldUntil: refusal.until,
         }),
-    completionSourceHash: deferred ? null : (decision?.sourceHash ?? null),
+    completionSourceHash:
+      deferred || morePartsPending ? null : (decision?.sourceHash ?? null),
     attempts:
       (status === "publisher-refused" || superseded || released) &&
       receipt.attemptState === "picked-up"
@@ -746,15 +759,20 @@ const createSettlementOperations = ({
       status === "failed-backoff" ||
       (status === "publisher-refused" && refusal?.disposition !== "terminal") ||
       status === "superseded-by-crawl";
+    await lockCaseLawDecisionRows({ tx, decisionIds: [receipt.decisionId] });
     const decision = (
       await tx
         .select({
           sourceHash: caseLawDecisions.sourceHash,
           observationOrder: caseLawDecisions.sourceObservationOrder,
+          secondaryPending: sql<boolean>`coalesce(
+            jsonb_extract_path_text(${caseLawDecisions.metadata}, ${PARTIAL_OBSERVATION_KEY}, ${PARTIAL_OBSERVATION_FIELD.DETAIL})
+              = ${OBSERVATION_DETAIL.SECONDARY_PENDING},
+            false
+          )`,
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, receipt.decisionId))
-        .for("update")
         .limit(1)
     ).at(0);
     assertCompletionRetryTime({ retrying, retryAt, now });
@@ -871,6 +889,31 @@ type CompletionPageOptions = {
   after: string | null;
   limit: number;
 };
+const partOwnerAtDecision = (tx: Transaction, decisionId: SQLWrapper) =>
+  tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        eq(caseLawDecisions.id, decisionId),
+        exists(
+          reconciliationOwnsPart(
+            tx,
+            caseLawDecisions.sourceId,
+            caseLawDecisions.sourceDocumentId,
+          ),
+        ),
+      ),
+    );
+
+/** Recheck under the source ingestion lease before any remote request. */
+export const completionPartOwnedTx = async (
+  tx: Transaction,
+  decisionId: string,
+): Promise<boolean> =>
+  (await partOwnerAtDecision(tx, sql`${decisionId}::uuid`).limit(1)).length !==
+  0;
+
 // Bound candidate work before examining durable receipts. A fully completed
 // source advances one cheap page per tick instead of rescanning its corpus.
 export const buildEuCompletionPageQuery = (
@@ -883,6 +926,7 @@ export const buildEuCompletionPageQuery = (
       sourceHash: caseLawDecisions.sourceHash,
       sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
       redactedAt: caseLawDecisions.redactedAt,
+      sourceDocumentId: caseLawDecisions.sourceDocumentId,
     })
     .from(caseLawDecisions)
     .where(
@@ -910,6 +954,9 @@ export const buildEuCompletionPageQuery = (
       eligible: sql<boolean>`${and(
         isNull(candidates.redactedAt),
         euCompletionDecisionNotWithdrawn(candidates.id),
+        notExists(
+          reconciliationOwnsPart(tx, sourceId, candidates.sourceDocumentId),
+        ),
         notExists(
           tx
             .select({ id: euCompletionReceipts.id })
@@ -1134,6 +1181,8 @@ const createReservationOperations = ({ transaction, now }: StoreContext) => {
             eq(euCompletionReceipts.mode, mode),
             eq(euCompletionReceipts.parserVersion, parserVersion),
             inArray(euCompletionReceipts.status, [...ACTIVE, "failed"]),
+            sql`CASE WHEN ${euCompletionReceipts.writtenAt} IS NOT NULL THEN true
+              ELSE ${notExists(partOwnerAtDecision(tx, euCompletionReceipts.decisionId))} END`,
             sql`(${euCompletionReceipts.status} <> 'publisher-refused' OR ${euCompletionReceipts.completedAt} IS NULL)`,
             or(
               isNull(euCompletionReceipts.retryAt),

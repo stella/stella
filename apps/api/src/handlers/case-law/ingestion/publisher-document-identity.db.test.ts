@@ -57,8 +57,10 @@ const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 /** A payload that opens like a real PDF; its body is not a parseable one. */
 const PDF_BYTES = new TextEncoder().encode("%PDF-1.4\n1 0 obj\n<<>>\n");
 
+// The decision-text font wrapper comes from the recorded
+// cz-ns-29-odo-231-2002.web.html.gz. The docket and text are synthetic.
 const NS_DETAIL_PAGE = `<html><body>
-  <div>Rozsudek Nejvyššího soudu ze dne 28. 5. 2026, sp. zn. 30 Cdo 3000/2025.</div>
+  <font face="Times New Roman">Rozsudek Nejvyššího soudu ze dne 28. 5. 2026, sp. zn. 30 Cdo 3000/2025.</font>
 </body></html>`;
 
 const NSS_SESSION_PAGE = `<html><body><form>

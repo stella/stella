@@ -310,6 +310,7 @@
       "earlier": "سابقًا",
       "needsYou": "بانتظارك",
       "pinned": "المثبّتة",
+      "sharedWithMe": "تمت مشاركتها معي",
       "today": "اليوم",
       "week": "آخر 7 أيام",
       "working": "قيد العمل",
@@ -321,6 +322,16 @@
     "sendFileRefused": "تعذّر إرسال أحد الملفات، لذا لم تُرسَل الرسالة. أزِل الملف وحاول مرة أخرى.",
     "sendLocalRunNotAnonymizable": "هذه المحادثة مُجهَّلة، ووكيل البرمجة على حاسوبك يقرأ مستنداتك كما هي، لذا لم يُرسَل إليه شيء.",
     "sendWithoutAnonymization": "إرسال دون تجهيل",
+    "share": {
+      "answering": "ردًا على {name}",
+      "continueFailed": "تعذّر إنشاء نسختك من هذه الدردشة. حاول مرة أخرى.",
+      "continueInOwnChat": "المتابعة في دردشتي الخاصة",
+      "formerMember": "عضو سابق",
+      "readerFooter": "يمكنك قراءة هذه الدردشة. لا يستطيع إرسال رسائل فيها إلا {name}.",
+      "readerFooterFormerOwner": "يمكنك قراءة هذه الدردشة. لا يستطيع إرسال رسائل فيها إلا مالكها.",
+      "sharedBy": "شاركها {name}",
+      "sharedByFormerMember": "شاركها عضو سابق"
+    },
     "steerPrompt": "إرسال إلى الوكيل أثناء عمله",
     "steerRefused": {
       "cannotSteer": "هذا الوكيل لا يستقبل الرسائل أثناء عمله.",

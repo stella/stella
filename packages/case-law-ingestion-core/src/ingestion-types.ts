@@ -1,3 +1,4 @@
+// parser-output-unchanged: Part-retry routing and the shared document identity prefix preserve the accepted decision projection and identity string.
 // parser-output-unchanged: Preserve the accepted document projection and existing read-outcome hash while replaying held listing metadata.
 import { panic, Result, TaggedError } from "better-result";
 
@@ -59,7 +60,11 @@ import {
 } from "./document-stage-observation";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { isIngestionRecord } from "./internal-helpers";
-import type { OrderedDocumentHoldState } from "./ordered-document-hold-state";
+import type {
+  CanaryPublisherPart,
+  OrderedDocumentHoldState,
+  PartProbeTarget,
+} from "./ordered-document-hold-state";
 import type { ObservationDetail } from "./partial-observation";
 import {
   type PlainText,
@@ -74,6 +79,7 @@ import {
   READ_OUTCOME_METADATA_KEY,
   readHeldDocumentMarker,
   type StoredReadOutcome,
+  type StoredReadUnavailable,
   storedReadUnavailable,
   type UnavailablePublisherPageCause,
 } from "./read-outcome";
@@ -666,6 +672,26 @@ export type OrderedDocumentHold = {
   resumeCursor?: string;
 };
 
+export type CrawlPartRetryListing = {
+  readonly identityKey: string;
+  readonly slice: string;
+  readonly payload: unknown;
+};
+
+export type CrawlDeferredPart = CrawlPartRetryListing & {
+  countsAttempt: boolean;
+  waitingOnPartHold?: string;
+};
+
+export type RefreshCrawlPartRetries = (
+  listing: readonly CrawlPartRetryListing[],
+) => Promise<ReadonlySet<string>>;
+
+export type SourcePageCallbacks = {
+  onDocumentObservation?: DocumentStageObserver | undefined;
+  refreshPartRetries?: RefreshCrawlPartRetries | undefined;
+};
+
 export type SyncPage = {
   decisions: IngestionResult[];
   /**
@@ -683,7 +709,11 @@ export type SyncPage = {
    * Listed items whose read did not produce them. The pipeline, not the
    * adapter, decides what each costs the page: see {@link UnreadListedItem}.
    */
-  unreadItems?: readonly UnreadListedItem[] | undefined;
+  unreadItems?: readonly PageUnreadListedItem[] | undefined;
+  /** One failed part whose revision the reconciliation retry owner tracks. */
+  deferredParts?: readonly CrawlDeferredPart[];
+  /** A live part was served or definitively absent for this exact held document. */
+  resolvedPartHold?: { documentId: string; part: CanaryPublisherPart };
   /** Position before the unread row once the prefix has been applied. */
   unreadItemsHoldCursor?: string | undefined;
   /** One held listing position awaiting a complete document or a canary read. */
@@ -770,6 +800,17 @@ export type UnreadListedItem = {
     isListingOnly: true;
   };
   outcome: UnreadOutcome;
+};
+
+/** An unread page can also leave a part for reconciliation. */
+export type PageUnreadListedItem = Omit<UnreadListedItem, "outcome"> & {
+  outcome:
+    | UnreadOutcome
+    /** A part read stopped the walk, but this identity can retry in reconciliation. */
+    | {
+        readonly type: "deferred-part";
+        readonly cause: StoredReadUnavailable["cause"];
+      };
 };
 
 /** The stored read marker participates in the listing's observation hash. */
@@ -1184,8 +1225,10 @@ export type ListingIdentity =
  */
 const LISTING_IDENTITY_KEY_MAX_LENGTH = 320;
 
+export const LISTING_DOCUMENT_IDENTITY_KEY_PREFIX = "document:";
+
 const IDENTITY_KEY_PREFIX = {
-  DOCUMENT: "document:",
+  DOCUMENT: LISTING_DOCUMENT_IDENTITY_KEY_PREFIX,
   CASE_NUMBER: "case-number:",
 } as const;
 
@@ -1300,12 +1343,21 @@ export type ReconciliationSlicePageOptions = {
  * written: a detail-less row would make the identity held and take the
  * document out of every later reconciliation.
  */
+export type PendingReconciliationPart = {
+  probeTarget?: PartProbeTarget;
+  part: CanaryPublisherPart;
+  failure: AdapterFetchError;
+  outcome: StoredReadUnavailable;
+  countsAttempt: boolean;
+};
+
 export type ReconciliationBuildOutcome =
   | {
       type: "built";
       decision: IngestionResult;
       /** The listed record still exists, but the publisher withdrew its document. */
       permanentlyUnavailable?: true;
+      pendingPart?: PendingReconciliationPart;
       /**
        * Rows of their own the publisher states on the same page (the court
        * rulings attached to a decision), written after the decision.
@@ -1314,7 +1366,11 @@ export type ReconciliationBuildOutcome =
     }
   | { type: "built-supplement"; supplement: DecisionSupplement }
   | { type: "unkeyable" }
-  | { type: "detail-unavailable"; permanentlyUnavailable?: true };
+  | {
+      type: "detail-unavailable";
+      permanentlyUnavailable?: true;
+      pendingPart?: PendingReconciliationPart;
+    };
 
 /**
  * How a source's history divides into addressable slices.
@@ -1495,6 +1551,13 @@ export type SourceRecapture = {
  * The capability that makes a source reconcilable: the publisher can be asked
  * what it holds for a slice, independently of the cursor the crawl advanced.
  */
+export type ReconciliationRevisionCompatibility = {
+  /** Projection used to verify a stored fingerprint before consulting its old payload. */
+  previousRevisionOf: (payload: unknown) => unknown;
+  /** Compare only the fields the stored revision actually observed. */
+  comparableRevisionOf?: (payload: unknown, storedPayload: unknown) => unknown;
+};
+
 export type SourceReconciliation = SourceSliceWalk & {
   /** Present where rows stored without a listing can be upgraded from it. */
   recapture?: SourceRecapture | undefined;
@@ -1505,19 +1568,17 @@ export type SourceReconciliation = SourceSliceWalk & {
    * Classify each new payload field as content/identity (include it) or traversal/repair metadata (exclude it).
    */
   revisionOf: (payload: unknown) => unknown;
+  revisionCompatibility?: ReconciliationRevisionCompatibility | undefined;
+  /** Secondary part failures participate in the ordered source hold. */
+  deferredParts?: true;
   /** Metadata field storing the last successful `revisionOf` for a document identity. */
   storedListingRevisionKey?: string | undefined;
   /**
    * Whether a stored row counts as held only when it carries the document,
    * and not when it carries the listing metadata alone.
    *
-   * Defaults to false, and that default is load-bearing rather than lazy. A
-   * source may be metadata-only by design: sk-courts ingests the listing and
-   * a separate drain fetches documents afterwards, so at any moment a large
-   * part of its corpus legitimately holds no document. Treating those rows as
-   * not held would report millions of decisions missing and re-ingest them
-   * under reconciliation, which is a worse failure than the one this flag
-   * fixes.
+   * Declare false for sources where listing metadata alone is a complete
+   * read. Declare true where a row without its document needs another read.
    *
    * Set it only where a detail-less row means the document fetch failed for a
    * decision the source otherwise stores whole. There the row is a stub the
@@ -1528,7 +1589,7 @@ export type SourceReconciliation = SourceSliceWalk & {
    * Keyed on the pipeline's own `isListingOnly` marker, so it means the same
    * thing for every source that opts in.
    */
-  heldRequiresDetail?: boolean | undefined;
+  heldRequiresDetail: boolean;
   /**
    * The identities `heldRequiresDetail` does not apply to: records the source
    * publishes as metadata alone, which the pipeline stores under the same
@@ -1961,7 +2022,7 @@ export type SourceAdapter = {
     cursor: string | null,
     config: Record<string, unknown>,
     signal?: AbortSignal,
-    onDocumentObservation?: DocumentStageObserver,
+    callbacks?: SourcePageCallbacks | DocumentStageObserver,
   ) => Promise<Result<SyncPage, AdapterFetchError>>;
   /** Minimum ms between requests to respect rate limits. */
   minRequestIntervalMs: number;
@@ -2129,6 +2190,52 @@ const inspectBuiltPublisherRecords = async (
   }
 };
 
+const observePublisherAdapterPage =
+  (
+    adapter: Pick<SourceAdapter, "key" | "fetchPage">,
+    observeDocumentStage: SourceAdapter["observeDocumentStage"],
+    inspectRecord: (record: IngestionResult) => Promise<void>,
+  ): SourceAdapter["fetchPage"] =>
+  async (cursor, config, signal, pageCallbacks) => {
+    const callbacks: SourcePageCallbacks | undefined =
+      typeof pageCallbacks === "function"
+        ? { onDocumentObservation: pageCallbacks }
+        : pageCallbacks;
+    return await observeDocumentStage({
+      fetchPage: async () => {
+        const fetched = await Result.tryPromise({
+          try: async () =>
+            await adapter.fetchPage(cursor, config, signal, {
+              refreshPartRetries: callbacks?.refreshPartRetries,
+            }),
+          catch: (cause) => thrownPageFailure(adapter.key, cursor, cause),
+        });
+        const page = fetched.andThen((outcome) => outcome);
+        if (Result.isError(page)) {
+          return page;
+        }
+        for (const decision of page.value.decisions) {
+          await inspectRecord(decision);
+        }
+        if (page.value.supplements !== undefined) {
+          for (const supplement of page.value.supplements) {
+            await inspectRecord(supplement.document);
+          }
+        }
+        if (page.value.orderedDocumentHold !== undefined) {
+          await inspectRecord(page.value.orderedDocumentHold.listing);
+        }
+        if (page.value.unreadItems !== undefined) {
+          for (const unread of page.value.unreadItems) {
+            await inspectRecord(unread.listing);
+          }
+        }
+        return page;
+      },
+      observe: callbacks?.onDocumentObservation,
+    });
+  };
+
 /** Build an adapter from the source facts declared for its registry key. */
 export const defineSourceAdapter = <
   const TKey extends AdapterKey,
@@ -2208,37 +2315,11 @@ export const defineSourceAdapter = <
             }
             return outcome;
           }),
-    fetchPage: async (cursor, config, signal, onDocumentObservation) =>
-      await observeDocumentStage({
-        fetchPage: async () => {
-          const fetched = await Result.tryPromise({
-            try: async () => await adapter.fetchPage(cursor, config, signal),
-            catch: (cause) => thrownPageFailure(adapter.key, cursor, cause),
-          });
-          const page = fetched.andThen((outcome) => outcome);
-          if (Result.isError(page)) {
-            return page;
-          }
-          for (const decision of page.value.decisions) {
-            await inspectRecord(decision);
-          }
-          if (page.value.supplements !== undefined) {
-            for (const supplement of page.value.supplements) {
-              await inspectRecord(supplement.document);
-            }
-          }
-          if (page.value.orderedDocumentHold !== undefined) {
-            await inspectRecord(page.value.orderedDocumentHold.listing);
-          }
-          if (page.value.unreadItems !== undefined) {
-            for (const unread of page.value.unreadItems) {
-              await inspectRecord(unread.listing);
-            }
-          }
-          return page;
-        },
-        observe: onDocumentObservation,
-      }),
+    fetchPage: observePublisherAdapterPage(
+      adapter,
+      observeDocumentStage,
+      inspectRecord,
+    ),
   } satisfies ScopedCallbacks<SourceAdapter>;
   const {
     reparseStoredRaw: scopedReparseStoredRaw,

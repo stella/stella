@@ -1,8 +1,10 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { SKILL_FROM_CHAT_REFUSAL_CODE } from "@stll/api-contract";
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { chatMessageFromPersisted } from "@/api/handlers/chat/chat-message-parts";
 import {
   assertChatThreadScopeMatches,
@@ -19,9 +21,16 @@ import {
   aiGenerationSchema,
   buildSkillDraftPrompt,
 } from "@/api/lib/agent-skills/draft-prompt";
-import { resolveCaching } from "@/api/lib/ai-config";
+import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import {
   generateArtefact,
   readUnsourcedArtefact,
@@ -33,9 +42,11 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
 import { THREAD_STORED_CONTENT_SEND_MODE } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
@@ -97,154 +108,224 @@ const GENERATOR = "apps/api/src/handlers/skills/from-chat/draft.ts";
  * comes back with the names of people and organizations it holds, for the
  * lawyer to approve or replace before `skills.save-draft` stores it.
  */
-const draftSkillFromChat = createSafeRootHandler(
-  config,
-  async function* ({
-    body,
-    getWorkspaceAccess,
-    managedAIResidency,
-    modelAdmission,
+/** Where a draft is written: the member's computer or the cloud. */
+type DraftCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps &
+  Partial<Pick<CustomerObjectDeps, "generateObject">>;
+
+type OwnedDraftOptions = Parameters<
+  typeof generateCustomerObject<typeof aiGenerationSchema>
+>[0];
+
+/** The draft's usage metering and analytics, billed at the flex tier. */
+const draftAnalytics = ({
+  organizationId,
+  safeDb,
+  userId,
+  workspaceId,
+  orgAIConfig,
+  modelTier,
+}: {
+  orgAIConfig: OrgAIConfig | null;
+  modelTier: ReturnType<typeof configuredModelAdmission>["modelTier"];
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace"> | null;
+}) =>
+  createTanStackAIAnalyticsCallbacks({
+    dataClass: "customer",
+    usageMetering: {
+      actionType: "chat",
+      organizationId,
+      safeDb,
+      serviceTier: "flex",
+      userId,
+      workspaceId,
+    },
+    feature: "skills.from_chat",
+    modelTask: "short-text",
     orgAIConfig,
-    orgAIConfigStatus,
-    promptCachingEnabled,
-    safeDb,
-    scopedDb,
-    session,
-    user,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
-    yield* requireTanStackAIAvailableForTask({
-      dataClass: "customer",
-      configStatus: orgAIConfigStatus,
-      orgConfig: orgAIConfig,
-      task: "short-text",
-    });
+    modelTier,
+    properties: { organization_id: organizationId },
+    traceId: Bun.randomUUIDv7(),
+  });
 
-    const scope = yield* resolveChatScope({
-      admitted: "active-or-archived",
+/**
+ * The draft as an unsourced artefact, written where the owner sends it, and
+ * where that was.
+ */
+const generateOwnedDraft = async (
+  options: OwnedDraftOptions,
+  completion: ReturnType<DraftCompletionDeps>,
+) => {
+  const ran: { execution: AIExecutionRecord | null } = { execution: null };
+  // The chat was refused before this if it holds a withdrawn copy; the
+  // member saves the reviewed draft as a skill they author.
+  const artefact = await generateArtefact({
+    generator: GENERATOR,
+    sources: { decisionIds: [], inputs: [] },
+    generate: async () => {
+      const answered = await generateCustomerObject(options, {
+        generateObject: async (cloud) =>
+          await generateTanStackObjectForTask(cloud),
+        ...completion,
+      });
+      ran.execution = answered.execution;
+      return answered.object;
+    },
+  });
+  // A written draft always says where it was written.
+  return artefact.map((value) => ({
+    value,
+    ranOn: ranOnOf(
+      ran.execution ?? panic("A written draft has no execution record"),
+    ),
+  }));
+};
+
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createDraftSkillFromChat = (
+  completionDeps: DraftCompletionDeps = customerCompletionDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      body,
       getWorkspaceAccess,
-      workspaceId: body.workspaceId,
-    });
-    const thread = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.chatThreads.findFirst({
-          where: { id: { eq: body.threadId }, userId: { eq: user.id } },
-          columns: {
-            chatLocalRunTarget: true,
-            usedAnonymization: true,
-            workspaceId: true,
-          },
-        }),
-      ),
-    );
-    if (!thread) {
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          code: SKILL_FROM_CHAT_REFUSAL_CODE.threadNotFound,
-          message: "Chat thread not found",
-        }),
-      );
-    }
-    const workspaceId = thread.workspaceId ?? null;
-    yield* assertChatThreadScopeMatches({
-      persistedWorkspaceId: workspaceId,
-      scope,
-    });
+      managedAIResidency,
+      modelAdmission,
+      orgAIConfig,
+      orgAIConfigStatus,
+      promptCachingEnabled,
+      safeDb,
+      scopedDb,
+      session,
+      user,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
+      yield* requireTanStackAIAvailableForTask({
+        dataClass: "customer",
+        configStatus: orgAIConfigStatus,
+        orgConfig: orgAIConfig,
+        task: "short-text",
+      });
 
-    // A chat whose turns run on the member's computer never reaches stella's
-    // cloud models, so no skill is drafted from it by one either. Any stored
-    // target counts, also one the contract no longer reads.
-    if (thread.chatLocalRunTarget !== null) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          code: SKILL_FROM_CHAT_REFUSAL_CODE.localRunThread,
-          message:
-            "This chat runs on the member's computer, so no cloud model drafts a skill from it",
-        }),
+      const scope = yield* resolveChatScope({
+        admitted: "active-or-archived",
+        getWorkspaceAccess,
+        workspaceId: body.workspaceId,
+      });
+      const thread = yield* Result.await(
+        safeDb((tx) =>
+          tx.query.chatThreads.findFirst({
+            where: { id: { eq: body.threadId }, userId: { eq: user.id } },
+            columns: {
+              chatLocalRunTarget: true,
+              usedAnonymization: true,
+              workspaceId: true,
+            },
+          }),
+        ),
       );
-    }
-    if (thread.usedAnonymization) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          code: SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread,
-          message: "A skill cannot be drafted from an anonymized chat yet",
-        }),
-      );
-    }
+      if (!thread) {
+        return Result.err(
+          new HandlerError({
+            status: 404,
+            code: SKILL_FROM_CHAT_REFUSAL_CODE.threadNotFound,
+            message: "Chat thread not found",
+          }),
+        );
+      }
+      const workspaceId = thread.workspaceId ?? null;
+      yield* assertChatThreadScopeMatches({
+        persistedWorkspaceId: workspaceId,
+        scope,
+      });
 
-    const window = yield* Result.await(
-      loadRecapMessageWindow({
-        safeDb,
-        threadId: body.threadId,
-        userId: user.id,
-      }),
-    );
-    if (window.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          code: SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread,
-          message: "A skill cannot be drafted from an anonymized chat yet",
-        }),
-      );
-    }
-    if (window.withdrawnMarker !== null) {
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          code: SKILL_FROM_CHAT_REFUSAL_CODE.withdrawn,
-          message: "This chat's content was withdrawn",
-        }),
-      );
-    }
-    const transcript = buildRecapTranscript(
-      window.messages.map((row) => {
-        const message = chatMessageFromPersisted(row);
-        return { role: message.role, parts: message.parts };
-      }),
-      SOURCE_TRANSCRIPT_MAX_CHARS,
-    );
-    if (!transcript) {
-      return Result.err(
-        new HandlerError({
-          status: 422,
-          code: SKILL_FROM_CHAT_REFUSAL_CODE.emptyThread,
-          message: "This chat has nothing to draft a skill from yet",
-        }),
-      );
-    }
+      // A chat whose turns run on the member's computer never reaches stella's
+      // cloud models, so no skill is drafted from it by one either. Any stored
+      // target counts, also one the contract no longer reads.
+      if (thread.chatLocalRunTarget !== null) {
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            code: SKILL_FROM_CHAT_REFUSAL_CODE.localRunThread,
+            message:
+              "This chat runs on the member's computer, so no cloud model drafts a skill from it",
+          }),
+        );
+      }
+      if (thread.usedAnonymization) {
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            code: SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread,
+            message: "A skill cannot be drafted from an anonymized chat yet",
+          }),
+        );
+      }
 
-    const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-      dataClass: "customer",
-      usageMetering: {
-        actionType: "chat",
+      const window = yield* Result.await(
+        loadRecapMessageWindow({
+          safeDb,
+          threadId: body.threadId,
+          userId: user.id,
+        }),
+      );
+      if (window.sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized) {
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            code: SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread,
+            message: "A skill cannot be drafted from an anonymized chat yet",
+          }),
+        );
+      }
+      if (window.withdrawnMarker !== null) {
+        return Result.err(
+          new HandlerError({
+            status: 409,
+            code: SKILL_FROM_CHAT_REFUSAL_CODE.withdrawn,
+            message: "This chat's content was withdrawn",
+          }),
+        );
+      }
+      const transcript = buildRecapTranscript(
+        window.messages.map((row) => {
+          const message = chatMessageFromPersisted(row);
+          return { role: message.role, parts: message.parts };
+        }),
+        SOURCE_TRANSCRIPT_MAX_CHARS,
+      );
+      if (!transcript) {
+        return Result.err(
+          new HandlerError({
+            status: 422,
+            code: SKILL_FROM_CHAT_REFUSAL_CODE.emptyThread,
+            message: "This chat has nothing to draft a skill from yet",
+          }),
+        );
+      }
+
+      const aiAnalytics = draftAnalytics({
         organizationId: session.activeOrganizationId,
         safeDb,
-        serviceTier: "flex",
         userId: user.id,
         workspaceId,
-      },
-      feature: "skills.from_chat",
-      modelTask: "short-text",
-      orgAIConfig,
-      modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-      properties: { organization_id: session.activeOrganizationId },
-      traceId: Bun.randomUUIDv7(),
-    });
-    // The chat was refused above if it holds a withdrawn copy; the member
-    // saves the reviewed draft as a skill they author.
-    const generation = await Result.tryPromise({
-      try: async () =>
-        await generateArtefact({
-          generator: GENERATOR,
-          sources: { decisionIds: [], inputs: [] },
-          generate: async () =>
-            await generateTanStackObjectForTask({
+        orgAIConfig,
+        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+      });
+      const generation = await Result.tryPromise({
+        try: async () =>
+          await generateOwnedDraft(
+            {
               userId: user.id,
               dataClass: "customer",
               admission: configuredModelAdmission({ modelAdmission }),
@@ -267,44 +348,51 @@ const draftSkillFromChat = createSafeRootHandler(
                 intent: body.intent ?? DEFAULT_INTENT,
                 sourceTranscript: transcript,
               }),
-            }),
-        }),
-      catch: (cause) => {
-        aiAnalytics.captureError(cause);
-        return generationFailed(cause);
-      },
-    });
-    if (Result.isError(generation)) {
-      return Result.err(generation.error);
-    }
-    const generated = generation.value
-      .map(readUnsourcedArtefact)
-      .mapError(generationFailed);
-    if (Result.isError(generated)) {
-      return Result.err(generated.error);
-    }
+            },
+            completionDeps(safeDb),
+          ),
+        catch: (cause) => {
+          aiAnalytics.captureError(cause);
+          return generationFailed(cause);
+        },
+      });
+      if (Result.isError(generation)) {
+        return Result.err(generation.error);
+      }
+      const generated = generation.value
+        .map(({ value, ranOn }) => ({
+          raw: readUnsourcedArtefact(value),
+          ranOn,
+        }))
+        .mapError(generationFailed);
+      if (Result.isError(generated)) {
+        return Result.err(generated.error);
+      }
+      const { raw, ranOn } = generated.value;
 
-    const { draft, parsed } = parseSkillDraft(generated.value);
-    if (parsed.isErr()) {
-      return Result.err(
-        new HandlerError({
-          status: 502,
-          code: "upstream_unavailable",
-          message: "The draft was not a valid skill. Please try again.",
-          cause: parsed.error,
+      const { draft, parsed } = parseSkillDraft(raw);
+      if (parsed.isErr()) {
+        return Result.err(
+          new HandlerError({
+            status: 502,
+            code: "upstream_unavailable",
+            message: "The draft was not a valid skill. Please try again.",
+            cause: parsed.error,
+          }),
+        );
+      }
+      const names = yield* Result.await(
+        findSkillDraftNames({
+          organizationId: session.activeOrganizationId,
+          scopedDb,
+          texts: skillDraftTexts(draft),
+          workspaceId,
         }),
       );
-    }
-    const names = yield* Result.await(
-      findSkillDraftNames({
-        organizationId: session.activeOrganizationId,
-        scopedDb,
-        texts: skillDraftTexts(draft),
-        workspaceId,
-      }),
-    );
-    return Result.ok({ draft, names });
-  },
-);
+      const answer: OwnedResult<{ draft: typeof draft; names: typeof names }> =
+        { draft, names, ranOn };
+      return Result.ok(answer);
+    },
+  );
 
-export default draftSkillFromChat;
+export default createDraftSkillFromChat();

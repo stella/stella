@@ -15,11 +15,12 @@ import {
   type EcjCelexVariant,
   ecjListingIdentity,
   ecjSourceDocumentId,
-  fetchDecisionsByCelex,
   isValidCelex,
   listEcjWindowVariants,
+  readDecisionsByCelex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { withPublisherPartSource } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { selectHeldIdentityKeys } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -542,12 +543,20 @@ const runWithHandles = async (
       lease,
       budget,
       async () =>
-        await fetchDecisionsByCelex({
-          celexNumbers: [variant.celex],
-          languages: [variant.language],
-          signal,
-        }),
+        await withPublisherPartSource(
+          ingestionDb,
+          sourceId,
+          async () =>
+            await readDecisionsByCelex({
+              celexNumbers: [variant.celex],
+              languages: [variant.language],
+              signal,
+            }),
+        ),
     );
+    if (fetched.type === "publisher-part-held") {
+      return { type: "rejected", reason: "publisher-part-held" };
+    }
     if (fetched.type === "publisher-server-error") {
       return fetched;
     }

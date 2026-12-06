@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "recordAIExecution writes where a stored AI result was produced, metadata only, in the same transaction as that result's own audited write; the record adds nothing an audit event would not already carry about the result. The retention sweep deletes records past their window, as other metadata sweeps do."
+}
