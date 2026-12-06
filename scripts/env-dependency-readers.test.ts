@@ -3,7 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { crateSourceFailures } from "./env-dependency-readers";
+import {
+  crateSourceFailures,
+  findRustEnvLookups,
+} from "./env-dependency-readers";
 
 const reader = {
   type: "crate",
@@ -110,6 +113,53 @@ describe("crate source verification", () => {
       ).toEqual([
         "STATE_KEY: DEPENDENCY_ENV_READERS cites example-dirs@7.0.1, which apps/desktop/src-tauri/Cargo.lock does not lock from crates.io.",
       ]);
+    });
+  });
+});
+
+describe("Rust lookups outside test-only items", () => {
+  test.each([
+    [
+      "a cfg(test) const",
+      '#[cfg(test)]\nconst KEY: Option<&str> = option_env!("READ_KEY");',
+    ],
+    [
+      "a cfg(test) static",
+      '#[cfg(test)]\nstatic KEY: Option<&str> = option_env!("READ_KEY");',
+    ],
+    [
+      "a cfg(all(test, unix)) fn",
+      '#[cfg(all(test, unix))]\nfn read() -> Option<String> { std::env::var("READ_KEY").ok() }',
+    ],
+    [
+      "a cfg(all(unix, test)) let statement",
+      'fn main() {\n  #[cfg(all(unix, test))]\n  let key = std::env::var("READ_KEY");\n}',
+    ],
+    [
+      "a cfg(test) macro",
+      '#[cfg(test)]\nmacro_rules! key { () => { env!("READ_KEY") }; }',
+    ],
+  ])("ignores %s", (_label, text) => {
+    expect(findRustEnvLookups(text)).toEqual({ type: "names", names: [] });
+  });
+
+  test.each([
+    [
+      "a cfg(any(test, unix)) const, which non-test builds enable",
+      '#[cfg(any(test, unix))]\nconst KEY: Option<&str> = option_env!("READ_KEY");',
+    ],
+    [
+      "a cfg(not(test)) const",
+      '#[cfg(not(test))]\nconst KEY: Option<&str> = option_env!("READ_KEY");',
+    ],
+    [
+      "a lookup after a test-only const",
+      '#[cfg(test)]\nconst KEY: &str = "x";\nconst VALUE: Option<&str> = option_env!("READ_KEY");',
+    ],
+  ])("counts %s", (_label, text) => {
+    expect(findRustEnvLookups(text)).toEqual({
+      type: "names",
+      names: ["READ_KEY"],
     });
   });
 });

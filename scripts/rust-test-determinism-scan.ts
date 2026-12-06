@@ -12,6 +12,7 @@ import { panic } from "better-result";
 
 import {
   closingBraces,
+  hasTestOnlyAttribute,
   maskRust,
   type Span,
   testSpans,
@@ -73,7 +74,7 @@ export const findRustExternalModules = (source: string, file = "<source>") => {
       continue;
     }
     const test =
-      /#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/u.test(match[1] ?? "") ||
+      hasTestOnlyAttribute(match[1] ?? "") ||
       spans.some(({ start, end }) => match.index >= start && match.index < end);
     const parents = inlineModules
       .filter(({ start, end }) => match.index >= start && match.index < end)
