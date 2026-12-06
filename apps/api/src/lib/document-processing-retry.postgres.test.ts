@@ -758,6 +758,20 @@ if (!databaseUrl || !runPostgresTests) {
     });
   });
 
+  test("a description run whose file is still being read waits without using an attempt", async () => {
+    const stored = await processDescriptionRun(
+      Result.ok({ type: "text_pending" }),
+    );
+    expect(stored).toMatchObject({
+      status: "queued",
+      attemptCount: 0,
+      claimedBy: null,
+      errorCode: "text_pending",
+    });
+    // It is tried again later, once the reading has had time to settle.
+    expect(stored?.nextAttemptAt).toBeInstanceOf(Date);
+  });
+
   test("a description run nobody may ask for any more is cancelled", async () => {
     const stored = await processDescriptionRun(Result.ok({ type: "no_actor" }));
     expect(stored).toMatchObject({

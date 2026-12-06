@@ -8,6 +8,11 @@
  * current description version, in any state: the census never asks twice for
  * the same bytes and prompt version, so a pass that resumes never re-walks a
  * version it already requested.
+ *
+ * A record whose text is still being read (its native extraction or OCR has
+ * not settled) waits: a scanned PDF holds a structure and no text until OCR
+ * finishes, and a description taken before then would describe it as
+ * unread. The completion of that reading asks for the description.
  */
 import { and, asc, eq, gt, notExists, sql } from "drizzle-orm";
 
@@ -27,6 +32,7 @@ import {
   DOCUMENT_DESCRIPTION_VERSION,
   DOCUMENT_STRUCTURE_VERSION,
 } from "@/api/lib/document-understanding/layers";
+import { unfinishedTextReadingRuns } from "@/api/lib/document-understanding/text-reading";
 
 const records = documentUnderstandingRecords;
 
@@ -119,6 +125,20 @@ export const censusDocumentDescriptionPage = async ({
                   DOCUMENT_DESCRIPTION_VERSION,
                 ),
               ),
+            ),
+        ),
+        notExists(
+          db
+            .select({ id: documentProcessingRuns.id })
+            .from(documentProcessingRuns)
+            .where(
+              unfinishedTextReadingRuns({
+                entityVersionId: records.entityVersionId,
+                fieldId: records.fieldId,
+                organizationId: records.organizationId,
+                sourceFileId: records.sourceFileId,
+                sourceSha256Hex: records.sourceSha256Hex,
+              }),
             ),
         ),
       ),

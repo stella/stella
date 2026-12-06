@@ -16,6 +16,7 @@ import {
 } from "@/api/db/schema";
 import type { RootDatabase } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
 import { censusDocumentDescriptionPage } from "@/api/lib/document-understanding/description-census";
 import {
   composeDocumentStructure,
@@ -211,6 +212,49 @@ describe("the description census", () => {
     expect((await descriptionRuns()).map((run) => run.entityVersionId)).toEqual(
       [ids.entityVersionA1],
     );
+  });
+
+  test("waits while the file's text is still being read", async () => {
+    await addList(ids.wsA1);
+    const [field] = await testDb
+      .select({ content: fields.content })
+      .from(fields)
+      .where(eq(fields.id, ids.fileFieldA1));
+    if (field?.content.type !== "file") {
+      throw new Error("the fixture's file field holds no file");
+    }
+    // A scanned PDF whose OCR is still queued holds a structure and no text.
+    const ocrRunId = createSafeId<"documentProcessingRun">();
+    await testDb.insert(documentProcessingRuns).values({
+      entityId: ids.entityA1,
+      entityVersionId: ids.entityVersionA1,
+      fieldId: ids.fileFieldA1,
+      id: ocrRunId,
+      kind: "ocr",
+      organizationId: ids.orgA,
+      processorVersion: DOCUMENT_OCR_PROCESSOR_VERSION,
+      requestedBy: null,
+      requestSource: "upload",
+      sourceFileId: field.content.id,
+      sourceSha256Hex: SHA,
+      workspaceId: ids.wsA1,
+    });
+    try {
+      expect((await census()).runIds).toEqual([]);
+      // Once OCR settles, the census asks for the description.
+      await testDb
+        .update(documentProcessingRuns)
+        .set({
+          finishedAt: new Date("2026-12-01T10:00:00Z"),
+          status: "succeeded",
+        })
+        .where(eq(documentProcessingRuns.id, ocrRunId));
+      expect((await census()).runIds).toHaveLength(1);
+    } finally {
+      await testDb
+        .delete(documentProcessingRuns)
+        .where(eq(documentProcessingRuns.id, ocrRunId));
+    }
   });
 
   test("leaves a record whose description is current", async () => {

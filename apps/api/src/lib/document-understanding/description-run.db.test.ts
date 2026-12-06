@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/untrusted-content-fence";
 
 import {
+  documentProcessingRuns,
   documentTypes,
   documentUnderstandingRecords,
   extractedContent,
@@ -25,6 +26,7 @@ import type { RootDatabase, Transaction } from "@/api/db/types";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { createSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
 import { DOCUMENT_DESCRIPTION_LIMITS } from "@/api/lib/document-understanding/description-layer";
 import {
   type DescriptionRunDependencies,
@@ -332,6 +334,53 @@ describe("a description run", () => {
       .from(documentUnderstandingRecords)
       .where(eq(documentUnderstandingRecords.fieldId, ids.fileFieldA1));
     expect(raw?.ciphertext?.includes(Buffer.from("monthly rent"))).toBe(false);
+  });
+
+  test("waits for the file's OCR instead of describing it as unread", async () => {
+    // A scanned PDF: its native reading found no text and OCR is queued.
+    await seedProcessedFile({
+      ...runOf("A"),
+      fileId: ids.fileObjectA1,
+      text: "",
+    });
+    const ocrRunId = createSafeId<"documentProcessingRun">();
+    await testDb.insert(documentProcessingRuns).values({
+      ...runOf("A"),
+      id: ocrRunId,
+      kind: "ocr",
+      processorVersion: DOCUMENT_OCR_PROCESSOR_VERSION,
+      requestedBy: null,
+      requestSource: "upload",
+    });
+    try {
+      const answer = desktopAnswer();
+      expect(await describeAs("A", { describe: answer.describe })).toEqual({
+        type: "text_pending",
+      });
+      expect(await storedDescription("A")).toEqual({ state: "missing" });
+
+      // OCR ended and found no text either: the file is described as
+      // unread, with no model call.
+      await testDb
+        .update(documentProcessingRuns)
+        .set({
+          finishedAt: new Date("2026-12-01T10:00:00Z"),
+          status: "succeeded",
+        })
+        .where(eq(documentProcessingRuns.id, ocrRunId));
+      expect(await describeAs("A", { describe: answer.describe })).toEqual({
+        type: "described",
+      });
+      expect(await storedDescription("A")).toMatchObject({
+        state: "ready",
+        content: { summary: "", input: { readChars: 0 } },
+      });
+      expect(answer.asked).toHaveLength(0);
+    } finally {
+      await testDb
+        .delete(documentProcessingRuns)
+        .where(eq(documentProcessingRuns.id, ocrRunId));
+    }
   });
 
   test("does not ask again once the record holds the current description", async () => {

@@ -48,6 +48,7 @@ import {
 import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { isCurrentStructureSource } from "@/api/lib/document-understanding/structure-run";
+import { isTextReadingUnfinished } from "@/api/lib/document-understanding/text-reading";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import {
@@ -83,7 +84,12 @@ export type DescriptionRunOutcome =
   /** The action allowance's period is exhausted until `until`. */
   | { type: "period_exhausted"; until: Date }
   /** The action is switched off; the run waits without using an attempt. */
-  | { type: "switched_off" };
+  | { type: "switched_off" }
+  /**
+   * The file holds no text yet while its native extraction or OCR still
+   * runs: described now, it would stay described as unread.
+   */
+  | { type: "text_pending" };
 
 /**
  * The organization's stored AI settings could not be read. Unlike a member
@@ -331,6 +337,9 @@ export const executeDescriptionRun = async ({
   );
   const text = projection === null ? "" : await projection.readText();
   if (text.trim().length === 0) {
+    if (await isTextReadingUnfinished(database, run)) {
+      return Result.ok({ type: "text_pending" });
+    }
     await dependencies.recordDescription(database, {
       description: unreadDescription(text.length),
       target,
