@@ -6980,7 +6980,7 @@ describe("OpenAI-compatible MCP tools", () => {
       const cursor = first.nextCursor;
       expect(cursor).toBeString();
       if (cursor === null) {
-        return panic("Expected a matches cursor on the first page");
+        panic("Expected a matches cursor on the first page");
       }
 
       const second = await query({ query: "valné hromady", cursor });
@@ -7011,7 +7011,7 @@ describe("OpenAI-compatible MCP tools", () => {
       const textCursor = textWindow.nextCursor;
       expect(textCursor).toBeString();
       if (textCursor === null) {
-        return panic("Expected a text window cursor");
+        panic("Expected a text window cursor");
       }
       expect(
         validationEnvelope(
@@ -7428,7 +7428,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const second = items.at(1);
     const cursor = isRecord(second) ? second["nextTextCursor"] : undefined;
     if (typeof cursor !== "string") {
-      return panic("Expected a continuation cursor on the second item");
+      panic("Expected a continuation cursor on the second item");
     }
     const next = parseToolPayload(
       await handleMcpToolCall({
