@@ -444,6 +444,18 @@ test("the desktop Rust jobs run when the lockfile does not parse or lacks a pack
   ).toBe("true");
 });
 
+test.each(["bunfig.toml", ".npmrc"])(
+  "a change to Bun's root setting %s runs the desktop Rust jobs",
+  (file) => {
+    expect(
+      computeChangedFileScope(
+        { ...detectorInput("pull_request"), changedFiles: [file] },
+        detectors(),
+      ).desktop_rust_checks_required,
+    ).toBe("true");
+  },
+);
+
 test("only an install input consults the desktop Rust package detector", () => {
   const consulted: string[] = [];
   for (const file of [

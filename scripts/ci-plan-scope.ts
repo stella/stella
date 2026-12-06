@@ -27,6 +27,7 @@ import { planServiceSuites } from "./detect-service-suite-changes";
 import {
   deployAffected,
   type DeployRange,
+  INSTALL_SETTINGS,
   installFingerprint,
   isInstallInput,
   LANDING_PACKAGE,
@@ -555,6 +556,7 @@ const e2eRequired = (scope: "core" | "landing", files: readonly string[]) => {
  * and imports, to this list.
  */
 const DESKTOP_RUST_INPUTS = [
+  ...INSTALL_SETTINGS,
   ".github/actions/cargo-deny/*",
   ".github/actions/ci-install/*",
   ".github/actions/ci-store-save/*",

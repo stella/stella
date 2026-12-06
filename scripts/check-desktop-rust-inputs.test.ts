@@ -19,13 +19,18 @@ import {
 import {
   DESKTOP_RUST_MANIFEST_FIELDS,
   DESKTOP_RUST_PACKAGES,
+  desktopRustRequired,
 } from "./ci-plan-scope.ts";
 
 // A fixture repository installs no packages.
 const FIXTURE_PLANNER = {
   manifestFields: DESKTOP_RUST_MANIFEST_FIELDS,
   packages: [],
+  selects: desktopRustRequired,
 };
+
+const selectsExcept = (excluded: string) => (files: readonly string[]) =>
+  desktopRustRequired(files.filter((file) => file !== excluded));
 
 const roots: string[] = [];
 
@@ -731,6 +736,35 @@ describe("checkDesktopRustInputs", () => {
     ).toContain('no longer load (["stale"])');
   });
 
+  test("requires the planner to select Bun's root settings when a gated job runs Bun", () => {
+    const root = createRoot({
+      extraFiles: {
+        "scripts/ci/smoke-desktop-transport.sh": "bun --version\n",
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bash scripts/ci/smoke-desktop-transport.sh"],
+    });
+
+    expect(checkDesktopRustWorkflow(root, FIXTURE_PLANNER)).toEqual([]);
+    const errors = checkDesktopRustWorkflow(root, {
+      ...FIXTURE_PLANNER,
+      selects: selectsExcept("bunfig.toml"),
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain(
+      'run Bun, which reads "bunfig.toml" from the checkout root',
+    );
+
+    write(root, "scripts/ci/smoke-desktop-transport.sh", "cargo test\n");
+    expect(
+      checkDesktopRustWorkflow(root, {
+        ...FIXTURE_PLANNER,
+        selects: selectsExcept("bunfig.toml"),
+      }),
+    ).toEqual([]);
+  });
+
   test("reports a package script in a file a gated job reaches", () => {
     const root = createRoot({
       extraFiles: { "scripts/ci/vulkan-sdk.sh": "bun run lint\n" },
@@ -811,6 +845,20 @@ describe("checkDesktopRustInputs", () => {
     const repoRoot = path.resolve(import.meta.dirname, "..");
 
     expect(checkDesktopRustInputs(repoRoot)).toEqual([]);
+  });
+
+  test("the real gated jobs run Bun, so the planner selects them for its root settings", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..");
+
+    for (const setting of ["bunfig.toml", ".npmrc"]) {
+      const errors = checkDesktopRustWorkflow(repoRoot, {
+        manifestFields: DESKTOP_RUST_MANIFEST_FIELDS,
+        packages: DESKTOP_RUST_PACKAGES,
+        selects: selectsExcept(setting),
+      });
+      expect(errors).toHaveLength(1);
+      expect(errors.at(0)).toContain(`reads "${setting}"`);
+    }
   });
 
   test("the real gated jobs load exactly the packages the planner compares", () => {

@@ -28,8 +28,9 @@ const ROOT_MANIFEST = "package.json";
 const PATCH_DIRECTORY = "patches/";
 const WORKSPACE_PROTOCOL = "@workspace:";
 const EMPTY_REVISION = /^0+$/u;
-// Install settings that apply to every package; any edit counts.
-const INSTALL_SETTINGS = new Set(["bunfig.toml", ".npmrc"]);
+// Root settings Bun reads on every install, and bunfig.toml on every run;
+// any edit counts.
+export const INSTALL_SETTINGS = ["bunfig.toml", ".npmrc"] as const;
 const WORKSPACE_DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
@@ -371,7 +372,7 @@ export const decide = ({
         reason: `${file} is a declared input of ${buildTask(packageName)}`,
       };
     }
-    if (INSTALL_SETTINGS.has(file)) {
+    if (INSTALL_SETTINGS.some((setting) => setting === file)) {
       return { affected: true, reason: `${file} changes every install` };
     }
     installChanged ||= isInstallInput(file);

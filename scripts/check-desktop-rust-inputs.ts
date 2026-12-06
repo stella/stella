@@ -33,7 +33,9 @@
 // time, through the importer's tsconfig paths and workspace package exports.
 // An import that resolves into node_modules changes only with the lockfile,
 // so the installed packages the jobs load must be exactly the planner's
-// DESKTOP_RUST_PACKAGES, whose lockfile entries it compares.
+// DESKTOP_RUST_PACKAGES, whose lockfile entries it compares. A job that
+// runs Bun reads its settings from the checkout root, so the planner must
+// select the jobs for each of them.
 //
 //   bun scripts/check-desktop-rust-inputs.ts
 
@@ -60,6 +62,7 @@ import {
   type ImportResolver,
   sourceImportClosure,
 } from "./detect-route-smoke-changes.ts";
+import { INSTALL_SETTINGS } from "./landing-deploy-scope.ts";
 
 // The gated jobs' local actions are listed from disk, so a Markdown file in
 // one is an input of this check.
@@ -78,6 +81,7 @@ const TASK_NAME = "@stll/desktop#test:native";
 const PLANNER_SCRIPT = "scripts/ci-plan-scope.ts";
 const WORKFLOW = ".github/workflows/ci.yml";
 const NODE_MODULES = "node_modules";
+const BUN_COMMAND = "bun";
 const SCOPE_PREFIX = "@";
 // Prefixes that name the checkout root, or the running action's directory.
 const WORKSPACE_PREFIX =
@@ -469,6 +473,10 @@ type WorkflowScan = {
   readonly importsFollowed: Set<string>;
   /** Installed packages the reached imports load. */
   readonly packages: Set<string>;
+  /** Whether a reached step or script runs Bun. */
+  runsBun: boolean;
+  /** Whether the planner selects the desktop Rust jobs for the files. */
+  readonly selects: (files: readonly string[]) => boolean;
 };
 
 /** Where a step or script text comes from, and the action it runs in. */
@@ -505,6 +513,12 @@ const enclosingAction = (file: string) => {
     : undefined;
 };
 
+/** Whether a `run:` string calls Bun, directly or through a wrapper. */
+const runsBun = (run: string) =>
+  run
+    .split(/[\s;&|()"']/u)
+    .some((word) => path.posix.basename(word) === BUN_COMMAND);
+
 /** Queues the paths a step or script names and rejects package scripts. */
 const scanText = (
   scan: WorkflowScan,
@@ -527,6 +541,7 @@ const scanText = (
         `    Fix: take the value from a step the planner models, or add the fields to DESKTOP_RUST_MANIFEST_FIELDS in ${PLANNER_SCRIPT} and teach this check the read.`,
     );
   }
+  scan.runsBun ||= runsBun(text);
   const call = packageScriptCall(text);
   if (call !== undefined) {
     scan.errors.push(
@@ -727,7 +742,7 @@ const followReached = (scan: WorkflowScan) => {
       continue;
     }
     reached.add(target);
-    if (!desktopRustRequired([target])) {
+    if (!scan.selects([target])) {
       scan.errors.push(
         `${from} reaches "${target}", which the planner does not select the desktop Rust jobs for.\n` +
           `    Fix: ${BY_PATH_FIX}.`,
@@ -737,16 +752,28 @@ const followReached = (scan: WorkflowScan) => {
   }
 };
 
-/** The planner lists this check holds to what the gated jobs read. */
+/** The planner selection this check holds to what the gated jobs read. */
 type PlannerLists = {
   readonly manifestFields: readonly string[];
   readonly packages: readonly string[];
+  readonly selects: (files: readonly string[]) => boolean;
 };
 
 const PLANNER_LISTS = {
   manifestFields: DESKTOP_RUST_MANIFEST_FIELDS,
   packages: DESKTOP_RUST_PACKAGES,
+  selects: desktopRustRequired,
 } satisfies PlannerLists;
+
+/** Bun reads its root settings on every run, so a job that runs Bun reads them. */
+const compareBunSettings = (scan: WorkflowScan): readonly string[] =>
+  scan.runsBun
+    ? INSTALL_SETTINGS.filter((setting) => !scan.selects([setting])).map(
+        (setting) =>
+          `The desktop Rust jobs run Bun, which reads "${setting}" from the checkout root, but the planner does not select them for it.\n` +
+          `    Fix: add it to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}.`,
+      )
+    : [];
 
 const difference = (left: readonly string[], right: readonly string[]) =>
   left.filter((entry) => !right.includes(entry));
@@ -790,6 +817,8 @@ export const checkDesktopRustWorkflow = (
     ...repoPathPatterns(root),
     importsFollowed: new Set(),
     packages: new Set(),
+    runsBun: false,
+    selects: planner.selects,
   };
   const workflowText = readFileSync(path.join(root, WORKFLOW), "utf-8");
   const jobs = desktopRustJobs(workflowText);
@@ -827,7 +856,11 @@ export const checkDesktopRustWorkflow = (
         `    Fix: make DESKTOP_RUST_MANIFEST_FIELDS in ${PLANNER_SCRIPT} list exactly the fields they read.`,
     );
   }
-  return [...scan.errors, ...comparePackages(scan, planner.packages)];
+  return [
+    ...scan.errors,
+    ...comparePackages(scan, planner.packages),
+    ...compareBunSettings(scan),
+  ];
 };
 
 export const checkDesktopRustInputs = (
@@ -896,7 +929,7 @@ export const checkDesktopRustInputs = (
   }
 
   for (const target of [...embeds.keys(), TOOLCHAIN_FILE]) {
-    if (!desktopRustRequired([target])) {
+    if (!planner.selects([target])) {
       errors.push(
         `${PLANNER_SCRIPT} does not select the desktop Rust jobs for "${target}".\n` +
           `    Fix: add the path to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}.`,
