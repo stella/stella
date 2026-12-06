@@ -6,6 +6,7 @@ import {
   type CourtCitationGrammar,
   courtCitationGrammarOf,
   type CourtHead,
+  directoryCitationGenitive,
   type DirectoryCourt,
 } from "./court-citation-directory";
 
@@ -695,4 +696,24 @@ export const readCourtCitation = (
     seen.add(key);
     return true;
   });
+};
+
+/**
+ * The genitive a Czech or Slovak citation writes a decision body's name in
+ * (`rozhodnutí Krajského soudu v Brně`). A stored name that opens with a court
+ * noun declines as written, so a variant keeps its own wording (`Nejvyšší
+ * soud ČSR`, `Okresný súd Bánovce n/B`); any other name the directory answers
+ * to, as exactly one body, takes that body's genitive. Undefined for a name it
+ * does not know, which a citation then writes as stored.
+ */
+export const courtCitationGenitive = (
+  country: "CZE" | "SVK",
+  name: string,
+): string | undefined => {
+  const declined = directoryCitationGenitive(country, name);
+  if (declined !== undefined) {
+    return declined;
+  }
+  const [court, ...others] = directoryCourtsNamed(country, name);
+  return others.length === 0 ? court?.citationGenitive : undefined;
 };

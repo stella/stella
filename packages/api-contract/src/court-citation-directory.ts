@@ -1965,11 +1965,50 @@ const citationGenitivesByName: ReadonlyMap<string, string> = new Map(
 );
 
 /**
- * The genitive a Czech or Slovak citation writes a decision body's official
- * name in (`Nejvyššího správního soudu`), or undefined for a name the
- * directory does not list.
+ * How a Czech or Slovak court name declines when the directory does not list
+ * it: the adjectives before the court noun and the noun itself, through the
+ * same declension the directory's heads are built from.
  */
-export const courtCitationGenitive = (
-  country: "CZE" | "SVK",
+const COURT_NAME_DECLENSIONS = {
+  CZE: { decline: czechAdjective, noun: CZECH_COURT_NOUN, adjective: /[ýí]$/u },
+  SVK: {
+    decline: slovakAdjective,
+    noun: SLOVAK_COURT_NOUN,
+    adjective: /[ýyí]$/u,
+  },
+} as const satisfies Record<keyof typeof DECLINED_COURTS, unknown>;
+
+/**
+ * A court name that opens with adjectives and the court noun, in the
+ * genitive: the opening declines, the rest (`v Brně`, `ČSR`, `Bánovce n/B`)
+ * stands. Undefined where the name does not open that way.
+ */
+const genitiveOfCourtName = (
+  country: keyof typeof DECLINED_COURTS,
   name: string,
-): string | undefined => citationGenitivesByName.get(`${country}:${name}`);
+): string | undefined => {
+  const { adjective, decline, noun } = COURT_NAME_DECLENSIONS[country];
+  const words = name.split(" ");
+  const nounIndex = words.indexOf(noun[0] ?? panic("A noun without forms"));
+  const adjectives = words.slice(0, Math.max(nounIndex, 0));
+  if (nounIndex === -1 || !adjectives.every((word) => adjective.test(word))) {
+    return undefined;
+  }
+  return [
+    headInCase(adjectives, decline, noun, GENITIVE),
+    ...words.slice(nounIndex + 1),
+  ].join(" ");
+};
+
+/**
+ * The genitive a Czech or Slovak citation writes a decision body's name in
+ * (`Nejvyššího správního soudu`): the directory's own for an official name,
+ * else the name declined by its court noun and adjectives; undefined for a
+ * name that is neither.
+ */
+export const directoryCitationGenitive = (
+  country: keyof typeof DECLINED_COURTS,
+  name: string,
+): string | undefined =>
+  citationGenitivesByName.get(`${country}:${name}`) ??
+  genitiveOfCourtName(country, name);

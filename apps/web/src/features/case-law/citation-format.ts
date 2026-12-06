@@ -3,7 +3,7 @@ import { createFormatter } from "use-intl/core";
 import { courtAbbreviation } from "@stll/api-contract/case-law-court-abbreviations";
 import { CASE_LAW_REGION_BY_JURISDICTION } from "@stll/api-contract/case-law-jurisdictions";
 import type { CaseLawBrowserCountry } from "@stll/api-contract/case-law-launch-readiness";
-import { courtCitationGenitive } from "@stll/api-contract/court-citation-directory";
+import { courtCitationGenitive } from "@stll/api-contract/court-citation-aliases";
 import { US_ABBREVIATED_COURTS } from "@stll/api-contract/us-court-abbreviations";
 import type { UsAbbreviatedCourtId } from "@stll/api-contract/us-court-abbreviations";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";

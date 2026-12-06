@@ -142,7 +142,7 @@ describe("a Czech or Slovak citation names the decision body in the genitive", (
     );
   });
 
-  test("a name the directory does not list stands as stored", () => {
+  test("a court the directory does not list declines by its court noun", () => {
     expect(
       formatDecisionCitation({
         ...decision,
@@ -151,8 +151,19 @@ describe("a Czech or Slovak citation names the decision body in the genitive", (
         court: "Rozhodčí soud při Hospodářské komoře",
       }),
     ).toBe(
-      "rozhodnutí Rozhodčí soud při Hospodářské komoře ze dne 4. 11. 2025, sp. zn. Rsp 118/25",
+      "rozhodnutí Rozhodčího soudu při Hospodářské komoře ze dne 4. 11. 2025, sp. zn. Rsp 118/25",
     );
+  });
+
+  test("a body the directory does not know stands as stored", () => {
+    expect(
+      formatDecisionCitation({
+        ...decision,
+        caseNumber: "FA/12/2025",
+        country: "CZE",
+        court: "Finanční arbitr",
+      }),
+    ).toBe("rozhodnutí Finanční arbitr ze dne 4. 11. 2025, sp. zn. FA/12/2025");
   });
 });
 
