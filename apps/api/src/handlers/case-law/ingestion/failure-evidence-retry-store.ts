@@ -29,6 +29,7 @@ import {
   lockExistingFailureEvidenceRetryRecord,
   lockFailureEvidenceRetryRecord,
   MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS,
+  withFailureEvidenceRetryAudit,
   writeFailureEvidenceRetryRecordTx,
 } from "./failure-evidence-retry-record";
 import type {
@@ -289,167 +290,191 @@ export const reserveFailureEvidenceRetry = async (
     versions = SHARED_TEXT_RULE_CURRENT_VERSIONS,
     ...scope
   }: ReserveFailureEvidenceOptions,
-): Promise<FailureEvidenceReservation> => {
-  const due = failureEvidenceDuePredicate({
-    ...scope,
-    versions,
-    ...(budgetAvailable ? {} : { utcDay }),
-  });
-  const [row] = await tx
-    .select({
-      sourceId: evidence.sourceId,
-      recordIdentity: evidence.recordIdentity,
-      payloadHash: evidence.payloadHash,
-      errorType: evidence.errorType,
-      observationOrder: evidence.observationOrder,
-      retryClass: evidence.retryClass,
-      retryState: evidence.retryState,
-      retryAttempts: evidence.retryAttempts,
-      retryReadmissions: evidence.retryReadmissions,
-      retryClaimOrder: evidence.retryClaimOrder,
-      retryRuleVersion: evidence.retryRuleVersion,
-      targetRuleVersion: targetRuleVersion(versions),
-      claimId: claimDigest(versions),
-    })
-    .from(evidence)
-    .where(due)
-    .orderBy(
-      asc(evidence.retryClass),
-      asc(evidence.retryState),
-      sql`${evidence.retryAt} ASC NULLS FIRST`,
-      asc(evidence.observationOrder),
-    )
-    .limit(1);
-  if (!row) {
-    return { type: budgetAvailable ? "empty" : "budget-exhausted" };
-  }
-
-  const budget = await lockFailureEvidenceRetryRecord(tx, row);
-  if (
-    budget.observationOrder !== row.observationOrder ||
-    budget.payloadHash !== row.payloadHash ||
-    budget.holdReason === "withdrawn"
-  ) {
-    return { type: "empty" };
-  }
-  const newRuleTarget =
-    row.targetRuleVersion !== null &&
-    row.targetRuleVersion > (row.retryRuleVersion ?? 0);
-  const attempts = newRuleTarget ? 0 : row.retryAttempts;
-  const readmissions = newRuleTarget ? 0 : row.retryReadmissions;
-  const claim: FailureEvidenceClaim = {
-    sourceId: row.sourceId,
-    claimId: row.claimId,
-    recordIdentity: row.recordIdentity,
-    payloadHash: row.payloadHash,
-    errorType: row.errorType,
-    observationOrder: row.observationOrder,
-    targetRuleVersion: row.targetRuleVersion,
-    attempt: attempts + 1,
-    readmissions,
-    retryClass:
-      row.targetRuleVersion === null
-        ? row.retryClass
-        : EVIDENCE_RETRY_CLASS.PERMANENT,
-  };
-  const recordExhausted =
-    budget.totalAttempts >= MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS ||
-    (budget.holdReason === "exhausted" && !newRuleTarget);
-  const reserve = {
-    retryClass: claim.retryClass,
-    retryState: EVIDENCE_RETRY_STATE.RESERVED,
-    retryAttempts: claim.attempt,
-    retryReadmissions: claim.readmissions,
-    retryAt: new Date(scope.now + failureDelay(claim.attempt)),
-    retryClaimOrder: claim.observationOrder,
-    retryRuleVersion: claim.targetRuleVersion,
-    retryHoldReason: null,
-  } as const;
-  let next: ReturnType<typeof afterExhaustedAttempts> | typeof reserve =
-    reserve;
-  if (recordExhausted) {
-    next = held(EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED);
-  } else if (attempts >= BACKGROUND_REPLAY_LIMITS.maxRowAttempts) {
-    next = afterExhaustedAttempts(readmissions, scope.now);
-  }
-
-  const predicate =
-    and(
-      due,
-      evidenceIdentityPredicate(row),
-      eq(evidence.observationOrder, row.observationOrder),
-      eq(evidence.retryClass, row.retryClass),
-      eq(evidence.retryState, row.retryState),
-      eq(evidence.retryAttempts, row.retryAttempts),
-      eq(evidence.retryReadmissions, row.retryReadmissions),
-      sql`${evidence.retryClaimOrder} IS NOT DISTINCT FROM ${row.retryClaimOrder}`,
-      sql`${evidence.retryRuleVersion} IS NOT DISTINCT FROM ${row.retryRuleVersion}`,
-    ) ?? panic("Retained evidence reservation has no predicate");
-  if (
-    !(await transitionRetainedEvidenceRetry({
-      tx,
-      evidence,
-      predicate,
-      from: row.retryState,
-      values: next,
-    }))
-  ) {
-    return { type: "empty" };
-  }
-  switch (next.retryState) {
-    case EVIDENCE_RETRY_STATE.HELD:
-    case EVIDENCE_RETRY_STATE.WAITING:
-      if (next.retryState === EVIDENCE_RETRY_STATE.HELD) {
-        await writeFailureEvidenceRetryRecordTx(tx, claim, {
-          holdReason: "exhausted",
-        });
-      }
-      await recordReplayMaintenanceAuditEvent(tx, {
-        sourceId: claim.sourceId,
-        action: "receipt-failed",
-        resourceId: claim.claimId,
-        details: { kind: "retry-exhausted", readmissions: claim.readmissions },
-        createdAt: new Date(scope.now),
+): Promise<FailureEvidenceReservation> =>
+  await withFailureEvidenceRetryAudit(
+    tx,
+    async (recordFailureEvidenceAuditEvent) => {
+      const due = failureEvidenceDuePredicate({
+        ...scope,
+        versions,
+        ...(budgetAvailable ? {} : { utcDay }),
       });
-      return { type: "held", outcome: "retry-exhausted" };
-    case EVIDENCE_RETRY_STATE.RESERVED: {
-      await writeFailureEvidenceRetryRecordTx(tx, claim, {
-        totalAttempts: budget.totalAttempts + 1,
-        holdReason: null,
-      });
-      const charged = await tx
-        .insert(dailyRows)
-        .values({
-          sourceId: claim.sourceId,
-          budgetDay: utcDay,
-          claimId: claim.claimId,
-          createdAt: new Date(scope.now),
+      const [row] = await tx
+        .select({
+          sourceId: evidence.sourceId,
+          recordIdentity: evidence.recordIdentity,
+          payloadHash: evidence.payloadHash,
+          errorType: evidence.errorType,
+          observationOrder: evidence.observationOrder,
+          retryClass: evidence.retryClass,
+          retryState: evidence.retryState,
+          retryAttempts: evidence.retryAttempts,
+          retryReadmissions: evidence.retryReadmissions,
+          retryClaimOrder: evidence.retryClaimOrder,
+          retryRuleVersion: evidence.retryRuleVersion,
+          targetRuleVersion: targetRuleVersion(versions),
+          claimId: claimDigest(versions),
         })
-        .onConflictDoNothing()
-        .returning({ id: dailyRows.claimId });
-      if (charged.length !== 0) {
-        await recordReplayMaintenanceAuditEvent(tx, {
-          sourceId: claim.sourceId,
-          action: "daily-row-charged",
-          resourceId: claim.claimId,
-          details: {},
-          createdAt: new Date(scope.now),
-        });
+        .from(evidence)
+        .where(due)
+        .orderBy(
+          asc(evidence.retryClass),
+          asc(evidence.retryState),
+          sql`${evidence.retryAt} ASC NULLS FIRST`,
+          asc(evidence.observationOrder),
+        )
+        .limit(1);
+      if (!row) {
+        return { type: budgetAvailable ? "empty" : "budget-exhausted" };
       }
-      await recordReplayMaintenanceAuditEvent(tx, {
-        sourceId: claim.sourceId,
-        action: "receipt-reserved",
-        resourceId: claim.claimId,
-        details: { attempts: claim.attempt, readmissions: claim.readmissions },
-        createdAt: new Date(scope.now),
-      });
-      return { type: "reserved", claim };
-    }
-    default:
-      next satisfies never;
-      return panic("Unhandled retained evidence reservation state");
-  }
-};
+
+      const budget = await lockFailureEvidenceRetryRecord(
+        tx,
+        row,
+        recordFailureEvidenceAuditEvent,
+      );
+      if (
+        budget.observationOrder !== row.observationOrder ||
+        budget.payloadHash !== row.payloadHash ||
+        budget.holdReason === "withdrawn"
+      ) {
+        return { type: "empty" };
+      }
+      const newRuleTarget =
+        row.targetRuleVersion !== null &&
+        row.targetRuleVersion > (row.retryRuleVersion ?? 0);
+      const attempts = newRuleTarget ? 0 : row.retryAttempts;
+      const readmissions = newRuleTarget ? 0 : row.retryReadmissions;
+      const claim: FailureEvidenceClaim = {
+        sourceId: row.sourceId,
+        claimId: row.claimId,
+        recordIdentity: row.recordIdentity,
+        payloadHash: row.payloadHash,
+        errorType: row.errorType,
+        observationOrder: row.observationOrder,
+        targetRuleVersion: row.targetRuleVersion,
+        attempt: attempts + 1,
+        readmissions,
+        retryClass:
+          row.targetRuleVersion === null
+            ? row.retryClass
+            : EVIDENCE_RETRY_CLASS.PERMANENT,
+      };
+      const recordExhausted =
+        budget.totalAttempts >= MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS ||
+        (budget.holdReason === "exhausted" && !newRuleTarget);
+      const reserve = {
+        retryClass: claim.retryClass,
+        retryState: EVIDENCE_RETRY_STATE.RESERVED,
+        retryAttempts: claim.attempt,
+        retryReadmissions: claim.readmissions,
+        retryAt: new Date(scope.now + failureDelay(claim.attempt)),
+        retryClaimOrder: claim.observationOrder,
+        retryRuleVersion: claim.targetRuleVersion,
+        retryHoldReason: null,
+      } as const;
+      let next: ReturnType<typeof afterExhaustedAttempts> | typeof reserve =
+        reserve;
+      if (recordExhausted) {
+        next = held(EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED);
+      } else if (attempts >= BACKGROUND_REPLAY_LIMITS.maxRowAttempts) {
+        next = afterExhaustedAttempts(readmissions, scope.now);
+      }
+
+      const predicate =
+        and(
+          due,
+          evidenceIdentityPredicate(row),
+          eq(evidence.observationOrder, row.observationOrder),
+          eq(evidence.retryClass, row.retryClass),
+          eq(evidence.retryState, row.retryState),
+          eq(evidence.retryAttempts, row.retryAttempts),
+          eq(evidence.retryReadmissions, row.retryReadmissions),
+          sql`${evidence.retryClaimOrder} IS NOT DISTINCT FROM ${row.retryClaimOrder}`,
+          sql`${evidence.retryRuleVersion} IS NOT DISTINCT FROM ${row.retryRuleVersion}`,
+        ) ?? panic("Retained evidence reservation has no predicate");
+      if (
+        !(await transitionRetainedEvidenceRetry({
+          tx,
+          evidence,
+          predicate,
+          from: row.retryState,
+          values: next,
+        }))
+      ) {
+        return { type: "empty" };
+      }
+      switch (next.retryState) {
+        case EVIDENCE_RETRY_STATE.HELD:
+        case EVIDENCE_RETRY_STATE.WAITING:
+          if (next.retryState === EVIDENCE_RETRY_STATE.HELD) {
+            await writeFailureEvidenceRetryRecordTx(
+              tx,
+              claim,
+              {
+                holdReason: "exhausted",
+              },
+              recordFailureEvidenceAuditEvent,
+            );
+          }
+          await recordReplayMaintenanceAuditEvent(tx, {
+            sourceId: claim.sourceId,
+            action: "receipt-failed",
+            resourceId: claim.claimId,
+            details: {
+              kind: "retry-exhausted",
+              readmissions: claim.readmissions,
+            },
+            createdAt: new Date(scope.now),
+          });
+          return { type: "held", outcome: "retry-exhausted" };
+        case EVIDENCE_RETRY_STATE.RESERVED: {
+          await writeFailureEvidenceRetryRecordTx(
+            tx,
+            claim,
+            {
+              totalAttempts: budget.totalAttempts + 1,
+              holdReason: null,
+            },
+            recordFailureEvidenceAuditEvent,
+          );
+          const charged = await tx
+            .insert(dailyRows)
+            .values({
+              sourceId: claim.sourceId,
+              budgetDay: utcDay,
+              claimId: claim.claimId,
+              createdAt: new Date(scope.now),
+            })
+            .onConflictDoNothing()
+            .returning({ id: dailyRows.claimId });
+          if (charged.length !== 0) {
+            await recordReplayMaintenanceAuditEvent(tx, {
+              sourceId: claim.sourceId,
+              action: "daily-row-charged",
+              resourceId: claim.claimId,
+              details: {},
+              createdAt: new Date(scope.now),
+            });
+          }
+          await recordReplayMaintenanceAuditEvent(tx, {
+            sourceId: claim.sourceId,
+            action: "receipt-reserved",
+            resourceId: claim.claimId,
+            details: {
+              attempts: claim.attempt,
+              readmissions: claim.readmissions,
+            },
+            createdAt: new Date(scope.now),
+          });
+          return { type: "reserved", claim };
+        }
+        default:
+          next satisfies never;
+          return panic("Unhandled retained evidence reservation state");
+      }
+    },
+  );
 
 const heldFailureEvidenceSettlement = (
   settlement: Extract<FailureEvidenceSettlement, { type: "held" }>,
@@ -476,77 +501,90 @@ type SettleFailureEvidenceOptions = {
 export const settleFailureEvidenceRetry = async (
   tx: Transaction,
   { claim, settlement, now }: SettleFailureEvidenceOptions,
-): Promise<FailureEvidenceReplayOutcome> => {
-  const budget = await lockExistingFailureEvidenceRetryRecord(tx, claim);
-  if (
-    budget === undefined ||
-    budget.observationOrder !== claim.observationOrder ||
-    budget.payloadHash !== claim.payloadHash ||
-    budget.holdReason === "withdrawn"
-  ) {
-    return "superseded";
-  }
-  const owned = failureEvidenceClaimPredicate(claim);
-  if (settlement.type === "applied") {
-    const retired = await tx
-      .delete(evidence)
-      .where(owned)
-      .returning({ sourceId: evidence.sourceId });
-    if (retired.length === 0) {
-      return "superseded";
-    }
-    await recordReplayMaintenanceAuditEvent(tx, {
-      sourceId: claim.sourceId,
-      action: "receipt-applied",
-      resourceId: claim.claimId,
-      details: { attempts: claim.attempt, readmissions: claim.readmissions },
-      createdAt: new Date(now),
-    });
-    return "applied";
-  }
-  const recordExhausted =
-    budget.totalAttempts >= MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS;
-  let next:
-    | ReturnType<typeof heldFailureEvidenceSettlement>
-    | ReturnType<typeof failureEvidenceRetryAfterAttempt>;
-  if (recordExhausted) {
-    next = held(EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED);
-  } else {
-    next =
-      settlement.type === "held"
-        ? heldFailureEvidenceSettlement(settlement)
-        : failureEvidenceRetryAfterAttempt(claim, now);
-  }
-  if (
-    !(await transitionRetainedEvidenceRetry({
-      tx,
-      evidence,
-      predicate: owned,
-      from: EVIDENCE_RETRY_STATE.RESERVED,
-      values: next,
-    }))
-  ) {
-    return "superseded";
-  }
-  if (next.retryHoldReason === EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED) {
-    await writeFailureEvidenceRetryRecordTx(tx, claim, {
-      holdReason: "exhausted",
-    });
-  }
-  await recordReplayMaintenanceAuditEvent(tx, {
-    sourceId: claim.sourceId,
-    action: settlement.type === "held" ? "receipt-blocked" : "receipt-failed",
-    resourceId: claim.claimId,
-    details: { attempts: claim.attempt, readmissions: claim.readmissions },
-    createdAt: new Date(now),
-  });
-  if (settlement.type === "held") {
-    return settlement.reason === EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED
-      ? "superseded"
-      : "blocked";
-  }
-  return recordExhausted ||
-    claim.attempt >= BACKGROUND_REPLAY_LIMITS.maxRowAttempts
-    ? "retry-exhausted"
-    : "retryable";
-};
+): Promise<FailureEvidenceReplayOutcome> =>
+  await withFailureEvidenceRetryAudit(
+    tx,
+    async (recordFailureEvidenceAuditEvent) => {
+      const budget = await lockExistingFailureEvidenceRetryRecord(tx, claim);
+      if (
+        budget === undefined ||
+        budget.observationOrder !== claim.observationOrder ||
+        budget.payloadHash !== claim.payloadHash ||
+        budget.holdReason === "withdrawn"
+      ) {
+        return "superseded";
+      }
+      const owned = failureEvidenceClaimPredicate(claim);
+      if (settlement.type === "applied") {
+        const retired = await tx
+          .delete(evidence)
+          .where(owned)
+          .returning({ sourceId: evidence.sourceId });
+        if (retired.length === 0) {
+          return "superseded";
+        }
+        await recordReplayMaintenanceAuditEvent(tx, {
+          sourceId: claim.sourceId,
+          action: "receipt-applied",
+          resourceId: claim.claimId,
+          details: {
+            attempts: claim.attempt,
+            readmissions: claim.readmissions,
+          },
+          createdAt: new Date(now),
+        });
+        return "applied";
+      }
+      const recordExhausted =
+        budget.totalAttempts >= MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS;
+      let next:
+        | ReturnType<typeof heldFailureEvidenceSettlement>
+        | ReturnType<typeof failureEvidenceRetryAfterAttempt>;
+      if (recordExhausted) {
+        next = held(EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED);
+      } else {
+        next =
+          settlement.type === "held"
+            ? heldFailureEvidenceSettlement(settlement)
+            : failureEvidenceRetryAfterAttempt(claim, now);
+      }
+      if (
+        !(await transitionRetainedEvidenceRetry({
+          tx,
+          evidence,
+          predicate: owned,
+          from: EVIDENCE_RETRY_STATE.RESERVED,
+          values: next,
+        }))
+      ) {
+        return "superseded";
+      }
+      if (next.retryHoldReason === EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED) {
+        await writeFailureEvidenceRetryRecordTx(
+          tx,
+          claim,
+          {
+            holdReason: "exhausted",
+          },
+          recordFailureEvidenceAuditEvent,
+        );
+      }
+      await recordReplayMaintenanceAuditEvent(tx, {
+        sourceId: claim.sourceId,
+        action:
+          settlement.type === "held" ? "receipt-blocked" : "receipt-failed",
+        resourceId: claim.claimId,
+        details: { attempts: claim.attempt, readmissions: claim.readmissions },
+        createdAt: new Date(now),
+      });
+      if (settlement.type === "held") {
+        return settlement.reason === EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED
+          ? "superseded"
+          : "blocked";
+      }
+      return recordExhausted ||
+        claim.attempt >= BACKGROUND_REPLAY_LIMITS.maxRowAttempts
+        ? "retry-exhausted"
+        : "retryable";
+    },
+  );

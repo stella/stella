@@ -46,6 +46,8 @@ import {
   lockFailureEvidenceRetryRecord,
   MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS,
   newestFailureEvidence,
+  type RecordFailureEvidenceAuditEvent,
+  withFailureEvidenceRetryAudit,
   writeFailureEvidenceRetryRecordTx,
 } from "../failure-evidence-retry-record";
 
@@ -362,6 +364,7 @@ const planFailureEvidenceObservation = ({
 const writeFailureEvidenceTx = async (
   tx: Transaction,
   row: FailureEvidenceRow,
+  recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent,
 ): Promise<void> => {
   const evidence = caseLawIngestionFailureEvidence;
   const withdrawn =
@@ -385,7 +388,11 @@ const writeFailureEvidenceTx = async (
       .onConflictDoNothing();
     return;
   }
-  const record = await lockFailureEvidenceRetryRecord(tx, row);
+  const record = await lockFailureEvidenceRetryRecord(
+    tx,
+    row,
+    recordFailureEvidenceAuditEvent,
+  );
   // The reserve path locks the record first, then its evidence tuple.
   if (withdrawn && typeof row.sourceDocumentId === "string") {
     await clearIngestionFailureEvidenceTx(tx, {
@@ -419,7 +426,12 @@ const writeFailureEvidenceTx = async (
     prior,
     withdrawn,
   });
-  await writeFailureEvidenceRetryRecordTx(tx, row, budget);
+  await writeFailureEvidenceRetryRecordTx(
+    tx,
+    row,
+    budget,
+    recordFailureEvidenceAuditEvent,
+  );
   await tx
     .insert(evidence)
     .values({ ...row, ...observation })
@@ -533,10 +545,15 @@ export const writeIngestionFailureRowsTx = async (
       }
       return left.row.observationOrder < right.row.observationOrder ? -1 : 1;
     });
-  for (const { row } of orderedEvidence) {
-    // db-await-in-loop: persist observations in stable record lock order
-    await writeFailureEvidenceTx(tx, row);
-  }
+  await withFailureEvidenceRetryAudit(
+    tx,
+    async (recordFailureEvidenceAuditEvent) => {
+      for (const { row } of orderedEvidence) {
+        // db-await-in-loop: persist observations in stable record lock order
+        await writeFailureEvidenceTx(tx, row, recordFailureEvidenceAuditEvent);
+      }
+    },
+  );
   return Result.ok(
     evidenceRows.length === failures.length
       ? { type: "written" }

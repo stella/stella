@@ -53,6 +53,7 @@ import {
   caseLawFailureEvidenceRetryRecords,
   caseLawIngestionFailures,
   caseLawSources,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
@@ -950,8 +951,14 @@ describe("runIngestionPipeline — failure records", () => {
     const state: {
       persistedCursor: string | null | undefined;
       insertedRows: FailureRow[];
+      auditCounts: (typeof systemAuditRuns.$inferInsert.counts)[];
       decisionWrites: number;
-    } = { persistedCursor: undefined, insertedRows: [], decisionWrites: 0 };
+    } = {
+      persistedCursor: undefined,
+      insertedRows: [],
+      auditCounts: [],
+      decisionWrites: 0,
+    };
     let retryRecord: RetryRecord | undefined;
     let calls = 0;
     const scopedDb: ScopedDb = async (callback) => {
@@ -998,7 +1005,12 @@ describe("runIngestionPipeline — failure records", () => {
         }),
         insert: (table: unknown) => ({
           // oxlint-disable-next-line typescript/promise-function-async -- returns awaitable rows with conflict chains; async would discard those methods
-          values: (rows: FailureRow[] | RetryRecordInsert) => {
+          values: (
+            rows:
+              | FailureRow[]
+              | RetryRecordInsert
+              | typeof systemAuditRuns.$inferInsert,
+          ) => {
             if (table === caseLawDecisions) {
               state.decisionWrites++;
               throw new Error("unexpected decision write");
@@ -1010,8 +1022,19 @@ describe("runIngestionPipeline — failure records", () => {
               state.insertedRows.push(...rows);
             }
             if (
+              table === systemAuditRuns &&
+              !Array.isArray(rows) &&
+              "counts" in rows
+            ) {
+              state.auditCounts.push(rows.counts);
+            }
+            const initializeRetryRecord =
               table === caseLawFailureEvidenceRetryRecords &&
-              !Array.isArray(rows)
+              retryRecord === undefined;
+            if (
+              initializeRetryRecord &&
+              !Array.isArray(rows) &&
+              "recordKey" in rows
             ) {
               retryRecord ??= {
                 sourceId: rows.sourceId,
@@ -1027,9 +1050,9 @@ describe("runIngestionPipeline — failure records", () => {
               onConflictDoNothing: () =>
                 Object.assign(Promise.resolve([]), {
                   returning: async () =>
-                    retryRecord === undefined
-                      ? []
-                      : [{ key: retryRecord.recordKey }],
+                    initializeRetryRecord && retryRecord !== undefined
+                      ? [{ key: retryRecord.recordKey }]
+                      : [],
                 }),
               onConflictDoUpdate: async () => [],
             });
@@ -1255,6 +1278,7 @@ describe("runIngestionPipeline — failure records", () => {
     expect(row?.caseNumber).toBe(caseNumber.slice(0, 256));
     expect(row?.language).toBe("sk-SK-x-");
     expect(row?.errorMessage).toContain("decision rejectedat byte 12");
+    expect(state.auditCounts).toEqual([{ initialized: 1, updated: 1 }]);
     expect(result.skipped).toBe(1);
     expect(result.haltReason).toBeNull();
     expect(result.nextCursor).toBe("cursor-2");

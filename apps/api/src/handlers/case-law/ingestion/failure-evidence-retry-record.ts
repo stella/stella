@@ -25,6 +25,31 @@ export const MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS =
   BACKGROUND_REPLAY_LIMITS.maxRowAttempts *
   (BACKGROUND_REPLAY_LIMITS.maxRowReadmissions + 1);
 
+const emptyFailureEvidenceAccounting = () => ({ initialized: 0, updated: 0 });
+
+export type RecordFailureEvidenceAuditEvent = (
+  operation: keyof ReturnType<typeof emptyFailureEvidenceAccounting>,
+  count: number,
+) => void;
+
+/** Record one counts-only event for the batch or retry operation in its transaction. */
+export const withFailureEvidenceRetryAudit = async <T>(
+  tx: Transaction,
+  work: (
+    recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent,
+  ) => Promise<T>,
+): Promise<T> => {
+  const counts = emptyFailureEvidenceAccounting();
+  const result = await work((operation, count) => {
+    counts[operation] += count;
+  });
+  await recordSystemAudit(tx, "system:case-law-evidence-retry-accounting", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts,
+  });
+  return result;
+};
+
 type RecordIdentity = Pick<
   FailureEvidenceIdentity,
   "sourceId" | "recordIdentity"
@@ -44,6 +69,7 @@ export const writeFailureEvidenceRetryRecordTx = async (
   tx: Transaction,
   observation: RecordIdentity,
   values: PgUpdateSetSource<typeof records>,
+  recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent,
 ): Promise<void> => {
   const write = replayWrite(records, values);
   const updated = await tx
@@ -51,10 +77,7 @@ export const writeFailureEvidenceRetryRecordTx = async (
     .set(write.set)
     .where(and(failureEvidenceRecordPredicate(observation), write.setWhere))
     .returning({ key: records.recordKey });
-  await recordSystemAudit(tx, "system:case-law-evidence-retry-accounting", {
-    subject: createSafeId<"systemScriptRun">(),
-    counts: { initialized: 0, updated: updated.length },
-  });
+  recordFailureEvidenceAuditEvent("updated", updated.length);
 };
 
 export const newestFailureEvidence = async (
@@ -142,6 +165,7 @@ export const lockExistingFailureEvidenceRetryRecord = async (
 export const lockFailureEvidenceRetryRecord = async (
   tx: Transaction,
   observation: ObservedRecord,
+  recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent,
 ) => {
   const existing = await lockExistingFailureEvidenceRetryRecord(
     tx,
@@ -167,10 +191,7 @@ export const lockFailureEvidenceRetryRecord = async (
     })
     .onConflictDoNothing()
     .returning({ key: records.recordKey });
-  await recordSystemAudit(tx, "system:case-law-evidence-retry-accounting", {
-    subject: createSafeId<"systemScriptRun">(),
-    counts: { initialized: initialized.length, updated: 0 },
-  });
+  recordFailureEvidenceAuditEvent("initialized", initialized.length);
   return (
     (await lockExistingFailureEvidenceRetryRecord(tx, observation)) ??
     panic("Cannot acquire failure evidence retry record")
