@@ -125,8 +125,18 @@ describe("what a reader of a shared thread receives", () => {
       type: "shared" as const,
       owner: person("owner"),
       authors: [
-        { messageId: owners.id, author: person("owner") },
-        { messageId: coworkers.id, author: person("coworker") },
+        {
+          messageId: owners.id,
+          author: person("owner"),
+          edit: null,
+          rewrite: null,
+        },
+        {
+          messageId: coworkers.id,
+          author: person("coworker"),
+          edit: null,
+          rewrite: null,
+        },
       ],
     };
     const promptsSeenBy = (callerId: string) =>

@@ -12,7 +12,10 @@ import {
   revisionParams,
 } from "@/api/handlers/chat/messages/revisions/accept";
 import { prepareSpanRewrite } from "@/api/handlers/chat/messages/revisions/prepare-span-rewrite";
-import { readEditableMessageOnTx } from "@/api/handlers/chat/messages/revisions/read-message";
+import {
+  editableAnswerOf,
+  readEditableMessageOnTx,
+} from "@/api/handlers/chat/messages/revisions/read-message";
 import { serializeRevisionSnapshot } from "@/api/handlers/chat/messages/revisions/serialize-revision-snapshot";
 import {
   isSpanReplacementBalanced,
@@ -110,7 +113,7 @@ export const createProposeMessageSpanEdit = ({
       }
 
       const organizationId = session.activeOrganizationId;
-      const loaded = yield* Result.await(
+      const read = yield* Result.await(
         safeDb(
           async (tx) =>
             await readEditableMessageOnTx({
@@ -124,11 +127,12 @@ export const createProposeMessageSpanEdit = ({
             }),
         ),
       );
-      if (!loaded) {
+      if (read.type === "not-found") {
         return Result.err(
           new HandlerError({ status: 404, message: "Chat message not found" }),
         );
       }
+      const loaded = yield* editableAnswerOf(read);
       const { projection } = yield* Result.await(
         safeDb(
           async (tx) =>

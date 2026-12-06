@@ -10,6 +10,10 @@ import {
 import type { ChatMessageRevisionEdit } from "@stll/api-contract/chat-message-revisions";
 import { CHAT_QUEUE_HOLD_REASONS } from "@stll/api-contract/chat-queue";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_MESSAGE_REWRITE_KINDS,
+  type ChatMessageRewriteKind,
+} from "@stll/api-contract/chat-thread-shares";
 import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner-stored";
 
 import { chatContentJsonb } from "@/api/db/columns";
@@ -43,6 +47,7 @@ import {
   chatCommandReceiptPolicies,
   chatMessagePolicies,
   chatMessageRevisionPolicies,
+  chatMessageRewritePolicies,
   chatMessageSearchDocumentPolicies,
   chatQueuedMessagePolicies,
   chatQueueHoldPolicies,
@@ -640,6 +645,95 @@ export const chatContentV3BackfillReceipts = p.pgTable.withRLS(
       using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_content_v3_backfill_receipts'::regclass)`,
       withCheck: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_content_v3_backfill_receipts'::regclass)`,
     }),
+  ],
+);
+
+/**
+ * What a message of a shared thread became in a rewrite: `replaced`, the
+ * edited or regenerated message as it stood before; `removed`, a message
+ * after it that the rewrite took out of the thread.
+ */
+export const CHAT_MESSAGE_REWRITE_FATE = {
+  replaced: "replaced",
+  removed: "removed",
+} as const;
+
+const CHAT_MESSAGE_REWRITE_FATES = [
+  CHAT_MESSAGE_REWRITE_FATE.replaced,
+  CHAT_MESSAGE_REWRITE_FATE.removed,
+] as const;
+
+type ChatMessageRewriteFate = (typeof CHAT_MESSAGE_REWRITE_FATES)[number];
+
+/**
+ * The messages a rewrite (an edit or a regeneration) in a shared thread
+ * replaced or removed, kept as they stood, one row each and grouped by
+ * `rewriteId`, so nothing anyone wrote or was answered is lost. The editor
+ * is the person whose send made the rewrite, written by the server. Rows are
+ * inserted and read, never changed; they go with their thread. A thread
+ * keeps them from its first shared rewrite on; one never shared keeps none.
+ */
+export const chatMessageRewrites = p.pgTable(
+  "chat_message_rewrites",
+  {
+    id: pUuid<"chatMessageRewrite">().primaryKey(),
+    rewriteId: safeUuid<"chatMessageRewrite">("rewrite_id").notNull(),
+    threadId: safeUuid<"chatThread">("thread_id")
+      .notNull()
+      .references(() => chatThreads.id, { onDelete: "cascade" }),
+    /** The message's own id; it may no longer be in the thread. */
+    messageId: safeUuid<"chatMessage">("message_id").notNull(),
+    fate: p.varchar({ length: 16 }).$type<ChatMessageRewriteFate>().notNull(),
+    kind: p.varchar({ length: 16 }).$type<ChatMessageRewriteKind>().notNull(),
+    role: p.varchar({ length: 16 }).$type<ChatMessageRole>().notNull(),
+    /** Who wrote the message (for an answer, who asked for it). */
+    authorUserId: p
+      .text("author_user_id")
+      .references(() => user.id, { onDelete: "set null" }),
+    /** Who sent the rewrite. */
+    editorUserId: p
+      .text("editor_user_id")
+      .references(() => user.id, { onDelete: "set null" }),
+    content: chatContentJsonb().notNull().$type<PersistedChatMessageContent>(),
+    messageCreatedAt: timestamptz("message_created_at").notNull(),
+    /**
+     * When the rewrite was kept: the start of the statement that kept it,
+     * taken under the thread lock, so rewrites order as they were made.
+     */
+    createdAt: timestamptz("created_at")
+      .notNull()
+      .default(sql`statement_timestamp()`),
+    /**
+     * The transaction that kept the row: a writer deletes a message their
+     * rewrite kept only in that same transaction (`chat_message_delete`).
+     */
+    keptInTransaction: p
+      .bigint("kept_in_transaction", { mode: "bigint" })
+      .notNull()
+      .default(sql`(pg_catalog.pg_current_xact_id()::text::bigint)`),
+  },
+  (table) => [
+    p
+      .index("chat_message_rewrites_thread_message_idx")
+      .on(table.threadId, table.messageId, table.createdAt),
+    p.index("chat_message_rewrites_rewrite_idx").on(table.rewriteId),
+    p.index("chat_message_rewrites_author_idx").on(table.authorUserId),
+    p.index("chat_message_rewrites_editor_idx").on(table.editorUserId),
+    p.check(
+      "chat_message_rewrites_fate_check",
+      sql`${table.fate} IN (${sql.join(
+        CHAT_MESSAGE_REWRITE_FATES.map((fate) => sql.raw(`'${fate}'`)),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "chat_message_rewrites_kind_check",
+      sql`${table.kind} IN (${sql.join(
+        CHAT_MESSAGE_REWRITE_KINDS.map((kind) => sql.raw(`'${kind}'`)),
+        sql`, `,
+      )})`,
+    ),
+    ...chatMessageRewritePolicies(),
   ],
 );
 
