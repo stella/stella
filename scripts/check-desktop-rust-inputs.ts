@@ -436,7 +436,10 @@ type WorkflowScan = {
   readonly manifestFields: Set<string>;
   /** A repository path, after a word boundary. */
   readonly repoPath: RegExp;
-  /** A variable or expression prefix directly before a repository path. */
+  /**
+   * A variable or expression prefix directly before a repository path, or
+   * any variable, expression or command substitution climbing out with `..`.
+   */
   readonly prefixedPath: RegExp;
 };
 
@@ -460,7 +463,7 @@ const repoPathPatterns = (root: string) => {
       "gu",
     ),
     prefixedPath: new RegExp(
-      String.raw`(?:\$\{\{[^}]*\}\}|\$\{\w+\}|\$\w+)\/(?:${directories})(?![\w.-])`,
+      String.raw`(?:(?:\$\{\{[^}]*\}\}|\$\{\w+\}|\$\w+)\/(?:${directories}|\.\.)|\)\/\.\.)(?![\w.-])`,
       "gu",
     ),
   };
@@ -502,7 +505,8 @@ const scanText = (
     while (target.endsWith(".")) {
       target = target.slice(0, -1);
     }
-    scan.pending.push({ target, from });
+    // An action-path prefix can climb out of the action directory.
+    scan.pending.push({ target: path.posix.normalize(target), from });
   }
 };
 

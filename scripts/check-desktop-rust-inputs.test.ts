@@ -442,6 +442,46 @@ describe("checkDesktopRustInputs", () => {
     expect(errors.at(0)).toContain("write the path repo-relative");
   });
 
+  test.each([
+    ["a variable", `"$HERE/../x.sh"`],
+    ["a braced variable", `"\${HERE}/../x.sh"`],
+    ["an expression", `"\${{ env.HERE }}/../x.sh"`],
+    ["a command substitution", `"$(dirname "$0")/../x.sh"`],
+  ])("reports a path climbing out of %s", (_label, target) => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [`- run: bash ${target}`],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain("unknown path prefix");
+    expect(errors.at(0)).toContain("write the path repo-relative");
+  });
+
+  test("resolves an action-path prefix that climbs out of the action", () => {
+    const root = createRoot({
+      extraFiles: {
+        ".github/actions/cargo-deny/action.yml": [
+          "runs:",
+          "  using: composite",
+          "  steps:",
+          '    - run: bash "$GITHUB_ACTION_PATH/../../../scripts/ci/unlisted.sh"',
+          "      shell: bash",
+          "",
+        ].join("\n"),
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- uses: ./.github/actions/cargo-deny"],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain('reaches "scripts/ci/unlisted.sh"');
+  });
+
   test("accepts a variable prefix before a path outside the repository", () => {
     const root = createRoot({
       nativeTestInputs: ["src-tauri/**"],
