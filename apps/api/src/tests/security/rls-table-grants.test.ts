@@ -314,6 +314,8 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "case_law_replay_batches",
   "case_law_replay_blocked",
   "case_law_replay_daily_rows",
+  // Retained-input retry charges belong to the replay owner.
+  "case_law_replay_evidence_daily_rows",
   "case_law_replay_source_progress",
   "case_law_replay_audit_events",
   "eu_completion_receipts",
@@ -415,8 +417,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // A source's record held as an attachment to another source's decision:
   // ingestion state only, never read through the request role.
   "case_law_held_decision_attachments",
-  // Replay inputs contain publisher bodies and remain ingestion-only.
+  // Retained inputs and their retry accounting are ingestion-only.
   "case_law_ingestion_failure_evidence",
+  "case_law_failure_evidence_retry_records",
   // Reviewed citation labels: read by ingestion, written by the operator
   // script on the owner connection, never read through the request role.
   "case_law_citation_reviews",
