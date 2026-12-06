@@ -40,6 +40,8 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   caseLawCalendarCounts: "case_law_calendar_counts",
   caseLawBrowseFacetCounts: "case_law_browse_facet_counts",
   caseLawFtsConfigs: "case_law_fts_configs",
+  caseLawIngestionFailureEvidence: "case_law_ingestion_failure_evidence",
+  caseLawIngestionFailures: "case_law_ingestion_failures",
   caseLawJudges: "case_law_judges",
   caseLawProvisionCitations: "case_law_provision_citations",
   caseLawProvisionExtractionRevisions:
@@ -47,6 +49,7 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   caseLawProvisionExtractionRevisionsRegistry:
     "case_law_provision_extraction_revisions_registry",
   caseLawProvisionExtractions: "case_law_provision_extractions",
+  caseLawReconciliationItems: "case_law_reconciliation_items",
   caseLawSearchDocuments: "case_law_search_documents",
   caseLawSitemapShards: "case_law_sitemap_shards",
   caseLawSourceArrivals: "case_law_source_arrivals",
@@ -58,6 +61,7 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   corpusIndexJurisdictionServing: "corpus_index_jurisdiction_serving",
   corpusIndexProjectionIntents: "corpus_index_projection_intents",
   corpusIndexProjectionStates: "corpus_index_projection_states",
+  euCompletionReceipts: "eu_completion_receipts",
   legislationDocuments: "legislation_documents",
   legislationAmendments: "legislation_amendments",
   legislationAmendmentSnapshots: "legislation_amendment_snapshots",
@@ -147,6 +151,53 @@ export const CENSUS_COLUMN_GRANTS_BY_RELATION = {
     observed_at: "permitted",
     expected_slices: "permitted",
     evidence_ref: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/** Readable ingestion state and timing, excluding publication identities and inputs. */
+const INGESTION_STATUS_COLUMN_GRANTS_BY_RELATION = {
+  case_law_reconciliation_items: {
+    source_id: "permitted",
+    slice: "permitted",
+    revival_count: "permitted",
+    status: "permitted",
+    attempts: "permitted",
+    next_attempt_at: "permitted",
+    first_seen_at: "permitted",
+    last_attempt_at: "permitted",
+    listing_observed_at: "permitted",
+  },
+  case_law_ingestion_failures: {
+    source_id: "permitted",
+    created_at: "permitted",
+  },
+  case_law_ingestion_failure_evidence: {
+    source_id: "permitted",
+    identity_kind: "permitted",
+    observed_at: "permitted",
+    created_at: "permitted",
+  },
+  eu_completion_receipts: {
+    source_id: "permitted",
+    mode: "permitted",
+    parser_version: "permitted",
+    status: "permitted",
+    target: "permitted",
+    attempts: "permitted",
+    attempt_state: "permitted",
+    systemic_failures: "permitted",
+    systemic_progress: "permitted",
+    refusal_count: "permitted",
+    refusal_progress: "permitted",
+    refusal_hold_until: "permitted",
+    mirror_waits: "permitted",
+    retry_at: "permitted",
+    written_at: "permitted",
+    written_parser_version: "permitted",
+    superseded_at: "permitted",
+    created_at: "permitted",
+    updated_at: "permitted",
+    completed_at: "permitted",
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
@@ -421,6 +472,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     withdrawn_at: "required",
   },
   ...CENSUS_COLUMN_GRANTS_BY_RELATION,
+  ...INGESTION_STATUS_COLUMN_GRANTS_BY_RELATION,
   ...REVIEW_COLUMN_GRANTS_BY_RELATION,
   ...LEGISLATION_WORK_IDENTIFIER_COLUMN_GRANTS_BY_RELATION,
   case_law_citation_doctrine_reviews:
