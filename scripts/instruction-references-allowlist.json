@@ -28,10 +28,5 @@
     "file": ".claude/skills/regression-hunt/SKILL.md",
     "reference": "./setup.ts",
     "reason": "A placeholder in an example debugger command; the reader substitutes the preload file their own package script passes."
-  },
-  {
-    "file": "AGENTS.md",
-    "reference": "scripts/ratchet-allowances/",
-    "reason": "Ratchet allowance files are created on demand in pull requests and pruned once merged into main, so the directory is absent when no allowances exist."
   }
 ]
