@@ -6054,7 +6054,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(searchTool?.description).toContain("No facets are returned");
   });
 
-  test("advertises the statute read with the point-in-time date and the text cursor", async () => {
+  test("advertises the statute read with the point-in-time date, the text cursor and the in-act query", async () => {
     const readTool = (await listMcpTools(createContext())).find(
       (tool) => tool.name === "read_statute",
     );
@@ -6066,6 +6066,7 @@ describe("OpenAI-compatible MCP tools", () => {
       "language",
       "as_of",
       "cursor",
+      "query",
     ]);
     expect(schema?.properties?.["as_of"]).toMatchObject({
       type: "string",
