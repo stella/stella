@@ -189,8 +189,12 @@ impl Grants {
   /// Returns once no grant is held, or fails after `WAIT`.
   async fn all_released(&self, what: &str) {
     let mut held = self.held.subscribe();
-    let released = tokio::time::timeout(WAIT, held.wait_for(|held| *held == 0)).await;
-    assert!(matches!(released, Ok(Ok(_))), "timed out: {what}");
+    // A bool, so the watch borrow drops with the statement.
+    let released = matches!(
+      tokio::time::timeout(WAIT, held.wait_for(|held| *held == 0)).await,
+      Ok(Ok(_))
+    );
+    assert!(released, "timed out: {what}");
   }
 }
 
