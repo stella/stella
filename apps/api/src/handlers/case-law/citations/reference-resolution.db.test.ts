@@ -694,7 +694,7 @@ const PENDING: Outcome = {
 type Written = {
   citingId: SafeId<"caseLawDecision">;
   names: Map<string, string>;
-  reference: StoredReference;
+  reference: StoredReference & Pick<DecisionReference, "citationKey">;
 };
 
 const writeCase = async (
@@ -703,7 +703,8 @@ const writeCase = async (
   index: number,
 ): Promise<Written> => {
   const key =
-    docket === undefined ? `k${String(index)}/2020` : bareCitationKey(docket);
+    citationFixtureKeyOf(docket ?? `k${String(index)}/2020`) ??
+    panic("The resolution fixture requires a docket key");
   const citingId = createSafeId<"caseLawDecision">();
   const names = new Map<string, string>();
   await db.insert(caseLawDecisions).values({
@@ -773,7 +774,9 @@ const writeCase = async (
     names,
     reference: {
       citationKey:
-        reference.citationKey === undefined ? key : reference.citationKey,
+        reference.citationKey === undefined
+          ? key
+          : citationFixtureKeyOf(reference.citationKey),
       identifierType:
         reference.identifierType === undefined
           ? DECISION_IDENTIFIER_TYPES.CASE_NUMBER
@@ -904,7 +907,6 @@ const expectOneOutcome = async (
     ...unwritten,
     citingDecisionId: citingId,
     citationText: reference.citationKey ?? "unkeyed",
-    citationKey: citationFixtureKeyOf(reference.citationKey),
   });
   const counts = await runCitationGraphTransaction(
     db.transaction.bind(db),
