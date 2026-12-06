@@ -132,7 +132,7 @@ const withInventoryLock = (update: () => void) => {
         throw error;
       }
       if (Date.now() > deadline) {
-        return panic(
+        panic(
           `${INVENTORY_LOCK_FILE} is still held: remove it if no inventory update is running`,
         );
       }

@@ -1178,12 +1178,13 @@ export const registerProviderRequestSchemaShard = ({
       });
 
       test("every coverage entry states how it is covered", () => {
+        const records: readonly Readonly<Record<string, Coverage>>[] = [
+          REQUEST_OPTION_COVERAGE,
+          PART_KIND_COVERAGE,
+          TOOL_KIND_COVERAGE,
+        ];
         expect(
-          [
-            REQUEST_OPTION_COVERAGE,
-            PART_KIND_COVERAGE,
-            TOOL_KIND_COVERAGE,
-          ].flatMap((record) =>
+          records.flatMap((record) =>
             Object.entries(record).filter(
               ([, coverage]) => Object.values(coverage).join("").trim() === "",
             ),
