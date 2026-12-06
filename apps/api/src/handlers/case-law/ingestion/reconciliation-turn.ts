@@ -120,11 +120,11 @@ const waitForTurnCancellationGrace = async ({
   }
 };
 
-const reconciliationTurnResult = <T>(
+const reconciliationTurnResult = async <T>(
   running: Promise<T>,
   cancellation: Promise<ReconciliationTurnStop>,
 ) =>
-  Promise.race([
+  await Promise.race([
     running.then((value) => ({ type: "finished" as const, value })),
     cancellation.then((cause) => ({
       type: "cancelled" as const,

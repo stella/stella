@@ -264,24 +264,12 @@ const PRUNE_ROW_LIMIT = 1000;
 const ITEM_FETCH_TIMEOUT_MS = 5 * 60_000;
 /** Work budget for admission, planning, listing and application together. */
 export const RECONCILIATION_INGEST_BUDGET_MS = 30 * 60_000;
-/** The legacy Plane backstop reads this until its supervised-admission pin moves. */
-const listingBudgetMs = (pages: number): number =>
-  SLICE_LISTING_PASSES.identities * pages * (LIST_DELAY_MS + LIST_TIMEOUT_MS) +
-  LIST_DELAY_MS;
-export const RECONCILIATION_LISTING_WORST_CASE_MS =
-  listingBudgetMs(MAX_SLICE_PAGES);
 /**
  * Headroom on top of the phases above: the request already in flight when the
  * ingest budget runs out, plus the ledger writes that close the unit.
  * Comfortably above `ITEM_FETCH_TIMEOUT_MS`, which is the longest of them.
  */
 export const RECONCILIATION_UNIT_SETTLE_MS = 15 * 60_000;
-/** Includes the supervisor's cancellation grace, once. */
-export const RECONCILIATION_TURN_BACKSTOP_MS =
-  RECONCILIATION_INGEST_BUDGET_MS +
-  RECONCILIATION_UNIT_SETTLE_MS +
-  SOURCE_LEASE_RENEWAL_TIMEOUT_MS;
-
 const applyProgressWindowMs = (fetchDelayMs: number): number =>
   ITEM_FETCH_TIMEOUT_MS + fetchDelayMs + SOURCE_LEASE_RENEWAL_TIMEOUT_MS;
 const LISTING_PROGRESS_WINDOW_MS =
@@ -2094,7 +2082,11 @@ type WalkSliceOptions = {
 
 const PUBLICATION_LISTING_CANNOT_FIT = Symbol("publication listing cannot fit");
 const PUBLICATION_LISTING_TIMEOUT = Symbol("publication listing timeout");
-const RECONCILIATION_WALK_YIELD = Symbol("reconciliation walk yielded");
+const RECONCILIATION_WALK_YIELD = new AdapterFetchError({
+  adapterKey: "reconciliation",
+  cursor: null,
+  message: "Reconciliation walk yielded",
+});
 
 const declaredListingPageLimit = (
   reconciliation: SourceReconciliation,
@@ -2104,9 +2096,9 @@ const declaredListingPageLimit = (
     ? reconciliation.wholeSource.listingPageLimit
     : undefined;
 
-const RECONCILIATION_READER_REVISIONS = new Map(
-  Object.entries(ADAPTER_KEYS).map(([, key]) => [
-    String(key),
+const RECONCILIATION_READER_REVISIONS = new Map<string, string>(
+  Object.values(ADAPTER_KEYS).map((key) => [
+    key,
     `${PARSER_VERSIONS[key]}:${SOURCE_FINGERPRINT_VERSIONS[key]}`,
   ]),
 );
@@ -2176,16 +2168,15 @@ const createSliceWalkCheckpoint = ({
           page,
         });
       },
-      beforePage: () => {
-        if (now().getTime() + LIST_TIMEOUT_MS > turn.workEndsAtMs) {
-          throw RECONCILIATION_WALK_YIELD;
-        }
-      },
+      beforePage: () =>
+        now().getTime() + LIST_TIMEOUT_MS > turn.workEndsAtMs
+          ? Result.err(RECONCILIATION_WALK_YIELD)
+          : Result.ok(undefined),
       savePage: async ({ pass, page, response }) => {
         // A one-page listing never needs durable continuation state. A
         // paginated listing writes the page before asking for the next one.
         if (walk === undefined && response.totalPages <= 1) {
-          return;
+          return Result.ok(undefined);
         }
         const observed =
           observedAt ??
@@ -2206,7 +2197,7 @@ const createSliceWalkCheckpoint = ({
         if (walk === undefined) {
           panic("Source lease cannot start a second reconciliation walk");
         }
-        await saveReconciliationWalkPage(lease.fencedDb, {
+        return await saveReconciliationWalkPage(lease.fencedDb, {
           adapterKey,
           walk,
           pass,
@@ -2477,6 +2468,31 @@ const settleListedSlice = async ({
   return summary;
 };
 
+const applyListedItem = async ({
+  walk,
+  ...options
+}: Parameters<typeof ingestListedWithinRequestDay>[0] & {
+  walk: ReconciliationWalk | undefined;
+  item: KeyedListingItem & { position: number };
+}) => {
+  const fetched = await Result.tryPromise({
+    try: async () => await ingestListedWithinRequestDay(options),
+    catch: (error) => error,
+  });
+  if (
+    fetched.isOk() &&
+    fetched.value !== "spent" &&
+    fetched.value !== true &&
+    walk !== undefined
+  ) {
+    await updateReconciliationApplyPosition(options.lease.fencedDb, {
+      walkId: walk.id,
+      appliedThrough: options.item.position,
+    });
+  }
+  return fetched;
+};
+
 const applyVerifiedListingItems = async ({
   adapterKey,
   buildDecision,
@@ -2554,29 +2570,26 @@ const applyVerifiedListingItems = async ({
       }
       break;
     }
-    const fetched = await Result.tryPromise({
-      try: async () =>
-        // db-await-in-loop: paced publisher fetch per item, under a lease and a wall-clock budget
-        await ingestListedWithinRequestDay({
-          adapterKey,
-          buildDecision,
-          holdOnRefusal,
-          item,
-          lease,
-          now,
-          reconciliation,
-          reparseStoredRaw,
-          scopedDb,
-          resolveSourceContract,
-          slice,
-          sourceId,
-          summary,
-          turn,
-          signal: ingestSignal,
-          listingObservedAt,
-          wholeSource,
-        }),
-      catch: (error) => error,
+    // db-await-in-loop: paced publisher request and its application position under the source lease
+    const fetched = await applyListedItem({
+      adapterKey,
+      buildDecision,
+      holdOnRefusal,
+      item,
+      lease,
+      now,
+      reconciliation,
+      reparseStoredRaw,
+      scopedDb,
+      resolveSourceContract,
+      slice,
+      sourceId,
+      summary,
+      turn,
+      signal: ingestSignal,
+      listingObservedAt,
+      wholeSource,
+      walk,
     });
     // Out of the day's requests, or held after a publisher refusal: what is
     // left is owed exactly as when the clock runs out.
@@ -2590,13 +2603,6 @@ const applyVerifiedListingItems = async ({
     if (fetched.value === "spent" || fetched.value === true) {
       summary.deferred += fillable.length - index;
       break;
-    }
-    if (walk !== undefined) {
-      // db-await-in-loop: one durable application position per attempted listing item
-      await updateReconciliationApplyPosition(lease.fencedDb, {
-        walkId: walk.id,
-        appliedThrough: item.position,
-      });
     }
     turn.progress("item");
   }
@@ -4748,6 +4754,8 @@ const planAndRunReconciliationUnit = async ({
   }
   return executed.value;
 };
+
+export { createReconciliationTurnHealth } from "./reconciliation-turn";
 
 export const runReconciliationWorkUnit = async (
   options: ReconciliationWorkUnitOptions,

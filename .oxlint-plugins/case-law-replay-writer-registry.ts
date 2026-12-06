@@ -226,15 +226,6 @@ export const REPLAY_WRITER_REGISTRY = [
     kind: "pending",
   },
   {
-    file: "apps/api/src/lib/case-law/whole-source-request-ledger.ts",
-    line: 39,
-    kind: "transition",
-    invariant: {
-      file: "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.db.test.ts",
-      test: "a build aborted after its requests ran past UTC midnight still counts on the new day",
-    },
-  },
-  {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
     line: 113,
     kind: "pending",

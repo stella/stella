@@ -86,8 +86,8 @@ export type SliceListingCheckpoint = {
     pass: SliceListingPass;
     page: number;
     response: SlicePage;
-  }) => Promise<void>;
-  beforePage: () => void;
+  }) => Promise<Result<void, AdapterFetchError>>;
+  beforePage: () => Result<void, AdapterFetchError>;
 };
 
 type ListReconciliationSliceOptions = {
@@ -203,7 +203,10 @@ const listSlicePass = async (
       signal?.throwIfAborted();
     }
     if (saved === undefined) {
-      checkpoint?.beforePage();
+      const admitted = checkpoint?.beforePage();
+      if (admitted?.isErr()) {
+        return Result.err(admitted.error);
+      }
     }
     const response =
       saved ??
@@ -236,7 +239,14 @@ const listSlicePass = async (
       listing.publisherCount = listed.publisherCount;
     }
     if (saved === undefined) {
-      await checkpoint?.savePage({ pass, page, response: listed });
+      const staged = await checkpoint?.savePage({
+        pass,
+        page,
+        response: listed,
+      });
+      if (staged?.isErr()) {
+        return Result.err(staged.error);
+      }
     }
     listing.pages += 1;
     listing.listed += listed.items.length;

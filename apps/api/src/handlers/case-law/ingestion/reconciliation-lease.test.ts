@@ -67,6 +67,11 @@ const leaseFixture = (
     params: unknown[],
     fence: boolean,
   ) => {
+    if (query.startsWith('insert into "system_audit_runs"')) {
+      expect(fence).toBe(true);
+      expect(params.at(1)).toBe("system:case-law-reconciliation-continuation");
+      return { rows: [] };
+    }
     if (query.startsWith("SELECT set_config('transaction_timeout'")) {
       expect(params).toEqual(["60000ms"]);
       return { rows: [] };

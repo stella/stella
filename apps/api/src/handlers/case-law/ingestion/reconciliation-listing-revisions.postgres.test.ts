@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
 import {
@@ -14,7 +14,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceReconciliation } from "@stll/case-law-ingestion-core/ingestion-types";
 import { rejectionOf } from "@stll/property-testing/rejection";
-import { DAY_IN_MS } from "@stll/time";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -31,6 +31,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import {
   RECONCILIATION_INGEST_BUDGET_MS,
+  RECONCILIATION_UNIT_SETTLE_MS,
   type ReconciliationWorkUnitOptions,
   runReconciliationWorkUnit,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -279,12 +280,16 @@ describe.skipIf(!enabled)(
             publisherCount: 0;
           }>();
           const deadline = Promise.withResolvers<undefined>();
+          let deadlineReached = false;
           const finishedLate = Promise.withResolvers<undefined>();
           // The deadline outlasts every individual phase's progress window.
           // Fire it explicitly so the test need not wait for real elapsed time.
           const waitForTurnTimer: NonNullable<
             ReconciliationWorkUnitOptions["waitForTurnTimer"]
           > = async (ms, signal) => {
+            if (deadlineReached) {
+              return;
+            }
             const stopped = Promise.withResolvers<undefined>();
             const onAbort = () => stopped.resolve(undefined);
             signal.addEventListener("abort", onAbort, { once: true });
@@ -299,6 +304,9 @@ describe.skipIf(!enabled)(
             }
           };
           const initial = await db.select().from(caseLawCoverageSlices);
+          const clock = spyOn(Temporal.Now, "instant").mockImplementation(() =>
+            Temporal.Instant.fromEpochMilliseconds(now.getTime()),
+          );
           const stalled = walk(
             {
               ...publisher(slice, [], []),
@@ -318,13 +326,19 @@ describe.skipIf(!enabled)(
             },
             { adapterKey: ADAPTER_KEYS.CZ_NS, waitForTurnTimer },
           );
-          const requestSignal = await request.promise;
+          const requestSignal = await request.promise.finally(() =>
+            clock.mockRestore(),
+          );
           const lease = (await db.select().from(caseLawSources)).at(0);
           expect(lease?.ingestionLeaseToken).not.toBeNull();
-          const remainingMs =
-            (lease?.ingestionLeaseExpiresAt?.getTime() ?? 0) - now.getTime();
-          expect(remainingMs).toBeGreaterThan(50 * 60_000);
-          expect(remainingMs).toBeLessThan(56 * 60_000);
+          expect(lease?.ingestionLeaseExpiresAt).toEqual(
+            new Date(
+              now.getTime() +
+                RECONCILIATION_INGEST_BUDGET_MS +
+                RECONCILIATION_UNIT_SETTLE_MS,
+            ),
+          );
+          deadlineReached = true;
           deadline.resolve(undefined);
           expect(await stalled).toMatchObject({
             type: "aborted",

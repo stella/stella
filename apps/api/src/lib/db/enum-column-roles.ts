@@ -180,9 +180,6 @@ export const ENUM_COLUMN_ROLES = {
   case_law_ingestion_failure_evidence: {
     identity_kind: ATTRIBUTE,
   },
-  case_law_reconciliation_walks: {
-    phase: ATTRIBUTE,
-  },
   case_law_reconciliation_walk_pages: {
     pass: ATTRIBUTE,
   },

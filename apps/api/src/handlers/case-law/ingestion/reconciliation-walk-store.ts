@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import type { ReconciliationSlicePage } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -10,12 +10,13 @@ import {
   caseLawReconciliationWalks as walks,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { lockExpiredCaseLawReconciliationWalk } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionScopedCount } from "@/api/lib/db/transitions";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import { MAX_SLICE_PAGES, type SliceListingPass } from "./slice-listing";
 
@@ -55,7 +56,6 @@ export const beginReconciliationWalk = async (
   input: BeginWalk,
 ): Promise<ReconciliationWalk | undefined> =>
   await fencedDb(async (tx) => {
-    // audit: skip - ephemeral publisher listing continuation metadata
     const [walk] = await tx
       .insert(walks)
       .values({
@@ -66,6 +66,10 @@ export const beginReconciliationWalk = async (
       })
       .onConflictDoNothing({ target: walks.sourceId })
       .returning();
+    await recordSystemAudit(tx, "system:case-law-reconciliation-continuation", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: { started: walk === undefined ? 0 : 1, staged: 0, removed: 0 },
+    });
     return walk;
   });
 
@@ -102,7 +106,7 @@ type SavePage = {
 export const saveReconciliationWalkPage = async (
   fencedDb: ScopedDb,
   { walk, adapterKey, pass, page, pageLimit, response }: SavePage,
-): Promise<void> => {
+): Promise<Result<void, AdapterFetchError>> => {
   // One walk per source and at most two passes. The page ceiling and the
   // publisher byte ceiling bound accumulated payload, including verification.
   const limit = pageLimit ?? MAX_SLICE_PAGES;
@@ -111,14 +115,16 @@ export const saveReconciliationWalkPage = async (
     response.totalPages > limit ||
     Buffer.byteLength(JSON.stringify(response)) > PUBLISHER_BODY_MAX_BYTES
   ) {
-    throw new AdapterFetchError({
-      adapterKey,
-      cursor: walk.slice,
-      message: "Reconciliation listing exceeded its staged page or byte budget",
-    });
+    return Result.err(
+      new AdapterFetchError({
+        adapterKey,
+        cursor: walk.slice,
+        message:
+          "Reconciliation listing exceeded its staged page or byte budget",
+      }),
+    );
   }
   await fencedDb(async (tx) => {
-    // audit: skip — ephemeral publisher listing continuation payload
     await tx
       .insert(pages)
       .values({ walkId: walk.id, pass, page, payload: response });
@@ -137,10 +143,15 @@ export const saveReconciliationWalkPage = async (
       // Continuation metadata is private scheduler state.
       recordTransitionAuditEvent: () => undefined,
     });
+    await recordSystemAudit(tx, "system:case-law-reconciliation-continuation", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: { started: 0, staged: changed, removed: 0 },
+    });
     if (changed !== 1) {
       panic("Staging a page requires its live continuation");
     }
   });
+  return Result.ok(undefined);
 };
 
 export const updateReconciliationApplyPosition = async (
@@ -166,15 +177,6 @@ export const updateReconciliationApplyPosition = async (
   });
 };
 
-/** Called in the same transaction that writes the final coverage and census. */
-export const settleReconciliationWalk = async (
-  tx: Transaction,
-  walkId: WalkId,
-): Promise<void> => {
-  // audit: skip — removes ephemeral listing state after atomic settlement
-  await tx.delete(walks).where(eq(walks.id, walkId));
-};
-
 const reportDiscard = (
   walk: Pick<ReconciliationWalk, "sourceId" | "slice" | "phase">,
   reason: WalkDiscardReason,
@@ -189,13 +191,24 @@ const dropReconciliationWalk = async (
   tx: Transaction,
   condition: ReturnType<typeof eq>,
 ) => {
-  // audit: skip - removes private scheduler continuation payload
   const [removed] = await tx.delete(walks).where(condition).returning({
     sourceId: walks.sourceId,
     slice: walks.slice,
     phase: walks.phase,
   });
+  await recordSystemAudit(tx, "system:case-law-reconciliation-continuation", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts: { started: 0, staged: 0, removed: removed === undefined ? 0 : 1 },
+  });
   return removed;
+};
+
+/** Called in the same transaction that writes the final coverage and census. */
+export const settleReconciliationWalk = async (
+  tx: Transaction,
+  walkId: WalkId,
+): Promise<void> => {
+  await dropReconciliationWalk(tx, eq(walks.id, walkId));
 };
 
 export const discardReconciliationWalk = async (
