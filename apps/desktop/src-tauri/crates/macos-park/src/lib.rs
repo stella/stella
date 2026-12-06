@@ -50,7 +50,7 @@ pub enum FieldRead {
 )]
 mod hold_key_edges;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub use hold_key_edges::{HoldEdge, HoldKey};
+pub use hold_key_edges::{Escape, HoldEdge, HoldKey, OtherKey, WindowsMatcher};
 
 #[cfg(target_os = "macos")]
 mod hold_key;
@@ -63,7 +63,7 @@ pub use hold_key::{
 #[cfg(target_os = "windows")]
 mod windows_hold_key;
 #[cfg(target_os = "windows")]
-pub use hold_key_edges::{Escape, EscapeClaim};
+pub use hold_key_edges::EscapeClaim;
 #[cfg(target_os = "windows")]
 pub use windows_hold_key::{HoldKeyListener, HoldKeyUnsupported, listen_for_hold_key};
 

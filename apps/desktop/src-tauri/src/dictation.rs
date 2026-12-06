@@ -1405,6 +1405,27 @@ fn listen(app: &AppHandle) {
   change(app, |inner| inner.listening = listening);
 }
 
+/// What a listener's report is to the gesture.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+const fn gesture_input(
+  edge: stella_desktop_macos::HoldEdge,
+) -> dictation_hold_key::Input {
+  use dictation_hold_key::Input;
+  use stella_desktop_macos::{HoldEdge, OtherKey};
+
+  match edge {
+    HoldEdge::Down { others_held } => Input::Down { others_held },
+    HoldEdge::Up => Input::Up,
+    HoldEdge::OtherKey(OtherKey::Modifier) => {
+      Input::OtherKey(dictation_hold_key::OtherKey::Modifier)
+    }
+    HoldEdge::OtherKey(OtherKey::NonModifier) => {
+      Input::OtherKey(dictation_hold_key::OtherKey::NonModifier)
+    }
+    HoldEdge::Escape => Input::Escape,
+  }
+}
+
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn listen_for_hold_key(
   app: &AppHandle,
@@ -1423,14 +1444,7 @@ fn listen_for_hold_key(
   // Edges reported before the gesture starts wait for it.
   let pending = dictation_gesture::prepare();
   let inputs = pending.inputs();
-  let on_edge = move |edge: HoldEdge| {
-    inputs.key(match edge {
-      HoldEdge::Down { others_held } => dictation_hold_key::Input::Down { others_held },
-      HoldEdge::Up => dictation_hold_key::Input::Up,
-      HoldEdge::OtherKey => dictation_hold_key::Input::OtherKey,
-      HoldEdge::Escape => dictation_hold_key::Input::Escape,
-    });
-  };
+  let on_edge = move |edge: HoldEdge| inputs.key(gesture_input(edge));
   let state_app = app.clone();
   let on_listening = move |listening: bool| {
     change(&state_app, |inner| {
@@ -2488,6 +2502,79 @@ async fn download_model(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  /// Key events on the Windows hook, through the real matcher and the
+  /// mapping, into a gesture: the actions each event leads to.
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  fn windows_hold(events: &[(u16, bool, u64)]) -> Vec<Action> {
+    use std::time::Duration;
+
+    use stella_desktop_macos::{Escape, HoldKey, WindowsMatcher};
+
+    let mut matcher =
+      WindowsMatcher::new(HoldKey::RightControl).unwrap_or_else(|| unreachable!());
+    let mut gesture = Gesture::new(KeyMode::HoldOrLock, HoldChoice::RightControl);
+    let mut actions = Vec::new();
+    for &(code, down, at) in events {
+      let now = Duration::from_millis(at);
+      actions.extend(gesture.elapse(now));
+      if let Some(edge) = matcher.feed(code, down, Escape::PassOn).edge {
+        actions.extend(gesture.handle(gesture_input(edge), now));
+      }
+    }
+    actions
+  }
+
+  /// Caps Lock is a lock key, not a chord: a hold it changes during ends as
+  /// the same hold without it, past the minimum and under it, as on a Mac.
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  #[test]
+  fn caps_lock_during_a_windows_hold_changes_nothing() {
+    const RIGHT_CONTROL: u16 = 0xA3;
+    const CAPS_LOCK: u16 = 0x14;
+    const SHIFT: u16 = 0xA0;
+    const LETTER: u16 = 0x44;
+    let with = |other: u16, up_at: u64| {
+      windows_hold(&[
+        (RIGHT_CONTROL, true, 0),
+        (other, true, up_at / 2),
+        (other, false, up_at / 2 + 10),
+        (RIGHT_CONTROL, false, up_at),
+        // Long after a short tap's wait for a second press.
+        (RIGHT_CONTROL, true, up_at + 1_000),
+      ])
+    };
+    let alone = |up_at: u64| {
+      windows_hold(&[
+        (RIGHT_CONTROL, true, 0),
+        (RIGHT_CONTROL, false, up_at),
+        (RIGHT_CONTROL, true, up_at + 1_000),
+      ])
+    };
+
+    let held = [
+      Action::Start,
+      Action::Confirm,
+      Action::Finish,
+      Action::Start,
+    ];
+    assert_eq!(alone(5_000), held);
+    assert_eq!(with(CAPS_LOCK, 5_000), held);
+    assert_eq!(with(SHIFT, 5_000), held);
+    assert_eq!(
+      with(LETTER, 5_000),
+      [
+        Action::Start,
+        Action::Confirm,
+        Action::Discard,
+        Action::Start
+      ]
+    );
+
+    let tap = [Action::Start, Action::Discard, Action::Start];
+    assert_eq!(alone(200), tap);
+    assert_eq!(with(CAPS_LOCK, 200), tap);
+  }
 
   #[test]
   fn the_pinned_model_is_a_full_digest_of_the_named_file() {
