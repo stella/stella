@@ -665,9 +665,9 @@ const chooseSource = async (
         context.onHeld?.(candidate, state);
         return null;
       }
-      const pending = pendingSourceIds.has(source.id);
       if (
-        !pending &&
+        !pendingSourceIds.has(source.id) &&
+        // db-await-in-loop: Only probe lag after this source has no pending receipt, before advancing to the next source in round-robin order.
         !(await sourceHasReplayCandidate(db, candidate, {
           now: now(),
           probeIndexReady,

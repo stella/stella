@@ -352,7 +352,7 @@ const planFailureEvidenceObservation = ({
         ? record.observationOrder
         : row.observationOrder,
     payloadHash: withdrawn ? null : row.payloadHash,
-    payloadResets: record.payloadResets + Number(reset),
+    payloadResets: record.payloadResets + (reset ? 1 : 0),
     holdReason: recordHold,
   };
   return { observation, budget };
@@ -521,14 +521,18 @@ export const writeIngestionFailureRowsTx = async (
   // Erasure takes the same source and digest order before deleting its input.
   const orderedEvidence = protectedRows
     .map((row) => ({ row, recordKey: sha256Hex(row.recordIdentity) }))
-    .toSorted(
-      (left, right) =>
+    .toSorted((left, right) => {
+      const recordOrder =
         compareCodeUnit(left.row.sourceId, right.row.sourceId) ||
-        compareCodeUnit(left.recordKey, right.recordKey) ||
-        (left.row.observationOrder < right.row.observationOrder
-          ? -1
-          : Number(left.row.observationOrder > right.row.observationOrder)),
-    );
+        compareCodeUnit(left.recordKey, right.recordKey);
+      if (
+        recordOrder !== 0 ||
+        left.row.observationOrder === right.row.observationOrder
+      ) {
+        return recordOrder;
+      }
+      return left.row.observationOrder < right.row.observationOrder ? -1 : 1;
+    });
   for (const { row } of orderedEvidence) {
     // db-await-in-loop: persist observations in stable record lock order
     await writeFailureEvidenceTx(tx, row);

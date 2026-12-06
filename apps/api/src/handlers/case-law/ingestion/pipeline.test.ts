@@ -50,6 +50,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
+  caseLawFailureEvidenceRetryRecords,
   caseLawIngestionFailures,
   caseLawSources,
 } from "@/api/db/schema";
@@ -933,6 +934,9 @@ describe("runIngestionPipeline — database timeouts", () => {
 
 describe("runIngestionPipeline — failure records", () => {
   type FailureRow = typeof caseLawIngestionFailures.$inferInsert;
+  type RetryRecordInsert =
+    typeof caseLawFailureEvidenceRetryRecords.$inferInsert;
+  type RetryRecord = typeof caseLawFailureEvidenceRetryRecords.$inferSelect;
 
   /**
    * Reject the third database call to simulate a decision failure after its
@@ -948,6 +952,7 @@ describe("runIngestionPipeline — failure records", () => {
       insertedRows: FailureRow[];
       decisionWrites: number;
     } = { persistedCursor: undefined, insertedRows: [], decisionWrites: 0 };
+    let retryRecord: RetryRecord | undefined;
     let calls = 0;
     const scopedDb: ScopedDb = async (callback) => {
       calls++;
@@ -973,7 +978,14 @@ describe("runIngestionPipeline — failure records", () => {
                 : // oxlint-disable-next-line typescript/promise-function-async -- returns awaitable rows with for/limit chains; async would discard those methods
                   () =>
                     Object.assign(Promise.resolve([]), {
-                      for: () => ({ limit: async () => [] }),
+                      for: () => ({
+                        limit: async () =>
+                          table === caseLawFailureEvidenceRetryRecords &&
+                          retryRecord !== undefined
+                            ? [retryRecord]
+                            : [],
+                      }),
+                      orderBy: () => ({ limit: async () => [] }),
                       limit: async () =>
                         table === caseLawSources &&
                         typeof selection === "object" &&
@@ -986,7 +998,7 @@ describe("runIngestionPipeline — failure records", () => {
         }),
         insert: (table: unknown) => ({
           // oxlint-disable-next-line typescript/promise-function-async -- returns awaitable rows with conflict chains; async would discard those methods
-          values: (rows: FailureRow[]) => {
+          values: (rows: FailureRow[] | RetryRecordInsert) => {
             if (table === caseLawDecisions) {
               state.decisionWrites++;
               throw new Error("unexpected decision write");
@@ -994,8 +1006,22 @@ describe("runIngestionPipeline — failure records", () => {
             if (insertError !== null) {
               throw insertError;
             }
-            if (table === caseLawIngestionFailures) {
+            if (table === caseLawIngestionFailures && Array.isArray(rows)) {
               state.insertedRows.push(...rows);
+            }
+            if (
+              table === caseLawFailureEvidenceRetryRecords &&
+              !Array.isArray(rows)
+            ) {
+              retryRecord ??= {
+                sourceId: rows.sourceId,
+                recordKey: rows.recordKey,
+                observationOrder: rows.observationOrder,
+                payloadHash: rows.payloadHash ?? null,
+                totalAttempts: rows.totalAttempts ?? 0,
+                payloadResets: rows.payloadResets ?? 0,
+                holdReason: rows.holdReason ?? null,
+              };
             }
             return Object.assign(Promise.resolve([]), {
               onConflictDoNothing: async () => [],
@@ -1024,8 +1050,8 @@ describe("runIngestionPipeline — failure records", () => {
         }),
       };
 
-      // SAFETY: this fake implements identity and polarity reads, failure-record
-      // inserts and cursor updates; a decision insert fails explicitly.
+      // SAFETY: this fake implements identity, polarity, and retry-record reads,
+      // failure-record inserts, and cursor updates. A decision insert fails explicitly.
       return await callback(asTestRaw<Transaction>(tx));
     };
     return { scopedDb, state };

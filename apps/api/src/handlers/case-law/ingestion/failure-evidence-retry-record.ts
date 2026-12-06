@@ -167,9 +167,13 @@ export const lockFailureEvidenceRetryRecord = async (
   );
 };
 
+type RetryRecord = NonNullable<
+  Awaited<ReturnType<typeof lockExistingFailureEvidenceRetryRecord>>
+>;
+
 export const canResetFailureEvidencePayload = (
   record: Pick<
-    typeof records.$inferSelect,
+    RetryRecord,
     "payloadResets" | "payloadHash" | "totalAttempts" | "holdReason"
   >,
   payloadHash: string,
