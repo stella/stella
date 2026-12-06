@@ -24,6 +24,8 @@ import { hmacSha256Hex } from "@stll/sha256/node";
 
 import {
   ACP_CLIENT_INFO,
+  ACP_COMPACTION_STATUSES,
+  ACP_NOTICE_SEVERITIES,
   ACP_PERMISSION_OPTION_KINDS,
   ACP_STOP_REASONS,
   ACP_TOOL_KINDS,
@@ -978,6 +980,18 @@ const ACP_SESSION_UPDATES = {
   available_commands_update: { availableCommands: SIZE },
   config_option_update: { configOptions: SIZE },
   session_info_update: { title: SIZE, updatedAt: SIZE },
+  compaction_update: {
+    compactionId: IDENTIFIER,
+    status: vocabulary(ACP_COMPACTION_STATUSES),
+    summary: SIZE,
+    error: SIZE,
+  },
+  compaction_summary_chunk: { compactionId: IDENTIFIER, content: SIZE },
+  notice: {
+    severity: vocabulary(ACP_NOTICE_SEVERITIES),
+    title: SIZE,
+    description: SIZE,
+  },
 } as const satisfies Record<string, Fields>;
 
 const ACP_SESSION = { sessionId: IDENTIFIER } as const;
@@ -986,6 +1000,7 @@ const ACP_OPEN_SESSION = {
   cwd: SIZE,
   mcpServers: SIZE,
   additionalDirectories: SIZE,
+  systemPrompt: SIZE,
 } as const satisfies Fields;
 
 const ACP_PARAMS: Readonly<Record<string, Fields>> = {
@@ -999,7 +1014,12 @@ const ACP_PARAMS: Readonly<Record<string, Fields>> = {
     }),
   },
   authenticate: { methodId: OPAQUE },
-  "session/new": { cwd: SIZE, mcpServers: SIZE, additionalDirectories: SIZE },
+  "session/new": {
+    cwd: SIZE,
+    mcpServers: SIZE,
+    additionalDirectories: SIZE,
+    systemPrompt: SIZE,
+  },
   "session/load": ACP_OPEN_SESSION,
   "session/resume": ACP_OPEN_SESSION,
   "session/prompt": { ...ACP_SESSION, prompt: SIZE },

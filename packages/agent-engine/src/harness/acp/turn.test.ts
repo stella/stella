@@ -623,3 +623,119 @@ describe("AcpTurnSession permission requests", () => {
     await end();
   });
 });
+
+describe("AcpTurnSession stop reasons, compaction and notices", () => {
+  const plainSession = () => {
+    const { client } = createFakeClient();
+    const session = new AcpTurnSession({
+      gracePeriodMs: 200,
+      detached: (p) => {
+        void p;
+      },
+      displayName: "Fake agent",
+      mcpNames: { stella: "stella", others: [] },
+      policy: { approvals: "auto", network: "open", fs: "workspace" },
+      workspaceDir: "/tmp/chat",
+      unreadablePaths: [],
+      onPromptError: () => undefined,
+    });
+    session.attach(client);
+    session.begin("sess-plain", { type: "fresh" });
+    const turn = session.turn();
+    const collected = collectEvents(turn);
+    const update = (body: Record<string, unknown>) => {
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId: "sess-plain",
+        update: body,
+      });
+    };
+    const stop = async (stopReason: string) => {
+      session.prompted(Promise.resolve(Result.ok({ stopReason })));
+      return collected;
+    };
+    return { update, stop };
+  };
+
+  test.each(["error", "toString", "end-turn", ""])(
+    "a stop reason the protocol does not name (%p) fails the turn",
+    async (stopReason) => {
+      const { update, stop } = plainSession();
+      update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "Half an answer" },
+      });
+      const events = await stop(stopReason);
+      expect(events.some(({ type }) => type === "turn.completed")).toBe(false);
+      expect(events.at(-1)).toEqual({
+        type: "turn.failed",
+        failure: {
+          type: "provider_error",
+          code: "unknown_stop_reason",
+          message:
+            "The agent stopped for a reason stella does not recognize. Send the message again, and update the agent if this keeps happening.",
+        },
+      });
+    },
+  );
+
+  test("end_turn still completes the turn", async () => {
+    const { stop } = plainSession();
+    const events = await stop("end_turn");
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a context compaction is bookkeeping: none of it becomes answer text", async () => {
+    const { update, stop } = plainSession();
+    update({
+      sessionUpdate: "compaction_update",
+      compactionId: "c-1",
+      status: "in_progress",
+    });
+    update({
+      sessionUpdate: "compaction_summary_chunk",
+      compactionId: "c-1",
+      content: { type: "text", text: "Summary of the earlier turns" },
+    });
+    update({
+      sessionUpdate: "compaction_update",
+      compactionId: "c-1",
+      status: "completed",
+      summary: [{ type: "text", text: "Summary of the earlier turns" }],
+    });
+    update({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Done." },
+    });
+    const events = await stop("end_turn");
+    expect(
+      events.flatMap((event) =>
+        event.type === "text.delta" ? [event.delta] : [],
+      ),
+    ).toEqual(["Done."]);
+    expect(JSON.stringify(events)).not.toContain("Summary of the earlier");
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a notice is told by its severity alone, never by its text", async () => {
+    const { update, stop } = plainSession();
+    update({
+      sessionUpdate: "notice",
+      severity: "info",
+      title: "Context compacted",
+    });
+    update({
+      sessionUpdate: "notice",
+      severity: "warning",
+      title: "Settings file /home/member/.agent/settings.json is invalid",
+    });
+    update({ sessionUpdate: "notice", severity: "critical", title: "New" });
+    const events = await stop("end_turn");
+    expect(events.filter(({ type }) => type === "notice")).toEqual([
+      { type: "notice", notice: { kind: "config_warning" } },
+      { type: "notice", notice: { kind: "config_warning" } },
+    ]);
+    expect(events.some(({ type }) => type === "text.delta")).toBe(false);
+    expect(JSON.stringify(events)).not.toContain("/home/member");
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+});
