@@ -2832,6 +2832,7 @@ export const caseLawReconciliationItems = p.pgTable(
       sql`${t.status} <> ${RECONCILIATION_ITEM_STATUS.PARKED} OR ${t.nextAttemptAt} IS NOT NULL`,
     ),
     ...globalCaseLawPolicies(),
+    ...publicLawReaderPolicies(),
   ],
 );
 
@@ -5293,6 +5294,7 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
       .index("case_law_ingestion_failure_evidence_document_idx")
       .on(t.sourceId, t.sourceDocumentId),
     ...caseLawIngestionOnlyPolicies(),
+    ...publicLawReaderPolicies(),
   ],
 );
 
@@ -5324,6 +5326,7 @@ export const caseLawIngestionFailures = p.pgTable(
       .on(t.sourceId, t.recordIdentity)
       .where(isNotNull(t.recordIdentity)),
     ...globalCaseLawPolicies(),
+    ...publicLawReaderPolicies(),
   ],
 );
 
