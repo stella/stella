@@ -130,6 +130,7 @@ const fakePublisher = ({
       minRequestIntervalMs: INTERVAL_MS,
       pageTimeoutMs: 1000,
       reconciliation: {
+        heldRequiresDetail: false,
         revisionOf: (payload) => payload,
         firstSlice: FIRST_SLICE,
         sliceOf: toUtcDateString,

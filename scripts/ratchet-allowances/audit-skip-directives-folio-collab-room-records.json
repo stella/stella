@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "Collaboration room records are the room's own durable edit journal and the holder term is internal fencing between collaboration service instances; neither is a person's action, and the document change is audited when the room publishes a version."
+}

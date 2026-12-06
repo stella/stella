@@ -62,6 +62,7 @@ import {
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { outboundRequests } from "@/api/lib/safe-outbound-fetch";
 import type { WebSearchProvider } from "@/api/lib/web-search/types";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const TEST_ORGANIZATION_ID = toSafeId<"organization">("org_1");
@@ -746,10 +747,13 @@ describe("Companies House full lookup", () => {
           "https://api.company-information.service.gov.uk",
         );
       }
-      const cooledKeys = new Set<string>();
-      let futureReservations = 0;
+      let gateNow = new Date("2026-12-05T08:00:00Z").getTime();
+      const gate = publisherGateRedisFixture(() => gateNow);
       sections.mockClear();
       sections.mockImplementation(async ({ headers, url }) => {
+        // Model the elapsed request time so each immediate admission sees
+        // the previous dispatch interval complete.
+        gateNow += 5000;
         const limited =
           new Headers(headers).get("Authorization") ===
           `Basic ${btoa("limited-key:")}`;
@@ -765,26 +769,7 @@ describe("Companies House full lookup", () => {
       });
       await withPublisherGateFixture(
         {
-          redis: () => ({
-            send: (_command, args) => {
-              const key = args[2];
-              if (!key) {
-                throw new Error("Missing publisher slot key");
-              }
-              if (key.endsWith(":cooldown")) {
-                if (args.length === 4) {
-                  cooledKeys.add(key);
-                }
-                return cooledKeys.has(key) ? 300_000 : 0;
-              }
-              const cooling = cooledKeys.has(args[3] ?? key);
-              if (args[0]?.includes("if math.max(reserved, cooldown) > now")) {
-                return cooling ? 0 : 1;
-              }
-              futureReservations += 1;
-              return cooling ? 300_000 : 0;
-            },
-          }),
+          redis: () => gate.redis,
           sleep: async (durationMs) => {
             if (durationMs !== 0) {
               throw new Error("The publisher slot is deferred");
@@ -806,7 +791,11 @@ describe("Companies House full lookup", () => {
               officers: { status: "unavailable", reason: "rate-limited" },
             },
           });
-          expect(cooledKeys.size).toBe(1);
+          expect(
+            gate.commands.filter(
+              (args) => args[2]?.endsWith(":cooldown") && args[3] !== undefined,
+            ),
+          ).toHaveLength(1);
           sections.mockClear();
           expect((await limitedLookup())?.details).toMatchObject({
             full: {
@@ -830,7 +819,7 @@ describe("Companies House full lookup", () => {
             },
           });
           expect(sections).toHaveBeenCalledTimes(4);
-          expect(futureReservations).toBe(0);
+          expect(gate.bookings).toHaveLength(0);
         },
       );
     } finally {

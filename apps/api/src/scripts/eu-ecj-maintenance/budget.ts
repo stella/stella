@@ -8,6 +8,7 @@ import { parsePublisherRetryAfter } from "@stll/case-law-adapters/retry";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { Temporal } from "@stll/time";
 
+import { isHeldPublisherPartDeferral } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { errorTag } from "@/api/lib/errors/utils";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 
@@ -200,6 +201,9 @@ export const fetchTipAttempt = async <T>(
     return { type: "publisher-server-error", ...response } as const;
   }
   if (result.isErr()) {
+    if (isHeldPublisherPartDeferral(result.error)) {
+      return { type: "publisher-part-held" } as const;
+    }
     throw result.error;
   }
   return { type: "fetched", value: result.value } as const;

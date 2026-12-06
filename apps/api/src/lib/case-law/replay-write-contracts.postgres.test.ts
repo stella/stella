@@ -35,6 +35,7 @@ import {
   placeSupplementTx,
   supplementContent,
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-placement";
+import { writeOrderedDocumentHold } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { setSourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -58,6 +59,7 @@ const fixture = async (
     sourceId: ReturnType<typeof createSafeId<"caseLawSource">>,
     decisionId: ReturnType<typeof createSafeId<"caseLawDecision">>,
   ) => Promise<void>,
+  syncCursor?: string,
 ) => {
   const url =
     databaseUrl !== undefined && databaseUrl !== "" && enabled
@@ -71,6 +73,7 @@ const fixture = async (
       id: sourceId,
       adapterKey: sourceId,
       name: "Replay contract fixture",
+      syncCursor,
     });
     await db.insert(caseLawDecisions).values({
       id: decisionId,
@@ -653,6 +656,70 @@ if (!databaseUrl || !enabled) {
         { numRuns: 20 },
       );
     });
+  });
+  test("ordered hold transitions preserve the publication cursor under the source lease", async () => {
+    const cursor = "2026-10-02";
+    await fixture(async (db, sourceId) => {
+      const leaseToken = createSafeId<"caseLawSourceIngestionLease">();
+      await db
+        .update(caseLawSources)
+        .set({
+          config: { existing: true },
+          ingestionLeaseToken: leaseToken,
+          ingestionLeaseExpiresAt: new Date("2100-01-01T00:00:00Z"),
+        })
+        .where(eq(caseLawSources.id, sourceId));
+      const scope: Omit<
+        Parameters<typeof writeOrderedDocumentHold>[0],
+        "state"
+      > = {
+        sourceId,
+        leaseToken,
+        scopedDb: async (run) => await db.transaction(run),
+      };
+      const state = {
+        documentId: "held-document",
+        origin: "reconciliation",
+        canaryPart: "notice",
+        nextCanaryAt: "2026-10-02T18:00:00Z",
+        marker: {
+          type: "document-held",
+          scope: "document",
+          stopKind: "source_unreachable",
+          consecutiveCycles: 1,
+          reason: "Notice unread",
+        },
+      } satisfies NonNullable<
+        Parameters<typeof writeOrderedDocumentHold>[0]["state"]
+      >;
+      const read = async () =>
+        (
+          await db
+            .select({
+              config: caseLawSources.config,
+              cursor: caseLawSources.syncCursor,
+            })
+            .from(caseLawSources)
+            .where(eq(caseLawSources.id, sourceId))
+        ).at(0);
+      expect(await writeOrderedDocumentHold({ ...scope, state })).toBe(true);
+      expect(await writeOrderedDocumentHold({ ...scope, state })).toBe(true);
+      expect(
+        await writeOrderedDocumentHold({
+          ...scope,
+          leaseToken: createSafeId<"caseLawSourceIngestionLease">(),
+          state: null,
+        }),
+      ).toBe(false);
+      expect(await read()).toEqual({
+        config: { existing: true, orderedDocumentHold: state },
+        cursor,
+      });
+      expect(await writeOrderedDocumentHold({ ...scope, state: null })).toBe(
+        true,
+      );
+      expect(await read()).toEqual({ config: { existing: true }, cursor });
+    }, cursor);
   });
   test("lease acquisition and release change selected ownership", async () => {
     await fixture(async (db, sourceId) => {

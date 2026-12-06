@@ -216,10 +216,23 @@ if (census) {
     printError(plan.error);
     process.exit(1);
   }
-  const { asOf: planAsOf, fromSlice, start, toSlice } = plan.value;
+  const {
+    asOf: planAsOf,
+    fromSlice,
+    publisherPartHold,
+    start,
+    toSlice,
+  } = plan.value;
   console.log(
     `${adapter.key}: census ${fromSlice} .. ${toSlice} as of ${planAsOf.toISOString()}, ${start.type}`,
   );
+  if (publisherPartHold !== undefined) {
+    const { part, documentId, recovery, recoveryOutcome, nextCanaryAt } =
+      publisherPartHold;
+    console.log(
+      `Held publisher part ${part} for ${documentId}. Recovery: ${recovery}${recoveryOutcome === undefined ? "" : `, last result ${recoveryOutcome}`}${nextCanaryAt === undefined ? "" : `, next probe ${nextCanaryAt}`}.`,
+    );
+  }
   if (dryRun) {
     process.exit(0);
   }

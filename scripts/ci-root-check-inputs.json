@@ -79,6 +79,7 @@
       ".github/*.json",
       ".github/workflows/**",
       "apps/api/scripts/**",
+      "apps/api/src/tests/helpers/provider-request-schema-shards.ts",
       "apps/api/src/tests/helpers/recorded-conversation-suites.ts",
       "apps/api/src/tests/module-mock-batching.ts",
       "apps/web/e2e/shard-count.ts",

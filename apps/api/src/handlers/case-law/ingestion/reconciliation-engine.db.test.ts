@@ -58,13 +58,14 @@ import { recordSliceWalkFailure } from "@/api/handlers/case-law/ingestion/covera
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
-import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
+  countParkedItem,
   MAX_SLICE_INGEST_BUDGET,
   RECONCILIATION_INGEST_BUDGET_MS,
   runReconciliationWorkUnit,
   textlessHeldRecheckSelection,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
+import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   RECONCILIATION_FAILED_SLICE_RETRY_MS,
   RECONCILIATION_SETTLED_RECHECK_MS,
@@ -93,6 +94,7 @@ import {
   withCaseLawSourceIngestionLease,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
+import type { ParkReconciliationItemResult } from "@/api/lib/legal-search/reconciliation-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -217,6 +219,7 @@ afterEach(() => {
 });
 
 const stubReconciliation: SourceReconciliation = {
+  heldRequiresDetail: false,
   revisionOf: (payload) => payload,
   firstSlice: OWED_SLICE,
   sliceOf: toUtcDateString,
@@ -4362,4 +4365,30 @@ test("reconciliation persists registered root and nested URLs without caller sch
     fake.stop();
     await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
   }
+});
+
+test("every park disposition is counted once", () => {
+  const cases = {
+    "lease-lost": { outcome: "lease-lost" },
+    "revision-mismatch": { outcome: "revision-mismatch" },
+    recorded: {
+      outcome: "recorded",
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      attempts: 1,
+    },
+  } satisfies Record<
+    ParkReconciliationItemResult["outcome"],
+    ParkReconciliationItemResult
+  >;
+  const counts = { deferred: 0, parked: 0, terminal: 0 };
+  for (const result of Object.values(cases)) {
+    countParkedItem(counts, result);
+  }
+  expect(counts).toEqual({ deferred: 2, parked: 1, terminal: 0 });
+  countParkedItem(counts, {
+    outcome: "recorded",
+    status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+    attempts: 3,
+  });
+  expect(counts).toEqual({ deferred: 2, parked: 1, terminal: 1 });
 });

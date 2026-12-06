@@ -12,6 +12,10 @@ import {
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
+  clearUnreadDetailEvidenceTx,
+  supersedableUnreadDetailTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -74,11 +78,13 @@ type ClassifyObservationOptions = {
   result: IngestionResult;
   /** The stored row, as far as its shape decides: what its metadata says. */
   existing: Pick<ExistingDecision, "metadata"> | undefined;
+  refresh?: DecisionRefresh | undefined;
 };
 
 export const classifyObservation = ({
   result,
   existing,
+  refresh,
 }: ClassifyObservationOptions): ObservationShape => {
   const storedPartialObservation = existing
     ? partialObservationFromMetadata(existing.metadata)
@@ -95,12 +101,17 @@ export const classifyObservation = ({
     OBSERVATION_DETAIL_RANK[observationDetailOf(result)];
   const storedDetailRank =
     OBSERVATION_DETAIL_RANK[storedPartialObservation.detail];
+  const protectedSecondaryCompletion =
+    refresh === DECISION_REFRESH.PROTECTED_SECONDARY_COMPLETION &&
+    result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING &&
+    incomingCarriesDocument;
   const preservesExistingDetail =
     existing !== undefined &&
-    (result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING ||
-      (result.caseNumberIsPlaceholder === true &&
-        !storedPartialObservation.caseNumberIsPlaceholder) ||
-      incomingDetailRank < storedDetailRank);
+    ((result.caseNumberIsPlaceholder === true &&
+      !storedPartialObservation.caseNumberIsPlaceholder) ||
+      (!protectedSecondaryCompletion &&
+        (result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING ||
+          incomingDetailRank < storedDetailRank)));
   return {
     storedPartialObservation,
     incomingCarriesDocument,
@@ -277,6 +288,14 @@ const advanceUnchangedObservationWatermark = async ({
     sourceFingerprintVersion: number;
   }) =>
   await scopedDb(async (tx) => {
+    const fence =
+      result.sourceDocumentId !== undefined && result.isListingOnly !== true
+        ? {
+            sourceId,
+            sourceDocumentId: result.sourceDocumentId,
+            observationOrder,
+          }
+        : null;
     const projectionActive = await lockActiveCorpusProjectionSourceTx(tx, {
       family: "case_law",
       entityId: existing.id,
@@ -326,7 +345,15 @@ const advanceUnchangedObservationWatermark = async ({
         )
         .returning({ id: caseLawDecisions.id })
     ).at(0);
-    if (advanced !== undefined && projectionActive !== null) {
+    if (advanced === undefined) {
+      return undefined;
+    }
+    // The watermark update holds the same row lock as the evidence writer.
+    // Read committed now sees any park that committed while the update waited.
+    if (fence !== null && (await supersedableUnreadDetailTx(tx, fence))) {
+      await clearUnreadDetailEvidenceTx(tx, fence);
+    }
+    if (projectionActive !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: projectionActive,
         subject: { family: "case_law", entityId: existing.id },

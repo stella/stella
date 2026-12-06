@@ -1010,7 +1010,11 @@ const readChatStream = async ({
             ? undefined
             : await response.json().catch(() => undefined);
           clearTimeout(attempt.deadline);
-          return { status: response.status, code: refusalCode(refusal) };
+          return {
+            status: response.status,
+            code: refusalCode(refusal),
+            refusal,
+          };
         }
         clearTimeout(attempt.deadline);
         const reader = response.body.getReader();
@@ -1048,7 +1052,7 @@ const readChatStream = async ({
             }
           }
         }
-        return { status: response.status, code: undefined };
+        return { status: response.status, code: undefined, refusal: undefined };
       },
       catch: (cause) =>
         cause instanceof ApiRequestError
@@ -1064,13 +1068,15 @@ const readChatStream = async ({
         ? Result.ok({ lastEventId: lastId })
         : Result.err(read.error);
     }
-    const { status, code } = read.value;
+    const { status, code, refusal } = read.value;
     if (status < 200 || status >= 300) {
       return Result.err(
         new ApiRequestError({
           message: `The request to ${url} responded ${status}`,
           status,
           code,
+          // A shared chat's refusal names the matters it is about.
+          refusal,
         }),
       );
     }

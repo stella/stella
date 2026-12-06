@@ -8,9 +8,11 @@ import {
   publicLawReadDb,
 } from "@/api/lib/public-law-read-db";
 import {
+  CASE_LAW_DECISION_VIEWS,
   COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION,
   COLLECTION_OBSERVATION_COLUMN_GRANTS_BY_RELATION,
   COLLECTION_PART_COLUMN_GRANTS_BY_RELATION,
+  DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
   publicLawColumnPairs,
 } from "@/api/lib/public-law-relations";
@@ -61,6 +63,20 @@ describe("external public-law database boundary", () => {
     expect(
       PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION.case_law_unredacted_decisions,
     ).not.toHaveProperty("source_observed_at");
+  });
+
+  test("permits text availability on both decision views without requiring it", () => {
+    const future = publicLawColumnPairs(
+      DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION,
+    );
+    const allowed = publicLawColumnPairs(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION);
+    expect(future.map(({ relation }) => relation).toSorted()).toEqual(
+      [...CASE_LAW_DECISION_VIEWS].toSorted(),
+    );
+    for (const pair of future) {
+      expect(pair.grant).toBe("permitted");
+      expect(allowed).toContainEqual(pair);
+    }
   });
 
   test("requires the narrow collection-body grants without widening attachment access", () => {

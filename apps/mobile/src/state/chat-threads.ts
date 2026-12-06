@@ -10,11 +10,13 @@ import type {
   ChatThreadPinState,
   ChatThreadReadState,
 } from "@stll/api-contract/chat";
+import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
+import { chatThreadAccessSchema } from "@/state/chat-thread-shares";
 
 /** The person's own threads, most recently active first; the API admits the app's chat scope on it. */
 const THREADS_PATH = "/v1/chat/threads";
@@ -26,6 +28,8 @@ const threadSchema = v.object({
   updatedAt: v.pipe(v.string(), v.isoTimestamp()),
   readState: v.picklist(Object.values(CHAT_THREAD_READ_STATE)),
   pinState: v.picklist(Object.values(CHAT_THREAD_PIN_STATE)),
+  /** The reader's own thread, or one someone shared with them. */
+  access: chatThreadAccessSchema,
 });
 
 const threadsPageSchema = v.object({
@@ -51,10 +55,14 @@ export type ChatThreadHeading = {
   readonly matterColor: string | null;
 };
 
-/** A thread as the list read it, with how the reader marked it. */
+/**
+ * A thread as the list read it, with how the reader marked it and how they
+ * reach it: as its owner, or through someone else's share.
+ */
 export type ChatThreadSummary = ChatThreadHeading & {
   readonly readState: ChatThreadReadState;
   readonly pinState: ChatThreadPinState;
+  readonly access: ChatThreadAccess;
 };
 
 type ChatThreadsPage = {

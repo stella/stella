@@ -1,3 +1,4 @@
+// parser-output-unchanged: Sitemap and archive checks preserve the existing XML and HTML field projections.
 // parser-output-unchanged: [cz-ns-sbirka] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -34,8 +35,8 @@
  *
  * Detail pages are read one at a time at the publisher's gate (one request a
  * second). A page the publisher no longer serves (404, 410) is skipped; a
- * refused one is counted; one that could not be read halts the cycle with the
- * cursor where it was, as a 429 does by itself.
+ * refused one is counted. An unrecognized detail is rechecked as an unread
+ * entry. A failed transport or a source-wide refusal holds the cycle.
  *
  * Reconciliation. The collection archive lists entries by collection year
  * (`/year-collection/rok-1971/`), the interwar Vážný volumes under one term of
@@ -61,9 +62,17 @@ import {
   formatDecisionDocket,
 } from "@stll/api-contract/decision-docket-grammar";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import {
+  PublisherPageError,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
+import type { PublisherPageEvidence } from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
-  readPublisherText,
+  readCheckedDocumentText,
+  readPageResponseText,
+  readPublisher,
   unreadPublisherError,
   type UnreadPublisherOutcome,
 } from "@stll/case-law-adapters/publisher-read";
@@ -77,7 +86,6 @@ import {
   CZ_NS_SBIRKA_VAZNY_SLICE,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   defineSourceAdapter,
   EMPTY_AST,
@@ -106,6 +114,7 @@ import type {
   StoredRawReparseInput,
   StoredRawReparseOutcome,
   SyncPage,
+  UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
@@ -693,7 +702,7 @@ export const buildCzNsSbirkaDecision = ({
 
 // ── Reads ────────────────────────────────────────────────
 
-type ListingRead = { type: "present"; body: string } | { type: "absent" };
+type ListingRead<T> = { type: "present"; listing: T } | { type: "absent" };
 
 const listingError = (message: string, cursor: string | null) =>
   new AdapterFetchError({ message, adapterKey: KEY, cursor });
@@ -703,11 +712,17 @@ const listingError = (message: string, cursor: string | null) =>
  * the page. A sitemap's address is one the index handed back: it is held to
  * the publisher's own hosts like every address read here.
  */
-const readListing = async (
+type ListingInspection<TListing> = {
+  inspect: (body: string) => Result<TListing, PublisherPageEvidence>;
+  isEmpty: (value: TListing) => boolean;
+};
+
+const readListing = async <TListing>(
   url: string,
   cursor: string | null,
   signal: AbortSignal | undefined,
-): Promise<Result<ListingRead, AdapterFetchError>> => {
+  { inspect, isEmpty }: ListingInspection<TListing>,
+): Promise<Result<ListingRead<TListing>, AdapterFetchError>> => {
   const target = publisherTarget(KEY, url);
   if (Result.isError(target)) {
     return Result.err(
@@ -719,7 +734,7 @@ const readListing = async (
       }),
     );
   }
-  const read = await readPublisherText(target.value, {
+  const response = await readPublisher(target.value, {
     fetchStage: "listing",
     adapterKey: KEY,
     signal,
@@ -727,9 +742,30 @@ const readListing = async (
     timeoutMs: ADAPTER_TIMEOUT.LIST,
     refusalScope: "source",
   });
+  const read =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
   switch (read.type) {
-    case "present":
-      return Result.ok({ type: "present", body: read.value });
+    case "present": {
+      const context = {
+        adapterKey: KEY,
+        cursor,
+        refusalScope: "source",
+      } as const;
+      const checked = readPublisherTextPage<TListing>({
+        ...context,
+        ...read.value,
+        inspect,
+        isEmpty,
+      });
+      return (await settleCheckedPublisherPage(checked, context)).map(
+        (listing) => ({
+          type: "present",
+          listing,
+        }),
+      );
+    }
     case "absent":
       return Result.ok({ type: "absent" });
     case "refused":
@@ -750,12 +786,40 @@ const readListing = async (
   }
 };
 
+const collectionListingOnly = (postId: string): UnreadListedItem["listing"] => {
+  const sourceRaw = encodeSourceRawEnvelope({
+    [RAW_PART.LISTING]: listingRowOf(postId),
+  });
+  const url = czNsSbirkaEntryUrl(postId);
+  return {
+    ...plainTextIngestionResult({
+      caseNumber: postId,
+      caseNumberIsPlaceholder: true,
+      sourceDocumentId: postId,
+      court: "",
+      country: MANIFEST.country,
+      language: "cs",
+      isListingOnly: true,
+      sourceUrl: url,
+      documentUrl: url,
+      textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+      metadata: checkedDecisionMetadata({}),
+      rawHash: sourceFingerprint({ sourceRaw }),
+      parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.CZ_NS_SBIRKA],
+      documentAst: EMPTY_AST,
+      sourceRaw,
+      sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    }),
+    sourceDocumentId: postId,
+    isListingOnly: true,
+  };
+};
+
 /** What reading one entry's detail page established. */
 export type CzNsSbirkaEntryRead =
   | { type: "built"; decision: IngestionResult }
   /** Built, and stored with the raw it was refused from, as every source does. */
   | { type: "build-failed"; decision: IngestionResult }
-  | { type: "unkeyable" }
   /**
    * The publisher no longer serves the entry (404 or 410), or refused this one
    * page (401, 403, 451): the read, as it was established.
@@ -763,23 +827,41 @@ export type CzNsSbirkaEntryRead =
   | { type: "unread"; read: UnreadPublisherOutcome };
 
 /**
- * Read and build one entry. A page that could not be read is an error: the
- * crawl and the reconciliation each stop rather than store or skip an entry
- * nobody has seen.
+ * Read and build one entry. An unrecognized detail stays unread for this
+ * entry, and a failed transport retains the original error.
  */
 export const readCzNsSbirkaEntry = async (
   postId: string,
   cursor: string | null,
   signal: AbortSignal | undefined,
 ): Promise<Result<CzNsSbirkaEntryRead, AdapterFetchError>> => {
-  const read = await readPublisherText(`${ORIGIN}/sbirka/${postId}/`, {
-    fetchStage: "document",
-    adapterKey: KEY,
-    signal,
-    headers: COMMON_HEADERS,
-    timeoutMs: ADAPTER_TIMEOUT.REQUEST,
-    refusalScope: "document",
-  });
+  const read = await readCheckedDocumentText(
+    await readPublisher(`${ORIGIN}/sbirka/${postId}/`, {
+      fetchStage: "document",
+      adapterKey: KEY,
+      signal,
+      headers: COMMON_HEADERS,
+      timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+      refusalScope: "document",
+    }),
+    {
+      adapterKey: KEY,
+      signal,
+      refusalScope: "document",
+      cursor,
+      inspect: (body) => {
+        const page = readCzNsSbirkaPage(body);
+        const $ = load(body);
+        const signIn =
+          page.fields.size === 0 && $('form input[type="password"]').length > 0;
+        // Every captured entry places the heading in the detail section.
+        const heading = visibleHtmlText($(".detail-section h1").first()).trim();
+        return heading !== "" && page.title !== undefined && !signIn
+          ? Result.ok(body)
+          : Result.err({ type: "expected-content-missing" });
+      },
+    },
+  );
   switch (read.type) {
     case "present": {
       const attempted = await buildPlainTextItem({
@@ -797,16 +879,27 @@ export const readCzNsSbirkaEntry = async (
           decision: attempted.decision,
         });
       }
-      return Result.ok(
-        attempted.value === null
-          ? { type: "unkeyable" }
-          : { type: "built", decision: attempted.value },
-      );
+      if (attempted.value === null) {
+        return Result.err(
+          new AdapterFetchError({
+            adapterKey: KEY,
+            cursor,
+            message: `Collection listing ${postId} could not be keyed`,
+          }),
+        );
+      }
+      return Result.ok({ type: "built", decision: attempted.value });
     }
     case "absent":
     case "refused":
       return Result.ok({ type: "unread", read });
     case "unavailable":
+      if (
+        read.cause.kind === "thrown" &&
+        read.cause.error instanceof PublisherPageError
+      ) {
+        return Result.ok({ type: "unread", read });
+      }
       return Result.err(
         unreadPublisherError({
           outcome: read,
@@ -904,6 +997,35 @@ export const readCzNsSbirkaSitemap = (
   return Result.ok(entries);
 };
 
+const readSitemapIndex = async (cursor: string | null, signal?: AbortSignal) =>
+  readListing(SITEMAP_INDEX_URL, cursor, signal, {
+    inspect: (body) => {
+      if (!/<sitemapindex(?=[\s/>])/u.test(body)) {
+        return Result.err({ type: "expected-content-missing" });
+      }
+      return Result.ok(readCzNsSbirkaSitemapIndex(body));
+    },
+    isEmpty: (sitemaps) => sitemaps.length === 0,
+  });
+
+const readCollectionSitemap = async (
+  url: string,
+  cursor: string | null,
+  signal?: AbortSignal,
+) =>
+  readListing(url, cursor, signal, {
+    inspect: (body) => {
+      if (!/<urlset(?=[\s/>])/u.test(body)) {
+        return Result.err({ type: "expected-content-missing" });
+      }
+      return readCzNsSbirkaSitemap(body, url).mapError((error) => ({
+        type: "expected-content-invalid",
+        message: error.message,
+      }));
+    },
+    isEmpty: (entries) => entries.length === 0,
+  });
+
 /** Walk order: `lastmod`, then post id, as the publisher orders its sitemaps. */
 const compareEntries = (
   left: CzNsSbirkaSitemapEntry,
@@ -989,14 +1111,11 @@ const pendingEntries = async (
   cursorText: string | null,
   signal: AbortSignal | undefined,
 ): Promise<Result<PendingEntries, AdapterFetchError>> => {
-  const index = await readListing(SITEMAP_INDEX_URL, cursorText, signal);
+  const index = await readSitemapIndex(cursorText, signal);
   if (Result.isError(index)) {
     return Result.err(index.error);
   }
-  const sitemaps =
-    index.value.type === "present"
-      ? readCzNsSbirkaSitemapIndex(index.value.body)
-      : [];
+  const sitemaps = index.value.type === "present" ? index.value.listing : [];
   const lastPosition = sitemaps.length - 1;
   if (lastPosition < 0) {
     return Result.err(
@@ -1013,7 +1132,7 @@ const pendingEntries = async (
   ) {
     const sitemapUrl =
       sitemaps[position] ?? panic("sitemap position out of range");
-    const sitemap = await readListing(sitemapUrl, cursorText, signal);
+    const sitemap = await readCollectionSitemap(sitemapUrl, cursorText, signal);
     if (Result.isError(sitemap)) {
       return Result.err(sitemap.error);
     }
@@ -1025,11 +1144,7 @@ const pendingEntries = async (
         ),
       );
     }
-    const listed = readCzNsSbirkaSitemap(sitemap.value.body, sitemapUrl);
-    if (Result.isError(listed)) {
-      return Result.err(listed.error);
-    }
-    const pending = listed.value
+    const pending = sitemap.value.listing
       .filter((entry) => isAfter(entry, cursor.after))
       .toSorted(compareEntries);
     if (pending.length > 0 || position === lastPosition) {
@@ -1062,11 +1177,33 @@ const crawlPage = async (
   const { position, sitemapUrl, pending } = listed.value;
   const batch = pending.slice(0, CZ_NS_SBIRKA_PAGE_SIZE);
   const decisions: IngestionResult[] = [];
+  const unreadItems: UnreadListedItem[] = [];
   let failed = 0;
+  let last: CzNsSbirkaSitemapEntry | undefined;
   for (const entry of batch) {
+    last = entry;
     const read = await readCzNsSbirkaEntry(entry.postId, cursorText, signal);
     if (Result.isError(read)) {
       return Result.err(read.error);
+    }
+    if (read.value.type === "unread") {
+      const outcome = read.value.read;
+      if (outcome.type === "absent") {
+        continue;
+      }
+      unreadItems.push({
+        listing: collectionListingOnly(entry.postId),
+        outcome,
+      });
+      if (
+        outcome.type === "refused" ||
+        (outcome.cause.kind === "thrown" &&
+          outcome.cause.error instanceof PublisherPageError &&
+          outcome.cause.error.classification === "refusal")
+      ) {
+        break;
+      }
+      continue;
     }
     switch (read.value.type) {
       case "built":
@@ -1076,33 +1213,6 @@ const crawlPage = async (
         failed += 1;
         decisions.push(read.value.decision);
         break;
-      case "unkeyable":
-        failed += 1;
-        getIngestionDiagnosticsSink().warn(
-          "case_law.ingestion.cz_ns_sbirka_entry_unbuilt",
-          {
-            adapterKey: KEY,
-            sourceDocumentId: entry.postId,
-            outcome: read.value.type,
-          },
-        );
-        break;
-      case "unread":
-        // A withdrawn entry (listed, then 404 or 410) has nothing to store,
-        // and the next sitemap read no longer lists it. A refusal of this
-        // one page is counted; the reconciliation's walk meets it again.
-        if (read.value.read.type === "refused") {
-          failed += 1;
-          getIngestionDiagnosticsSink().warn(
-            "case_law.ingestion.cz_ns_sbirka_entry_unbuilt",
-            {
-              adapterKey: KEY,
-              sourceDocumentId: entry.postId,
-              outcome: read.value.read.type,
-            },
-          );
-        }
-        break;
       default:
         read.value satisfies never;
         return panic(
@@ -1110,9 +1220,9 @@ const crawlPage = async (
         );
     }
   }
-  const last = batch.at(-1);
   return Result.ok({
     decisions,
+    ...(unreadItems.length === 0 ? {} : { unreadItems }),
     itemBuildFailures: { type: "item_build_failed", count: failed },
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodeCzNsSbirkaCursor({
@@ -1133,24 +1243,20 @@ const crawlPage = async (
 const countEntries = async (
   signal: AbortSignal,
 ): Promise<Result<number | null, AdapterFetchError>> => {
-  const index = await readListing(SITEMAP_INDEX_URL, null, signal);
+  const index = await readSitemapIndex(null, signal);
   if (Result.isError(index) || index.value.type === "absent") {
     return Result.isError(index) ? Result.err(index.error) : Result.ok(null);
   }
   let total = 0;
-  for (const url of readCzNsSbirkaSitemapIndex(index.value.body)) {
-    const sitemap = await readListing(url, null, signal);
+  for (const url of index.value.listing) {
+    const sitemap = await readCollectionSitemap(url, null, signal);
     if (Result.isError(sitemap)) {
       return Result.err(sitemap.error);
     }
     if (sitemap.value.type === "absent") {
       return Result.ok(null);
     }
-    const entries = readCzNsSbirkaSitemap(sitemap.value.body, url);
-    if (Result.isError(entries)) {
-      return Result.err(entries.error);
-    }
-    total += entries.value.length;
+    total += sitemap.value.listing.length;
   }
   return Result.ok(total);
 };
@@ -1259,7 +1365,18 @@ const listSlicePage = async ({
   signal,
 }: ReconciliationSlicePageOptions): Promise<ReconciliationSlicePage> => {
   const url = czNsSbirkaSliceUrl(slice, page);
-  const read = await readListing(url, slice, signal);
+  const read = await readListing(url, slice, signal, {
+    inspect: (html) => {
+      const listing = readCzNsSbirkaArchivePage(html);
+      return listing.postIds.length === 0
+        ? Result.err({
+            type: "expected-content-missing",
+            message: `Collection archive ${url} lists no entry`,
+          })
+        : Result.ok(listing);
+    },
+    isEmpty: () => false,
+  });
   if (Result.isError(read)) {
     return await Promise.reject(read.error);
   }
@@ -1270,12 +1387,7 @@ const listSlicePage = async ({
           listingError(`Collection archive ${url} is no longer served`, slice),
         );
   }
-  const { postIds, lastPage } = readCzNsSbirkaArchivePage(read.value.body);
-  if (postIds.length === 0) {
-    return await Promise.reject(
-      listingError(`Collection archive ${url} lists no entry`, slice),
-    );
-  }
+  const { postIds, lastPage } = read.value.listing;
   return {
     items: postIds.map((postId) =>
       postId === undefined
@@ -1304,8 +1416,6 @@ const buildFromPayload = async (
     case "built":
     case "build-failed":
       return { type: "built", decision: read.value.decision };
-    case "unkeyable":
-      return { type: "unkeyable" };
     case "unread":
       return { type: "detail-unavailable" };
     default:
@@ -1507,6 +1617,7 @@ export const czNsSbirkaAdapter = defineSourceAdapter({
   reconciliation: {
     // The post id is the whole listing payload: an archive page states
     // nothing else the stored entry is read from.
+    heldRequiresDetail: true,
     revisionOf: (payload) =>
       isListingRow(payload) ? { postId: payload.postId } : null,
     firstSlice: CZ_NS_SBIRKA_VAZNY_SLICE,
