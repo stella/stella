@@ -24,7 +24,7 @@ import {
   LimitResetChoice,
   LimitResetMessage,
 } from "@/components/chat-limit-reset";
-import { ChatThreadPersonMark } from "@/components/chat-thread-person";
+import { ChatThreadPersonLine } from "@/components/chat-thread-person";
 import { LocalRunRequestNotices } from "@/components/local-run-request-card";
 import { MarkdownView } from "@/components/markdown-view";
 import { ThreadMatter } from "@/components/thread-matter";
@@ -63,7 +63,7 @@ export const ChatMessage = ({
     return (
       <UserMessage onLongPress={onLongPress}>
         {entry.author === undefined ? null : (
-          <MessageSender person={entry.author} />
+          <ChatThreadPersonLine person={entry.author} />
         )}
         {keyedFiles(entry.files).map(({ file, key }) => (
           <ChatAttachmentChip
@@ -139,21 +139,6 @@ export const ChatMessage = ({
         <AnswerAttribution person={entry.author} />
       )}
       {live || entry.text === "" ? null : <ShareAnswer text={entry.text} />}
-    </View>
-  );
-};
-
-/**
- * Who sent a message in a shared chat, above it: their mark and name, or
- * that a former member sent it.
- */
-const MessageSender = ({ person }: { person: ChatThreadPerson }) => {
-  const t = useTranslations("chat.share");
-  const name = threadPersonName(person);
-  return (
-    <View className="flex-row items-center gap-1.5">
-      <ChatThreadPersonMark person={person} />
-      <Text variant="caption">{name ?? t("formerMember")}</Text>
     </View>
   );
 };

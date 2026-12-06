@@ -432,6 +432,10 @@ describe("reading a thread", () => {
     expect(
       older.isOk() ? older.value.entries.map(({ id }) => id) : older.error._tag,
     ).toEqual(["m0"]);
+    // It says who wrote it, so the thread knows those people too.
+    expect(older.isOk() ? older.value.authorship : null).toEqual({
+      type: "private",
+    });
     expect(calls).toEqual([
       "https://stella.example.com/v1/chat/threads/t%201/messages?workspaceId=matter%201",
       "https://stella.example.com/v1/chat/threads/t%201/messages/older?before=cursor%2F1&workspaceId=matter%201",
