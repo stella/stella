@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/legal-search/corpus-index-generation-flip.ts",
-  "delta": 1,
-  "reason": "The applied-document census fetches from one cursor in bounded batches: each FETCH continues where the last ended in the snapshot the cursor fixed, so the awaits are sequential by design and their count is the route's size over the fetch size, never one per row."
-}
