@@ -58,7 +58,7 @@ test("replays pins before examples and generation for sync and async properties"
       return true;
     };
     const property = asyncMode
-      ? fc.asyncProperty(fc.constant(1), async (value) => predicate(value))
+      ? fc.asyncProperty(fc.constant(1), predicate)
       : fc.property(fc.constant(1), predicate);
     await runProperty({
       file: FILE,

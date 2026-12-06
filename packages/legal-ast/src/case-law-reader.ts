@@ -53,11 +53,18 @@ export const readerAnchorPiecesOf = (block: Block): ReaderAnchorPiece[] => {
   }
 };
 
+const FULLTEXT_PARAGRAPH_PREFIX = "fulltext:";
+
+/** The same namespace used by the plaintext paragraph generator. */
+export const isFulltextParagraphIdentity = (value: string): boolean =>
+  value.startsWith(FULLTEXT_PARAGRAPH_PREFIX) &&
+  /^(?:0|[1-9]\d*)$/u.test(value.slice(FULLTEXT_PARAGRAPH_PREFIX.length));
+
 /** A decision stored as flat text, one paragraph per blank-line-separated run. */
 export const buildFulltextParagraphBlocks = (text: string): ParagraphBlock[] =>
   text.split(/\n{2,}/u).map((paragraph, index) => ({
-    id: `fulltext:${index}`,
-    anchorId: `fulltext:${index}`,
+    id: `${FULLTEXT_PARAGRAPH_PREFIX}${index}`,
+    anchorId: `${FULLTEXT_PARAGRAPH_PREFIX}${index}`,
     type: "paragraph",
     plainText: paragraph,
     inlines: [{ text: paragraph, type: "text" }],

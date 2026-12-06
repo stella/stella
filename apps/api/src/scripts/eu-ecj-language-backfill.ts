@@ -18,8 +18,8 @@ import {
   ECJ_LISTING_TIMEOUT_MS,
   type EcjCelexVariant,
   ecjSourceDocumentId,
-  fetchDecisionsByCelex,
   listEcjMonthVariants,
+  readDecisionsByCelex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import {
   type EcjBackfillJournalEntry,
@@ -29,6 +29,7 @@ import {
   runEcjLanguageBackfill,
 } from "@/api/handlers/case-law/ingestion/eu-ecj-language-backfill";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { withPublisherPartSource } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -314,22 +315,29 @@ const ingestVariantWith = ({
     celex,
     language,
   }: EcjCelexVariant): Promise<EcjVariantIngestOutcome> => {
+    if (sourceLease === null) {
+      return { type: "retryable", reason: "no-ingestion-lease" };
+    }
     try {
-      const decision = (
-        await fetchDecisionsByCelex({
-          celexNumbers: [celex],
-          languages: [language],
-          signal: AbortSignal.any([
-            signal,
-            AbortSignal.timeout(VARIANT_FETCH_TIMEOUT_MS),
-          ]),
-        })
-      ).at(0);
+      const decisions = await sourceLease.beforeRemoteEffect(
+        async () =>
+          await withPublisherPartSource(
+            ingestionDb,
+            sourceId,
+            async () =>
+              await readDecisionsByCelex({
+                celexNumbers: [celex],
+                languages: [language],
+                signal: AbortSignal.any([
+                  signal,
+                  AbortSignal.timeout(VARIANT_FETCH_TIMEOUT_MS),
+                ]),
+              }),
+          ),
+      );
+      const decision = decisions.at(0);
       if (decision === undefined) {
         return { type: "unavailable" };
-      }
-      if (sourceLease === null) {
-        return { type: "retryable", reason: "no-ingestion-lease" };
       }
       await sourceLease.beforeDatabaseMark();
       const observationOrder = await allocateSourceObservationOrder({

@@ -314,7 +314,7 @@ describe("a configured policy drives the crawl", () => {
       {
         id: 2,
         courtType: "COMMON",
-        courtCases: [{ caseNumber: "\\par broken" }],
+        courtCases: [{ caseNumber: "\\par\\pard broken" }],
         textContent: "Rejected label",
       },
     ];

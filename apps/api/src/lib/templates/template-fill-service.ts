@@ -720,6 +720,7 @@ const fillLookupResolver = async ({
         organizationId,
         ACTION_COST_CALL_KIND.registryRequest,
       ),
+      organizationId,
       permit,
       dispatch: await getOrganizationRegistryDispatch({
         scopedDb,

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
 import { PARAGRAPH_ROLES } from "@stll/legal-ast/document-ast";
 import type {
   ParagraphBlock,
@@ -128,7 +129,9 @@ describe("running text alignment", () => {
       <FulltextFallback
         activeMatchIndex={-1}
         rangesByPieceId={{}}
-        text={"I. Usnesením bylo porušeno právo.\n\nII. Ruší se."}
+        paragraphs={buildFulltextParagraphBlocks(
+          "I. Usnesením bylo porušeno právo.\n\nII. Ruší se.",
+        )}
       />,
     );
     for (const classes of [

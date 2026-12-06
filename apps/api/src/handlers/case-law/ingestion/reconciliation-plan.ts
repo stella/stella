@@ -70,6 +70,8 @@ export const SLICE_WALK_REASON = {
   BACKLOG: "backlog",
   /** Its last walk failed and the retry has come due. */
   RETRY: "retry",
+  /** A crawl validated the same complete listing after the last failure. */
+  CRAWL_RECOVERY: "crawl-recovery",
   /** Never surveyed at all; the sweep works backward through history. */
   SWEEP: "sweep",
   /** Settled long ago; walked again to prove the ledger still describes it. */
@@ -86,7 +88,12 @@ export type SliceWalkReason =
  */
 export type ReconciliationWorkUnit =
   | { type: "parked-retries" }
-  | { type: "slice"; slice: string; reason: SliceWalkReason }
+  | {
+      type: "slice";
+      slice: string;
+      reason: SliceWalkReason;
+      publicationWideListing?: boolean;
+    }
   | { type: "textless-detail-rechecks" }
   | { type: "idle" };
 
@@ -376,13 +383,14 @@ export type SelectReconciliationWorkUnitInput = {
   tipSlices: readonly string[];
   /** When each tip slice was last walked; absent means never. */
   tipCheckedAt: ReadonlyMap<string, Date>;
+  /** The oldest eligible publication retry that requires the wider listing budget. */
+  wideRetrySlice?: string | undefined;
   /**
    * Stale short ledger rows that still owe a walk, oldest-checked first.
-   * Already partitioned by `partitionShortSliceCandidates`: a settled row is
-   * not work, and deciding that is the assembly's job because it also has to
-   * touch the row.
+   * The ledger reader excludes slices accounted for by terminal items before
+   * bounding its candidate window.
    */
-  unsettledShortSlices: readonly ShortSliceCandidate[];
+  unsettledShortSlices: readonly LedgerSlice[];
   /**
    * The source's whole-source slice when its last walk left decisions that
    * no tracked item accounts for; null otherwise. See
@@ -470,6 +478,7 @@ export const selectReconciliationWorkUnit = ({
   tipSlices,
   unsettledShortSlices,
   wholeSourceBacklog,
+  wideRetrySlice,
 }: SelectReconciliationWorkUnitInput): ReconciliationWorkUnit => {
   if (hasDueParkedItems) {
     return { type: "parked-retries" };
@@ -505,6 +514,15 @@ export const selectReconciliationWorkUnit = ({
     };
   }
 
+  if (wideRetrySlice !== undefined) {
+    return {
+      type: "slice",
+      slice: wideRetrySlice,
+      reason: SLICE_WALK_REASON.RETRY,
+      publicationWideListing: true,
+    };
+  }
+
   if (
     wholeSourceBacklog !== null &&
     wholeSourceBacklog !== undefined &&
@@ -517,9 +535,7 @@ export const selectReconciliationWorkUnit = ({
     };
   }
 
-  // Already partitioned by the assembly, which had to look at settledness
-  // anyway to know which rows to touch; re-deciding it here would be a second
-  // copy of the rule free to drift from that one.
+  // The reader already excluded slices settled through retirement.
   const owed = unsettledShortSlices.find(
     ({ slice }) => !slicesHeldForRetry.has(slice),
   );

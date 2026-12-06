@@ -1,3 +1,4 @@
+// parser-output-unchanged: COE declares no docket grammar and leaves all existing scoped and unscoped patterns unchanged.
 // parser-output-unchanged: [pl-uokik] Optional zero senate spellings and their lookup policy affect only CZE; POL acceptance and parsed values are unchanged.
 // parser-output-unchanged: [pl-uokik] Five-digit Czech sheet numbers and sheet-neutral Czech canonical keys change only the CZE grammar; this adapter reads the unchanged POL grammar.
 // parser-output-unchanged: [pl-uokik] BRA adds a separate grammar; this adapter explicitly reads the unchanged POL grammar.
@@ -7,9 +8,12 @@
 // parser-output-unchanged: Unicode owner migration retains native normalization forms, mark classes and operation order; no folding is added.
 // parser-output-unchanged: A grammar's format spells a reader's docket family only; ingestion reads acceptance and the case-file key, both from the input.
 // parser-output-unchanged: The EU letterless form is read only under the EU scope; every other grammar accepts and keys as before, scoped and unscoped.
+// parser-output-unchanged: only the USA docket grammar reads the new prefix.
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { US_QUERY_DOCKET_PREFIX_SOURCE } from "@stll/legal-ast/citation-prefix";
+import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
 import { normalizeUnicode, stripUnicodeMarks } from "@stll/text-normalize";
 
 import type { CaseLawJurisdiction } from "./case-law-jurisdictions";
@@ -158,8 +162,8 @@ type CreateDecisionDocketGrammarOptions<TJurisdiction extends string> = {
    * scope says which jurisdiction it comes from.
    */
   readonly ownScopePatterns?: readonly RegExp[];
-  /** The case-file key of an accepted docket, as folded input. */
-  readonly canonicalize: (folded: string) => string;
+  /** The case-file key, or null when the recognized form names several dockets. */
+  readonly canonicalize: (folded: string) => string | null;
   /**
    * An accepted docket as its court writes it. A reader's family is keyed by
    * the function that keys a stored docket (`citation_key`), which reads the
@@ -191,10 +195,14 @@ const createDecisionDocketGrammar = <const TJurisdiction extends string>({
       }
       // The case-file key reads the input, not the court spelling, so the
       // key a stored docket was given cannot move when a format changes.
+      const canonical = canonicalize(folded);
+      if (canonical === null) {
+        return null;
+      }
       return {
         jurisdiction,
         formatted: format(folded),
-        canonical: canonicalize(folded),
+        canonical,
         filingYear: filingYearOf(folded, filingYearRule),
       };
     };
@@ -846,38 +854,68 @@ type UnitedStatesDocketParts = {
   readonly number: string;
 };
 
-const originalDocketKey = (number: string): string =>
-  `${Number.parseInt(number, 10)} orig`;
-
+/** Roman part numerals run from one to thirty-nine. */
+const ROMAN_PART_NUMERAL_SOURCE = String.raw`(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})`;
+const OPTIONAL_US_DOCKET_PREFIX = `(?:${US_QUERY_DOCKET_PREFIX_SOURCE})?`;
 const USA_DOCKET_FORMS = [
   {
-    pattern: /^(?:no\.? ?)?(?<term>\d{2})-(?<number>\d{1,5})$/iu,
-    key: ({ number, term }: UnitedStatesDocketParts) => `${term}-${number}`,
+    pattern: new RegExp(
+      String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<term>\d{2})-(?<number>\d{1,5})$`,
+      "iu",
+    ),
     format: ({ number, term }: UnitedStatesDocketParts) =>
       `No. ${term}-${number}`,
   },
   {
-    pattern: /^(?:no\.? ?)?(?<term>\d{2})a(?<number>\d{1,5})$/iu,
-    key: ({ number, term }: UnitedStatesDocketParts) => `${term}a${number}`,
+    pattern: new RegExp(
+      String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<term>\d{2})a(?<number>\d{1,5})$`,
+      "iu",
+    ),
     format: ({ number, term }: UnitedStatesDocketParts) =>
       `No. ${term}A${number}`,
   },
   {
-    pattern: /^(?:no\.? ?)?(?<term>\d{2})o(?<number>\d{1,4})$/iu,
-    key: ({ number }: UnitedStatesDocketParts) => originalDocketKey(number),
+    pattern: new RegExp(
+      String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<term>\d{2})o(?<number>\d{1,4})$`,
+      "iu",
+    ),
     // Printed, as every original case is: an electronic family would key
     // apart from a printed member with a part after it.
     format: ({ number }: UnitedStatesDocketParts) =>
       `No. ${String(Number.parseInt(number, 10))}, Orig.`,
   },
   {
-    pattern: /^(?:no\.? ?)?(?<number>\d{1,4}),? orig(?:inal|\.)?$/iu,
-    key: ({ number }: UnitedStatesDocketParts) => originalDocketKey(number),
+    pattern: new RegExp(
+      String.raw`^${OPTIONAL_US_DOCKET_PREFIX}(?<number>\d{1,4}),? orig(?:inal|\.)?$`,
+      "iu",
+    ),
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}, Orig.`,
   },
   {
-    pattern: /^no\.? ?(?<number>\d{1,5})$/iu,
-    key: ({ number }: UnitedStatesDocketParts) => number,
+    pattern: new RegExp(
+      String.raw`^${US_QUERY_DOCKET_PREFIX_SOURCE}(?<number>\d{1,5})$`,
+      "iu",
+    ),
+    format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
+  },
+  {
+    pattern: new RegExp(
+      String.raw`^${US_QUERY_DOCKET_PREFIX_SOURCE}(?<number>(?=[^\s()]*\p{Nd})(?![^\s()]*\p{Nd}[-/,]${ROMAN_PART_NUMERAL_SOURCE}\.?$)[^\s()]+?)(?:\s*-?\s*\([^()]*\))*$`,
+      "iu",
+    ),
+    format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
+  },
+  {
+    // The bare court-prefixed form carries a two-digit year, a serial of at
+    // least three digits, and a second three-digit segment.
+    pattern: /^(?<number>[a-z]{1,2}\d{2}-\d{3,}-\d{3})$/iu,
+    format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
+  },
+  {
+    // The two-letter series with a separate two-digit year has fixed tail
+    // forms. Keep serial and office-code lengths as printed in the dockets.
+    pattern:
+      /^(?<number>[a-z]{2}-\d{2}-(?:\d{2}-\d{5}-[a-z]{2}|\d{4,5}-\d-[a-z]{3}|\d{4,5}-[a-z]{2,3}|\d{6}-[a-z]{3}|\d{5}[a-z]{3}))$/iu,
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
   },
 ] as const;
@@ -900,9 +938,9 @@ const unitedStatesDocketFormOf = (
   return panic("Accepted United States docket matches no declared form");
 };
 
-const canonicalUnitedStatesDocketKey = (folded: string): string => {
-  const { form, parts } = unitedStatesDocketFormOf(folded);
-  return form.key(parts).toLowerCase();
+const canonicalUnitedStatesDocketKey = (folded: string): string | null => {
+  const keys = normalizeUsDocketKeys(folded);
+  return keys.length === 1 ? (keys.at(0) ?? null) : null;
 };
 
 /**
@@ -1299,6 +1337,8 @@ const BRA_DOCKET_PATTERNS = [
   BR_CLASS_NUMBER_RE,
 ] as const;
 
+export const DECISION_DOCKET_GRAMMAR_UNAVAILABLE = { COE: null } as const;
+
 export const DECISION_DOCKET_GRAMMARS = {
   AUT: createDecisionDocketGrammar({
     filingYearRule: { type: "none-in-format" },
@@ -1379,7 +1419,10 @@ export const DECISION_DOCKET_GRAMMARS = {
   }),
 } as const satisfies {
   readonly [
-    TJurisdiction in CaseLawJurisdiction
+    TJurisdiction in Exclude<
+      CaseLawJurisdiction,
+      keyof typeof DECISION_DOCKET_GRAMMAR_UNAVAILABLE
+    >
   ]: DecisionDocketGrammarFor<TJurisdiction>;
 };
 
@@ -1436,13 +1479,6 @@ export const formatDecisionDocket = (docket: ParsedDecisionDocket): string =>
 /** Stable comparison form shared by all declared docket grammars. */
 export const canonicalDecisionDocket = (docket: ParsedDecisionDocket): string =>
   docket.canonical;
-
-/**
- * A Roman numeral from one to thirty-nine, the range publishers number a
- * ruling's parts or a docket's sibling documents in. Spelled out rather than
- * `[ivxl]+`, which would read a word made of those letters as a numeral.
- */
-const ROMAN_PART_NUMERAL_SOURCE = String.raw`(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})`;
 
 /**
  * What a publisher can leave glued to the end of a docket without changing

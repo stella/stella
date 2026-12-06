@@ -58,6 +58,7 @@ import type {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { sseResponse } from "@/api/lib/sse";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import {
   createTestHandlerContext,
   type TestHandlerContextOverrides,
@@ -210,6 +211,7 @@ export const createFirstSendHarness = async ({
     createRefRegistry: createChatRefRegistry,
     indexThread: async () => undefined,
     legislationDb,
+    titleCompletionDeps: cloudOnlyCompletionDeps,
     loadExternalMcpTools: async () => {
       const close = async () => undefined;
       return {
@@ -508,7 +510,7 @@ export const createFirstSendHarness = async ({
       call === undefined
         ? undefined
         : `${chatSafePromptText(call.systemSafe)}${call.systemUntrusted}`;
-    return { outcome, systemPrompt };
+    return { messageId: message.id, outcome, systemPrompt };
   };
 
   const setModel = async ({

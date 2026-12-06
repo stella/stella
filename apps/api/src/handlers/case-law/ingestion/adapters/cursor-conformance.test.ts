@@ -418,6 +418,12 @@ const ADAPTER_CONFORMANCE = {
     maxSteadyStateCursors: 4,
     maxSteadyStatePositions: 1,
   },
+  [ADAPTER_KEYS.COE_ECHR]: {
+    disposition: "exercised",
+    exhaustedSource: () => jsonResponse({ resultcount: 0, results: [] }),
+    maxSteadyStateCursors: 10,
+    maxSteadyStatePositions: 1,
+  },
   [ADAPTER_KEYS.UK_FCL]: {
     disposition: "exercised",
     exhaustedSource: () =>

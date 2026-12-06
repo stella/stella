@@ -1031,8 +1031,10 @@
       "Setup Bun for the desktop transport smoke",
       "Setup Rust",
       "Smoke native desktop transport against the local API contract",
+      "Smoke test native Activity capture",
       "Test",
-      "Test signer against the certificate store"
+      "Test signer against the certificate store",
+      "Verify crate environment readers"
     ],
     "steps": [
       "Cache Rust dependencies and build artifacts",

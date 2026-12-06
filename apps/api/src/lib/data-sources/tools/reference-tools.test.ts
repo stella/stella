@@ -11,6 +11,7 @@ import type { RegistryRequestObservation } from "@stll/business-registries/share
 import { Temporal } from "@stll/time";
 
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { toSafeId } from "@/api/lib/branded-types";
 import type { BusinessRegistryHit } from "@/api/lib/business-registries/dispatch";
 import type { DataSourceTool } from "@/api/lib/data-sources/contract";
 import { runDataSourceTool } from "@/api/lib/data-sources/run";
@@ -18,6 +19,8 @@ import type { FilledToolInput } from "@/api/lib/data-sources/run";
 import { createCzAresLookupTool } from "@/api/lib/data-sources/tools/cz-ares-lookup";
 import { createCzCnbRateTool } from "@/api/lib/data-sources/tools/cz-cnb-rate";
 import { createCzIsirProceedingsTool } from "@/api/lib/data-sources/tools/cz-isir-proceedings";
+
+const TEST_ORGANIZATION_ID = toSafeId<"organization">("org_1");
 
 // No network: every source answers from a fixture or a recorded shape.
 
@@ -34,6 +37,7 @@ const run = async (
     context: {
       permit: grantThirdPartyOutboundPermit(),
       observer,
+      organizationId: TEST_ORGANIZATION_ID,
       signal: new AbortController().signal,
     },
     now: NOW,

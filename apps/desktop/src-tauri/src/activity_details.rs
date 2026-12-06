@@ -371,20 +371,15 @@ fn read_window(
   app_identifier: &str,
   rules: &[ScopedExclusion],
 ) -> Option<WindowDetails> {
-  if owner == WindowOwner::PasswordManager {
-    return Some(WindowDetails::default());
-  }
-  #[cfg(target_os = "macos")]
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
   {
-    // A process id macOS cannot have names no window.
-    let Ok(process_id) = i32::try_from(process_id) else {
-      return Some(WindowDetails::default());
-    };
     // Only a browser's identifier can name a private window, so no other
-    // app's window pays for the extra read.
+    // app's window pays for the extra read. A password manager's window is
+    // never read.
     let mut privacy = CapturedWindowPrivacy::Ordinary;
-    let details = stella_desktop_macos::focused_window_details(
+    let details = stella_desktop_macos::capture_activity_window(
       process_id,
+      owner != WindowOwner::PasswordManager,
       owner == WindowOwner::Browser,
       |title, identifier| {
         privacy = window_privacy(owner, title, identifier, app_identifier, rules);
@@ -397,32 +392,6 @@ fn read_window(
       details.window_title,
       details.document,
       details.browser_host,
-    ))
-  }
-  #[cfg(target_os = "windows")]
-  {
-    // A Windows window has no identifier that names a private window, and
-    // UI Automation gives top-level browser windows none: the caption is
-    // all there is.
-    let Some(caption) = u32::try_from(process_id)
-      .ok()
-      .and_then(stella_desktop_macos::focused_window_title)
-    else {
-      return Some(WindowDetails::default());
-    };
-    let title = Some(caption.title.as_str());
-    let privacy = window_privacy(owner, title, None, app_identifier, rules);
-    let browser_host = (read_document_metadata
-      && owner == WindowOwner::Browser
-      && allows_metadata(owner, privacy, title))
-    .then(|| caption.browser_host())
-    .flatten();
-    Some(finish_capture(
-      owner,
-      privacy,
-      Some(caption.title),
-      None,
-      browser_host,
     ))
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]

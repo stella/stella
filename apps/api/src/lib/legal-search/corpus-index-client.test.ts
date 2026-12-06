@@ -4,6 +4,7 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { createTestState } from "@stll/test-state";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
@@ -69,6 +70,7 @@ import {
 } from "@/api/tests/helpers/corpus-projection-revisions";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
+const baseState = createTestState({ file: import.meta.path, config: envBase });
 const testFetchState = createTestFetch();
 
 // Pins the corpus-index HTTP request contract. The engine defaults search
@@ -105,7 +107,6 @@ const abortReason = (signal: AbortSignal): Error => {
 const originalFetch = globalThis.fetch;
 const originalQ09Endpoint = envBase.CORPUS_INDEX_Q09_ENDPOINT;
 const originalQ09SearchEndpoint = envBase.CORPUS_INDEX_Q09_SEARCH_ENDPOINT;
-const originalQ09IngestTopology = envBase.CORPUS_INDEX_Q09_INGEST_TOPOLOGY;
 
 /**
  * The host an endpoint names, read from the test environment rather than
@@ -157,11 +158,6 @@ beforeEach(() => {
 
 afterEach(() => {
   testFetchState.restore();
-  Object.assign(envBase, {
-    CORPUS_INDEX_Q09_ENDPOINT: originalQ09Endpoint,
-    CORPUS_INDEX_Q09_SEARCH_ENDPOINT: originalQ09SearchEndpoint,
-    CORPUS_INDEX_Q09_INGEST_TOPOLOGY: originalQ09IngestTopology,
-  });
 });
 
 test("a cluster without its endpoint pair reaches no host", async () => {
@@ -172,7 +168,7 @@ test("a cluster without its endpoint pair reaches no host", async () => {
       ingestTopologyEnv: "CORPUS_INDEX_Q09_INGEST_TOPOLOGY",
     },
   });
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: undefined,
     CORPUS_INDEX_Q09_SEARCH_ENDPOINT: undefined,
   });
@@ -193,7 +189,7 @@ test("a cluster without its endpoint pair reaches no host", async () => {
 
 test("q09 uses only its registered endpoint pair", async () => {
   responseBody = { num_hits: 0, hits: [], snippets: [] };
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
     CORPUS_INDEX_Q09_SEARCH_ENDPOINT: "http://localhost:7292",
   });
@@ -211,7 +207,7 @@ test("q09 uses only its registered endpoint pair", async () => {
 
 test("q09 search falls back to its mutation endpoint", async () => {
   responseBody = { num_hits: 0, hits: [], snippets: [] };
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
     CORPUS_INDEX_Q09_SEARCH_ENDPOINT: undefined,
   });
@@ -233,7 +229,7 @@ test("q09 mutations cannot leak onto its read endpoint", async () => {
     num_ingested_docs: 1,
     num_rejected_docs: 0,
   };
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
     CORPUS_INDEX_Q09_SEARCH_ENDPOINT: "http://localhost:7292",
   });
@@ -256,7 +252,7 @@ const finalCaseLawConfig = () =>
 
 test("config attestation distinguishes a missing immutable index", async () => {
   responseStatus = 404;
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
   });
 
@@ -305,7 +301,7 @@ test("config attestation accepts Quickwit-owned metadata and defaults", async ()
       retention: null,
     },
   };
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
   });
 
@@ -349,7 +345,7 @@ test("config attestation accepts a seven-day maturation as the engine reports it
         },
       },
     };
-    Object.assign(envBase, {
+    baseState.patchConfig({
       CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
     });
 
@@ -385,7 +381,7 @@ test("config attestation rejects text fast-field normalizer drift", async () => 
       },
     },
   };
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
   });
 
@@ -425,7 +421,7 @@ test("config attestation rejects semantic keys omitted from a manifest", async (
       },
     },
   };
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
   });
 
@@ -454,7 +450,7 @@ test("config attestation fails closed on physical mapping drift", async () => {
       doc_mapping: { ...config.doc_mapping, field_mappings: fieldMappings },
     },
   };
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
   });
 
@@ -491,7 +487,7 @@ test("config attestation rejects an extra physical field mapping", async () => {
       },
     },
   };
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
   });
 
@@ -1051,7 +1047,7 @@ test("a compatible partial receipt remains unknown", async () => {
 });
 
 test("ingest HTTP failures classify whether the batch was rejected", async () => {
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_ENDPOINT: "http://localhost:7291",
   });
   for (const [status, rejection] of [
@@ -2131,7 +2127,7 @@ const ingestOneDocument = async () =>
   });
 
 test("a queued ingest sends a single ingester's refusal again, still without a commit wait", async () => {
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "single_ingester",
   });
   answerIngestsWith([NO_SHARDS_ANSWER, EXACT_RECEIPT_ANSWER]);
@@ -2150,7 +2146,7 @@ test("a queued ingest sends a single ingester's refusal again, still without a c
 });
 
 test("behind remote ingesters the same answer is an unknown outcome, never sent again", async () => {
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "multi_ingester",
   });
   answerIngestsWith([NO_SHARDS_ANSWER]);
@@ -2168,7 +2164,7 @@ test("behind remote ingesters the same answer is an unknown outcome, never sent 
 });
 
 test("a 503 without the engine's reason is an unknown outcome under any topology", async () => {
-  Object.assign(envBase, {
+  baseState.patchConfig({
     CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "single_ingester",
   });
   answerIngestsWith([
@@ -2182,7 +2178,7 @@ test("a 503 without the engine's reason is an unknown outcome under any topology
 });
 
 test("an ingest without a stated topology is refused before it is sent", async () => {
-  Object.assign(envBase, { CORPUS_INDEX_Q09_INGEST_TOPOLOGY: undefined });
+  baseState.patchConfig({ CORPUS_INDEX_Q09_INGEST_TOPOLOGY: undefined });
   answerIngestsWith([EXACT_RECEIPT_ANSWER]);
 
   expect(String(await rejectionOf(ingestOneDocument()))).toContain(

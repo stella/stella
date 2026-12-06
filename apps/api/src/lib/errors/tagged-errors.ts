@@ -1,3 +1,4 @@
+// parser-output-unchanged: ConcurrentModificationError moves to the shared errors package with the same tag and payload.
 // parser-output-unchanged: AdapterFetchError moved to @stll/case-law-ingestion-core and re-exported unchanged; parsed records are identical.
 // parser-output-unchanged: registers typed error fingerprint dimensions without changing error payloads or parser results.
 // parser-output-unchanged: [pl-courts] ParseXmlError moved to its parser module; successful parser output is identical.
@@ -34,6 +35,7 @@ import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { declareFailureClass, declareFingerprintFields } from "@stll/errors";
 
 export { FetchBoundaryError } from "@stll/errors";
+export { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 export {
   AdapterFetchError,
   ingestionStopKindOf,
@@ -429,15 +431,24 @@ export class UnpersistableDecisionFieldError extends TaggedError(
 }> {}
 
 /**
- * The address named a member of a pack whose payload has been erased. The
- * bytes may still sit inside the pack until it is rewritten; no reader serves
- * them, and no reader degrades to another copy of them either.
+ * Why a packed member is not served: its payload was erased, or its status
+ * could not be read, so the read refuses it the same way until it can be.
+ */
+export type CorpusMemberRefusal = "erased" | "status-unread";
+
+/**
+ * The address named a member of a pack that is not served: its payload has
+ * been erased, or the read could not learn whether it has. The bytes may
+ * still sit inside the pack until it is rewritten; no reader serves them, and
+ * no reader degrades to another copy of them either. Only an erased member
+ * stays refused; an unread status may answer on the next read.
  */
 export class CorpusMemberTombstonedError extends TaggedError(
   "CorpusMemberTombstonedError",
 )<{
   message: string;
   location: string;
+  refusal: CorpusMemberRefusal;
 }> {}
 
 /**
@@ -581,6 +592,8 @@ export class AIGenerationCancelledError extends TaggedError(
   "AIGenerationCancelledError",
 )<{
   message: string;
+  /** The reason the caller's signal was aborted with. */
+  cause?: unknown;
 }> {
   static {
     declareFailureClass(this, "generation_cancelled");
@@ -630,13 +643,6 @@ export class DocumentTooLargeError extends TaggedError(
 )<{
   message: string;
   budgetBytes: number;
-}> {}
-
-/** Optimistic-lock failure inside a transaction. */
-export class ConcurrentModificationError extends TaggedError(
-  "ConcurrentModificationError",
-)<{
-  message: string;
 }> {}
 
 /**

@@ -11,6 +11,8 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
+import type { ServerAnalyticsCaptureParams } from "@/api/lib/analytics/server-analytics";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   suggestTemplateFields,
@@ -66,7 +68,7 @@ describe("suggestTemplateFields", () => {
 
 describe("suggestTemplateFieldsOrEmpty", () => {
   test("degrades to [] and captures the failure instead of rejecting", async () => {
-    const captured: unknown[] = [];
+    const captured: ServerAnalyticsCaptureParams[] = [];
     const aiAnalytics = createTanStackAIAnalyticsCallbacks({
       dataClass: "customer",
       analytics: {
@@ -94,9 +96,19 @@ describe("suggestTemplateFieldsOrEmpty", () => {
     });
 
     expect(suggestions).toEqual({ status: "failed" });
-    // One standard $ai_generation failure record plus one internal failed
-    // event; the point pinned here is that the failure was captured rather
-    // than thrown.
-    expect(captured).toHaveLength(2);
+    // The failure was captured rather than thrown: its request ended failed
+    // before any model call, so it records its failure and no call.
+    expect(
+      captured.map((params) =>
+        params.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+          ? { event: params.event, origin: params.properties.failure_origin }
+          : { event: params.event },
+      ),
+    ).toEqual([
+      {
+        event: SERVER_ANALYTICS_EVENTS.aiGenerationFailed,
+        origin: "outside_run",
+      },
+    ]);
   });
 });

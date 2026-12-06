@@ -50,9 +50,10 @@ type OrganizationMember = {
   user: { email: string; image: string | null; name: string };
 };
 type Organization = { members: OrganizationMember[] } | null;
+type Role = "view" | "cowork";
 type Shares = {
-  participants: { userId: string; name: string; email: string }[];
-  matterShare: { workspaceId: string } | null;
+  participants: { userId: string; name: string; email: string; role: Role }[];
+  matterShare: { workspaceId: string; role: Role } | null;
 };
 
 const NO_SHARES: Shares = { participants: [], matterShare: null };
@@ -62,6 +63,7 @@ const SHARED_WITH_ASSOCIATE: Shares = {
       userId: ASSOCIATE.userId,
       name: ASSOCIATE.user.name,
       email: ASSOCIATE.user.email,
+      role: "view",
     },
   ],
   matterShare: null,
@@ -158,7 +160,7 @@ describe("first share", () => {
     expect(
       isPrivateThread({
         participants: [],
-        matterShare: { workspaceId: "matter-1" },
+        matterShare: { workspaceId: "matter-1", role: "view" },
       }),
     ).toBe(false);
   });
@@ -174,20 +176,22 @@ describe("access rows", () => {
             userId: PARALEGAL.userId,
             name: PARALEGAL.user.name,
             email: PARALEGAL.user.email,
+            role: "cowork",
           },
         ],
-        matterShare: { workspaceId: "matter-1" },
+        matterShare: { workspaceId: "matter-1", role: "view" },
       },
       [OWNER, ASSOCIATE, PARALEGAL],
     );
     expect(rows).toEqual([
-      { type: "matter", workspaceId: "matter-1" },
+      { type: "matter", workspaceId: "matter-1", role: "view" },
       {
         type: "member",
         userId: ASSOCIATE.userId,
         name: ASSOCIATE.user.name,
         email: ASSOCIATE.user.email,
         image: ASSOCIATE.user.image,
+        role: "view",
       },
       {
         type: "member",
@@ -195,6 +199,7 @@ describe("access rows", () => {
         name: PARALEGAL.user.name,
         email: PARALEGAL.user.email,
         image: null,
+        role: "cowork",
       },
     ]);
   });

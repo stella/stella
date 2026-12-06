@@ -92,6 +92,13 @@ import {
 } from "@/api/lib/templates/configure-field-input";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
 import {
+  freshLibraryUseOperationKey,
+  libraryUseOperationKey,
+  recordLibraryUses,
+  recordLibraryUsesAfterCommit,
+  templateUse,
+} from "@/api/lib/templates/library-usage/record";
+import {
   recordTemplateExecution,
   recordTemplateFill,
   recordTemplateUse,
@@ -1139,11 +1146,13 @@ const admitTemplateFillAi = ({
 
 const deliverFilledTemplateDocx = async ({
   context,
+  templateId,
   filled,
   completionStatus,
   includeText,
 }: {
   context: AuthorizedMcpRequestContext;
+  templateId: SafeId<"template">;
   filled: FilledTemplateWithText;
   completionStatus: "complete" | "partial";
   includeText: boolean | undefined;
@@ -1182,6 +1191,14 @@ const deliverFilledTemplateDocx = async ({
       "mcp.handleFillTemplateTool.storeFileDelivery",
     );
   }
+  // A DOCX delivered to the agent is the template's use; a text preview is a
+  // draft and is not counted.
+  await recordLibraryUsesAfterCommit({
+    safeDb: context.safeDb,
+    organizationId: context.organizationId,
+    userId: context.userId,
+    uses: [templateUse(templateId, freshLibraryUseOperationKey("download"))],
+  });
   return toolDataResult(
     projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA.options[0], {
       completionStatus,
@@ -1359,6 +1376,7 @@ const handleFillTemplateTool: McpToolHandler<
   if (parsed.output.output_mode === "docx") {
     return await deliverFilledTemplateDocx({
       context,
+      templateId: brandPersistedTemplateId(parsed.output.template_id),
       filled,
       completionStatus: completion.completionStatus,
       includeText: parsed.output.include_text,
@@ -1863,6 +1881,19 @@ const handleSaveFilledTemplateTool: McpToolHandler<
       requestFingerprint,
       claimToken,
       result,
+    });
+    // The written version names the operation, so a replay under the same
+    // idempotency key, which returns the stored receipt, counts nothing new.
+    await recordLibraryUses({
+      tx,
+      organizationId: context.organizationId,
+      userId: context.userId,
+      uses: [
+        templateUse(
+          templateId,
+          libraryUseOperationKey("entity-version", result.entityVersionId),
+        ),
+      ],
     });
   };
   const persistence = await Result.tryPromise({

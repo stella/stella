@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
@@ -10,6 +11,10 @@ import {
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
+import {
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+} from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 
 import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
@@ -76,7 +81,7 @@ const responseWithText = (text: string): CaseLawSearchAnswer => {
     matchedTerms: [],
     missingTerms: [],
     createdAt: text,
-  } as const satisfies SearchResponse["hits"][number];
+  } as const satisfies CaseLawSearchAnswer["hits"][number];
   return {
     hits: Array.from({ length: 2 }, () => hit),
     facets: {
@@ -165,7 +170,7 @@ test("case-law search caps a complete page envelope before serialization", () =>
             text: "😀".repeat(1000),
             truncated: false,
           },
-        }) as const satisfies SearchResponse["hits"][number],
+        }) as const satisfies CaseLawSearchAnswer["hits"][number],
     ),
   });
   expect(response.hits).toHaveLength(LIMITS.caseLawSearchPageSizeMax);
@@ -284,4 +289,94 @@ test("search responses project declared fields without arbitrary row metadata", 
   expect(response.hits.every((hit) => !Object.hasOwn(hit, "metadata"))).toBe(
     true,
   );
+});
+
+test("a search hit lists the shown identifiers and counts the rest", () => {
+  const fixture = responseWithText("text");
+  const [hit] = fixture.hits;
+  if (hit === undefined) {
+    throw new Error("fixture has a hit");
+  }
+  const docket = Array.from({ length: 40 }, (_, index) => ({
+    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    value: `12-${String(100 + index)}`,
+  }));
+  const reporter = {
+    type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+    value: "999 F.4th 999",
+  };
+  const ecli = {
+    type: DECISION_IDENTIFIER_TYPES.ECLI,
+    value: "ECLI:US:WO:2026:999",
+  };
+
+  const [many, one] = projectCaseLawSearchResponse({
+    ...fixture,
+    hits: [
+      {
+        ...hit,
+        caseNumber: reporter.value,
+        caseNumberType: reporter.type,
+        identifiers: [
+          docket.at(0) ?? panic("fixture has case numbers"),
+          ...docket.slice(1),
+          ecli,
+          reporter,
+        ],
+      },
+      hit,
+    ],
+  }).hits;
+
+  expect(many?.identifiers).toEqual([
+    reporter,
+    ecli,
+    ...docket.slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 2),
+  ]);
+  expect(many?.identifiersOmitted).toBe(
+    docket.length + 2 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  );
+  expect(many?.identifiersOmittedByType).toEqual({
+    [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]:
+      docket.length + 2 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  });
+  expect(one?.identifiers).toEqual(hit.identifiers);
+  expect(one?.identifiersOmitted).toBe(0);
+});
+
+test("the hard identifier cap counts omitted citations and dockets separately", () => {
+  const fixture = responseWithText("text");
+  const hit = fixture.hits.at(0) ?? panic("fixture has a hit");
+  const primary = {
+    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    value: "12-000(L)",
+  };
+  const otherDocket = { ...primary, value: "12-000(CON)" };
+  const citations = Array.from({ length: 33 }, (_, index) => ({
+    type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+    value: `999 F.4th ${String(100 + index)}`,
+  }));
+
+  const response = projectCaseLawSearchResponse({
+    ...fixture,
+    hits: [
+      {
+        ...hit,
+        caseNumber: primary.value,
+        caseNumberType: primary.type,
+        identifiers: [otherDocket, primary, ...citations],
+      },
+    ],
+  });
+  expect(response.hits.at(0)).toMatchObject({
+    identifiers: [
+      primary,
+      ...citations.slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 1),
+    ],
+    identifiersOmitted: 3,
+    identifiersOmittedByType: {
+      [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: 1,
+      [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]: 2,
+    },
+  });
 });

@@ -22,6 +22,7 @@
   "scripts/ownership-types.ts",
   "scripts/ownership.ts",
   "scripts/ownership/*.ts",
+  "scripts/oxlint-ignore-patterns.ts",
   "scripts/parse-memo.ts",
   "scripts/provider-client-modules.ts",
   "scripts/ratchet.ts",

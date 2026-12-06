@@ -13,9 +13,10 @@
  * cheap; that gate is what makes the cadence weekly, and it is the reason a
  * deployment neither loses a cycle nor re-asks every publisher on boot.
  *
- * A probe that yields no usable number records NOTHING. The stored total is
- * the last figure a publisher actually stated, and a failed probe is not
- * evidence that it changed.
+ * A probe that yields no usable number leaves the stored total as it is:
+ * the total is the last figure a publisher actually stated, and a failed
+ * probe is not evidence that it changed. The failure itself is recorded
+ * beside it, so a total that can no longer be read says since when.
  *
  * Kept free of the runner's DB, env and process imports so the gate and the
  * pacing can be exercised on their own.
@@ -23,13 +24,20 @@
 
 import { panic } from "better-result";
 
+import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import { readingOfSourceTotal } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type {
   SourceAdapter,
   SourceTotalBasis,
   SourceTotalCount,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { publisherRefusalHoldUntil } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
-import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
+import type {
+  SourceReportedTotal,
+  SourceTotalProbeLease,
+} from "@/api/handlers/case-law/ingestion/source-totals";
 import { errorTag } from "@/api/lib/errors/error-tag";
 
 import { DRAIN_CHECK_SLICE_MS } from "./sk-document-drain";
@@ -78,14 +86,61 @@ export type RecordSourceTotalOptions = {
   basis: SourceTotalBasis;
 };
 
+export type RecordUnreadableTotalOptions = {
+  adapterKey: string;
+  at: Date;
+  errorTag: string;
+};
+
+type Probe = () => Promise<SourceTotalCount>;
+
+type HeldProbeOptions = {
+  now: () => number;
+  probe: Probe;
+  withLease: (
+    work: (lease: SourceTotalProbeLease) => Promise<SourceTotalCount | null>,
+  ) => Promise<SourceTotalCount | null>;
+};
+
+export const probeSourceTotalUnderPublisherHold = async ({
+  now,
+  probe,
+  withLease,
+}: HeldProbeOptions): Promise<SourceTotalCount | null> =>
+  await withLease(async ({ beforeRemoteEffect, config, extendHold }) => {
+    if (publisherRefusalHoldUntil(config, now()) !== undefined) {
+      return null;
+    }
+    return await beforeRemoteEffect(async () => {
+      try {
+        return await probe();
+      } catch (error) {
+        if (
+          ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+        ) {
+          await extendHold(error, now());
+        }
+        throw error;
+      }
+    });
+  });
+
 export type SourceTotalPollOptions = {
   adapters: readonly SourceAdapter[];
   /** Stops the sweep without abandoning the probe already in flight. */
   isDraining: () => boolean;
   now: () => number;
+  /** Null defers the probe without recording an ask. */
+  probeHeldTotal: (
+    adapterKey: SourceAdapter["key"],
+    minimumHoldMs: number,
+    probe: Probe,
+  ) => Promise<SourceTotalCount | null>;
   readTotals: () => Promise<readonly SourceReportedTotal[]>;
   /** Records one total; false when no source carries the adapter key. */
   recordTotal: (options: RecordSourceTotalOptions) => Promise<boolean>;
+  /** Records that the publisher's total could not be read. */
+  recordUnreadable: (options: RecordUnreadableTotalOptions) => Promise<void>;
   /** Receives the tallies of a sweep that asked somebody. */
   report: (summary: SourceTotalPollSummary) => void;
   sleep: (ms: number) => Promise<void>;
@@ -93,48 +148,110 @@ export type SourceTotalPollOptions = {
 };
 
 type ProbedSourceTotal = {
+  type: "probed";
   adapter: SourceAdapter;
   count: SourceTotalCount;
+  /**
+   * When this publisher answered: it dates the figure and orders the read
+   * against others, so a fast answer is not dated by the slowest probe.
+   */
+  answeredAt: Date;
 };
 
 type SettledSourceTotal = {
-  outcome: SourceTotalPollOutcome;
+  outcome: SourceTotalPollOutcome | null;
   errorTag: string | undefined;
 };
 
 type ProbeSourceTotalOptions = {
   adapter: SourceAdapter;
+  probeHeldTotal: SourceTotalPollOptions["probeHeldTotal"];
+  markAsked: () => void;
   timeoutMs: number;
+  now: () => number;
 };
+
+type SourceTotalProbeResult =
+  ProbedSourceTotal | { type: "admission-failed"; errorTag: string } | null;
 
 /**
  * One probe against one publisher.
  *
  * The adapter classifies its own answer, so a publisher that states no total
- * and a request that broke arrive here already apart; a throw is this probe's
- * own failure and joins the second.
+ * and a request that broke arrive here already apart. Admission can fail
+ * before the publisher is asked, and leaves its probe due.
  */
 const probeSourceTotal = async ({
   adapter,
+  markAsked,
+  probeHeldTotal,
   timeoutMs,
-}: ProbeSourceTotalOptions): Promise<ProbedSourceTotal> => {
+  now,
+}: ProbeSourceTotalOptions): Promise<SourceTotalProbeResult> => {
+  const probeState: { answeredAt?: Date } = {};
+  const ask = async () => {
+    markAsked();
+    try {
+      return await adapter.getTotalCount(AbortSignal.timeout(timeoutMs));
+    } finally {
+      probeState.answeredAt = new Date(now());
+    }
+  };
+  const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
+  let count: SourceTotalCount | null;
   try {
-    return {
-      adapter,
-      count: await adapter.getTotalCount(AbortSignal.timeout(timeoutMs)),
-    };
+    count =
+      minimumHoldMs === undefined
+        ? await ask()
+        : await probeHeldTotal(adapter.key, minimumHoldMs, ask);
   } catch (error) {
-    return {
-      adapter,
-      count: { type: "probe-failed", errorTag: errorTag(error) },
-    };
+    const tag = errorTag(error);
+    if (probeState.answeredAt === undefined) {
+      return { type: "admission-failed", errorTag: tag };
+    }
+    count = { type: "probe-failed", errorTag: tag };
   }
+  return count === null
+    ? null
+    : {
+        type: "probed",
+        adapter,
+        count,
+        answeredAt:
+          probeState.answeredAt ?? panic("Source total probe did not ask"),
+      };
 };
 
 type RecordProbedTotalOptions = {
-  asOf: Date;
   probed: ProbedSourceTotal;
   recordTotal: (options: RecordSourceTotalOptions) => Promise<boolean>;
+  recordUnreadable: (options: RecordUnreadableTotalOptions) => Promise<void>;
+};
+
+/**
+ * Record a read that yielded no usable number. Its own failure is the
+ * probe's outcome too, and must not escape for the same reason the total's
+ * may not.
+ */
+const recordUnreadableTotal = async ({
+  adapterKey,
+  at,
+  errorTag: tag,
+  recordUnreadable,
+}: RecordUnreadableTotalOptions &
+  Pick<
+    RecordProbedTotalOptions,
+    "recordUnreadable"
+  >): Promise<SettledSourceTotal> => {
+  try {
+    await recordUnreadable({ adapterKey, at, errorTag: tag });
+    return { outcome: SOURCE_TOTAL_POLL_OUTCOME.FAILED, errorTag: tag };
+  } catch (error) {
+    return {
+      outcome: SOURCE_TOTAL_POLL_OUTCOME.FAILED,
+      errorTag: errorTag(error),
+    };
+  }
 };
 
 /**
@@ -144,32 +261,34 @@ type RecordProbedTotalOptions = {
  * a throw would lose the result of every other source in the sweep.
  */
 const recordProbedTotal = async ({
-  asOf,
-  probed: { adapter, count },
+  probed: { adapter, count, answeredAt: asOf },
   recordTotal,
+  recordUnreadable,
 }: RecordProbedTotalOptions): Promise<SettledSourceTotal> => {
-  switch (count.type) {
-    case "no-count-endpoint": {
+  const reading = readingOfSourceTotal({ adapterKey: adapter.key, count });
+  switch (reading.type) {
+    case "no-count": {
       return {
         outcome: SOURCE_TOTAL_POLL_OUTCOME.NO_COUNT,
         errorTag: undefined,
       };
     }
-    case "probe-failed": {
-      return {
-        outcome: SOURCE_TOTAL_POLL_OUTCOME.FAILED,
-        errorTag: count.errorTag,
-      };
+    case "unreadable": {
+      return await recordUnreadableTotal({
+        adapterKey: adapter.key,
+        at: asOf,
+        errorTag: reading.errorTag,
+        recordUnreadable,
+      });
     }
-    case "count": {
+    case "total": {
       try {
         const applied = await recordTotal({
           adapterKey: adapter.key,
           asOf,
-          total: count.total,
-          basis: count.basis,
+          total: reading.total,
+          basis: reading.basis,
         });
-
         // An adapter the sources table does not carry is registry drift: the
         // number is unattributable, so it is counted and reported rather
         // than dropped.
@@ -187,8 +306,10 @@ const recordProbedTotal = async ({
       }
     }
     default: {
-      count satisfies never;
-      return panic(`unhandled source-total answer: ${JSON.stringify(count)}`);
+      reading satisfies never;
+      return panic(
+        `unhandled source-total reading: ${JSON.stringify(reading)}`,
+      );
     }
   }
 };
@@ -207,8 +328,10 @@ const sweepSourceTotals = async ({
   askedAt,
   isDraining,
   now,
+  probeHeldTotal,
   readTotals,
   recordTotal,
+  recordUnreadable,
   timing,
 }: SweepOptions): Promise<SourceTotalPollSummary | null> => {
   let totals: readonly SourceReportedTotal[];
@@ -235,44 +358,56 @@ const sweepSourceTotals = async ({
     return null;
   }
 
-  // Recorded before the probes, not after: a source that answers nothing has
-  // still been asked, and that is what the next gate must see.
-  for (const { key } of due) {
-    askedAt.set(key, askedAtSweepStart);
-  }
-
   // One request per publisher, each a different host, so the sweep runs them
   // together rather than serializing behind the slowest count.
-  const probed = await Promise.all(
-    due.map(
-      async (adapter) =>
-        await probeSourceTotal({ adapter, timeoutMs: timing.probeTimeoutMs }),
-    ),
-  );
+  const probed = (
+    await Promise.all(
+      due.map(
+        async (adapter) =>
+          await probeSourceTotal({
+            adapter,
+            markAsked: () => {
+              askedAt.set(adapter.key, askedAtSweepStart);
+            },
+            probeHeldTotal,
+            timeoutMs: timing.probeTimeoutMs,
+            now,
+          }),
+      ),
+    )
+  ).filter((probe) => probe !== null);
 
   // A drain stops the sweep before it writes rather than part-way through
   // it: a run that was cut short states nothing about the totals it read.
-  if (isDraining()) {
+  if (probed.length === 0 || isDraining()) {
     return null;
   }
 
-  const asOf = new Date(now());
   const settled = await Promise.all(
-    probed.map(
-      async (probe) =>
-        await recordProbedTotal({ asOf, probed: probe, recordTotal }),
+    probed.map(async (probe) =>
+      probe.type === "admission-failed"
+        ? { outcome: null, errorTag: probe.errorTag }
+        : await recordProbedTotal({
+            probed: probe,
+            recordTotal,
+            recordUnreadable,
+          }),
     ),
   );
 
   let lastErrorTag: string | undefined;
-  for (const settledTotal of settled) {
-    if (settledTotal.errorTag !== undefined) {
-      lastErrorTag = settledTotal.errorTag;
+  const outcomes: SourceTotalPollOutcome[] = [];
+  for (const { outcome, errorTag: tag } of settled) {
+    if (outcome !== null) {
+      outcomes.push(outcome);
+    }
+    if (tag !== undefined) {
+      lastErrorTag = tag;
     }
   }
 
   return {
-    ...tallySourceTotalPollOutcomes(settled.map(({ outcome }) => outcome)),
+    ...tallySourceTotalPollOutcomes(outcomes),
     lastErrorTag,
   };
 };
@@ -289,8 +424,10 @@ export const runSourceTotalPoll = async ({
   adapters,
   isDraining,
   now,
+  probeHeldTotal,
   readTotals,
   recordTotal,
+  recordUnreadable,
   report,
   sleep,
   timing,
@@ -305,8 +442,10 @@ export const runSourceTotalPoll = async ({
       askedAt,
       isDraining,
       now,
+      probeHeldTotal,
       readTotals,
       recordTotal,
+      recordUnreadable,
       timing,
     });
     if (summary !== null) {

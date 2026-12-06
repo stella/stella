@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
 import type { ChatThreadAccess } from "@stll/api-contract/chat-thread-shares";
 import { BidiText } from "@stll/ui/bidi-text";
 import { BreadcrumbItem, BreadcrumbPage } from "@stll/ui/breadcrumb";
@@ -16,7 +17,6 @@ import {
   groupedChatThreadsOptions,
   mergeGroupedChatThreadPages,
 } from "@/features/chat/queries";
-import { readerAccessOf } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";

@@ -475,6 +475,7 @@
       "aiUnknown": "Tehisintellekti taotlus nurjus. Proovige uuesti.",
       "alreadyOrganizationMember": "See inimene on juba selle organisatsiooni liige.",
       "browserSiteGrantLimitReached": "Lubada saab kuni 100 veebisaiti. Eemalda kõigepealt üks jaotises Seaded, Ühendused.",
+      "chatQueueSenderFull": "Selles vestluses ootab juba nii palju teie sõnumeid, kui ühel inimesel olla saab. Oodake, kuni mõni on saadetud.",
       "chatShareAlreadyParticipant": "See vestlus on selle inimesega juba jagatud.",
       "chatShareCoworkUnavailableForLocalRun": "See vestlus töötab arvutis, seega saab seda jagada ainult lugemiseks. Koos töötamiseks käivitage see pilves.",
       "chatShareInviteeIsOwner": "See vestlus kuulub juba teile. Valige kolleeg, kellega seda jagada.",
@@ -488,6 +489,7 @@
       "chatShareNotSharedWithMatter": "See vestlus ei ole enam oma toimikuga jagatud.",
       "chatShareOwnerOnly": "Seda saab teha ainult selle vestluse omanik.",
       "chatShareScopeLocked": "See sõnum tooks vestlusse toimikuid, mida keegi vestluses osalejatest avada ei saa. Paluge omanikul ta vestlusest eemaldada või jätkake oma vestluses.",
+      "chatShareScopeLockedMatters": "Kõik selles vestluses ei saa avada: {matters}. Paluge omanikul eemaldada vestlusest need, kes neid avada ei saa, või jätkake oma vestluses.",
       "chatShareThreadHasNoMatter": "See vestlus ei kuulu ühtegi toimikusse, seega ei saa seda toimikuga jagada. Jagage seda hoopis konkreetsete kolleegidega.",
       "chatShareTurnRunning": "Selles vestluses on vastus veel pooleli. Jagage seda, kui vastus on valmis.",
       "chatShareViewOnly": "Saate seda vestlust lugeda, kuid mitte sinna sõnumeid saata. Jätkake oma vestluses või paluge omanikul lubada teil kaasa töötada.",
@@ -756,6 +758,8 @@
     "registryCredentialUserAgentHint": "Sisestage organisatsiooni nimi ja kontaktmeil. Andmed salvestatakse turvaliselt kõigile teie organisatsioonis.",
     "registryDetails": {
       "enrichmentUnavailable": "Äriregistri andmed pole ajutiselt saadaval",
+      "informationalExtract": "Register avaldab selle väljavõtte üksnes teavitamise eesmärgil; see ei ole ametlik dokument.",
+      "licenceNumber": "Litsentsi number",
       "tradeLicence": "Tegevusluba",
       "tradeLicencesAbsent": "ARESi andmetes pole ühtegi tegevusluba.",
       "tradeRegisterUnavailable": "Tegevuslubade registri andmed pole ajutiselt kättesaadavad."

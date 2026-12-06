@@ -475,6 +475,7 @@
       "aiUnknown": "Żądanie AI nie powiodło się. Spróbuj ponownie.",
       "alreadyOrganizationMember": "Ta osoba jest już członkiem tej organizacji.",
       "browserSiteGrantLimitReached": "Możesz zezwolić na najwyżej 100 stron. Najpierw usuń jedną w Ustawieniach, w sekcji Połączenia.",
+      "chatQueueSenderFull": "W tym czacie czeka już tyle Twoich wiadomości, ile może mieć jedna osoba. Poczekaj, aż część zostanie wysłana.",
       "chatShareAlreadyParticipant": "Ten czat jest już udostępniony tej osobie.",
       "chatShareCoworkUnavailableForLocalRun": "Ten czat działa na komputerze, więc można go udostępnić tylko do odczytu. Uruchom go w chmurze, aby współpracować w nim razem.",
       "chatShareInviteeIsOwner": "Ten czat już należy do Ciebie. Wybierz współpracownika, któremu chcesz go udostępnić.",
@@ -488,6 +489,7 @@
       "chatShareNotSharedWithMatter": "Ten czat nie jest już udostępniony swojej sprawie.",
       "chatShareOwnerOnly": "Tylko właściciel tego czatu może to zrobić.",
       "chatShareScopeLocked": "Ta wiadomość wniosłaby sprawy, których ktoś w tym czacie nie może otworzyć. Poproś właściciela, aby usunął tę osobę z czatu, albo kontynuuj we własnym czacie.",
+      "chatShareScopeLockedMatters": "Nie wszyscy w tym czacie mogą otworzyć: {matters}. Poproś właściciela, aby usunął z czatu osoby, które nie mogą ich otworzyć, albo kontynuuj we własnym czacie.",
       "chatShareThreadHasNoMatter": "Ten czat nie należy do żadnej sprawy, więc nie można go udostępnić sprawie. Udostępnij go wybranym współpracownikom.",
       "chatShareTurnRunning": "W tym czacie wciąż trwa odpowiedź. Udostępnij go, gdy się zakończy.",
       "chatShareViewOnly": "Możesz czytać ten czat, ale nie możesz w nim pisać. Kontynuuj we własnym czacie albo poproś właściciela o współpracę.",
@@ -756,6 +758,8 @@
     "registryCredentialUserAgentHint": "Podaj nazwę organizacji i kontaktowy adres e-mail. Dane zostaną bezpiecznie zapisane dla wszystkich osób w organizacji.",
     "registryDetails": {
       "enrichmentUnavailable": "Dane z rejestru przedsiębiorstw są tymczasowo niedostępne",
+      "informationalExtract": "Rejestr publikuje ten wyciąg wyłącznie informacyjnie; nie jest to dokument urzędowy.",
+      "licenceNumber": "Numer licencji",
       "tradeLicence": "Uprawnienie do prowadzenia działalności",
       "tradeLicencesAbsent": "ARES nie wykazuje żadnych uprawnień do prowadzenia działalności.",
       "tradeRegisterUnavailable": "Dane z rejestru uprawnień do prowadzenia działalności są tymczasowo niedostępne."

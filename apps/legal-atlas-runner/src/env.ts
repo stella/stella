@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { readAdapterActivation } from "@stll/case-law-ingestion-core/adapter-manifest";
+
 type IntegerEnvOptions = {
   name: string;
   fallback: number;
@@ -55,7 +57,7 @@ const readBooleanEnv = ({ name, fallback }: BooleanEnvOptions): boolean => {
 };
 
 export const LEGAL_ATLAS_RUNNER_ENV = {
-  disabledAdapters: Bun.env["DISABLED_ADAPTERS"] ?? "",
+  adapterActivation: readAdapterActivation(Bun.env),
   maxConcurrentDbWrites: readIntegerEnv({
     name: "MAX_CONCURRENT_DB_WRITES",
     fallback: 2,

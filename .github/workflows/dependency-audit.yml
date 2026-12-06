@@ -38,7 +38,7 @@ jobs:
       # Pull requests and merge groups audit their changed resolutions in
       # ci.yml; this workflow audits the whole lockfile on main.
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -161,7 +161,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           bun-version-file: "package.json"
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -206,7 +206,7 @@ jobs:
       - name: Open one remediation
         id: signed-commit
         if: steps.decision.outputs.outcome == 'write'
-        uses: stella/.github/.github/actions/signed-commit@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/.github/actions/signed-commit@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: refresh-pr

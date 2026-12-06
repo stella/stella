@@ -74,6 +74,7 @@ const createBlankTemplateHandler = async function* ({
     fileName,
     categoryId,
     recordAuditEvent,
+    style: { kind: "built_in_style" },
   });
 };
 

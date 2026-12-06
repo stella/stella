@@ -9,10 +9,12 @@
  *
  * Runs in the Postgres job; skipped elsewhere.
  */
+import { panic } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { DOCKET_IDENTITY_FIXTURE_NUMBER_MAX } from "@stll/api-contract/decision-docket-identity.fixtures";
+import { storedDecisionReferenceIntent } from "@stll/api-contract/decision-query-intent";
 
 import { stellaPublicLawReader } from "@/api/db/rls";
 import {
@@ -20,6 +22,8 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { findDecisionIdsByIdentity } from "@/api/handlers/case-law/decisions/search";
+import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -72,6 +76,44 @@ if (!databaseUrl || !runPostgresTests) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
     const caseLawDb = readAsPublicReader as unknown as CaseLawPublicReadDb;
 
+    const grammarRows = docketGrammarFamilyDecisionRows(
+      grammarScenario,
+      sourceId,
+    );
+    const czechTemplate =
+      grammarRows.find(({ country }) => country === "CZE") ??
+      panic("Missing Czech docket seed");
+    const usTemplate =
+      grammarRows.find(({ country }) => country === "USA") ??
+      panic("Missing US docket seed");
+    const legacyCzechRows = ["4 Tdo 1323/2020.", "36 Co 52,53/2023"].map(
+      (caseNumber) => {
+        const id = createSafeId<"caseLawDecision">();
+        return {
+          ...czechTemplate,
+          id,
+          caseNumber,
+          citationKey: citationKeyOf(caseNumber),
+          docketFamilyKey: null,
+          sourceDocumentId: id,
+          languageGroupKey: id,
+        };
+      },
+    );
+    const sharedBareDocket = "29-54731";
+    const sharedDocketRows = [usTemplate, czechTemplate].map((template) => {
+      const id = createSafeId<"caseLawDecision">();
+      return {
+        ...template,
+        id,
+        caseNumber: sharedBareDocket,
+        citationKey: citationKeyOf(sharedBareDocket),
+        docketFamilyKey: null,
+        sourceDocumentId: id,
+        languageGroupKey: id,
+      };
+    });
+
     beforeAll(async () => {
       await db.insert(caseLawSources).values(
         caseLawSourceRow({
@@ -90,11 +132,40 @@ if (!databaseUrl || !runPostgresTests) {
       await db
         .insert(caseLawDecisionIdentifiers)
         .values(docketFamilyIdentifierRows(scenario));
+      await db
+        .insert(caseLawDecisions)
+        .values([...legacyCzechRows, ...sharedDocketRows]);
     });
 
     // The decisions and their identifiers go with their source.
     cleanUp(async () => {
       await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+    });
+
+    test.each(legacyCzechRows.map((row) => [row.caseNumber, row.id] as const))(
+      "unscoped lookup of %s reaches its Czech legacy key",
+      async (spelling, id) => {
+        expect(
+          await findDecisionIdsByIdentity({
+            caseLawDb,
+            country: undefined,
+            identity: storedDecisionReferenceIntent(spelling),
+          }),
+        ).toContain(id);
+      },
+    );
+
+    test("a US alias cannot admit a row in another jurisdiction", async () => {
+      const usRow =
+        sharedDocketRows.find(({ country }) => country === "USA") ??
+        panic("Missing US docket seed");
+      expect(
+        await findDecisionIdsByIdentity({
+          caseLawDb,
+          country: undefined,
+          identity: storedDecisionReferenceIntent(`No. ${sharedBareDocket}`),
+        }),
+      ).toEqual([usRow.id]);
     });
 
     describeDocketFamilyIdentity(() => ({

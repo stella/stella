@@ -31,7 +31,9 @@ import { Result } from "better-result";
 
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
+import { corpusStorageMode } from "@/api/env-base";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
+import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { refreshCorpusS3 } from "@/api/lib/s3";
 
@@ -54,6 +56,7 @@ export const prepareCorpusReads = async (): Promise<void> => {
 export const readRowAst = async (
   row: DecisionAnalysisRow,
   tombstones: CorpusTombstoneReader,
+  storageMode: CorpusStorageMode = corpusStorageMode(),
 ): Promise<DocumentAst | null> => {
   const ast = await Result.tryPromise(
     async () =>
@@ -64,7 +67,7 @@ export const readRowAst = async (
           documentAst: row.documentAst,
           id: row.id,
         },
-        tombstones,
+        { storageMode, readTombstones: tombstones },
       ),
   );
   return Result.isOk(ast) ? ast.value : null;

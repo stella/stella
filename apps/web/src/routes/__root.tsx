@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -14,12 +14,14 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
+import { createIsomorphicFn } from "@tanstack/react-start";
 import { panic } from "better-result";
 
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
 import { AppProviders } from "@/app-providers";
+import { documentBootSessionScript } from "@/boot/session-read-script";
 import { ApiVersionMismatchProvider } from "@/components/api-version-mismatch-refresh";
 import {
   DefaultErrorComponent,
@@ -40,6 +42,7 @@ import {
   useI18nStore,
 } from "@/i18n/i18n-store";
 import "@/fonts.css";
+import { BootChainLinks } from "@/boot/chain-preloads.server";
 import {
   applyDocumentLanguage,
   pageDocumentLanguage,
@@ -80,6 +83,13 @@ import "@/styles/app.css";
 import "@/styles/print.css";
 
 const isDev = import.meta.env.DEV;
+// The browser has no chunk table; it reads the links the server wrote.
+// The client renders no links: the server's are hoisted into the head.
+const documentBootChainLinks = createIsomorphicFn().server(
+  (props: ComponentProps<typeof BootChainLinks>) => (
+    <BootChainLinks {...props} />
+  ),
+);
 const DevRoot = isDev
   ? lazy(async () => await import("@/components/dev-root"))
   : null;
@@ -260,6 +270,13 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
     interfaceLocale,
   });
   const dir = getLangDir(interfaceLocale);
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const bootSessionScript = documentBootSessionScript({
+    pathname,
+    acceptLanguage: interfaceLocale,
+  });
 
   // Synchronize later language changes and navigations with the document.
   const catalogReady = readyCatalog !== null;
@@ -285,7 +302,12 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         suppressHydrationWarning
       >
         <head>
+          {/* Before the blocking scripts, so the read leaves at once. */}
+          {bootSessionScript === undefined ? null : (
+            <script nonce={nonce} {...bootSessionScript} />
+          )}
           <HeadContent />
+          {documentBootChainLinks({ nonce, locale: interfaceLocale }) ?? null}
 
           <script nonce={nonce} src="/handoff-init.js" />
           <script nonce={nonce} src="/prepaint-init.js" />

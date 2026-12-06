@@ -8,6 +8,23 @@ import {
 } from "@stll/api-contract/case-law-decision-route";
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
+import {
+  DECISION_BODY_UNAVAILABLE_REASON,
+  TEXT_ABSENCE_REASON,
+  TEXT_ABSENCE_REASONS,
+  TEXT_FIELD_TYPE,
+} from "@stll/api-contract/case-law-text-field";
+import type {
+  DecisionBodyUnavailableReason,
+  ReadDecisionTextFields,
+} from "@stll/api-contract/case-law-text-field";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  DECISION_PRIMARY_REFERENCE_TYPES,
+} from "@stll/legal-ast/decision-identifier";
+import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
+import { parseDocumentAst } from "@stll/legal-ast/document-ast";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { UiLocale } from "@stll/locales";
 
 import type { Fetch } from "@/connection/http";
@@ -175,7 +192,35 @@ export const headnoteText = (headnote: unknown): string | null => {
   return text === "" ? null : text;
 };
 
-const documentSchema = v.object({ blocks: v.array(v.unknown()) });
+const documentSchema = v.object({
+  blocks: v.array(v.unknown()),
+  // Keep the legacy block envelope and let parseDocumentAst validate its version.
+  version: v.optional(v.unknown()),
+});
+
+/** Retain the block envelope accepted by earlier mobile readers. */
+const legacyDecisionBlocks = (raw: unknown): readonly unknown[] | null => {
+  const parsed = v.safeParse(documentSchema, raw);
+  return parsed.success ? parsed.output.blocks : null;
+};
+
+const absentField = {
+  type: TEXT_FIELD_TYPE.ABSENT,
+  reason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+} as const;
+const textFieldSchema = v.variant("type", [
+  v.object({ type: v.literal(TEXT_FIELD_TYPE.PRESENT), text: v.string() }),
+  v.object({
+    type: v.literal(TEXT_FIELD_TYPE.ABSENT),
+    reason: v.picklist(TEXT_ABSENCE_REASONS),
+  }),
+]);
+const textFieldsSchema = v.object({
+  abstract: v.optional(textFieldSchema, absentField),
+  headnote: v.optional(textFieldSchema, absentField),
+  legalSentence: v.optional(textFieldSchema, absentField),
+  summary: v.optional(textFieldSchema, absentField),
+});
 
 const decisionSchema = v.object({
   id: v.pipe(v.string(), v.minLength(1)),
@@ -189,7 +234,15 @@ const decisionSchema = v.object({
   decisionDate: v.nullish(v.string()),
   decisionType: v.nullish(v.string()),
   headnote: v.optional(v.unknown()),
+  caseNumberType: v.optional(
+    v.picklist(DECISION_PRIMARY_REFERENCE_TYPES),
+    DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  ),
   documentAst: v.nullish(documentSchema),
+  bodyUnavailableReason: v.optional(
+    v.nullable(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
+  ),
+  textFields: v.optional(textFieldsSchema, () => v.parse(textFieldsSchema, {})),
   fulltext: v.nullish(v.string()),
   sourceUrl: v.nullish(v.string()),
 });
@@ -203,8 +256,13 @@ export type Decision = {
   readonly decisionType: string | null;
   readonly headnote: string | null;
   /** The structured text's blocks, as the web's reader draws them. */
+  readonly documentAst: DocumentAst | null;
+  readonly bodyUnavailableReason?:
+    DecisionBodyUnavailableReason | null | undefined;
   readonly blocks: readonly unknown[] | null;
-  /** The plain text, for a decision without the structured form. */
+  readonly caseNumberType: DecisionPrimaryReferenceType;
+  readonly textFields: ReadDecisionTextFields;
+  /** Plain judgment text when the structured document has no body. */
   readonly fulltext: string | null;
   readonly sourceUrl: string | null;
   /** The decision's page on the web, relative to the web app's origin. */
@@ -235,7 +293,13 @@ export const readDecision = async ({
     decisionDate: decision.decisionDate ?? null,
     decisionType: decision.decisionType ?? null,
     headnote: headnoteText(decision.headnote),
-    blocks: decision.documentAst?.blocks ?? null,
+    documentAst: parseDocumentAst(decision.documentAst),
+    ...(decision.bodyUnavailableReason === undefined
+      ? {}
+      : { bodyUnavailableReason: decision.bodyUnavailableReason }),
+    blocks: legacyDecisionBlocks(decision.documentAst),
+    caseNumberType: decision.caseNumberType,
+    textFields: decision.textFields,
     fulltext: decision.fulltext ?? null,
     sourceUrl: decision.sourceUrl ?? null,
     webPath: createCaseLawDecisionPath(

@@ -22,6 +22,7 @@ import { CHAT_TURN_BUDGET, type ChatTurnBudget } from "@stll/chat-limits";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   BROWSE_WEB_RESULT_MAX_CHARS,
+  type BrowseWebAgentDependencies,
   browseWebResultsForModel,
   createBrowseWebAgent,
   prepareSuspendedBrowseRuns,
@@ -47,11 +48,15 @@ import type {
   ChatPart,
   PersistableChatMessage,
 } from "@/api/handlers/chat/types";
+import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
+import type { ServerAnalytics } from "@/api/lib/analytics/server-analytics";
+import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
+import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { diffLiveAgainstReload } from "@/api/tests/helpers/chat-live-reload-invariants";
 import {
   scriptedAdapterBase,
@@ -137,7 +142,13 @@ const persistedPart = (part: UIMessage["parts"][number]) => {
 const browseScenario = ({
   caps = CHAT_TURN_BUDGET,
   childAnswer = "Filing fee: 10 EUR.",
-}: { caps?: ChatTurnBudget; childAnswer?: string } = {}) => {
+  childDependencies,
+}: {
+  caps?: ChatTurnBudget;
+  childAnswer?: string;
+  /** The child's metering and model, in place of the scripted ones. */
+  childDependencies?: BrowseWebAgentDependencies;
+} = {}) => {
   const parent = recordingModel([
     {
       arguments: JSON.stringify({ task: "Find the filing fee on example.cz." }),
@@ -210,8 +221,16 @@ const browseScenario = ({
         userId: USER,
         workspaceId: null,
       },
-      {
-        meter: () => meter,
+      childDependencies ?? {
+        meter: () => ({
+          captureUnsentEnd: () => undefined,
+          openRequest: () => undefined,
+          forModel: () => ({
+            captureUnsentEnd: () => undefined,
+            middlewareFor: () => meter,
+            openRequest: () => undefined,
+          }),
+        }),
         resolveModel: async () => await Promise.resolve(childModel),
       },
     );
@@ -852,5 +871,46 @@ describe("the main model's view of a browsing result", () => {
       result("browse", { result: "Fee: 10 EUR.", subagentRunId: "run" }),
     ]);
     expect(JSON.parse(contentOf(short.at(1)))).not.toHaveProperty("truncated");
+  });
+});
+
+describe("the browsing sub-agent's model", () => {
+  // The child's request opens before its model resolves: a model that fails
+  // to resolve ends the request failed outside any run, once, and a caller
+  // that reports the same failure adds nothing.
+  test("a model that fails to resolve ends the child's request failed once", async () => {
+    const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
+    const family = createTanStackAIAnalyticsCallbacks({
+      dataClass: "customer",
+      feature: "chat.stream",
+      modelTier: MANAGED_MODEL_TIER.standard,
+      analytics: {
+        capture: (event) => {
+          events.push(event);
+        },
+        flush: async () => undefined,
+        identifyOrganizationGroup: () => undefined,
+      },
+      traceId: "trace_browse_resolution",
+    });
+    const unavailable = new Error("No browsing model is available");
+    const scenario = browseScenario({
+      childDependencies: {
+        meter: () => family,
+        resolveModel: async () => await Promise.reject(unavailable),
+      },
+    });
+
+    const failureOrigins = () =>
+      events.flatMap((event) =>
+        event.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+          ? [event.properties.failure_origin]
+          : [],
+      );
+
+    await Result.tryPromise(async () => await scenario.run({ runId: "run-1" }));
+    expect(failureOrigins()).toEqual(["outside_run"]);
+    family.captureError(unavailable);
+    expect(failureOrigins()).toEqual(["outside_run"]);
   });
 });

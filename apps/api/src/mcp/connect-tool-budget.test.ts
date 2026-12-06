@@ -40,6 +40,9 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // The one-release FileDelivery transition lists separate read-only comparison
 // and reformat tools while retaining the authorized legacy write contracts;
 // with its new inputs and migration descriptions it adds 7,802 characters.
+// lookup_business_registry adds the Czech energy licence register with
+// holder and facility filters (1,351 characters, 6 of them its
+// configure_template_fields option).
 // The ceilings are `connectBudgetCeilings` in surface-vocabulary.json: each
 // equals the measurement, and the surface file's base comparison lets it
 // only fall, so a shrinking tool lowers it in the same change.

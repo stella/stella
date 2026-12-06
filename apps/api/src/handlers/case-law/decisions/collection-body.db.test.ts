@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
@@ -9,53 +9,58 @@ import {
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
+import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
+import { parseDocumentAst } from "@stll/legal-ast/document-ast";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { sha256Hex } from "@stll/sha256/bun";
+import { createTestState } from "@stll/test-state";
 
-import { databaseRelations } from "@/api/db/database-relations";
-import {
+import { corpusStorageMode, envBase } from "@/api/env-base";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import type { CollectionDocumentPart } from "@/api/lib/legal-search/collection-document-part";
+import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+
+import type { ReaderSourceOptions } from "./reader";
+
+// The failure/preservation regression requires real corpus reads against
+// the hermetic object server, not the preload's column-only default.
+const testState = createTestState({ file: import.meta.path, config: envBase });
+testState.setConfig("CORPUS_STORAGE_MODE", "dual-write");
+const { databaseRelations } = await import("@/api/db/database-relations");
+const {
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawHeldDecisionAttachments,
   caseLawSources,
-} from "@/api/db/schema";
-import { envBase } from "@/api/env-base";
-import { createSafeId } from "@/api/lib/branded-types";
-import {
-  caseLawPublicReadDb,
-  type CaseLawPublicReadTransaction,
-} from "@/api/lib/case-law-public-read-db";
-import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
-import {
-  COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
-  encodeCollectionDocumentBody,
-} from "@/api/lib/legal-search/collection-document-part";
-import type { CollectionDocumentPart } from "@/api/lib/legal-search/collection-document-part";
-import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
-import { HELD_DECISION_MATCH_BASIS } from "@/api/lib/legal-search/held-decision-attachment-values";
-import {
-  RAW_SOURCE_FAMILY,
-  rawDocumentPayloadKey,
-} from "@/api/lib/legal-search/raw-source-storage";
-import { DECISION_READER_TOOL_SET } from "@/api/mcp/decision-reader-tools";
-import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
-import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
-import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import {
-  createTestPglite,
-  withPublicLawReaderRole,
-} from "@/api/tests/pglite-test-db";
-
-import {
-  COLLECTION_EMPTY_EVIDENCE_KIND,
-  readCollectionBody,
-} from "./collection-body";
-import { readDecisionHandler } from "./get";
-import {
-  projectDecisionReader,
-  readDecisionSuccessResponseSchema,
-} from "./read-response";
-import { readDecisionReaderSource, type ReaderSourceOptions } from "./reader";
+} = await import("@/api/db/schema");
+const { createSafeId } = await import("@/api/lib/branded-types");
+const { caseLawPublicReadDb } =
+  await import("@/api/lib/case-law-public-read-db");
+const { withRedistributableSubject } =
+  await import("@/api/lib/case-law/public-subject");
+const { COLLECTION_DOCUMENT_BODY_CONTENT_TYPE, encodeCollectionDocumentBody } =
+  await import("@/api/lib/legal-search/collection-document-part");
+const { HELD_DECISION_MATCH_BASIS } =
+  await import("@/api/lib/legal-search/held-decision-attachment-values");
+const { RAW_SOURCE_FAMILY, rawDocumentPayloadKey } =
+  await import("@/api/lib/legal-search/raw-source-storage");
+const { DECISION_READER_TOOL_SET } =
+  await import("@/api/mcp/decision-reader-tools");
+const { caseLawSourceRow } =
+  await import("@/api/tests/helpers/case-law-source-row");
+const { startFakeS3 } = await import("@/api/tests/helpers/fake-s3");
+const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
+const { createTestPglite, withPublicLawReaderRole } =
+  await import("@/api/tests/pglite-test-db");
+const { COLLECTION_EMPTY_EVIDENCE_KIND, readCollectionBody } =
+  await import("./collection-body");
+const { readDecisionHandler } = await import("./get");
+const { projectDecisionReader, readDecisionSuccessResponseSchema } =
+  await import("./read-response");
+const { readDecisionReaderSource } = await import("./reader");
 
 const sourceId = createSafeId<"caseLawSource">();
 const collectionSourceId = createSafeId<"caseLawSource">();
@@ -116,7 +121,7 @@ const blocks = async (id = decisionId) =>
   });
 
 // timeout: constructing the embedded database and its role policies is bounded setup, not a request wait.
-beforeAll(async () => {
+testState.beforeAll(async () => {
   client = await createTestPglite();
   fixture = createFixture(client);
   store = startFakeS3();
@@ -143,6 +148,54 @@ afterAll(async () => {
 });
 
 test("public API and MCP blocks share attachment-to-host body selection and provenance", async () => {
+  const hostNote = "Publisher 📖 headnote: § 1 applies.";
+  const hostAst = {
+    version: 1,
+    source: { system: "fixture", documentId: "host", webUrl: "", printUrl: "" },
+    metadata: {
+      caseNumber: "1 Cdo 1/2026",
+      court: "Nejvyšší soud",
+      ecli: null,
+      decisionDate: null,
+      decisionType: null,
+      keywords: [],
+      statutes: [],
+    },
+    blocks: [
+      {
+        type: "paragraph",
+        role: "case-number",
+        id: "host-identity",
+        anchorId: "host-identity",
+        plainText: "1 Cdo 1/2026",
+        inlines: [{ type: "text", text: "1 Cdo 1/2026" }],
+      },
+      {
+        type: "paragraph",
+        role: "headnotes",
+        id: "host-note",
+        anchorId: "p-1",
+        plainText: hostNote,
+        inlines: [{ type: "text", text: hostNote }],
+      },
+    ],
+  } satisfies DocumentAst;
+  await fixture.db
+    .update(caseLawDecisions)
+    .set({ documentAst: hostAst })
+    .where(eq(caseLawDecisions.id, decisionId));
+  const beforeFallback = await readApi();
+  const saved = Object.freeze({
+    blockAnchorId: "p-1",
+    startOffset: hostNote.indexOf("§ 1"),
+    endOffset: hostNote.indexOf("§ 1") + 3,
+    quote: "§ 1",
+    quotePrefix: hostNote.slice(0, hostNote.indexOf("§ 1")),
+    quoteSuffix: hostNote.slice(hostNote.indexOf("§ 1") + 3),
+  });
+  expect(
+    placeReaderMarks([saved], decisionReaderTextPieces(beforeFallback)).placed,
+  ).toEqual([saved]);
   expect((await readApi()).bodySource).toEqual({ textSource: "host" });
   expect(JSON.stringify(await blocks())).not.toContain(collectionText);
   store.put(envBase.S3_BUCKET, key, envelope, SOURCE_RAW_ENVELOPE_CONTENT_TYPE);
@@ -159,6 +212,25 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
     observationOrder: 1n,
   });
   const collected = await readApi();
+  const preservedAst = parseDocumentAst(collected.documentAst);
+  expect(preservedAst?.blocks.slice(0, hostAst.blocks.length)).toEqual(
+    hostAst.blocks,
+  );
+  const afterFallback = decisionReaderTextPieces(collected);
+  expect(placeReaderMarks([saved], afterFallback)).toEqual({
+    placed: [saved],
+    orphaned: [],
+  });
+  const savedPiece = afterFallback.find(
+    ({ anchorId }) => anchorId === saved.blockAnchorId,
+  );
+  expect(savedPiece?.text.slice(saved.startOffset, saved.endOffset)).toBe(
+    saved.quote,
+  );
+  expect(new Set(afterFallback.map(({ anchorId }) => anchorId)).size).toBe(
+    afterFallback.length,
+  );
+  expect(savedPiece?.text).toBe(hostNote);
   expect(collected.fulltext).toContain(collectionText);
   expect(collected.documentAst).toHaveProperty("blocks");
   expect(collected.bodySource).toMatchObject({
@@ -181,7 +253,7 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   // An unreadable stored object is not an empty publisher response.
   await fixture.db
     .update(caseLawDecisions)
-    .set({ fulltext: "" })
+    .set({ fulltext: "", documentAst: null })
     .where(eq(caseLawDecisions.id, decisionId));
   store.objects.delete(`${envBase.S3_BUCKET}/${key}`);
   const failed = await readApi();
@@ -715,4 +787,250 @@ test("an empty retained snapshot does not attest an empty publisher page", async
   );
   expect(parked).toEqual({ status: "absent" });
   expect(store.requests.length).toBe(beforeParkedRead);
+});
+
+test("already preferred collection keeps every paragraph, anchor and citation offset", async () => {
+  expect(corpusStorageMode()).toBe("dual-write");
+  const id = createSafeId<"caseLawDecision">();
+  await fixture.db
+    .insert(caseLawSources)
+    .values(
+      caseLawSourceRow({
+        id: createSafeId<"caseLawSource">(),
+        adapterKey: ADAPTER_KEYS.PL_COURTS,
+      }),
+    )
+    .onConflictDoNothing();
+  const [publisher] = await fixture.db
+    .select({ id: caseLawSources.id })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
+  const source = publisher?.id ?? panic("Missing collection publisher");
+  const identity = {
+    caseNumber: "III CZP 2/2026",
+    court: "Sąd Najwyższy",
+    ecli: null,
+    decisionDate: "2026-01-02",
+    decisionType: "decision",
+  };
+  const note = "Collection 📖 headnote: § 1 applies.";
+  const bodyText = "Judgment 📖 cites 2 Cdo 2/2020.";
+  const collectionAst: DocumentAst = {
+    version: 1,
+    source: {
+      system: "fixture",
+      documentId: "edition",
+      webUrl: "https://example.test/edition",
+      printUrl: "",
+    },
+    metadata: { ...identity, keywords: [], statutes: [] },
+    blocks: [
+      {
+        type: "paragraph",
+        role: "headnotes",
+        id: "collection-note",
+        anchorId: "collection-note",
+        plainText: note,
+        inlines: [{ type: "text", text: note }],
+      },
+      {
+        type: "paragraph",
+        role: "summary",
+        id: "collection-abstract",
+        anchorId: "collection-abstract",
+        plainText: "Collection abstract.",
+        inlines: [{ type: "text", text: "Collection abstract." }],
+      },
+      {
+        type: "paragraph",
+        id: "collection-body",
+        anchorId: "collection-body",
+        plainText: bodyText,
+        inlines: [{ type: "text", text: bodyText }],
+      },
+    ],
+  };
+  await fixture.db.insert(caseLawDecisions).values({
+    id,
+    sourceId: source,
+    sourceDocumentId: "excerpt",
+    ...identity,
+    country: "POL",
+    language: "pl",
+    sourceUrl: "https://example.test/excerpt",
+  });
+  const retain = async (
+    postId: string,
+    documentPart: CollectionDocumentPart,
+  ) => {
+    const encoded = encodeCollectionDocumentBody({
+      text: collectionAst.blocks.map(({ plainText }) => plainText).join("\n\n"),
+      sections: [],
+      ast: collectionAst,
+    });
+    if (Result.isError(encoded)) {
+      panic("Expected a collection snapshot");
+    }
+    const hash = sha256Hex(encoded.value);
+    const bodyKey = rawDocumentPayloadKey(
+      { family: RAW_SOURCE_FAMILY.CASE_LAW, sourceId: source, documentId: id },
+      hash,
+    );
+    store.put(
+      envBase.S3_BUCKET,
+      bodyKey,
+      encoded.value,
+      COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
+    );
+    await fixture.db.insert(caseLawHeldDecisionAttachments).values({
+      sourceId: source,
+      sourceDocumentId: postId,
+      hostDecisionId: id,
+      matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+      matchEvidence: {
+        status: "matched",
+        basis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+        ecliDiscrepancy: null,
+      },
+      documentPart,
+      documentBodyS3Key: bodyKey,
+      documentBodySha256: hash,
+      sourceHash: hash,
+      sourceUrl: `https://example.test/${postId}`,
+      observedAt: new Date(observedAt),
+      observationOrder: 1n,
+    });
+  };
+  await retain("excerpt", {
+    extent: "unclassified",
+    legalSentence: null,
+    keywords: [],
+  });
+  await retain("edition", {
+    extent: "complete",
+    legalSentence: null,
+    keywords: [],
+  });
+  const baseline = await readPublic(
+    async (tx) =>
+      await readCollectionBody({
+        tx,
+        decisionId: id,
+        identity: { ...identity, ecli: undefined },
+      }),
+  );
+  if (baseline.status !== "present") {
+    panic("Expected the pre-existing preferred collection");
+  }
+  const baselineAst = parseDocumentAst(baseline.documentAst);
+  if (baselineAst === null) {
+    panic("Expected structured collection paragraphs");
+  }
+  const bodyBlock =
+    baselineAst.blocks.find(({ plainText }) => plainText === bodyText) ??
+    panic("Missing collection body");
+  const hostNote = {
+    type: "paragraph" as const,
+    role: "headnotes" as const,
+    id: bodyBlock.id,
+    anchorId: bodyBlock.anchorId,
+    plainText: "Different host headnote.",
+    inlines: [{ type: "text" as const, text: "Different host headnote." }],
+  };
+  for (const [index, hostAst] of [
+    null,
+    { ...collectionAst, blocks: [hostNote] },
+    {
+      ...collectionAst,
+      blocks: [
+        hostNote,
+        {
+          ...bodyBlock,
+          id: "host-body",
+          anchorId: "host-body",
+          plainText: "Existing host body.",
+          inlines: [{ type: "text" as const, text: "Existing host body." }],
+        },
+      ],
+    },
+    { ...collectionAst, blocks: [hostNote] },
+  ].entries()) {
+    await fixture.db
+      .update(caseLawDecisions)
+      .set({
+        documentAst: hostAst,
+        fulltext: null,
+        textS3Key: index === 3 ? `${id}/unreadable-host-text.zst` : null,
+        contentHash: index === 3 ? "a".repeat(64) : null,
+        metadata: {
+          legalSentence: "Host field headnote.",
+          abstract: "Host field abstract.",
+        },
+      })
+      .where(eq(caseLawDecisions.id, id));
+    const requestsBefore = store.requests.length;
+    const actual = await readApi(id);
+    expect(
+      store.requests
+        .slice(requestsBefore)
+        .filter(
+          ({ key: requestedKey }) =>
+            requestedKey === `${id}/unreadable-host-text.zst`,
+        ),
+    ).toHaveLength(0);
+    expect({
+      hasDocument: actual.hasDocument,
+      documentPending: actual.documentPending,
+      documentReadFailed: actual.documentReadFailed,
+      documentUnavailable: actual.documentUnavailable,
+    }).toEqual({
+      hasDocument: true,
+      documentPending: false,
+      documentReadFailed: false,
+      documentUnavailable: false,
+    });
+    expect(actual.bodySource).toMatchObject({
+      textSource: "collection",
+      extent: "complete",
+    });
+    const expectedPieces = decisionReaderTextPieces({
+      ...actual,
+      documentAst: baseline.documentAst,
+      fulltext: baseline.fulltext,
+    });
+    const actualPieces = decisionReaderTextPieces(actual);
+    expect(actualPieces).toEqual(expectedPieces);
+    const notePiece =
+      expectedPieces.find(({ text }) => text === note) ??
+      panic("Missing collection headnote");
+    const saved = Object.freeze({
+      blockAnchorId: notePiece.anchorId,
+      startOffset: note.indexOf("§ 1"),
+      endOffset: note.indexOf("§ 1") + 3,
+      quote: "§ 1",
+      quotePrefix: note.slice(0, note.indexOf("§ 1")),
+      quoteSuffix: note.slice(note.indexOf("§ 1") + 3),
+    });
+    expect(placeReaderMarks([saved], actualPieces)).toEqual({
+      placed: [saved],
+      orphaned: [],
+    });
+    const actualAst =
+      parseDocumentAst(actual.documentAst) ??
+      panic("Missing returned collection");
+    const citationText = "2 Cdo 2/2020";
+    const citations = [{ citationText }];
+    const expectedSpans = locateCitationSpans({
+      blocks: baselineAst.blocks,
+      citations,
+    });
+    const actualSpans = locateCitationSpans({
+      blocks: actualAst.blocks,
+      citations,
+    });
+    expect(actualSpans).toEqual(expectedSpans);
+    const span =
+      actualSpans[bodyBlock.id]?.[0] ?? panic("Missing citation occurrence");
+    expect(bodyText.slice(span.start, span.end)).toBe(citationText);
+  }
 });

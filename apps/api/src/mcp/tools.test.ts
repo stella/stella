@@ -60,7 +60,11 @@ import type {
 } from "@stll/business-registries/entity-checks";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { parseCaseLawDecisionAst } from "@stll/legal-ast/case-law-reader";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+  shownDecisionIdentifiers,
+} from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
@@ -703,6 +707,7 @@ const createReadDecisionResult = () => ({
   identifiers: [
     { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "29 Cdo 123/2024" },
   ],
+  identifiersOmitted: 0,
   citationsFrom: [
     {
       citationText: "29 Odo 1/2001",
@@ -889,6 +894,7 @@ const createProvisionVersionRow = ({
 } = {}) => ({
   allowsDerivedAi,
   country,
+  language: country === "SVK" ? "sk" : "cs",
   slug: "89-2012-sb-obcansky-zakonik",
   sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
   astS3Key: null,
@@ -7012,6 +7018,203 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("read_statute_provisions places each provision in its act's structure", async () => {
+    const heading = (anchorId: string, level: number, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      level,
+      plainText: text,
+      type: "heading",
+    });
+    const paragraph = (anchorId: string, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      plainText: text,
+      type: "paragraph",
+    });
+    // Two titles of one part that each open a division on the general
+    // meeting, as a business corporations act does for its two company forms.
+    const part = "ČÁST DRUHÁ\nOBCHODNÍ SPOLEČNOSTI";
+    const limited = "HLAVA IV\nSPOLEČNOST S RUČENÍM OMEZENÝM";
+    const joint = "HLAVA V\nAKCIOVÁ SPOLEČNOST";
+    const meeting = "Díl 4\nValná hromada";
+    const blocks = [
+      heading("cast_2", 1, part),
+      heading("hlava_4", 2, limited),
+      heading("dil_4", 3, meeting),
+      heading("par_190", 4, "§ 190\nPůsobnost"),
+      paragraph("par_190-odst_1", "(1) Valná hromada rozhoduje."),
+      heading("hlava_5", 2, joint),
+      heading("dil_5", 3, meeting),
+      heading("par_421", 4, "§ 421\nPůsobnost"),
+      paragraph("par_421-odst_1", "(1) Valná hromada rozhoduje."),
+      // Nested past the bound: part, title, division, subdivision and four
+      // more levels above one section.
+      heading("hlava_6", 2, "HLAVA VI"),
+      heading("dil_1", 3, "Díl 1"),
+      heading("oddil_1", 4, "Oddíl 1"),
+      heading("pododdil_1", 5, "Pododdíl 1"),
+      heading("skupina_1", 6, "Skupina 1"),
+      heading("par_600", 7, "§ 600"),
+      paragraph("par_600-odst_1", "(1) Text."),
+    ];
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue(blocks);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            { anchor: "par_190", eli: STATUTE_ELI },
+            { anchor: "par_421-odst_1", eli: STATUTE_ELI },
+            { anchor: "par_600", eli: STATUTE_ELI },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+
+    expect(payload).toMatchObject({
+      items: [
+        {
+          status: "found",
+          headingPath: [part, limited, meeting, "§ 190\nPůsobnost"],
+        },
+        // A subdivision is placed by the provision it is filed under.
+        {
+          status: "found",
+          headingPath: [part, joint, meeting, "§ 421\nPůsobnost"],
+        },
+        {
+          status: "found",
+          headingPath: [
+            part,
+            "Díl 1",
+            "Oddíl 1",
+            "Pododdíl 1",
+            "Skupina 1",
+            "§ 600",
+          ],
+          headingPathTruncated: true,
+        },
+      ],
+    });
+    const items =
+      isRecord(payload) && Array.isArray(payload["items"])
+        ? payload["items"]
+        : [];
+    expect(
+      items
+        .slice(0, 2)
+        .map((item) => isRecord(item) && item["headingPathTruncated"]),
+    ).toEqual([undefined, undefined]);
+  });
+
+  test("read_statute_provisions names the terms a provision defines and uses", async () => {
+    const heading = (anchorId: string, level: number, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      level,
+      plainText: text,
+      type: "heading",
+    });
+    const paragraph = (anchorId: string, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      plainText: text,
+      type: "paragraph",
+    });
+    const general = "ČÁST PRVNÍ\nOBECNÁ USTANOVENÍ";
+    const companies = "ČÁST DRUHÁ\nOBCHODNÍ SPOLEČNOSTI";
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue([
+      heading("cast_1", 1, general),
+      heading("par_1", 3, "§ 1"),
+      paragraph(
+        "par_1-odst_1",
+        "(1) Tento zákon upravuje poměry obchodních společností a družstva (dále jen „obchodní korporace“).",
+      ),
+      heading("cast_2", 1, companies),
+      heading("par_41", 3, "§ 41"),
+      paragraph(
+        "par_41-odst_1",
+        `(1) Obchodní korporace jedná statutárním orgánem. ${"a".repeat(LIMITS.legislationProvisionTextChars)}`,
+      ),
+    ]);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            { anchor: "par_1", eli: STATUTE_ELI },
+            { anchor: "par_41", eli: STATUTE_ELI },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+    expect(payload).toMatchObject({
+      items: [
+        {
+          status: "found",
+          definesTerms: [
+            {
+              term: "obchodní korporace",
+              scope: "act",
+              usedIn: [{ headingPath: [companies], anchors: ["par_41"] }],
+              usedInTotal: 1,
+            },
+          ],
+        },
+        {
+          status: "found",
+          usesTerms: [
+            { term: "obchodní korporace", definedIn: "par_1-odst_1" },
+          ],
+        },
+      ],
+    });
+
+    // A continuation window carries on the same text without the terms.
+    const items =
+      isRecord(payload) && Array.isArray(payload["items"])
+        ? payload["items"]
+        : [];
+    const second = items.at(1);
+    const cursor = isRecord(second) ? second["nextTextCursor"] : undefined;
+    expect(typeof cursor).toBe("string");
+    const next = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [{ anchor: "par_41", eli: STATUTE_ELI, text_cursor: cursor }],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+    const continued =
+      isRecord(next) && Array.isArray(next["items"]) ? next["items"].at(0) : {};
+    expect(isRecord(continued) && "usesTerms" in continued).toBe(false);
+  });
+
   test("read_statute_provisions reads an open-start consolidation by document handle", async () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow({
@@ -7162,6 +7365,10 @@ describe("OpenAI-compatible MCP tools", () => {
       }
       expect(item["text"].length).toBeLessThanOrEqual(
         LIMITS.legislationProvisionTextChars,
+      );
+      // Structure travels once per read, like the governing wording.
+      expect(item["headingPath"]).toEqual(
+        textCursor === undefined ? ["§ 1729"] : undefined,
       );
       chunks.push(item["text"]);
       textCursor =
@@ -8779,6 +8986,287 @@ describe("OpenAI-compatible MCP tools", () => {
       walk(result.structuredContent);
     });
 
+    test("states each typed state with its English sentence beside it", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        ingestionRun: {
+          state: "not-running",
+          lastEventAt: "2026-09-28T06:00:00.000Z",
+        },
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                health: {
+                  state: "failing",
+                  since: "2026-09-29T06:00:00.000Z",
+                  failedAttempts: 3,
+                  lastSyncAt: "2026-09-28T06:00:00.000Z",
+                },
+                completeness: {
+                  state: "unverified",
+                  reasons: [
+                    { type: "operator-stated" },
+                    {
+                      type: "published-count-unreadable",
+                      since: "2026-09-29T06:00:00.000Z",
+                    },
+                  ],
+                  stored: 150,
+                  storedAsOf: "2026-09-30T12:00:00.000Z",
+                  reported: 200,
+                  reportedAsOf: "2026-09-01T00:00:00.000Z",
+                  reportedBy: "operator",
+                  publisherStatement: null,
+                },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        ingestionRun: {
+          state: "not-running",
+          lastEventAt: "2026-09-28T06:00:00.000Z",
+        },
+        ingestionRunSentence: "Updates have not run since 2026-09-28.",
+        countries: [
+          {
+            sources: [
+              {
+                health: { state: "failing", failedAttempts: 3 },
+                healthSentence: "Updates failing since 2026-09-29",
+                completeness: {
+                  state: "unverified",
+                  reasons: [
+                    { type: "operator-stated" },
+                    { type: "published-count-unreadable" },
+                  ],
+                },
+                completenessSentences: [
+                  "Not verified",
+                  "Total recorded by hand",
+                  "The publisher's total has not been readable since 2026-09-29",
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    test("states a source nothing asks, with its last attempt or none", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                health: {
+                  state: "not-run",
+                  lastAttemptAt: "2026-09-01T06:00:00.000Z",
+                  lastSyncAt: "2026-08-31T06:00:00.000Z",
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-never-asked",
+                health: {
+                  state: "not-run",
+                  lastAttemptAt: null,
+                  lastSyncAt: null,
+                },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                health: {
+                  state: "not-run",
+                  lastAttemptAt: "2026-09-01T06:00:00.000Z",
+                },
+                healthSentence: "Not run since 2026-09-01",
+              },
+              {
+                health: { state: "not-run", lastAttemptAt: null },
+                healthSentence: "Not run yet",
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    test("states how the publisher's total was obtained, typed and in English", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const measured = {
+        stored: 1000,
+        storedAsOf: "2026-09-30T12:00:00.000Z",
+        reported: 1000,
+        reportedAsOf: "2026-09-29T06:00:00.000Z",
+        reportedBy: "publisher",
+      } as const;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                completeness: {
+                  state: "complete",
+                  ...measured,
+                  publisherStatement: {
+                    type: "derived",
+                    arithmetic: "difference",
+                  },
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-searched",
+                completeness: {
+                  state: "unverified",
+                  reasons: [
+                    { type: "window-suspect" },
+                    { type: "published-count-read-not-recorded" },
+                    { type: "updates-not-current" },
+                  ],
+                  ...measured,
+                  publisherStatement: { type: "search-results" },
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-stated",
+                completeness: {
+                  state: "complete",
+                  ...measured,
+                  publisherStatement: { type: "stated-total" },
+                },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                completeness: {
+                  publisherStatement: {
+                    type: "derived",
+                    arithmetic: "difference",
+                  },
+                },
+                completenessSentences: [
+                  "Our count from 2026-09-30 matches the publisher's total from 2026-09-29",
+                  "The total is our difference of counts the publisher states",
+                ],
+              },
+              {
+                completeness: {
+                  publisherStatement: { type: "search-results" },
+                },
+                completenessSentences: [
+                  "Not verified",
+                  "The total is a round figure and may be capped",
+                  "No successful read of the publisher's total has been recorded",
+                  "The source is not up to date",
+                  "The total is the hit count of the publisher's search",
+                ],
+              },
+              {
+                completeness: {
+                  publisherStatement: { type: "stated-total" },
+                },
+                completenessSentences: [
+                  "Our count from 2026-09-30 matches the publisher's total from 2026-09-29",
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    test("states a failed publisher read for a source with nothing to compare yet", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const unreadable = [
+        {
+          type: "published-count-unreadable",
+          since: "2026-09-29T06:00:00.000Z",
+        },
+      ] as const;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                completeness: {
+                  state: "not-measured-yet",
+                  reasons: unreadable,
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-counted",
+                completeness: { state: "not-counted-yet", reasons: unreadable },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      const sentence =
+        "The publisher's total has not been readable since 2026-09-29";
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                completeness: {
+                  state: "not-measured-yet",
+                  reasons: [{ type: "published-count-unreadable" }],
+                },
+                completenessSentences: ["Not measured yet", sentence],
+              },
+              {
+                completeness: {
+                  state: "not-counted-yet",
+                  reasons: [{ type: "published-count-unreadable" }],
+                },
+                completenessSentences: ["Not counted yet", sentence],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
     test("reads a localized country through the shared convention and filters to it", async () => {
       const result = await call({ country: "Česká republika" });
       expect(result.structuredContent).toMatchObject({
@@ -8821,6 +9309,7 @@ describe("OpenAI-compatible MCP tools", () => {
           PUBLIC_COUNTRY_CAPABILITIES[country].caseLaw !== "admitted",
       );
       expect(uncovered).toContain("AUT");
+      expect(uncovered).toContain("COE");
       for (const country of uncovered) {
         const result = await call({ country });
         expect(result.isError).not.toBe(true);
@@ -10343,18 +10832,22 @@ describe("OpenAI-compatible MCP tools", () => {
   });
 
   test("read_case_law_decision types a primary reference that is not a docket", async () => {
-    const identifiers = [
-      { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "No. 1" },
-      {
-        type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-        value: "347 U.S. 483",
-      },
-    ];
+    const docket = {
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: "No. 1",
+    };
+    const reporter = {
+      type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      value: "999 F.4th 999",
+    };
+    const primary = {
+      caseNumber: reporter.value,
+      caseNumberType: reporter.type,
+    };
     readDecisionHandlerMock.mockResolvedValue({
       ...createReadDecisionResult(),
-      caseNumber: "347 U.S. 483",
-      caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-      identifiers,
+      ...primary,
+      ...shownDecisionIdentifiers([docket, reporter], primary),
     });
 
     // On every page, not only the first: without it `caseNumber` reads as a
@@ -10364,12 +10857,146 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry).toMatchObject({
       status: "found",
       decision: {
-        caseNumber: "347 U.S. 483",
-        caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-        identifiers,
+        ...primary,
+        identifiers: [reporter, docket],
       },
     });
   });
+
+  test("a single docket plus ECLI retains the read tool's ordinary envelope", async () => {
+    const read = createReadDecisionResult();
+    const ecli = {
+      type: DECISION_IDENTIFIER_TYPES.ECLI,
+      value: "ECLI:US:WO:2026:999",
+    };
+    readDecisionHandlerMock.mockResolvedValue({ ...read, ecli: ecli.value });
+    const mainEnvelope = await readOne({ include: [] });
+    readDecisionHandlerMock.mockResolvedValue({
+      ...read,
+      ecli: ecli.value,
+      ...shownDecisionIdentifiers([...read.identifiers, ecli], read),
+    });
+    const response = await readOne({ include: [] });
+
+    expect(response).toEqual(mainEnvelope);
+    expect(response.decision).not.toHaveProperty("caseNumberType");
+    expect(response.decision).not.toHaveProperty("identifiers");
+  });
+
+  test("the read tool retains primary and non-docket references before dockets", async () => {
+    const primary = {
+      caseNumber: "999 F.4th 999",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+    };
+    const parallel = {
+      type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      value: "999 F. Supp. 3d 999",
+    };
+    const ecli = {
+      type: DECISION_IDENTIFIER_TYPES.ECLI,
+      value: "ECLI:US:WO:2026:999",
+    };
+    const dockets = Array.from({ length: 40 }, (_, index) => ({
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: `12-${String(1000 + index)}(CON)`,
+    }));
+    // The loader orders by type and then value, so case numbers come first.
+    const loaded = [
+      ...dockets,
+      ecli,
+      parallel,
+      { type: primary.caseNumberType, value: primary.caseNumber },
+    ];
+    readDecisionHandlerMock.mockResolvedValue({
+      ...createReadDecisionResult(),
+      ...primary,
+      ...shownDecisionIdentifiers(loaded, primary),
+    });
+    const entry = await readOne({ include: [] });
+
+    expect(entry.decision).toMatchObject({
+      identifiers: [
+        { type: primary.caseNumberType, value: primary.caseNumber },
+        parallel,
+        ecli,
+        ...dockets.slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 3),
+      ],
+      identifiersOmitted: 43 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+      identifiersOmittedByType: {
+        [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]:
+          43 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+      },
+    });
+  });
+
+  test.each([
+    {
+      caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      caseNumber: "999 F.4th 999",
+    },
+    {
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      caseNumber: "12-999(L)",
+    },
+  ])(
+    "read_case_law_decision grows by the omission fields alone with a %j primary",
+    async (primary) => {
+      const readText = async (count: number) => {
+        readDecisionHandlerMock.mockResolvedValue({
+          ...createReadDecisionResult(),
+          ...primary,
+          // The storage loader does not return the primary first.
+          ...shownDecisionIdentifiers(
+            [
+              ...Array.from({ length: count - 1 }, (_, index) => ({
+                type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+                value: `12-${String(1000 + index)}(CON)`,
+              })),
+              { type: primary.caseNumberType, value: primary.caseNumber },
+            ],
+            primary,
+          ),
+        });
+        const item = (
+          await handleMcpToolCall({
+            args: { decision_ids: [DECISION_ID], include: [] },
+            context: createContext(),
+            toolName: "read_case_law_decision",
+          })
+        ).content.at(0);
+        return item?.type === "text" ? item.text : panic("Expected text");
+      };
+
+      const shown = await readText(DECISION_IDENTIFIER_SHOWN_MAX_COUNT);
+      const stored = await readText(356);
+      const counts =
+        /,\s*"identifiersOmitted":\s*324,\s*"identifiersOmittedByType":\s*\{\s*"case-number":\s*324\s*\}/u
+          .exec(stored)
+          ?.at(0);
+      if (counts === undefined) {
+        panic("Expected stored identifier counts");
+      }
+
+      expect(Buffer.byteLength(stored) - Buffer.byteLength(shown)).toBe(
+        Buffer.byteLength(counts),
+      );
+      expect(stored.replace(counts, () => "")).toBe(shown);
+      expect(JSON.parse(shown)).toMatchObject({
+        items: [
+          {
+            decision: {
+              identifiers: expect.arrayContaining([
+                {
+                  type: primary.caseNumberType,
+                  value: primary.caseNumber,
+                },
+              ]),
+            },
+          },
+        ],
+      });
+    },
+  );
 
   test("read_case_law_decision answers not_found for a subject the gate denies", async () => {
     // A restricted or missing decision does not exist for any caller, and

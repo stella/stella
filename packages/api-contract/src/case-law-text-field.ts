@@ -12,6 +12,28 @@ export const DECISION_TEXT_SOURCE = {
   FULLTEXT: "fulltext",
 } as const;
 
+// parser-output-unchanged: Body absence reasons describe read responses only.
+/** Why a resolved decision read has no judgment body. */
+export const DECISION_BODY_UNAVAILABLE_REASON = {
+  absent: "absent",
+  pending: "pending",
+  readFailed: "readFailed",
+  unavailable: "unavailable",
+  emptyPayload: "emptyPayload",
+} as const;
+
+export type DecisionBodyUnavailableReason =
+  (typeof DECISION_BODY_UNAVAILABLE_REASON)[keyof typeof DECISION_BODY_UNAVAILABLE_REASON];
+
+/** Corrected body truth is additive; legacy response flags keep their contract. */
+export const decisionBodyAvailability = (
+  bodyUnavailableReason: DecisionBodyUnavailableReason | null,
+): {
+  bodyUnavailableReason?: DecisionBodyUnavailableReason | null | undefined;
+} => ({
+  bodyUnavailableReason,
+});
+
 export const TEXT_FIELD_TYPE = {
   ABSENT: "absent",
   PRESENT: "present",

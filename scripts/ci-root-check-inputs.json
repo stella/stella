@@ -79,6 +79,7 @@
       ".github/*.json",
       ".github/workflows/**",
       "apps/api/scripts/**",
+      "apps/api/src/tests/helpers/provider-request-schema-shards.ts",
       "apps/api/src/tests/helpers/recorded-conversation-suites.ts",
       "apps/api/src/tests/module-mock-batching.ts",
       "apps/web/e2e/shard-count.ts",
@@ -440,10 +441,7 @@
       "scripts/**",
       ".github/actions/**"
     ],
-    "Test desktop bridge CI guards": [
-      "scripts/check-bridge-version*",
-      "scripts/detect-tauri-rust-changes*"
-    ],
+    "Test desktop bridge version guard": ["scripts/check-bridge-version*"],
     "Check workflow shell policy": [
       ".github/workflows/**",
       ".github/actions/**",
@@ -457,6 +455,8 @@
       "patches/**",
       "scripts/bun-lock-text.ts",
       "scripts/check-patched-dependencies*.ts",
+      "scripts/fix-patched-dependencies*.ts",
+      "scripts/json-text-edit.ts",
       "scripts/unpatched-dependency-copies.json"
     ],
     "Test release-channel script": ["VERSION"],

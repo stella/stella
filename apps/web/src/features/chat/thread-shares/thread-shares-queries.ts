@@ -23,9 +23,6 @@ import {
 // Only the owner's own clicks share a chat, and only the reader's own click
 // leaves one, so these writes have no automation capability.
 
-/** The only role a share holds in this version: the colleague reads. */
-const CHAT_THREAD_SHARE_ROLE = "view" satisfies ChatThreadParticipantRole;
-
 type ChatThreadSharesKey = {
   activeOrganizationId: string;
   threadRef: ChatThreadRef;
@@ -61,11 +58,19 @@ export type ChatThreadShares = Awaited<
   ReturnType<NonNullable<ReturnType<typeof chatThreadSharesOptions>["queryFn"]>>
 >;
 
-/** A change to whom one thread is shared with. */
+/**
+ * A change to whom one thread is shared with, and what they may do in it. The
+ * matter share is set with its role, so changing that role sets it again.
+ */
 export type ChatThreadShareChange =
-  | { type: "addMember"; userId: string }
+  | { type: "addMember"; userId: string; role: ChatThreadParticipantRole }
+  | {
+      type: "changeMemberRole";
+      userId: string;
+      role: ChatThreadParticipantRole;
+    }
   | { type: "removeMember"; userId: string }
-  | { type: "shareWithMatter" }
+  | { type: "shareWithMatter"; role: ChatThreadParticipantRole }
   | { type: "stopSharingWithMatter" };
 
 /**
@@ -91,9 +96,21 @@ export const useChangeChatThreadShares = ({
             unwrapApiResponse(
               await api.chat.threads({ threadId }).shares.post({
                 userId: toSafeId<"user">(change.userId),
-                role: CHAT_THREAD_SHARE_ROLE,
+                role: change.role,
               }),
             ),
+          );
+          return;
+        case "changeMemberRole":
+          await invokeAppOnlyWrite(
+            "chat.threads.shares.members.update",
+            async () =>
+              unwrapApiResponse(
+                await api.chat
+                  .threads({ threadId })
+                  .shares.members({ userId: toSafeId<"user">(change.userId) })
+                  .patch({ role: change.role }),
+              ),
           );
           return;
         case "removeMember":
@@ -113,7 +130,7 @@ export const useChangeChatThreadShares = ({
             unwrapApiResponse(
               await api.chat
                 .threads({ threadId })
-                .shares.matter.put({ role: CHAT_THREAD_SHARE_ROLE }),
+                .shares.matter.put({ role: change.role }),
             ),
           );
           return;

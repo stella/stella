@@ -1008,6 +1008,28 @@ const SEEDS = {
     "case_law_identifier_retry_shape",
     "INSERT INTO case_law_decision_identifier_backfills (version, verification_retry_count, verification_retry_after) VALUES ('fixture', 3, now())",
   ),
+  case_law_sources_stored_total_last_outcome_pair: noRowSeed(
+    "case_law_sources",
+    "case_law_sources_stored_total_last_outcome_pair",
+    `INSERT INTO case_law_sources (id, adapter_key, name, stored_total_last_outcome, stored_total_last_outcome_since) VALUES ('${ID}', 'cz-regional', 'Source', 'held_gate', now())`,
+  ),
+  case_law_ingestion_events_pause_reason_valid: noRowSeed(
+    "case_law_ingestion_events",
+    "case_law_ingestion_events_pause_reason_valid",
+    `INSERT INTO case_law_ingestion_events (id, source_id, status, pause_reason, duration_ms, started_at) VALUES ('${ID}', '${ID}', 'paused', 'load_governor_yield', 1, now())`,
+    {
+      parents: async (client) => {
+        await exec(client, [
+          `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+        ]);
+      },
+    },
+  ),
+  case_law_sources_stored_total_last_outcome_allowed: noRowSeed(
+    "case_law_sources",
+    "case_law_sources_stored_total_last_outcome_allowed",
+    `INSERT INTO case_law_sources (id, adapter_key, name, stored_total_last_outcome, stored_total_last_outcome_since) VALUES ('${ID}', 'cz-regional', 'Source', 'refreshed', now())`,
+  ),
   organization_settings_ai_billing_drafts_mode_check: noRowSeed(
     "organization_settings",
     "organization_settings_ai_billing_drafts_mode_check",
@@ -1323,6 +1345,11 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "case_law_sources" },
   },
+  case_law_sources_reported_total_unreadable_pair: noRowSeed(
+    "case_law_sources",
+    "case_law_sources_reported_total_unreadable_pair",
+    `INSERT INTO case_law_sources (id, adapter_key, name, reported_total_read_at, reported_total_unreadable_since, reported_total_error_tag) VALUES ('${ID}', 'cz-regional', 'Source', now(), now(), 'SourceTotalReadError')`,
+  ),
   correspondence_direction_check: correspondenceSeed(
     "correspondence_direction_check",
     CORRESPONDENCE_EMAIL,

@@ -43,6 +43,7 @@ type GroupName<J extends CaseLawJurisdiction> =
 export const CASE_LAW_INDEX_GROUP_OF = {
   AUT: "aut",
   BRA: "bra",
+  COE: "coe",
   CZE: "cs_sk",
   EU: "eu",
   GBR: "gbr",
@@ -74,6 +75,10 @@ type RehomedJurisdiction = keyof typeof CASE_LAW_INDEX_GROUP_REHOMES;
 export type CaseLawIndexGroup =
   | (typeof CASE_LAW_INDEX_GROUP_OF)[CaseLawJurisdiction]
   | (typeof CASE_LAW_INDEX_GROUP_REHOMES)[RehomedJurisdiction]["group"];
+
+/** Groups that join generation-wide reads and proofs through enrollment. */
+export const CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT: readonly CaseLawIndexGroup[] =
+  ["coe"];
 
 /**
  * Group contracts beyond the generation's own manifest. A group under one of
@@ -107,6 +112,7 @@ export const CORPUS_INDEX_ENROLLMENT_CONTRACTS = [
 export const CASE_LAW_INDEX_GROUP_CONTRACT_OF = {
   aut: "base",
   bra: "base",
+  coe: "base",
   cs_sk: "base",
   cze: "provision_keys_v1",
   eu: "base",

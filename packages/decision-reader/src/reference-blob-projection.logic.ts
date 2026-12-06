@@ -20,11 +20,7 @@ import {
   ReferenceCoordinateError,
 } from "@stll/legal-atlas/reference-blob";
 
-import {
-  decisionTopMatter,
-  editorialSupplementBlocks,
-  supplementBlockAnchorId,
-} from "./reader-text-pieces.logic";
+import { decisionTopMatter } from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
 
 export { ReferenceCoordinateError } from "@stll/legal-atlas/reference-blob";
@@ -462,10 +458,10 @@ export const projectReferenceReaderPieces = (
         if (!isSupplementField(field)) {
           return panic(`Unknown publisher supplement field: ${field}`);
         }
-        for (const block of editorialSupplementBlocks(source.text)) {
+        for (const block of source.blocks) {
           pieces.push({
             field,
-            anchorId: supplementBlockAnchorId(field, block.start),
+            anchorId: block.anchorId,
             sourceStart: block.start,
             type: block.type,
             text: block.text,

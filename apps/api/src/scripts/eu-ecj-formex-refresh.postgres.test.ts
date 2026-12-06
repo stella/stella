@@ -13,10 +13,13 @@ import {
   StoredRawReadError,
   toPlainTextIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
+import { refreshEcjStoredFormex } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { writeOrderedDocumentHold } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
@@ -347,25 +350,111 @@ if (!databaseUrl || !runPostgresTests) {
     });
   });
 
-  test("dry outcomes do not write or acquire a lease and can subsequently be applied", async () => {
+  test("dry outcomes take no source lease and can subsequently be applied", async () => {
     await withFixture(async (options, { ids, writes }) => {
-      const results = await runEcjFormexRefresh({
-        ...options,
-        apply: false,
-        acquireBatch: async () => {
-          throw new TypeError("Dry run acquired lease");
-        },
-      });
-      expect(results).toHaveLength(ids.length);
-      expect(results.every(({ outcome }) => outcome.startsWith("would-"))).toBe(
-        true,
-      );
-      expect(writes).toHaveLength(0);
+      const concurrentLease =
+        (await acquireCaseLawSourceIngestionLease({
+          scopedDb: options.ingestionDb,
+          sourceId: options.sourceId,
+        })) ?? panic("Expected the concurrent fixture lease");
+      try {
+        const results = await runEcjFormexRefresh({
+          ...options,
+          apply: false,
+          acquireBatch: async () => {
+            throw new TypeError("Dry run acquired a write batch");
+          },
+        });
+        expect(results).toHaveLength(ids.length);
+        expect(
+          results.every(({ outcome }) => outcome.startsWith("would-")),
+        ).toBe(true);
+        expect(writes).toHaveLength(0);
+      } finally {
+        await concurrentLease.release();
+      }
       expect(await runEcjFormexRefresh(options)).toHaveLength(ids.length);
       expect(writes).toHaveLength(1);
     });
   });
 
+  test.each([false, true])(
+    "a Formex hold fences batch sends with apply=%s",
+    async (apply) => {
+      await withFixture(async (options, { acquireBetween }) => {
+        const hold = async (active: boolean) => {
+          const lease =
+            (await acquireCaseLawSourceIngestionLease({
+              scopedDb: options.ingestionDb,
+              sourceId: options.sourceId,
+            })) ?? panic("Expected the fixture source lease");
+          try {
+            expect(
+              await writeOrderedDocumentHold({
+                scopedDb: options.ingestionDb,
+                sourceId: options.sourceId,
+                leaseToken: lease.leaseToken,
+                state: !active
+                  ? null
+                  : {
+                      origin: "reconciliation",
+                      documentId: "another-publisher-identity",
+                      canaryPart: "formex",
+                      marker: {
+                        type: "document-held",
+                        scope: "document",
+                        stopKind: "source_unreachable",
+                        consecutiveCycles: 1,
+                        reason: "Formex unavailable",
+                      },
+                    },
+              }),
+            ).toBe(true);
+          } finally {
+            await lease.release();
+          }
+        };
+        let sends = 0;
+        const noticeBytes = await Bun.file(
+          new URL(
+            "../handlers/case-law/ingestion/adapters/__fixtures__/eu-ecj-notice-en.xml.gz",
+            import.meta.url,
+          ),
+        ).bytes();
+        const notice = new TextDecoder().decode(Bun.gunzipSync(noticeBytes));
+        const batch = {
+          ...options,
+          apply,
+          limit: 1,
+          readStoredRaw: async () =>
+            Result.ok(
+              new TextEncoder().encode(encodeSourceRawEnvelope({ notice })),
+            ),
+          refreshStoredFormex: async (
+            input: Parameters<typeof refreshEcjStoredFormex>[0],
+          ) =>
+            await refreshEcjStoredFormex({
+              ...input,
+              fetchFormex: async () => {
+                sends++;
+                return new Response(null, { status: 404 });
+              },
+            }),
+        };
+        await hold(true);
+        await expectFailure(
+          async () => await runRefresh(batch),
+          "Publisher Formex reads are held",
+        );
+        expect(sends).toBe(0);
+        expect(await Bun.file(options.resultsOut).text()).toBe("");
+        await hold(false);
+        expect(await runEcjFormexRefresh(batch)).toHaveLength(1);
+        expect(sends).toBe(1);
+        await acquireBetween();
+      });
+    },
+  );
   test("a crash after the database write but before journaling does not repeat an XML write", async () => {
     await withFixture(async (options, { ids, outcomes, writes }) => {
       const refreshed = outcomes.at(-1);

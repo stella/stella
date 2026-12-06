@@ -88,7 +88,7 @@ const opinion = [
   },
 ] as const;
 
-const sourceText = "\u0000See\u00a0347 U.S. 483. Id. at 495.";
+const sourceText = "\u200BSee\u00a0347 U.S. 483. Id. at 495.";
 const sourceAst = (documentId: string, body = sourceText): DocumentAst => ({
   version: 1,
   source: { system: "test", documentId, webUrl: "", printUrl: "" },

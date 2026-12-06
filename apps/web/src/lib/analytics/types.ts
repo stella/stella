@@ -35,6 +35,8 @@ export const WEB_ANALYTICS_EVENTS = {
   followupSelected: "followup_selected",
   keyActionTimed: "key_action_timed",
   clientTransient: "client_transient",
+  // Calls dropped from the bounded queue that holds them until the SDK loads.
+  queueOverflow: "web_analytics_queue_overflow",
 } as const;
 
 export type WebAnalyticsEvent =

@@ -43,6 +43,7 @@ export const REGISTRY_FORMAT_SLUGS: readonly [
   "companies-house",
   "denue",
   "edgar",
+  "eru",
   "gcis",
   "gleif",
   "krs",
@@ -58,6 +59,7 @@ export const REGISTRY_FORMAT_SLUGS: readonly [
   "companies-house",
   "denue",
   "edgar",
+  "eru",
   "gcis",
   "gleif",
   "krs",
@@ -150,6 +152,14 @@ export const BUSINESS_REGISTRY_FORMAT_CAPABILITIES: Readonly<
       "**[company name]**, SEC CIK [registry number], EIN [EIN], [address]",
     resultShape: "full-record",
   },
+  // A licence record names its holder and seat; the reference cites the
+  // licence the Energy Regulatory Office granted, not a company registration.
+  eru: {
+    type: "registry-reference",
+    defaultFormat:
+      "**[company name]**, se sídlem [address], licence ERÚ č. [registry number]",
+    resultShape: "full-record",
+  },
   gcis: {
     type: "company-specification",
     defaultFormat:
@@ -224,6 +234,7 @@ const NON_CLAUSE_DRIVEN_REGISTRY_SLUGS = [
   "ares",
   "denue",
   "edgar",
+  "eru",
   "gcis",
   "gleif",
   "rpo",

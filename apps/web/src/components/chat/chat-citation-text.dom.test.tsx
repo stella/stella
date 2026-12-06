@@ -48,6 +48,7 @@ const decision = (
     ...fields,
     courtTier: "supreme",
     id: toSafeId<"caseLawDecision">(id),
+    identifiersOmitted: 0,
     identifiers: [],
     slug: `synthetic-${id.slice(-4)}`,
   }) satisfies PublicCaseLawDecision;

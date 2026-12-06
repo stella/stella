@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-kio] extracted pl-kio response budget modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: The attachment check retains original recorded ruling HTML and classifies stand-in responses separately.
 // parser-output-unchanged: classify missing page structure and invalid counts without changing accepted publisher records.
 // parser-output-unchanged: [pl-kio] Attachment validation supplies the same bounded DOM to the ruling parser.
@@ -20,6 +21,15 @@ import { Buffer } from "node:buffer";
 import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import {
+  loadPlKioHtml,
+  PL_KIO_DOCUMENT_REJECTION,
+  PL_KIO_HTML_BUDGET,
+  PL_KIO_RESPONSE_BYTE_CAP,
+  PlKioHtmlBudgetError,
+  type PlKioResponseKind,
+  readPlKioHtml,
+} from "@stll/case-law-adapters/pl-kio-response-budget";
 import {
   type PublisherPageError,
   type PublisherPageEvidence,
@@ -165,16 +175,6 @@ import {
   storedCaseNumberOf,
 } from "@/api/lib/legal-search/ingestion-normalization";
 import { isRecord } from "@/api/lib/type-guards";
-
-import {
-  loadPlKioHtml,
-  PL_KIO_DOCUMENT_REJECTION,
-  PL_KIO_HTML_BUDGET,
-  PL_KIO_RESPONSE_BYTE_CAP,
-  PlKioHtmlBudgetError,
-  type PlKioResponseKind,
-  readPlKioHtml,
-} from "./pl-kio-response-budget";
 
 const diagnostics = getIngestionDiagnosticsSink();
 

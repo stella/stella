@@ -588,6 +588,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "COE",
             "CZE",
             "EU",
             "GBR",
@@ -955,7 +956,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "case_law_coverage",
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -973,6 +974,7 @@
               "admitted": [
                 "AUT",
                 "BRA",
+                "COE",
                 "CZE",
                 "EU",
                 "GBR",
@@ -988,6 +990,7 @@
       }
     },
     "outputSchema": {
+      "description": "In publication-month coverage, year means publication year (the year the court published the decision), not the decision's year.",
       "type": "object",
       "properties": {
         "code": {
@@ -1006,6 +1009,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "COE",
             "CZE",
             "EU",
             "GBR",
@@ -1046,6 +1050,22 @@
             }
           },
           "required": ["status", "ageSeconds"]
+        },
+        "ingestionRun": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "examples": ["running", "not-running"],
+              "type": "string"
+            },
+            "lastEventAt": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["state"]
+        },
+        "ingestionRunSentence": {
+          "type": ["string", "null"]
         },
         "countries": {
           "type": "array",
@@ -3083,6 +3103,7 @@
           "examples": [
             "AUT",
             "BRA",
+            "COE",
             "CZE",
             "EU",
             "GBR",
@@ -3556,6 +3577,33 @@
               "governingTextTruncated": {
                 "examples": [true],
                 "type": "boolean"
+              },
+              "headingPath": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Verbatim headings enclosing the provision, outermost first (part, title, division...), ending with its own designation and caption. First text window only."
+              },
+              "headingPathTruncated": {
+                "examples": [true],
+                "type": "boolean"
+              },
+              "definesTerms": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "description": "Terms this wording defines (dále jen, se rozumí; cs and sk acts), at most 10. scope local: confined to the title or unit its qualifier names. usedIn: other provisions using the term, by their top two headings, at most 12; omitted past 40 (generic), usedInTotal still counts them. First text window only."
+              },
+              "usesTerms": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "description": "Terms this wording uses that the act defines elsewhere, with the anchor of the governing definition, at most 10. First text window only."
               },
               "nextTextCursor": {
                 "type": ["string", "null"]
@@ -6035,6 +6083,7 @@
                           "companies-house",
                           "denue",
                           "edgar",
+                          "eru",
                           "gcis",
                           "gleif",
                           "krs",
@@ -10221,7 +10270,7 @@
     "description": "Look up a company in a public business register. Returned IDs are register IDs. Use save_contact before read_contact.",
     "inputSchema": {
       "type": "object",
-      "required": ["registry", "query"],
+      "required": ["registry"],
       "additionalProperties": false,
       "properties": {
         "registry": {
@@ -10231,6 +10280,7 @@
             "companies-house",
             "denue",
             "edgar",
+            "eru",
             "gcis",
             "gleif",
             "krs",
@@ -10242,7 +10292,7 @@
             "vies"
           ],
           "type": "string",
-          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full)."
+          "description": "Business register to query. Use rpo for ordinary Slovak company lookups. Select orsr only for full commercial-register history or filing metadata (IČO and detail full). Select eru for Czech energy licences by IČO, licence number or holder name prefix. Up to 7 requests per call, at most 5 licence details; an informational extract."
         },
         "query": {
           "type": "string",
@@ -10266,6 +10316,82 @@
           "enum": ["standard", "full"],
           "type": "string",
           "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator. Default: standard."
+        },
+        "facility": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility municipality"
+            },
+            "street": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Facility street"
+            },
+            "cadastre": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Cadastral area code or name"
+            },
+            "licence_type": {
+              "enum": [
+                "power_generation",
+                "power_distribution",
+                "power_transmission",
+                "power_trading",
+                "power_storage",
+                "gas_production",
+                "gas_distribution",
+                "gas_transmission",
+                "gas_trading",
+                "gas_storage",
+                "heat_generation",
+                "heat_distribution"
+              ],
+              "type": "string",
+              "description": "Licence type"
+            },
+            "status": {
+              "enum": [
+                "granted",
+                "pending",
+                "refused",
+                "lapsed",
+                "discontinued",
+                "revoked"
+              ],
+              "type": "string",
+              "description": "Licence status"
+            },
+            "min_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min electric MW"
+            },
+            "max_electric_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max electric MW"
+            },
+            "min_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Min thermal MW"
+            },
+            "max_thermal_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Max thermal MW"
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "description": "eru only: facility and licence filters; query is then optional."
         }
       }
     },
@@ -10360,6 +10486,12 @@
               "registryUrl"
             ]
           }
+        },
+        "withheldMatches": {
+          "type": "number"
+        },
+        "withheldNote": {
+          "type": "string"
         },
         "candidates": {
           "type": "array",

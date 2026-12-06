@@ -44,6 +44,7 @@ const decision = {
   ecli: null,
   // The API's projected case-number identifier retains the publisher's sheet
   // spelling even though the row's primary caseNumber is the bare file.
+  identifiersOmitted: 0,
   identifiers: [{ type: "case-number", value: docketWithSheet }],
   court: "Nejvyšší správní soud",
   courtAbbreviation: "NSS",
@@ -80,6 +81,7 @@ const ecliDecision = {
   caseNumberType: "case-number",
   slug: "25-cdo-1234-2019",
   ecli,
+  identifiersOmitted: 0,
   identifiers: [{ type: "ecli", value: ecli }],
   court: "Nejvyšší soud",
   courtAbbreviation: "NS",
@@ -320,6 +322,7 @@ describe("shared legal citation lookup", () => {
       ...decision,
       decisionId: "00000000-0000-4000-8000-000000000051",
       slug: "22-as-40-2025-50",
+      identifiersOmitted: 0,
       identifiers: [{ type: "case-number", value: "22 As 40/2025 - 50" }],
     } satisfies DecisionSearchResponse["hits"][number];
     const queryClient = client();
