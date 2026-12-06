@@ -92,56 +92,56 @@ if [[ -n "$PRIMARY_ROOT" && "$PRIMARY_ROOT" == "$WORKTREE_ROOT" ]]; then
   PRIMARY_ROOT=""
 fi
 
-ROOT_LOCK="$WORKTREE_ROOT/bun.lock"
-[[ -f "$ROOT_LOCK" ]] || fail "bun.lock not found in $WORKTREE_ROOT"
-ROOT_LOCK_HASH="$(lock_sha256 "$ROOT_LOCK")"
-ROOT_STAMP="$WORKTREE_ROOT/node_modules/.stella-bun-lock.sha256"
+root_lock="$WORKTREE_ROOT/bun.lock"
+[[ -f "$root_lock" ]] || fail "bun.lock not found in $WORKTREE_ROOT"
+root_lock_hash="$(lock_sha256 "$root_lock")"
+root_stamp="$WORKTREE_ROOT/node_modules/.stella-bun-lock.sha256"
 
-if [[ -d "$WORKTREE_ROOT/node_modules" && -f "$ROOT_STAMP" && "$(cat "$ROOT_STAMP")" == "$ROOT_LOCK_HASH" ]]; then
-  printf '✓ root node_modules already matches bun.lock (%s)\n' "${ROOT_LOCK_HASH:0:12}"
+if [[ -d "$WORKTREE_ROOT/node_modules" && -f "$root_stamp" && "$(cat "$root_stamp")" == "$root_lock_hash" ]]; then
+  printf '✓ root node_modules already matches bun.lock (%s)\n' "${root_lock_hash:0:12}"
 else
-  CLONED_EXACT=0
+  cloned_exact=0
   if [[ "$(uname -s)" == "Darwin" && -n "$PRIMARY_ROOT" && -d "$PRIMARY_ROOT/node_modules" && ! -d "$WORKTREE_ROOT/node_modules" ]]; then
     printf '→ cloning node_modules via APFS from %s\n' "$PRIMARY_ROOT"
     if apfs_clone_dir "$PRIMARY_ROOT/node_modules" "$WORKTREE_ROOT/node_modules"; then
-      if [[ -f "$PRIMARY_ROOT/bun.lock" && "$(lock_sha256 "$PRIMARY_ROOT/bun.lock")" == "$ROOT_LOCK_HASH" ]]; then
-        CLONED_EXACT=1
+      if [[ -f "$PRIMARY_ROOT/bun.lock" && "$(lock_sha256 "$PRIMARY_ROOT/bun.lock")" == "$root_lock_hash" ]]; then
+        cloned_exact=1
       fi
     else
       printf '  (APFS clone unavailable on this volume; falling back to bun install)\n'
     fi
   fi
 
-  if [[ "$CLONED_EXACT" -eq 1 ]]; then
+  if [[ "$cloned_exact" -eq 1 ]]; then
     printf '→ verifying workspace links (bun.lock matches primary worktree)\n'
     run_bun_install "$WORKTREE_ROOT" || fail "bun install --frozen-lockfile failed after APFS clone. Run: bun install --frozen-lockfile"
   else
     printf '→ bun install --frozen-lockfile --ignore-scripts\n'
     run_bun_install "$WORKTREE_ROOT" || fail "bun install --frozen-lockfile failed. Check bun.lock or network access, then rerun: bun run setup:worktree"
   fi
-  printf '%s\n' "$ROOT_LOCK_HASH" > "$ROOT_STAMP"
+  printf '%s\n' "$root_lock_hash" > "$root_stamp"
 fi
 
-MCP_DIR="$WORKTREE_ROOT/.claude/mcp"
-MCP_LOCK="$MCP_DIR/bun.lock"
-if [[ -f "$MCP_LOCK" ]]; then
-  MCP_LOCK_HASH="$(lock_sha256 "$MCP_LOCK")"
-  MCP_STAMP="$MCP_DIR/node_modules/.stella-bun-lock.sha256"
-  if [[ -d "$MCP_DIR/node_modules" && -f "$MCP_STAMP" && "$(cat "$MCP_STAMP")" == "$MCP_LOCK_HASH" ]]; then
-    printf '✓ .claude/mcp/node_modules already matches bun.lock (%s)\n' "${MCP_LOCK_HASH:0:12}"
+mcp_dir="$WORKTREE_ROOT/.claude/mcp"
+mcp_lock="$mcp_dir/bun.lock"
+if [[ -f "$mcp_lock" ]]; then
+  mcp_lock_hash="$(lock_sha256 "$mcp_lock")"
+  mcp_stamp="$mcp_dir/node_modules/.stella-bun-lock.sha256"
+  if [[ -d "$mcp_dir/node_modules" && -f "$mcp_stamp" && "$(cat "$mcp_stamp")" == "$mcp_lock_hash" ]]; then
+    printf '✓ .claude/mcp/node_modules already matches bun.lock (%s)\n' "${mcp_lock_hash:0:12}"
   else
-    if [[ -n "$PRIMARY_ROOT" && -d "$PRIMARY_ROOT/.claude/mcp/node_modules" && ! -d "$MCP_DIR/node_modules" ]]; then
-      if apfs_clone_dir "$PRIMARY_ROOT/.claude/mcp/node_modules" "$MCP_DIR/node_modules"; then
-        if [[ -f "$PRIMARY_ROOT/.claude/mcp/bun.lock" && "$(lock_sha256 "$PRIMARY_ROOT/.claude/mcp/bun.lock")" == "$MCP_LOCK_HASH" ]]; then
-          printf '%s\n' "$MCP_LOCK_HASH" > "$MCP_STAMP"
+    if [[ -n "$PRIMARY_ROOT" && -d "$PRIMARY_ROOT/.claude/mcp/node_modules" && ! -d "$mcp_dir/node_modules" ]]; then
+      if apfs_clone_dir "$PRIMARY_ROOT/.claude/mcp/node_modules" "$mcp_dir/node_modules"; then
+        if [[ -f "$PRIMARY_ROOT/.claude/mcp/bun.lock" && "$(lock_sha256 "$PRIMARY_ROOT/.claude/mcp/bun.lock")" == "$mcp_lock_hash" ]]; then
+          printf '%s\n' "$mcp_lock_hash" > "$mcp_stamp"
           printf '✓ cloned .claude/mcp/node_modules via APFS\n'
         fi
       fi
     fi
-    if [[ ! -f "$MCP_STAMP" || "$(cat "$MCP_STAMP")" != "$MCP_LOCK_HASH" ]]; then
+    if [[ ! -f "$mcp_stamp" || "$(cat "$mcp_stamp")" != "$mcp_lock_hash" ]]; then
       printf '→ syncing .claude/mcp dependencies\n'
-      run_bun_install "$MCP_DIR" || fail "failed to install .claude/mcp dependencies. Run: bun run setup:mcp"
-      printf '%s\n' "$MCP_LOCK_HASH" > "$MCP_STAMP"
+      run_bun_install "$mcp_dir" || fail "failed to install .claude/mcp dependencies. Run: bun run setup:mcp"
+      printf '%s\n' "$mcp_lock_hash" > "$mcp_stamp"
     fi
   fi
 fi
