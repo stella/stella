@@ -66,6 +66,8 @@ describe("Accept-Encoding negotiation", () => {
     ["br;q=0.1, gzip;q=0.9", "gzip"],
     ["gzip;q=0.001", "gzip"],
     ["gzip;q=1.000", "gzip"],
+    ["gzip;q=1.", "gzip"],
+    ["gzip;q=0.", null],
     ["gzip;q=0", null],
     ["gzip;q=0.000", null],
     ["gzip;q=0, br;q=0", null],
@@ -77,6 +79,8 @@ describe("Accept-Encoding negotiation", () => {
     ["br;q=0, gzip;q=0, *", null],
     // A malformed weight drops its member instead of being guessed at.
     ["gzip;q=1.5", null],
+    ["gzip;q=0.5.", null],
+    ["gzip;q=0.0001", null],
     ["gzip;q=abc", null],
     ["gzip;q=", null],
     ["br;q=x, gzip", "gzip"],

@@ -2,6 +2,8 @@ import { once } from "node:events";
 import type { Transform } from "node:stream";
 import { constants, createBrotliCompress, createGzip } from "node:zlib";
 
+import { parseDecimalToken } from "@stll/agent-input/numeric-token";
+
 /**
  * Content coding for the web server's responses, negotiated per request.
  *
@@ -72,7 +74,14 @@ const memberWeight = (parameters: readonly string[]): number | null => {
     return 1;
   }
   const value = quality.slice("q=".length).trim();
-  return QVALUE.test(value) ? Number(value) : null;
+  if (!QVALUE.test(value)) {
+    return null;
+  }
+  // The qvalue grammar allows a bare trailing point ("1."); the decimal
+  // token grammar needs a digit after it.
+  return parseDecimalToken(value.replace(/\.$/u, ""), {
+    sign: "unsigned",
+  }).unwrapOr(null);
 };
 
 /**
