@@ -575,6 +575,7 @@ export const TAGGED_FAILURE_REASON = {
   StyleSetPackageCleanupRequeueError: "tagged_failure",
   SubprocessError: "tagged_failure",
   // The sweep handles statement timeouts before they can escape as failures.
+  SourceArrivalsRefreshBudgetError: "tagged_failure",
   SweepDeleteCanceledError: "tagged_failure",
   SystemOneError: "tagged_failure",
   TableChartDecisionError: "tagged_failure",
