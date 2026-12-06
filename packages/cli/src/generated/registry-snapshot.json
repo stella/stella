@@ -1051,6 +1051,22 @@
           },
           "required": ["status", "ageSeconds"]
         },
+        "ingestionRun": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "examples": ["running", "not-running"],
+              "type": "string"
+            },
+            "lastEventAt": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": ["state"]
+        },
+        "ingestionRunSentence": {
+          "type": ["string", "null"]
+        },
         "countries": {
           "type": "array",
           "items": {
@@ -3559,6 +3575,17 @@
                 }
               },
               "governingTextTruncated": {
+                "examples": [true],
+                "type": "boolean"
+              },
+              "headingPath": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Verbatim headings enclosing the provision, outermost first (part, title, division...), ending with its own designation and caption. First text window only."
+              },
+              "headingPathTruncated": {
                 "examples": [true],
                 "type": "boolean"
               },

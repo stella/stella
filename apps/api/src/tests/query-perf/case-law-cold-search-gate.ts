@@ -241,6 +241,7 @@ const decisionDocuments = ({ profile, serial }: DecisionDocumentsOptions) => {
     },
     vacatedFrom: null,
     caseNumber: `${String(serial)} Cdo 1/2024`,
+    identifiersOmitted: 0,
     identifiers: [],
     court: profile.court,
     courtId: null,

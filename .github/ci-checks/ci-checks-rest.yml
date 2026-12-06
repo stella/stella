@@ -536,8 +536,8 @@ checks:
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Desktop Rust inputs')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_035 != 'true') }}
     # The desktop native test task's turbo.json inputs, the files Rust
     # embeds with include_str!/include_bytes! from outside the crate, and
-    # the CI Rust change detector must name the same files. The fixture
-    # tests run first so a broken guard cannot pass silently.
+    # the CI planner's desktop Rust selection must name the same files.
+    # The fixture tests run first so a broken guard cannot pass silently.
     run: |
       bun test scripts/check-desktop-rust-inputs.test.ts
       bun run check:desktop-rust-inputs
@@ -948,15 +948,14 @@ checks:
   # script itself is caught immediately, not on the next desktop
   # bridge change. Always runs (no `if:` gate) — it's seconds
   # and has no deps.
-  - name: Test desktop bridge CI guards
+  - name: Test desktop bridge version guard
     env:
       CI_CHECK_KIND: STATIC
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_060
-    if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test desktop bridge CI guards')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_060 != 'true') }}
+    if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.install.outcome != 'failure' && steps.standalone_lockfiles.outcome != 'failure' && steps.lockfile_ages.outcome != 'failure' && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-rest/Test desktop bridge version guard')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_060 != 'true') }}
     run: |
       bash scripts/check-bridge-version.test.sh
-      bash scripts/detect-tauri-rust-changes.test.sh
 
   - name: Check workflow shell policy
     env:

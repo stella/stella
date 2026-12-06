@@ -3,6 +3,7 @@ import { Result } from "better-result";
 
 import type { TextField } from "@stll/api-contract/case-law-text-field";
 import { DECISION_DOCUMENT_ROLE_METADATA_KEY } from "@stll/api-contract/decision-document-role";
+import { EU_ECJ_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/eu-ecj.metadata-urls";
 import type {
   DecisionJudgeInput,
   IngestionResult,
@@ -18,7 +19,6 @@ import {
 import { createSha256 } from "@stll/sha256/bun";
 
 import type { caseLawDecisions } from "@/api/db/schema";
-import { EU_ECJ_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj.metadata-urls";
 import {
   splitStoredDecisionTextMetadata,
   TEXT_FIELD_TYPE,

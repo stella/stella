@@ -1,3 +1,4 @@
+// parser-output-unchanged: the held-decision identifier bound reads the stored cap; parsed output is unchanged.
 import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
@@ -5,7 +6,7 @@ import * as v from "valibot";
 import { docketFamilyKeysToRead } from "@stll/api-contract/decision-docket-reference";
 import { compareCodeUnit } from "@stll/collation";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -73,6 +74,11 @@ import {
   lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  czIsirProceedingFromMetadata,
+  isirProceedingWriteDb,
+  isIsirProceedingStruckOffTx,
+} from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { HELD_DECISION_ATTACHMENTS } from "@/api/lib/legal-search/held-decision-attachment";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
@@ -1011,7 +1017,10 @@ const writeAttachmentTx = async (
   const added = declared.filter(
     (identifier) => !held.has(identifierKey(identifier)),
   );
-  if (hostIdentifiers.length + added.length > DECISION_IDENTIFIER_MAX_COUNT) {
+  if (
+    hostIdentifiers.length + added.length >
+    DECISION_IDENTIFIER_STORED_MAX_COUNT
+  ) {
     return { type: "too-many-identifiers" };
   }
 
@@ -1420,9 +1429,14 @@ export const attachToHeldDecision = async (
     metadata: metadata.value,
     documentPart,
   };
+  const proceeding = czIsirProceedingFromMetadata(observed.metadata);
+  const writeDb = isirProceedingWriteDb(scopedDb, sourceId, proceeding);
   const plan = await runCitationGraphTransaction(
-    scopedDb,
-    async (tx) => await planAttachmentTx(tx, planOptions),
+    writeDb,
+    async (tx): Promise<AttachmentPlan> =>
+      (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
+        ? { type: "settled", step: settled(null) }
+        : await planAttachmentTx(tx, planOptions),
   );
   if (plan.type === "refused") {
     return Result.err(plan.error);
@@ -1499,29 +1513,31 @@ export const attachToHeldDecision = async (
   const rawKey = raw.value.rawKey ?? null;
 
   signal?.throwIfAborted();
-  const written = await runCitationGraphTransaction(
-    scopedDb,
-    async (tx) =>
-      await writeAttachmentTx(tx, {
-        ...planOptions,
-        host,
-        basis,
-        planned: stored,
-        raw: {
-          key: rawKey,
-          contentType: rawKey === null ? null : contentType,
-        },
-        body: raw.value.body,
-        declared,
-      }),
+  const written = await runCitationGraphTransaction(writeDb, async (tx) =>
+    (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding))
+      ? { type: "proceeding-struck-off" as const }
+      : await writeAttachmentTx(tx, {
+          ...planOptions,
+          host,
+          basis,
+          planned: stored,
+          raw: {
+            key: rawKey,
+            contentType: rawKey === null ? null : contentType,
+          },
+          body: raw.value.body,
+          declared,
+        }),
   );
   switch (written.type) {
+    case "proceeding-struck-off":
+      return Result.ok(settled(null));
     case "contention":
       return Result.ok(settled(null, RECONCILE_CONTENTION));
     case "too-many-identifiers":
       return Result.err(
         new UnpersistableDecisionFieldError({
-          message: `Declaring these identifiers would give the held decision more than ${DECISION_IDENTIFIER_MAX_COUNT}`,
+          message: `Declaring these identifiers would give the held decision more than ${DECISION_IDENTIFIER_STORED_MAX_COUNT}`,
           field: UNPERSISTABLE_DECISION_FIELDS.IDENTIFIER_COUNT,
         }),
       );

@@ -1,11 +1,19 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
   checkDesktopRustInputs,
+  checkDesktopRustWorkflow,
   extractIncludeMacroCalls,
+  packageScriptCall,
   resolveEmbedPath,
 } from "./check-desktop-rust-inputs.ts";
 
@@ -23,31 +31,31 @@ const write = (root: string, file: string, contents: string) => {
   writeFileSync(target, contents);
 };
 
-/** Mirrors scripts/detect-tauri-rust-changes.sh's real case patterns. */
-const DETECTOR_SCRIPT_SOURCE = `#!/usr/bin/env bash
-set -euo pipefail
-
-desktop_rust_checks_required=false
-
-for file in "$@"; do
-  case "$file" in
-    apps/desktop/rust-toolchain.toml|apps/desktop/src-tauri/*|apps/desktop/fixtures/*|apps/desktop/src/i18n/langs/*|apps/desktop/src/clipboard/clipboard-types.ts|packages/api-contract/src/desktop-account-policy.json|packages/api-contract/src/desktop-feature-access.json|packages/api-contract/src/desktop-edit-file-types.ts|packages/api-contract/src/desktop-rpc.gen.ts)
-      desktop_rust_checks_required=true
-      break
-      ;;
-  esac
-done
-
-echo "$desktop_rust_checks_required"
-`;
-
 type Fixture = {
   readonly nativeTestInputs: readonly string[];
   readonly rustFiles: Record<string, string>;
   readonly extraFiles?: Record<string, string>;
   /** Leave the crate's toolchain file out of the task inputs. */
   readonly omitToolchainInput?: boolean;
+  /** The gated job's steps, as ci.yml step lines. */
+  readonly rustSteps?: readonly string[];
 };
+
+const SETUP_BUN_STEP = [
+  "- uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+  "  with:",
+  '    bun-version-file: "package.json"',
+];
+
+const gatedWorkflow = (steps: readonly string[]) =>
+  [
+    "jobs:",
+    "  desktop-rust-tests:",
+    "    if: needs.ci-plan.outputs.desktop_rust_checks_required == 'true'",
+    "    steps:",
+    ...[...SETUP_BUN_STEP, ...steps].map((step) => `      ${step}`),
+    "",
+  ].join("\n");
 
 /** A miniature repository: one crate directory and a turbo.json task. */
 const createRoot = ({
@@ -55,6 +63,9 @@ const createRoot = ({
   nativeTestInputs,
   omitToolchainInput = false,
   rustFiles,
+  rustSteps = [
+    "- run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml",
+  ],
 }: Fixture): string => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-desktop-rust-inputs-"));
   roots.push(root);
@@ -72,10 +83,10 @@ const createRoot = ({
       },
     }),
   );
-  write(root, "scripts/detect-tauri-rust-changes.sh", DETECTOR_SCRIPT_SOURCE);
   for (const [file, contents] of Object.entries(rustFiles)) {
     write(root, `apps/desktop/src-tauri/${file}`, contents);
   }
+  write(root, ".github/workflows/ci.yml", gatedWorkflow(rustSteps));
   for (const [file, contents] of Object.entries(extraFiles ?? {})) {
     write(root, file, contents);
   }
@@ -156,7 +167,7 @@ describe("resolveEmbedPath", () => {
 });
 
 describe("checkDesktopRustInputs", () => {
-  test("passes when every embed is covered, matched, and detected", () => {
+  test("passes when every embed is covered, matched, and selected", () => {
     const root = createRoot({
       extraFiles: { "apps/desktop/fixtures/thing.json": "{}\n" },
       nativeTestInputs: ["src-tauri/**", "fixtures/**"],
@@ -198,6 +209,23 @@ describe("checkDesktopRustInputs", () => {
     );
   });
 
+  test("reports an embed the CI planner does not select", () => {
+    const root = createRoot({
+      extraFiles: { "apps/desktop/docs/unselected.md": "text\n" },
+      nativeTestInputs: ["src-tauri/**", "docs/unselected.md"],
+      rustFiles: {
+        "src/lib.rs":
+          'const X: &str = include_str!("../../docs/unselected.md");\n',
+      },
+    });
+    const errors = checkDesktopRustInputs(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain(
+      'scripts/ci-plan-scope.ts does not select the desktop Rust jobs for "apps/desktop/docs/unselected.md"',
+    );
+  });
+
   test("reports an input no embed falls under any more", () => {
     const root = createRoot({
       nativeTestInputs: ["src-tauri/**", "fixtures/**"],
@@ -232,6 +260,466 @@ describe("checkDesktopRustInputs", () => {
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain(
       "argument that is not a plain string literal",
+    );
+  });
+
+  test.each([
+    ["bun run", "bun run env:check"],
+    ["the bun shorthand", "bun --silent lint"],
+    ["an install that runs lifecycle scripts", "bun install --frozen-lockfile"],
+    ["npm", "npm run lint"],
+    ["npx", "npx oxlint"],
+    ["yarn", "yarn lint"],
+    ["pnpm", "pnpm run lint"],
+    ["node --run", "node --run lint"],
+    ["make", "make check"],
+    ["a runner behind a wrapper", "bash scripts/retry.sh npm run lint"],
+    ["a later command", "cargo test && bun run lint"],
+  ])(
+    "reports a gated step that runs a package script through %s",
+    (_label, run) => {
+      const root = createRoot({
+        nativeTestInputs: ["src-tauri/**"],
+        rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+        rustSteps: [`- run: ${run}`],
+      });
+      const errors = checkDesktopRustWorkflow(root);
+
+      expect(errors).toHaveLength(1);
+      expect(errors.at(0)).toContain("runs a package script");
+      expect(errors.at(0)).toContain(
+        "call the file by path and add it to DESKTOP_RUST_INPUTS",
+      );
+    },
+  );
+
+  test.each([
+    ["a file by path", "bun --no-env-file scripts/env-dependency-readers.ts"],
+    ["a Bun builtin", "bun test apps/desktop"],
+    ["an install without scripts", "bun install --ignore-scripts"],
+    ["evaluated code", "bun -e 'console.log(1)'"],
+  ])("accepts a gated step that runs %s", (_label, run) => {
+    expect(packageScriptCall(run)).toBeUndefined();
+  });
+
+  test("reports a gated step path or local action the planner does not select", () => {
+    const root = createRoot({
+      extraFiles: {
+        "scripts/ci/unlisted.sh": "cargo test\n",
+        ".github/actions/unlisted/action.yml": "runs:\n  using: composite\n",
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [
+        "- uses: ./.github/actions/unlisted",
+        "- run: bash scripts/ci/unlisted.sh",
+        "- run: bash scripts/rust-source-mask.ts",
+      ],
+    });
+    const errors = checkDesktopRustWorkflow(root).toSorted();
+
+    expect(errors).toHaveLength(2);
+    expect(errors.at(0)).toContain(
+      'reaches ".github/actions/unlisted/action.yml"',
+    );
+    expect(errors.at(1)).toContain('reaches "scripts/ci/unlisted.sh"');
+    expect(errors.at(1)).toContain(
+      "call the file by path and add it to DESKTOP_RUST_INPUTS",
+    );
+  });
+
+  test("follows scripts, local actions and imports to every file they reach", () => {
+    const root = createRoot({
+      extraFiles: {
+        ".github/actions/cargo-deny/action.yml": [
+          "runs:",
+          "  using: composite",
+          "  steps:",
+          "    - run: bash scripts/ci/from-action.sh",
+          "      shell: bash",
+          "",
+        ].join("\n"),
+        // Two listed scripts that call each other: the walk must end.
+        "scripts/ci/smoke-desktop-transport.sh":
+          "bash scripts/ci/vulkan-sdk.sh\nbun scripts/rust-source-mask.ts\n",
+        "scripts/ci/vulkan-sdk.sh":
+          "bash ./scripts/ci/smoke-desktop-transport.sh\nbash scripts/ci/from-shell.sh\n",
+        "scripts/ci/from-action.sh": "true\n",
+        "scripts/ci/from-shell.sh": "true\n",
+        "scripts/rust-source-mask.ts":
+          'import { helper } from "./from-import.ts";\nexport const mask = helper;\n',
+        "scripts/from-import.ts": "export const helper = 1;\n",
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [
+        "- uses: ./.github/actions/cargo-deny",
+        "- run: bash scripts/ci/smoke-desktop-transport.sh",
+      ],
+    });
+    const reached = checkDesktopRustWorkflow(root)
+      .map((error) => /reaches "([^"]+)"/u.exec(error)?.[1] ?? error)
+      .toSorted();
+
+    expect(reached).toEqual([
+      "scripts/ci/from-action.sh",
+      "scripts/ci/from-shell.sh",
+      "scripts/from-import.ts",
+    ]);
+  });
+
+  test.each([
+    ["the github.workspace expression", `"\${{ github.workspace }}/`],
+    ["$GITHUB_WORKSPACE", '"$GITHUB_WORKSPACE/'],
+    ["the braced GITHUB_WORKSPACE", `\${GITHUB_WORKSPACE}/`],
+  ])("resolves a path under %s against the checkout root", (_label, prefix) => {
+    const root = createRoot({
+      extraFiles: { "scripts/ci/unlisted.sh": "true\n" },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [`- run: bash ${prefix}scripts/ci/unlisted.sh`],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain('reaches "scripts/ci/unlisted.sh"');
+  });
+
+  test("resolves a path under the action path against the action's directory", () => {
+    const root = createRoot({
+      extraFiles: {
+        ".github/actions/probe/action.yml": [
+          "runs:",
+          "  using: composite",
+          "  steps:",
+          `    - run: bash "\${{ github.action_path }}/from-expression.sh"`,
+          "      shell: bash",
+          '    - run: bash "$GITHUB_ACTION_PATH/from-variable.sh"',
+          "      shell: bash",
+          "",
+        ].join("\n"),
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- uses: ./.github/actions/probe"],
+    });
+    const reached = checkDesktopRustWorkflow(root)
+      .map((error) => /reaches "([^"]+)"/u.exec(error)?.[1] ?? error)
+      .toSorted();
+
+    expect(reached).toEqual([
+      ".github/actions/probe/action.yml",
+      ".github/actions/probe/from-expression.sh",
+      ".github/actions/probe/from-variable.sh",
+    ]);
+  });
+
+  test("matches paths under every top-level directory of the repository", () => {
+    const root = createRoot({
+      extraFiles: { "tools/run.sh": "true\n" },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bash tools/run.sh"],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain('reaches "tools/run.sh"');
+  });
+
+  test.each([
+    ["a variable", '"$ROOT/apps/x.sh"'],
+    ["a braced variable", `"\${ROOT}/apps/x.sh"`],
+    ["an expression", `"\${{ env.ROOT }}/apps/x.sh"`],
+    [
+      "the action path outside an action",
+      `"\${{ github.action_path }}/apps/x.sh"`,
+    ],
+  ])("reports a repository path behind %s", (_label, target) => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [`- run: bash ${target}`],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain("unknown path prefix");
+    expect(errors.at(0)).toContain("write the path repo-relative");
+  });
+
+  test.each([
+    ["a variable", `"$HERE/../x.sh"`],
+    ["a braced variable", `"\${HERE}/../x.sh"`],
+    ["an expression", `"\${{ env.HERE }}/../x.sh"`],
+    ["a command substitution", `"$(dirname "$0")/../x.sh"`],
+  ])("reports a path climbing out of %s", (_label, target) => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [`- run: bash ${target}`],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain("unknown path prefix");
+    expect(errors.at(0)).toContain("write the path repo-relative");
+  });
+
+  test("resolves an action-path prefix that climbs out of the action", () => {
+    const root = createRoot({
+      extraFiles: {
+        ".github/actions/cargo-deny/action.yml": [
+          "runs:",
+          "  using: composite",
+          "  steps:",
+          '    - run: bash "$GITHUB_ACTION_PATH/../../../scripts/ci/unlisted.sh"',
+          "      shell: bash",
+          "",
+        ].join("\n"),
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- uses: ./.github/actions/cargo-deny"],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain('reaches "scripts/ci/unlisted.sh"');
+  });
+
+  test("accepts a variable prefix before a path outside the repository", () => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [
+        `- run: mkdir -p "$RUNNER_TEMP/apps-cache" "\${HOME}/.cargo/bin"`,
+      ],
+    });
+
+    expect(checkDesktopRustWorkflow(root)).toEqual([]);
+  });
+
+  test.each([
+    [
+      "a step",
+      ["- run: bash ./unlisted.sh", "  working-directory: scripts/ci"],
+      {},
+    ],
+    [
+      "an action step",
+      ["- uses: ./.github/actions/cargo-deny"],
+      {
+        ".github/actions/cargo-deny/action.yml": [
+          "runs:",
+          "  using: composite",
+          "  steps:",
+          "    - run: bash ./install.sh",
+          "      shell: bash",
+          "      working-directory: scripts/ci",
+          "",
+        ].join("\n"),
+      },
+    ],
+  ])(
+    "reports %s that runs outside the checkout root",
+    (_label, rustSteps, extraFiles: Record<string, string>) => {
+      const root = createRoot({
+        extraFiles,
+        nativeTestInputs: ["src-tauri/**"],
+        rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+        rustSteps,
+      });
+      const errors = checkDesktopRustWorkflow(root);
+
+      expect(errors).toHaveLength(1);
+      expect(errors.at(0)).toContain("run from the checkout root");
+    },
+  );
+
+  test.each([
+    ["the workflow", "defaults:\n  run:\n    working-directory: apps\n", ""],
+    [
+      "the job",
+      "",
+      "    defaults:\n      run:\n        working-directory: apps\n",
+    ],
+  ])(
+    "reports a working directory %s defaults the gated jobs to",
+    (_label, workflowDefaults, jobDefaults) => {
+      const root = createRoot({
+        nativeTestInputs: ["src-tauri/**"],
+        rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      });
+      write(
+        root,
+        ".github/workflows/ci.yml",
+        `${workflowDefaults}${gatedWorkflow(["- run: cargo test"]).replace(
+          "    steps:\n",
+          () => `${jobDefaults}    steps:\n`,
+        )}`,
+      );
+      const errors = checkDesktopRustWorkflow(root);
+
+      expect(errors).toHaveLength(1);
+      expect(errors.at(0)).toContain("run from the checkout root");
+    },
+  );
+
+  test("accepts a step that names the checkout root as its working directory", () => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: cargo test", "  working-directory: ."],
+    });
+
+    expect(checkDesktopRustWorkflow(root)).toEqual([]);
+  });
+
+  test.each([
+    ["a step", ['- run: test "$(jq -r .name package.json)" = stella'], {}],
+    [
+      "a reached script",
+      ["- run: bash scripts/ci/vulkan-sdk.sh"],
+      { "scripts/ci/vulkan-sdk.sh": "jq -r .version package.json\n" },
+    ],
+  ])("reports package.json read by %s", (_label, rustSteps, extraFiles) => {
+    const root = createRoot({
+      extraFiles,
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps,
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain("reads package.json");
+  });
+
+  test("follows imports into workspace packages and through the importer's path aliases", () => {
+    const root = createRoot({
+      extraFiles: {
+        "tsconfig.json": JSON.stringify({
+          compilerOptions: { paths: { "@/api/*": ["./apps/api/src/*"] } },
+        }),
+        "scripts/rust-source-mask.ts": [
+          'import { probe } from "@fixture/probe";',
+          'import { thing } from "@/api/thing";',
+          "export const mask = [probe, thing];",
+          "",
+        ].join("\n"),
+        "packages/probe/package.json": JSON.stringify({
+          name: "@fixture/probe",
+          exports: { ".": "./src/index.ts" },
+        }),
+        "packages/probe/src/index.ts": "export const probe = 1;\n",
+        "apps/api/src/thing.ts": "export const thing = 1;\n",
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bun scripts/rust-source-mask.ts"],
+    });
+    mkdirSync(path.join(root, "node_modules/@fixture"), { recursive: true });
+    symlinkSync(
+      "../../packages/probe",
+      path.join(root, "node_modules/@fixture/probe"),
+    );
+    const reached = checkDesktopRustWorkflow(root)
+      .map((error) => /reaches "([^"]+)"/u.exec(error)?.[1] ?? error)
+      .toSorted();
+
+    expect(reached).toEqual([
+      "apps/api/src/thing.ts",
+      "packages/probe/src/index.ts",
+    ]);
+  });
+
+  test("reports an import that does not resolve", () => {
+    const root = createRoot({
+      extraFiles: {
+        "scripts/rust-source-mask.ts":
+          'import { missing } from "@fixture/missing";\nexport const mask = missing;\n',
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bun scripts/rust-source-mask.ts"],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain('imports "@fixture/missing"');
+  });
+
+  test("reports a package script in a file a gated job reaches", () => {
+    const root = createRoot({
+      extraFiles: { "scripts/ci/vulkan-sdk.sh": "bun run lint\n" },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bash scripts/ci/vulkan-sdk.sh"],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain(
+      "scripts/ci/vulkan-sdk.sh runs a package script",
+    );
+  });
+
+  test("holds the package.json fields the planner compares to those the gated jobs read", () => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+    });
+
+    expect(checkDesktopRustWorkflow(root)).toEqual([]);
+    const narrower = checkDesktopRustWorkflow(root, ["packageManager"]);
+    expect(narrower).toHaveLength(1);
+    expect(narrower.at(0)).toContain("list exactly the fields they read");
+
+    write(
+      root,
+      ".github/workflows/ci.yml",
+      [
+        "jobs:",
+        "  desktop-rust-tests:",
+        "    if: needs.ci-plan.outputs.desktop_rust_checks_required == 'true'",
+        "    steps:",
+        "      - run: cargo test",
+        "",
+      ].join("\n"),
+    );
+    const wider = checkDesktopRustWorkflow(root);
+    expect(wider).toHaveLength(1);
+    expect(wider.at(0)).toContain("read package.json fields []");
+  });
+
+  test("reports a step that reads package.json in a way the planner does not model", () => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [
+        "- uses: actions/setup-node@v4",
+        "  with:",
+        "    node-version-file: package.json",
+      ],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain(
+      "reads package.json in a step the planner does not model",
+    );
+  });
+
+  test("reports a workflow without a gated job", () => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+    });
+    write(root, ".github/workflows/ci.yml", "jobs:\n  other:\n    steps: []\n");
+
+    expect(checkDesktopRustWorkflow(root).at(0)).toContain(
+      "has no job gated on desktop_rust_checks_required",
     );
   });
 

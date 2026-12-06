@@ -544,6 +544,7 @@ const DECISION = {
   documentUrl: null,
   fulltext: null,
   headnote: absentText,
+  identifiersOmitted: 0,
   identifiers: [{ type: "case-number", value: "III.ÚS 2429/24" }],
   judges: [],
   metadata: {},

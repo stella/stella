@@ -153,6 +153,7 @@ const runRefresh = async (
     | "changed"
     | "rates"
     | "capabilities"
+    | "api"
     | "unexpected"
     | "failed",
   existingChangeset?: string,
@@ -182,6 +183,10 @@ const runRefresh = async (
   await Bun.write(
     path.join(directory, "packages/ai-catalog/src/capabilities.gen.ts"),
     "// capabilities\n",
+  );
+  await Bun.write(
+    path.join(directory, "packages/ai-catalog/api-report.json"),
+    "{}\n",
   );
   if (existingChangeset !== undefined) {
     await Bun.write(
@@ -226,9 +231,12 @@ if [[ "$*" == *gen:rates* ]]; then
   case "$FIXTURE_MODE" in
     failed) exit 1 ;;
     changed) echo '{"updated":true}' > packages/ai-catalog/upstream/models.dev.gen.json ;;
-    rates) echo '// updated rates' > packages/ai-catalog/src/model-rates.gen.ts ;;
+    rates | api) echo '// updated rates' > packages/ai-catalog/src/model-rates.gen.ts ;;
     unexpected) echo unexpected > packages/ai-catalog/src/unexpected.ts ;;
   esac
+fi
+if [[ "$*" == *package-api-report-write* && "$FIXTURE_MODE" == api ]]; then
+  echo '{"updated":true}' > packages/ai-catalog/api-report.json
 fi
 if [[ "$*" == *gen:capabilities* && "$FIXTURE_MODE" == capabilities ]]; then
   echo '// updated capabilities' > packages/ai-catalog/src/capabilities.gen.ts
@@ -323,6 +331,7 @@ describe("scheduled catalog refresh", () => {
       "---\n\n---\n\n\n",
       '---\n"@stll/ai-catalog": patch\n---\n\nRefresh upstream model rates and request capabilities.\n',
       '---\n"@stll/ai-catalog": patch\n---\nRefresh upstream model rates and request capabilities.\n',
+      '---\n"@stll/ai-catalog": minor\n---\n\nRefresh upstream model rates and request capabilities.\n',
     ]) {
       const result = await runRefresh("rates", earlier);
       expect(result.exitCode, result.log).toBe(0);
@@ -426,6 +435,30 @@ describe("scheduled catalog refresh", () => {
     },
   );
 
+  test.each([
+    ["rates", "patch", false],
+    ["api", "minor", true],
+  ] as const)(
+    "%s drift releases a %s and carries the API report",
+    async (mode, releaseType, reportChanged) => {
+      const result = await runRefresh(mode);
+      expect(result.exitCode, result.log).toBe(0);
+      expect(result.calls).toContain("scripts/package-api-report-write.ts");
+      expect(
+        result.changedFiles.includes("packages/ai-catalog/api-report.json"),
+      ).toBe(reportChanged);
+      const contents = await result.changeset.text();
+      expect(contents).toContain(`"@stll/ai-catalog": ${releaseType}`);
+      expect(
+        checkChangesetPackages({
+          changedFiles: result.changedFiles,
+          entries: [{ file: ".changeset/model-catalog-refresh.md", contents }],
+          policy: loadChangesetPolicy(),
+        }),
+      ).toEqual([]);
+    },
+  );
+
   test("unrelated generator writes cannot enter a proposal", async () => {
     const result = await runRefresh("unexpected");
     expect(result.exitCode).not.toBe(0);
@@ -473,6 +506,7 @@ describe("scheduled catalog refresh", () => {
       "packages/ai-catalog/upstream/openrouter.gen.json",
       "packages/ai-catalog/src/model-rates.gen.ts",
       "packages/ai-catalog/src/capabilities.gen.ts",
+      "packages/ai-catalog/api-report.json",
       ".changeset/model-catalog-refresh.md",
     ]);
     expect(discovery["continue-on-error"]).toBeUndefined();

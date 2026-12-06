@@ -4096,14 +4096,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/case-law/ingestion/adapters/cz-nss-document-identity.test.ts": {
-      "peakMb": 204,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/case-law/ingestion/adapters/cz-nss-documents.test.ts": {
       "peakMb": 345,
       "baselineMb": 204,
@@ -4374,14 +4366,6 @@
       "source": {
         "runId": "46216022301",
         "job": "measure-3"
-      }
-    },
-    "src/handlers/case-law/ingestion/adapters/pl-kio-response-budget.test.ts": {
-      "peakMb": 212,
-      "baselineMb": 212,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-1"
       }
     },
     "src/handlers/case-law/ingestion/adapters/pl-kio.memory.test.ts": {

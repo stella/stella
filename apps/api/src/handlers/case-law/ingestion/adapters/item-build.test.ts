@@ -36,9 +36,9 @@ const sourceDecision = (caseNumber: string, sourceDocumentId?: string) =>
 
 describe("plain-text item rejection", () => {
   test("quarantines a poison item while retaining its healthy siblings", async () => {
-    const rawListing = '<record id="rejected">\\rtf1 malformed text</record>';
+    const rawListing = '<record id="rejected">{\\rtf1 malformed text}</record>';
     const items = await Promise.all(
-      ["healthy", "\\rtf1 malformed text", "later"].map(
+      ["healthy", "{\\rtf1 malformed text}", "later"].map(
         async (label, index) =>
           await buildPlainTextItem({
             adapterKey: ADAPTER_KEYS.CZ_NSS,
@@ -81,14 +81,14 @@ describe("plain-text item rejection", () => {
     for (const sourceDocumentId of [
       undefined,
       "x".repeat(1000),
-      "\\rtf1",
+      "{\\rtf1",
       "id\u0000",
       "id\u200b",
     ]) {
       const options = {
         adapterKey: ADAPTER_KEYS.CZ_NSS,
-        rawListing: '{"label":"\\\\rtf1"}',
-        build: async () => sourceDecision("\\rtf1", sourceDocumentId),
+        rawListing: '{"label":"{\\\\rtf1"}',
+        build: async () => sourceDecision("{\\rtf1", sourceDocumentId),
         decisionOf: (value: ReturnType<typeof sourceDecision>) => value,
       };
       const first = await buildPlainTextItem(options);
@@ -116,7 +116,7 @@ describe("plain-text item rejection", () => {
     const bytes = new Uint8Array([1, 2, 3]);
     const built = plainTextIngestionResult({
       ...sourceDecision("valid", "123"),
-      caseNumber: "\\rtf1 rejected",
+      caseNumber: "{\\rtf1 rejected}",
       sourceRaw,
       sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
       sourceRawObjects: { document: { bytes, contentType: "application/pdf" } },

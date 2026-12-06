@@ -15,11 +15,18 @@ import type { chatResumeSnapshotSchema } from "@stll/chat/resume-contract";
 
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
 import { createChatRuntime } from "@/features/chat/chat-runtime";
 import {
   __resetChatRequestStateForTests,
   acquireChatRuntime,
+  currentChatRuntime,
+  showLocalChatMessages,
+  showOlderChatMessages,
+  showReadChatMessages,
+  showSavedChatMessages,
 } from "@/features/chat/chat-runtime-registry";
+import { nextChatThreadTick } from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -50,6 +57,8 @@ const buildThreadData = (
   olderCursor: null,
   contextMatterIds: [],
   lastActivityAt: null,
+  // Each thread read the test builds sets out after the ones before it.
+  readAt: nextChatThreadTick(),
   threadRevision: null,
   activeSkill: null,
   access: { type: "owner" as const, sharing: "private" as const },
@@ -325,6 +334,148 @@ const pauseOn = async (wait: MemberWait) => {
     });
   return { acquire, requests, runtime };
 };
+
+describe("the runtime a surface shows now", () => {
+  // A second surface on the same thread, with a context of its own.
+  const otherSurface = {
+    allowMissingThread: true,
+    getContextMatterIds: () => [],
+  };
+  const acquireFor = (
+    queryClient: QueryClient,
+    data: ChatThreadFetched,
+    surface: ChatThreadOptionsContext = context,
+  ) =>
+    acquireChatRuntime({
+      activeOrganizationId,
+      context: surface,
+      data,
+      key: threadRef,
+      queryClient,
+    });
+
+  test("is the runtime a newer thread read rebuilt it into, on its surface only", () => {
+    const queryClient = new QueryClient();
+    const shown = acquireFor(queryClient, buildThreadData());
+    const other = acquireFor(queryClient, buildThreadData(), otherSurface);
+    expect(other).not.toBe(shown);
+    expect(currentChatRuntime(shown)).toBe(shown);
+
+    const refreshed = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:05.000Z",
+      threadRevision: "revision-refreshed",
+    });
+    const rebuilt = acquireFor(queryClient, refreshed);
+    expect(rebuilt).not.toBe(shown);
+    expect(currentChatRuntime(shown)).toBe(rebuilt);
+    expect(currentChatRuntime(rebuilt)).toBe(rebuilt);
+    // The other surface's runtime went with the stale read, and nothing
+    // stands for it until that surface reads the thread again.
+    expect(currentChatRuntime(other)).toBe(other);
+    const otherRebuilt = acquireFor(queryClient, refreshed, otherSurface);
+    expect(currentChatRuntime(other)).toBe(otherRebuilt);
+    expect(currentChatRuntime(shown)).toBe(rebuilt);
+
+    const again = acquireFor(
+      queryClient,
+      buildThreadData({
+        lastActivityAt: "2026-07-08T10:00:09.000Z",
+        threadRevision: "revision-again",
+      }),
+    );
+    expect(currentChatRuntime(shown)).toBe(again);
+    expect(currentChatRuntime(rebuilt)).toBe(again);
+  });
+
+  test("keeps a stored write it shows over a thread read that set out before it", () => {
+    const queryClient = new QueryClient();
+    const shown = acquireFor(queryClient, buildThreadData());
+    // A read sets out, then the page shows a write the server stored.
+    const older = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:05.000Z",
+      threadRevision: "revision-before-save",
+    });
+    const saved = [
+      {
+        id: assistantMessageId,
+        role: "assistant" as const,
+        parts: [{ type: "text" as const, content: "Saved to the matter." }],
+      },
+    ];
+    showSavedChatMessages(shown, saved);
+
+    // The older read lands on every render without rebuilding the runtime.
+    expect(acquireFor(queryClient, older)).toBe(shown);
+    expect(acquireFor(queryClient, older)).toBe(shown);
+    expect(currentChatRuntime(shown)).toBe(shown);
+    expect(shown.getSnapshot().messages).toEqual(saved);
+
+    // A read that set out after the write rebuilds it as stored.
+    const later = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:06.000Z",
+      messages: saved,
+      threadRevision: "revision-after-save",
+    });
+    const rebuilt = acquireFor(queryClient, later);
+    expect(rebuilt).not.toBe(shown);
+    expect(currentChatRuntime(shown)).toBe(rebuilt);
+    expect(rebuilt.getSnapshot().messages).toEqual(saved);
+  });
+
+  const editedAnswer = {
+    id: assistantMessageId,
+    role: "assistant" as const,
+    parts: [{ type: "text" as const, content: "Edited answer." }],
+  };
+
+  test("keeps an answer read after its edit over a thread read that set out before that read", () => {
+    const queryClient = new QueryClient();
+    const shown = acquireFor(queryClient, buildThreadData());
+    // A thread read sets out, then the answer is read again after its edit.
+    const older = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:05.000Z",
+      threadRevision: "revision-before-edit",
+    });
+    showReadChatMessages(shown, [editedAnswer], nextChatThreadTick());
+
+    expect(acquireFor(queryClient, older)).toBe(shown);
+    expect(shown.getSnapshot().messages).toEqual([editedAnswer]);
+
+    const later = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:06.000Z",
+      messages: [editedAnswer],
+      threadRevision: "revision-after-edit",
+    });
+    expect(acquireFor(queryClient, later)).not.toBe(shown);
+  });
+
+  test("is rebuilt by a newer thread read after an older page or a local rewind", () => {
+    const queryClient = new QueryClient();
+    const shown = acquireFor(
+      queryClient,
+      buildThreadData({ messages: [editedAnswer] }),
+    );
+    const newer = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:05.000Z",
+      messages: [editedAnswer],
+      threadRevision: "revision-newer",
+    });
+    // Neither tells the runtime anything about the thread as stored now.
+    showOlderChatMessages(shown, [
+      {
+        id: "older-question",
+        role: "user",
+        parts: [{ type: "text", content: "An earlier question" }],
+      },
+    ]);
+    showLocalChatMessages(shown, (messages) => messages.slice(0, 1));
+    expect(shown.getSnapshot().messages.map(({ id }) => id)).toEqual([
+      "older-question",
+    ]);
+
+    expect(acquireFor(queryClient, newer)).not.toBe(shown);
+  });
+});
 
 describe.each(MEMBER_WAITS)("a runtime waiting on $kind", (wait) => {
   test("is kept when the thread read after the pause still holds the wait", async () => {
