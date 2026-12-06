@@ -366,9 +366,9 @@ a rule and reason; security-tier suppressions also need a waiver. Type-cost base
 increases require PR justification and are never a mechanical way to pass CI.
 
 `bun scripts/ratchet.ts --check` measures the merge-base tree and the current
-tree using the same metric registry. An increase requires a justified JSON
-allowance added in the same PR, at the path the check prints, whose delta
-matches the metric (or per-file) increase exactly. Allowances already in the base are inert
+tree using the same metric registry. An increase requires a justified JSON file
+in `scripts/ratchet-allowances/` added in the same PR, whose delta matches the
+metric (or per-file) increase exactly. Allowances already in the base are inert
 and may be pruned. New metrics measure both trees; report-only metrics take no
 allowances.
 
