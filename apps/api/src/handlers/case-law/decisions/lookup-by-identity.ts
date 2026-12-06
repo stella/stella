@@ -103,6 +103,7 @@ export type DecisionIdentityLocator =
   | {
       kind: "docket";
       value: string;
+      printedValue?: string;
       family: string;
       selector: DecisionDocketSelector;
       docketJurisdiction?: string;
@@ -121,6 +122,9 @@ export const decisionIdentityLocatorOf = (
       return {
         kind: identifier.kind,
         value: identifier.value,
+        ...(identifier.printedValue === undefined
+          ? {}
+          : { printedValue: identifier.printedValue }),
         family: identifier.family,
         selector: identifier.selector,
         docketJurisdiction: identifier.jurisdiction,
@@ -510,20 +514,17 @@ const legacyUsDocketDecisionIds = ({
   ) {
     return null;
   }
-  let legacy: string[];
-  if (locator.kind === "reference") {
-    legacy = [bareCitationKey(locator.value)];
-  } else if (scope === "exact") {
-    legacy = decisionDocketFamilySpellings(locator.value, country).map(
-      bareCitationKey,
-    );
-  } else {
-    legacy = docketFamilyCitationKeys(locator, country, "legacy");
+  // Legacy rows were keyed from the printed label. A selector may identify
+  // a decision filed under its family key with the part stored separately.
+  let legacyValue = locator.value;
+  if (locator.kind === "docket") {
+    legacyValue =
+      locator.selector.kind === "none"
+        ? (locator.printedValue ?? locator.value)
+        : locator.family;
   }
-  const [first, ...rest] = legacy.filter(
-    (key) => key.length > 0 && !canonical.includes(key),
-  );
-  if (first === undefined) {
+  const legacyKey = bareCitationKey(legacyValue);
+  if (legacyKey.length === 0 || canonical.includes(legacyKey)) {
     return null;
   }
   const primary = tx
@@ -565,7 +566,7 @@ const legacyUsDocketDecisionIds = ({
     .where(
       and(
         usLegacyIdentifierSource(tx, stored.sourceId),
-        caseNumberKeyAmongSql(stored.storedKey, [first, ...rest]),
+        caseNumberKeyAmongSql(stored.storedKey, [legacyKey]),
       ),
     );
 };
