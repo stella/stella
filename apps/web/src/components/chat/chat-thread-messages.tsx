@@ -26,6 +26,12 @@ import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { readChatStepRefTargets } from "@stll/api-contract/chat-step-ledger";
 import {
+  type ChatThreadSeat,
+  messageAuthors,
+  queuedMessageRights,
+  viewerActsOnTurn,
+} from "@stll/api-contract/chat-thread-seat";
+import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   type ChatThreadAuthorship,
   type ChatThreadPerson,
@@ -251,12 +257,6 @@ import {
   ChatMessageSender,
 } from "@/features/chat/thread-shares/chat-message-author";
 import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
-import { messageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
-import {
-  queuedMessageRights,
-  viewerActsOnTurn,
-} from "@/features/chat/thread-shares/thread-cowork.logic";
-import type { ChatThreadSeat } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useMaybeStickToBottomContext } from "@/hooks/use-stick-to-bottom";
 import { useFormatter } from "@/i18n/formatting-context";
