@@ -248,6 +248,7 @@ const publisher = (
   payloads: ReturnType<typeof oldPayload>[],
   attempted: unknown[],
 ): SourceReconciliation => ({
+  heldRequiresDetail: false,
   revisionOf: (payload) => payload,
   firstSlice: slice,
   sliceOf: toUtcDateString,

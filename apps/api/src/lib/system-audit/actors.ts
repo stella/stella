@@ -96,6 +96,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-reconciliation-rollover": ["reserved", "removed"],
   "system:case-law-publisher-refusal": ["updatedSources"],
   "system:case-law-parked-retry-deferral": ["deferredItems"],
+  "system:case-law-canary-presence": ["stampedDecisions"],
   "system:case-law-background-replay": [
     "attempted",
     "applied",

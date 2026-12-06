@@ -614,6 +614,7 @@ const converse = async (combination: ChatCombination): Promise<Conversation> =>
         await first.harness.expectSoundWebClient({
           client: first.client,
           threadId,
+          view: "buffered",
         });
         const call = pendingApprovalCallOf(
           (await first.harness.lastAssistant(threadId)).parts,
@@ -623,6 +624,7 @@ const converse = async (combination: ChatCombination): Promise<Conversation> =>
         await first.harness.expectSoundWebClient({
           client: first.client,
           threadId,
+          view: "buffered",
         });
         originRequests = [...first.seam.sentRequests()];
       } finally {
@@ -721,6 +723,7 @@ const converse = async (combination: ChatCombination): Promise<Conversation> =>
       await second.harness.expectSoundWebClient({
         client: second.client,
         threadId,
+        view: "buffered",
       });
       const storedMessages = await second.harness.readThreadMessages(threadId);
       const targetRequests = [...second.seam.sentRequests()];
@@ -919,6 +922,7 @@ const checkImageRequest = async ({
     await session.harness.expectSoundWebClient({
       client: session.client,
       threadId,
+      view: "buffered",
     });
     const requests = chatRequestsOf(session.seam.sentRequests());
     expect(requests.length).toBeGreaterThan(0);
@@ -1057,6 +1061,7 @@ describe("image input at the provider request boundary", () => {
         await session.harness.expectSoundWebClient({
           client: session.client,
           threadId,
+          view: "buffered",
         });
         const requests = chatRequestsOf(session.seam.sentRequests());
         expect(requests.length).toBeGreaterThan(0);

@@ -1,4 +1,5 @@
 // parser-output-unchanged: [cz-uohs] Declare the reconciliation listing's existing one-page bound without changing reads or parsed records.
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [cz-uohs] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -20,10 +21,16 @@ import {
   type ReaderMiss,
   type TextAbsenceReason,
 } from "@stll/api-contract/case-law-text-field";
+import {
+  inspectPublisherJson,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
-  readPublisherBytes,
-  readPublisherText,
+  readCheckedDocumentBytes,
+  readPageResponseText,
+  readPublisher,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
@@ -102,6 +109,7 @@ import {
   printedDateOf,
   printedDatePattern,
 } from "@stll/legal-atlas/printed-date";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { sha256Hex } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
 
@@ -266,28 +274,6 @@ const publisherReadOptions = (
   signal,
   redirect: "error" as const,
 });
-
-const readListingText = async (
-  cursor: string | null,
-  signal?: AbortSignal,
-): Promise<Result<string, AdapterFetchError>> => {
-  // A refused listing is the source refusing the crawl, not one document.
-  const outcome = await readPublisherText(LISTING_URL, {
-    ...publisherReadOptions("listing", signal),
-    refusalScope: "source",
-  });
-  if (outcome.type === "present") {
-    return Result.ok(outcome.value);
-  }
-  return Result.err(
-    unreadPublisherError({
-      outcome,
-      message: "ÚOHS listing could not be read",
-      adapterKey: ADAPTER_KEYS.CZ_UOHS,
-      cursor,
-    }),
-  );
-};
 
 /**
  * The proceeding's file number as the office prints it, "ÚOHS-R0003/2018/HS".
@@ -1037,10 +1023,24 @@ const readCzUohsDocument = async ({
   }
   switch (input.type) {
     case "publisher": {
-      const outcome = await readPublisherBytes(target, {
-        ...publisherReadOptions("document", input.signal),
-        redirect: "error",
-      });
+      const outcome = await readCheckedDocumentBytes(
+        await readPublisher(target, {
+          ...publisherReadOptions("document", input.signal),
+          redirect: "error",
+        }),
+        {
+          adapterKey: ADAPTER_KEYS.CZ_UOHS,
+          signal: input.signal,
+          refusalScope: "document",
+          inspect: (body) =>
+            czUohsDocumentFormatOf(body) !== CZ_UOHS_DOCUMENT_FORMAT.UNKNOWN ||
+            !/<(?:!doctype\s+html|html|form)\b/iu.test(
+              decodeUtf8(body.subarray(0, 1024)),
+            )
+              ? Result.ok(body)
+              : Result.err({ type: "expected-content-missing" }),
+        },
+      );
       input.observeRequest?.(outcome);
       return outcome;
     }
@@ -1624,20 +1624,46 @@ const readListing = async (
   cursor: string | null,
   signal?: AbortSignal,
 ): Promise<Result<CzUohsListing, AdapterFetchError>> => {
-  const rawResult = await readListingText(cursor, signal);
-  if (Result.isError(rawResult)) {
-    return rawResult;
-  }
-  const raw = rawResult.value;
-  return Result.try({
-    try: () => ({
-      records: parseCzUohsListing(JSON.parse(raw)).toSorted((left, right) =>
-        compareCzUohsWalkOrder(left.iri, right.iri),
-      ),
-      snapshotId: sha256Hex(raw),
-    }),
-    catch: adapterCatch(ADAPTER_KEYS.CZ_UOHS, cursor),
+  const context = { adapterKey: ADAPTER_KEYS.CZ_UOHS, cursor };
+  const response = await readPublisher(LISTING_URL, {
+    ...publisherReadOptions("listing", signal),
+    refusalScope: "source",
   });
+  const read =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
+  if (read.type !== "present") {
+    return Result.err(
+      unreadPublisherError({
+        ...context,
+        outcome: read,
+        message: "ÚOHS listing could not be read",
+      }),
+    );
+  }
+  return await settleCheckedPublisherPage(
+    readPublisherTextPage<CzUohsListing>({
+      ...context,
+      ...read.value,
+      refusalScope: "source",
+      isEmpty: ({ records }) => records.length === 0,
+      inspect: (body) =>
+        inspectPublisherJson(body, (json) => {
+          const parsed = v.safeParse(listingSchema, json);
+          return parsed.success
+            ? {
+                records: parsed.output.rozhodnutí.toSorted((left, right) =>
+                  compareCzUohsWalkOrder(left.iri, right.iri),
+                ),
+                snapshotId: sha256Hex(body),
+              }
+            : null;
+        }),
+    }),
+    context,
+    signal,
+  );
 };
 
 const listingForCursor = async (

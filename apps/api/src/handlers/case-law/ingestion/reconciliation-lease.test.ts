@@ -366,6 +366,7 @@ const leaseFixture = (
       adapterKey: pilot ? "cz-us" : ADAPTER_KEY,
       sourceId,
       reconciliation: {
+        heldRequiresDetail: false,
         revisionOf: (payload) => payload,
         firstSlice: annualRetry?.slice ?? slice,
         sliceOf: () => annualRetry?.tip ?? slice,

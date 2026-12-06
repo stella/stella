@@ -79,6 +79,7 @@ export type SafeIdType =
   | "chatThreadCompaction"
   | "chatThread"
   | "chatThreadShare"
+  | "aiExecutionRecord"
   | "chatBrowserSiteGrant"
   | "chatBrowserSiteNote"
   | "chatToolGrant"
