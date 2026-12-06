@@ -93,6 +93,7 @@ const detectors = (
   landingBuild: () => false,
   landingDeploy: () => false,
   desktopBrowser: () => false,
+  desktopRustDefinition: () => false,
   ...overrides,
 });
 
@@ -116,6 +117,42 @@ test("pull requests and merge groups fail closed when package detection is unava
       expect(scope.package_checks_required).toBe(expected);
     }
   }
+});
+
+test("a change to ci.yml or package.json runs the desktop Rust jobs only when it changes what they run", () => {
+  for (const file of [".github/workflows/ci.yml", "package.json"]) {
+    for (const { desktopRustDefinition, expected } of [
+      { desktopRustDefinition: () => false, expected: "false" },
+      { desktopRustDefinition: () => true, expected: "true" },
+      {
+        desktopRustDefinition: () => {
+          throw new Error("base unreadable");
+        },
+        expected: "true",
+      },
+      { desktopRustDefinition: () => "invalid", expected: "true" },
+    ]) {
+      const scope = computeChangedFileScope(
+        { ...detectorInput("pull_request"), changedFiles: [file] },
+        detectors({ desktopRustDefinition }),
+      );
+      expect(
+        { file, required: scope.desktop_rust_checks_required },
+        String(desktopRustDefinition),
+      ).toEqual({ file, required: expected });
+    }
+  }
+  let consulted = false;
+  computeChangedFileScope(
+    { ...detectorInput("pull_request"), changedFiles: ["docs/guide.md"] },
+    detectors({
+      desktopRustDefinition: () => {
+        consulted = true;
+        return true;
+      },
+    }),
+  );
+  expect(consulted).toBe(false);
 });
 
 test("documentation and landing detector failures widen their workflow scopes", () => {

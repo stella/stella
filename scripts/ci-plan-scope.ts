@@ -13,6 +13,10 @@ import {
 } from "./ci-browser-suites";
 import { type DependencyScope, dependencyScope } from "./ci-dependency-scope";
 import {
+  DESKTOP_RUST_DEFINITION_FILES,
+  desktopRustDefinitionChanged,
+} from "./ci-desktop-rust-definition";
+import {
   requiresDesktopBrowser,
   requiresLandingBuild,
   requiresPackageChecks,
@@ -69,6 +73,9 @@ export type ChangedFileScopeDetectors = {
   desktopBrowser: (
     options: Parameters<typeof requiresDesktopBrowser>[0],
   ) => unknown;
+  desktopRustDefinition: (
+    options: Parameters<typeof desktopRustDefinitionChanged>[0],
+  ) => unknown;
 };
 
 export const DEFAULT_DETECTORS = {
@@ -77,6 +84,7 @@ export const DEFAULT_DETECTORS = {
   landingDeploy: (range) =>
     deployAffected({ ...range, packageName: LANDING_PACKAGE }),
   desktopBrowser: requiresDesktopBrowser,
+  desktopRustDefinition: desktopRustDefinitionChanged,
 } satisfies ChangedFileScopeDetectors;
 
 const widenScope = (message: string) => {
@@ -492,6 +500,29 @@ const plannerChanged = ({
   return changedFiles.some((file) => planner.has(file));
 };
 
+type DetectedScopeOptions = {
+  input: ChangedFileScopeInput;
+  files: readonly string[];
+  detectors: ChangedFileScopeDetectors;
+};
+
+// The crate's own inputs select the Rust jobs by path; ci.yml and
+// package.json select them only when they change what those jobs run.
+const desktopRustSelected = ({
+  input,
+  files,
+  detectors,
+}: DetectedScopeOptions) =>
+  desktopRustRequired(files) ||
+  (DESKTOP_RUST_DEFINITION_FILES.some((file) => files.includes(file)) &&
+    failClosedDetector("desktop Rust definition", () =>
+      detectors.desktopRustDefinition({
+        base: input.comparisonBase,
+        head: "HEAD",
+        root: input.root,
+      }),
+    ));
+
 const deriveScopeFacts = (
   input: ChangedFileScopeInput,
   detectors: ChangedFileScopeDetectors,
@@ -559,18 +590,19 @@ const deriveScopeFacts = (
       },
     } as const;
   }
-  return deriveNormalScopeFacts(input, files, detectors);
-};
-
-type LandingE2eOptions = {
-  input: ChangedFileScopeInput;
-  files: readonly string[];
-  detectors: ChangedFileScopeDetectors;
+  return {
+    ...deriveNormalScopeFacts(input, files, detectors),
+    desktopRust: desktopRustSelected({ input, files, detectors }),
+  };
 };
 
 // The site also reads every workspace it depends on, transitively, and the
 // external packages they resolve to; the deploy scope owns that graph.
-const landingE2eRequired = ({ input, files, detectors }: LandingE2eOptions) =>
+const landingE2eRequired = ({
+  input,
+  files,
+  detectors,
+}: DetectedScopeOptions) =>
   e2eRequired("landing", files) ||
   failClosedDetector("landing deploy", () =>
     detectors.landingDeploy({ base: input.comparisonBase, head: "HEAD" }),
@@ -926,8 +958,8 @@ export const OUTPUT_RULES = {
   collab_redis_required: (facts) =>
     scopeRule(facts, "collab_redis_required", ({ collab }) => bool(collab)),
   desktop_rust_checks_required: (facts) =>
-    scopeRule(facts, "desktop_rust_checks_required", ({ files }) =>
-      bool(desktopRustRequired(files)),
+    scopeRule(facts, "desktop_rust_checks_required", ({ desktopRust }) =>
+      bool(desktopRust),
     ),
   desktop_browser_required: (facts) =>
     scopeRule(facts, "desktop_browser_required", ({ desktopBrowser }) =>
