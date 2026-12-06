@@ -35,6 +35,7 @@ const CHART_PLAN = {
     sort: "none",
     title: "Lhůty podle čtvrtletí",
   },
+  ranOn: { target: "cloud" },
 } satisfies TableChartResponse;
 const requestPlan = async () => await Promise.resolve(CHART_PLAN);
 

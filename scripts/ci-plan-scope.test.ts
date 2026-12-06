@@ -23,8 +23,10 @@ import {
   type ChangedFileScopeInput,
   computeChangedFileScope,
   DEFAULT_DETECTORS,
+  DESKTOP_RUST_PACKAGES,
   desktopRustDefinitionChanged,
   desktopRustJobs,
+  desktopRustPackagesChanged,
   failClosedServiceSuites,
   type ScopeOutput,
 } from "./ci-plan-scope";
@@ -96,6 +98,7 @@ const detectors = (
   landingDeploy: () => false,
   desktopBrowser: () => false,
   desktopRustDefinition: () => false,
+  desktopRustPackages: () => false,
   ...overrides,
 });
 
@@ -318,6 +321,359 @@ test("the desktop Rust definition comparison ignores key order", () => {
   );
   expect(head).not.toBe(gatedWorkflow());
   expect(rustScopeForWorkflow(gatedWorkflow(), head)).toBe("false");
+});
+
+type LockVersions = {
+  loaded?: string;
+  transitive?: string;
+  unrelated?: string;
+  nested?: string;
+  peer?: string;
+  typescript?: string;
+  /** null leaves the entry out. */
+  contractEntry?: string | null;
+  contractLoadedRange?: string;
+  contractOtherRange?: string;
+};
+
+/**
+ * A bun.lock, trailing commas included. @stll/api and the workspace package
+ * @fixture/contract load `loaded`, which depends on `transitive` and the
+ * required peer `peer`, with `typescript` an optional peer; `unrelated`
+ * installs its own copy of `loaded` below it.
+ */
+const lockText = ({
+  loaded = "1.0.0",
+  transitive = "1.0.0",
+  unrelated = "1.0.0",
+  nested = "0.9.0",
+  peer = "1.0.0",
+  typescript = "5.0.0",
+  contractEntry = "@fixture/contract@workspace:packages/contract",
+  contractLoadedRange = "^1.0.0",
+  contractOtherRange = "^1.0.0",
+}: LockVersions = {}) => {
+  const lock = {
+    lockfileVersion: 1,
+    workspaces: {
+      "": { name: "root", devDependencies: { typescript: "^5.0.0" } },
+      "apps/api": {
+        name: "@stll/api",
+        dependencies: {
+          "@fixture/contract": "workspace:*",
+          loaded: "^1.0.0",
+          unrelated: "^1.0.0",
+        },
+      },
+      "packages/contract": {
+        name: "@fixture/contract",
+        dependencies: {
+          loaded: contractLoadedRange,
+          unrelated: contractOtherRange,
+        },
+      },
+    },
+    packages: {
+      "@stll/api": ["@stll/api@workspace:apps/api"],
+      ...(contractEntry === null
+        ? {}
+        : { "@fixture/contract": [contractEntry] }),
+      loaded: [
+        `loaded@${loaded}`,
+        "",
+        {
+          dependencies: { transitive: "^1.0.0" },
+          peerDependencies: { peer: "^1.0.0", typescript: ">=5" },
+          optionalPeers: ["typescript"],
+        },
+        `sha512-loaded-${loaded}`,
+      ],
+      transitive: [
+        `transitive@${transitive}`,
+        "",
+        {},
+        `sha512-transitive-${transitive}`,
+      ],
+      peer: [`peer@${peer}`, "", {}, `sha512-peer-${peer}`],
+      typescript: [
+        `typescript@${typescript}`,
+        "",
+        {},
+        `sha512-typescript-${typescript}`,
+      ],
+      unrelated: [
+        `unrelated@${unrelated}`,
+        "",
+        { dependencies: { loaded: "^0.9.0" } },
+        `sha512-unrelated-${unrelated}`,
+      ],
+      "unrelated/loaded": [
+        `loaded@${nested}`,
+        "",
+        {},
+        `sha512-loaded-${nested}`,
+      ],
+    },
+  };
+  // bun.lock closes every non-empty object and array with a trailing comma.
+  return `${JSON.stringify(lock, null, 2).replaceAll(/\n(\s*)([}\]])/gu, ",\n$1$2")}\n`;
+};
+
+type PackageRevision = {
+  lock?: string;
+  patchedLock?: boolean;
+  patch?: string;
+  /** Workspace manifest overrides, by path. */
+  manifests?: Record<string, string>;
+};
+
+const CONTRACT_MANIFEST = {
+  name: "@fixture/contract",
+  version: "1.0.0",
+  type: "module",
+  exports: { ".": "./src/index.ts" },
+  scripts: { build: "tsc" },
+  dependencies: { loaded: "^1.0.0", unrelated: "^1.0.0" },
+  devDependencies: { tooling: "^1.0.0" },
+};
+
+const WORKSPACE_MANIFESTS: Record<string, string> = {
+  "apps/api/package.json": JSON.stringify({
+    name: "@stll/api",
+    dependencies: {
+      "@fixture/contract": "workspace:*",
+      loaded: "^1.0.0",
+      unrelated: "^1.0.0",
+    },
+  }),
+  "packages/contract/package.json": JSON.stringify(CONTRACT_MANIFEST),
+};
+
+const contractManifest = (overrides: Record<string, unknown>) => ({
+  manifests: {
+    "packages/contract/package.json": JSON.stringify({
+      ...CONTRACT_MANIFEST,
+      ...overrides,
+    }),
+  },
+});
+
+const PATCHED_LOCK = lockText().replace(
+  '"packages": {',
+  () =>
+    '"patchedDependencies": { "transitive@1.0.0": "patches/transitive@1.0.0.patch", },\n  "packages": {',
+);
+
+/** The planner's Rust scope when the given install inputs change. */
+const rustScopeForLock = (
+  base: PackageRevision,
+  head: PackageRevision,
+  changedFiles: readonly string[] = ["bun.lock"],
+) =>
+  computeChangedFileScope(
+    { ...detectorInput("pull_request"), changedFiles },
+    detectors({
+      desktopRustPackages: (range) =>
+        desktopRustPackagesChanged({
+          ...range,
+          packages: ["loaded"],
+          workspaces: { "apps/api": [], "packages/contract": ["."] },
+          read: (revision, file) => {
+            const side = revision === range.base ? base : head;
+            if (file.startsWith("patches/")) {
+              return side.patch ?? "patch";
+            }
+            if (file.endsWith("package.json")) {
+              const manifest =
+                side.manifests?.[file] ?? WORKSPACE_MANIFESTS[file];
+              if (manifest === undefined) {
+                return panic(`unexpected manifest read ${file}`);
+              }
+              return manifest;
+            }
+            return (
+              side.lock ??
+              (side.patchedLock === true ? PATCHED_LOCK : lockText())
+            );
+          },
+        }),
+    }),
+  ).desktop_rust_checks_required;
+
+test("a lockfile change runs the desktop Rust jobs only when it moves a package they load", () => {
+  expect(rustScopeForLock({}, {})).toBe("false");
+  expect(rustScopeForLock({}, { lock: lockText({ loaded: "1.1.0" }) })).toBe(
+    "true",
+  );
+  expect(
+    rustScopeForLock({}, { lock: lockText({ transitive: "1.0.1" }) }),
+  ).toBe("true");
+  expect(rustScopeForLock({}, { lock: lockText({ nested: "0.9.1" }) })).toBe(
+    "true",
+  );
+  expect(rustScopeForLock({}, { lock: lockText({ unrelated: "2.0.0" }) })).toBe(
+    "false",
+  );
+});
+
+test("a lockfile change runs the desktop Rust jobs when a required peer moves, but not an optional one", () => {
+  expect(rustScopeForLock({}, { lock: lockText({ peer: "1.1.0" }) })).toBe(
+    "true",
+  );
+  expect(
+    rustScopeForLock({}, { lock: lockText({ typescript: "5.1.0" }) }),
+  ).toBe("false");
+});
+
+test("a lockfile change runs the desktop Rust jobs when a workspace package they load moves", () => {
+  expect(
+    rustScopeForLock(
+      {},
+      {
+        lock: lockText({
+          contractEntry: "@fixture/contract@workspace:packages/moved",
+        }),
+      },
+    ),
+  ).toBe("true");
+  expect(
+    rustScopeForLock({}, { lock: lockText({ contractEntry: null }) }),
+  ).toBe("true");
+});
+
+test("a lockfile change runs the desktop Rust jobs when a loaded workspace's range for a loaded package changes", () => {
+  expect(
+    rustScopeForLock({}, { lock: lockText({ contractLoadedRange: "^1.0.1" }) }),
+  ).toBe("true");
+  expect(
+    rustScopeForLock({}, { lock: lockText({ contractOtherRange: "^2.0.0" }) }),
+  ).toBe("false");
+});
+
+test("a patch change runs the desktop Rust jobs only when it patches a package they load", () => {
+  const patchedBase = { patchedLock: true, patch: "before" };
+  expect(
+    rustScopeForLock(patchedBase, { patchedLock: true, patch: "after" }, [
+      "patches/transitive@1.0.0.patch",
+    ]),
+  ).toBe("true");
+  expect(
+    rustScopeForLock(patchedBase, patchedBase, ["patches/other@1.0.0.patch"]),
+  ).toBe("false");
+});
+
+test("the desktop Rust jobs run when the lockfile does not parse or lacks a package they load", () => {
+  expect(rustScopeForLock({}, { lock: '{ "packages": { unclosed' })).toBe(
+    "true",
+  );
+  expect(rustScopeForLock({}, { lock: "[]" })).toBe("true");
+  expect(
+    rustScopeForLock(
+      {},
+      {
+        lock: lockText().replace('"loaded": [', '"renamed": ['),
+      },
+    ),
+  ).toBe("true");
+  expect(
+    rustScopeForLock(
+      {},
+      {
+        lock: lockText().replace('"name": "@fixture/contract"', '"name": "x"'),
+      },
+    ),
+  ).toBe("true");
+});
+
+test.each(["bunfig.toml", ".npmrc"])(
+  "a change to Bun's root setting %s runs the desktop Rust jobs",
+  (file) => {
+    expect(
+      computeChangedFileScope(
+        { ...detectorInput("pull_request"), changedFiles: [file] },
+        detectors(),
+      ).desktop_rust_checks_required,
+    ).toBe("true");
+  },
+);
+
+const CONTRACT_CHANGE = ["packages/contract/package.json"];
+
+test("a loaded workspace manifest change runs the desktop Rust jobs only when it changes how its modules resolve", () => {
+  for (const overrides of [
+    { exports: { ".": "./dist/index.js" } },
+    { imports: { "#internal": "./src/internal.ts" } },
+    { main: "./dist/index.js" },
+    { type: "commonjs" },
+    { name: "@fixture/renamed" },
+    { dependencies: { loaded: "^1.1.0", unrelated: "^1.0.0" } },
+  ]) {
+    expect(
+      rustScopeForLock({}, contractManifest(overrides), CONTRACT_CHANGE),
+      JSON.stringify(overrides),
+    ).toBe("true");
+  }
+  for (const overrides of [
+    { version: "1.1.0" },
+    { scripts: { build: "tsc -b" } },
+    { exports: { ".": "./src/index.ts", "./extra": "./src/extra.ts" } },
+    { devDependencies: { tooling: "^2.0.0" } },
+    { dependencies: { loaded: "^1.0.0", unrelated: "^2.0.0" } },
+  ]) {
+    expect(
+      rustScopeForLock({}, contractManifest(overrides), CONTRACT_CHANGE),
+      JSON.stringify(overrides),
+    ).toBe("false");
+  }
+});
+
+test("the desktop Rust jobs run when a loaded workspace manifest does not parse", () => {
+  expect(
+    rustScopeForLock(
+      {},
+      { manifests: { "packages/contract/package.json": "{ unclosed" } },
+      CONTRACT_CHANGE,
+    ),
+  ).toBe("true");
+});
+
+test("only an install input or a workspace manifest consults the desktop Rust package detector", () => {
+  const consulted: string[] = [];
+  for (const file of [
+    "bun.lock",
+    "package.json",
+    "patches/x.patch",
+    "packages/contract/package.json",
+    "docs/guide.md",
+    "docs/package.json.md",
+  ]) {
+    computeChangedFileScope(
+      { ...detectorInput("pull_request"), changedFiles: [file] },
+      detectors({
+        desktopRustPackages: () => {
+          consulted.push(file);
+          return false;
+        },
+      }),
+    );
+  }
+  expect(consulted).toEqual([
+    "bun.lock",
+    "package.json",
+    "patches/x.patch",
+    "packages/contract/package.json",
+  ]);
+});
+
+test("the repository lockfile installs every package the desktop Rust jobs load", () => {
+  const root = nodePath.resolve(import.meta.dir, "..");
+  const read = (_revision: string, file: string) =>
+    readFileSync(nodePath.join(root, file), "utf-8");
+
+  expect(DESKTOP_RUST_PACKAGES.length).toBeGreaterThan(0);
+  expect(desktopRustPackagesChanged({ base: "base", head: "HEAD", read })).toBe(
+    false,
+  );
 });
 
 test("documentation and landing detector failures widen their workflow scopes", () => {

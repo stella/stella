@@ -6,6 +6,11 @@ import * as v from "valibot";
 import type { DecisionUndecidedReason } from "@stll/api-contract/ai-decision-provider";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import {
+  type CustomerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createErrorCapture } from "@/api/lib/analytics/capture";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { AIDataClass } from "@/api/lib/chat/ai-data-policy";
@@ -110,8 +115,18 @@ type DecideBaseOptions = {
 type DecisionGenerationOptionsFor<TOptions> = TOptions extends unknown
   ? Omit<TOptions, "outputSchema"> & {
       evidenceInstruction?: string | undefined;
+      /**
+       * Set by an owned action: each chunk goes through the AI action owner
+       * with these collaborators, and their session keeps one place across
+       * the chunks.
+       */
+      completion?: DecisionCompletion | undefined;
     }
   : never;
+
+/** The AI action owner's collaborators for an owned action's decisions. */
+type DecisionCompletion = CustomerCompletionDeps &
+  Partial<Pick<CustomerObjectDeps, "generateObject">>;
 
 export type DecisionGenerationOptions = DecisionGenerationOptionsFor<
   Parameters<typeof generateTanStackObjectForTask>[0]
@@ -490,7 +505,8 @@ const generateDecisionChunk = async ({
   abortSignal,
   call,
 }: GenerateDecisionChunkOptions) => {
-  const { prompt, messages, evidenceInstruction, ...runtime } = generation;
+  const { prompt, messages, evidenceInstruction, completion, ...runtime } =
+    generation;
   const options = { ...runtime, orgAIConfig };
   const withUsage = (
     analytics: TanStackAIAnalyticsCallbacks | undefined,
@@ -522,7 +538,11 @@ const generateDecisionChunk = async ({
       };
     },
   });
-  return await generateTanStackObjectForTask({
+  const chunk: Parameters<
+    typeof generateTanStackObjectForTask<
+      ReturnType<typeof generativeDecisionsSchema>
+    >
+  >[0] = {
     ...options,
     resolveTextModel: () => model,
     analytics: withUsage(options.analytics),
@@ -537,7 +557,25 @@ const generateDecisionChunk = async ({
       },
     ],
     outputSchema: generativeDecisionsSchema(questions),
+  };
+  // Only an organization's customer action is owned; public-corpus and
+  // organization-less decisions keep stella's cloud.
+  // The one cloud request a chunk makes, asked directly or as the owner's
+  // fallback.
+  const askCloud: CustomerObjectDeps["generateObject"] = async (request) =>
+    await generateTanStackObjectForTask(request);
+  if (
+    completion === undefined ||
+    chunk.dataClass !== "customer" ||
+    chunk.organizationId === null
+  ) {
+    return await askCloud(chunk);
+  }
+  const answered = await generateCustomerObject(chunk, {
+    generateObject: askCloud,
+    ...completion,
   });
+  return answered.object;
 };
 
 const generateDecisions = async ({

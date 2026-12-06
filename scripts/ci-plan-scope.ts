@@ -27,7 +27,14 @@ import { planServiceSuites } from "./detect-service-suite-changes";
 import {
   deployAffected,
   type DeployRange,
+  INSTALL_SETTINGS,
+  installFingerprint,
+  isInstallInput,
   LANDING_PACKAGE,
+  type Lockfile,
+  packageClosure,
+  parseLockfile,
+  WORKSPACE_DEPENDENCY_FIELDS,
 } from "./landing-deploy-scope";
 import { productionE2eChanged } from "./production-e2e-inputs.mjs";
 
@@ -72,6 +79,9 @@ export type ChangedFileScopeDetectors = {
   desktopRustDefinition: (
     options: Parameters<typeof desktopRustDefinitionChanged>[0],
   ) => unknown;
+  desktopRustPackages: (
+    options: Parameters<typeof desktopRustPackagesChanged>[0],
+  ) => unknown;
 };
 
 const CI_WORKFLOW = ".github/workflows/ci.yml";
@@ -88,6 +98,59 @@ export const DESKTOP_RUST_MANIFEST_FIELDS = [
   "packageManager",
   "engines.bun",
 ] as const;
+/**
+ * The installed packages the gated jobs load: the desktop transport smoke
+ * server runs against the installed node_modules. check:desktop-rust-inputs
+ * derives this list and DESKTOP_RUST_WORKSPACES from their import closure
+ * and fails until both match.
+ */
+export const DESKTOP_RUST_PACKAGES = [
+  "@stll/time",
+  "@tanstack/ai",
+  "better-result",
+  "valibot",
+] as const;
+/**
+ * The directories of the workspace packages the gated jobs import by name,
+ * with the export subpaths they import, and of those whose files import an
+ * installed or workspace package; the install links each one's declared
+ * dependencies.
+ */
+export const DESKTOP_RUST_WORKSPACES = {
+  "apps/api": [],
+  "packages/agent-input": ["./numeric-token"],
+  "packages/api-contract": [
+    ".",
+    "./api-date",
+    "./desktop-registry",
+    "./desktop-runner",
+    "./display-name",
+    "./limits",
+    "./safe-id",
+    "./uuid",
+  ],
+  "packages/legal-ast": ["./analysis", "./decision-identifier"],
+  "packages/runtime-mode": ["."],
+  "packages/text-normalize": ["."],
+  "packages/uuid-codec": ["."],
+} as const;
+// The root workspace's directory as the check records it; bun.lock keys it "".
+const ROOT_WORKSPACE = ".";
+const MANIFEST_FILE = "package.json";
+/**
+ * The workspace package.json fields that decide how Bun resolves and loads
+ * its modules, besides the `exports` entries for the imported subpaths. The
+ * jobs run no workspace bin, so `bin` is left out.
+ */
+const WORKSPACE_MANIFEST_FIELDS = [
+  "name",
+  "imports",
+  "main",
+  "module",
+  "type",
+  "browser",
+] as const;
+const LOCKFILE = "bun.lock";
 const GIT_SHOW_TIMEOUT_MS = 10_000;
 
 class DesktopRustDefinitionError extends Error {
@@ -152,19 +215,31 @@ const fieldAt = (record: Record<string, unknown>, field: string) => {
   return value ?? null;
 };
 
+/** A package.json's values at the given fields; throws unless it parses. */
+const manifestFieldValues = (
+  manifestText: string,
+  { file, fields }: { file: string; fields: readonly string[] },
+) => {
+  const manifest: unknown = JSON.parse(manifestText);
+  if (!isRecord(manifest)) {
+    throw new DesktopRustDefinitionError(`${file} is not an object`);
+  }
+  return {
+    manifest,
+    values: fields.map((field) => fieldAt(manifest, field)),
+  };
+};
+
 /** What the gated jobs run, as far as ci.yml and package.json define it. */
 const desktopRustDefinition = (workflowText: string, manifestText: string) => {
   const { workflow, jobs } = parsedWorkflow(workflowText);
-  const manifest: unknown = JSON.parse(manifestText);
-  if (!isRecord(manifest)) {
-    throw new DesktopRustDefinitionError(`${ROOT_MANIFEST} is not an object`);
-  }
   return stableJson({
     inherited: INHERITED_WORKFLOW_KEYS.map((key) => workflow[key] ?? null),
     jobs: gatedJobs(jobs),
-    manifest: DESKTOP_RUST_MANIFEST_FIELDS.map((field) =>
-      fieldAt(manifest, field),
-    ),
+    manifest: manifestFieldValues(manifestText, {
+      file: ROOT_MANIFEST,
+      fields: DESKTOP_RUST_MANIFEST_FIELDS,
+    }).values,
   });
 };
 
@@ -218,6 +293,180 @@ export const desktopRustDefinitionChanged = ({
   return definition(base) !== definition(head);
 };
 
+type DesktopRustWorkspaces = Readonly<Record<string, readonly string[]>>;
+
+type DesktopRustPackagesRange = DesktopRustDefinitionRange & {
+  packages?: readonly string[];
+  workspaces?: DesktopRustWorkspaces;
+};
+
+const EXPORTS_FIELD = "exports";
+const EXPORT_ROOT = ".";
+const EXPORT_PATTERN = "*";
+const EXPORT_FOLDER_SUFFIX = "/";
+
+/** Whether an `exports` key can resolve a subpath. */
+const exportKeyMatches = (key: string, subpath: string) => {
+  if (key === subpath) {
+    return true;
+  }
+  const star = key.indexOf(EXPORT_PATTERN);
+  if (star !== -1) {
+    const prefix = key.slice(0, star);
+    const suffix = key.slice(star + EXPORT_PATTERN.length);
+    return (
+      subpath.length >= prefix.length + suffix.length &&
+      subpath.startsWith(prefix) &&
+      subpath.endsWith(suffix)
+    );
+  }
+  return key.endsWith(EXPORT_FOLDER_SUFFIX) && subpath.startsWith(key);
+};
+
+/**
+ * The `exports` entries that can resolve each imported subpath. Comparing
+ * every candidate, not only the winner, still catches a new, more specific
+ * key; an export added for a subpath the jobs never import changes nothing.
+ */
+const importedExports = (
+  manifest: Record<string, unknown>,
+  subpaths: readonly string[],
+) => {
+  const declared = manifest[EXPORTS_FIELD];
+  if (declared === undefined) {
+    return null;
+  }
+  const exports =
+    isRecord(declared) &&
+    Object.keys(declared).some((key) => key.startsWith(EXPORT_ROOT))
+      ? declared
+      : { [EXPORT_ROOT]: declared };
+  return subpaths.toSorted().map((subpath) => [
+    subpath,
+    Object.entries(exports)
+      .filter(([key]) => exportKeyMatches(key, subpath))
+      .toSorted(([left], [right]) => (left < right ? -1 : 1)),
+  ]);
+};
+
+/** A workspace's declared ranges for the loaded packages, by field. */
+const loadedRanges = (
+  declaring: Record<string, unknown>,
+  loaded: ReadonlySet<string>,
+) =>
+  WORKSPACE_DEPENDENCY_FIELDS.map((field) => {
+    const declared = declaring[field];
+    return [
+      field,
+      Object.entries(isRecord(declared) ? declared : {})
+        .filter(([dependency]) => loaded.has(dependency))
+        .toSorted(([left], [right]) => (left < right ? -1 : 1)),
+    ];
+  });
+
+type LoadedWorkspacesOptions = {
+  lock: Lockfile;
+  workspaces: DesktopRustWorkspaces;
+  packages: readonly string[];
+  manifestText: (file: string) => string;
+};
+
+/**
+ * Each loaded workspace's lockfile entry, which places it; its declared
+ * ranges for the loaded packages, in bun.lock and in its package.json, which
+ * pick the copy it links; and the package.json fields and imported exports
+ * that decide how its modules resolve. Ranges for packages the jobs never
+ * load are left out:
+ * following a workspace's whole dependency tree would select the jobs on
+ * nearly every lockfile change. Throws when a workspace is missing or its
+ * package.json does not parse, so the planner fails closed.
+ */
+const loadedWorkspaceEntries = ({
+  lock,
+  workspaces,
+  packages,
+  manifestText,
+}: LoadedWorkspacesOptions) => {
+  const sections = Object.entries(workspaces).map(([directory, subpaths]) => {
+    const workspace =
+      lock.workspaces[directory === ROOT_WORKSPACE ? "" : directory];
+    const name = workspace?.["name"];
+    if (workspace === undefined || typeof name !== "string") {
+      throw new DesktopRustDefinitionError(
+        `${LOCKFILE} has no named workspace in ${directory}`,
+      );
+    }
+    return { directory, subpaths, workspace, name };
+  });
+  const loaded = new Set([...packages, ...sections.map(({ name }) => name)]);
+  return sections.map(({ directory, subpaths, workspace, name }) => {
+    const file = path.posix.join(directory, MANIFEST_FILE);
+    const { manifest, values } = manifestFieldValues(manifestText(file), {
+      file,
+      fields: WORKSPACE_MANIFEST_FIELDS,
+    });
+    return [
+      directory,
+      lock.packages[name] ?? null,
+      loadedRanges(workspace, loaded),
+      values,
+      importedExports(manifest, subpaths),
+      loadedRanges(manifest, loaded),
+    ];
+  });
+};
+
+/**
+ * Whether the lockfile resolves anything the gated jobs load differently
+ * between `base` and `head`: every installed copy of DESKTOP_RUST_PACKAGES,
+ * what those resolve to, their patches and install-script trust, and what
+ * bun.lock and package.json say of DESKTOP_RUST_WORKSPACES. Throws when a
+ * side cannot be read or parsed, or lacks a listed package or workspace, so
+ * the planner fails closed.
+ */
+export const desktopRustPackagesChanged = ({
+  base,
+  head,
+  root = REPO_ROOT,
+  read = gitRevisionReader(root),
+  packages = DESKTOP_RUST_PACKAGES,
+  workspaces = DESKTOP_RUST_WORKSPACES,
+}: DesktopRustPackagesRange) => {
+  if (base === "") {
+    throw new DesktopRustDefinitionError(
+      "no comparison base for the desktop Rust packages",
+    );
+  }
+  const fingerprint = (revision: string) => {
+    const lock = parseLockfile(Bun.JSONC.parse(read(revision, LOCKFILE)));
+    if (lock === undefined) {
+      throw new DesktopRustDefinitionError(
+        `${LOCKFILE} at ${revision} has no workspaces or packages`,
+      );
+    }
+    const closure = packageClosure(lock, packages);
+    if (closure.type === "missing") {
+      throw new DesktopRustDefinitionError(
+        `${LOCKFILE} at ${revision} installs no ${closure.names.join(", ")}`,
+      );
+    }
+    return JSON.stringify([
+      installFingerprint({
+        lock,
+        closure: closure.closure,
+        patchContents: (patchPath) => read(revision, patchPath),
+      }),
+      loadedWorkspaceEntries({
+        lock,
+        workspaces,
+        packages,
+        manifestText: (file) => read(revision, file),
+      }),
+    ]);
+  };
+  return fingerprint(base) !== fingerprint(head);
+};
+
 export const DEFAULT_DETECTORS = {
   packageChecks: requiresPackageChecks,
   landingBuild: requiresLandingBuild,
@@ -225,6 +474,7 @@ export const DEFAULT_DETECTORS = {
     deployAffected({ ...range, packageName: LANDING_PACKAGE }),
   desktopBrowser: requiresDesktopBrowser,
   desktopRustDefinition: desktopRustDefinitionChanged,
+  desktopRustPackages: desktopRustPackagesChanged,
 } satisfies ChangedFileScopeDetectors;
 
 const widenScope = (message: string) => {
@@ -490,6 +740,7 @@ const e2eRequired = (scope: "core" | "landing", files: readonly string[]) => {
  * and imports, to this list.
  */
 const DESKTOP_RUST_INPUTS = [
+  ...INSTALL_SETTINGS,
   ".github/actions/cargo-deny/*",
   ".github/actions/ci-install/*",
   ".github/actions/ci-store-save/*",
@@ -782,21 +1033,34 @@ type DetectedScopeOptions = {
 };
 
 // The jobs' inputs select them by path; a ci.yml or package.json change
-// selects them only when it changes what those jobs run.
+// selects them only when it changes what those jobs run, and an install
+// input or a workspace package.json only when it changes a package they
+// load or how it resolves.
 const desktopRustSelected = ({
   input,
   files,
   detectors,
-}: DetectedScopeOptions) =>
-  desktopRustRequired(files) ||
-  (files.some((file) => file === CI_WORKFLOW || file === ROOT_MANIFEST) &&
-    failClosedDetector("desktop Rust definition", () =>
-      detectors.desktopRustDefinition({
-        base: input.comparisonBase,
-        head: "HEAD",
-        root: input.root,
-      }),
-    ));
+}: DetectedScopeOptions) => {
+  const range = {
+    base: input.comparisonBase,
+    head: "HEAD",
+    root: input.root,
+  };
+  return (
+    desktopRustRequired(files) ||
+    (files.some((file) => file === CI_WORKFLOW || file === ROOT_MANIFEST) &&
+      failClosedDetector("desktop Rust definition", () =>
+        detectors.desktopRustDefinition(range),
+      )) ||
+    (files.some(
+      (file) =>
+        isInstallInput(file) || path.posix.basename(file) === MANIFEST_FILE,
+    ) &&
+      failClosedDetector("desktop Rust packages", () =>
+        detectors.desktopRustPackages(range),
+      ))
+  );
+};
 
 const deriveScopeFacts = (
   input: ChangedFileScopeInput,

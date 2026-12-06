@@ -66,6 +66,7 @@
   "ai.keyRequired.seatRequired": "Ask an organization admin to assign you a seat.",
   "ai.keyRequired.title": "Connect AI provider",
   "ai.ranOnYourComputer": "Ran on your computer · {harness}",
+  "ai.ranPartlyOnYourComputer": "Ran partly on your computer · {harness} ({desktop}/{total})",
   "ai.refinePlaceholder": "How should the AI adjust the wording?",
   "ai.rewriteDisabled": "Wait until the text is ready to edit.",
   "ai.rewriteDraftChanged": "The draft changed, so the rewrite wasn't applied.",

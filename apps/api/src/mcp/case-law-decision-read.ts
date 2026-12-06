@@ -10,11 +10,12 @@ import type { DecisionTextWithheldReason } from "@stll/api-contract/case-law-tex
  * Kept apart from the handler so each rule is tested on its own, and so the
  * one projection MCP and chat share is built from the same functions.
  */
-import { documentMorphologyLanguage } from "@stll/legal-morphology/corpus-language";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
-import { stemLegalTerm } from "@stll/legal-morphology/stem";
+import {
+  documentTermMatcher,
+  foldTerm,
+} from "@stll/legal-morphology/term-matcher";
 import { createSha256 } from "@stll/sha256/bun";
-import { stripUnicodeMarks } from "@stll/text-normalize";
 
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
@@ -501,7 +502,7 @@ const courtReasoningBoundary = ({
   }
   for (const [index, { headingPath }] of paragraphs.entries()) {
     const heading = headingPath.find((title) => {
-      const folded = fold(title);
+      const folded = foldTerm(title);
       return (
         !LOWER_COURT_HEADING_WORDS.some((word) => folded.includes(word)) &&
         headings.some((pattern) => pattern.test(folded))
@@ -598,23 +599,6 @@ export const decodeDecisionQueryCursor = ({
     : null;
 };
 
-const fold = (term: string): string =>
-  stripUnicodeMarks(term, {
-    form: "NFD",
-    markClass: "combining",
-  }).toLowerCase();
-
-/**
- * How a word is compared: by the stem search indexes it under, in the
- * decision's own language, then folded, so "nájemného" finds "nájemné".
- * A language without a stemmer compares folded surface words.
- */
-const termMatcher = (language: string) => {
-  const morphology = documentMorphologyLanguage(language);
-  return (token: string): string =>
-    fold(morphology === null ? token : stemLegalTerm(token, morphology));
-};
-
 /**
  * Whether a paragraph holds every word of `query`, each compared as
  * `paragraphsMatching` compares them, in the paragraph's own language. Null
@@ -628,7 +612,7 @@ export const paragraphWordsMatcher = (
     return null;
   }
   return (paragraph, language) => {
-    const termOf = termMatcher(language);
+    const termOf = documentTermMatcher(language);
     const terms = new Set(corpusTokens(paragraph).map(termOf));
     return words.every((word) => terms.has(termOf(word)));
   };
@@ -718,7 +702,7 @@ export const paragraphsMatching = ({
   truncated: boolean;
   warning: DecisionQueryWarning | null;
 } => {
-  const termOf = termMatcher(language);
+  const termOf = documentTermMatcher(language);
   const spellings = new Map<string, string>();
   for (const word of corpusTokens(query)) {
     const term = termOf(word);

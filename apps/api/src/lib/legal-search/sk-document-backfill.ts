@@ -39,6 +39,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  not,
   or,
   sql,
 } from "drizzle-orm";
@@ -83,6 +84,7 @@ import {
   replayWrite,
   replayWriteOutcome,
 } from "@/api/lib/case-law/replay-write";
+import { storedInlineTextIsPresentFor } from "@/api/lib/case-law/stored-payload";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -1155,7 +1157,7 @@ const storedPayloadOwner = ({
     eq(caseLawDecisions.id, decision.id),
     eq(caseLawDecisions.sourceId, fence.sourceId),
     isNull(caseLawDecisions.redactedAt),
-    sql`coalesce(${caseLawDecisions.fulltext}, '') = ''`,
+    not(storedInlineTextIsPresentFor(caseLawDecisions.fulltext)),
     // The text column stops being the whole answer once a canonical store
     // nulls it: without this, a store whose parse outlived its claim would
     // read a decision another attempt already filled as still empty and
