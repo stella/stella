@@ -101,6 +101,14 @@ import {
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
+import {
+  activeIsirProceedingWriteDb,
+  czIsirProceedingFromMetadata,
+  isirProceedingWriteDb,
+  isIsirProceedingStruckOff,
+  isIsirProceedingStruckOffTx,
+  isIsirProceedingWithdrawal,
+} from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/ingestion-normalization";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
@@ -163,6 +171,7 @@ const settleRowWriteStatus = async ({
         inserted: false,
         reason: PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE,
       };
+    case DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF:
     case DECISION_ROW_WRITE_STATUS.WINNER_REDACTED:
       return COMPLETE_WITHOUT_DECISION_WRITE;
     case DECISION_ROW_WRITE_STATUS.WINNER_SETTLED:
@@ -224,7 +233,14 @@ const writeRowInTurn = async (
 ) =>
   await graphTurn(async () => {
     write.signal?.throwIfAborted();
-    return await writeDecisionRowWithSlug(scopedDb, write);
+    const proceeding = czIsirProceedingFromMetadata(write.result.metadata);
+    const outcome = await writeDecisionRowWithSlug(
+      activeIsirProceedingWriteDb(scopedDb, write.sourceId, proceeding),
+      write,
+    );
+    return outcome.isErr() && isIsirProceedingWithdrawal(outcome.error)
+      ? Result.ok(DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF)
+      : outcome;
   });
 
 const provenanceDecisionId = (
@@ -592,6 +608,10 @@ const prepareAttemptRawOptions = (
   scopedDb,
 });
 
+const abandonsStagedRaw = (status: DecisionRowWriteStatus): boolean =>
+  status === DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED ||
+  status === DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF;
+
 /**
  * One pass over a decision: resolve its identity, settle what an existing
  * row makes of it, store its raw payload, plan and write its row, then queue
@@ -795,9 +815,8 @@ const runDecisionAttempt = async (
     return Result.ok(rowWrite.value);
   }
   const { write, writeStatus } = rowWrite.value;
-  if (writeStatus === DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED) {
-    // A new decision lost its fallback identity to another row: what it
-    // wrote under its own id is left for the sweep, as for a lost insert.
+  // Neither a lost insert nor a withdrawn proceeding retains staged raw bytes.
+  if (abandonsStagedRaw(writeStatus)) {
     await abandonRawWrite();
   }
 
@@ -873,21 +892,29 @@ const parkUnstatedCourt = async (
   options: ProcessDecisionAttemptOptions,
   diagnostic: { errorType: string; errorMessage: string },
 ) => {
-  const parked = await options.scopedDb(
-    async (tx) =>
-      await parkIngestionFailureTx(tx, {
-        sourceId: options.sourceId,
-        input: options.input,
-        observation: {
-          order: options.observationOrder,
-          observedAt: options.observedAt,
-        },
-        ...diagnostic,
-        ...(options.recordIdentity === undefined
-          ? {}
-          : { recordIdentity: options.recordIdentity }),
-      }),
-  );
+  const { scopedDb, sourceId, input } = options;
+  const proceeding = czIsirProceedingFromMetadata(input.metadata);
+  const parked = await isirProceedingWriteDb(
+    scopedDb,
+    sourceId,
+    proceeding,
+  )<Result<void, IngestionFailureEvidenceError>>(async (tx) => {
+    if (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding)) {
+      return Result.ok();
+    }
+    return await parkIngestionFailureTx(tx, {
+      sourceId: options.sourceId,
+      input: options.input,
+      observation: {
+        order: options.observationOrder,
+        observedAt: options.observedAt,
+      },
+      ...diagnostic,
+      ...(options.recordIdentity === undefined
+        ? {}
+        : { recordIdentity: options.recordIdentity }),
+    });
+  });
   return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
 };
 
@@ -902,6 +929,19 @@ const processDecisionAttempt = async (
   options: ProcessDecisionAttemptOptions,
 ): Promise<Result<ProcessResult, unknown>> => {
   options.signal?.throwIfAborted();
+  if (options.adapterKey === ADAPTER_KEYS.CZ_ISIR) {
+    const proceeding = czIsirProceedingFromMetadata(options.input.metadata);
+    if (
+      proceeding !== null &&
+      (await isIsirProceedingStruckOff({
+        scopedDb: options.scopedDb,
+        sourceId: options.sourceId,
+        proceeding,
+      }))
+    ) {
+      return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
+    }
+  }
   const unreadCourt = unstatedUnreadCourt(options.input);
   if (
     options.inputProvenance.type === "observation" &&

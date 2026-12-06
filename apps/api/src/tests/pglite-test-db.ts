@@ -480,6 +480,7 @@ const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
  * is how a REVOKE goes missing from the harness.
  */
 export const ROLE_GRANT_STATEMENTS = [
+  `GRANT SELECT, INSERT ON TABLE "case_law_isir_struck_off_proceedings" TO stella_ingestion`,
   `GRANT UPDATE (${schema.INVOICE_SEND_UPDATE_COLUMNS.map(({ name }) => quoteSqlIdentifier(name)).join(", ")}) ON TABLE "invoice_sends" TO stella`,
   `GRANT INSERT ("organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at") ON TABLE "library_usage_items" TO stella`,
   `GRANT UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,

@@ -67,6 +67,7 @@ import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline
 import {
   createReconciliationTurnHealth,
   expireReconciliationContinuations,
+  leasedPublisherProceedingCheck,
   runReconciliationWorkUnit,
   type SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -720,6 +721,10 @@ const runOneCycle = async (
             source,
             sourceLease,
             scopedDb: ingestionDb,
+            checkPublisherProceedings: leasedPublisherProceedingCheck(
+              sourceLease,
+              ingestionDb,
+            ),
             acquireStoredTotalAdmission:
               getStoredTotalMaintenance().acquireAdmission,
             dbSlot: dbWriteSemaphore,

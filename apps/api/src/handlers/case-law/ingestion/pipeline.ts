@@ -10,7 +10,10 @@ import {
   PUBLISHER_REQUEST,
   withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  CheckPublisherProceedings,
+  SyncPage,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   type CanaryPublisherPart,
   cooldownOf,
@@ -154,6 +157,7 @@ type PipelineInput = {
   onDocumentObservation?: DocumentStageObserver;
   source: typeof caseLawSources.$inferSelect;
   sourceLease: CaseLawSourceIngestionLease;
+  checkPublisherProceedings?: CheckPublisherProceedings | undefined;
   scopedDb: IngestionScopedDb;
   countStoredTotalSource?: Parameters<
     typeof refreshNextSourceStoredTotal
@@ -466,6 +470,7 @@ const publisherHeldResult = (
 const runScopedIngestionPipeline = async ({
   source,
   sourceLease,
+  checkPublisherProceedings,
   scopedDb,
   acquireStoredTotalAdmission,
   countStoredTotalSource,
@@ -594,6 +599,7 @@ const runScopedIngestionPipeline = async ({
               pageSignal,
               {
                 onDocumentObservation,
+                checkPublisherProceedings,
                 refreshPartRetries: async (items) =>
                   await partRetries.refresh(
                     items,

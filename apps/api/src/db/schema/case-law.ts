@@ -3029,6 +3029,36 @@ const citationTextEvidenceColumns = {
     .notNull()
     .default(CITED_PART.NOT_STATED),
 };
+/** Durable ISIR proceeding withdrawal keys, independent of stored decisions. */
+export const caseLawIsirStruckOffProceedings = p.pgTable(
+  "case_law_isir_struck_off_proceedings",
+  {
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    fileMark: p.varchar("file_mark", { length: 128 }).notNull(),
+    courtCode: p.varchar("court_code", { length: 64 }).notNull(),
+    actionId: p.bigint("action_id", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      name: "case_law_isir_struck_off_proceedings_pk",
+      columns: [t.sourceId, t.fileMark, t.courtCode],
+    }),
+    p
+      .foreignKey({
+        name: "case_law_isir_struck_off_source_fk",
+        columns: [t.sourceId],
+        foreignColumns: [caseLawSources.id],
+      })
+      .onDelete("cascade"),
+    ...caseLawIngestionOnlyPolicies(),
+    p.pgPolicy("case_law_isir_struck_off_owner_read", {
+      for: "select",
+      to: "public",
+      using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_isir_struck_off_proceedings'::regclass)`,
+    }),
+  ],
+);
+
 /** Removal work is physically separate from every listing worker version. */
 export const caseLawRemovalReconciliationItems = p.pgTable(
   "case_law_removal_reconciliation_items",

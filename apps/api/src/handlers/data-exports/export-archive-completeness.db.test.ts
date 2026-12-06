@@ -192,6 +192,7 @@ const TABLE_CLASSIFICATIONS = {
   caseLawIndexJobs: RESEARCH_CORPUS_EXCLUSION,
   caseLawIngestionEvents: RESEARCH_CORPUS_EXCLUSION,
   caseLawIngestionFailureEvidence: RESEARCH_CORPUS_EXCLUSION,
+  caseLawIsirStruckOffProceedings: RESEARCH_CORPUS_EXCLUSION,
   caseLawIngestionFailures: RESEARCH_CORPUS_EXCLUSION,
   caseLawJudges: RESEARCH_CORPUS_EXCLUSION,
   caseLawMatterLinks: RESEARCH_CORPUS_EXCLUSION,

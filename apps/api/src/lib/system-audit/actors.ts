@@ -97,6 +97,12 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-publisher-refusal": ["updatedSources"],
   "system:case-law-parked-retry-deferral": ["deferredItems"],
   "system:case-law-canary-presence": ["stampedDecisions"],
+  "system:case-law-isir-strike-off": [
+    "fencedProceedings",
+    "removedEvidence",
+    "withdrawnAliases",
+    "withdrawnIdentities",
+  ],
   "system:case-law-evidence-retry-accounting": ["initialized", "updated"],
   "system:case-law-background-replay": [
     "attempted",

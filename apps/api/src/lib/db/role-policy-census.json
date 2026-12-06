@@ -2061,6 +2061,26 @@
   },
   {
     "schema": "public",
+    "table": "case_law_isir_struck_off_proceedings",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_isir_struck_off_proceedings",
+    "policy": "case_law_isir_struck_off_owner_read",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_isir_struck_off_proceedings'::regclass)::oid)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
     "table": "case_law_judges",
     "policy": "case_law_global_access",
     "command": "SELECT",

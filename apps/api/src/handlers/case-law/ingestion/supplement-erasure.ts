@@ -37,6 +37,7 @@ import {
   caseLawRemovalReconciliationItems,
   caseLawSources,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import type {
@@ -61,7 +62,10 @@ import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import type { RemovalEvidence } from "@/api/lib/legal-search/removal-evidence";
-import type { RemovalRetryItem } from "@/api/lib/legal-search/removal-reconciliation-store";
+import type {
+  ClaimedErasureRecovery,
+  RemovalRetryItem,
+} from "@/api/lib/legal-search/removal-reconciliation-store";
 
 /** How long a run waits for a crawl to release the source's lease. */
 const HOLDER_LEASE_WAIT_MS = 2 * 60 * 1000;
@@ -76,12 +80,34 @@ type ErasedSupplementHolderOutcome =
    */
   | { type: "withheld"; judgmentId: SafeId<"caseLawDecision">; reason: string };
 
+export type OwnedErasureRecovery = Extract<
+  ClaimedErasureRecovery,
+  { type: "owned" }
+>;
+
+export const clearOwnedErasureRecoveryTx = async (
+  tx: Transaction,
+  { id, attempts }: OwnedErasureRecovery,
+): Promise<void> => {
+  // audit: skip - retires only this erasure's completed recovery obligation.
+  await tx
+    .delete(caseLawRemovalReconciliationItems)
+    .where(
+      and(
+        eq(caseLawRemovalReconciliationItems.id, id),
+        eq(caseLawRemovalReconciliationItems.attempts, attempts),
+      ),
+    );
+};
+
 export type RedactWithSupplementHoldersOutcome = {
   redaction: RedactCaseLawDecisionOutcome;
   holders: ErasedSupplementHolderOutcome[];
+  ownedRecovery?: OwnedErasureRecovery;
 };
 
 type RedactWithSupplementHoldersOptions = {
+  deferRecoverySettlement?: boolean;
   retryItem?: RemovalRetryItem | undefined;
   evidence?: RemovalEvidence | undefined;
   decisionId: SafeId<"caseLawDecision">;
@@ -336,6 +362,7 @@ export const redactCaseLawDecisionWithSupplementHolders = async ({
   withdrawDocument = withdrawCaseLawDecisionDocument,
   evidence,
   retryItem,
+  deferRecoverySettlement = false,
 }: RedactWithSupplementHoldersOptions): Promise<
   Result<RedactWithSupplementHoldersOutcome, DatabaseError>
 > => {
@@ -421,28 +448,25 @@ export const redactCaseLawDecisionWithSupplementHolders = async ({
   if (failed !== undefined && Result.isError(failed)) {
     return failed;
   }
-  if (
+  const ownedRecovery =
     redaction.value.type === "redacted" &&
+    redaction.value.legacyRaw !== "pending" &&
     settled.every(
       (outcome) => outcome.isOk() && outcome.value.type === "recomposed",
     ) &&
     claim.recovery.type === "owned"
-  ) {
-    const { id: retryId, attempts } = claim.recovery;
-    await claim.scopedDb(async (tx) => {
-      // audit: skip - retires only this erasure's completed recovery obligation.
-      await tx
-        .delete(caseLawRemovalReconciliationItems)
-        .where(
-          and(
-            eq(caseLawRemovalReconciliationItems.id, retryId),
-            eq(caseLawRemovalReconciliationItems.attempts, attempts),
-          ),
-        );
-    });
+      ? claim.recovery
+      : undefined;
+  if (ownedRecovery !== undefined && !deferRecoverySettlement) {
+    await claim.scopedDb(
+      async (tx) => await clearOwnedErasureRecoveryTx(tx, ownedRecovery),
+    );
   }
   return Result.ok({
     redaction: redaction.value,
+    ...(ownedRecovery !== undefined && deferRecoverySettlement
+      ? { ownedRecovery }
+      : {}),
     holders: settled.flatMap((outcome) =>
       Result.isOk(outcome) ? [outcome.value] : [],
     ),
