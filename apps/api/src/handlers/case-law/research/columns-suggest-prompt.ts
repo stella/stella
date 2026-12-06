@@ -69,7 +69,7 @@ const config = {
  * The handler, with where its completion runs supplied: the running service
  * passes `customerCompletionDeps`; a proof passes a fake computer.
  */
-export const createSuggestResearchColumnPrompt = (
+const createSuggestResearchColumnPrompt = (
   completionDeps: ColumnPromptCompletionDeps = customerCompletionDeps,
 ) =>
   createSafeRootHandler(

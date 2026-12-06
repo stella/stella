@@ -37,6 +37,7 @@ import {
   createSafeRootHandler,
 } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resolveEffectiveChatModelSelection } from "@/api/lib/chat-model-selection";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -100,23 +101,14 @@ const modelThatAnswered = (
   configured: string,
 ): string => (execution.target === "desktop" ? execution.model : configured);
 
-/**
- * The replacement, written where the owner sends it; the given generator
- * stands in for the cloud with the deadline the owner leaves it.
- */
-const rewriteSpan = async (
-  spanOptions: SpanGenerationOptions &
-    Parameters<typeof generateCustomerObject<typeof outputSchema>>[0],
-  generateObject: (
-    options: SpanGenerationOptions,
-  ) => Promise<v.InferOutput<typeof outputSchema>>,
-  completion: ReturnType<SpanEditCompletionDeps>,
-) =>
-  await generateCustomerObject(spanOptions, {
-    generateObject: async (cloud) =>
-      await generateObject({ ...spanOptions, deadlineMs: cloud.deadlineMs }),
-    ...completion,
-  });
+/** The matters a thread's model call may read: its own and its data scope. */
+const threadTenantWorkspaceIds = (thread: {
+  workspaceId: SafeId<"workspace"> | null;
+  dataWorkspaceIds: SafeId<"workspace">[];
+}) =>
+  thread.workspaceId
+    ? Array.from(new Set([thread.workspaceId, ...thread.dataWorkspaceIds]))
+    : thread.dataWorkspaceIds;
 
 export const createProposeMessageSpanEdit = ({
   generateObject = generateTanStackObjectForTask,
@@ -231,14 +223,7 @@ export const createProposeMessageSpanEdit = ({
         orgAIConfig,
         managedAIResidency,
         organizationId,
-        tenantWorkspaceIds: loaded.thread.workspaceId
-          ? Array.from(
-              new Set([
-                loaded.thread.workspaceId,
-                ...loaded.thread.dataWorkspaceIds,
-              ]),
-            )
-          : loaded.thread.dataWorkspaceIds,
+        tenantWorkspaceIds: threadTenantWorkspaceIds(loaded.thread),
         modelId: selection.modelId,
         reasoningEffort: selection.reasoningEffort,
         analytics,
@@ -270,11 +255,14 @@ export const createProposeMessageSpanEdit = ({
       const answered = yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            await rewriteSpan(
-              spanOptions,
-              generateObject,
-              completionDeps(safeDb),
-            ),
+            await generateCustomerObject(spanOptions, {
+              generateObject: async (cloud) =>
+                await generateObject({
+                  ...spanOptions,
+                  deadlineMs: cloud.deadlineMs,
+                }),
+              ...completionDeps(safeDb),
+            }),
           catch: (cause) => {
             analytics.captureError(cause);
             return aiHandlerError(cause, {
