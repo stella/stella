@@ -202,7 +202,10 @@ export const searchStatuteProvisions = ({
         match: {
           anchor: unit.anchor,
           heading: unit.heading,
-          headingPath: (paths.get(unit.anchor) ?? []).map(({ title }) => title),
+          headingPath: (
+            paths.get(unit.anchor) ??
+            panic("headingPathsByAnchor maps every block anchor")
+          ).map(({ title }) => title),
           hitCount: hits.reduce((sum, { found }) => sum + found.count, 0),
           snippet: snippetAround({
             chars: snippetChars,

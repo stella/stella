@@ -203,7 +203,10 @@ import {
   XLSX_MIME_TYPE,
 } from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
-import { BUSINESS_CORPORATIONS_ACT_EXCERPT_BLOCKS } from "@/api/tests/fixtures/business-corporations-act-excerpt";
+import {
+  BUSINESS_CORPORATIONS_ACT_ELI,
+  BUSINESS_CORPORATIONS_ACT_EXCERPT_BLOCKS,
+} from "@/api/tests/fixtures/business-corporations-act-excerpt";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import {
   CASE_LAW_COVERAGE_EXPECTED,
@@ -6830,6 +6833,7 @@ describe("OpenAI-compatible MCP tools", () => {
       });
       readPublicLegislationHandlerMock.mockResolvedValue({
         ...createStatuteReadResult({ allowsDerivedAi }),
+        eli: BUSINESS_CORPORATIONS_ACT_ELI,
         documentAst: {
           ...createStatuteAst(),
           blocks: [...BUSINESS_CORPORATIONS_ACT_EXCERPT_BLOCKS],
@@ -6858,7 +6862,7 @@ describe("OpenAI-compatible MCP tools", () => {
       asTestRaw<QueryPayload>(
         parseToolPayload(
           await handleMcpToolCall({
-            args: { eli: STATUTE_ELI, ...args },
+            args: { eli: BUSINESS_CORPORATIONS_ACT_ELI, ...args },
             context: createContext(),
             toolName: "read_statute",
           }),
