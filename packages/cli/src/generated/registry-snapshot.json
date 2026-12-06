@@ -3361,6 +3361,9 @@
               "type": ["object", "null"],
               "additionalProperties": true
             },
+            "outlineTruncated": {
+              "type": "boolean"
+            },
             "matches": {
               "type": "object",
               "properties": {
