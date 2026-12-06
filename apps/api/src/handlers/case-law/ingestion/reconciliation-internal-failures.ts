@@ -18,7 +18,9 @@ const internalFailureClass = (error: unknown): string | undefined => {
     return undefined;
   }
   const cause = readEvidence(error).nodes.at(-1);
-  return cause?.sqlState ?? cause?.tag;
+  return (
+    cause?.sqlState ?? (cause?.kind === "tagged" ? cause.tag : cause?.className)
+  );
 };
 
 /** Stop only when every item in the initial sample shows the same defect. */

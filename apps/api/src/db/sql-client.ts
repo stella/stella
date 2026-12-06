@@ -69,33 +69,34 @@ export class SqlClientCodecError extends TaggedError("SqlClientCodecError")<{
 
 const jsonCodecFailure = (cause?: unknown) =>
   new SqlClientCodecError({
-    message: "Bun SQL client is missing its json codec",
+    message:
+      "Expected a Bun SQL client from createSqlClient with a working sql.json binder",
     field: "json",
     cause,
   });
 
 /** drizzle's bun-sql codecs, with the client binding checked before any query. */
 const stellaPgCodecs = (client: SQL): PgCodecs => {
-  const codec = Result.try({
+  const probe = Result.try({
     try: () => {
       const json: unknown = Reflect.get(client, "json");
       if (typeof json !== "function") {
-        return undefined;
+        return false;
       }
       // Binding a JSON parameter is local. Check wrappers that expose a
       // callable method but cannot make the parameter it must produce.
       Reflect.apply(json, client, [[]]);
-      return bunSqlPgCodecs(client);
+      return true;
     },
     catch: jsonCodecFailure,
   });
-  if (codec.isErr()) {
-    throw codec.error;
+  if (probe.isErr()) {
+    throw probe.error;
   }
-  if (codec.value === undefined) {
+  if (!probe.value) {
     throw jsonCodecFailure();
   }
-  return withInt8Decoders(codec.value);
+  return withInt8Decoders(bunSqlPgCodecs(client));
 };
 
 /** A drizzle database over a client from {@link createSqlClient}, decoding int8 by column mode. */

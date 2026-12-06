@@ -239,6 +239,8 @@ import { isRecord } from "@/api/lib/type-guards";
 
 /** Parked items rebuilt in one unit; each costs a publisher fetch. */
 const PARKED_RETRY_BATCH = 25;
+/** Initial listing items checked for a shared internal failure. */
+const REPEATED_INTERNAL_FAILURE_SAMPLE_SIZE = 25;
 /**
  * Decisions ingested per slice walk unless the unit says otherwise. A slice
  * the source barely stored can be missing hundreds; the cap keeps one unit
@@ -2807,7 +2809,9 @@ const applyVerifiedListingItems = async ({
   walk: ReconciliationWalk | undefined;
   wholeSource: SourceReconciliation["wholeSource"];
 }): Promise<Result<"worked" | "yielded", unknown>> => {
-  const sample = initialReconciliationFailures(PARKED_RETRY_BATCH);
+  const sample = initialReconciliationFailures(
+    REPEATED_INTERNAL_FAILURE_SAMPLE_SIZE,
+  );
   for (const [index, item] of fillable.entries()) {
     signal.throwIfAborted();
     if (index > 0) {
@@ -3658,7 +3662,6 @@ const runParkedRetryBatch = async ({
   // do; once the day is spent, the slice's remaining items stay due.
   const wholeSource = reconciliation.wholeSource;
   let wholeSourceSpent = false;
-  const sample = initialReconciliationFailures(PARKED_RETRY_BATCH);
   for (const [index, cached] of outstanding.entries()) {
     signal.throwIfAborted();
     turn.activeSlice(cached.slice);
@@ -3767,7 +3770,6 @@ const runParkedRetryBatch = async ({
       listingObservedAt: fresh?.listingObservedAt,
       wholeSource: itemWholeSource,
       isolatedPart: isolatedParts.get(item.identityKey),
-      observeFailureInSample: sample.observe,
     });
     if (ingested === true) {
       summary.deferred += outstanding.length - index;
@@ -3777,10 +3779,6 @@ const runParkedRetryBatch = async ({
       wholeSourceSpent = true;
       summary.deferred += 1;
     } else {
-      const stop = sample.completeItem();
-      if (stop !== undefined) {
-        return Result.err(stop);
-      }
       fetched += 1;
       turn.progress("item");
     }

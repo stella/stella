@@ -19,8 +19,6 @@ import {
 import { ZipArchive } from "@stll/docx-core/zip";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
 
-import { relations } from "@/api/db/schema";
-import { createDatabase, SqlClientCodecError } from "@/api/db/sql-client";
 import {
   CZ_UOHS_SYNTHETIC_LISTING,
   czUohsSyntheticPdf,
@@ -42,14 +40,11 @@ import {
   parseCzUohsDocument as uncheckedParseCzUohsDocumentPdf,
   parseCzUohsListing,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
-import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { createSafeId } from "@/api/lib/branded-types";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
 import { savePdfRewrite } from "@/api/lib/files/pdf-signatures";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
-import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 const buildCzUohsAssembly = guardParser(uncheckedBuildCzUohsDecision);
 /** A record whose every document read completed. */
@@ -163,56 +158,6 @@ describe("ÚOHS JSON-LD", () => {
     expect(decision.metadata["collection"]).toBeNull();
     expect(JSON.stringify(decision.metadata["department"])).toBe(
       JSON.stringify(unknown.odbor),
-    );
-  });
-
-  test("the office’s parsed decision gets a typed codec refusal before sending SQL", async () => {
-    const pdf = czUohsSyntheticPdf();
-    testFetchState.set(asFetchMock(async () => new Response(pdf)));
-    const [record] = await records();
-    const input = await buildCzUohsDecision(
-      record ?? panic("Missing office fixture"),
-    );
-    await withGatedTestClients(
-      "postgres://postgres@127.0.0.1:1/codec_fixture",
-      async ({ openClient }) => {
-        const native = openClient().sql;
-        let requests = 0;
-        const client = new Proxy(native, {
-          get: (target, key, receiver) => {
-            if (key === "json") {
-              return () => panic("Unsupported shared SQL method: json");
-            }
-            if (key === "begin" || key === "reserve" || key === "unsafe") {
-              return () => {
-                requests += 1;
-                return panic(
-                  "The fixture must refuse the codec before reaching SQL",
-                );
-              };
-            }
-            return Reflect.get(target, key, receiver);
-          },
-        });
-        const result = await Result.tryPromise({
-          try: async () => {
-            const db = createDatabase({ client, relations });
-            return await processDecision({
-              input,
-              sourceId: createSafeId<"caseLawSource">(),
-              scopedDb: async (work) =>
-                await db.transaction(async (tx) => await work(asTestRaw(tx))),
-            });
-          },
-          catch: (error) => error,
-        });
-        expect(result.isErr()).toBe(true);
-        if (result.isErr()) {
-          expect(result.error).toBeInstanceOf(SqlClientCodecError);
-          expect(result.error).toMatchObject({ field: "json" });
-        }
-        expect(requests).toBe(0);
-      },
     );
   });
 

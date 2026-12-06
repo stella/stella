@@ -1544,6 +1544,16 @@ test("the first repeated internal failures stop a whole-source backlog without c
   expect(outcome).toBeInstanceOf(ReconciliationRepeatedInternalFailure);
   expect(outcome).toMatchObject({ failedItems: 25, failureClass: "TypeError" });
   expect(attempted).toBe(25);
+  const items = await db
+    .select({ status: caseLawReconciliationItems.status })
+    .from(caseLawReconciliationItems)
+    .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+    .limit(26);
+  expect(items).toEqual(
+    Array.from({ length: 25 }, () => ({
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+    })),
+  );
   expect(await wholeSourceSpend(sourceId, slice)).toEqual({
     day: "2026-01-11",
     requests: 25,
