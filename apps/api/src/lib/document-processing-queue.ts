@@ -3373,6 +3373,26 @@ type DescriptionCensusCursor = {
 };
 
 /**
+ * What a census phase reports for one tick: its dispatch, then one census
+ * page. The runs the page inserted are queued but not yet in the job queue;
+ * the phase's own next dispatch hands them over. They are work the tick left
+ * behind, so they count as `hasMore`: an idle check that read the phase as
+ * drained with an empty job queue would let the worker exit before they ran.
+ */
+const censusPhaseResult = ({
+  dispatched,
+  insertedRuns,
+  pageFull,
+}: {
+  dispatched: { attempted: number; hasMore: boolean };
+  insertedRuns: number;
+  pageFull: boolean;
+}): ReconciliationPhaseResult => ({
+  count: dispatched.attempted + insertedRuns,
+  hasMore: dispatched.hasMore || pageFull || insertedRuns > 0,
+});
+
+/**
  * Hands at most `STRUCTURE_DISPATCH_LIMIT` queued structure runs to the
  * queue, then reads one census page of recent fields. A finished pass rests
  * like the repair sweep.
@@ -3412,10 +3432,11 @@ const reconcileDocumentStructure = async ({
   if (!pageFull) {
     passMemo.recordCompleted(now);
   }
-  return {
-    count: dispatched.attempted + page.runIds.length,
-    hasMore: dispatched.hasMore || pageFull,
-  };
+  return censusPhaseResult({
+    dispatched,
+    insertedRuns: page.runIds.length,
+    pageFull,
+  });
 };
 
 /**
@@ -3458,10 +3479,11 @@ const reconcileDocumentDescriptions = async ({
   if (!pageFull) {
     passMemo.recordCompleted(now);
   }
-  return {
-    count: dispatched.attempted + page.runIds.length,
-    hasMore: dispatched.hasMore || pageFull,
-  };
+  return censusPhaseResult({
+    dispatched,
+    insertedRuns: page.runIds.length,
+    pageFull,
+  });
 };
 
 const RECONCILIATION_PHASE = {
@@ -3572,8 +3594,9 @@ const createReconciliationPhaseRunners = (
  *   to reindex with a backoff, and what it completes is terminal.
  * - delivery only moves rows into the job queue or reschedules them for a
  *   later delivery.
- * - structure-census inserts queued structure runs and hands them to the
- *   queue itself, so it runs last and feeds no phase.
+ * - structure-census and description-census insert queued runs of their
+ *   own kind, which their own next dispatch hands to the queue, so they run
+ *   last, feed no phase, and report those runs in their own `hasMore`.
  *
  * Work a phase leaves for itself is not listed: no ordering can help it,
  * so that phase reports it in its own `hasMore` instead.

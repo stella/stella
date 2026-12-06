@@ -513,3 +513,22 @@ test("a Redis outage fails only the phase that needs Redis", async () => {
   expect(results.retry.count).toBe(1);
   expect(results["stale-lease"].count).toBeGreaterThan(0);
 }, 120_000);
+
+test.each(["structure-census", "description-census"])(
+  "%s reports the runs it inserted as work left behind until its dispatch hands them over",
+  async (producer) => {
+    const fixture = FIXTURES.find(
+      (candidate) => candidate.producer === producer,
+    );
+    if (!fixture) {
+      throw new Error(`no fixture for ${producer}`);
+    }
+    await resetFixtureState();
+    await fixture.seed();
+    // The census inserts a queued run that is not in the job queue yet: a
+    // worker whose idle check read this tick as drained would exit first.
+    expect(await runPhase(producer)).toEqual({ count: 1, hasMore: true });
+    // The next tick's dispatch hands that run over and finds nothing new.
+    expect(await runPhase(producer)).toEqual({ count: 1, hasMore: false });
+  },
+);
