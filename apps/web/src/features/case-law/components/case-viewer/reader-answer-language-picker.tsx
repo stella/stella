@@ -94,7 +94,7 @@ export const useExplainLanguageMenu = ({
   const offered = useAnswerLanguageOffered(choice);
   return offered
     ? {
-        disabled,
+        disabledReason: disabled ? t("common.loading") : undefined,
         label: t("readerAnswers.answerLanguage"),
         popup: <AnswerLanguageMenuPopup {...choice} />,
       }

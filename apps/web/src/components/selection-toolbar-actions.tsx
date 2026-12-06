@@ -182,7 +182,8 @@ export const SelectionCopyMenu = ({
  * actions only.
  */
 export type SelectionExplainMenu = {
-  disabled: boolean;
+  /** Why the menu cannot open now; undefined while it can. */
+  disabledReason: string | undefined;
   /** Names the chevron: what the menu chooses. */
   label: string;
   /** The `MenuPopup` the chevron opens. */
@@ -211,7 +212,7 @@ const ExplainSplitButton = ({
   return (
     <SplitButton
       menu={menu.popup}
-      menuDisabled={menu.disabled}
+      menuDisabledReason={menu.disabledReason}
       menuLabel={menu.label}
       onPrimaryClick={onExplain}
       primaryContent="text"
