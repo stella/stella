@@ -40,6 +40,8 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { CHAT_THREAD_SHARE_REFUSAL_CODE } =
   await import("@stll/api-contract/chat-thread-shares");
+const { CHAT_TOOL_EXECUTOR_METADATA_KEY } =
+  await import("@stll/api-contract/chat");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -1304,5 +1306,441 @@ test("a send a thread refresh overtakes runs its turn in the chat the page shows
       ui.queryByRole("button", { name: messages.chat.stopResponse }) === null,
     ).toBe(true),
   );
+  expect(unexpected).toEqual([]);
+});
+
+/** The run a turn that waits on the member's approval paused. */
+const ASKING_RUN_ID = "run-asking";
+const ASKED_QUESTION_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000d1",
+);
+const FIRST_ASK_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000d2",
+);
+const NEXT_ASK_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000d3",
+);
+
+/** An answer whose search, run by the turn's agent harness, waits on the
+ *  member's approval, as the server stores it: the call asks, and the
+ *  answer's resume snapshot holds it. */
+const askingAnswer = (id: typeof FIRST_ASK_ID, toolCallId: string) => {
+  const approvalId = `approval_${toolCallId}`;
+  return {
+    createdAt: "2026-10-10T12:00:01.000Z",
+    edited: false,
+    id,
+    revision: 0,
+    role: "assistant" as const,
+    parts: [
+      {
+        type: "tool-call" as const,
+        id: toolCallId,
+        name: "web_search" as const,
+        arguments: "{}",
+        state: "approval-requested" as const,
+        input: {},
+        approval: { id: approvalId, needsApproval: true },
+        metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" as const },
+      },
+    ],
+    metadata: {
+      resumeSnapshot: {
+        resumeState: { threadId: threadRef.threadId, runId: ASKING_RUN_ID },
+        pendingInterrupts: [
+          {
+            id: approvalId,
+            reason: "tool_call",
+            toolCallId,
+            metadata: {
+              kind: "approval",
+              toolName: "web_search",
+              input: {},
+              "tanstack:interruptBinding": {
+                v: 1,
+                kind: "tool-approval",
+                interruptId: approvalId,
+                interruptedRunId: ASKING_RUN_ID,
+                generation: 0,
+                toolName: "web_search",
+                toolCallId,
+                originalArgs: {},
+                inputSchemaHash: "server-owned",
+                approvalSchemaHash: "server-owned",
+                responseSchemaHash: "server-owned",
+              },
+            },
+          },
+        ],
+      },
+    },
+  };
+};
+
+/** The question the asking turns answer. */
+const askedQuestion = {
+  createdAt: "2026-10-10T12:00:00.000Z",
+  edited: false,
+  id: ASKED_QUESTION_ID,
+  revision: 0,
+  parts: [
+    { content: "Find the latest rulings on the lease", type: "text" as const },
+  ],
+  role: "user" as const,
+};
+
+/** The chat while its turn waits on the member to approve its first search. */
+const waitingOnFirstSearch = {
+  ...savedThread,
+  activeSkill: null,
+  // The paused turn is the thread's active one, and takes a message mid-turn.
+  activeTurnId: toSafeId<"chatTurn">("00000000-0000-7000-8000-0000000000f1"),
+  activeTurnSteering: "steerable",
+  lastActivityAt: "2026-10-10T12:00:01.000Z",
+  threadRevision: "2026-10-10T12:00:01.000Z",
+  messages: [askedQuestion, askingAnswer(FIRST_ASK_ID, "search-first")],
+} satisfies ThreadResponse;
+
+/** The same chat once its first search was approved elsewhere: the turn went
+ *  on and now waits on the member to approve its next one. */
+const waitingOnNextSearch = {
+  ...waitingOnFirstSearch,
+  lastActivityAt: "2026-10-10T12:00:05.000Z",
+  threadRevision: "2026-10-10T12:00:05.000Z",
+  messages: [
+    askedQuestion,
+    {
+      ...askingAnswer(FIRST_ASK_ID, "search-first"),
+      metadata: {},
+      parts: [
+        {
+          type: "tool-call" as const,
+          id: "search-first",
+          name: "web_search" as const,
+          arguments: "{}",
+          state: "approval-responded" as const,
+          input: {},
+          approval: {
+            id: "approval_search-first",
+            needsApproval: true,
+            approved: true,
+          },
+          metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" as const },
+        },
+      ],
+    },
+    askingAnswer(NEXT_ASK_ID, "search-next"),
+  ],
+} satisfies ThreadResponse;
+
+/** The approvals the continuations the page posted answer, and how. */
+const answeredApprovals = () =>
+  sends.flatMap((body) =>
+    typeof body === "object" &&
+    body !== null &&
+    "resume" in body &&
+    Array.isArray(body.resume)
+      ? body.resume.map((answer: unknown) => answer)
+      : [],
+  );
+
+/**
+ * The page's server, the thread read as `stored()` answers it, and the
+ * writes `held` answers kept unanswered until the test releases them.
+ */
+const serveHeld = ({
+  held,
+  stored,
+}: {
+  held: (request: Request, pathname: string) => Promise<Response | null>;
+  stored: () => ThreadResponse;
+}) => {
+  serveSavedBuilder();
+  const served = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith(`/chat/threads/${threadRef.threadId}/messages`)) {
+        requests.push(request);
+        return Response.json(stored());
+      }
+      // A page that opens on the paused turn reads where it stands: its
+      // transcript, which waits on the member.
+      if (pathname.endsWith("/resume")) {
+        const { activeTurnId, messages: shown } = stored();
+        const paused = shown.at(-1)?.metadata;
+        return Response.json({
+          type: "transcript",
+          turnId: activeTurnId,
+          ...(paused !== undefined && "resumeSnapshot" in paused
+            ? { resumeSnapshot: paused.resumeSnapshot }
+            : {}),
+        });
+      }
+      return (await held(request, pathname)) ?? (await served(request));
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+};
+
+/** The thread's refresh landing: the page reads it again. */
+const refreshThread = async (client: InstanceType<typeof QueryClient>) => {
+  await testing.act(async () => {
+    await client.refetchQueries({ queryKey: pageThreadKey, exact: true });
+  });
+};
+
+/** Once the page shows the message `id`. */
+const showsMessage = async (
+  ui: ReturnType<typeof testing.render>,
+  id: string,
+) => {
+  await testing.waitFor(() =>
+    expect(
+      ui.container.querySelector(`[data-chat-message-id="${id}"]`) !== null,
+    ).toBe(true),
+  );
+};
+
+// A message sent while the turn waits on an approval is queued, and the shown
+// approval is declined so the turn goes on and takes it. The queue write is
+// awaited first; a thread read landing in it may rebuild the runtime with an
+// approval the replaced one never held. The page declines the approval it
+// shows, through the runtime that holds it.
+test("a steer a thread refresh overtakes declines the approval the page shows", async () => {
+  let stored: ThreadResponse = waitingOnFirstSearch;
+  const queueWrite = Promise.withResolvers<undefined>();
+  const steered: unknown[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      // The message handed to the turn once declining the wait resumed it.
+      if (pathname.endsWith("/steer") && request.method === "POST") {
+        steered.push(await request.json());
+        return Response.json({ steer: { type: "queued" } });
+      }
+      if (
+        !pathname.endsWith(`/chat/threads/${threadRef.threadId}/queue`) ||
+        request.method !== "POST"
+      ) {
+        return null;
+      }
+      await queueWrite.promise;
+      return Response.json({
+        item: {
+          attachmentCount: 0,
+          createdAt: "2026-10-10T12:00:06.000Z",
+          id: "00000000-0000-7000-8000-0000000000e9",
+          position: 1,
+          preview: "Only rulings from this year",
+          revision: 0,
+          runTarget: null,
+          senderUserId: user.id,
+          sendMode: "raw-override",
+        },
+      });
+    },
+  });
+  const client = createClient();
+  draftPrompt("Only rulings from this year");
+  const ui = await openThreadPage(client);
+  await ui.findByRole("button", { name: messages.chat.approval.deny });
+  const sendButton = ui.getByRole("button", { name: messages.chat.sendPrompt });
+  await testing.waitFor(() =>
+    expect(isDisabledControl(sendButton)).toBe(false),
+  );
+
+  await testing.act(async () => {
+    testing.fireEvent.click(sendButton);
+  });
+  stored = waitingOnNextSearch;
+  await refreshThread(client);
+  await showsMessage(ui, NEXT_ASK_ID);
+  await testing.act(async () => {
+    queueWrite.resolve(undefined);
+  });
+
+  // The approval the page shows is declined, and only it.
+  await testing.waitFor(() =>
+    expect(answeredApprovals()).toEqual([
+      {
+        interruptId: "approval_search-next",
+        payload: { approved: false },
+        status: "resolved",
+      },
+    ]),
+  );
+  // The turn it resumed is handed the message.
+  await testing.waitFor(() =>
+    expect(steered).toMatchObject([
+      {
+        inputId: "00000000-0000-7000-8000-0000000000e9",
+        source: { type: "queued", revision: 0 },
+      },
+    ]),
+  );
+  expect(unexpected).toEqual([]);
+});
+
+/**
+ * What a click on `control` runs as the page last rendered it: a click that
+ * lands before the page renders a newer state runs this handler, and so does
+ * any action the page kept from that render.
+ */
+const renderedClick = (control: HTMLElement): (() => void) => {
+  const props: unknown = Object.entries(control).find(([key]) =>
+    key.startsWith("__reactProps$"),
+  )?.[1];
+  if (
+    typeof props !== "object" ||
+    props === null ||
+    !("onClick" in props) ||
+    typeof props.onClick !== "function"
+  ) {
+    throw new Error("Expected a control the page handles clicks on");
+  }
+  const { onClick } = props;
+  return () => {
+    Reflect.apply(onClick, control, []);
+  };
+};
+
+const NEXT_QUESTION_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000c3",
+);
+const NEXT_ANSWER_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000c4",
+);
+const NEXT_ANSWER = "The second lease runs until 2030.";
+
+/** The member's chat: a question and its answer. */
+const answeredOnce = {
+  ...savedThread,
+  activeSkill: null,
+  lastActivityAt: "2026-10-10T12:00:01.000Z",
+  threadRevision: "2026-10-10T12:00:01.000Z",
+  messages: sharedThread("member").messages,
+} satisfies ThreadResponse;
+
+/** The same chat after the member asked again from another device. */
+const answeredTwice = {
+  ...answeredOnce,
+  lastActivityAt: "2026-10-10T12:00:05.000Z",
+  threadRevision: "2026-10-10T12:00:05.000Z",
+  messages: [
+    ...answeredOnce.messages,
+    {
+      createdAt: "2026-10-10T12:00:04.000Z",
+      edited: false,
+      id: NEXT_QUESTION_ID,
+      revision: 0,
+      parts: [{ content: "And the second lease?", type: "text" }],
+      role: "user",
+    },
+    {
+      createdAt: "2026-10-10T12:00:05.000Z",
+      edited: false,
+      id: NEXT_ANSWER_ID,
+      revision: 0,
+      parts: [{ content: NEXT_ANSWER, type: "text" }],
+      role: "assistant",
+    },
+  ],
+} satisfies ThreadResponse;
+
+// Retry regenerates the latest answer of the chat it runs on. A retry of an
+// answer a thread refresh has since followed with a newer one retries
+// nothing: it never regenerates the newer answer in its place.
+test("a retry of an answer a thread refresh followed regenerates nothing", async () => {
+  let stored: ThreadResponse = answeredOnce;
+  serveHeld({ stored: () => stored, held: async () => null });
+  const client = createClient();
+  const ui = await openThreadPage(client);
+  await ui.findByText(ANSWER);
+  const retryFirst = renderedClick(
+    ui.getByRole("button", { name: messages.common.retry }),
+  );
+
+  stored = answeredTwice;
+  await refreshThread(client);
+  await ui.findByText(NEXT_ANSWER);
+  await testing.act(async () => {
+    retryFirst();
+  });
+  expect(sends).toEqual([]);
+  expect(ui.getByRole("log").textContent).toContain(NEXT_ANSWER);
+
+  // The newer answer's own retry regenerates it.
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.common.retry }),
+    );
+  });
+  await testing.waitFor(() => expect(sends).toHaveLength(1));
+  expect(unexpected).toEqual([]);
+});
+
+// Allowing a tool for the rest of the chat stores the grant before the step
+// is approved. A thread read landing in that write may show the step already
+// answered elsewhere and the turn waiting on its next one: the approval then
+// goes to the chat the page shows, which no longer asks it, and no turn goes
+// on where the page does not show it.
+test("an approval a thread refresh overtakes goes to the chat the page shows", async () => {
+  let stored: ThreadResponse = waitingOnFirstSearch;
+  const grantWrite = Promise.withResolvers<undefined>();
+  const grants: unknown[] = [];
+  let grantReads = 0;
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      if (!pathname.endsWith("/chat/tool-grants")) {
+        return null;
+      }
+      if (request.method === "GET") {
+        grantReads += 1;
+        return Response.json({ grants: [] });
+      }
+      grants.push(await request.json());
+      await grantWrite.promise;
+      return Response.json({ grants: [] });
+    },
+  });
+  const client = createClient();
+  const ui = await openThreadPage(client);
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      await ui.findByRole("button", {
+        name: messages.chat.approval.allowInConversation,
+      }),
+    );
+  });
+  await testing.waitFor(() => expect(grants).toHaveLength(1));
+
+  stored = waitingOnNextSearch;
+  await refreshThread(client);
+  await showsMessage(ui, NEXT_ASK_ID);
+  const readsBefore = grantReads;
+  await testing.act(async () => {
+    grantWrite.resolve(undefined);
+  });
+  // The page reads the stored grants again, then answers the step.
+  await testing.waitFor(() => expect(grantReads).toBe(readsBefore + 1));
+
+  // The step the turn waits on now still asks the member, and their answer
+  // to it is the only one any turn hears.
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.chat.approval.deny }),
+    );
+  });
+  await testing.waitFor(() => expect(answeredApprovals()).not.toEqual([]));
+  expect(answeredApprovals()).toEqual([
+    {
+      interruptId: "approval_search-next",
+      payload: { approved: false },
+      status: "resolved",
+    },
+  ]);
   expect(unexpected).toEqual([]);
 });

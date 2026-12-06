@@ -671,7 +671,6 @@ export const useChatSession = ({
   const setMessages = chat.setMessages;
   const stop = chat.stop;
   const leave = chat.leave;
-  const resolveToolApproval = chat.resolveToolApproval;
   // A member's send, queue, steer, edit or retry can run after the render it
   // began in: the page awaits (the AI's availability, a model being picked,
   // the draft) before it acts, and a thread read landing meanwhile may
@@ -1188,9 +1187,12 @@ export const useChatSession = ({
           }
           // A run on the member's computer that waits only on approvals
           // beside its running turn takes the message now: what they ask is
-          // declined below, and the turn never pauses to resume.
+          // declined below, and the turn never pauses to resume. The runtime
+          // they are read from is the one that declines them: its turn runs,
+          // so no thread read replaces it while the message is queued.
+          const running = liveChat();
           const localApprovalIds = pendingLocalRunApprovalIds(
-            liveChat().getSnapshot().messages,
+            running.getSnapshot().messages,
           );
           if (
             state.type === "waiting_on_member" &&
@@ -1202,8 +1204,11 @@ export const useChatSession = ({
             // dismissing one stops the run's turn. Either way the message
             // waits queued until then.
             const queued = await enqueueMessage(message, options);
+            // The runtime the page shows once the message is queued: the
+            // approvals it holds are the ones it answers.
+            const shown = liveChat();
             const approvalIds = openHarnessApprovalRequestIds(
-              projectCanonicalChatUIMessages(liveChat().getSnapshot().messages),
+              projectCanonicalChatUIMessages(shown.getSnapshot().messages),
             );
             // As queued just now: an edit before the turn resumes keeps it
             // queued rather than remove what the turn was not handed.
@@ -1215,7 +1220,10 @@ export const useChatSession = ({
               };
               for (const approvalId of approvalIds) {
                 detached(
-                  resolveToolApproval({ id: approvalId, approved: false }),
+                  shown.resolveToolApproval({
+                    id: approvalId,
+                    approved: false,
+                  }),
                   "use-chat-session.decline-for-steer",
                 );
               }
@@ -1236,7 +1244,10 @@ export const useChatSession = ({
             const declined = Promise.all(
               localApprovalIds.map(
                 async (requestId) =>
-                  await resolveToolApproval({ id: requestId, approved: false }),
+                  await running.resolveToolApproval({
+                    id: requestId,
+                    approved: false,
+                  }),
               ),
             );
             detached(
@@ -1298,7 +1309,6 @@ export const useChatSession = ({
       liveChat,
       notifySendRefused,
       notifySteerRefused,
-      resolveToolApproval,
       steerQueuedMessage,
       t,
       threadSendState,
@@ -1567,9 +1577,14 @@ export const useChatSession = ({
 
   const resendLatestMessage = useCallback(
     async ({ messageId, sendMode }: ResendLatestMessageOptions = {}) => {
-      const latestAssistant = messages.findLast(
-        (message) => message.role === "assistant",
-      );
+      // Reload regenerates the latest answer of the runtime it runs on, so a
+      // retry of a named answer is checked against that same runtime: the
+      // one the page shows now, which a thread read may have rebuilt with a
+      // newer answer since the retry was offered.
+      const runtime = liveChat();
+      const latestAssistant = projectCanonicalChatUIMessages(
+        runtime.getSnapshot().messages,
+      ).findLast((message) => message.role === "assistant");
       if (
         messageId !== undefined &&
         latestAssistant !== undefined &&
@@ -1578,11 +1593,11 @@ export const useChatSession = ({
         return;
       }
 
-      await liveChat().reload(
+      await runtime.reload(
         sendMode === undefined ? undefined : { body: { sendMode } },
       );
     },
-    [liveChat, messages],
+    [liveChat],
   );
 
   const handleApprove = useCallback(
@@ -1591,9 +1606,9 @@ export const useChatSession = ({
       _toolName?: ApprovalToolName,
       options?: ChatSendMessageOptions,
     ) => {
-      await resolveToolApproval({ id, approved: true }, options);
+      await liveChat().resolveToolApproval({ id, approved: true }, options);
     },
-    [resolveToolApproval],
+    [liveChat],
   );
   // The API stores the grant and decides what it covers; it refuses tools
   // that ask on every call. This call is approved either way, since the user
@@ -1627,14 +1642,16 @@ export const useChatSession = ({
           queryKey: chatKeys.toolGrants(organizationId, userId, conversationId),
         });
       }
-      await resolveToolApproval({ id, approved: true });
+      // The runtime the page shows once the grant is stored: a thread read
+      // landing meanwhile may have rebuilt the one the member approved on.
+      await liveChat().resolveToolApproval({ id, approved: true });
     },
     [
       conversationId,
+      liveChat,
       notifyError,
       organizationId,
       queryClient,
-      resolveToolApproval,
       userId,
     ],
   );
@@ -1673,9 +1690,9 @@ export const useChatSession = ({
   );
   const handleDeny = useCallback(
     async (id: string) => {
-      await resolveToolApproval({ id, approved: false });
+      await liveChat().resolveToolApproval({ id, approved: false });
     },
-    [resolveToolApproval],
+    [liveChat],
   );
   /**
    * Approves a step a run on the member's computer asks about, for the rest
@@ -1683,9 +1700,13 @@ export const useChatSession = ({
    */
   const handleApproveForRun = useCallback(
     async (id: string) => {
-      await resolveToolApproval({ id, approved: true, scope: "session" });
+      await liveChat().resolveToolApproval({
+        id,
+        approved: true,
+        scope: "session",
+      });
     },
-    [resolveToolApproval],
+    [liveChat],
   );
   const handleAskUserSubmit = useCallback(
     async (toolCallId: string, output: AskUserOutput) => {
