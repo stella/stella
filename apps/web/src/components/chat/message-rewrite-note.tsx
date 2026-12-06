@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { threadPersonName } from "@stll/api-contract/chat-thread-seat";
 import {
   CHAT_MESSAGE_REWRITE_KIND,
@@ -21,6 +22,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 const readMessageRewrite = async ({
   messageId,
@@ -51,25 +53,37 @@ const messageRewriteOptions = ({
   messageId,
   rewriteId,
   threadRef,
+  userId,
 }: {
   activeOrganizationId: string;
   messageId: string;
   rewriteId: string;
   threadRef: ChatThreadRef;
+  userId: string;
 }) =>
-  queryOptions({
-    queryKey: chatKeys.messageRewrite(
-      activeOrganizationId,
-      threadRef,
-      messageId,
-      rewriteId,
-    ),
-    queryFn: async ({ signal }) =>
-      await readMessageRewrite({ messageId, rewriteId, signal, threadRef }),
-    // A kept rewrite never changes.
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: chatKeys.messageRewrite(
+        activeOrganizationId,
+        threadRef,
+        messageId,
+        rewriteId,
+      ),
+      queryFn: async ({ signal }) =>
+        await readMessageRewrite({ messageId, rewriteId, signal, threadRef }),
+      // A kept rewrite never changes.
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: false,
+    }),
+    {
+      resources: [RESOURCE_TYPE.CHAT_MESSAGE],
+      scope: {
+        type: "organization",
+        organizationId: activeOrganizationId,
+        userId,
+      },
+    },
+  );
 
 /**
  * Under a message of a shared chat that someone other than its author
@@ -200,6 +214,7 @@ const RewriteVersion = ({
       messageId,
       rewriteId,
       threadRef,
+      userId: user.id,
     }),
   );
   if (query.isPending) {

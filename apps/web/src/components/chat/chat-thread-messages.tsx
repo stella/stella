@@ -2520,14 +2520,10 @@ const keptMessageRenderer = (message: KeptMessage): ReactNode => {
       : [],
   );
   return message.role === "user" ? (
-    texts.map((text, at) => (
-      <UserMessageText
-        // oxlint-disable-next-line react/no-array-index-key -- a kept message never changes; the index only orders its texts.
-        key={at}
-        restorationPairs={[]}
-        text={normalizeUserMessageTextForDisplay(text)}
-      />
-    ))
+    <UserMessageText
+      restorationPairs={[]}
+      text={normalizeUserMessageTextForDisplay(texts.join("\n\n"))}
+    />
   ) : (
     <p className="text-sm whitespace-pre-wrap">{texts.join("\n\n")}</p>
   );
