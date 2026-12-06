@@ -29,7 +29,7 @@ import * as v from "valibot";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { compareCodeUnit } from "@stll/collation";
 import { declareFingerprintFields } from "@stll/errors";
-import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
+import { DECISION_IDENTIFIER_STORED_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
 
 import { member, organization } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
@@ -4660,6 +4660,7 @@ const caseLawProjectionCanonicalColumns = (
   contentHash: decisions.contentHash,
   redactedAt: decisions.redactedAt,
   caseNumber: decisions.caseNumber,
+  caseNumberType: decisions.caseNumberType,
   court: decisions.court,
   courtId: decisions.courtId,
   decisionDate: decisions.decisionDate,
@@ -4796,7 +4797,7 @@ export const lockCaseLawProjectionRepairIdentifiers = async (
       asc(caseLawDecisionIdentifiers.type),
       asc(caseLawDecisionIdentifiers.value),
     )
-    .limit(decisionIds.length * DECISION_IDENTIFIER_MAX_COUNT + 1)
+    .limit(decisionIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT + 1)
     .for("share");
 
 type CorpusProjectionRepairStatesOptions = {

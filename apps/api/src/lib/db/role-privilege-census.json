@@ -7936,6 +7936,8 @@
         "column:public.case_law_sources.checkpoint_observation_order:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.case_law_sources.config:UPDATE:EFFECTIVE",
         "column:public.case_law_sources.config:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
+        "column:public.case_law_sources.decision_identifier_backfill_version:UPDATE:EFFECTIVE",
+        "column:public.case_law_sources.decision_identifier_backfill_version:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.case_law_sources.decision_merge_epoch:UPDATE:EFFECTIVE",
         "column:public.case_law_sources.decision_merge_epoch:UPDATE:GRANTOR:census_admin:GRANTABLE:false",
         "column:public.case_law_sources.import_snapshot_date:SELECT:GRANTOR:census_admin:GRANTABLE:false",

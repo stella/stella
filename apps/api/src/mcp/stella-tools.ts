@@ -2046,18 +2046,33 @@ const decisionReadFailedItem = (decisionId: string): DecisionItemResult => ({
   status: DECISION_READ_STATUS.readFailed,
 });
 
-/**
- * The primary reference's kind and every typed identifier, only where the
- * primary is not a docket: there `caseNumber` would otherwise read as one,
- * and the docket, if any, is among the identifiers.
- */
-const nonDocketReference = ({
+/** Show typed references for a non-docket primary or a consolidated docket. */
+const decisionReferences = ({
   caseNumberType,
   identifiers,
-}: Pick<ReadCaseLawDecisionSuccess, "caseNumberType" | "identifiers">) =>
-  caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+  identifiersOmitted = 0,
+  identifiersOmittedByType,
+}: Pick<
+  ReadCaseLawDecisionSuccess,
+  | "caseNumberType"
+  | "identifiers"
+  | "identifiersOmitted"
+  | "identifiersOmittedByType"
+>) =>
+  caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
+  identifiersOmitted === 0 &&
+  !identifiers
+    .slice(1)
+    .some(({ type }) => type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
     ? {}
-    : { caseNumberType, identifiers: [...identifiers] };
+    : {
+        caseNumberType,
+        identifiers: [...identifiers],
+        ...(identifiersOmitted === 0 ? {} : { identifiersOmitted }),
+        ...(identifiersOmittedByType === undefined
+          ? {}
+          : { identifiersOmittedByType }),
+      };
 
 /** Where the text window of each entry starts. */
 type DecisionTextPosition =
@@ -2529,7 +2544,7 @@ const decisionItemResult = ({
         : {}),
       decisionId: read.id,
       caseNumber: read.caseNumber,
-      ...nonDocketReference(read),
+      ...decisionReferences(read),
       ...decisionStaticFields({ url, digest, includedFields, read }),
       ...textPart,
       ...(text === null
