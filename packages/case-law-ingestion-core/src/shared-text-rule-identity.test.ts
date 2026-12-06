@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { decodeHTMLStrict } from "entities";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
@@ -6,7 +7,10 @@ import { assertProperty } from "@stll/property-testing";
 import { normalizePlainTextInput, toPlainText } from "./plain-text";
 import { PLAIN_TEXT_CONTROL_CHARACTER_REASON } from "./plain-text-controls";
 import {
-  classifySharedTextRuleIdentity,
+  containsTagLikeMarkup,
+  TAG_LIKE_MARKUP_SOURCE,
+} from "./plain-text-markup";
+import {
   mayContainRtfResidue,
   RTF_RESIDUE_RULE_ID,
   rtfResidueEvidence,
@@ -20,7 +24,6 @@ import {
 } from "./shared-text-rule-identity";
 
 const baseline = sharedTextRuleVersion(RTF_RESIDUE_RULE_ID, null);
-const next = { [RTF_RESIDUE_RULE_ID]: baseline + 1 };
 
 test("installing the baseline registry leaves legacy rows current", () => {
   expect(sharedTextRuleEpoch(null)).toBe(SHARED_TEXT_RULE_BASELINE_EPOCH);
@@ -28,13 +31,6 @@ test("installing the baseline registry leaves legacy rows current", () => {
   expect(sharedTextRuleEpoch(SHARED_TEXT_RULE_BASELINE_VERSIONS)).toBe(
     SHARED_TEXT_RULE_BASELINE_EPOCH,
   );
-  expect(
-    classifySharedTextRuleIdentity(
-      null,
-      {},
-      SHARED_TEXT_RULE_BASELINE_VERSIONS,
-    ),
-  ).toBe("current");
   expect(sharedTextRuleEpoch(SHARED_TEXT_RULE_CURRENT_VERSIONS)).toBe(
     SHARED_TEXT_RULE_CURRENT_EPOCH,
   );
@@ -59,31 +55,6 @@ test("advancing a rule increases the indexed epoch within its storage bound", ()
       [RTF_RESIDUE_RULE_ID]: baseline + SHARED_TEXT_RULE_MAX_EPOCH + 1,
     }),
   ).toThrow("exceeds its storage bound");
-});
-
-test("only conclusive absence makes a stale identity eligible for metadata-only work", () => {
-  expect(classifySharedTextRuleIdentity(null, {}, next)).toBe("replay");
-  expect(
-    classifySharedTextRuleIdentity(
-      null,
-      { [RTF_RESIDUE_RULE_ID]: "present" },
-      next,
-    ),
-  ).toBe("replay");
-  expect(
-    classifySharedTextRuleIdentity(
-      null,
-      { [RTF_RESIDUE_RULE_ID]: "absent" },
-      next,
-    ),
-  ).toBe("metadata-only");
-  expect(
-    classifySharedTextRuleIdentity(
-      next,
-      {},
-      SHARED_TEXT_RULE_BASELINE_VERSIONS,
-    ),
-  ).toBe("current");
 });
 
 test("a typed refusal gives positive evidence after a field is dropped", () => {
@@ -119,7 +90,17 @@ const asEntityLayers = (value: string, depth: number) => {
   return entity.replaceAll("&", () => `&${"amp;".repeat(depth - 1)}`);
 };
 
+const prohibitedC0 = Array.from({ length: 32 }, (_, code) => code).filter(
+  (code) => code !== 9 && code !== 10 && code !== 13,
+);
+const encodedTextLayer = fc
+  .tuple(fc.constantFrom(...prohibitedC0), fc.boolean())
+  .map(([code, encoded]) =>
+    encoded ? `abc&#${code};def` : `abc${String.fromCodePoint(code)}def`,
+  );
+
 const rtfFragment = fc.oneof(
+  encodedTextLayer,
   fc.string({ maxLength: 32 }),
   fc.constantFrom(
     String.raw`folder\report`,
@@ -155,29 +136,53 @@ const renderedFixture = fc
     }
   });
 
-test("the stored candidate predicate covers RTF rule disagreements", () => {
+// Frozen v1 projection: before the control-character gate and the document-evidence rule.
+const versionOneTag = new RegExp(TAG_LIKE_MARKUP_SOURCE, "gu");
+const versionOneMarkupSection =
+  /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)|<\?[A-Za-z][\s\S]*?(?:\?>|$)/gu;
+const versionOneRtfSyntax = /\\(?:[A-Za-z]+-?\d*\b|'[0-9a-fA-F]{2})/u;
+
+const baselineOutput = (input: string) => {
+  let text = input;
+  for (;;) {
+    const normalized = decodeHTMLStrict(text)
+      .replace(/\r\n?/gu, "\n")
+      .replace(/[ \t]+/gu, " ")
+      .split("\n")
+      .map((line) => line.replace(/^ | $/gu, ""))
+      .join("\n")
+      .replace(/\n{3,}/gu, "\n\n")
+      .trim();
+    const stripped = containsTagLikeMarkup(normalized)
+      ? normalized
+          .replace(
+            versionOneMarkupSection,
+            (_match, cdata: string | undefined) => cdata ?? "",
+          )
+          .replace(versionOneTag, " ")
+      : normalized;
+    if (stripped === text) {
+      break;
+    }
+    text = stripped;
+  }
+  return versionOneRtfSyntax.test(text) ? { refusal: "rtf-syntax" } : { text };
+};
+
+test("the stored candidate predicate covers v1 and v2 rule disagreements", () => {
   const currentOutput = (input: string) => {
     const result = toPlainText(input);
     return result.isOk()
       ? { text: result.value.valueOf() }
       : { refusal: result.error.reason };
   };
-  // Version 1 interpreted any alphabetic backslash word as RTF at this boundary.
-  const versionOneRtfSyntax = /\\(?:[A-Za-z]+-?\d*\b|'[0-9a-fA-F]{2})/u;
-  const baselineOutput = (input: string) => {
-    const result = normalizePlainTextInput(input);
-    if (result.isErr()) {
-      return { refusal: result.error.reason };
-    }
-    return !versionOneRtfSyntax.test(result.value)
-      ? { text: result.value }
-      : { refusal: "rtf-syntax" };
-  };
   const disagrees = (input: string) =>
     JSON.stringify(baselineOutput(input)) !==
     JSON.stringify(currentOutput(input));
 
   expect(disagrees(String.raw`folder\report`)).toBe(true);
+  expect(disagrees("A &amp;#3; B")).toBe(true);
+  expect(disagrees("<!-- \u0003 -->Body")).toBe(true);
   const discarded = String.raw`<!-- {\rtf1} -->Body`;
   expect(baselineOutput(discarded)).toEqual({ text: "Body" });
   expect(mayContainRtfResidue(discarded)).toBe(true);
@@ -195,40 +200,34 @@ test("the stored candidate predicate covers RTF rule disagreements", () => {
         storedText: [{ details: { preNormalization: input } }],
       });
       expect(preserved).toBe("present");
-      expect(
-        classifySharedTextRuleIdentity(
-          null,
-          { [RTF_RESIDUE_RULE_ID]: preserved },
-          next,
-        ),
-      ).toBe("replay");
     }),
   );
 });
 
 test("the stored candidate predicate covers every prohibited C0 control", () => {
-  const controls = Array.from({ length: 32 }, (_, code) => code).filter(
-    (code) => code !== 9 && code !== 10 && code !== 13,
-  );
   expect(toPlainText("a\tb\r\nc").isOk()).toBe(true);
 
   assertProperty(
     "the stored candidate predicate covers every prohibited C0 control",
-    fc.property(fc.constantFrom(...controls), fc.boolean(), (code, comment) => {
-      const control = String.fromCodePoint(code);
-      const input = comment
-        ? `<!-- ${control} -->Published`
-        : `abc${control}def`;
-      const result = toPlainText(input);
-      expect(result.isErr()).toBe(true);
-      if (result.isErr()) {
-        expect(result.error.reason).toBe(PLAIN_TEXT_CONTROL_CHARACTER_REASON);
-      }
-      expect(mayContainRtfResidue(input)).toBe(true);
-      expect(
-        rtfResidueEvidence({ projection: "complete", storedText: input }),
-      ).toBe("present");
-    }),
+    fc.property(
+      fc.constantFrom(...prohibitedC0),
+      fc.boolean(),
+      (code, comment) => {
+        const control = String.fromCodePoint(code);
+        const input = comment
+          ? `<!-- ${control} -->Published`
+          : `abc${control}def`;
+        const result = normalizePlainTextInput(input);
+        expect(result.isErr()).toBe(true);
+        if (result.isErr()) {
+          expect(result.error.reason).toBe(PLAIN_TEXT_CONTROL_CHARACTER_REASON);
+        }
+        expect(mayContainRtfResidue(input)).toBe(true);
+        expect(
+          rtfResidueEvidence({ projection: "complete", storedText: input }),
+        ).toBe("present");
+      },
+    ),
   );
 
   const both = toPlainText("{\\rtf1 encoded\u0003}");

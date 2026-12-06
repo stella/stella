@@ -112,39 +112,6 @@ export const SHARED_TEXT_RULE_CURRENT_EPOCH = sharedTextRuleEpoch(
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
 );
 
-export type SharedTextRuleWork = "current" | "replay" | "metadata-only";
-
-export const classifySharedTextRuleIdentity = (
-  storedVersions: SharedTextRuleVersionVector | null,
-  evidence: SharedTextRuleEvidenceVector,
-  targetVersions = SHARED_TEXT_RULE_CURRENT_VERSIONS,
-): SharedTextRuleWork => {
-  // A worker on an older deployment cannot safely supersede a newer vector.
-  if (
-    Object.keys(storedVersions ?? {}).some(
-      (rule) => !Object.hasOwn(manifest, rule),
-    )
-  ) {
-    return "current";
-  }
-  let work: SharedTextRuleWork = "current";
-  for (const rule of SHARED_TEXT_RULE_IDS) {
-    const stored = sharedTextRuleVersion(rule, storedVersions);
-    const target = sharedTextRuleVersion(rule, targetVersions);
-    if (stored > target) {
-      return "current";
-    }
-    if (stored < target) {
-      if (evidence[rule] !== "absent") {
-        work = "replay";
-      } else if (work === "current") {
-        work = "metadata-only";
-      }
-    }
-  }
-  return work;
-};
-
 const RTF_TEXT_MARKER = /[\\{}]/u;
 const MAX_RTF_EVIDENCE_ENTITY_DECODES = 8;
 

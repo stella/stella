@@ -530,7 +530,13 @@ export const rederiveFailureEvidenceFromStoredRaw = async ({
   }
   const outcome = parsed.value;
   if (outcome.type === "rejected") {
-    return { type: "refused", reason: outcome.rejection };
+    const refusedTextRule =
+      outcome.status === undefined ? outcome.refusedTextRule : undefined;
+    return {
+      type: "refused",
+      reason: outcome.rejection,
+      ...(refusedTextRule === undefined ? {} : { refusedTextRule }),
+    };
   }
   const decision =
     outcome.type === "parsed" ? outcome.result : outcome.supplement.document;

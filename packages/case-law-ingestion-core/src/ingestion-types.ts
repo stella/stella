@@ -89,6 +89,7 @@ import {
 import {
   captureSharedTextRuleEvidence,
   type SharedTextRuleEvidenceVector,
+  type SharedTextRuleId,
 } from "./shared-text-rule-identity";
 import type { SkCollectionConnector } from "./sk-collection-enrichment";
 import {
@@ -1158,6 +1159,7 @@ export type StoredRawReparseOutcome =
       type: "rejected";
       rejection: StoredRawReparseRejection;
       status?: never;
+      refusedTextRule?: SharedTextRuleId;
       /** Row-specific context for the operator; safe to print. */
       detail: string;
     }

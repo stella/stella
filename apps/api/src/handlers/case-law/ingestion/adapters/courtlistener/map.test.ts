@@ -8,6 +8,7 @@ import {
   type IngestionResult,
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { OPINION_TYPES } from "@stll/case-law-parsers/courtlistener/vocabulary";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { documentAstSchema } from "@stll/legal-ast/document-ast";
@@ -29,6 +30,7 @@ import {
   mapCourtListenerRecord as uncheckedMapCourtListenerRecord,
   reparseStoredRaw,
 } from "./map";
+import { planCourtListenerRecord } from "./plan";
 import {
   citationRow,
   clusterRow,
@@ -263,6 +265,24 @@ describe("complete CourtListener import mapping", () => {
     expect(
       reparseStoredRaw({ ...row, raw: new Uint8Array([0xff]) }),
     ).toMatchObject({ type: "rejected", rejection: "raw-fidelity-lost" });
+  });
+  test("a retained plain-text refusal names the shared rule", () => {
+    const row = stored(mapCourtListenerRecord(courtListenerRecord()).unwrap());
+    const rejected = courtListenerRecord({
+      cluster: clusterRow({ case_name: "A synthetic\u0003 opinion" }),
+    });
+    const plan = planCourtListenerRecord(rejected).unwrap();
+    expect(
+      reparseStoredRaw({
+        ...row,
+        raw: new TextEncoder().encode(plan.sourceRaw),
+        contentType: plan.sourceRawContentType ?? null,
+      }),
+    ).toMatchObject({
+      type: "rejected",
+      rejection: "no-document",
+      refusedTextRule: RTF_RESIDUE_RULE_ID,
+    });
   });
   test("raw paths retain exact alternate columns, including control characters", () => {
     const record = courtListenerRecord({
