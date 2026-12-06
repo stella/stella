@@ -326,6 +326,8 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "case_law_calendar_seed_state",
   // Removal generations are owner/ingestion-only, beside shard staging counts.
   "case_law_isir_struck_off_proceedings",
+  "case_law_isir_attachment_raw",
+  "case_law_isir_attachment_raw_scans",
   "case_law_sitemap_country_generations",
   "case_law_replay_batches",
   "case_law_replay_blocked",
