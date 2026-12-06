@@ -19,11 +19,13 @@
 // is not a plain string literal cannot be verified, so it fails outright
 // instead of being skipped.
 //
-// The planner selects the Rust jobs on a ci.yml change only when a gated job
-// itself changes, so everything else those jobs run has to select them by
-// path: each local action they use and each repository path their `run:`
-// steps name must be a planner input, and a step may not run a package.json
-// script, whose body changes outside ci.yml and those paths.
+// The planner selects the Rust jobs on a ci.yml or package.json change only
+// when what they run changes there, so everything else they run has to
+// select them by path: every file their steps reach, through local actions,
+// the paths scripts name and TypeScript imports, must be a planner input; no
+// step may run a package.json script, whose body changes outside those
+// paths; and the package.json fields their steps read must be the ones the
+// planner compares.
 //
 //   bun scripts/check-desktop-rust-inputs.ts
 
@@ -32,7 +34,12 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { matchesRootInput } from "./check-test-input-coverage.ts";
-import { desktopRustJobs, desktopRustRequired } from "./ci-plan-scope.ts";
+import {
+  DESKTOP_RUST_MANIFEST_FIELDS,
+  desktopRustJobs,
+  desktopRustRequired,
+} from "./ci-plan-scope.ts";
+import { sourceImportClosure } from "./detect-route-smoke-changes.ts";
 
 // The gated jobs' local actions are listed from disk, so a Markdown file in
 // one is an input of this check.
@@ -50,9 +57,9 @@ const TOOLCHAIN_FILE = "apps/desktop/rust-toolchain.toml";
 const TASK_NAME = "@stll/desktop#test:native";
 const PLANNER_SCRIPT = "scripts/ci-plan-scope.ts";
 const WORKFLOW = ".github/workflows/ci.yml";
-// A repository path a `run:` string names, after a word boundary.
+// A repository path a step or script names, after a word boundary.
 const RUN_PATH =
-  /(?:^|[\s"'=])(?:\.\/)?((?:scripts|\.github|apps)\/[\w./-]+)/gu;
+  /(?:^|[\s"'=])(?:[$.]\/)?((?:scripts|\.github|apps)\/[\w./-]+)/gu;
 const LOCAL_ACTION = /^[$.]\//u;
 // Commands that run package.json scripts or a Makefile's recipes.
 const SCRIPT_RUNNERS = new Set(["make", "npm", "npx", "pnpm", "yarn"]);
@@ -390,81 +397,187 @@ export const packageScriptCall = (run: string) => {
   return undefined;
 };
 
-/** The files of a local action the planner does not select. */
-const unselectedActionFiles = (root: string, directory: string) => {
+/** The files of a local action's directory. */
+const actionFiles = (root: string, directory: string) => {
   const absolute = path.join(root, directory);
-  const files =
-    existsSync(absolute) && statSync(absolute).isDirectory()
-      ? [
-          ...new Bun.Glob("**/*").scanSync({ cwd: absolute, onlyFiles: true }),
-        ].map((file) => path.posix.join(directory, file))
-      : [directory];
-  return files.filter((file) => !desktopRustRequired([file]));
+  return existsSync(absolute) && statSync(absolute).isDirectory()
+    ? [
+        ...new Bun.Glob("**/*").scanSync({ cwd: absolute, onlyFiles: true }),
+      ].map((file) => path.posix.join(directory, file))
+    : [directory];
+};
+
+const isDirectory = (root: string, target: string) => {
+  const absolute = path.join(root, target);
+  return existsSync(absolute) && statSync(absolute).isDirectory();
 };
 
 const BY_PATH_FIX = `call the file by path and add it to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}`;
+const SETUP_BUN = "oven-sh/setup-bun@";
+// setup-bun's `bun-version-file` reads Bun's version from these package.json
+// fields (src/utils.ts of the pinned release).
+const SETUP_BUN_MANIFEST_FIELDS = ["packageManager", "engines.bun"];
+const SHELL_SCRIPT = /\.(?:sh|ps1)$/u;
+const ACTION_FILE = /(?:^|\/)action\.ya?ml$/u;
+
+type Reach = { readonly target: string; readonly from: string };
+
+/** What the gated jobs reach: errors so far, files to follow, fields read. */
+type WorkflowScan = {
+  readonly root: string;
+  readonly errors: string[];
+  readonly pending: Reach[];
+  readonly manifestFields: Set<string>;
+};
+
+/** Queues the paths a step or script names and rejects package scripts. */
+const scanText = (scan: WorkflowScan, text: string, from: string) => {
+  const call = packageScriptCall(text);
+  if (call !== undefined) {
+    scan.errors.push(
+      `${from} runs a package script (${call}); its body changes without selecting the desktop Rust jobs.\n` +
+        `    Fix: ${BY_PATH_FIX}.`,
+    );
+  }
+  for (const match of text.matchAll(RUN_PATH)) {
+    let target = match[1] ?? "";
+    while (target.endsWith(".")) {
+      target = target.slice(0, -1);
+    }
+    scan.pending.push({ target, from });
+  }
+};
+
+/** Records what one workflow or composite action step runs and reads. */
+const scanStep = (scan: WorkflowScan, step: unknown, from: string) => {
+  if (!isRecord(step)) {
+    return;
+  }
+  const { run, uses } = step;
+  const inputs = step["with"];
+  if (JSON.stringify(inputs ?? {}).includes("package.json")) {
+    const setupBun =
+      typeof uses === "string" &&
+      uses.startsWith(SETUP_BUN) &&
+      isRecord(inputs) &&
+      inputs["bun-version-file"] === "package.json";
+    if (setupBun) {
+      for (const field of SETUP_BUN_MANIFEST_FIELDS) {
+        scan.manifestFields.add(field);
+      }
+    } else {
+      scan.errors.push(
+        `${from} reads package.json in a step the planner does not model (${JSON.stringify(inputs)}).\n` +
+          `    Fix: add the fields it reads to DESKTOP_RUST_MANIFEST_FIELDS in ${PLANNER_SCRIPT} and teach this check the step.`,
+      );
+    }
+  }
+  if (typeof uses === "string" && LOCAL_ACTION.test(uses)) {
+    for (const target of actionFiles(
+      scan.root,
+      path.posix.normalize(uses.slice(2)),
+    )) {
+      scan.pending.push({ target, from });
+    }
+  }
+  if (typeof run === "string") {
+    scanText(scan, run, from);
+  }
+};
+
+/** Queues what a reached file runs in turn. */
+const followFile = (scan: WorkflowScan, target: string) => {
+  const absolute = path.join(scan.root, target);
+  if (!existsSync(absolute)) {
+    return;
+  }
+  if (SCRIPT_FILE.test(target)) {
+    for (const file of sourceImportClosure([target], scan.root)) {
+      const resolved = path.join(scan.root, file);
+      if (existsSync(resolved) && statSync(resolved).isFile()) {
+        scan.pending.push({ target: file, from: target });
+      }
+    }
+  } else if (ACTION_FILE.test(target)) {
+    const action: unknown = Bun.YAML.parse(readFileSync(absolute, "utf-8"));
+    const runs = isRecord(action) ? action["runs"] : undefined;
+    const steps = isRecord(runs) ? runs["steps"] : undefined;
+    for (const step of Array.isArray(steps) ? steps : []) {
+      scanStep(scan, step, target);
+    }
+  } else if (SHELL_SCRIPT.test(target)) {
+    scanText(scan, readFileSync(absolute, "utf-8"), target);
+  }
+};
 
 /**
- * Each gated job's local actions and `run:` paths must select the jobs, and
- * no `run:` may call a package script.
+ * Follows every reached file to a fixed point: a script's or action's text
+ * names further paths, and a TypeScript or JavaScript file reaches its
+ * import closure. Every reached file must select the desktop Rust jobs.
  */
-export const checkDesktopRustWorkflow = (root: string): readonly string[] => {
-  const errors: string[] = [];
+const followReached = (scan: WorkflowScan) => {
+  const reached = new Set<string>();
+  for (
+    let next = scan.pending.pop();
+    next !== undefined;
+    next = scan.pending.pop()
+  ) {
+    const { target, from } = next;
+    if (reached.has(target) || isDirectory(scan.root, target)) {
+      continue;
+    }
+    reached.add(target);
+    if (!desktopRustRequired([target])) {
+      scan.errors.push(
+        `${from} reaches "${target}", which the planner does not select the desktop Rust jobs for.\n` +
+          `    Fix: ${BY_PATH_FIX}.`,
+      );
+    }
+    followFile(scan, target);
+  }
+};
+
+/**
+ * Everything a gated job runs, followed through scripts, local actions and
+ * imports, must select the jobs; none of it may call a package script; and
+ * the package.json fields its steps read must be the ones the planner
+ * compares.
+ */
+export const checkDesktopRustWorkflow = (
+  root: string,
+  comparedManifestFields: readonly string[] = DESKTOP_RUST_MANIFEST_FIELDS,
+): readonly string[] => {
+  const scan: WorkflowScan = {
+    root,
+    errors: [],
+    pending: [],
+    manifestFields: new Set(),
+  };
   const jobs = desktopRustJobs(
     readFileSync(path.join(root, WORKFLOW), "utf-8"),
   );
   if (Object.keys(jobs).length === 0) {
-    errors.push(
+    scan.errors.push(
       `${WORKFLOW} has no job gated on desktop_rust_checks_required.\n` +
         `    Fix: restore the gate, or update ${PLANNER_SCRIPT} and this check together.`,
     );
   }
   for (const [name, job] of Object.entries(jobs)) {
-    const steps =
-      typeof job === "object" && job !== null && "steps" in job
-        ? job.steps
-        : [];
+    const steps = isRecord(job) ? job["steps"] : undefined;
     for (const step of Array.isArray(steps) ? steps : []) {
-      if (!isRecord(step)) {
-        continue;
-      }
-      const { run, uses } = step;
-      if (typeof uses === "string" && LOCAL_ACTION.test(uses)) {
-        for (const file of unselectedActionFiles(
-          root,
-          path.posix.normalize(uses.slice(2)),
-        )) {
-          errors.push(
-            `${WORKFLOW}: job ${name} uses ${uses}, but the planner does not select the desktop Rust jobs for "${file}".\n` +
-              `    Fix: add the action directory to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}.`,
-          );
-        }
-      }
-      if (typeof run !== "string") {
-        continue;
-      }
-      const call = packageScriptCall(run);
-      if (call !== undefined) {
-        errors.push(
-          `${WORKFLOW}: job ${name} runs a package script (${call}) in ${JSON.stringify(run)}; its body changes without selecting the job.\n` +
-            `    Fix: ${BY_PATH_FIX}.`,
-        );
-      }
-      for (const match of run.matchAll(RUN_PATH)) {
-        let file = match[1] ?? "";
-        while (file.endsWith(".")) {
-          file = file.slice(0, -1);
-        }
-        if (!desktopRustRequired([file])) {
-          errors.push(
-            `${WORKFLOW}: job ${name} names "${file}", which the planner does not select the desktop Rust jobs for.\n` +
-              `    Fix: ${BY_PATH_FIX}.`,
-          );
-        }
-      }
+      scanStep(scan, step, `${WORKFLOW} job ${name}`);
     }
   }
-  return errors;
+  followReached(scan);
+  const read = [...scan.manifestFields].toSorted();
+  const compared = [...comparedManifestFields].toSorted();
+  if (JSON.stringify(read) !== JSON.stringify(compared)) {
+    scan.errors.push(
+      `The desktop Rust jobs read package.json fields ${JSON.stringify(read)}, but the planner compares ${JSON.stringify(compared)}.\n` +
+        `    Fix: make DESKTOP_RUST_MANIFEST_FIELDS in ${PLANNER_SCRIPT} list exactly the fields they read.`,
+    );
+  }
+  return scan.errors;
 };
 
 export const checkDesktopRustInputs = (root: string): readonly string[] => {
