@@ -1411,7 +1411,7 @@ fn listen_for_hold_key(
   choice: HoldChoice,
   generation: u64,
 ) -> Listening {
-  use stella_desktop_macos::{HoldEdge, HoldKey};
+  use stella_desktop_macos::{HoldEdge, HoldKey, OtherKey};
 
   let key = match choice {
     HoldChoice::Fn => HoldKey::Fn,
@@ -1427,7 +1427,10 @@ fn listen_for_hold_key(
     inputs.key(match edge {
       HoldEdge::Down { others_held } => dictation_hold_key::Input::Down { others_held },
       HoldEdge::Up => dictation_hold_key::Input::Up,
-      HoldEdge::OtherKey => dictation_hold_key::Input::OtherKey,
+      HoldEdge::OtherKey(kind) => dictation_hold_key::Input::OtherKey(match kind {
+        OtherKey::Modifier => dictation_hold_key::OtherKey::Modifier,
+        OtherKey::NonModifier => dictation_hold_key::OtherKey::NonModifier,
+      }),
       HoldEdge::Escape => dictation_hold_key::Input::Escape,
     });
   };

@@ -11,8 +11,8 @@
 //! keycode each `flagsChanged` event carries, and the other side by the
 //! per-side bits the event's flags also carry; fn is matched by its flag.
 //! The listener reports a press made while another modifier is down, and
-//! another modifier changing while the key is held, for the caller to tell a
-//! shortcut from a dictation.
+//! another key changing while the key is held, saying whether it was a
+//! modifier, for the caller to tell a shortcut from a dictation.
 //!
 //! The tap cannot see the C in Command-C. Instead, the listener reads how
 //! many keys have gone down in the session so far: a count that needs no
@@ -20,7 +20,7 @@
 //! and every [`POLL_SECONDS`] while the key is down, so a shortcut typed on
 //! the key discards the dictation at once, before its start sound. If the
 //! count moved while the key was held, a key was typed on it, and that is
-//! reported as another key. Presses of the keys dictation takes
+//! reported as another key that is not a modifier. Presses of the keys dictation takes
 //! through its own shortcuts while the key is down (Escape, Space) are in
 //! that count too, so the caller counts them ([`ClaimedPresses`]) and they
 //! are taken off it.
@@ -55,7 +55,7 @@ use objc2_core_graphics::{
   CGEventTapProxy, CGEventType,
 };
 
-use crate::hold_key_edges::{HoldEdge, HoldKey};
+use crate::hold_key_edges::{HoldEdge, HoldKey, OtherKey};
 
 /// How long the run loop waits before the stop flag and the tap are checked.
 const TICK_SECONDS: f64 = 1.0;
@@ -214,8 +214,9 @@ impl Matcher {
   ///   same key included.
   /// - Release: the key's keycode arrives again, or its flag is clear on any
   ///   event while held, which also covers a missed release.
-  /// - Another modifier's keycode while held is another key, and so is a
-  ///   count of key presses that moved since the press.
+  /// - Another modifier's keycode while held is another key, a modifier; a
+  ///   count of key presses that moved since the press is another key that
+  ///   is not, reported instead.
   fn feed(
     &mut self,
     keycode: i64,
@@ -236,7 +237,7 @@ impl Matcher {
         && keycode != self.keycode
         && MODIFIER_KEYCODES.contains(&keycode)
       {
-        edges.push(HoldEdge::OtherKey);
+        edges.push(HoldEdge::OtherKey(OtherKey::Modifier));
       }
       return edges;
     }
@@ -270,7 +271,7 @@ impl Matcher {
       return None;
     }
     self.key_downs = key_downs;
-    Some(HoldEdge::OtherKey)
+    Some(HoldEdge::OtherKey(OtherKey::NonModifier))
   }
 
   /// Between events while the key is held, with the session's count of key
@@ -286,7 +287,8 @@ impl Matcher {
 
   /// After the tap was off, from the flags, whether the key itself is down
   /// and the count of key presses now. A hold in progress may have missed a
-  /// key or a release, so it is reported as interrupted (another key), with
+  /// key or a release, so it is reported as interrupted (another key, not a
+  /// modifier), with
   /// the release if the key is up now. A press missed meanwhile is not
   /// reported, so a dictation never starts halfway through a hold.
   fn resync(
@@ -303,7 +305,7 @@ impl Matcher {
     // whether our side is still down.
     let released = !flags_now.contains(self.key.flag())
       || (self.key != HoldKey::Fn && !key_down_now);
-    let mut edges = vec![HoldEdge::OtherKey];
+    let mut edges = vec![HoldEdge::OtherKey(OtherKey::NonModifier)];
     if released {
       self.held = false;
       edges.push(HoldEdge::Up);
@@ -646,6 +648,8 @@ mod tests {
   const COUNT: u32 = 7;
   const DOWN_ALONE: HoldEdge = HoldEdge::Down { others_held: false };
   const DOWN_IN_A_CHORD: HoldEdge = HoldEdge::Down { others_held: true };
+  /// A key typed on the hold key, or one the tap may have missed.
+  const TYPED: HoldEdge = HoldEdge::OtherKey(OtherKey::NonModifier);
 
   fn matcher(key: HoldKey) -> Matcher {
     Matcher::new(key, key.keycode().unwrap_or_default())
@@ -702,7 +706,7 @@ mod tests {
     right.feed(54, CGEventFlags::MaskCommand, COUNT);
     assert_eq!(
       right.feed(55, CGEventFlags::MaskCommand, COUNT),
-      [HoldEdge::OtherKey]
+      [HoldEdge::OtherKey(OtherKey::Modifier)]
     );
     assert_eq!(
       right.feed(54, CGEventFlags::MaskCommand, COUNT),
@@ -752,7 +756,7 @@ mod tests {
         CGEventFlags::MaskControl | CGEventFlags::MaskShift,
         COUNT
       ),
-      [HoldEdge::OtherKey]
+      [HoldEdge::OtherKey(OtherKey::Modifier)]
     );
   }
 
@@ -762,10 +766,7 @@ mod tests {
 
     command.feed(54, CGEventFlags::MaskCommand, COUNT);
     // Command-C: the C is counted, never seen.
-    assert_eq!(
-      command.feed(54, NONE, COUNT + 1),
-      [HoldEdge::OtherKey, HoldEdge::Up]
-    );
+    assert_eq!(command.feed(54, NONE, COUNT + 1), [TYPED, HoldEdge::Up]);
   }
 
   #[test]
@@ -779,7 +780,7 @@ mod tests {
         CGEventFlags::MaskSecondaryFn | CGEventFlags::MaskShift,
         COUNT + 2
       ),
-      [HoldEdge::OtherKey]
+      [TYPED]
     );
     assert_eq!(fn_key.feed(63, NONE, COUNT + 2), [HoldEdge::Up]);
   }
@@ -815,7 +816,7 @@ mod tests {
     // Escape and a typed key; both counts wrap.
     assert_eq!(
       fn_key.feed(63, NONE, typed_presses(COUNT + 3, 2)),
-      [HoldEdge::OtherKey, HoldEdge::Up]
+      [TYPED, HoldEdge::Up]
     );
     assert_eq!(typed_presses(1, u32::MAX), 2);
   }
@@ -825,7 +826,7 @@ mod tests {
     let mut fn_key = matcher(HoldKey::Fn);
 
     fn_key.feed(63, CGEventFlags::MaskSecondaryFn, u32::MAX);
-    assert_eq!(fn_key.feed(63, NONE, 0), [HoldEdge::OtherKey, HoldEdge::Up]);
+    assert_eq!(fn_key.feed(63, NONE, 0), [TYPED, HoldEdge::Up]);
   }
 
   #[test]
@@ -861,7 +862,7 @@ mod tests {
     option.feed(61, CGEventFlags::MaskAlternate, COUNT);
     assert_eq!(option.poll(COUNT, false), None);
     // Option-1: reported at the next poll, once.
-    assert_eq!(option.poll(COUNT + 1, false), Some(HoldEdge::OtherKey));
+    assert_eq!(option.poll(COUNT + 1, false), Some(TYPED));
     assert_eq!(option.poll(COUNT + 1, false), None);
     assert_eq!(option.feed(61, NONE, COUNT + 1), [HoldEdge::Up]);
   }
@@ -877,7 +878,7 @@ mod tests {
     assert_eq!(fn_key.poll(COUNT, false), None);
     // Space down and never taken (no shortcut claims it): typed once up.
     assert_eq!(fn_key.poll(COUNT + 1, true), None);
-    assert_eq!(fn_key.poll(COUNT + 1, false), Some(HoldEdge::OtherKey));
+    assert_eq!(fn_key.poll(COUNT + 1, false), Some(TYPED));
   }
 
   /// A seeded generator, so every run checks the same sequences.
@@ -923,10 +924,13 @@ mod tests {
       for _step in 0..40 {
         count = count.wrapping_add(u32::from(random.below(4) == 0));
         let edges = if random.below(3) == 0 {
-          matcher
-            .poll(count, random.below(2) == 0)
-            .into_iter()
-            .collect()
+          let polled = matcher.poll(count, random.below(2) == 0);
+          assert_ne!(
+            polled,
+            Some(HoldEdge::OtherKey(OtherKey::Modifier)),
+            "a poll sees typed keys only"
+          );
+          polled.into_iter().collect()
         } else {
           let keycode = keycodes[random.below(keycodes.len() as u64) as usize];
           let set = flags
@@ -934,6 +938,12 @@ mod tests {
             .filter(|_| random.below(3) == 0)
             .fold(NONE, |all, flag| all | *flag);
           let edges = matcher.feed(keycode, set, count);
+          if edges.contains(&HoldEdge::OtherKey(OtherKey::Modifier)) {
+            assert!(
+              MODIFIER_KEYCODES.contains(&keycode),
+              "a modifier reported for keycode {keycode}"
+            );
+          }
           if edges
             .iter()
             .any(|edge| matches!(edge, HoldEdge::Down { .. }))
@@ -956,7 +966,7 @@ mod tests {
               assert!(held, "a release without a press");
               held = false;
             }
-            HoldEdge::OtherKey => assert!(held, "another key while not held"),
+            HoldEdge::OtherKey(_) => assert!(held, "another key while not held"),
             HoldEdge::Escape => panic!("the Mac listener never reports Escape"),
           }
         }
@@ -999,12 +1009,9 @@ mod tests {
     fn_key.feed(63, CGEventFlags::MaskSecondaryFn, COUNT);
     assert_eq!(
       fn_key.resync(CGEventFlags::MaskSecondaryFn, true, COUNT),
-      [HoldEdge::OtherKey]
+      [TYPED]
     );
-    assert_eq!(
-      fn_key.resync(NONE, false, COUNT),
-      [HoldEdge::OtherKey, HoldEdge::Up]
-    );
+    assert_eq!(fn_key.resync(NONE, false, COUNT), [TYPED, HoldEdge::Up]);
     assert_eq!(fn_key.resync(NONE, false, COUNT), []);
   }
 
@@ -1015,7 +1022,7 @@ mod tests {
     right.feed(54, CGEventFlags::MaskCommand, COUNT);
     assert_eq!(
       right.resync(CGEventFlags::MaskCommand, false, COUNT),
-      [HoldEdge::OtherKey, HoldEdge::Up]
+      [TYPED, HoldEdge::Up]
     );
     assert_eq!(right.feed(55, NONE, COUNT), []);
   }

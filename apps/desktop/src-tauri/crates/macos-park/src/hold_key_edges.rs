@@ -30,10 +30,21 @@ pub enum HoldEdge {
   Down { others_held: bool },
   /// The key went up.
   Up,
-  /// Another key changed while the hold key was down: a shortcut on it.
-  OtherKey,
+  /// Another key changed while the hold key was down.
+  OtherKey(OtherKey),
   /// Escape went down while the caller claimed it.
   Escape,
+}
+
+/// What kind of key changed while the hold key was down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtherKey {
+  /// Another modifier (Shift, Control, Option or Alt, Command or Windows,
+  /// fn): on its own it types nothing.
+  Modifier,
+  /// A key that types or completes a shortcut, or a change the listener may
+  /// have missed, which could have been one.
+  NonModifier,
 }
 
 /// Whether a listener takes Escape for dictation, as its caller says: while
@@ -90,6 +101,8 @@ impl Fed {
 
 /// Windows virtual-key codes the matcher reads (`VK_*`).
 pub(crate) mod vk {
+  pub const SHIFT: u16 = 0x10;
+  pub const MENU: u16 = 0x12;
   pub const LSHIFT: u16 = 0xA0;
   pub const RSHIFT: u16 = 0xA1;
   pub const LCONTROL: u16 = 0xA2;
@@ -145,6 +158,19 @@ impl Down {
 
   fn any(pair: [bool; 2]) -> bool {
     pair[0] || pair[1]
+  }
+
+  /// What kind of key `code` is: a modifier on either side, or the
+  /// side-blind Shift, Control and Alt codes, or any other key. Caps Lock
+  /// changes what is typed, so it is not a modifier here.
+  fn kind(code: u16) -> OtherKey {
+    if Self::TRACKED.contains(&code)
+      || matches!(code, vk::SHIFT | vk::CONTROL | vk::MENU)
+    {
+      OtherKey::Modifier
+    } else {
+      OtherKey::NonModifier
+    }
   }
 }
 
@@ -259,7 +285,8 @@ impl WindowsMatcher {
         return Some(HoldEdge::Up);
       }
       // A repeat of the hold key's own keys while held is not another key.
-      return (down && !self.part_of_key(code)).then_some(HoldEdge::OtherKey);
+      return (down && !self.part_of_key(code))
+        .then(|| HoldEdge::OtherKey(Down::kind(code)));
     }
     if down && self.part_of_key(code) && self.active() {
       self.held = true;
@@ -328,8 +355,46 @@ mod tests {
 
     edge(&mut pair, vk::LCONTROL, true);
     edge(&mut pair, vk::LWIN, true);
-    assert_eq!(edge(&mut pair, KEY_D, true), Some(HoldEdge::OtherKey));
+    assert_eq!(
+      edge(&mut pair, KEY_D, true),
+      Some(HoldEdge::OtherKey(OtherKey::NonModifier))
+    );
     assert_eq!(edge(&mut pair, KEY_D, false), None);
+  }
+
+  #[test]
+  fn every_other_modifier_while_held_is_reported_as_a_modifier() {
+    for code in [
+      vk::LSHIFT,
+      vk::RSHIFT,
+      vk::LMENU,
+      vk::RMENU,
+      vk::SHIFT,
+      vk::MENU,
+    ] {
+      let mut pair = control_windows();
+      edge(&mut pair, vk::LCONTROL, true);
+      edge(&mut pair, vk::LWIN, true);
+      assert_eq!(
+        edge(&mut pair, code, true),
+        Some(HoldEdge::OtherKey(OtherKey::Modifier)),
+        "{code:#x}"
+      );
+    }
+    let mut control = right_control();
+    edge(&mut control, vk::RCONTROL, true);
+    for code in [vk::LCONTROL, vk::LWIN, vk::RWIN] {
+      assert_eq!(
+        edge(&mut control, code, true),
+        Some(HoldEdge::OtherKey(OtherKey::Modifier)),
+        "{code:#x}"
+      );
+    }
+    const CAPS_LOCK: u16 = 0x14;
+    assert_eq!(
+      edge(&mut control, CAPS_LOCK, true),
+      Some(HoldEdge::OtherKey(OtherKey::NonModifier))
+    );
   }
 
   #[test]
@@ -357,7 +422,7 @@ mod tests {
     assert_eq!(edge(&mut control, vk::RCONTROL, true), None, "a repeat");
     assert_eq!(
       edge(&mut control, vk::RSHIFT, true),
-      Some(HoldEdge::OtherKey)
+      Some(HoldEdge::OtherKey(OtherKey::Modifier))
     );
     assert_eq!(edge(&mut control, vk::RCONTROL, false), Some(HoldEdge::Up));
   }
@@ -416,7 +481,7 @@ mod tests {
     edge(&mut control, vk::RCONTROL, true);
     assert_eq!(
       edge(&mut control, vk::ESCAPE, true),
-      Some(HoldEdge::OtherKey)
+      Some(HoldEdge::OtherKey(OtherKey::NonModifier))
     );
     edge(&mut control, vk::ESCAPE, false);
     assert_eq!(edge(&mut control, vk::RCONTROL, false), Some(HoldEdge::Up));
@@ -578,9 +643,15 @@ mod tests {
             assert!(held, "a release without a press");
             held = false;
           }
-          Some(HoldEdge::OtherKey) => {
+          Some(HoldEdge::OtherKey(kind)) => {
             assert!(held && down, "another key while not held");
             assert!(!matcher.part_of_key(code), "the key's own repeat");
+            let modifier = Down::TRACKED.contains(&code);
+            assert_eq!(
+              kind == OtherKey::Modifier,
+              modifier,
+              "a letter or Escape reported as a modifier, or a modifier as a typed key"
+            );
           }
           Some(HoldEdge::Escape) => assert_eq!(escape, Escape::Take),
           None => {}
