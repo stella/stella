@@ -1,3 +1,4 @@
+// parser-output-unchanged: Reconciliation scope checks gate publisher reads without changing document parsing.
 // parser-output-unchanged: Part-retry routing and the shared document identity prefix preserve the accepted decision projection and identity string.
 // parser-output-unchanged: Preserve the accepted document projection and existing read-outcome hash while replaying held listing metadata.
 import { panic, Result, TaggedError } from "better-result";
@@ -1335,6 +1336,8 @@ export type ReconciliationSlicePageOptions = {
   slice: string;
   /** 0-indexed page within the slice. */
   page: number;
+  /** Source configuration from the active lease, for adapters with configurable scope. */
+  config?: Record<string, unknown> | null | undefined;
   signal?: AbortSignal | undefined;
 };
 
@@ -1628,6 +1631,13 @@ export type SourceReconciliation = SourceSliceWalk & {
   listSlicePage: (
     options: ReconciliationSlicePageOptions,
   ) => Promise<ReconciliationSlicePage>;
+  /** Recheck a retained listing against the source's current configured scope. */
+  listingInScope?:
+    | ((
+        payload: unknown,
+        config: Record<string, unknown>,
+      ) => Result<boolean, AdapterFetchError>)
+    | undefined;
   /** Identifies a stored listing before publisher recovery makes a request. */
   identityOfStoredListing?:
     ((listing: Record<string, unknown>) => string | undefined) | undefined;
@@ -2334,6 +2344,10 @@ export const defineSourceAdapter = <
     nextSlice: scoped(reconciliation.nextSlice),
     previousSlice: scoped(reconciliation.previousSlice),
     listSlicePage: scoped(reconciliation.listSlicePage),
+    listingInScope:
+      reconciliation.listingInScope === undefined
+        ? undefined
+        : scoped(reconciliation.listingInScope),
     identityOfStoredListing:
       reconciliation.identityOfStoredListing === undefined
         ? undefined

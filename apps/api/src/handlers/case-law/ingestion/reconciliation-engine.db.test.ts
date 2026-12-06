@@ -58,6 +58,12 @@ import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-slee
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
 import { HUDOC_RAW_PART } from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
+import { czIsirAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-isir";
+import {
+  CZ_ISIR_DECISION_SCOPE,
+  czIsirDecisionAction,
+  readCzIsirActionPage,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-isir-feed";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
@@ -979,7 +985,8 @@ test.each([
 );
 
 test("settled slices do not fill the short window or change their check times", async () => {
-  const sourceId = await seedSource();
+  const config = { decisionScope: "fixture-scope" };
+  const sourceId = await seedSource(config);
 
   // The tip is already fresh, so priority 2 never fires and the short-slice
   // arm is what the unit actually exercises.
@@ -1040,7 +1047,15 @@ test("settled slices do not fill the short window or change their check times", 
     .limit(1);
   expect(untouchedCounts).toEqual({ reported: 2, collected: 1 });
 
-  expect(listed.map(({ slice }) => slice)).toEqual([OWED_SLICE, OWED_SLICE]);
+  expect(
+    listed.map(({ slice, config: listingConfig }) => ({
+      slice,
+      config: listingConfig,
+    })),
+  ).toEqual([
+    { slice: OWED_SLICE, config },
+    { slice: OWED_SLICE, config },
+  ]);
 });
 
 test("a walk of the slice that lists the whole source records its total", async () => {
@@ -3844,8 +3859,79 @@ test.each(["fails", "changes"])(
   },
 );
 
+test("an ISIR scope change clears an excluded parked listing without reading its PDF", async () => {
+  const broadScope = CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_INSOLVENCY_COURT;
+  const sourceId = await seedSource({ decisionScope: broadScope });
+  const file = new URL(
+    "adapters/__fixtures__/cz-isir-feed-page.xml",
+    import.meta.url,
+  );
+  const page = readCzIsirActionPage(await Bun.file(file).text()).unwrap();
+  const action =
+    page.actions.find(({ id }) => id === 65_000_689) ??
+    panic("fixture action missing");
+  const order = { ...action, eventType: 66 };
+  expect(czIsirDecisionAction(order, broadScope)).toEqual({
+    type: "decision",
+    documentId: "65350048",
+  });
+  await seedItem(sourceId, "document:65350048", {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: new Date(NOW.getTime() - 1),
+    payload: order,
+  });
+  await db
+    .update(caseLawSources)
+    .set({
+      config: {
+        decisionScope:
+          CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_SUBSTANTIVE_INSOLVENCY,
+      },
+    })
+    .where(eq(caseLawSources.id, sourceId));
+
+  const requested = mock(
+    async () => await Promise.resolve(new Response(null, { status: 404 })),
+  );
+  testFetchState.set(asFetchMock(requested));
+  try {
+    expect(
+      await runUnitWith({
+        sourceId,
+        reconciliation: czIsirAdapter.reconciliation,
+      }),
+    ).toMatchObject({
+      type: "worked",
+      summary: {
+        unit: "parked-retries",
+        keyable: 1,
+        parked: 0,
+        terminal: 0,
+        written: 0,
+      },
+    });
+    expect(requested).not.toHaveBeenCalled();
+    expect(
+      await db
+        .select({ id: caseLawReconciliationItems.id })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+    ).toEqual([]);
+    expect(
+      await db
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId)),
+    ).toEqual([]);
+  } finally {
+    testFetchState.restore();
+  }
+});
+
 test("a parked HUDOC retry applies with time remaining after slow verification", async () => {
-  const sourceId = await seedSource();
+  const config = { decisionScope: "fixture-scope" };
+  const sourceId = await seedSource(config);
   await seedFreshTip(sourceId);
   const row = hudocListing("001-181821");
   await seedItem(sourceId, `document:${row.columns.itemid}`, {
@@ -3873,6 +3959,10 @@ test("a parked HUDOC retry applies with time remaining after slow verification",
     summary: { unit: "parked-retries", parked: 1, deferred: 0 },
   });
   expect(listSlicePage).toHaveBeenCalledTimes(2);
+  expect(listSlicePage.mock.calls.map(([options]) => options.config)).toEqual([
+    config,
+    config,
+  ]);
   expect(builds).toEqual([row]);
 });
 
