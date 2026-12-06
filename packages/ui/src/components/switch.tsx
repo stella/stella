@@ -10,14 +10,17 @@ import {
   SWITCH_ROOT_CLASS_NAME,
   SWITCH_ROOT_SIZE_CLASS_NAME,
   SWITCH_THUMB_CLASS_NAME,
+  SWITCH_THUMB_POSITION_CLASS_NAME,
   type SwitchSize,
 } from "./toggle-classes";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
 
+// The thumb's size and how far it travels; the direction is the shared
+// position class's.
 const SWITCH_THUMB_SIZE_CLASS_NAME = {
   default:
-    "size-4 ltr:data-checked:translate-x-4.5 ltr:data-unchecked:translate-x-0.5 rtl:data-checked:-translate-x-4.5 rtl:data-unchecked:-translate-x-0.5",
-  sm: "size-3 ltr:data-checked:translate-x-3.5 ltr:data-unchecked:translate-x-0.5 rtl:data-checked:-translate-x-3.5 rtl:data-unchecked:-translate-x-0.5",
+    "size-4 data-checked:[--switch-thumb-offset:--spacing(4.5)] data-unchecked:[--switch-thumb-offset:--spacing(0.5)]",
+  sm: "size-3 data-checked:[--switch-thumb-offset:--spacing(3.5)] data-unchecked:[--switch-thumb-offset:--spacing(0.5)]",
 } as const satisfies Record<SwitchSize, string>;
 
 type SwitchProps = SwitchPrimitive.Root.Props & {
@@ -51,6 +54,7 @@ const Switch = ({
       <SwitchPrimitive.Thumb
         className={cn(
           SWITCH_THUMB_CLASS_NAME,
+          SWITCH_THUMB_POSITION_CLASS_NAME,
           SWITCH_THUMB_SIZE_CLASS_NAME[size],
         )}
         data-slot="switch-thumb"
