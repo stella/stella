@@ -7,6 +7,11 @@
 #
 # The Dock presence has one owner too, `app_window`: the windows it built
 # decide whether stella shows in the Dock.
+#
+# Crypto policy: classical public-key primitives (ECDH/X25519 agreement, RSA
+# encryption, RSA, ECDSA and Ed25519 keys and verifiers) need a reviewed exception. Each use
+# carries `#[expect(..., reason = "<external-protocol|hardware-bound|awaiting-pq-library>: <counterpart>")]`
+# at the narrowest scope. TLS key exchange goes through rustls.
 disallowed-methods = [
   { path = "winsafe::MoveFileEx", reason = "create private desktop files through local_store" },
   { path = "std::fs::rename", reason = "create private desktop files through local_store" },
@@ -97,34 +102,56 @@ disallowed-methods = [
   { path = "tauri::AppHandle::tray_by_id", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::Builder::on_tray_icon_event", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::app_handle", reason = "tray owns native tray handles and requires main-thread proof" },
+  { path = "tauri::tray::TrayIcon::icon_is_template", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::id", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::on_menu_event", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::on_tray_icon_event", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::rect", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::set_icon", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::set_icon_as_template", reason = "tray owns native tray handles and requires main-thread proof" },
+  { path = "tauri::tray::TrayIcon::set_icon_templated", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::set_icon_with_as_template", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::set_menu", reason = "tray owns native tray handles and requires main-thread proof" },
+  { path = "tauri::tray::TrayIcon::set_native_icon", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::set_show_menu_on_left_click", reason = "tray owns native tray handles and requires main-thread proof" },
+  { path = "tauri::tray::TrayIcon::set_show_menu_on_right_click", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::set_temp_dir_path", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::set_title", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::set_tooltip", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::set_visible", reason = "tray owns native tray handles and requires main-thread proof" },
+  { path = "tauri::tray::TrayIcon::show_menu", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIcon::with_inner_tray_icon", reason = "tray owns native tray handles and requires main-thread proof" },
+  { path = "tauri::tray::TrayIconBuilder::autosave_name", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::build", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::icon", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::icon_as_template", reason = "tray owns native tray handles and requires main-thread proof" },
+  { path = "tauri::tray::TrayIconBuilder::icon_templated", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::id", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::menu", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::menu_on_left_click", reason = "tray owns native tray handles and requires main-thread proof" },
+  { path = "tauri::tray::TrayIconBuilder::native_icon", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::new", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::on_menu_event", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::on_tray_icon_event", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::show_menu_on_left_click", reason = "tray owns native tray handles and requires main-thread proof" },
+  { path = "tauri::tray::TrayIconBuilder::show_menu_on_right_click", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::temp_dir_path", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::title", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::tooltip", reason = "tray owns native tray handles and requires main-thread proof" },
   { path = "tauri::tray::TrayIconBuilder::with_id", reason = "tray owns native tray handles and requires main-thread proof" },
+
+  { path = "ring::agreement::agree_ephemeral", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::agreement::agree_ephemeral", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::agreement::agree", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+  # Verifying directly on an algorithm constant names no banned type. clippy
+  # cannot ban the constants themselves, so the trait methods are banned;
+  # this also covers aws-lc-rs's post-quantum algorithms, which take the same
+  # reviewed exception until one is needed.
+  { path = "ring::signature::VerificationAlgorithm::verify", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  # Exists only with aws-lc-rs's `ring-sig-verify` feature.
+  { path = "aws_lc_rs::signature::VerificationAlgorithm::verify", allow-invalid = true, reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::signature::VerificationAlgorithm::verify_sig", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::signature::VerificationAlgorithm::verify_digest_sig", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
 ]
 
 # Ban the types too: Default::default() and imported aliases must not create
@@ -134,4 +161,35 @@ disallowed-types = [
   { path = "reqwest::ClientBuilder", reason = "configure http_client::HttpClientOptions" },
   { path = "tauri::tray::TrayIcon", reason = "native tray handles stay in the main-thread tray owner" },
   { path = "tauri::tray::TrayIconBuilder", reason = "native tray construction stays in the main-thread tray owner" },
+
+  { path = "ring::agreement::EphemeralPrivateKey", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+  { path = "ring::agreement::PublicKey", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+  { path = "ring::agreement::UnparsedPublicKey", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::agreement::PrivateKey", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::agreement::EphemeralPrivateKey", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::agreement::PublicKey", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::agreement::UnparsedPublicKey", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::agreement::ParsedPublicKey", reason = "classical key exchange; see the crypto policy at the top of clippy.toml" },
+
+  { path = "ring::signature::EcdsaKeyPair", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "ring::signature::Ed25519KeyPair", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "ring::signature::RsaKeyPair", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "ring::rsa::KeyPair", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "ring::signature::UnparsedPublicKey", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "ring::signature::RsaPublicKeyComponents", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "ring::rsa::PublicKeyComponents", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::signature::EcdsaKeyPair", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::signature::Ed25519KeyPair", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::signature::RsaKeyPair", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::signature::UnparsedPublicKey", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::signature::ParsedPublicKey", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::signature::RsaPublicKeyComponents", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+  { path = "minisign_verify::PublicKey", reason = "classical public-key signature; see the crypto policy at the top of clippy.toml" },
+
+  { path = "aws_lc_rs::rsa::PrivateDecryptingKey", reason = "classical public-key encryption; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::rsa::PublicEncryptingKey", reason = "classical public-key encryption; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::rsa::OaepPrivateDecryptingKey", reason = "classical public-key encryption; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::rsa::OaepPublicEncryptingKey", reason = "classical public-key encryption; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::rsa::Pkcs1PrivateDecryptingKey", reason = "classical public-key encryption; see the crypto policy at the top of clippy.toml" },
+  { path = "aws_lc_rs::rsa::Pkcs1PublicEncryptingKey", reason = "classical public-key encryption; see the crypto policy at the top of clippy.toml" },
 ]

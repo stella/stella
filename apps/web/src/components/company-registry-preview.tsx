@@ -71,7 +71,9 @@ export const CompanyRegistryPreview = ({
       organizationId,
       registry,
       query: companyId,
-      ...(explicit ? { purpose: "commercial-register-extract" } : {}),
+      ...(registry === "orsr"
+        ? { purpose: "commercial-register-extract" }
+        : {}),
     }),
     enabled: !explicit,
   });
@@ -205,12 +207,7 @@ const CompanyIdentity = ({
             {hit.name}
           </h2>
           <p className="text-muted-foreground text-sm tabular-nums">
-            {t(
-              registry === "ares"
-                ? "contacts.create.icoPlaceholder"
-                : "contacts.fields.registrationNumber",
-            )}
-            : <bdi>{hit.id}</bdi>
+            {t(identifierLabelKey(registry))}: <bdi>{hit.id}</bdi>
           </p>
         </div>
         {sourceUrl ? (
@@ -241,14 +238,25 @@ const CompanyIdentity = ({
   );
 };
 
+const identifierLabelKey = (registry: LookupRegistryOption["slug"]) => {
+  if (registry === "ares") {
+    return "contacts.create.icoPlaceholder" as const;
+  }
+  return registry === "eru"
+    ? ("search.registryDetails.licenceNumber" as const)
+    : ("contacts.fields.registrationNumber" as const);
+};
+
 type RegistryDetailsValue = NonNullable<RegistryHit["details"]>;
 
 const REGISTRY_DATE_FIELDS = {
   asOf: true,
+  authorisedOn: true,
   ceasedAt: true,
   ceasedOn: true,
   closedAt: true,
   createdAt: true,
+  dataUpdatedAt: true,
   dateDissolved: true,
   dateEstablished: true,
   dateOfCessation: true,
@@ -256,6 +264,7 @@ const REGISTRY_DATE_FIELDS = {
   dateRegistered: true,
   deletedAt: true,
   dissolvedAt: true,
+  effectiveDate: true,
   effectiveFrom: true,
   endedAt: true,
   establishedAt: true,
@@ -274,6 +283,7 @@ const REGISTRY_DATE_FIELDS = {
   requestDate: true,
   setupDate: true,
   since: true,
+  startedOn: true,
   startsOn: true,
   terminatedAt: true,
   to: true,
@@ -287,6 +297,7 @@ const getRegistryRecord = (details: RegistryDetailsValue) => {
     case "companies-house":
     case "edgar":
     case "gcis":
+    case "gleif":
     case "orsr":
     case "prh":
     case "recherche-entreprises":
@@ -297,6 +308,10 @@ const getRegistryRecord = (details: RegistryDetailsValue) => {
       return details.entity;
     case "denue":
       return details.establishment;
+    case "eru":
+      return details.licence;
+    case "us-fdic":
+      return details.institution;
     case "vies":
       return details.validation;
     default: {
@@ -321,6 +336,11 @@ const RegistryDetails = ({ details }: { details: RegistryDetailsValue }) => {
       !(
         details.registry === "ares" &&
         (key === "statutoryBodies" || key === "actingClause" || key === "rzp")
+      ) &&
+      // The identity header shows the licence number, holder and source.
+      !(
+        details.registry === "eru" &&
+        (key === "licenceNumber" || key === "holder" || key === "source_url")
       ),
   );
   const enrichmentUnavailable =
@@ -333,6 +353,17 @@ const RegistryDetails = ({ details }: { details: RegistryDetailsValue }) => {
       {enrichmentUnavailable ? (
         <p className="text-muted-foreground text-sm" role="status">
           {t("search.registryDetails.enrichmentUnavailable")}
+        </p>
+      ) : null}
+      {details.registry === "eru" ? (
+        <p className="text-muted-foreground text-sm">
+          {t("search.registryDetails.informationalExtract")}
+        </p>
+      ) : null}
+      {details.registry === "eru" && details.licence.holder.ico ? (
+        <p className="text-sm tabular-nums">
+          <RegistryDetailLabel registry="eru" detailKey="ico" />:{" "}
+          <bdi>{details.licence.holder.ico}</bdi>
         </p>
       ) : null}
       <Table className="table-fixed">

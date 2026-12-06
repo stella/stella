@@ -21,6 +21,10 @@ import {
   verifyQuoteOutputSchema,
 } from "@/api/mcp/verify-quote-tools";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import {
+  mcpToolArgs,
+  mcpToolDefinition,
+} from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import type { seedEntityReadScaling } from "./entity-fixture";
@@ -93,7 +97,10 @@ export const measureVerifyQuote = async (
           return v.parse(verifyQuoteOutputSchema, response);
         }
         const response = await VERIFY_QUOTE_TOOL_SET.handlers.verify_quote({
-          args: { decision_id: id, text: "Soud návrh zamítl" },
+          args: mcpToolArgs(
+            mcpToolDefinition(VERIFY_QUOTE_TOOL_SET, "verify_quote"),
+            { decision_id: id, text: "Soud návrh zamítl" },
+          ),
           context: asTestRaw<ToolContext>({ testDependencies }),
         });
         if ("egress" in response || response.status !== "success") {

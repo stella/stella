@@ -54,7 +54,7 @@ const ANONYMIZED_FIELD_MISSING_FALLBACK = "[REDACTED]";
  * touches one. MCP is a programmatic API surface for authenticated,
  * tenant-scoped callers (OAuth/machine-API-key external clients, and the chat
  * registry adapter in default mode) that need real ids back to make follow-up
- * calls (e.g. `read_document({ entity_id })`); redacting them would break the
+ * calls (e.g. `read_document({ document_id })`); redacting them would break the
  * surface's basic usability. Which ids a caller can even see is enforced
  * upstream, by each handler's own workspace-scoped query and
  * `AuthorizedMcpRequestContext.accessibleWorkspaceIdSet` (`workspace-access-boundary.ts`),

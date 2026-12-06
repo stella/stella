@@ -1,3 +1,5 @@
+// parser-output-unchanged: Domino readers preserve the accepted listing and document parsers while holding rows on unread pages.
+// parser-output-unchanged: [cz-ns] Empty-view refusal preserves accepted listing rows.
 // parser-output-unchanged: [cz-ns] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -17,14 +19,21 @@ import { panic, Result } from "better-result";
 
 import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
-import { validatePublisherPage } from "@stll/case-law-adapters/publisher-page";
+import {
+  inspectPublisherJson,
+  PublisherPageError,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+  validatePublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
 import {
   readBodyText,
+  readPageResponseText,
   readPublisher,
-  readPublisherText,
   unreadPublisherError,
   type UnreadPublisherOutcome,
 } from "@stll/case-law-adapters/publisher-read";
+import { publisherTarget } from "@stll/case-law-adapters/publisher-target";
 import {
   adapterCatch,
   isNullishArrayOf,
@@ -73,7 +82,15 @@ import type {
   StoredRawRecaptureOutcome,
   StoredRawReparseInput,
   StoredRawReparseOutcome,
+  SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  isHeldRefusalDueForCanary,
+  orderedDocumentFailure,
+  type OrderedDocumentHold,
+  type OrderedDocumentHoldState,
+  orderedDocumentHoldState,
+} from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { parseNsDecisionHtml } from "@stll/case-law-parsers/cz-ns";
@@ -483,12 +500,13 @@ const BODY_START_MARKERS = [
 ];
 const BODY_END_MARKER = "Citace rozhodnutí";
 
+const CZ_NS_DECISION_TEXT_RE =
+  /<font[^>]*face="Times New Roman"[^>]*>(?:[\s\S]*?)<\/font>/giu;
+
 /** Extract decision fulltext from the detail page body. */
 const extractFulltext = (html: string): string | undefined => {
   // Decision text is in <font face="Times New Roman"> tags
-  const parts = html.match(
-    /<font[^>]*face="Times New Roman"[^>]*>(?:[\s\S]*?)<\/font>/giu,
-  );
+  const parts = html.match(CZ_NS_DECISION_TEXT_RE);
   if (!parts || parts.length === 0) {
     return undefined;
   }
@@ -665,6 +683,15 @@ type CzNsBuildResult =
  * reconciliation parked comes back from JSONB with its keys reordered, and the
  * same row must store the same bytes whichever path built it.
  */
+const checkedDocumentError = (
+  read: UnreadPublisherOutcome,
+): PublisherPageError | undefined =>
+  read.type === "unavailable" &&
+  read.cause.kind === "thrown" &&
+  read.cause.error instanceof PublisherPageError
+    ? read.cause.error
+    : undefined;
+
 const storedListingRow = ({
   unid,
   caseNumber,
@@ -828,7 +855,6 @@ const buildCzNsDecisionFromPages = ({
 export const buildCzNsDecision = async (
   row: CzNsListingRow,
   signal?: AbortSignal,
-  requestOrder: "parallel" | "sequential" = "parallel",
 ): Promise<CzNsBuildResult> => {
   const fields = czNsIdentityFields(row);
   if (fields === null) {
@@ -839,38 +865,58 @@ export const buildCzNsDecision = async (
   const webUrl = `${BASE_URL}/WebSearch/${unid}?openDocument`;
   const printUrl = `${BASE_URL}/WebPrint/${unid}?openDocument`;
 
-  const readDetail = async () =>
-    await readPublisherText(webUrl, {
+  const context = { adapterKey: ADAPTER_KEYS.CZ_NS, cursor: null };
+  const readDocument = async (
+    url: string,
+    expected: (body: string) => boolean,
+  ) => {
+    const target = publisherTarget(context.adapterKey, url);
+    if (target.isErr()) {
+      return {
+        type: "unavailable",
+        cause: { kind: "thrown", error: target.error },
+      } as const;
+    }
+    const response = await readPublisher(target.value, {
       fetchStage: "document",
-      adapterKey: ADAPTER_KEYS.CZ_NS,
+      ...context,
       signal,
       headers: COMMON_HEADERS,
       timeoutMs: ADAPTER_TIMEOUT.REQUEST,
       refusalScope: "document",
     });
-  const readPrint = async () =>
-    await readPublisherText(printUrl, {
-      fetchStage: "document",
-      adapterKey: ADAPTER_KEYS.CZ_NS,
-      signal,
-      headers: COMMON_HEADERS,
-      timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+    const read =
+      response.type === "present"
+        ? await readPageResponseText(response.value, signal)
+        : response;
+    if (read.type !== "present") {
+      return read;
+    }
+    const checked = readPublisherTextPage<string>({
+      ...context,
+      ...read.value,
       refusalScope: "document",
+      inspect: (body) =>
+        expected(body)
+          ? Result.ok(body)
+          : Result.err({ type: "expected-content-missing" }),
+      isEmpty: () => false,
     });
-  // Recovery serializes the pair; the standing crawl retains its read order.
-  const [detail, print] =
-    requestOrder === "sequential"
-      ? await (async () => {
-          const selectedDetail = await readDetail();
-          return [
-            selectedDetail,
-            selectedDetail.type === "present"
-              ? await readPrint()
-              : selectedDetail,
-          ] as const;
-        })()
-      : await Promise.all([readDetail(), readPrint()]);
-
+    const settled = await settleCheckedPublisherPage(checked, context, signal);
+    return settled.isOk()
+      ? ({ type: "present", value: settled.value } as const)
+      : ({
+          type: "unavailable",
+          cause: { kind: "thrown", error: settled.error },
+        } as const);
+  };
+  const detail = await readDocument(
+    webUrl,
+    (html) =>
+      Object.keys(parseDetailLabels(html)).length > 0 ||
+      statedDetailDocket(html) !== undefined ||
+      html.search(CZ_NS_DECISION_TEXT_RE) >= 0,
+  );
   switch (detail.type) {
     case "present":
       break;
@@ -895,6 +941,12 @@ export const buildCzNsDecision = async (
       : { type: "built", decision };
   };
 
+  const print = await readDocument(
+    printUrl,
+    (html) =>
+      CZ_NS_PRINT_TABLE_RE.test(html) ||
+      html.search(CZ_NS_DECISION_TEXT_RE) >= 0,
+  );
   switch (print.type) {
     case "present":
       return buildFromPages(print.value);
@@ -1389,7 +1441,7 @@ const readCzNsSearchListing = async ({
     `&SearchOrder=${SEARCH_ORDER_VIEW}` +
     `&Start=1&Count=${CZ_NS_LISTING_WINDOW}`;
 
-  const listing = await readPublisherText(url, {
+  const response = await readPublisher(url, {
     fetchStage: "listing",
     adapterKey: ADAPTER_KEYS.CZ_NS,
     signal,
@@ -1397,6 +1449,10 @@ const readCzNsSearchListing = async ({
     timeoutMs: ADAPTER_TIMEOUT.REQUEST,
     refusalScope: "source",
   });
+  const listing =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
   if (listing.type !== "present") {
     throw unreadPublisherError({
       outcome: listing,
@@ -1406,59 +1462,71 @@ const readCzNsSearchListing = async ({
     });
   }
 
-  const html = listing.value;
-  const rows = parseListingRows(html);
+  const context = { adapterKey: ADAPTER_KEYS.CZ_NS, cursor: label };
+  const page = await settleCheckedPublisherPage(
+    readPublisherTextPage<CzNsSearchListing>({
+      ...context,
+      ...listing.value,
+      refusalScope: "source",
+      isEmpty: (result) => result.rows.length === 0,
+      inspect: (html) => {
+        const rows = parseListingRows(html);
 
-  if (rows.length === 0) {
-    if (html.includes(LISTING_EMPTY_MARKER)) {
-      return { rows: [], publisherCount: undefined };
-    }
-    throw new AdapterFetchError({
-      message: `CZ Supreme Court listing for ${label} stated neither results nor emptiness`,
-      adapterKey: ADAPTER_KEYS.CZ_NS,
-      cursor: label,
-    });
+        if (rows.length === 0) {
+          if (html.includes(LISTING_EMPTY_MARKER)) {
+            return Result.ok({ rows: [], publisherCount: undefined });
+          }
+          return Result.err({
+            type: "expected-content-missing",
+            message: `CZ Supreme Court listing for ${label} stated neither results nor emptiness`,
+          });
+        }
+
+        // This count is the day's true size, printed only when it exceeds what the
+        // publisher will serve. Any disagreement with the rows carried is refused,
+        // in both directions: above, the window truncated the day; below, the body
+        // contradicts itself and its rows are not the day it counted. Neither is a
+        // listing this walk may bank as a whole slice.
+        const matched = parseListingCount(html, LISTING_COUNT_PATTERN.MATCHED);
+        if (matched !== undefined && matched !== rows.length) {
+          return Result.err({
+            type: "expected-content-invalid",
+            message: `CZ Supreme Court listing for ${label} counts ${matched} decisions and carries ${rows.length}, against the ${CZ_NS_LISTING_WINDOW} one search addresses`,
+          });
+        }
+
+        // The publisher counts the rows it is about to print, so its number and the
+        // rows parsed out of the same body have to agree. Where they do not, the
+        // listing is not the one this parser reads and its shortfall is not a fact
+        // about the day. It omits the count for a lone hit and only for a lone hit,
+        // so several rows under no count are the same disagreement stated by
+        // absence — which is how a change to this markup surfaces as an error
+        // rather than as a day that quietly lost most of its decisions.
+        const shown = parseListingCount(html, LISTING_COUNT_PATTERN.SHOWN);
+        if (shown === undefined ? rows.length > 1 : shown !== rows.length) {
+          return Result.err({
+            type: "expected-content-invalid",
+            message: `CZ Supreme Court listing for ${label} states ${shown ?? "no"} decisions and carries ${rows.length}`,
+          });
+        }
+
+        if (rows.length >= CZ_NS_LISTING_WINDOW) {
+          return Result.err({
+            type: "expected-content-invalid",
+            message: `CZ Supreme Court listing for ${label} filled the ${CZ_NS_LISTING_WINDOW} a search addresses`,
+          });
+        }
+
+        return Result.ok({ rows, publisherCount: matched ?? shown });
+      },
+    }),
+    context,
+    signal,
+  );
+  if (page.isErr()) {
+    throw page.error;
   }
-
-  // This count is the day's true size, printed only when it exceeds what the
-  // publisher will serve. Any disagreement with the rows carried is refused,
-  // in both directions: above, the window truncated the day; below, the body
-  // contradicts itself and its rows are not the day it counted. Neither is a
-  // listing this walk may bank as a whole slice.
-  const matched = parseListingCount(html, LISTING_COUNT_PATTERN.MATCHED);
-  if (matched !== undefined && matched !== rows.length) {
-    throw new AdapterFetchError({
-      message: `CZ Supreme Court listing for ${label} counts ${matched} decisions and carries ${rows.length}, against the ${CZ_NS_LISTING_WINDOW} one search addresses`,
-      adapterKey: ADAPTER_KEYS.CZ_NS,
-      cursor: label,
-    });
-  }
-
-  // The publisher counts the rows it is about to print, so its number and the
-  // rows parsed out of the same body have to agree. Where they do not, the
-  // listing is not the one this parser reads and its shortfall is not a fact
-  // about the day. It omits the count for a lone hit and only for a lone hit,
-  // so several rows under no count are the same disagreement stated by
-  // absence — which is how a change to this markup surfaces as an error
-  // rather than as a day that quietly lost most of its decisions.
-  const shown = parseListingCount(html, LISTING_COUNT_PATTERN.SHOWN);
-  if (shown === undefined ? rows.length > 1 : shown !== rows.length) {
-    throw new AdapterFetchError({
-      message: `CZ Supreme Court listing for ${label} states ${shown ?? "no"} decisions and carries ${rows.length}`,
-      adapterKey: ADAPTER_KEYS.CZ_NS,
-      cursor: label,
-    });
-  }
-
-  if (rows.length >= CZ_NS_LISTING_WINDOW) {
-    throw new AdapterFetchError({
-      message: `CZ Supreme Court listing for ${label} filled the ${CZ_NS_LISTING_WINDOW} a search addresses`,
-      adapterKey: ADAPTER_KEYS.CZ_NS,
-      cursor: label,
-    });
-  }
-
-  return { rows, publisherCount: matched ?? shown };
+  return page.value;
 };
 
 const listingPage = ({
@@ -1513,11 +1581,16 @@ const buildCzNsFromPayload = async (
       return { type: "built", decision: built.decision };
     case "unkeyable":
       return { type: "unkeyable" };
-    case "detail-unavailable":
+    case "detail-unavailable": {
+      const checkedError = checkedDocumentError(built.read);
+      if (checkedError !== undefined) {
+        throw checkedError;
+      }
       // The status the crawl logs is dropped, not the distinction: the loop
       // parks this item and widens its schedule, and never writes a row that
       // would make the identity held while its document stayed unread.
       return { type: "detail-unavailable" };
+    }
     default: {
       built satisfies never;
       return panic(`Unhandled cz-ns build result: ${JSON.stringify(built)}`);
@@ -1783,6 +1856,222 @@ const recaptureCzNsStoredRaw = ({
       };
 };
 
+type CollectCzNsPageOptions = {
+  entries: ReturnType<typeof normalizeViewEntries>;
+  cursor: string | null;
+  start: number;
+  prior: OrderedDocumentHoldState | undefined;
+  sourceUrl: string;
+  signal: AbortSignal | undefined;
+};
+
+const collectCzNsPage = async ({
+  entries,
+  cursor,
+  start,
+  prior,
+  sourceUrl,
+  signal,
+}: CollectCzNsPageOptions): Promise<SyncPage> => {
+  const decisions: IngestionResult[] = [];
+  let refused = 0;
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries.at(i);
+    if (!isDominoViewEntry(entry)) {
+      refused += 1;
+      getIngestionDiagnosticsSink().observeFailure(
+        classifyFailure(
+          new AdapterFetchError({
+            adapterKey: ADAPTER_KEYS.CZ_NS,
+            cursor,
+            message: "invalid-listing-member",
+          }),
+          "upstream_unavailable",
+        ),
+        {
+          event: "case_law.ingestion.item_build_failed",
+          ctx: {
+            adapterKey: ADAPTER_KEYS.CZ_NS,
+            documentId: String(start + i),
+          },
+        },
+      );
+      continue;
+    }
+    const unid = entry["@unid"] ?? "";
+    const caseNumber = entryField(entry, "znacka") ?? "";
+
+    const row = { caseNumber, unid };
+    const listing = () => {
+      const listed = buildCzNsDecisionFromPages({
+        row,
+        webHtml: "",
+        printHtml: "",
+      });
+      return listed === null ? null : { ...listed, isListingOnly: true };
+    };
+    const refusedAtRow = refused;
+    const heldPage = (hold: OrderedDocumentHold) => ({
+      decisions,
+      itemBuildFailures: {
+        type: "item_build_failed" as const,
+        count: refusedAtRow,
+      },
+      publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+      unreadItemsHoldCursor: String(start + i),
+      nextCursor: String(start + i),
+      sourceUrl,
+      orderedDocumentHold: {
+        ...hold,
+        resumeCursor: String(start + i + 1),
+      },
+    });
+    if (prior?.documentId === unid) {
+      const listed = listing();
+      if (
+        listed !== null &&
+        isHeldRefusalDueForCanary(
+          prior,
+          listed,
+          Temporal.Now.instant().epochMilliseconds,
+        )
+      ) {
+        return heldPage({ listing: listed, state: prior });
+      }
+    }
+    try {
+      const attempted = await buildPlainTextItem({
+        decisionOf: (value) => {
+          switch (value.type) {
+            case "built":
+              return value.decision;
+            case "unkeyable":
+            case "detail-unavailable":
+              return undefined;
+            default:
+              value satisfies never;
+              return panic("Unhandled source build outcome");
+          }
+        },
+        adapterKey: ADAPTER_KEYS.CZ_NS,
+
+        rawListing: JSON.stringify(entry),
+        build: async () => await buildCzNsDecision(row, signal),
+      });
+      if (attempted.type === "item_build_failed") {
+        refused++;
+        decisions.push(attempted.decision);
+        continue;
+      }
+      const built = attempted.value;
+
+      switch (built.type) {
+        case "built": {
+          decisions.push(built.decision);
+          break;
+        }
+        case "detail-unavailable": {
+          const checkedError = checkedDocumentError(built.read);
+          if (checkedError !== undefined) {
+            const listed = listing();
+            const hold =
+              listed === null
+                ? undefined
+                : orderedDocumentFailure({
+                    prior,
+                    listing: listed,
+                    error: checkedError,
+                  });
+            if (hold === undefined) {
+              throw checkedError;
+            }
+            return heldPage(hold);
+          }
+          // Nothing is stored, so the identity is not held and the
+          // reconciliation's walk of its day builds the entry.
+          refused += 1;
+          const error = unreadPublisherError({
+            outcome: built.read,
+            message: `CZ Supreme Court ${built.page} page unread`,
+            adapterKey: ADAPTER_KEYS.CZ_NS,
+            cursor,
+          });
+          getIngestionDiagnosticsSink().observeFailure(
+            classifyFailure(error, "upstream_unavailable"),
+            {
+              event: "case_law.ingestion.detail_fetch_failed",
+              ctx: { adapterKey: ADAPTER_KEYS.CZ_NS, documentId: unid },
+            },
+          );
+          break;
+        }
+        case "unkeyable": {
+          refused += 1;
+          getIngestionDiagnosticsSink().observeFailure(
+            classifyFailure(
+              new AdapterFetchError({
+                adapterKey: ADAPTER_KEYS.CZ_NS,
+                cursor,
+                message: "unkeyable-listing-member",
+              }),
+              "upstream_unavailable",
+            ),
+            {
+              event: "case_law.ingestion.item_build_failed",
+              ctx: {
+                adapterKey: ADAPTER_KEYS.CZ_NS,
+                documentId: String(start + i),
+              },
+            },
+          );
+          break;
+        }
+        default: {
+          built satisfies never;
+          return panic(
+            `Unhandled cz-ns build result: ${JSON.stringify(built)}`,
+          );
+        }
+      }
+    } catch (error) {
+      if (
+        error instanceof DOMException &&
+        (error.name === "AbortError" ||
+          (error.name === "TimeoutError" && signal?.aborted))
+      ) {
+        return {
+          decisions,
+          itemBuildFailures: { type: "item_build_failed", count: refused },
+          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+          nextCursor: String(start + i),
+          sourceUrl,
+        };
+      }
+      throw error;
+    }
+  }
+
+  // Exhausted or not, the cursor stops where the view stopped. Parking
+  // a page back instead re-read the same forty entries every cycle and
+  // spent two detail requests on each of them — eighty requests an hour
+  // for decisions already held — and it bought nothing: this view is
+  // ordered by document id, so what the court adds lands after the
+  // cursor, not behind it. A record that does land behind it is the
+  // reconciliation ledger's to find, which lists a date in one request.
+  //
+  // Never null — that restarts the full scan from position 1.
+  const nextCursor = String(start + entries.length);
+
+  return {
+    decisions,
+    publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+    nextCursor,
+    sourceUrl,
+    itemBuildFailures: { type: "item_build_failed", count: refused },
+  };
+};
+
 export const czNsAdapter = defineSourceAdapter({
   documentStage: "inline",
   buildStoredDocument: async ({ stored, signal }) => {
@@ -1805,7 +2094,7 @@ export const czNsAdapter = defineSourceAdapter({
           "Stored NS listing does not name the complete selected identity",
       };
     }
-    const outcome = await buildCzNsDecision(read.listing, signal, "sequential");
+    const outcome = await buildCzNsDecision(read.listing, signal);
     if (outcome.type === "built" && outcome.decision.sourceRaw !== undefined) {
       const fresh = decodeSourceRawEnvelope(outcome.decision.sourceRaw);
       const detail = fresh?.[CZ_NS_RAW_PART.DETAIL];
@@ -1848,6 +2137,7 @@ export const czNsAdapter = defineSourceAdapter({
    */
   reconciliation: {
     // Publisher identity and content fields exclude listing position, query decoration, and repair aliases.
+    heldRequiresDetail: true,
     revisionOf: (payload) =>
       isRecord(payload)
         ? {
@@ -1856,6 +2146,8 @@ export const czNsAdapter = defineSourceAdapter({
             additionalCaseNumbers: payload["additionalCaseNumbers"],
           }
         : null,
+    identityOfStoredListing: (listing) =>
+      isCzNsListingRow(listing) ? czNsIdentityFields(listing)?.unid : undefined,
     firstSlice: CZ_NS_FIRST_SLICE,
     ...czNsDaySlices.walk,
     tipWindowDays: CZ_NS_TIP_WINDOW_DAYS,
@@ -1892,35 +2184,46 @@ export const czNsAdapter = defineSourceAdapter({
           : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
       }
 
-      const text = await readBodyText(read, signal);
+      const text = await readPageResponseText(read.value, signal);
       if (text.type !== "present") {
         return sourceTotalProbeFailed(
           SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
         );
       }
-      const json: unknown = JSON.parse(text.value);
-      if (!isDominoViewResponse(json)) {
-        return sourceTotalProbeFailed(
-          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-        );
-      }
-      const raw = json["@toplevelentries"];
-      if (!raw) {
-        return sourceTotalProbeFailed(
-          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-        );
-      }
-
-      return sourceTotalRead(Number.parseInt(raw, 10));
+      const context = { adapterKey: ADAPTER_KEYS.CZ_NS, cursor: null };
+      const count = await settleCheckedPublisherPage(
+        readPublisherTextPage<string>({
+          ...context,
+          ...text.value,
+          refusalScope: "source",
+          isEmpty: (raw) => raw === "0",
+          inspect: (body) =>
+            inspectPublisherJson(body, (json) =>
+              isDominoViewResponse(json)
+                ? json["@toplevelentries"] || null
+                : null,
+            ),
+        }),
+        context,
+        signal,
+      );
+      return count.isOk()
+        ? sourceTotalRead(Number.parseInt(count.value, 10))
+        : sourceTotalProbeFailed(
+            count.error.stopKind === "publisher_refusal"
+              ? SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS
+              : SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          );
     } catch (error) {
       return { type: "probe-failed", errorTag: errorTag(error) };
     }
   },
 
-  async fetchPage(cursor, _config, signal) {
+  async fetchPage(cursor, config, signal) {
     return await Result.tryPromise({
       try: async () => {
         const start = cursor ? Number.parseInt(cursor, 10) : 1;
+        const prior = orderedDocumentHoldState(config);
 
         const listPage = await readCzNsListPage({ start, signal, cursor });
 
@@ -1929,6 +2232,10 @@ export const czNsAdapter = defineSourceAdapter({
           cursor,
           headers: listPage.headers,
           body: listPage.body,
+          isEmpty: (value) =>
+            isDominoViewResponse(value) &&
+            (/^0+$/u.test(value["@toplevelentries"] ?? "") ||
+              !normalizeViewEntries(value.viewentry).some(isDominoViewEntry)),
           expectation: {
             kind: "json",
             minBytes: 2,
@@ -1954,169 +2261,14 @@ export const czNsAdapter = defineSourceAdapter({
         }
         const entries = normalizeViewEntries(json.viewentry);
 
-        const decisions: IngestionResult[] = [];
-        let refused = 0;
-
-        for (let i = 0; i < entries.length; i++) {
-          const entry = entries.at(i);
-          if (!isDominoViewEntry(entry)) {
-            refused += 1;
-            getIngestionDiagnosticsSink().observeFailure(
-              classifyFailure(
-                new AdapterFetchError({
-                  adapterKey: ADAPTER_KEYS.CZ_NS,
-                  cursor,
-                  message: "invalid-listing-member",
-                }),
-                "upstream_unavailable",
-              ),
-              {
-                event: "case_law.ingestion.item_build_failed",
-                ctx: {
-                  adapterKey: ADAPTER_KEYS.CZ_NS,
-                  documentId: String(start + i),
-                },
-              },
-            );
-            continue;
-          }
-          const unid = entry["@unid"] ?? "";
-          const caseNumber = entryField(entry, "znacka") ?? "";
-
-          try {
-            const attempted = await buildPlainTextItem({
-              decisionOf: (value) => {
-                switch (value.type) {
-                  case "built":
-                    return value.decision;
-                  case "unkeyable":
-                  case "detail-unavailable":
-                    return undefined;
-                  default:
-                    value satisfies never;
-                    return panic("Unhandled source build outcome");
-                }
-              },
-              adapterKey: ADAPTER_KEYS.CZ_NS,
-
-              rawListing: JSON.stringify(entry),
-              build: async () =>
-                await buildCzNsDecision({ caseNumber, unid }, signal),
-            });
-            if (attempted.type === "item_build_failed") {
-              refused++;
-              decisions.push(attempted.decision);
-              continue;
-            }
-            const built = attempted.value;
-
-            switch (built.type) {
-              case "built": {
-                decisions.push(built.decision);
-                break;
-              }
-              case "detail-unavailable": {
-                // Nothing is stored, so the identity is not held and the
-                // reconciliation's walk of its day builds the entry.
-                refused += 1;
-                const error = unreadPublisherError({
-                  outcome: built.read,
-                  message: `CZ Supreme Court ${built.page} page unread`,
-                  adapterKey: ADAPTER_KEYS.CZ_NS,
-                  cursor,
-                });
-                getIngestionDiagnosticsSink().observeFailure(
-                  classifyFailure(error, "upstream_unavailable"),
-                  {
-                    event: "case_law.ingestion.detail_fetch_failed",
-                    ctx: { adapterKey: ADAPTER_KEYS.CZ_NS, documentId: unid },
-                  },
-                );
-                break;
-              }
-              case "unkeyable": {
-                refused += 1;
-                getIngestionDiagnosticsSink().observeFailure(
-                  classifyFailure(
-                    new AdapterFetchError({
-                      adapterKey: ADAPTER_KEYS.CZ_NS,
-                      cursor,
-                      message: "unkeyable-listing-member",
-                    }),
-                    "upstream_unavailable",
-                  ),
-                  {
-                    event: "case_law.ingestion.item_build_failed",
-                    ctx: {
-                      adapterKey: ADAPTER_KEYS.CZ_NS,
-                      documentId: String(start + i),
-                    },
-                  },
-                );
-                break;
-              }
-              default: {
-                built satisfies never;
-                return panic(
-                  `Unhandled cz-ns build result: ${JSON.stringify(built)}`,
-                );
-              }
-            }
-          } catch (error) {
-            // Caller cancelled: return partial results
-            if (error instanceof DOMException && error.name === "AbortError") {
-              return {
-                decisions,
-                itemBuildFailures: {
-                  type: "item_build_failed",
-                  count: refused,
-                },
-                publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-                nextCursor: String(start + i),
-                sourceUrl: listPage.url,
-              };
-            }
-            // Page-level signal fired: return partial results. A per-entry
-            // timeout is not thrown: the read reports it as unavailable and
-            // the entry is disposed of as a page that did not come back.
-            if (
-              error instanceof DOMException &&
-              error.name === "TimeoutError" &&
-              signal?.aborted
-            ) {
-              return {
-                decisions,
-                itemBuildFailures: {
-                  type: "item_build_failed",
-                  count: refused,
-                },
-                publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-                nextCursor: String(start + i),
-                sourceUrl: listPage.url,
-              };
-            }
-            throw error;
-          }
-        }
-
-        // Exhausted or not, the cursor stops where the view stopped. Parking
-        // a page back instead re-read the same forty entries every cycle and
-        // spent two detail requests on each of them — eighty requests an hour
-        // for decisions already held — and it bought nothing: this view is
-        // ordered by document id, so what the court adds lands after the
-        // cursor, not behind it. A record that does land behind it is the
-        // reconciliation ledger's to find, which lists a date in one request.
-        //
-        // Never null — that restarts the full scan from position 1.
-        const nextCursor = String(start + entries.length);
-
-        return {
-          decisions,
-          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-          nextCursor,
+        return await collectCzNsPage({
+          entries,
+          cursor,
+          start,
+          prior,
           sourceUrl: listPage.url,
-          itemBuildFailures: { type: "item_build_failed", count: refused },
-        };
+          signal,
+        });
       },
       catch: adapterCatch(ADAPTER_KEYS.CZ_NS, cursor),
     });

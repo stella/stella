@@ -1,6 +1,8 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { SQL } from "bun";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { getColumns, isSQLWrapper } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 import {
   DECISION_TEXT_ABSENCE_METADATA_KEY,
@@ -13,6 +15,8 @@ import {
   DECISION_DOCUMENT_ROLE,
   DECISION_DOCUMENT_ROLE_METADATA_KEY,
 } from "@stll/api-contract/decision-document-role";
+import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
+import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/document-stage-observation";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -38,6 +42,7 @@ import {
 } from "@stll/legal-atlas/document-fetch-diagnostics";
 import {
   CYCLE_HALT_REASON,
+  CYCLE_OUTCOME,
   INGESTION_STOP_KIND,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { createSha256 } from "@stll/sha256/node";
@@ -47,8 +52,10 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
+  caseLawFailureEvidenceRetryRecords,
   caseLawIngestionFailures,
   caseLawSources,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
@@ -95,6 +102,7 @@ import type { ObservedDocket } from "@/api/lib/legal-search/ingestion-normalizat
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -929,6 +937,9 @@ describe("runIngestionPipeline — database timeouts", () => {
 
 describe("runIngestionPipeline — failure records", () => {
   type FailureRow = typeof caseLawIngestionFailures.$inferInsert;
+  type RetryRecordInsert =
+    typeof caseLawFailureEvidenceRetryRecords.$inferInsert;
+  type RetryRecord = typeof caseLawFailureEvidenceRetryRecords.$inferSelect;
 
   /**
    * Reject the third database call to simulate a decision failure after its
@@ -942,8 +953,19 @@ describe("runIngestionPipeline — failure records", () => {
     const state: {
       persistedCursor: string | null | undefined;
       insertedRows: FailureRow[];
+      auditCounts: (typeof systemAuditRuns.$inferInsert.counts)[];
       decisionWrites: number;
-    } = { persistedCursor: undefined, insertedRows: [], decisionWrites: 0 };
+    } = {
+      persistedCursor: undefined,
+      insertedRows: [],
+      auditCounts: [],
+      decisionWrites: 0,
+    };
+    let retryRecord: RetryRecord | undefined;
+    const retryRecordValues = new Map<string, unknown>();
+    const retryRecordColumns = new Map(
+      Object.entries(getColumns(caseLawFailureEvidenceRetryRecords)),
+    );
     let calls = 0;
     const scopedDb: ScopedDb = async (callback) => {
       calls++;
@@ -969,7 +991,14 @@ describe("runIngestionPipeline — failure records", () => {
                 : // oxlint-disable-next-line typescript/promise-function-async -- returns awaitable rows with for/limit chains; async would discard those methods
                   () =>
                     Object.assign(Promise.resolve([]), {
-                      for: () => ({ limit: async () => [] }),
+                      for: () => ({
+                        limit: async () =>
+                          table === caseLawFailureEvidenceRetryRecords &&
+                          retryRecord !== undefined
+                            ? [retryRecord]
+                            : [],
+                      }),
+                      orderBy: () => ({ limit: async () => [] }),
                       limit: async () =>
                         table === caseLawSources &&
                         typeof selection === "object" &&
@@ -982,7 +1011,12 @@ describe("runIngestionPipeline — failure records", () => {
         }),
         insert: (table: unknown) => ({
           // oxlint-disable-next-line typescript/promise-function-async -- returns awaitable rows with conflict chains; async would discard those methods
-          values: (rows: FailureRow[]) => {
+          values: (
+            rows:
+              | FailureRow[]
+              | RetryRecordInsert
+              | typeof systemAuditRuns.$inferInsert,
+          ) => {
             if (table === caseLawDecisions) {
               state.decisionWrites++;
               throw new Error("unexpected decision write");
@@ -990,38 +1024,101 @@ describe("runIngestionPipeline — failure records", () => {
             if (insertError !== null) {
               throw insertError;
             }
-            if (table === caseLawIngestionFailures) {
+            if (table === caseLawIngestionFailures && Array.isArray(rows)) {
               state.insertedRows.push(...rows);
             }
+            if (
+              table === systemAuditRuns &&
+              !Array.isArray(rows) &&
+              "counts" in rows
+            ) {
+              state.auditCounts.push(rows.counts);
+            }
+            const initializeRetryRecord =
+              table === caseLawFailureEvidenceRetryRecords &&
+              retryRecord === undefined;
+            if (
+              initializeRetryRecord &&
+              !Array.isArray(rows) &&
+              "recordKey" in rows
+            ) {
+              retryRecord ??= {
+                sourceId: rows.sourceId,
+                recordKey: rows.recordKey,
+                observationOrder: rows.observationOrder,
+                payloadHash: rows.payloadHash ?? null,
+                totalAttempts: rows.totalAttempts ?? 0,
+                payloadResets: rows.payloadResets ?? 0,
+                holdReason: rows.holdReason ?? null,
+              };
+              for (const [key, value] of Object.entries(retryRecord)) {
+                const column = retryRecordColumns.get(key);
+                if (column === undefined) {
+                  panic("Expected a retry record column");
+                }
+                retryRecordValues.set(
+                  key,
+                  value === null ? null : column.mapToDriverValue(value),
+                );
+              }
+            }
             return Object.assign(Promise.resolve([]), {
-              onConflictDoNothing: async () => [],
+              onConflictDoNothing: () => ({
+                returning: async () =>
+                  initializeRetryRecord && retryRecord !== undefined
+                    ? [{ key: retryRecord.recordKey }]
+                    : [],
+              }),
               onConflictDoUpdate: async () => [],
             });
           },
         }),
         execute: async () => await Promise.resolve([]),
         update: (table: unknown) => ({
-          set: (values: { syncCursor?: string | null }) => {
+          set: (
+            values: { syncCursor?: string | null } & Record<string, unknown>,
+          ) => {
             if (table === caseLawDecisions) {
               state.decisionWrites++;
             }
             if (table === caseLawSources) {
               state.persistedCursor = values.syncCursor;
             }
+            let retryRecordChanged = false;
+            if (table === caseLawFailureEvidenceRetryRecords) {
+              for (const [key, expression] of Object.entries(values)) {
+                if (!isSQLWrapper(expression)) {
+                  panic("Expected a retry record replay-write expression");
+                }
+                const rendered = new PgDialect().sqlToQuery(
+                  expression.getSQL(),
+                );
+                expect(rendered.sql).toBe("$1");
+                expect(rendered.params).toHaveLength(1);
+                const value: unknown = rendered.params.at(0);
+                retryRecordChanged ||= retryRecordValues.get(key) !== value;
+                retryRecordValues.set(key, value);
+              }
+            }
 
             return {
               where: () => ({
-                returning: async () => [
-                  { cursor: values.syncCursor ?? null, order: 1n },
-                ],
+                returning: async () => {
+                  if (table !== caseLawFailureEvidenceRetryRecords) {
+                    return [{ cursor: values.syncCursor ?? null, order: 1n }];
+                  }
+                  return retryRecordChanged && retryRecord !== undefined
+                    ? [{ key: retryRecord.recordKey }]
+                    : [];
+                },
               }),
             };
           },
         }),
       };
 
-      // SAFETY: this fake implements identity and polarity reads, failure-record
-      // inserts and cursor updates; a decision insert fails explicitly.
+      // SAFETY: this fake implements identity, polarity, and retry-record reads,
+      // failure-record inserts, and cursor updates. A decision insert fails explicitly.
       return await callback(asTestRaw<Transaction>(tx));
     };
     return { scopedDb, state };
@@ -1219,6 +1316,7 @@ describe("runIngestionPipeline — failure records", () => {
     expect(row?.caseNumber).toBe(caseNumber.slice(0, 256));
     expect(row?.language).toBe("sk-SK-x-");
     expect(row?.errorMessage).toContain("decision rejectedat byte 12");
+    expect(state.auditCounts).toEqual([{ initialized: 1, updated: 0 }]);
     expect(result.skipped).toBe(1);
     expect(result.haltReason).toBeNull();
     expect(result.nextCursor).toBe("cursor-2");
@@ -1545,10 +1643,81 @@ describe("runIngestionPipeline — document observer failures", () => {
 });
 
 describe("runIngestionPipeline — cycle deadline", () => {
-  for (const stopKind of [
-    "source_unreachable",
-    "publisher_refusal",
-    "adapter_error",
+  test("commits a deferred checkpoint after one page despite spare cycle capacity", async () => {
+    const source = caseLawSourceRow({ name: "Deferred source" });
+    const fetches: (string | null)[] = [];
+    const checkpoints: (string | null | undefined)[] = [];
+    czNsAdapter.fetchPage = async (cursor) => {
+      fetches.push(cursor);
+      return Result.ok({
+        decisions: [],
+        publisherRequest: PUBLISHER_REQUEST.FAILED,
+        nextCursor: "retry-cursor",
+        holdCheckpoint: { stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR },
+      });
+    };
+    const result = await runIngestionPipeline({
+      source,
+      sourceLease: testSourceLease(source),
+      acquireStoredTotalAdmission: async () => "held",
+      scopedDb: cursorOnlyDb((cursor) => {
+        checkpoints.push(cursor);
+      }),
+      maxPages: 3,
+    });
+    expect(fetches).toEqual([source.syncCursor]);
+    expect(checkpoints).toEqual(["retry-cursor"]);
+    expect(result).toMatchObject({
+      outcome: CYCLE_OUTCOME.COMPLETED,
+      pagesProcessed: 0,
+      nextCursor: "retry-cursor",
+      haltReason: null,
+      holdCheckpoint: {
+        cursorBefore: source.syncCursor,
+        stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+      },
+    });
+  });
+
+  test("records the publisher deadline when a settled prefix is checkpointed", async () => {
+    const source = caseLawSourceRow({ name: "Publisher cooldown" });
+    const cooldownUntil = "2026-12-07T12:00:00.000Z";
+    const reason = `Publisher refusal holds the session until ${cooldownUntil} (Retry-After: 259200)`;
+    czNsAdapter.fetchPage = async () =>
+      Result.ok({
+        decisions: [],
+        publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+        nextCursor: "before-refused-row",
+        holdCheckpoint: {
+          stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+          reason,
+          cooldownUntil,
+        },
+      });
+    let persistedCursor: string | null | undefined;
+    const result = await runIngestionPipeline({
+      source,
+      sourceLease: testSourceLease(source),
+      acquireStoredTotalAdmission: async () => "held",
+      scopedDb: cursorOnlyDb((cursor) => {
+        persistedCursor = cursor;
+      }),
+      maxPages: 3,
+    });
+    expect(result).toMatchObject({
+      outcome: CYCLE_OUTCOME.FAILED,
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      nextCursor: "before-refused-row",
+      haltReason: reason,
+      pagesProcessed: 0,
+    });
+    expect(persistedCursor).toBe("before-refused-row");
+  });
+
+  for (const [stopKind, httpStatus] of [
+    ["source_unreachable", 503],
+    ["publisher_refusal", 429],
+    ["adapter_error", 422],
   ] as const) {
     test(`propagates ${stopKind} and holds the last cursor`, async () => {
       const source = caseLawSourceRow({ name: "Stopped source" });
@@ -1558,7 +1727,12 @@ describe("runIngestionPipeline — cycle deadline", () => {
             message: "Page unavailable",
             adapterKey: "cz-ns",
             cursor: source.syncCursor,
-            stopKind,
+            httpStatus,
+            ...(stopKind === "publisher_refusal"
+              ? {
+                  cause: await publisherRefusalFixture({ adapterKey: "cz-ns" }),
+                }
+              : {}),
           }),
         );
       let persistedCursor: string | null | undefined;
@@ -1597,6 +1771,59 @@ describe("runIngestionPipeline — cycle deadline", () => {
     });
     expect(result.stopKind).toBe(INGESTION_STOP_KIND.SOURCE_UNREACHABLE);
     expect(result.nextCursor).toBe(source.syncCursor);
+  });
+
+  test("marks only an answer the page reader found unusable, returned or thrown", async () => {
+    const source = caseLawSourceRow({ name: "Unusable source" });
+    const read = readPublisherTextPage({
+      adapterKey: "cz-ns",
+      cursor: source.syncCursor,
+      httpStatus: 200,
+      body: "<html><body><table class='results'></table></body></html>",
+      inspect: () => Result.err({ type: "expected-content-invalid" }),
+      isEmpty: () => false,
+    });
+    if (Result.isOk(read)) {
+      throw new Error("The page reader accepted a page it was told to refuse");
+    }
+    const emptyBody = unreadPublisherError({
+      adapterKey: "cz-ns",
+      cursor: source.syncCursor,
+      message: "search failed",
+      outcome: {
+        type: "unavailable",
+        cause: { kind: "empty-body", status: 200 },
+      },
+    });
+    const run = async () =>
+      await runIngestionPipeline({
+        source,
+        sourceLease: testSourceLease(source),
+        acquireStoredTotalAdmission: async () => "held",
+        scopedDb: cursorOnlyDb(() => undefined),
+        maxPages: 1,
+      });
+    czNsAdapter.fetchPage = async () => Result.err(read.error);
+    // The verdict the page reader's owner made, read from the failed cycle.
+    const verdictOf = (result: Awaited<ReturnType<typeof run>>) =>
+      result.outcome === CYCLE_OUTCOME.FAILED ||
+      result.outcome === CYCLE_OUTCOME.TIMEOUT
+        ? result.unusableAnswer?.verdict
+        : undefined;
+    const returned = await run();
+    expect(returned).toMatchObject({
+      outcome: CYCLE_OUTCOME.FAILED,
+      stopKind: INGESTION_STOP_KIND.ADAPTER_ERROR,
+    });
+    expect(verdictOf(returned)).toBe("unusable");
+    czNsAdapter.fetchPage = async () => {
+      throw read.error;
+    };
+    expect(verdictOf(await run())).toBe("unusable");
+    czNsAdapter.fetchPage = async () => Result.err(emptyBody);
+    const unread = await run();
+    expect(unread.stopKind).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
+    expect(unread).not.toHaveProperty("unusableAnswer");
   });
 
   test.each([

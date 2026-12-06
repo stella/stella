@@ -1,8 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { lookup, Resolver } from "node:dns/promises";
-import type { EventEmitter } from "node:events";
 import { request as requestHttp } from "node:http";
-import type { ClientRequest } from "node:http";
+import type { ClientRequest, IncomingMessage } from "node:http";
 import { request as requestHttps } from "node:https";
 import { isIP } from "node:net";
 import type { LookupFunction, TcpSocketConnectOpts } from "node:net";
@@ -25,6 +24,12 @@ export class SafeOutboundFetchError extends TaggedError(
 }> {}
 
 const REQUEST_TIMED_OUT_MESSAGE = "Request timed out";
+
+const RESPONSE_SIZE_LIMIT_MESSAGE = "Response body exceeded size limit";
+
+export const isOutboundResponseTooLarge = (cause: unknown): boolean =>
+  SafeOutboundFetchError.is(cause) &&
+  cause.message === RESPONSE_SIZE_LIMIT_MESSAGE;
 
 /**
  * Whether the request reached the network and failed there, by its timeout or
@@ -317,7 +322,7 @@ const executeResolvedAddressRequest = async (
               if (total > maxBytes) {
                 response.destroy(
                   new SafeOutboundFetchError({
-                    message: "Response body exceeded size limit",
+                    message: RESPONSE_SIZE_LIMIT_MESSAGE,
                   }),
                 );
                 return;
@@ -522,7 +527,9 @@ const concatChunks = (
   return merged.buffer;
 };
 
-type ResponseBodySource = Pick<EventEmitter, "on"> & {
+// The parts of the response and its request that the body stream reads, so a
+// test can drive the stream with a stand-in response.
+type ResponseBodySource = Pick<IncomingMessage, typeof Symbol.asyncIterator> & {
   destroy: (error?: Error) => unknown;
 };
 
@@ -536,46 +543,55 @@ export const responseBodyToReadableStream = ({
   response: ResponseBodySource;
 }): ReadableStream<Uint8Array> => {
   let total = 0;
-  // Once the stream is closed, errored or cancelled, later response events
-  // are ignored: the controller rejects every call after that point.
-  let settled = false;
+  // Set once the body has ended, failed or been cancelled: nothing reaches
+  // the controller after that.
+  let finished = false;
+  // Read on demand: each pull takes the next chunk the response has, so a
+  // reader that falls behind pauses the socket, and no event can write into
+  // a stream that has already closed. A read settles to a Result, so one the
+  // stream no longer waits for never rejects unhandled.
+  const chunks: AsyncIterator<Uint8Array> = response[Symbol.asyncIterator]();
+  const readNext = async () =>
+    await Result.tryPromise({
+      try: async () => await chunks.next(),
+      catch: (cause) => cause,
+    });
+  // The first read starts now, which puts the iterator's error listener on
+  // the response before any of its events can fire.
+  let nextChunk = readNext();
 
   return new ReadableStream<Uint8Array>({
-    start(controller) {
-      response.on("data", (chunk: Uint8Array) => {
-        if (settled) {
-          return;
-        }
-        total += chunk.byteLength;
-        if (total > maxBytes) {
-          const error = new SafeOutboundFetchError({
-            message: "Response body exceeded size limit",
-          });
-          settled = true;
-          response.destroy(error);
-          controller.error(error);
-          return;
-        }
-
-        controller.enqueue(chunk);
-      });
-      response.on("error", (cause) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        controller.error(cause);
-      });
-      response.on("end", () => {
-        if (settled) {
-          return;
-        }
-        settled = true;
+    async pull(controller) {
+      const next = await nextChunk;
+      if (finished) {
+        return;
+      }
+      if (next.isErr()) {
+        finished = true;
+        controller.error(next.error);
+        return;
+      }
+      if (next.value.done === true) {
+        finished = true;
         controller.close();
-      });
+        return;
+      }
+      const chunk = next.value.value;
+      total += chunk.byteLength;
+      if (total > maxBytes) {
+        finished = true;
+        const error = new SafeOutboundFetchError({
+          message: RESPONSE_SIZE_LIMIT_MESSAGE,
+        });
+        response.destroy(error);
+        controller.error(error);
+        return;
+      }
+      controller.enqueue(chunk);
+      nextChunk = readNext();
     },
     cancel() {
-      settled = true;
+      finished = true;
       response.destroy();
       request.destroy();
     },
@@ -860,6 +876,19 @@ const executeOutboundBytesRequest = async (
   });
 };
 
+type OutboundStreamRequestOptions = {
+  body?: SafeOutboundFetchBody | undefined;
+  headers?: SafeOutboundHeaders | undefined;
+  maxBytes: number;
+  method?: string | undefined;
+  redirect?: SafeOutboundRedirectMode | undefined;
+  signal?: AbortSignal | undefined;
+  url: string | URL;
+} & (
+  | { timeoutMs: number; timeout?: never }
+  | { timeout: { type: "headers"; ms: number }; timeoutMs?: never }
+);
+
 const executeOutboundStreamRequest = async ({
   body,
   headers,
@@ -867,20 +896,13 @@ const executeOutboundStreamRequest = async ({
   method,
   redirect,
   signal,
-  timeoutMs,
+  timeout,
+  timeoutMs: legacyTimeoutMs,
   url,
-}: {
-  body?: SafeOutboundFetchBody | undefined;
-  headers?: SafeOutboundHeaders | undefined;
-  maxBytes: number;
-  method?: string | undefined;
-  redirect?: SafeOutboundRedirectMode | undefined;
-  signal?: AbortSignal | undefined;
-  timeoutMs: number;
-  url: string | URL;
-}): Promise<
+}: OutboundStreamRequestOptions): Promise<
   Result<SafeOutboundFetchStreamResponse, SafeOutboundFetchError>
 > => {
+  const timeoutMs = timeout === undefined ? legacyTimeoutMs : timeout.ms;
   const startedAt = Temporal.Now.instant().epochMilliseconds;
   const target = await validateOutboundFetchTarget(url, { signal, timeoutMs });
   if (Result.isError(target)) {

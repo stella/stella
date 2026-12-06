@@ -28,6 +28,7 @@ import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
   buildSkUsDecision,
+  fetchSkUsListing,
   SK_US_FIRST_SLICE,
   skUsAdapter,
   skUsListingIdentity,
@@ -57,6 +58,29 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 const testFetchState = createTestFetch();
 
 const reconciliation = requireReconciliation(skUsAdapter);
+
+test.each([403, 429])(
+  "HTTP %s search refusal stays typed on crawl and reconciliation",
+  async (status) => {
+    const crawl = mockFetch({ search: [{ type: "status", status }] });
+    const result = await skUsAdapter.fetchPage("2021:0", {});
+    expect(result.isErr() ? result.error : undefined).toMatchObject({
+      httpStatus: status,
+      stopKind: "publisher_refusal",
+    });
+    expect(crawl.calls()).toBe(1);
+
+    const slice = mockFetch({ search: [{ type: "status", status }] });
+    const rejected = await rejectionOf(
+      reconciliation.listSlicePage({ slice: "2021-01", page: 0 }),
+    );
+    expect(rejected).toMatchObject({
+      httpStatus: status,
+      stopKind: "publisher_refusal",
+    });
+    expect(slice.calls()).toBe(1);
+  },
+);
 
 const storedReplayInput = (decision: IngestionResult) => {
   const objects = decision.sourceRawObjects ?? {};
@@ -269,6 +293,7 @@ type MockOptions = {
   /** Answers derived from the window asked for; takes precedence over `search`. */
   searchFor?: (body: SearchBody) => SearchStub;
   download?: DownloadStub;
+  contentBody?: string;
   onSearch?: (body: SearchBody, headers: Headers) => void;
   /** Judges the per-docket facet query reports as dissenting. */
   dissenters?: readonly string[];
@@ -431,6 +456,9 @@ const mockFetch = ({
   supplementary = {},
   collection = { type: "page", documents: [], numFound: 0 },
   codelistBody = CODELIST_BODY,
+  contentBody = JSON.stringify({
+    content: Buffer.from(DOCUMENT_XHTML).toBase64(),
+  }),
 }: MockOptions): MockHandle => {
   let searchCall = 0;
   let downloadCall = 0;
@@ -467,13 +495,7 @@ const mockFetch = ({
       if (url.pathname === CONTENT_PATH) {
         return surfaceAnswer(
           supplementary.content,
-          () =>
-            new Response(
-              JSON.stringify({
-                content: Buffer.from(DOCUMENT_XHTML).toBase64(),
-              }),
-              { headers: JSON_HEADERS },
-            ),
+          () => new Response(contentBody, { headers: JSON_HEADERS }),
         );
       }
       if (url.pathname === CODELIST_PATH) {
@@ -633,7 +655,9 @@ describe("sk-us listing identity", () => {
     });
     expect(
       skUsListingIdentity({ ...WITHOUT_DOCUMENT_ID, mkRSAPNumberOfFile: "" }),
-    ).toEqual({ type: "unidentifiable" });
+    ).toEqual({
+      type: "unidentifiable",
+    });
     expect(
       listingIdentityKey(
         skUsListingIdentity({
@@ -708,7 +732,9 @@ describe("sk-us row without a usable document id", () => {
     expect(page.decisions.at(0)?.sourceUrl).toBeUndefined();
     expect(
       decodeSourceRawEnvelope(page.decisions.at(0)?.sourceRaw ?? ""),
-    ).toEqual({ listing: JSON.stringify(WITHOUT_DOCUMENT_ID) });
+    ).toEqual({
+      listing: JSON.stringify(WITHOUT_DOCUMENT_ID),
+    });
     expect(stub.downloads()).toBe(0);
     expect(stub.facetCalls()).toBe(0);
   });
@@ -936,7 +962,11 @@ describe("sk-us listSlicePage", () => {
 
     expect(
       await reconciliation.listSlicePage({ slice: "1993-01", page: 0 }),
-    ).toEqual({ items: [], totalPages: 0, publisherCount: 0 });
+    ).toEqual({
+      items: [],
+      totalPages: 0,
+      publisherCount: 0,
+    });
   });
 
   test("a server error throws instead of reading as an empty slice", async () => {
@@ -1747,6 +1777,42 @@ describe("sk-us buildDecision", () => {
     expect(await reconciliation.buildDecision(CHAMBER_RESOLUTION)).toEqual({
       type: "detail-unavailable",
     });
+  });
+
+  test("an empty content string retains the PDF as the document", async () => {
+    const fetches = mockFetch({ search: [], contentBody: '{"content":""}' });
+    const outcome = await reconciliation.buildDecision(CHAMBER_RESOLUTION);
+    expect(outcome).toMatchObject({
+      type: "built",
+      decision: {
+        sourceDocumentId: CHAMBER_RESOLUTION.documentId,
+        sourceRawObjects: {
+          "document-file": { bytes: PDF_BYTES, contentType: "application/pdf" },
+        },
+      },
+    });
+    expect(fetches.downloads()).toBe(1);
+  });
+
+  test("the default identity listing read preserves a header-only refusal", async () => {
+    let requests = 0;
+    testFetchState.set(
+      asFetchMock(async () => {
+        requests++;
+        return new Response('{"numFound":0,"documents":[]}', {
+          headers: { ...JSON_HEADERS, "cf-mitigated": "challenge" },
+        });
+      }),
+    );
+    const outcome = await fetchSkUsListing({
+      documentId: CHAMBER_RESOLUTION.documentId,
+      caseNumber: CHAMBER_RESOLUTION.mkRSAPNumberOfFile,
+    });
+    expect(outcome).toMatchObject({
+      type: "retry_later",
+      error: { stopKind: "publisher_refusal" },
+    });
+    expect(requests).toBe(1);
   });
 
   test("a payload that no longer states an identity is unkeyable", async () => {

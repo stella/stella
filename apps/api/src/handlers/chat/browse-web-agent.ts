@@ -51,7 +51,11 @@ import {
   generateArtefact,
   readUnsourcedArtefact,
 } from "@/api/lib/ai-generation/provenance";
-import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import {
+  type ChatRunAnalytics,
+  createTanStackAIAnalyticsCallbacks,
+  type TanStackAIAnalyticsCallbacks,
+} from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { chatRequestOptions } from "@/api/lib/chat/chat-request";
@@ -67,6 +71,7 @@ import {
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
   abortControllerFromSignal,
+  resolveRunModel,
   resolveTanStackTextModel,
   streamTanStackChatRun,
 } from "@/api/lib/tanstack-ai-generate";
@@ -474,12 +479,19 @@ export type BrowseWebAgentOptions = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
+/**
+ * The child's metering: its request's end before its model is known, and,
+ * bound to the model that serves it, every call it makes.
+ */
+type BrowseRunMeter = Pick<
+  TanStackAIAnalyticsCallbacks,
+  "captureUnsentEnd" | "openRequest"
+> & {
+  forModel: (model: ResolvedTanStackTextModel) => ChatRunAnalytics;
+};
+
 export type BrowseWebAgentDependencies = {
-  /** The child's metering, bound to the model that serves it. */
-  meter: (
-    options: BrowseWebAgentOptions,
-    model: ResolvedTanStackTextModel,
-  ) => ChatMiddleware;
+  meter: (options: BrowseWebAgentOptions) => BrowseRunMeter;
   resolveModel: typeof resolveTanStackTextModel;
 };
 
@@ -487,10 +499,7 @@ export type BrowseWebAgentDependencies = {
  * Every call the child makes is metered once, at the model that served it,
  * under the `browse` role.
  */
-const meterBrowseRun = (
-  options: BrowseWebAgentOptions,
-  model: ResolvedTanStackTextModel,
-): ChatMiddleware =>
+const meterBrowseRun = (options: BrowseWebAgentOptions): BrowseRunMeter =>
   createTanStackAIAnalyticsCallbacks({
     dataClass: "customer",
     usageMetering: {
@@ -512,7 +521,7 @@ const meterBrowseRun = (
     },
     sessionId: options.threadId,
     traceId: Bun.randomUUIDv7(),
-  }).forModel(model).middleware;
+  });
 
 const defaultDependencies = {
   meter: meterBrowseRun,
@@ -578,14 +587,23 @@ const runBrowseWeb = async function* (
     role: "user",
   };
 
-  const model = await resolveModel({
-    userId: options.admission.userId,
-    dataClass: "customer",
-    managedAIResidency: options.managedAIResidency,
-    organizationId: options.organizationId,
-    admission: options.admission,
-    orgAIConfig: options.orgAIConfig,
-    overrideGroup: "browse",
+  const runMeter = meter(options);
+  // The child's request opens before its model resolves, so a model that
+  // fails to resolve still ends it.
+  const model = await resolveRunModel({
+    abortSignal: undefined,
+    analytics: runMeter,
+    generation: undefined,
+    resolve: async () =>
+      await resolveModel({
+        userId: options.admission.userId,
+        dataClass: "customer",
+        managedAIResidency: options.managedAIResidency,
+        organizationId: options.organizationId,
+        admission: options.admission,
+        orgAIConfig: options.orgAIConfig,
+        overrideGroup: "browse",
+      }),
   });
 
   const modelTools = guardModelToolSchemas({
@@ -643,8 +661,8 @@ const runBrowseWeb = async function* (
           }),
           temperature: getTemperatureForTask(task),
         }),
+        analytics: runMeter.forModel(model),
         middleware: [
-          meter(options, model),
           options.turnBudget,
           {
             name: "stella-browse-web-retention",

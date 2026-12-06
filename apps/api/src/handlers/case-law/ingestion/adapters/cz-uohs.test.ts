@@ -7,7 +7,10 @@ import {
   ADAPTER_TIMEOUT,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  decodeSourceRawEnvelope,
+  PUBLISHER_REQUEST,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import {
   extractPdfBodyAndNotes,
@@ -1327,6 +1330,64 @@ describe("the export as the office serves it", () => {
       JSON.stringify({ ...parked, parkedOn: "2000-01-01" }),
     );
     expect(detailsOf(nextDay)).toEqual(["24368", "24613"]);
+  });
+
+  test("only a fresh read of the complete listing answers the crawl checkpoint", async () => {
+    const record = await recordOf("18232");
+    serve(() =>
+      Array.from({ length: CZ_UOHS_PAGE_SIZE + 1 }, (_, index) => ({
+        ...record,
+        iri: record.iri.replace(
+          "detail-18232.html",
+          () => `detail-${index + 1}.html`,
+        ),
+        dokument: [],
+      })),
+    );
+    const first = await walk(null);
+    expect(first.publisherRequest).toBe(PUBLISHER_REQUEST.ANSWERED);
+    expect(first.completeListingCount).toBe(CZ_UOHS_PAGE_SIZE + 1);
+    const cached = await walk(first.nextCursor);
+    expect(cached.decisions).toHaveLength(1);
+    expect(cached.publisherRequest).toBe(PUBLISHER_REQUEST.NONE);
+    expect(cached.completeListingCount).toBeUndefined();
+    const parked = await walk(cached.nextCursor);
+    expect(parked.decisions).toHaveLength(0);
+    expect(parked.publisherRequest).toBe(PUBLISHER_REQUEST.NONE);
+    expect(parked.completeListingCount).toBeUndefined();
+    expect(requested).toEqual([
+      "https://uohs.gov.cz/opendata/rozhodnuti.jsonld",
+    ]);
+  });
+
+  test("a cached listing with a document stand-in records a failed request and keeps the item unread", async () => {
+    const record = await recordOf("24613");
+    const rows = Array.from({ length: CZ_UOHS_PAGE_SIZE + 1 }, (_, index) => ({
+      ...record,
+      iri: record.iri.replace(
+        "detail-24613.html",
+        () => `detail-${index + 1}.html`,
+      ),
+      ...(index < CZ_UOHS_PAGE_SIZE ? { dokument: [] } : {}),
+    }));
+    serve(
+      () => rows,
+      new TextEncoder().encode(
+        "<html><body>Temporarily unavailable</body></html>",
+      ),
+    );
+    const first = await walk(null);
+    expect(first.publisherRequest).toBe(PUBLISHER_REQUEST.ANSWERED);
+    const cached = await walk(first.nextCursor);
+    expect(cached.publisherRequest).toBe(PUBLISHER_REQUEST.FAILED);
+    expect(cached.decisions).toEqual([]);
+    expect(cached.unreadItems).toHaveLength(1);
+    expect(cached.completeListingCount).toBeUndefined();
+    expect(requested).toEqual([
+      "https://uohs.gov.cz/opendata/rozhodnuti.jsonld",
+      record.dokument.at(0)?.url ??
+        panic("Expected the recorded document address"),
+    ]);
   });
 
   test("a version 1 cursor fetches no document: the listing's highest detail number becomes the frontier", async () => {

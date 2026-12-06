@@ -2385,6 +2385,63 @@ export const installPgliteChatThreadShareInviter = async (
   for (const statement of statements) {
     await db.execute(sql.raw(statement));
   }
+  await installPgliteChatThreadCowork(db);
+};
+
+/**
+ * Install what schema push omits for co-working in a shared thread: the
+ * owner-only column guard and the shared scope lock on chat threads, and the
+ * cloud-only rule for `cowork` shares, with their functions and grants.
+ */
+const installPgliteChatThreadCowork = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261204100100_chat_thread_cowork",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION public.") ||
+      source.startsWith("REVOKE ALL ON FUNCTION public.") ||
+      source.startsWith("CREATE TRIGGER")
+    );
+  });
+  if (statements.length !== 9) {
+    panic("Expected the chat thread co-work functions, grants and triggers");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
+/** The failure-run function and the public attempts read omitted by schema push. */
+export const installPgliteCaseLawSourceAttempts = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261206070848_case_law_source_reported_total_read",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION") ||
+      source.startsWith("REVOKE ALL ON FUNCTION") ||
+      source.startsWith("GRANT EXECUTE ON FUNCTION")
+    );
+  });
+  if (statements.length !== 6) {
+    panic("Expected the two source attempt functions with their grants");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
 };
 
 /** Install the production population projection triggers omitted by schema push. */

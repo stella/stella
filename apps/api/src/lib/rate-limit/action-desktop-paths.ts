@@ -78,6 +78,7 @@ export const ACTION_DESKTOP_PATHS = {
   "case-law.search-expand": COMPLETION,
   "case-law.research-answers": COMPLETION,
   "documents.bounding-boxes": COMPLETION,
+  "documents.describe": COMPLETION,
   "documents.scan-deadlines": COMPLETION,
   "documents.suggest-name": COMPLETION,
   "document-reviews.parties": COMPLETION,

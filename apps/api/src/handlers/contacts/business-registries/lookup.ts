@@ -13,6 +13,10 @@ import {
   LOOKUP_DETAIL_DESCRIPTION,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
+import {
+  type RegistryFacilityFilter,
+  registryFacilityFilterSchema,
+} from "@/api/lib/business-registries/facility-filter";
 import { lookupBusinessRegistryShared } from "@/api/lib/business-registries/registry-lookup";
 import {
   ACTION_COST_CALL_KIND,
@@ -28,6 +32,42 @@ const [standardDetail, fullDetail] =
     BusinessRegistryLookupDetail,
   ];
 
+const facilityText = (description: string) =>
+  v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(100),
+    v.description(description),
+  );
+
+const megawatts = (description: string) =>
+  v.pipe(
+    v.string(),
+    v.toNumber(),
+    v.minValue(0),
+    v.description(`${description} in MW (eru)`),
+  );
+
+type LookupQuery = v.InferOutput<typeof querySchema>;
+
+// The query string is flat; the shared lookup takes one facility filter.
+const facilityOf = (query: LookupQuery): RegistryFacilityFilter | undefined => {
+  const facility = {
+    city: query.facility_city,
+    street: query.facility_street,
+    cadastre: query.facility_cadastre,
+    licence_type: query.facility_licence_type,
+    status: query.facility_status,
+    min_electric_mw: query.facility_min_electric_mw,
+    max_electric_mw: query.facility_max_electric_mw,
+    min_thermal_mw: query.facility_min_thermal_mw,
+    max_thermal_mw: query.facility_max_thermal_mw,
+  };
+  return Object.values(facility).some((value) => value !== undefined)
+    ? facility
+    : undefined;
+};
+
 const querySchema = v.object({
   purpose: v.optional(
     v.pipe(
@@ -41,14 +81,27 @@ const querySchema = v.object({
     v.picklist(BUSINESS_REGISTRY_SLUGS),
     v.description("Business register to query"),
   ),
-  q: v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.maxLength(256),
-    v.description(
-      "Canonical identifier (e.g. company number, VAT number) or company name",
+  q: v.optional(
+    v.pipe(
+      v.string(),
+      v.minLength(1),
+      v.maxLength(256),
+      v.description(
+        "Canonical identifier (e.g. company number, VAT number) or company name; required unless a facility filter is set (eru)",
+      ),
     ),
   ),
+  facility_city: v.optional(facilityText("Facility municipality (eru)")),
+  facility_street: v.optional(facilityText("Facility street (eru)")),
+  facility_cadastre: v.optional(
+    facilityText("Facility cadastral area code or name (eru)"),
+  ),
+  facility_licence_type: registryFacilityFilterSchema.entries.licence_type,
+  facility_status: registryFacilityFilterSchema.entries.status,
+  facility_min_electric_mw: v.optional(megawatts("Minimum electric output")),
+  facility_max_electric_mw: v.optional(megawatts("Maximum electric output")),
+  facility_min_thermal_mw: v.optional(megawatts("Minimum thermal output")),
+  facility_max_thermal_mw: v.optional(megawatts("Maximum thermal output")),
   detail: v.optional(
     v.pipe(
       v.union([v.literal(standardDetail), v.literal(fullDetail)]),
@@ -92,6 +145,7 @@ const businessRegistriesLookup = createSafeRootHandler(
       organizationId: session.activeOrganizationId,
       registry: query.registry,
       q: query.q,
+      facility: facilityOf(query),
       detail: query.detail,
       loadWebSearch: async () =>
         await Result.tryPromise({

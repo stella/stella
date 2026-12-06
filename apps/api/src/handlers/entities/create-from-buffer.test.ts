@@ -67,6 +67,7 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const testState = createTestState({ file: import.meta.path, config: env });
+const workerState = testState.forConfig(envDocumentProcessingWorker);
 
 beforeEach(() => {
   broadcastMock.mockReset();
@@ -267,35 +268,27 @@ describe("createEntityFromBuffer", () => {
         select: createParentSelect({ parentKind: null }),
       }),
     );
-    const priorFlag = env.FEATURE_FILE_USAGE_LIMITS;
-    const priorWorkerFlag =
-      envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
     testState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
-    envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = false;
+    workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
     fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });
-    try {
-      const result = await createEntityFromBufferForTest({
-        scopedDb,
-        organizationId,
-        workspaceId,
-        userId,
-        recordAuditEvent: async () => undefined,
-        buffer: new TextEncoder().encode("pdf bytes"),
-        fileName: "Agreement.pdf",
-        mimeType: "application/pdf",
-      });
-      expect(result).toMatchObject({
-        status: "error",
-        error: { reason: "storage_unavailable" },
-      });
-      expect(requestKeys("DELETE")).toHaveLength(1);
-      expect(objectKeysInStore()).toEqual([]);
-      expect(processExtractionMock).not.toHaveBeenCalled();
-      expect(intentStatuses).toEqual(["scanning"]);
-    } finally {
-      testState.setConfig("FEATURE_FILE_USAGE_LIMITS", priorFlag);
-      envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = priorWorkerFlag;
-    }
+    const result = await createEntityFromBufferForTest({
+      scopedDb,
+      organizationId,
+      workspaceId,
+      userId,
+      recordAuditEvent: async () => undefined,
+      buffer: new TextEncoder().encode("pdf bytes"),
+      fileName: "Agreement.pdf",
+      mimeType: "application/pdf",
+    });
+    expect(result).toMatchObject({
+      status: "error",
+      error: { reason: "storage_unavailable" },
+    });
+    expect(requestKeys("DELETE")).toHaveLength(1);
+    expect(objectKeysInStore()).toEqual([]);
+    expect(processExtractionMock).not.toHaveBeenCalled();
+    expect(intentStatuses).toEqual(["scanning"]);
   });
 
   test("writes an entity create audit log with the DB insert", async () => {

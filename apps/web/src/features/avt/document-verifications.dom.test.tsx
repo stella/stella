@@ -26,7 +26,6 @@ const { cleanup, fireEvent, render, screen, waitFor, within } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const { createTranslator } = await import("use-intl/core");
 const { stellaToast } = await import("@stll/ui/toast");
 const { DocumentVerifications } = await import("./document-verifications");
 const { latestVerificationsOptions } = await import("./queries");
@@ -34,7 +33,7 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { workspaceFilesOptions } =
   await import("@/lib/workspaces/queries/entities");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { setTranslator } = await import("@/i18n/translator");
+const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const english = (await import("@/i18n/langs/en.json")).default;
 const czech = (await import("@/i18n/langs/cs.json")).default;
 
@@ -50,7 +49,7 @@ let notice: Mock<typeof stellaToast.add>;
 
 const mountDocuments = (locale: "en" | "cs" = "en") => {
   const messages = locale === "cs" ? czech : english;
-  setTranslator(createTranslator({ locale, messages }));
+  installReadyTranslators(locale, messages);
   const opened: string[] = [];
   const client = new QueryClient({
     defaultOptions: {
@@ -168,7 +167,7 @@ afterEach(() => {
   unexpectedRequests.length = 0;
   answers.length = 0;
   notice.mockClear();
-  setTranslator(createTranslator({ locale: "en", messages: english }));
+  installReadyTranslators("en", english);
 });
 afterAll(async () => {
   // Let React's scheduled passive work finish before the DOM goes away.

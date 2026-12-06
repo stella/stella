@@ -8,7 +8,7 @@ import {
   twoFactorClient,
 } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -19,11 +19,12 @@ import { ac, roles } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
 import {
+  AUTH_REQUEST_TIMEOUT_MS,
   discardBootPrefetch,
   resolveRequestMethod,
   takeBootPrefetch,
 } from "@/boot-prefetch";
-import { getTranslator, useI18nStore } from "@/i18n/i18n-store";
+import { getCoreTranslator, selectLang, useI18nStore } from "@/i18n/i18n-store";
 import { reportUnhandledAuthClientError } from "@/lib/account/auth-code-report";
 import { requireBrowserStorage } from "@/lib/account/browser-storage";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
@@ -45,42 +46,9 @@ import {
 
 export const HTTP_TOO_MANY_REQUESTS = 429;
 
-/**
- * Stall budget for every auth request.
- *
- * `require-fetch-timeout` only reaches first-party `fetch()` calls, so the
- * auth client's own transport is the one hole in that invariant: a wedged
- * connection (laptop sleep, network switch) leaves its promise pending
- * forever. `_protected.tsx`'s `beforeLoad` awaits the role query through
- * that transport, so an unbounded request there parks the route in its
- * pending component — a full-screen loader with nothing logged.
- *
- * Bounding the request rather than racing the promise matters: an abort
- * *settles* the query (as an error the prefetch swallows), so shell chrome
- * still mounts against a resolved cache instead of a still-in-flight one.
- *
- * Deliberately below `CRITICAL_QUERY_TIMEOUT_MS` (10s) so the transport
- * settles first and that outer race stays a backstop rather than the
- * mechanism. Note this budget only bounds a single attempt: the boot
- * queries in `routes/-queries.ts` opt out of retries so the worst case
- * stays one budget rather than four plus backoff.
- */
-const AUTH_REQUEST_TIMEOUT_MS = 8000;
 const defineBetterAuthClientPlugin = <TPlugin extends BetterAuthClientPlugin>(
   plugin: TPlugin,
 ): TPlugin => plugin;
-
-/** Pathname of a fetch input, tolerant of relative URLs (resolved against a
- *  placeholder origin: only the path is consumed). */
-const requestPathname = (input: string | URL | Request): string => {
-  if (typeof input === "string") {
-    return new URL(input, "http://relative.invalid").pathname;
-  }
-  if (input instanceof URL) {
-    return input.pathname;
-  }
-  return new URL(input.url, "http://relative.invalid").pathname;
-};
 
 const withOauthQueryFromHash = (ctx: {
   body?: unknown;
@@ -214,18 +182,23 @@ const customFetchImpl = async (
     });
   }
   if (method === "GET") {
-    // Serve the boot-time prefetch (see `boot-prefetch.ts`) for the
-    // first session/role read so route entry does not wait for the main
-    // graph to boot before these leave the browser. Consume-once + TTL +
-    // the mutation fence below keep a stale response from ever
-    // satisfying a post-auth-change read.
-    const prefetched = await takeBootPrefetch(requestPathname(input));
-    if (prefetched !== null) {
-      return prefetched;
+    // Serve the session read the document started (see `boot-prefetch.ts`)
+    // so route entry does not wait for the auth modules to load before it
+    // leaves the browser. Same request only, consume-once and the mutation
+    // fence below keep a stale response from satisfying a later read.
+    const early = await takeBootPrefetch(input, { signal: init?.signal });
+    switch (early.type) {
+      case "early":
+        return await early.request;
+      case "send":
+        break;
+      default:
+        early satisfies never;
+        return panic("Unknown boot session read result");
     }
   } else {
     // Any auth mutation (sign-in/out, org switch, 2FA) invalidates
-    // whatever the boot prefetch captured before it.
+    // the session read the document started before it.
     discardBootPrefetch();
   }
   return await fetchWithTimeout(input, {
@@ -244,7 +217,7 @@ const createStellaAuthClient = (redirectMode: "automatic" | "manual") =>
       customFetchImpl,
       headers: {
         get "Accept-Language"() {
-          return useI18nStore.getState().lang;
+          return selectLang(useI18nStore.getState());
         },
       },
       ...(redirectMode === "automatic"
@@ -258,8 +231,8 @@ const createStellaAuthClient = (redirectMode: "automatic" | "manual") =>
           return;
         }
         if (context.response.status === HTTP_TOO_MANY_REQUESTS) {
-          const t = getTranslator();
-          notifyUserError(context.error, t("auth.rateLimitExceeded"));
+          const t = getCoreTranslator();
+          notifyUserError(context.error, t("session.rateLimitExceeded"));
           return;
         }
         reportUnhandledAuthClientError(

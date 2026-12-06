@@ -304,6 +304,12 @@ export const LIMITS = {
   softLawJurisdictionMaxLength: 3,
   isoDateLength: 10,
   /** Characters of a language code an MCP filter takes (`cs`, `pt-BR`). */
+  mcpRegistryFilingTypeMaxChars: 120,
+  mcpRegistryFilingIdMaxChars: 160,
+  mcpRegistryAttachmentIdMaxChars: 100,
+  /** Czech Collection of Deeds filing years are four-digit calendar years. */
+  mcpRegistryFilingYearMin: 1900,
+  mcpRegistryFilingYearMax: 9999,
   mcpLanguageCodeMaxChars: 8,
   /** Characters of an ISO calendar date an MCP filter takes (YYYY-MM-DD). */
   mcpIsoDateMaxChars: 10,
@@ -948,6 +954,12 @@ export const LIMITS = {
   legislationOutlineHeadingsMax: 200,
   /** Governing wording entries one provision read carries beside its text. */
   legislationGoverningTextMax: 32,
+  /**
+   * Headings a provision read names to place the provision in its act. Codes
+   * nest part, title, chapter, division and subdivision above a section, so
+   * a deeper path keeps the outermost heading and the nearest ones.
+   */
+  legislationProvisionHeadingPathMax: 6,
   /**
    * Characters of a European Legislation Identifier a tool input accepts. An
    * ELI is a path the publisher mints (`/eli/cz/sb/2012/89`), so the bound is

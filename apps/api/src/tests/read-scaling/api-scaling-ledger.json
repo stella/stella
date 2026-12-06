@@ -2412,6 +2412,12 @@
       }
     },
     {
+      "id": "PATCH /v1/chat/threads/:threadId/shares/members/:userId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PATCH /v1/chat/threads/:threadId/title",
       "reason": {
         "type": "awaits-write-harness"
@@ -3082,6 +3088,13 @@
       }
     },
     {
+      "id": "POST /v1/contacts/business-registries/filings/deliveries",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Fetches a public register filing; its one write is the caller's expiring file delivery."
+      }
+    },
+    {
       "id": "POST /v1/contacts/extract-from-procuracao",
       "reason": {
         "type": "awaits-write-harness"
@@ -3455,6 +3468,18 @@
     },
     {
       "id": "POST /v1/folio-collab-rooms/heartbeat",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/folio-collab-rooms/records/append",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/folio-collab-rooms/records/take-over",
       "reason": {
         "type": "awaits-write-harness"
       }

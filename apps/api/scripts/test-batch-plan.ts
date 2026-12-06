@@ -8,6 +8,7 @@ import {
   walk,
 } from "@stll/scripts/src/syntax-tree";
 
+import { PROVIDER_REQUEST_SCHEMA_SHARD_PATHS } from "../src/tests/helpers/provider-request-schema-shards";
 import { RECORDED_CONVERSATION_SUITES } from "../src/tests/helpers/recorded-conversation-suites";
 import rssData from "./test-peak-rss.json";
 
@@ -45,8 +46,19 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   // 1440 MB on Linux, and sharing with corpus-index-projection-publish-fence
   // reached 2660 MB against the 2560 MB cap.
   "src/lib/legal-search/corpus-index-projection-served-copy-legacy.db.test.ts",
-  // Sets the deployment's public address before the environment is read.
+  // Auth captures deployment config (public, auth and web addresses, rate
+  // limits) once when it is built; this file sets the https public address,
+  // so it owns its process.
   "src/lib/oauth-native-client-documents.db.test.ts",
+  // Each slice of the body-resolution matrix replays its cells in a worker
+  // process of its own; batching slices together would sum their wall time.
+  "src/handlers/case-law/decisions/body-resolution-oracle-0.db.test.ts",
+  "src/handlers/case-law/decisions/body-resolution-oracle-1.db.test.ts",
+  "src/handlers/case-law/decisions/body-resolution-oracle-2.db.test.ts",
+  "src/handlers/case-law/decisions/body-resolution-oracle-3.db.test.ts",
+  // Each shard of the provider request schema suite runs its conversations
+  // for minutes; batching shards together would sum their wall time.
+  ...PROVIDER_REQUEST_SCHEMA_SHARD_PATHS,
   // Owns the CIMD transport module and the AS JWKS fetch for the whole process.
   "src/lib/oauth-cimd-private-key-jwt.db.test.ts",
 ]);

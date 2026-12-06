@@ -149,7 +149,11 @@ export const decisionFilterConditions = (
   }
   if (query.decisionType) {
     conditions.push(
-      decisionTypeFilterSql(decision.decisionType, query.decisionType),
+      decisionTypeFilterSql(
+        decision.decisionType,
+        query.decisionType,
+        query.country,
+      ),
     );
   }
   if (query.sourceId) {
@@ -317,7 +321,9 @@ const decisionTypeRangeIds = ({
   ...walkOptions
 }: DecisionBandWalkOptions & { take: number }) => {
   const requested = walkOptions.query.decisionType;
-  const keys = requested ? decisionTypeKeysSql(requested) : null;
+  const keys = requested
+    ? decisionTypeKeysSql(requested, walkOptions.query.country)
+    : null;
   if (keys === null) {
     return null;
   }
@@ -398,7 +404,10 @@ const cappedDecisionTypeWalkIds = ({
   ...walkOptions
 }: DecisionBandWalkOptions & { take: number }) => {
   const requested = walkOptions.query.decisionType;
-  if (!requested || decisionTypeKeysSql(requested) === null) {
+  if (
+    !requested ||
+    decisionTypeKeysSql(requested, walkOptions.query.country) === null
+  ) {
     return null;
   }
   const { where, orderBy } = decisionBandWalk({
@@ -428,7 +437,13 @@ const cappedDecisionTypeWalkIds = ({
   return walkOptions.tx
     .select({ id: capped.id })
     .from(capped)
-    .where(decisionTypeFilterSql(capped.decisionType, requested))
+    .where(
+      decisionTypeFilterSql(
+        capped.decisionType,
+        requested,
+        walkOptions.query.country,
+      ),
+    )
     .orderBy(direction(capped.dateKey), direction(capped.id))
     .limit(take);
 };
@@ -546,7 +561,7 @@ type ListDecisionsPageOptions = {
 const walksDecisionTypeRanges = (query: ListDecisionsQuery): boolean =>
   query.decisionType !== undefined &&
   query.decisionType !== "" &&
-  decisionTypeKeysSql(query.decisionType) !== null;
+  decisionTypeKeysSql(query.decisionType, query.country) !== null;
 
 /**
  * One band's page. A typed band reads the capped walk first; a page it does
@@ -767,7 +782,10 @@ export const listDecisionsHandler = async (
         ),
         decisionDate: decision.decisionDate,
         decisionType: decision.decisionType,
-        decisionTypeKind: classifiedDecisionTypeKind(decision.decisionType),
+        decisionTypeKind: classifiedDecisionTypeKind(
+          decision.decisionType,
+          decision.country,
+        ),
         sourceUrl: decision.sourceUrl,
         headnote: readDecisionHeadnote({
           headnote: decision.headnote,

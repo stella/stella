@@ -3,6 +3,7 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { CitationArrivalDrainOwner } from "@/api/handlers/case-law/citation-arrivals";
+import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
 import type {
   CaseLawCorpusDependencies,
   CaseLawJudgeDependencies,
@@ -10,6 +11,7 @@ import type {
 import type { GraphTurn } from "@/api/handlers/case-law/ingestion/pipeline/graph-turns";
 import type { AttachToHeldDecisionOptions } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import type { SourceDatePolicy } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import type { SourceRetention } from "@/api/handlers/case-law/ingestion/retention/retention-sources";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -70,9 +72,12 @@ export const DECISION_ROW_WRITE_STATUS = {
   IDENTITY_MOVED: "identity-moved",
   /** The docket's supplements changed after this write composed them. */
   SUPPLEMENTS_MOVED: "supplements-moved",
+  PROCEEDING_STRUCK_OFF: "proceeding-struck-off",
   WINNER_PENDING: "winner-pending",
   WINNER_REDACTED: "winner-redacted",
   WINNER_SETTLED: "winner-settled",
+  /** A changed publisher observation needs a worker with the row's rule epoch. */
+  NEWER_RULE_EPOCH: "newer-rule-epoch",
   /**
    * The row this attempt planned against changed its payload before the
    * write, while this observation still owns it: plan again from the row.
@@ -161,6 +166,12 @@ export const DECISION_REFRESH = {
    * exactly where it was.
    */
   ALWAYS: "always",
+  /**
+   * Apply a completion whose stored statements were protected and whose
+   * approved receipt fences the canonical write. An optional part can stay
+   * pending while newly supplied surfaces are stored.
+   */
+  PROTECTED_SECONDARY_COMPLETION: "protected-secondary-completion",
 } as const;
 
 export type DecisionRefresh =
@@ -190,11 +201,15 @@ export type DecisionInputProvenance =
     };
 
 export type ProcessDecisionAttemptOptions = {
+  retainedEvidenceClaim?: FailureEvidenceClaim;
   inputProvenance: DecisionInputProvenance;
+  /** The source's registry key (`SourceContract`). */
+  adapterKey: string;
   rawUploadAdmission?: RawSourceUploadAdmission;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   metadataUrlSchema?: unknown;
+  datePolicy?: SourceDatePolicy | undefined;
   statedEcliIdentity: StatedEcliIdentity;
   /** See `HeldDecisionAttachment`; null for a source that does not declare one. */
   heldDecisionAttachment: HeldDecisionAttachment<string> | null;
@@ -236,12 +251,14 @@ export type ProcessDecisionAttemptOptions = {
 
 export type ProcessDecisionOptions = Omit<
   ProcessDecisionAttemptOptions,
+  | "adapterKey"
   | "inputProvenance"
   | "contentionReconciliation"
   | "corpus"
   | "judges"
   | "refresh"
   | "metadataUrlSchema"
+  | "datePolicy"
   | "statedEcliIdentity"
   | "heldDecisionAttachment"
   | "retention"

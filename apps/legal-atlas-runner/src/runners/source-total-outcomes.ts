@@ -8,6 +8,7 @@
 
 import { panic } from "better-result";
 
+import { COVERAGE_COUNT_FRESH_WITHIN_MS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -18,14 +19,18 @@ import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/sour
  *
  * The gate is the recorded date, not an in-process timer, so a restart
  * neither loses the cadence nor repeats the sweep: a deployment an hour
- * after a poll finds every total fresh and asks nobody. Set below the
- * effective weekly cadence it produces, so a wake that lands slightly early
- * still refreshes rather than deferring a whole extra interval.
+ * after a poll finds every total fresh and asks nobody.
+ *
+ * Derived from the age past which coverage stops stating a completeness
+ * from the count, one day short of it: a healthy poll refreshes a total
+ * well before it reads stale, and a failed ask has the wakes of that day to
+ * succeed before the page states the older date.
  *
  * An elapsed duration, not calendar arithmetic, so `DAY_IN_MS` applies and
  * no DST-aware helper is needed.
  */
-export const SOURCE_TOTAL_STALE_AFTER_MS = 6 * DAY_IN_MS;
+export const SOURCE_TOTAL_STALE_AFTER_MS =
+  COVERAGE_COUNT_FRESH_WITHIN_MS - DAY_IN_MS;
 
 export const SOURCE_TOTAL_POLL_OUTCOME = {
   /** The publisher stated a number and it is now the recorded total. */
@@ -70,8 +75,8 @@ type SelectDueCountingAdaptersOptions = {
 
 /**
  * The adapters to ask on this wake: those that have neither been recorded nor
- * asked inside the window. Every adapter can be asked — the capability is
- * required — so the only gate left is the cadence.
+ * asked inside the window. The poll checks publisher availability after
+ * selecting the due adapters.
  *
  * The gate is the last ask, not the last success. A publisher that exposes
  * no count and one whose request failed both come back as null and persist

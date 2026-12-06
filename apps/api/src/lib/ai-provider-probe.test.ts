@@ -2,9 +2,11 @@ import { Result, TaggedError } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
-import { createTestState } from "@stll/test-state";
 
-import type { ProbeProviderOptions } from "@/api/lib/ai-provider-probe";
+import {
+  probeProvider as probeProviderImpl,
+  type ProbeProviderOptions,
+} from "@/api/lib/ai-provider-probe";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type {
   BoundedMetadataTransferPolicy,
@@ -14,17 +16,6 @@ import type {
   SafeOutboundHeaders,
 } from "@/api/lib/safe-outbound-fetch";
 import { PROVIDER_SETUP_ERROR_FIXTURES } from "@/api/tests/fixtures/provider-setup-errors";
-
-const testState = createTestState({ file: import.meta.path, config: {} });
-
-testState.setEnvIfAbsent("EMAIL_PROVIDER", "smtp");
-testState.setEnvIfAbsent("GOTENBERG_PASSWORD", "gotenberg");
-testState.setEnvIfAbsent("GOTENBERG_URL", "http://localhost:3003");
-testState.setEnvIfAbsent("GOTENBERG_USERNAME", "gotenberg");
-testState.setEnvIfAbsent("REDIS_URL", "redis://localhost:6379");
-testState.setEnvIfAbsent("SMTP_HOST", "localhost");
-testState.setEnvIfAbsent("SMTP_PORT", "1025");
-testState.setEnv("AZURE_API_VERSION", "");
 
 class MockSafeOutboundFetchError extends TaggedError("SafeOutboundFetchError")<{
   cause?: unknown;
@@ -124,9 +115,6 @@ const mockSafeOutboundFetchBytes = async (
     status: response.status,
   });
 };
-
-const { probeProvider: probeProviderImpl } =
-  await import("@/api/lib/ai-provider-probe");
 
 const probeProvider = async (
   options: Omit<ProbeProviderOptions, "fetchBytes" | "permit">,

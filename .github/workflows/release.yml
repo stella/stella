@@ -214,6 +214,7 @@ jobs:
             apps/api/package.json
             apps/api/scripts/export-mcp-surface.ts
             apps/api/src/env-schema.ts
+            apps/api/src/tests/env-write-guard.ts
             apps/api/src/tests/setup-env.ts
             apps/api/src/tests/test-database-environment.ts
           sparse-checkout-cone-mode: false

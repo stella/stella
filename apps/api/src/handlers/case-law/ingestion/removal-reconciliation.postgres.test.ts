@@ -3,10 +3,13 @@
  * Run only against the migrated Postgres test database; skipped elsewhere.
  */
 import { describe, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { CZ_ISIR_METADATA_KEY } from "@stll/legal-ast/cz-isir-decision";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -28,6 +31,8 @@ import {
   caseLawDecisionSupplements,
   caseLawHeldDecisionAttachments,
   caseLawIndexJobs,
+  caseLawIngestionFailureEvidence,
+  caseLawIsirStruckOffProceedings,
   caseLawJudges,
   caseLawPopulationCountsLive,
   caseLawProvisionCitations,
@@ -48,6 +53,13 @@ import {
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import {
+  czIsirAdapter,
+  czIsirListingOnlyDecision,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-isir";
+import { readCzIsirActionPage } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-feed";
+import { czIsirProceedingRemoval } from "@/api/handlers/case-law/ingestion/cz-isir-proceeding-removal";
+import { parkIngestionFailureTx } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import {
   reconcilePublisherRemovals,
   REMOVAL_RECONCILIATION_CONFIG_KEY,
   REMOVAL_SWEEP_INTERVAL_MS,
@@ -56,6 +68,9 @@ import { redactCaseLawDecisionWithSupplementHolders } from "@/api/handlers/case-
 import { CITATION_REVIEW_ORIGIN } from "@/api/handlers/case-law/polarity/consts";
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { createSafeId } from "@/api/lib/branded-types";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
   corpusKeys,
@@ -64,7 +79,9 @@ import {
 import type { RemovalCheckpoint } from "@/api/lib/legal-search/removal-reconciliation-state";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { czIsirTransport } from "@/api/tests/helpers/cz-isir-fixture";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -1199,6 +1216,449 @@ if (!databaseUrl || !runPostgresTests) {
       await db
         .delete(caseLawSources)
         .where(eq(caseLawSources.id, disabledSourceId));
+    });
+
+    test("an ISIR feed strike-off erases past decisions, their mirror, and their packed text", async () => {
+      const registerSource = createSafeId<"caseLawSource">();
+      const otherSource = createSafeId<"caseLawSource">();
+      const older = createSafeId<"caseLawDecision">();
+      const later = createSafeId<"caseLawDecision">();
+      const mirror = createSafeId<"caseLawDecision">();
+      const anotherCourt = createSafeId<"caseLawDecision">();
+      const host = createSafeId<"caseLawDecision">();
+      const retiredIsir = createSafeId<"caseLawDecision">();
+      const ids = [older, later, mirror, anotherCourt, host, retiredIsir];
+      const sources = [registerSource, otherSource];
+      const location = formatCorpusLocation({
+        type: "packed",
+        packKey: `legal-corpus/packs/jurisdiction=CZE/${older}.stlpack`,
+        offset: 0,
+        length: 16,
+        sha256: "e".repeat(64),
+      });
+      const proceedingMetadata = (courtCode: string) => ({
+        courtCode,
+        fileMark: "INS 25896/2020",
+      });
+      const metadata = (courtCode: string) => ({
+        [CZ_ISIR_METADATA_KEY]: proceedingMetadata(courtCode),
+      });
+      cleanUp(async () => {
+        await db
+          .delete(caseLawDecisionAliases)
+          .where(
+            inArray(caseLawDecisionAliases.retiredDecisionId, [
+              mirror,
+              retiredIsir,
+            ]),
+          );
+        await db
+          .delete(caseLawDecisions)
+          .where(inArray(caseLawDecisions.id, ids));
+        await db
+          .delete(caseLawSources)
+          .where(inArray(caseLawSources.id, sources));
+      });
+      await db.insert(caseLawSources).values([
+        caseLawSourceRow({
+          id: registerSource,
+          adapterKey: ADAPTER_KEYS.CZ_ISIR,
+        }),
+        caseLawSourceRow({
+          id: otherSource,
+          adapterKey: `isir-host-fixture-${otherSource}`,
+        }),
+      ]);
+      const row = {
+        caseNumber: "74 INS 25896/2020",
+        court: "Krajský soud v Ústí nad Labem",
+        country: "CZE",
+        language: "cs",
+        fulltext: "fixture decision",
+      };
+      await db.insert(caseLawDecisions).values([
+        {
+          ...row,
+          id: older,
+          sourceId: registerSource,
+          sourceDocumentId: "901",
+          metadata: metadata("KSSCEUL"),
+          astS3Key: location,
+        },
+        {
+          ...row,
+          id: later,
+          sourceId: registerSource,
+          sourceDocumentId: "902",
+          metadata: metadata("KSSCEUL"),
+        },
+        { ...row, id: mirror, sourceId: otherSource, sourceDocumentId: "903" },
+        {
+          ...row,
+          id: anotherCourt,
+          sourceId: registerSource,
+          sourceDocumentId: "904",
+          metadata: metadata("MSPHAAB"),
+        },
+        { ...row, id: host, sourceId: otherSource, sourceDocumentId: "905" },
+        {
+          ...row,
+          id: retiredIsir,
+          sourceId: registerSource,
+          sourceDocumentId: "907",
+          metadata: metadata("KSSCEUL"),
+        },
+      ]);
+      // The alias trigger requires the retired publisher's identity to have
+      // moved to the canonical row before the alias is registered.
+      await db.insert(caseLawDecisionSourceIdentities).values([
+        { decisionId: older, sourceId: otherSource, sourceDocumentId: "903" },
+        { decisionId: host, sourceId: otherSource, sourceDocumentId: "905" },
+        { decisionId: host, sourceId: registerSource, sourceDocumentId: "907" },
+        {
+          decisionId: host,
+          sourceId: registerSource,
+          sourceDocumentId: "alternate-907",
+        },
+      ]);
+      await db.insert(caseLawDecisionAliases).values([
+        { retiredDecisionId: mirror, canonicalDecisionId: older },
+        { retiredDecisionId: retiredIsir, canonicalDecisionId: host },
+      ]);
+      await db.insert(caseLawDecisionAliasMovedIdentities).values({
+        retiredDecisionId: retiredIsir,
+        sourceId: registerSource,
+        sourceDocumentId: "alternate-907",
+      });
+      expect(
+        executedRows(
+          await db.execute(sql`
+        SELECT has_table_privilege('stella_ingestion', 'public.case_law_decision_aliases', 'DELETE') AS direct_delete,
+          has_function_privilege('stella_ingestion', 'public.withdraw_isir_retired_alias(uuid, uuid)', 'EXECUTE') AS ingestion_execute,
+          has_function_privilege('stella', 'public.withdraw_isir_retired_alias(uuid, uuid)', 'EXECUTE') AS request_execute
+      `),
+        ),
+      ).toEqual([
+        {
+          direct_delete: false,
+          ingestion_execute: true,
+          request_execute: false,
+        },
+      ]);
+      expect(
+        await scopedDb(async (tx) =>
+          executedRows(
+            await tx.execute(sql`
+        SELECT * FROM public.withdraw_isir_retired_alias(${retiredIsir}::uuid, ${host}::uuid)
+      `),
+          ),
+        ),
+      ).toEqual([]);
+      await db.insert(caseLawHeldDecisionAttachments).values({
+        sourceId: registerSource,
+        sourceDocumentId: "906",
+        matchBasis: "court-docket-date",
+        hostDecisionId: host,
+        metadata: proceedingMetadata("KSSCEUL"),
+        sourceHash: "e".repeat(64),
+        sourceRawS3Key: `case-law/raw/${host}/906`,
+        documentPart: { extent: "complete", keywords: [], legalSentence: null },
+        matchEvidence: {
+          status: "matched",
+          basis: "court-docket-date",
+          ecliDiscrepancy: null,
+        },
+        documentBodyS3Key: `case-law/raw/${host}/906-body`,
+        documentBodySha256: "f".repeat(64),
+        observedAt: cycleNow,
+        observationOrder: 1n,
+      });
+      const deletedAttachmentObjects: string[] = [];
+      let attachmentDeleteFailed = false;
+      let legacyRawPending = true;
+      const removeIsirDecision: typeof removePublisherDecision = async (
+        options,
+      ) =>
+        await removePublisherDecision({
+          ...options,
+          redact: async (redactOptions) =>
+            await redactCaseLawDecisionWithSupplementHolders({
+              ...redactOptions,
+              redactDecision: async (decisionOptions) =>
+                await redactCaseLawDecision({
+                  ...decisionOptions,
+                  deleteCorpus: async (keys, deleteOptions) =>
+                    await deleteCorpusDocument(keys, {
+                      ...deleteOptions,
+                      deleteObject: async () => await Promise.resolve(),
+                    }),
+                  sweepRaw: async ({ decisionId: swept }) => ({
+                    type: "swept",
+                    legacy:
+                      swept === mirror && legacyRawPending ? "pending" : "none",
+                  }),
+                }),
+            }),
+        });
+      const historicalFeed = (
+        await Bun.file(
+          new URL(
+            "adapters/__fixtures__/cz-isir-feed-page.xml",
+            import.meta.url,
+          ),
+        ).text()
+      ).replace(/<data><id>81530365<\/id>.*?<\/data>/su, "");
+      const historicalActions =
+        readCzIsirActionPage(historicalFeed).unwrap().actions;
+      const parkable = historicalActions.find(({ id }) => id === 81_530_300);
+      const unrelated = historicalActions.find(({ id }) => id === 65_000_689);
+      if (parkable === undefined || unrelated === undefined) {
+        throw new Error("Recorded ISIR actions are missing");
+      }
+      const parkedEvidenceIds = async () =>
+        (
+          await db
+            .select({ id: caseLawIngestionFailureEvidence.sourceDocumentId })
+            .from(caseLawIngestionFailureEvidence)
+            .where(eq(caseLawIngestionFailureEvidence.sourceId, registerSource))
+            .orderBy(caseLawIngestionFailureEvidence.sourceDocumentId)
+        ).map(({ id }) => id);
+      await scopedDb(async (tx) => {
+        const diagnostics = {
+          sourceId: registerSource,
+          observation: { order: 1n, observedAt: cycleNow },
+          errorType: INGESTION_PARK_KIND.UNREAD_DETAIL,
+          errorMessage: "Listed decision detail is unread",
+        };
+        (
+          await parkIngestionFailureTx(tx, {
+            ...diagnostics,
+            input: czIsirListingOnlyDecision(parkable, "81534000"),
+          })
+        ).unwrap();
+        (
+          await parkIngestionFailureTx(tx, {
+            ...diagnostics,
+            input: czIsirListingOnlyDecision(unrelated, "65350048"),
+          })
+        ).unwrap();
+      });
+      expect(await parkedEvidenceIds()).toEqual(["65350048", "81534000"]);
+      const requests: string[] = [];
+      expect(
+        await withCaseLawSourceIngestionLease(
+          { scopedDb, sourceId: registerSource },
+          async (lease) => {
+            const checkPublisherProceedings = czIsirProceedingRemoval({
+              scopedDb,
+              sourceId: registerSource,
+              leaseToken: lease.leaseToken,
+              beforeRemoval: lease.beforeDatabaseMark,
+              removeDecision: removeIsirDecision,
+              deleteRaw: async (key) => {
+                if (!attachmentDeleteFailed) {
+                  attachmentDeleteFailed = true;
+                  await Promise.reject(
+                    new Error("fixture attachment erasure failure"),
+                  );
+                }
+                deletedAttachmentObjects.push(key);
+                await Promise.resolve();
+              },
+            });
+            await withTestFetch(
+              await czIsirTransport({}, requests),
+              async () => {
+                expect(
+                  await rejectionOf(
+                    czIsirAdapter.reconciliation.listSlicePage({
+                      slice: "00815",
+                      page: 30,
+                      checkPublisherProceedings,
+                    }),
+                  ),
+                ).toMatchObject({
+                  message: "fixture attachment erasure failure",
+                });
+                expect(
+                  await scopedDb(
+                    async (tx) =>
+                      await tx
+                        .select({
+                          key: caseLawHeldDecisionAttachments.sourceRawS3Key,
+                        })
+                        .from(caseLawHeldDecisionAttachments)
+                        .where(
+                          eq(
+                            caseLawHeldDecisionAttachments.sourceId,
+                            registerSource,
+                          ),
+                        ),
+                  ),
+                ).toEqual([{ key: `case-law/raw/${host}/906` }]);
+                await czIsirAdapter.reconciliation.listSlicePage({
+                  slice: "00815",
+                  page: 30,
+                  checkPublisherProceedings,
+                });
+                await czIsirAdapter.reconciliation.listSlicePage({
+                  slice: "00815",
+                  page: 30,
+                  checkPublisherProceedings,
+                });
+              },
+            );
+            await withTestFetch(
+              await czIsirTransport({}, requests, historicalFeed),
+              async () => {
+                const unfiltered =
+                  await czIsirAdapter.reconciliation.listSlicePage({
+                    slice: "00815",
+                    page: 30,
+                  });
+                expect(
+                  unfiltered.items.map(({ identity }) => identity),
+                ).toEqual([
+                  { type: "document", sourceDocumentId: "65350048" },
+                  { type: "document", sourceDocumentId: "81161847" },
+                  { type: "document", sourceDocumentId: "81534000" },
+                ]);
+                const filtered =
+                  await czIsirAdapter.reconciliation.listSlicePage({
+                    slice: "00815",
+                    page: 30,
+                    checkPublisherProceedings,
+                  });
+                expect(filtered.items.map(({ identity }) => identity)).toEqual([
+                  { type: "document", sourceDocumentId: "65350048" },
+                  { type: "document", sourceDocumentId: "81161847" },
+                ]);
+              },
+            );
+            return true;
+          },
+        ),
+      ).toBe(true);
+      expect(requests.map((request) => request.split(" ").at(0))).toEqual([
+        "POST",
+        "POST",
+        "POST",
+        "POST",
+        "POST",
+      ]);
+      expect(
+        await scopedDb(
+          async (tx) =>
+            await tx
+              .select({
+                fileMark: caseLawIsirStruckOffProceedings.fileMark,
+                courtCode: caseLawIsirStruckOffProceedings.courtCode,
+                actionId: caseLawIsirStruckOffProceedings.actionId,
+              })
+              .from(caseLawIsirStruckOffProceedings)
+              .where(
+                eq(caseLawIsirStruckOffProceedings.sourceId, registerSource),
+              ),
+        ),
+      ).toEqual([
+        {
+          fileMark: "INS 25896/2020",
+          courtCode: "KSSCEUL",
+          actionId: 81_530_365,
+        },
+      ]);
+      const state = await db
+        .select({
+          id: caseLawDecisions.id,
+          fulltext: caseLawDecisions.fulltext,
+          redactedAt: caseLawDecisions.redactedAt,
+        })
+        .from(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, ids));
+      expect(
+        new Set(
+          state
+            .filter(({ redactedAt }) => redactedAt !== null)
+            .map(({ id }) => id),
+        ),
+      ).toEqual(new Set([older, later, mirror, retiredIsir]));
+      expect(
+        new Set(
+          state
+            .filter(({ fulltext }) => fulltext === "fixture decision")
+            .map(({ id }) => id),
+        ),
+      ).toEqual(new Set([anotherCourt, host]));
+      expect(
+        await db
+          .select()
+          .from(caseLawDecisionAliases)
+          .where(eq(caseLawDecisionAliases.retiredDecisionId, retiredIsir)),
+      ).toEqual([]);
+      expect(
+        await db
+          .select({
+            sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
+          })
+          .from(caseLawDecisionSourceIdentities)
+          .where(eq(caseLawDecisionSourceIdentities.decisionId, host)),
+      ).toEqual([{ sourceDocumentId: "905" }]);
+      expect(
+        await db
+          .select({ location: caseLawCorpusTombstones.location })
+          .from(caseLawCorpusTombstones)
+          .where(eq(caseLawCorpusTombstones.decisionId, older)),
+      ).toEqual([{ location }]);
+      expect(
+        await db
+          .select({
+            documentId: caseLawHeldDecisionAttachments.sourceDocumentId,
+          })
+          .from(caseLawHeldDecisionAttachments)
+          .where(eq(caseLawHeldDecisionAttachments.sourceId, registerSource)),
+      ).toEqual([]);
+      expect(deletedAttachmentObjects).toEqual([
+        `case-law/raw/${host}/906`,
+        `case-law/raw/${host}/906-body`,
+      ]);
+      expect(await parkedEvidenceIds()).toEqual(["65350048"]);
+
+      const erasureClaims = async () =>
+        await db
+          .select({ payload: caseLawRemovalReconciliationItems.payload })
+          .from(caseLawRemovalReconciliationItems)
+          .where(
+            eq(caseLawRemovalReconciliationItems.sourceId, registerSource),
+          );
+      expect(await erasureClaims()).toEqual([
+        {
+          payload: expect.objectContaining({
+            type: "pending",
+            operation: "erase",
+            claim: "accepted",
+            decisionId: older,
+          }),
+        },
+      ]);
+      legacyRawPending = false;
+      let probes = 0;
+      const recovered = await reconcilePublisherRemovals({
+        scopedDb,
+        sourceId: registerSource,
+        signal: AbortSignal.timeout(10_000),
+        mode: "claimed-erasures",
+        remove: removeIsirDecision,
+        probe: publisherRemovalProbe(async () => {
+          probes++;
+          return { type: "absent", evidence: "publisher-typed-absence" };
+        }),
+      });
+      expect(recovered.unwrap()).toMatchObject({
+        type: "complete",
+        retried: 1,
+      });
+      expect(probes).toBe(0);
+      expect(await erasureClaims()).toEqual([]);
     });
 
     test("a record attached to another source's decision leaves its host once its publisher removes it", async () => {

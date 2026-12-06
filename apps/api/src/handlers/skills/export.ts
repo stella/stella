@@ -22,6 +22,11 @@ import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  deliverFile,
+  fileDeliveryTextQuery,
+} from "@/api/lib/file-delivery/delivery";
+import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
@@ -43,8 +48,7 @@ const config = {
     "a SHA-256 per file). `format` is `zip` or `skill`: the same archive under " +
     "a .zip or .skill file name, which skills.upload imports again. A skill " +
     "bound to a matter or client exports without that binding. Returns a " +
-    "short-lived downloadUrl, fileName and expiresAt; hand the URL to the " +
-    "user without reading the archive bytes.",
+    "download with file metadata and a short-lived URL.",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   // Writes the archive and its download audit row; the skill is only read.
@@ -56,6 +60,7 @@ const config = {
   },
   params: v.object({ skillId: resourceIdSchema("agentSkill") }),
   query: v.object({
+    ...fileDeliveryTextQuery,
     format: v.pipe(
       v.picklist(SKILL_PACKAGE_FORMATS),
       v.description(
@@ -81,7 +86,7 @@ export const createSkillExport = (
     config,
     async function* ({
       params: { skillId },
-      query: { format },
+      query: { format, include_text, text_cursor },
       recordAuditEvent,
       safeDb,
       session,
@@ -158,12 +163,30 @@ export const createSkillExport = (
             }),
         ),
       );
-      return Result.ok({
+      const download = await deliverFile({
+        bytes: archive,
+        contentType: SKILL_PACKAGE_FILE_TYPES[format].mediaType,
         downloadUrl,
+        owner: {
+          organizationId,
+          userId: user.id,
+          source: {
+            type: "stored",
+            workspaceId: null,
+            key,
+            keyspace: "exports",
+          },
+        },
         expiresAt: Temporal.Now.instant()
           .add({ seconds: SKILL_EXPORT_URL_TTL_SECONDS })
           .toString(),
         fileName,
+        includeText: include_text,
+        textCursor: text_cursor,
+      });
+      return Result.ok({
+        download,
+        ...fileDeliveryOutputAliases.flatDownload.project(download),
         format,
       });
     },

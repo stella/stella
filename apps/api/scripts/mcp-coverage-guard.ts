@@ -139,6 +139,10 @@ const TOOLS_WITHOUT_ENUMERABLE_ENDPOINT: Record<string, string> = {
     "no dedicated endpoint: compat alias, MCP handler reads extractedContent directly (apps/api/src/mcp/compat-tools.ts)",
   prepare_file_comparison:
     "no dedicated endpoint: MCP-only tool reserving short-lived comparison staging outside matter storage (apps/api/src/mcp/file-comparison-prepare-tool.ts)",
+  compare_documents_download:
+    "no dedicated endpoint: read-only projection of the document comparison shared with the released compare_documents tool (apps/api/src/mcp/document-compare-tool.ts)",
+  read_file_delivery_text:
+    "no dedicated endpoint: MCP-only pagination over the caller's existing delivery using the shared file text reader (apps/api/src/mcp/file-delivery-text-tool.ts)",
   prepare_file_comparison_from_links:
     "no dedicated endpoint: MCP-only tool downloading two files from HTTPS links into the same comparison staging (apps/api/src/mcp/file-comparison-links-tool.ts)",
   open_file_comparison:
@@ -147,6 +151,8 @@ const TOOLS_WITHOUT_ENUMERABLE_ENDPOINT: Record<string, string> = {
     "no dedicated endpoint: sanitize-only draft step, returns the report for human approval and writes nothing (apps/api/src/mcp/feedback-tools.ts)",
   reformat_into_template:
     "no dedicated endpoint: MCP and chat tool over the house-style formatter; it reads the stored document and template and saves the output through createEntityFromBuffer (apps/api/src/mcp/reformat-into-template-tool.ts)",
+  reformat_into_template_download:
+    "no dedicated endpoint: MCP and chat tool over the house-style formatter; it reads the stored document and template and returns a temporary DOCX download (apps/api/src/mcp/reformat-into-template-tool.ts)",
   read_site_notes:
     "no dedicated endpoint: the agent's own website notes, read through the store the chat tool and Settings share (apps/api/src/mcp/site-notes-tools.ts)",
   save_site_notes:

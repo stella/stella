@@ -26,6 +26,8 @@ import {
   type AdapterKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
+import { PUBLICATION_COVERAGE_BASIS } from "@/api/lib/case-law/publication-coverage-contract";
+
 /**
  * A source's reconciled-listing state, as the coverage snapshot reports it
  * (`knownGaps`): each reconciled year complete or with known misses.
@@ -33,9 +35,12 @@ import {
 type AbsenceKnownGaps =
   | {
       type: "reconciled";
+      basis?: typeof PUBLICATION_COVERAGE_BASIS | undefined;
       years: readonly (
         | { year: number; type: "complete" }
         | { year: number; type: "gaps" | "unlisted"; missing: number }
+        | { year: number; type: "not_yet_surveyed" }
+        | { year: number; type: "rechecks_incomplete" }
       )[];
     }
   | { type: "not_reconciled"; reason: string };
@@ -110,6 +115,7 @@ export const EXCLUSIVE_DOCKET_REGISTERS = {
   [ADAPTER_KEYS.AT_BKS]: [],
   [ADAPTER_KEYS.AT_FINDOK]: [],
   [ADAPTER_KEYS.EU_ECJ]: [],
+  [ADAPTER_KEYS.COE_ECHR]: [],
   [ADAPTER_KEYS.HU_BHGY]: [],
   [ADAPTER_KEYS.UK_FCL]: [],
   [ADAPTER_KEYS.BR_TJDFT]: [],
@@ -215,12 +221,27 @@ export const sourceAbsenceVerdict = (
   if (gaps.type === "not_reconciled") {
     return { verdict: "not_reconciled", ...identity, reason: gaps.reason };
   }
+  if (
+    gaps.basis === PUBLICATION_COVERAGE_BASIS ||
+    source.adapterKey === ADAPTER_KEYS.CZ_US
+  ) {
+    return {
+      verdict: "not_reconciled",
+      ...identity,
+      reason:
+        "Publication-year coverage cannot establish absence by decision year.",
+    };
+  }
   const byYear = new Map(gaps.years.map((entry) => [entry.year, entry]));
   const gapYears: { year: number; missing: number }[] = [];
   const unreconciled: number[] = [];
   for (let year = years.from; year <= years.to; year += 1) {
     const entry = byYear.get(year);
-    if (entry === undefined) {
+    if (
+      entry === undefined ||
+      entry.type === "not_yet_surveyed" ||
+      entry.type === "rechecks_incomplete"
+    ) {
       unreconciled.push(year);
     } else if (entry.type !== "complete") {
       gapYears.push({ year, missing: entry.missing });

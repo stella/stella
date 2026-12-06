@@ -15,6 +15,10 @@ import { SQL } from "bun";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
 
+import {
+  publisherResponseEvidence,
+  rememberPublisherFailure,
+} from "@stll/case-law-ingestion-core/publisher-failure-evidence";
 import type { FailureGrade, FailureReason } from "@stll/errors";
 import {
   classifyFailure,
@@ -1440,6 +1444,47 @@ describe("observeFailure channels", () => {
       });
     },
   );
+
+  test("case-law upstream failures carry observed or explicitly unknown publisher evidence", () => {
+    const sink = failureSink({
+      event: "case_law.ingestion.publisher_test",
+      expected: [],
+    });
+    const error = classifyFailure(
+      new Error("publisher unavailable"),
+      "upstream_unavailable",
+    );
+    observeFailure(error, { sink, ctx: { adapterKey: "fixture" } });
+    rememberPublisherFailure(
+      error,
+      publisherResponseEvidence(
+        {
+          status: 200,
+          headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+        },
+        17,
+      ),
+    );
+    observeFailure(error, { sink, ctx: { adapterKey: "fixture" } });
+    expect(logs.records.map(({ attributes }) => attributes)).toMatchObject([
+      {
+        adapterKey: "fixture",
+        "failure.reason": "upstream_unavailable",
+        "error.publisher.status": "unknown",
+        "error.publisher.mime_type": "unknown",
+        "error.publisher.bytes_read": "unknown",
+        "error.publisher.transport_error": "unknown",
+      },
+      {
+        adapterKey: "fixture",
+        "failure.reason": "upstream_unavailable",
+        "error.publisher.status": 200,
+        "error.publisher.mime_type": "text/html",
+        "error.publisher.bytes_read": 17,
+        "error.publisher.transport_error": "unknown",
+      },
+    ]);
+  });
 
   test("no non-defect row reaches the exception tracker or an ERROR record", () => {
     for (const row of ungated.filter(({ grade: g }) => g !== "defect")) {

@@ -19,6 +19,7 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { escapeLike } from "@/api/lib/escape-like";
 import {
   openGatedTestDatabase,
@@ -32,6 +33,7 @@ import {
   EU_COMPLETION_STORE_LIMITS,
   type EuCompletionReceipt,
 } from "./eu-completion-store";
+import { selectDocumentCanary } from "./pipeline/document-canary";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -136,6 +138,71 @@ if (!databaseUrl || !enabled) {
         currentTime: () => time,
       };
     };
+    test("the stored canary query uses the source-led index with and without exclusions", async () => {
+      const { sourceId, ids } = await fixture();
+      const lastId = ids.at(-1);
+      if (lastId === undefined) {
+        throw new TypeError("Expected fixture decisions");
+      }
+      const otherSource = createSafeId<"caseLawSource">();
+      sourceIds.push(otherSource);
+      await db.insert(caseLawSources).values({
+        id: otherSource,
+        adapterKey: `completion-${otherSource}`,
+        name: "canary index fixture",
+      });
+      await db.insert(caseLawDecisions).values({
+        id: createSafeId<"caseLawDecision">(),
+        sourceId: otherSource,
+        sourceDocumentId: "other-ruling",
+        caseNumber: "C-2/24",
+        country: "EU",
+        court: "Court of Justice",
+        language: "en",
+        fulltext: "A judgment from another source.",
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({
+          fulltext: "A stored judgment that can serve as a canary.",
+          sourceDocumentId: sql`${caseLawDecisions.id}::text`,
+        })
+        .where(eq(caseLawDecisions.sourceId, sourceId));
+      const marker = {
+        type: "document-held",
+        scope: "document",
+        stopKind: "source_unreachable",
+        consecutiveCycles: 3,
+        reason: "Fixture document is unavailable",
+      } as const;
+      await db.transaction(async (tx) => {
+        // Prove the index can supply the filter and order independently of table statistics.
+        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+        await tx.execute(sql`SET LOCAL enable_sort = off`);
+        for (const skippedCanaries of [
+          [],
+          [{ id: lastId, reason: "removed" as const }],
+        ]) {
+          const query = selectDocumentCanary(tx, {
+            sourceId,
+            state: {
+              documentId: "held",
+              marker,
+              skippedCanaries,
+            },
+          });
+          const plan = JSON.stringify(
+            executedRows(await tx.execute(sql`EXPLAIN (COSTS OFF) ${query}`)),
+          );
+          expect(plan).toContain(
+            "Index Scan Backward using case_law_decisions_source_generation_cursor_idx",
+          );
+          expect(plan).not.toContain("Seq Scan");
+          expect(plan).not.toContain("Sort");
+        }
+      });
+    });
+
     const fetched = async (
       store: ReturnType<typeof createEuCompletionStore>,
       receipt: EuCompletionReceipt,
@@ -510,20 +577,16 @@ if (!databaseUrl || !enabled) {
         "review-required",
       );
     });
-    test("publisher refusal persists a future source hold and unchanged settles without a decision write", async () => {
+    test("publisher refusal backs off only the receipt and unchanged settles without a decision write", async () => {
       const state = await fixture();
-      const retryAt = new Date(
-        state.currentTime() + EU_COMPLETION_STORE_LIMITS.retryMaxMs,
-      );
       expect(await state.store.pickup(state.receipt.id)).toBe("ready");
       await state.store.finish({
         id: state.receipt.id,
         status: "publisher-refused",
-        retryAt,
       });
       expect(
         (await state.store.loadSourceGateState(state.sourceId)).holdUntil,
-      ).toBe(retryAt.getTime());
+      ).toBeNull();
       expect((await state.store.getReceipt(state.receipt.id)).status).toBe(
         "publisher-refused",
       );
@@ -550,56 +613,40 @@ if (!databaseUrl || !enabled) {
         "unchanged",
       );
     });
-    test.each(["fresh", "oversized-source-hold"] as const)(
-      "publisher refusal caps a huge Retry-After with %s state at one day",
-      async (priorHold) => {
-        const state = await fixture();
-        const oversizedDeadline = state.currentTime() + 315_360_000 * 1000;
-        const maximumDeadline =
-          state.currentTime() + EU_COMPLETION_STORE_LIMITS.refusalMaxHoldMs;
-        expect(oversizedDeadline).toBeGreaterThan(maximumDeadline);
-        expect(await state.store.pickup(state.receipt.id)).toBe("ready");
-        if (priorHold === "oversized-source-hold") {
-          const batch = {
-            ...initialBatchState(),
-            holdUntil: oversizedDeadline,
-          };
-          await db
-            .insert(euCompletionControls)
-            .values({
-              key: `source:${state.sourceId}`,
-              sourceId: state.sourceId,
-              batch,
-            })
-            .onConflictDoUpdate({
-              target: euCompletionControls.key,
-              set: { batch },
-            });
-        }
-        const settled = await state.store.finish({
-          id: state.receipt.id,
-          status: "publisher-refused",
-          retryAt: new Date(oversizedDeadline),
+    test("settling a refusal preserves an independent source hold", async () => {
+      const state = await fixture();
+      const holdUntil = state.currentTime() + 72 * 3_600_000;
+      const batch = { ...initialBatchState(), holdUntil };
+      await db
+        .insert(euCompletionControls)
+        .values({
+          key: `source:${state.sourceId}`,
+          sourceId: state.sourceId,
+          batch,
+        })
+        .onConflictDoUpdate({
+          target: euCompletionControls.key,
+          set: { batch },
         });
-        expect(settled?.retryAt?.getTime()).toBe(maximumDeadline);
-        expect(settled?.refusalHoldUntil?.getTime()).toBe(maximumDeadline);
-        expect(settled?.completedAt).toBeNull();
-        expect(settled?.attempts).toBe(0);
-        expect(
-          (await state.store.loadSourceGateState(state.sourceId)).holdUntil,
-        ).toBe(maximumDeadline);
-        state.advance(EU_COMPLETION_STORE_LIMITS.refusalMaxHoldMs);
-        expect(await state.store.pickup(state.receipt.id)).toBe("ready");
-      },
-    );
-    test("publisher refusal without Retry-After escalates to a day without exhausting systemic attempts", async () => {
+      expect(await state.store.pickup(state.receipt.id)).toBe("ready");
+      const settled = await state.store.finish({
+        id: state.receipt.id,
+        status: "publisher-refused",
+      });
+      expect(settled?.retryAt?.getTime()).toBe(
+        state.currentTime() + EU_COMPLETION_STORE_LIMITS.refusalRowBaseMs,
+      );
+      expect(
+        (await state.store.loadSourceGateState(state.sourceId)).holdUntil,
+      ).toBe(holdUntil);
+    });
+    test("receipt backoff grows without exhausting systemic attempts", async () => {
       const state = await fixture();
       for (const hours of [1, 2, 4, 8, 16, 24, 24]) {
         expect(await state.store.pickup(state.receipt.id)).toBe("ready");
         const settled = await state.store.finish({
           id: state.receipt.id,
           status: "publisher-refused",
-          retryAt: new Date(state.currentTime() + 1000),
           healthyEvidence: "adjacent-row",
         });
         expect(settled?.refusalHoldUntil?.getTime()).toBe(
@@ -639,7 +686,6 @@ if (!databaseUrl || !enabled) {
           const settled = await state.store.finish({
             id: state.receipt.id,
             status: "publisher-refused",
-            retryAt: new Date(state.currentTime() + 1000),
             healthyEvidence: "adjacent-row",
           });
           expect(settled?.completedAt).toBeNull();
@@ -674,7 +720,6 @@ if (!databaseUrl || !enabled) {
         const settled = await state.store.finish({
           id: state.receipt.id,
           status: "publisher-refused",
-          retryAt: new Date(state.currentTime() + 1000),
           healthyEvidence: "adjacent-row",
         });
         expect(settled?.completedAt).toBeNull();
@@ -692,7 +737,6 @@ if (!databaseUrl || !enabled) {
         const settled = await state.store.finish({
           id: state.receipt.id,
           status: "publisher-refused",
-          retryAt: new Date(state.currentTime() + 1000),
         });
         expect(settled?.completedAt).toBeNull();
         if (count === 1) {
@@ -721,7 +765,6 @@ if (!databaseUrl || !enabled) {
         const settled = await state.store.finish({
           id: state.receipt.id,
           status: "publisher-refused",
-          retryAt: new Date(state.currentTime() + 1000),
         });
         if (settled === null) {
           throw new TypeError("Expected refusal settlement");
@@ -821,6 +864,37 @@ if (!databaseUrl || !enabled) {
       expect(await state.store.pickup(state.receipt.id)).toBe("ready");
       expect((await state.store.getReceipt(state.receipt.id)).attempts).toBe(1);
     });
+    test("an incomplete publisher part backs off only its own receipt", async () => {
+      const state = await fixture();
+      const { store, receipt, sourceId, options } = state;
+      const before = await store.loadSourceGateState(sourceId);
+      expect(await store.pickup(receipt.id)).toBe("ready");
+      const failed = await store.recordFailure(receipt, {
+        scope: "row",
+        code: "publisher-part",
+        healthyEvidence: "none",
+      });
+      expect(failed).toBe("retryable");
+      const saved = await store.getReceipt(receipt.id);
+      expect(saved).toMatchObject({
+        status: "failed-backoff",
+        attempts: 1,
+        detail: "publisher-part",
+      });
+      expect(await store.pickup(receipt.id)).toBe("waiting");
+      const gate = await store.loadSourceGateState(sourceId);
+      expect({ count: gate.holdCount, until: gate.holdUntil }).toEqual({
+        count: before.holdCount,
+        until: before.holdUntil,
+      });
+      const adjacent = (await store.reserve(options)).at(0);
+      if (adjacent === undefined) {
+        throw new TypeError("Expected another eligible completion row");
+      }
+      expect(adjacent.id).not.toBe(receipt.id);
+      expect(await store.pickup(adjacent.id)).toBe("ready");
+    });
+
     test("publisher outages never exhaust rows; isolated storage failures retain a bounded attempt", async () => {
       const state = await fixture();
       const failure = {

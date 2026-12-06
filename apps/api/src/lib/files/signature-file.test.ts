@@ -132,6 +132,12 @@ describe("CMS signature files", () => {
     expect(parsed.isErr() && parsed.error.reason).toBe("not_signature");
   });
 
+  test("does not claim a SignedData followed by trailing bytes", async () => {
+    const signature = await detachedCms(content);
+    const parsed = parseCmsSignatureFile(Uint8Array.of(...signature, 0x00));
+    expect(parsed.isErr() && parsed.error.reason).toBe("not_signature");
+  });
+
   test("never claims bytes that are not SignedData", () => {
     // A leading SEQUENCE tag sends the bytes down the DER path; the rest go
     // through the PEM and base64 path.

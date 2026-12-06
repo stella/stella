@@ -10,6 +10,7 @@ import {
 } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -22,29 +23,19 @@ afterEach(() => {
 const target = "https://publications.europa.eu/completion-fixture";
 const fixture = (failCooldown = false) => {
   let clock = 0;
-  let slot = 0;
-  let cooldown = 0;
+  const { redis, cooldownUntil } = publisherGateRedisFixture(
+    () => clock,
+    () => {
+      if (failCooldown) {
+        throw new TypeError("fixture cooldown unavailable");
+      }
+    },
+  );
   let charges = 0;
   let enabled = true;
   let refused: number | null = null;
   const dependencies = {
-    redis: () => ({
-      send: (_command: string, args: string[]) => {
-        if (args.at(2)?.endsWith(":cooldown")) {
-          if (args.length === 5) {
-            if (failCooldown) {
-              throw new TypeError("fixture cooldown unavailable");
-            }
-            cooldown = Math.max(cooldown, clock + Number(args.at(3)));
-            return cooldown;
-          }
-          return Math.max(0, cooldown - clock);
-        }
-        const wait = Math.max(clock, slot, cooldown) - clock;
-        slot = clock + wait + Number(args.at(-1));
-        return wait;
-      },
-    }),
+    redis: () => redis,
     sleep: async (ms: number) => {
       clock += ms;
     },
@@ -77,7 +68,7 @@ const fixture = (failCooldown = false) => {
     dependencies,
     controls,
     charges: () => charges,
-    cooldown: () => cooldown,
+    cooldown: cooldownUntil,
     advance: (ms: number) => {
       clock += ms;
     },
@@ -299,7 +290,7 @@ describe("completion request boundary", () => {
     expect(requests).toBe(1);
     expect(state.charges()).toBe(1);
     expect(state.refused()).toBeGreaterThanOrEqual(7_200_000);
-    expect(state.cooldown()).toBeLessThanOrEqual(15 * 60_000);
+    expect(state.cooldown()).toBe(7_200_000);
   });
   test("publisher-backoff preserves refusal redirects before the redirect can be followed", async () => {
     const state = fixture();

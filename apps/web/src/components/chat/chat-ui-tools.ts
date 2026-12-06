@@ -226,6 +226,8 @@ const EXTERNAL_INPUT_CHAT_TOOL_NAMES = {
   boe_search_legislation: true,
   borme_get_summary: true,
   business_registry_lookup: true,
+  list_business_registry_filings: true,
+  read_business_registry_filing: true,
   counterparty_check: true,
   fetch_url: true,
   lookup_court_proceeding: true,
@@ -296,6 +298,8 @@ const REGISTRY_WRITE_SUMMARY_TOOL_NAMES = {
   boe_search_legislation: false,
   borme_get_summary: false,
   business_registry_lookup: false,
+  list_business_registry_filings: false,
+  read_business_registry_filing: false,
   counterparty_check: false,
   "create-current-skill-resource": false,
   create_matter_document: false,
@@ -656,6 +660,23 @@ type PersistedChatPart = PersistedChatMessage["parts"][number];
 
 export const isApprovalRequestPart = (part: ChatPartAtAnyDepth): boolean =>
   part.type === "tool-call" && part.state === "approval-requested";
+
+/** Whether `messages` still ask the member to answer approval `approvalId`:
+ *  a card, a suspended sub-agent run's included, that no answer resolved. */
+export const awaitsApprovalAnswer = (
+  messages: readonly PersistedChatMessage[],
+  approvalId: string,
+): boolean =>
+  messages.some(
+    (message) =>
+      message.role === "assistant" &&
+      withWaitingSubagentRunParts(message.parts).some(
+        (part) =>
+          isApprovalPart(part) &&
+          part.state === "approval-requested" &&
+          part.approval.id === approvalId,
+      ),
+  );
 
 /** Whether `parts`, a suspended sub-agent run's included, hold a card only
  *  the member can answer (`isMemberAnsweredPart`). */

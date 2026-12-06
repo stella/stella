@@ -552,6 +552,7 @@ const installFixtureNetwork = () => {
           updatedAt: null,
           health: "unknown",
           syncedAt: null,
+          ingestionRun: null,
           sources: [],
         } satisfies NonNullable<
           Awaited<ReturnType<typeof api.case.decisions.status.get>>["data"]
@@ -654,10 +655,10 @@ const loadFixtureRuntime = async (
   } = await import("@testing-library/react");
   const waitFor = async (assertion: () => void) =>
     waitForDom(assertion, { onTimeout: (error) => error });
-  const { useI18nStore } = await import("@/i18n/i18n-store");
+  const { selectLang, useI18nStore } = await import("@/i18n/i18n-store");
   const initializeFixtureI18n = async () => {
     const state = useI18nStore.getState();
-    await state.loadMessages(state.lang);
+    await state.loadMessages(selectLang(state));
   };
   const { useFormatter, useFormattingLocale } =
     await import("@/i18n/formatting-context");
@@ -703,7 +704,7 @@ const loadFixtureRuntime = async (
       history: createMemoryHistory({ initialEntries: [initialEntry] }),
       context: {
         queryClient,
-        analyticsValue: { analytics: noopAnalytics, client: null },
+        analyticsValue: { analytics: noopAnalytics },
         presentationPrefs: defaultPresentationPrefs,
         routeErrorLifecycle,
       },

@@ -29,6 +29,8 @@ import {
 import { chatRuntimeBuildGuard } from "./chat-runtime-build-guard.ts";
 import { devRouteBuildGuard } from "./dev-route-build-guard.ts";
 import { routeTreeOptions } from "./route-tree.config.ts";
+import { bootChainPreloadsPlugin } from "./scripts/boot-chain-preloads-plugin.ts";
+import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
 import { routeTemplateManifestPlugin } from "./scripts/route-template-manifest.ts";
 import { workerEntryFileName } from "./scripts/runtime-asset-contracts.ts";
 
@@ -134,6 +136,8 @@ export const serverPackageImports = (
   );
 };
 
+const EAGER_TANSTACK_PACKAGE =
+  /node_modules\/@tanstack\/(?:history|query-core|react-query|react-router|react-router-ssr-query|react-start|react-start-client|react-store|router-core|router-ssr-query-core|store)\//u;
 const QUOTED_SPECIFIER = /^(["'])(.*)\1$/su;
 const SCRIPT_MODULE = /\.[cm]?[jt]sx?$/u;
 
@@ -456,6 +460,8 @@ export default defineConfig(({ mode, command }) => {
     stellaLogoPlugin(),
     devRouteBuildGuard(),
     chatRuntimeBuildGuard(),
+    chunkModulesPlugin(),
+    bootChainPreloadsPlugin(),
     // Emits @stll/anonymize-wasm's binding + glue as build assets and
     // rewrites its runtime asset URLs so `vite build` can resolve them
     // (the package computes them at runtime, which Rollup can't follow
@@ -594,18 +600,14 @@ export default defineConfig(({ mode, command }) => {
               // probe the content security policy reports.
               return undefined;
             }
-            if (
-              id.includes("node_modules/@tanstack/ai/") ||
-              id.includes("node_modules/@tanstack/ai-client/")
-            ) {
-              // Let the chat boundary own its SDK graph; the eager router/query
-              // vendor must never pull the AI runtime into every route.
-              return undefined;
-            }
             if (id.includes("node_modules/@tanstack/start-client-core/")) {
               return "vendor-tanstack-server-fn";
             }
-            if (id.includes("node_modules/@tanstack/")) {
+            // Only the packages every document runs (router, query, store)
+            // share the eager vendor chunk. A named group loads as one file,
+            // so a lazily imported TanStack package (table, form, virtual)
+            // placed here would be downloaded on every cold visit.
+            if (EAGER_TANSTACK_PACKAGE.test(id)) {
               return "vendor-tanstack";
             }
             if (id.includes("node_modules/@stll/anonymize-data/")) {

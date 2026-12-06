@@ -1,6 +1,10 @@
 import { panic, Result } from "better-result";
 
 import {
+  ADAPTER_MANIFESTS,
+  ADAPTER_SCHEDULE,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
   ADAPTER_KEYS,
   type AdapterKey,
   MAX_CYCLE_MS,
@@ -32,7 +36,14 @@ import {
   type DocumentStageObservation,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { observeDocumentStageSafely } from "@stll/legal-atlas/document-stage-observer";
-import { CYCLE_OUTCOME } from "@stll/legal-atlas/ingestion-cycle";
+import {
+  type FailureRun,
+  NO_FAILURE_RUN,
+} from "@stll/legal-atlas/failure-backoff";
+import {
+  CYCLE_OUTCOME,
+  PUBLISHER_HELD_OUTCOME,
+} from "@stll/legal-atlas/ingestion-cycle";
 import { Temporal } from "@stll/time";
 
 import { caseLawIngestionEvents } from "@/api/db/schema";
@@ -53,18 +64,22 @@ import {
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
-import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
-  RECONCILIATION_INGEST_BUDGET_MS,
-  RECONCILIATION_LISTING_WORST_CASE_MS,
-  RECONCILIATION_UNIT_SETTLE_MS,
+  createReconciliationTurnHealth,
+  expireReconciliationContinuations,
+  leasedPublisherProceedingCheck,
   runReconciliationWorkUnit,
+  type SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
+  recordSourceReportedTotalUnreadable,
+  runSourceStoredTotalMaintenanceTurn,
   setSourceReportedTotal,
+  SOURCE_STORED_TOTAL_GLOBAL_SPACING,
   sourceTotalOriginOf,
+  withSourceTotalProbeLease,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { backfillLegislationSearchIndex } from "@/api/handlers/legislation/search-index";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -74,7 +89,10 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { backfillSearchIndex } from "@/api/lib/legal-search/case-law-search-index";
-import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  SOURCE_LEASE_RENEWAL_TIMEOUT_MS,
+  withCaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   hasPendingDeferredDocuments,
   scopedPendingDocumentTierLoaders,
@@ -101,6 +119,7 @@ import {
   type ReconciliationSource,
   runCaseLawReconciliationLoop,
 } from "./case-law-reconciliation";
+import { selectCaseLawRunnerSources } from "./case-law-runner-sources";
 import {
   CITATION_RESOLUTION_DRAIN_TIMING,
   CITATION_RESOLUTION_STEP,
@@ -115,9 +134,11 @@ import {
   CYCLE_CADENCE_DELAY_MS,
   type CycleCadence,
   cycleMadeProgress,
-  type CycleResult,
   INITIAL_CADENCE_STREAKS,
+  type LoopPass,
+  type RecordableCycleResult,
   stepCadence,
+  stepLoopWait,
 } from "./cycle-progress";
 import {
   createIngestionAlertHealth,
@@ -130,12 +151,12 @@ import {
   RECOMPUTE_OUTCOME,
   type RecomputeOutcome,
 } from "./recompute-schedule";
-import { createSettlingDeadlineSignal } from "./settling-deadline";
 import {
   DEFERRED_DOCUMENT_DRAIN_TIMING,
   runDeferredDocumentDrain,
 } from "./sk-document-drain";
 import {
+  probeSourceTotalUnderPublisherHold,
   runSourceTotalPoll,
   SOURCE_TOTAL_POLL_TIMING,
 } from "./source-total-poll";
@@ -216,8 +237,6 @@ type SourceDef = {
 };
 
 const HEARTBEAT_PATH = "/tmp/ingestion.lock";
-/** Base of the failure backoff, and the cadence a healthy adapter runs at. */
-const CYCLE_DELAY_MS = CYCLE_CADENCE_DELAY_MS[CYCLE_CADENCE.FAST];
 const HEALTH_INTERVAL_MS = 30_000;
 const SUSTAINED_FAILURE_THRESHOLD = 5;
 const SEARCH_INDEX_INTERVAL_MS = 10_000;
@@ -327,19 +346,6 @@ const SEARCH_INDEX_HARD_DEADLINE_MS = Math.max(
     (LEGAL_ATLAS_RUNNER_ENV.dbBackfillTransactionTimeoutMs +
       BACKFILL_DEADLINE_TRANSACTION_GRACE_MS),
 );
-// Summed from the engine's own phase bounds rather than restated, so this can
-// never drift underneath what a healthy unit does — which is the whole failure
-// this backstop had: a merely-large walk read as a wedge and took the process
-// down with it. Listing dominates, and cannot be given a clock of its own (it
-// has nowhere to resume from), so the deadline clears its worst case instead.
-// Large, and correctly so: a backstop that fires before healthy work finishes
-// is not a safety net, it is the fault.
-const RECONCILIATION_HARD_DEADLINE_MS =
-  RECONCILIATION_LISTING_WORST_CASE_MS +
-  RECONCILIATION_INGEST_BUDGET_MS +
-  RECONCILIATION_UNIT_SETTLE_MS;
-const RECONCILIATION_ABORT_SETTLE_MARGIN_MS = RECONCILIATION_UNIT_SETTLE_MS;
-
 type Semaphore = {
   acquire: (signal?: AbortSignal) => Promise<void>;
   release: () => void;
@@ -456,7 +462,11 @@ const alertHealth = createIngestionAlertHealth({
   sourceUnavailableAfterMs: SOURCE_UNAVAILABLE_AFTER_MS,
 });
 
+const reconciliationHealth = createReconciliationTurnHealth();
 const writeHeartbeat = () => {
+  if (!reconciliationHealth.healthy()) {
+    return;
+  }
   void Bun.write(
     HEARTBEAT_PATH,
     Temporal.Now.instant().toString({ fractionalSecondDigits: 3 }),
@@ -611,24 +621,25 @@ const runWithHardDeadline = async <T>(
 
 // Adapters to skip. Set DISABLED_ADAPTERS env var to a
 // comma-separated list of adapter keys (e.g. "sk-courts,pl-courts").
-const DISABLED_ADAPTER_KEYS = new Set(
-  LEGAL_ATLAS_RUNNER_ENV.disabledAdapters.split(",").flatMap((k) => {
-    const trimmed = k.trim();
-    return trimmed ? [trimmed] : [];
-  }),
-);
-
-const ALL_SOURCES: SourceDef[] = listAdapters().map(
-  ({ key: adapterKey, name }) => ({ adapterKey, name }),
-);
-
-const SOURCES = ALL_SOURCES.filter(
-  (s) => !DISABLED_ADAPTER_KEYS.has(s.adapterKey),
-);
+const activation = LEGAL_ATLAS_RUNNER_ENV.adapterActivation;
+const DISABLED_ADAPTER_KEYS = activation.disabledAdapters;
+const SOURCES = selectCaseLawRunnerSources({
+  adapters: listAdapters(),
+  ...activation,
+});
 
 if (DISABLED_ADAPTER_KEYS.size > 0) {
   logInfo(`Disabled adapters: ${[...DISABLED_ADAPTER_KEYS].join(", ")}`);
 }
+
+/**
+ * The adapters the daemon runs on its own schedule. One whose manifest says
+ * its cycles run on request is run only when named on the command line.
+ */
+const STANDING_SOURCES = SOURCES.filter(
+  ({ adapterKey }) =>
+    ADAPTER_MANIFESTS[adapterKey].schedule === ADAPTER_SCHEDULE.STANDING,
+);
 
 const ensureSource = async (
   adapterKey: AdapterKey,
@@ -670,7 +681,8 @@ type CycleBounds = {
 type CycleAttempt =
   | { type: "drained" }
   | { type: "lease_busy" }
-  | { cycle: CycleResult; type: "ran" };
+  | { type: typeof PUBLISHER_HELD_OUTCOME; heldUntilMs: number }
+  | { cycle: RecordableCycleResult; type: "ran" };
 
 const runOneCycle = async (
   adapterKey: AdapterKey,
@@ -709,6 +721,10 @@ const runOneCycle = async (
             source,
             sourceLease,
             scopedDb: ingestionDb,
+            checkPublisherProceedings: leasedPublisherProceedingCheck(
+              sourceLease,
+              ingestionDb,
+            ),
             acquireStoredTotalAdmission:
               getStoredTotalMaintenance().acquireAdmission,
             dbSlot: dbWriteSemaphore,
@@ -738,6 +754,9 @@ const runOneCycle = async (
   }
 
   const { result, cycle, errorMessage } = execution;
+  if (cycle.outcome === PUBLISHER_HELD_OUTCOME) {
+    return { type: cycle.outcome, heldUntilMs: cycle.heldUntilMs };
+  }
   const { outcome } = cycle;
   const durationMs = Math.round(performance.now() - t0);
   const cursorAfter = result !== null ? result.nextCursor : cursorBefore;
@@ -795,8 +814,8 @@ const runOneCycle = async (
 
 const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
   await withExceptionScope({ type: "ingestion", adapterKey }, async () => {
-    /** Separate counter for backoff; not reset by the alert threshold. */
-    let backoffFailures = 0;
+    /** The failure run for backoff; not reset by the alert threshold. */
+    let failureRun: FailureRun = NO_FAILURE_RUN;
     /** Quiet and unproductive streaks; drive the inter-cycle delay. */
     let streaks: CadenceStreaks = INITIAL_CADENCE_STREAKS;
     let cadence: CycleCadence = CYCLE_CADENCE.FAST;
@@ -806,8 +825,9 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
         return;
       }
       let leaseBusy = false;
-      /** Null when the cycle never ran (lease busy), so it folds no evidence. */
-      let finishedCycle: CycleResult | null = null;
+      let heldUntilMs: number | undefined;
+      /** Null when no cycle ran, so the turn folds no evidence. */
+      let finishedCycle: RecordableCycleResult | null = null;
       try {
         // Bound concurrent cycles: the fetch/enrich/parse phase runs outside
         // the DB-write slot, so without this every source crawls its backlog
@@ -847,6 +867,8 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
           leaseBusy = true;
         } else if (attempt.type === "drained") {
           return;
+        } else if (attempt.type === PUBLISHER_HELD_OUTCOME) {
+          heldUntilMs = attempt.heldUntilMs;
         } else {
           const { cycle } = attempt;
           const { outcome } = cycle;
@@ -856,10 +878,9 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
           const madeProgress = cycleMadeProgress(cycle);
           finishedCycle = cycle;
 
-          if (outcome === CYCLE_OUTCOME.FAILED && !madeProgress) {
-            backoffFailures++;
-          } else {
-            backoffFailures = 0;
+          // A failed cycle that advanced nothing extends the failure run
+          // (`stepLoopWait`) and folds no cadence evidence.
+          if (outcome !== CYCLE_OUTCOME.FAILED || madeProgress) {
             // How the cycle ended does not decide the cadence; what it wrote
             // does. An adapter whose page budget outlasts its cycle deadline
             // times out every cycle, so keying the cadence on a clean outcome
@@ -869,7 +890,11 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
             streaks = step.streaks;
             if (step.cadence !== cadence) {
               cadence = step.cadence;
-              logInfo(`[${adapterKey}] ${CADENCE_ENTRY_MESSAGE[cadence]}`);
+              const message =
+                cycle.holdCheckpointStopKind === undefined
+                  ? CADENCE_ENTRY_MESSAGE[cadence]
+                  : "Listing checkpoint held; switching to hourly polling";
+              logInfo(`[${adapterKey}] ${message}`);
             }
             if (step.unproductiveRescan) {
               logger.error("case_law.ingestion.unproductive_rescan", {
@@ -889,7 +914,6 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
           pagesProcessed: 0,
           cursorAdvanced: false,
         };
-        backoffFailures++;
         const msg = error instanceof Error ? error.message : String(error);
         if (isTransientConnectionError(error)) {
           logError(`[${adapterKey}] DB connection error (will retry): ${msg}`);
@@ -934,18 +958,31 @@ const runAdapterLoop = async ({ adapterKey, name }: SourceDef) =>
       }
 
       writeHeartbeat();
-      // Failure backoff wins when active (5s, 10s, 20s, 40s, cap 60s).
-      // Otherwise the cadence the last returned cycle earned.
-      let delayMs = CYCLE_CADENCE_DELAY_MS[cadence];
-      if (leaseBusy) {
-        delayMs = CYCLE_DELAY_MS;
-      } else if (backoffFailures > 0) {
-        delayMs = backoffDelay(backoffFailures, {
-          baseMs: CYCLE_DELAY_MS,
-          maxMs: 60_000,
-        });
+      // Failure backoff wins when active, by why the latest cycle stopped; a
+      // publisher hold waits until it lifts; otherwise the cadence the last
+      // returned cycle earned.
+      let pass: LoopPass;
+      if (heldUntilMs !== undefined) {
+        pass = {
+          type: "publisher-held",
+          heldForMs: heldUntilMs - Temporal.Now.instant().epochMilliseconds,
+        };
+      } else if (finishedCycle !== null) {
+        pass = { type: "cycle", cycle: finishedCycle };
+      } else if (leaseBusy) {
+        pass = { type: "lease-busy" };
+      } else {
+        pass = panic(
+          "A loop pass ended with neither a cycle, a publisher hold nor a busy lease",
+        );
       }
-      await Bun.sleep(delayMs);
+      const wait = stepLoopWait({
+        run: failureRun,
+        pass,
+        cadenceDelayMs: CYCLE_CADENCE_DELAY_MS[cadence],
+      });
+      failureRun = wait.run;
+      await Bun.sleep(wait.delayMs);
     }
   });
 
@@ -1027,7 +1064,7 @@ export const runCaseLawIngest = async (
       maxPages,
       maxDecisions,
     });
-    if (attempt.type === "lease_busy" || attempt.type === "drained") {
+    if (attempt.type !== "ran") {
       return 0;
     }
     return attempt.cycle.outcome === CYCLE_OUTCOME.COMPLETED ||
@@ -1036,7 +1073,7 @@ export const runCaseLawIngest = async (
       : 1;
   }
 
-  if (SOURCES.length === 0) {
+  if (STANDING_SOURCES.length === 0) {
     logError("No adapters enabled. Check DISABLED_ADAPTERS env var.");
     return 1;
   }
@@ -1050,7 +1087,7 @@ export const runCaseLawIngest = async (
   writeHeartbeat();
 
   const adapterLoops: Promise<void>[] = [];
-  for (const source of SOURCES) {
+  for (const source of STANDING_SOURCES) {
     adapterLoops.push(runAdapterLoop(source));
   }
 
@@ -1100,7 +1137,7 @@ export const runCaseLawIngest = async (
     // ends it is canonical storage, where a new row carries no Postgres text
     // to project. Rows created meanwhile stay pending, and the backfill
     // catches them up if the mode is ever rolled back.
-    if (corpusStorageMode === "canonical") {
+    if (corpusStorageMode() === "canonical") {
       return;
     }
     let pollMs = SEARCH_INDEX_INTERVAL_MS;
@@ -1523,6 +1560,14 @@ export const runCaseLawIngest = async (
     }
     const fetchDelayMs = LEGAL_ATLAS_RUNNER_ENV.reconciliationFetchDelayMs;
     const reconcilable: ReconciliationSource[] = [];
+    let nextExpirySweep = 0;
+    const expire = async () => {
+      const at = new Date();
+      if (at.getTime() >= nextExpirySweep) {
+        nextExpirySweep = at.getTime() + SOURCE_LEASE_RENEWAL_TIMEOUT_MS;
+        await expireReconciliationContinuations(backfillDb, at);
+      }
+    };
     for (const { adapterKey, name } of SOURCES) {
       const adapter = getAdapter(adapterKey);
       const reconciliation = adapter?.reconciliation;
@@ -1539,40 +1584,44 @@ export const runCaseLawIngest = async (
       reconcilable.push({
         adapterKey,
         runWorkUnit: async () => {
-          const signal = AbortSignal.any([
-            drainController.signal,
-            createSettlingDeadlineSignal({
-              hardDeadlineMs: RECONCILIATION_HARD_DEADLINE_MS,
-              settleMarginMs: RECONCILIATION_ABORT_SETTLE_MARGIN_MS,
-            }),
-          ]);
-          const outcome = await runWithHardDeadline(
-            "case-law-reconciliation",
-            RECONCILIATION_HARD_DEADLINE_MS,
-            async () =>
-              await runReconciliationWorkUnit({
-                adapterKey,
-                sourceId: source.id,
+          const sleep = async (ms: number) => {
+            await Bun.sleep(ms);
+          };
+          const outcome = await runReconciliationWorkUnit({
+            adapterKey,
+            sourceId: source.id,
+            reconciliation,
+            reparseStoredRaw: adapter?.reparseStoredRaw,
+            scopedDb: backfillDb,
+            now: () => new Date(),
+            fetchDelayMs,
+            sleep,
+            sliceRetries,
+            signal: drainController.signal,
+            databaseWindowMs:
+              LEGAL_ATLAS_RUNNER_ENV.dbBackfillTransactionTimeoutMs +
+              BACKFILL_DEADLINE_TRANSACTION_GRACE_MS,
+            admitTurn: async ({ signal, run }) => {
+              await expire();
+              return await run({
                 reconciliation,
-                reparseStoredRaw: adapter?.reparseStoredRaw,
-                scopedDb: backfillDb,
-                now: () => new Date(),
-                fetchDelayMs,
-                sleep: async (ms) => {
-                  await Bun.sleep(ms);
-                },
-                sliceRetries,
-                signal,
-              }),
-          );
+                signal: AbortSignal.any([signal, drainController.signal]),
+                sleep,
+              });
+            },
+            onAbandonedTurn: reconciliationHealth.record,
+          });
           switch (outcome.type) {
             case "worked":
+            case "yielded":
               return {
                 turn: RECONCILIATION_TURN.WORKED,
                 counts: outcome.summary,
               };
             case "leased":
               return { turn: RECONCILIATION_TURN.LEASED };
+            case "crawl-held":
+              return { turn: RECONCILIATION_TURN.CRAWL_HELD };
             case "idle":
               return { turn: RECONCILIATION_TURN.IDLE };
             case "misconfigured":
@@ -1584,7 +1633,13 @@ export const runCaseLawIngest = async (
                     leaseRenewalUnconfirmed:
                       outcome.cause.reason === "unconfirmed",
                   }
-                : { turn: RECONCILIATION_TURN.ABORTED };
+                : {
+                    turn: RECONCILIATION_TURN.ABORTED,
+                    retrySource:
+                      (outcome.cause?.type === "phase-wedge" ||
+                        outcome.cause?.type === "turn-deadline") &&
+                      outcome.cause.unit !== "slice",
+                  };
             default: {
               outcome satisfies never;
               return panic(
@@ -1612,7 +1667,7 @@ export const runCaseLawIngest = async (
           `[reconciliation] case_law.reconciliation.swept ` +
             `worked=${summary.worked} ` +
             `idle=${summary.idle} ` +
-            `leased=${summary.leased} ` +
+            `leased=${summary.leased} crawlHeld=${summary.crawlHeld} ` +
             `leaseLost=${summary.leaseLost} ` +
             `misconfigured=${summary.misconfigured} ` +
             `listed=${summary.listed} ` +
@@ -1646,6 +1701,7 @@ export const runCaseLawIngest = async (
   // interval, so a deployment neither loses a cycle nor re-asks every
   // publisher on boot.
   const sourceTotalLoop = (async () => {
+    const now = () => Temporal.Now.instant().epochMilliseconds;
     // The enabled set, not the registry: a poll is an external request like
     // any other, so it must not reach a publisher an operator disabled.
     const pollableAdapters = SOURCES.flatMap(({ adapterKey }) => {
@@ -1662,7 +1718,27 @@ export const runCaseLawIngest = async (
     await runSourceTotalPoll({
       adapters: pollableAdapters,
       isDraining,
-      now: () => Temporal.Now.instant().epochMilliseconds,
+      now,
+      probeHeldTotal: async (adapterKey, minimumHoldMs, probe) => {
+        const source = await findCaseLawSource(adapterKey);
+        if (source === undefined || !source.enabled) {
+          return null;
+        }
+        return await probeSourceTotalUnderPublisherHold({
+          now,
+          probe,
+          withLease: async (work) =>
+            await withSourceTotalProbeLease(
+              {
+                isDraining,
+                minimumHoldMs,
+                scopedDb: ingestionDb,
+                sourceId: source.id,
+              },
+              work,
+            ),
+        });
+      },
       readTotals: async () => await readSourceReportedTotals(ingestionDb),
       recordTotal: async ({ adapterKey, asOf, basis, total }) =>
         await setSourceReportedTotal({
@@ -1671,7 +1747,15 @@ export const runCaseLawIngest = async (
           total,
           asOf,
           origin: sourceTotalOriginOf(basis),
+          // The sweep reads the publisher at the moment its figure describes.
+          readAt: asOf,
         }),
+      recordUnreadable: async (unreadable) => {
+        await recordSourceReportedTotalUnreadable({
+          scopedDb: ingestionDb,
+          ...unreadable,
+        });
+      },
       report: (summary) => {
         // An adapter the sources table does not carry is registry drift: a
         // number was read from a publisher and then had nowhere to go. That
@@ -1699,9 +1783,29 @@ export const runCaseLawIngest = async (
     });
   })();
 
+  // Stored counts: one refresh turn per pass on a deadline of its own, so a
+  // count does not wait for a cycle that happens to end with time to spare.
+  // The cycle-tail refresh stays; the global spacing keeps the two apart.
+  const storedTotalLoop = (async () => {
+    while (true) {
+      if (isDraining()) {
+        return;
+      }
+      await Bun.sleep(SOURCE_STORED_TOTAL_GLOBAL_SPACING);
+      if (isDraining()) {
+        return;
+      }
+      // The turn observes its own failures and returns how it ended.
+      await runSourceStoredTotalMaintenanceTurn(getStoredTotalMaintenance(), {
+        abortEarlyOn: [drainController.signal],
+      });
+    }
+  })();
+
   await Promise.all([
     ...adapterLoops,
     healthLoop,
+    storedTotalLoop,
     searchIndexLoop,
     citationResolutionLoop,
     citationAuthorityLoop,

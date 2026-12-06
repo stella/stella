@@ -1,3 +1,4 @@
+// parser-output-unchanged: Checked RIS listing envelopes use the same record parser and preserve the original document inputs.
 // parser-output-unchanged: [at-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -47,6 +48,7 @@ import type {
   ReconciliationSlicePage,
   ReconciliationSlicePageOptions,
   SourceAdapter,
+  UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
@@ -86,6 +88,12 @@ import {
   isAdapterRecord as isRecord,
 } from "./internal-helpers";
 import { buildPlainTextItem } from "./item-build";
+import {
+  inspectPublisherJson,
+  PublisherPageError,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import { unreadPublisherError } from "./publisher-read";
 import { adapterCatch } from "./utils";
@@ -216,7 +224,7 @@ export const AT_COURTS_SOURCE = defineAtRisSource({
 const DEFAULT_DEPENDENCIES: AtRisDependencies = {
   now: () => new Date(),
   readText: readAtRisText,
-  sleep: Bun.sleep,
+  sleep: async (ms) => await Bun.sleep(ms),
 };
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
@@ -1064,13 +1072,13 @@ const buildListingOnly = ({
   source,
   rawDetail,
   readOutcome,
-}: BuildListingOnlyOptions): IngestionResult => {
+}: BuildListingOnlyOptions): UnreadListedItem["listing"] => {
   const { sourceDocumentId, sourceDocumentIdRepairAliases } = identity;
   const data = readDecisionMetadata(source, item);
   const caseNumber = data.caseNumber ?? `RIS ${sourceDocumentId}`;
   const court = data.court ?? `RIS ${source.application}`;
   const raw = storedRaw({ item, documentXml: rawDetail });
-  return plainTextIngestionResult(
+  const listing = plainTextIngestionResult(
     {
       sourceDocumentId,
       sourceDocumentIdRepairAliases,
@@ -1114,6 +1122,7 @@ const buildListingOnly = ({
     },
     AT_RIS_METADATA_URL_SCHEMA,
   );
+  return { ...listing, sourceDocumentId, isListingOnly: true };
 };
 
 type BuildDecisionOptions = {
@@ -1122,6 +1131,7 @@ type BuildDecisionOptions = {
   item: RisListingItem;
   source: AtRisSourceDefinition;
   signal?: AbortSignal | undefined;
+  unreadItems?: UnreadListedItem[] | undefined;
 };
 
 const buildDecision = async ({
@@ -1130,6 +1140,7 @@ const buildDecision = async ({
   item,
   source,
   signal,
+  unreadItems,
 }: BuildDecisionOptions): Promise<IngestionResult> => {
   const identity = identityOf(source, item);
   const { sourceDocumentId } = identity;
@@ -1195,6 +1206,21 @@ const buildDecision = async ({
         readOutcome: outcome,
       });
     case "unavailable":
+      if (
+        unreadItems !== undefined &&
+        outcome.cause.kind === "thrown" &&
+        outcome.cause.error instanceof PublisherPageError &&
+        outcome.cause.error.classification !== "refusal"
+      ) {
+        const listing = buildListingOnly({
+          identity,
+          item,
+          reason: "detail-not-fetched",
+          source,
+        });
+        unreadItems.push({ listing, outcome });
+        return listing;
+      }
       throw unreadPublisherError({
         outcome,
         message: "RIS detail request failed",
@@ -1445,23 +1471,29 @@ const fetchListing = async ({
       cursor,
     });
   }
-  const json = Result.try({
-    try: (): unknown => JSON.parse(outcome.value),
-    catch: () => undefined,
-  }).unwrapOr(undefined);
-  const parsed = parseListingPage(json);
-  if (
-    parsed === undefined ||
-    parsed.pageNumber !== page ||
-    parsed.pageSize !== PAGE_SIZE
-  ) {
-    throw new AdapterFetchError({
-      message: "RIS listing returned an invalid payload",
-      adapterKey: source.key,
-      cursor,
-    });
+  const context = {
+    adapterKey: source.key,
+    cursor,
+    refusalScope: "source",
+  } as const;
+  const checked = readPublisherTextPage<RisListingPage>({
+    ...context,
+    ...outcome.response,
+    body: outcome.value,
+    inspect: (body) =>
+      inspectPublisherJson(body, (json) => {
+        const parsed = parseListingPage(json);
+        return parsed?.pageNumber === page && parsed.pageSize === PAGE_SIZE
+          ? parsed
+          : undefined;
+      }),
+    isEmpty: (listing) => listing.items.length === 0,
+  });
+  const settled = await settleCheckedPublisherPage(checked, context);
+  if (settled.isErr()) {
+    throw settled.error;
   }
-  return { ...parsed, url };
+  return { ...settled.value, url };
 };
 
 const nextSliceCursor = (
@@ -1611,6 +1643,7 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
 
     reconciliation: {
       // Decision metadata and document references describe the item, without search result coordinates.
+      heldRequiresDetail: true,
       revisionOf: (payload) =>
         isRecord(payload)
           ? {
@@ -1769,10 +1802,12 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
           }
 
           const decisions: IngestionResult[] = [];
+          const unreadItems: UnreadListedItem[] = [];
           let refused = 0;
           for (const item of page.items.filter(
             (candidate) => !isExcludedItem(source, candidate),
           )) {
+            const before = unreadItems.length;
             const outcome = await buildPlainTextItem({
               adapterKey: source.key,
 
@@ -1785,9 +1820,13 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
                   item,
                   signal,
                   source,
+                  unreadItems,
                 }),
             });
             signal?.throwIfAborted();
+            if (unreadItems.length > before) {
+              continue;
+            }
             switch (outcome.type) {
               case "built":
                 decisions.push(outcome.value);
@@ -1805,10 +1844,13 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
             type: "item_build_failed",
             count: refused,
           } as const;
-          const collected = state.collected + decisions.length;
+          const collected =
+            state.collected + decisions.length + unreadItems.length;
+          const unread = unreadItems.length === 0 ? {} : { unreadItems };
           if (state.page < totalPages) {
             return {
               decisions,
+              ...unread,
               itemBuildFailures,
               publisherRequest: PUBLISHER_REQUEST.ANSWERED,
               nextCursor: encodeCursor({
@@ -1831,6 +1873,7 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
           }
           return {
             decisions,
+            ...unread,
             itemBuildFailures,
             publisherRequest: PUBLISHER_REQUEST.ANSWERED,
             nextCursor: encodeCursor({

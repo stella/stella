@@ -254,10 +254,14 @@ describe("static tools read explicit null on plain optional fields as omission",
     // The detail-branch discriminator: null must list rather than route to a
     // one-matter lookup with no id.
     { tool: "list_matters", property: "matter_id", args: {} },
+    { tool: "list_matters", property: "ids", args: {} },
+    { tool: "list_matters", property: "detail", args: {} },
     // Valibot strict objects with a plain optional property.
     { tool: "save_matter", property: "name", args: {} },
     { tool: "list_documents", property: "mode", args: { matter_id: "ws_1" } },
     { tool: "list_templates", property: "template_id", args: {} },
+    { tool: "list_templates", property: "ids", args: {} },
+    { tool: "list_templates", property: "detail", args: {} },
   ];
 
   for (const { tool, property, args } of cases) {

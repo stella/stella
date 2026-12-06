@@ -1,3 +1,6 @@
+// parser-output-unchanged: Annual count validation and sequencing do not change document parsing.
+// parser-output-unchanged: Transport status provenance changes failed count reads and preserves parsed decisions.
+// parser-output-unchanged: [cz-regional] Empty-page refusal preserves accepted listing rows and documents.
 // parser-output-unchanged: [cz-regional] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -21,12 +24,15 @@ import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   PublisherPageError,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
   validatePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import {
-  readBodyText,
+  publisherReadStatusError,
+  readCheckedDocumentText,
+  readPageResponseText,
   readPublisher,
-  readPublisherText,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import {
@@ -528,6 +534,8 @@ const readCzRegionalPage = async (
     headers: response.headers,
     adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
     cursor,
+    isEmpty: (value) =>
+      isCzRegionalPageResponse(value) && value.items.length === 0,
     expectation: { kind: "json", minBytes: 2, shape: isCzRegionalPageResponse },
   });
   if (validatedPage.isErr()) {
@@ -726,6 +734,17 @@ const FINALDOC_SHAPE_FIELDS = [
   "metadata",
 ] as const;
 
+const hasFinaldocText = (doc: CzRegionalFinaldoc): boolean =>
+  [doc.verdictText, doc.justificationText].some(
+    (part) => (part?.trim().length ?? 0) > 0,
+  ) ||
+  [doc.header, doc.verdict, doc.justification, doc.information].some(
+    (section) =>
+      section?.some(({ texts }) =>
+        texts.some(({ text }) => text.trim().length > 0),
+      ) === true,
+  );
+
 /**
  * Whether a failed finaldoc read earns its one retry: the publisher answered
  * with a 5xx or did not answer in time.
@@ -850,6 +869,7 @@ const fetchFinaldoc = async (
     headers,
     adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
     cursor: null,
+    isEmpty: (value) => isCzRegionalFinaldoc(value) && !hasFinaldocText(value),
     expectation: {
       kind: "json",
       minBytes: 2,
@@ -882,20 +902,29 @@ export const fetchCzRegionalAffectingDocs = async (
   sourceDocumentId: string,
   signal?: AbortSignal,
 ): Promise<ReadOutcome<CzRegionalChainPayload>> => {
-  const read = await readPublisherText(
-    `${BASE_URL}/finalDocChain/affectingDocs/${encodeURIComponent(sourceDocumentId)}`,
+  const read = await readCheckedDocumentText(
+    await readPublisher(
+      `${BASE_URL}/finalDocChain/affectingDocs/${encodeURIComponent(sourceDocumentId)}`,
+      {
+        fetchStage: "document",
+        adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+        signal,
+        headers: {
+          Accept: "application/json",
+          "User-Agent": INGESTION_USER_AGENT,
+        },
+        timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+        refusalScope: "part",
+      },
+    ),
     {
-      fetchStage: "document",
       adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
       signal,
-      headers: {
-        Accept: "application/json",
-        "User-Agent": INGESTION_USER_AGENT,
-      },
-      timeoutMs: ADAPTER_TIMEOUT.REQUEST,
-      // The chain is a part of a decision already held; a refusal withholds
-      // it, not the decision.
       refusalScope: "part",
+      inspect: (body) =>
+        readCzRegionalChain(body) === null
+          ? Result.err({ type: "expected-content-missing" })
+          : Result.ok(body),
     },
   );
   if (read.type !== "present") {
@@ -1703,11 +1732,11 @@ const fetchListPage = async ({ cursor, signal, state }: FetchListPageOptions) =>
           read.cause.kind === "status" &&
           read.cause.status >= 500
         ) {
-          throw new FetchBoundaryError({
+          throw publisherReadStatusError(
+            read.cause,
             url,
-            status: read.cause.status,
-            message: `CZ Regional API error: ${read.cause.status}`,
-          });
+            "CZ Regional API error",
+          );
         }
 
         return read;
@@ -2777,72 +2806,67 @@ export const czRegionalAdapter = defineSourceAdapter({
     try {
       const FIRST_PUBLICATION_YEAR = 2020;
       const currentYear = Temporal.Now.plainDateISO().year;
-      const years = Array.from(
-        { length: currentYear - FIRST_PUBLICATION_YEAR + 1 },
-        (_, i) => FIRST_PUBLICATION_YEAR + i,
-      );
-      const perYear = await Promise.all(
-        years.map(async (year) => {
-          const read = await readPublisher(`${BASE_URL}/opendata/${year}`, {
-            fetchStage: "listing",
-            adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
-            signal,
-            timeoutMs: ADAPTER_TIMEOUT.REQUEST,
-            refusalScope: "source",
-          });
-          switch (read.type) {
-            case "present":
-              break;
-            case "absent":
-            case "refused":
-              return sourceTotalProbeFailed(
-                SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
-              );
-            case "unavailable":
-              return read.cause.kind === "thrown"
-                ? ({
-                    type: "probe-failed",
-                    errorTag: errorTag(read.cause.error),
-                  } as const)
-                : sourceTotalProbeFailed(
-                    SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
-                  );
-            default:
-              read satisfies never;
-              return panic(`Unhandled regional count read: ${String(read)}`);
-          }
-          const text = await readBodyText(read, signal);
-          if (text.type !== "present") {
-            return sourceTotalProbeFailed(
-              SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-            );
-          }
-          const json: unknown = JSON.parse(text.value);
-          if (!Array.isArray(json)) {
-            return sourceTotalProbeFailed(
-              SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-            );
-          }
-          let sum = 0;
-          for (const month of json) {
-            if (!isRecord(month) || typeof month["pocet"] !== "number") {
-              return sourceTotalProbeFailed(
-                SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-              );
-            }
-            sum += month["pocet"];
-          }
-          return sum;
-        }),
-      );
       let total = 0;
-      for (const sum of perYear) {
-        // One unreadable year makes the sum a floor rather than a total, and a
-        // floor recorded as a total reads as coverage the corpus does not have.
-        if (typeof sum !== "number") {
-          return sum;
+      for (let year = FIRST_PUBLICATION_YEAR; year <= currentYear; year++) {
+        const context = {
+          adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+          cursor: String(year),
+        };
+        // One gated year at a time: after a raised refusal there must be no later send.
+        const read = await readPublisher(`${BASE_URL}/opendata/${year}`, {
+          fetchStage: "listing",
+          adapterKey: context.adapterKey,
+          signal,
+          timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+          refusalScope: "source",
+        });
+        if (read.type !== "present") {
+          return read.type === "unavailable" && read.cause.kind === "thrown"
+            ? { type: "probe-failed", errorTag: errorTag(read.cause.error) }
+            : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
         }
-        total += sum;
+        const text = await readPageResponseText(read.value, signal);
+        if (text.type !== "present") {
+          return sourceTotalProbeFailed(
+            SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          );
+        }
+        const checked = readPublisherTextPage<number>({
+          ...text.value,
+          ...context,
+          isEmpty: (sum) => sum === 0,
+          inspect: (body) => {
+            const parsed = Result.try((): unknown => JSON.parse(body));
+            if (parsed.isErr()) {
+              return Result.err({ type: "body-did-not-parse" });
+            }
+            if (!Array.isArray(parsed.value)) {
+              return Result.err({ type: "expected-content-invalid" });
+            }
+            let sum = 0;
+            for (const month of parsed.value) {
+              if (!isRecord(month) || typeof month["pocet"] !== "number") {
+                return Result.err({ type: "expected-content-invalid" });
+              }
+              sum += month["pocet"];
+            }
+            return Result.ok(sum);
+          },
+        });
+        const settled = await settleCheckedPublisherPage(
+          checked,
+          context,
+          signal,
+        );
+        if (settled.isErr()) {
+          return sourceTotalProbeFailed(
+            settled.error instanceof PublisherPageError &&
+              settled.error.classification === "refusal"
+              ? SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS
+              : SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          );
+        }
+        total += settled.value;
       }
       return sourceTotalRead(total);
     } catch (error) {

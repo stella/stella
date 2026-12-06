@@ -142,7 +142,7 @@ describe("a write that needs a matter in an organization without one", () => {
     });
   });
 
-  test("does not name save_matter to a session without its scope", async () => {
+  test("keeps a document comparison in an empty organization a read", async () => {
     const context = await mcpRequestContext(await createEmptyOrganization());
     const result = await handleMcpToolCall({
       args: {
@@ -153,10 +153,9 @@ describe("a write that needs a matter in an organization without one", () => {
         },
         base_tracked_changes: "keep",
         target_tracked_changes: "keep",
-        output_mode: "preview",
       },
-      context: { ...context, grantedScopes: ["stella:documents_write"] },
-      toolName: "compare_documents",
+      context: { ...context, grantedScopes: ["stella:read"] },
+      toolName: "compare_documents_download",
     });
     expect(result.isError).toBe(true);
     const payload = payloadOf(result);

@@ -1,4 +1,8 @@
-import { buildMessageLocale, useI18nStore } from "@/i18n/i18n-store";
+import {
+  buildMessageLocale,
+  selectLoadedLang,
+  useI18nStore,
+} from "@/i18n/i18n-store";
 import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 
 /**
@@ -9,7 +13,7 @@ import { usePresentationPrefs } from "@/lib/account/presentation-prefs/provider"
  */
 export const useRenderedMessageLocale = (): string => {
   const { prefs } = usePresentationPrefs();
-  const lang = useI18nStore((state) => state.loadedLang);
+  const lang = useI18nStore(selectLoadedLang);
   return buildMessageLocale({
     lang,
     region: prefs.region,

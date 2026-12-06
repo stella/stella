@@ -55,7 +55,8 @@ export type RenderPlan =
       nextCursor: string | null;
       columns: readonly string[] | undefined;
     }
-  | { kind: "single"; payload: unknown }
+  /** `record` is the one listed record of a full read; JSON keeps `payload`. */
+  | { kind: "single"; payload: unknown; record?: Record<string, unknown> }
   /** One record holding tables; see `ToolAnnotation.composite`. */
   | { kind: "composite"; payload: unknown; view: CompositeView }
   | {
@@ -185,6 +186,33 @@ export const valueAtPath = (payload: unknown, path: string): unknown => {
   return current;
 };
 
+/** The key of a listed record that holds what `--detail full` adds. */
+const FULL_READ_DETAIL_KEY = "detail";
+
+/**
+ * The one record of a full read, or null when the page is a listing. A page
+ * of one record carrying `detail` is a full read however the call asked for
+ * it: a table row would hide what was read.
+ */
+const fullReadRecord = (
+  items: readonly unknown[],
+  fullRead: boolean,
+): Record<string, unknown> | null => {
+  const [only, ...others] = items;
+  if (others.length > 0 || !isRecord(only)) {
+    return null;
+  }
+  return fullRead || FULL_READ_DETAIL_KEY in only ? only : null;
+};
+
+/** A full read as one record: what `detail` adds sits beside the listed keys. */
+const flattenFullRead = (
+  record: Record<string, unknown>,
+): Record<string, unknown> => {
+  const { [FULL_READ_DETAIL_KEY]: detail, ...listed } = record;
+  return isRecord(detail) ? { ...listed, ...detail } : record;
+};
+
 /**
  * Choose the render shape for a parsed payload given the leaf's annotations and
  * whether a single-read flip is active for this invocation (spec S4).
@@ -194,6 +222,7 @@ export const buildRenderPlan = ({
   itemsKey,
   textPath,
   singleReadActive,
+  fullRead,
   columns,
   composite,
 }: {
@@ -202,6 +231,8 @@ export const buildRenderPlan = ({
   /** Set exactly for a windowed-text leaf; see `LeafCommandSpec.textPath`. */
   textPath: string | undefined;
   singleReadActive: boolean;
+  /** The call asked for one listed record in full (`--detail full`). */
+  fullRead?: boolean | undefined;
   columns: readonly string[] | undefined;
   composite?: CompositeView | undefined;
 }): RenderPlan => {
@@ -244,9 +275,14 @@ export const buildRenderPlan = ({
   ) {
     return { kind: "composite", payload, view: composite };
   }
-  if (!singleReadActive && itemsKey !== undefined) {
+  if (itemsKey !== undefined) {
     const items = arrayAt(payload, itemsKey);
-    if (items !== null) {
+    const record =
+      items === null ? null : fullReadRecord(items, fullRead === true);
+    if (record !== null) {
+      return { kind: "single", payload, record };
+    }
+    if (!singleReadActive && items !== null) {
       return {
         kind: "page",
         itemsKey,
@@ -666,9 +702,17 @@ export const renderResult = ({
     if (format === "json") {
       writers.stdout(`${JSON.stringify(plan.payload, null, 2)}\n`);
     } else if (format === "jsonl") {
-      writers.stdout(jsonlLine(plan.payload));
+      // A full read is still a page of one: the line is its record.
+      writers.stdout(jsonlLine(plan.record ?? plan.payload));
     } else {
-      writers.stdout(`${renderSingle(plan.payload, width)}\n`);
+      writers.stdout(
+        `${renderSingle(
+          plan.record === undefined
+            ? plan.payload
+            : flattenFullRead(plan.record),
+          width,
+        )}\n`,
+      );
     }
     return;
   }

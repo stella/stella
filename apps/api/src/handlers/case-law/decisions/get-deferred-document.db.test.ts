@@ -327,6 +327,7 @@ const checkDeferredRead = async (
         documentReadFailed: false,
         documentUnavailable: true,
         hasDocument: false,
+        bodyUnavailableReason: "unavailable",
         source: { allowsDerivedAi: expected.allowsDerivedAi },
       });
     }

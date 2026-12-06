@@ -1,6 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
-import { createTranslator } from "use-intl/core";
 
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -9,13 +8,13 @@ import { stellaToast } from "@stll/ui/toast";
 import arabic from "@/i18n/langs/ar.json";
 import czech from "@/i18n/langs/cs.json";
 import english from "@/i18n/langs/en.json";
-import { getTranslator, setTranslator } from "@/i18n/translator";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { act, cleanup, renderHook } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
+const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { useStartVerification } = await import("./use-start-verification");
 const workspaceId = "019a0000-0000-7000-8000-000000000001";
 const listId = "019a0000-0000-7000-8000-000000000002";
@@ -24,7 +23,6 @@ const target = {
   fileFieldId: "019a0000-0000-7000-8000-000000000004",
 };
 const runId = "019a0000-0000-7000-8000-000000000005";
-const originalTranslator = getTranslator();
 const clients: InstanceType<typeof QueryClient>[] = [];
 const spies: { mockRestore: () => void }[] = [];
 const mountStart = (locale = "en", messages = english) => {
@@ -35,7 +33,7 @@ const mountStart = (locale = "en", messages = english) => {
   const opened: string[] = [];
   const invalidation = spyOn(client, "invalidateQueries");
   spies.push(invalidation);
-  setTranslator(createTranslator({ locale, messages }));
+  installReadyTranslators(locale, messages);
   const hook = renderHook(
     () =>
       useStartVerification({
@@ -81,7 +79,7 @@ afterEach(() => {
   for (const spy of spies.splice(0)) {
     spy.mockRestore();
   }
-  setTranslator(originalTranslator);
+  installReadyTranslators("en", english);
 });
 afterAll(async () => await unregisterDomEnvironment());
 for (const { locale, messages } of [

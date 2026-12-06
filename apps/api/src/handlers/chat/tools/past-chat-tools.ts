@@ -37,6 +37,8 @@ export const SEARCH_ALL_PAST_CHATS_TOOL_NAME = "search-all-past-chats";
 export const PAST_CHAT_SCOPE_TYPE = {
   matters: "matters",
   allChats: "all-chats",
+  /** No other chat: a turn in a shared thread reads only that thread. */
+  none: "none",
 } as const;
 
 /**
@@ -51,7 +53,8 @@ export type PastChatScope =
       type: typeof PAST_CHAT_SCOPE_TYPE.matters;
       workspaceIds: readonly SafeId<"workspace">[];
     }
-  | { type: typeof PAST_CHAT_SCOPE_TYPE.allChats };
+  | { type: typeof PAST_CHAT_SCOPE_TYPE.allChats }
+  | { type: typeof PAST_CHAT_SCOPE_TYPE.none };
 
 type ResolvePastChatScopeArgs = {
   threadWorkspaceId: SafeId<"workspace"> | null;
@@ -157,6 +160,8 @@ export const pastChatScopeSql = (scope: PastChatScope): SQL => {
   switch (scope.type) {
     case PAST_CHAT_SCOPE_TYPE.allChats:
       return sql``;
+    case PAST_CHAT_SCOPE_TYPE.none:
+      return sql`AND FALSE`;
     case PAST_CHAT_SCOPE_TYPE.matters: {
       const workspaceIds = typedPgArray(scope.workspaceIds, "uuid");
       return sql`AND (t.workspace_id IS NULL OR t.workspace_id = ANY(${workspaceIds}))

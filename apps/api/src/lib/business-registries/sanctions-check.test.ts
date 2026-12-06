@@ -3,6 +3,7 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 
 import { CONTACT_DATE_TIME_ZONE } from "@stll/api-contract/contact-date";
 import type { CountryCode } from "@stll/country-codes";
+import { createTestState } from "@stll/test-state";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -22,11 +23,15 @@ import { runSanctionsCheck } from "@/api/lib/business-registries/sanctions-check
 import type { SanctionsCheckDependencies } from "@/api/lib/business-registries/sanctions-check";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {
+  SanctionsPossibleMatch,
   SanctionsScreening,
   screenSanctionsSubject,
 } from "@/api/lib/lists/sanctions/screening-service";
 import { SanctionsSubjectError } from "@/api/lib/lists/sanctions/screening-service";
 import { sanctionsSourceIds } from "@/api/lib/lists/sanctions/source-config";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
+
+const testState = createTestState({ file: import.meta.path, config: {} });
 
 // The register, the lists and the firm's settings are all replaced: these
 // tests pin how a subject becomes a name to screen, and what happens when it
@@ -75,6 +80,67 @@ const dependencies = ({
 });
 
 describe("sanctions check", () => {
+  test("states each match's publisher link as source_url", async () => {
+    const match = {
+      sourceEntryId: "EU.1.2",
+      editionId: "edition-1",
+      score: 0.9,
+      sourceUrl: "https://lists.example/eu/1",
+      name: "Radim Kolářík",
+      referenceNumber: null,
+      entityType: "person",
+      programme: null,
+      listedOn: null,
+      evidence: {
+        nameScore: 0.9,
+        matchedName: "Radim Kolářík",
+        birthDate: "not-compared",
+        nationality: "not-compared",
+        entityType: "match",
+        identifier: "not-compared",
+        conflicts: [],
+      },
+    } satisfies SanctionsPossibleMatch;
+    const screening: SanctionsScreening = {
+      ...CLEAR_SCREENING,
+      status: "possible-match",
+      lists: [
+        {
+          source: sanctionsSourceIds().at(0) ?? panic("A list is configured"),
+          issuer: "EU",
+          classification: "binding",
+          pendingUpdate: null,
+          editionId: "edition-1",
+          publishedAt: "2026-09-01T00:00:00.000Z",
+          verifiedAt: "2026-09-29T07:00:00.000Z",
+          status: "possible-match",
+          reason: null,
+          totalMatches: 1,
+          truncated: false,
+          possibleMatches: [match],
+        },
+      ],
+    };
+    const result = await runSanctionsCheck({
+      subject: {
+        type: "person",
+        firstName: "Example",
+        lastName: "Person",
+        dateOfBirth: null,
+        nationalityCodes: [],
+      },
+      dependencies: dependencies({
+        screen: mock<typeof screenSanctionsSubject>(async () =>
+          Result.ok(screening),
+        ),
+      }),
+    });
+    const { sourceUrl, ...rest } = match;
+    expect(result.unwrap().lists.at(0)?.possibleMatches).toEqual([
+      { ...rest, source_url: sourceUrl },
+    ]);
+  });
+
   test("discloses Hungarian national list coverage for a Hungarian practice", async () => {
     const result = await runSanctionsCheck({
       subject: {
@@ -157,6 +223,83 @@ describe("sanctions check", () => {
         },
       },
     });
+  });
+
+  test("screens the registered legal name and canonical identifier for a GB CRN", async () => {
+    testState.setEnv("COMPANIES_HOUSE_API_KEY", "configured-key");
+    const { scopedDb } = createScopedDbMock({
+      query: { businessRegistryCredentials: { findMany: async () => [] } },
+    });
+    const executeLookup = mock<typeof executeRegistryLookup>(
+      async ({ handler }) => ({
+        type: "lookup",
+        registry: handler.slug,
+        hit: {
+          registry: "companies-house",
+          id: "SL099001",
+          name: "HALLOWBY TRADING LP",
+          legalForm: "scottish-partnership",
+          address: null,
+          registryUrl:
+            "https://find-and-update.company-information.service.gov.uk/company/SL099001",
+        },
+      }),
+    );
+    const screen = mock<typeof screenSanctionsSubject>(async () =>
+      Result.ok(CLEAR_SCREENING),
+    );
+    const result = await runSanctionsCheck({
+      subject: { type: "company-id", value: "SL99001", country: "GB" },
+      dependencies: { ...dependencies({ executeLookup, screen }), scopedDb },
+    });
+    expect(executeLookup.mock.calls.at(0)?.at(0)).toMatchObject({
+      handler: { slug: "companies-house" },
+      query: "SL99001",
+    });
+    expect(screen.mock.calls.at(0)?.at(0)).toMatchObject({
+      nameSource: "register",
+      subject: {
+        type: "organization",
+        name: "HALLOWBY TRADING LP",
+        identifiers: ["SL099001"],
+      },
+    });
+    expect(result.unwrap().subject).toMatchObject({
+      resolvedFrom: {
+        country: "GB",
+        registry: "companies-house",
+        value: "SL99001",
+      },
+    });
+  });
+
+  test("reports an unconfigured GB registry without screening any lists", async () => {
+    testState.deleteEnv("COMPANIES_HOUSE_API_KEY");
+    const { scopedDb } = createScopedDbMock({
+      query: { businessRegistryCredentials: { findMany: async () => [] } },
+    });
+    const screen = mock<typeof screenSanctionsSubject>(async () =>
+      Result.ok(CLEAR_SCREENING),
+    );
+    const result = (
+      await runSanctionsCheck({
+        subject: { type: "company-id", value: "SL099001", country: "GB" },
+        dependencies: { ...dependencies({ screen }), scopedDb },
+      })
+    ).unwrap();
+    expect(screen).not.toHaveBeenCalled();
+    expect(result.status).toBe("unavailable");
+    expect(
+      result.lists.map((list) => [
+        list.status,
+        "reason" in list && list.reason,
+      ]),
+    ).toEqual(
+      sanctionsSourceIds().map(() => [
+        "unavailable",
+        "registry-not-configured",
+      ]),
+    );
   });
 
   test("register names bypass free-text limits and uncorrectable names return unavailable", async () => {

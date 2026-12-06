@@ -855,6 +855,7 @@
       "instructionsEmpty": "Kohandatud juhiseid pole",
       "instructionsPlaceholder": "nt kasuta eestikeelseid kaustanimesid, rühmita vastaspoole järgi, alusta kuupäeva aastaga.",
       "instructionsTitle": "AI juhised",
+      "nameOnly": "{count, plural, one {# faili hinnati ainult nime järgi} other {# faili hinnati ainult nime järgi}}",
       "newClientHint": "Rakendamisel luuakse uus kontakt.",
       "newMatterFromDocuments": "Uus toimik dokumentidest",
       "noChangesToApply": "Korraldatavaid faile ega kaustu pole.",

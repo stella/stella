@@ -98,20 +98,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-throttle.ts",
-    "function": "module/createNalusFetch/request",
-    "kind": "numeric-timeout",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/adapters/cz-us-throttle.ts",
-    "function": "module/createNalusFetch/request",
-    "kind": "total-timeout-body",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
     "file": "apps/api/src/handlers/case-law/ingestion/pipeline/decision-identity.ts",
     "function": "module/resolveDecisionIdentityTx",
     "kind": "constant-limit",
@@ -450,13 +436,6 @@
   {
     "file": "apps/api/src/handlers/skills/get.ts",
     "function": "module/getSkill/createSafeRootHandler[1]",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
-    "file": "apps/api/src/handlers/skills/proposals/from-comments/create.ts",
-    "function": "module/createProposalFromComments/createSafeRootHandler[1]",
     "kind": "constant-limit",
     "count": 1,
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."

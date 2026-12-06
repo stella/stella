@@ -237,6 +237,8 @@ Project: desktop-tauri
 - iana-time-zone-haiku 0.1.2 — Apache-2.0 OR MIT
 - icns 0.5.0 — MIT
 - ico 0.6.0 — MIT
+- icu_casemap 2.4.0 — Unicode-3.0
+- icu_casemap_data 2.4.0 — Unicode-3.0
 - icu_collections 2.4.0 — Unicode-3.0
 - icu_locale_core 2.4.0 — Unicode-3.0
 - icu_normalizer 2.4.0 — Unicode-3.0
@@ -403,7 +405,7 @@ Project: desktop-tauri
 - pin-project-lite 0.2.18 — Apache-2.0 OR MIT
 - piper 0.2.5 — Apache-2.0 OR MIT
 - pkg-config 0.3.34 — Apache-2.0 OR MIT
-- plist 1.10.4 — MIT
+- plist 1.10.5 — MIT
 - png 0.18.1 — Apache-2.0 OR MIT
 - polling 3.11.0 — Apache-2.0 OR MIT
 - polyval 0.7.3 — Apache-2.0 OR MIT
@@ -603,9 +605,9 @@ Project: desktop-tauri
 - tracing-core 0.1.36 — MIT
 - tracing-log 0.2.0 — MIT
 - tracing-subscriber 0.3.23 — MIT
-- transcribe-cpp 0.5.1 — MIT
-- transcribe-cpp-sys 0.5.1 — MIT
-- transcribe-cpp-types 0.5.1 — MIT
+- transcribe-cpp 0.5.2 — MIT
+- transcribe-cpp-sys 0.5.2 — MIT
+- transcribe-cpp-types 0.5.2 — MIT
 - tray-icon 0.25.1 — Apache-2.0 OR MIT
 - tree_magic_mini 3.2.2 — MIT
 - try-lock 0.2.5 — MIT
@@ -754,7 +756,7 @@ Project: desktop-tauri
 - zerotrie 0.2.5 — Unicode-3.0
 - zerovec 0.11.9 — Unicode-3.0
 - zerovec-derive 0.11.7 — Unicode-3.0
-- zip 9.8.2 — MIT
+- zip 9.9.0 — MIT
 - zlib-rs 0.6.9 — Zlib
 - zmij 1.0.23 — MIT
 - zruntime 0.2.4 — MIT

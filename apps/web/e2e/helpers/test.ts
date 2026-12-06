@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 import type { ConsoleMessage, Page } from "@playwright/test";
 
 import { RENDER_STORM_CANARY_TAG } from "../../src/lib/render-storm-canary";
+import { isRetriedBusyNavigationError } from "./busy-navigation";
 import { test as base } from "./storm-watch-fixture";
 
 // Every message the dev render-storm canary logs carries its tag. Such an
@@ -111,7 +112,13 @@ export const createBrowserErrorCollector = (
 ): BrowserErrorCollector & {
   add: (message: string) => void;
 } => {
-  const errors: string[] = [];
+  const errors: { entry: string; message?: ConsoleMessage }[] = [];
+  const capturedEntries = () =>
+    errors.flatMap(({ entry, message }) =>
+      message !== undefined && isRetriedBusyNavigationError(message)
+        ? []
+        : [entry],
+    );
   const expectedPatterns: RegExp[] = [];
   const toleratedPatterns: RegExp[] = [];
   // A global or sticky RegExp carries `lastIndex` between `test()` calls, so
@@ -121,9 +128,9 @@ export const createBrowserErrorCollector = (
 
   return {
     add: (message) => {
-      errors.push(message);
+      errors.push({ entry: message });
     },
-    entries: () => [...errors],
+    entries: capturedEntries,
     expectCaptured: (pattern) => {
       expectedPatterns.push(stateless(pattern));
     },
@@ -131,7 +138,8 @@ export const createBrowserErrorCollector = (
       toleratedPatterns.push(stateless(pattern));
     },
     assertEmpty: (label) => {
-      const collected = errors.splice(0);
+      const collected = capturedEntries();
+      errors.length = 0;
       const patterns = expectedPatterns.splice(0);
       const tolerated = toleratedPatterns.splice(0);
       const unmatched = collected.filter(
@@ -150,7 +158,7 @@ export const createBrowserErrorCollector = (
     },
     trackPage: (page) => {
       const onPageError = (error: Error) => {
-        errors.push(`pageerror: ${error.message}`);
+        errors.push({ entry: `pageerror: ${error.message}` });
       };
 
       const onConsole = (message: ConsoleMessage) => {
@@ -178,11 +186,13 @@ export const createBrowserErrorCollector = (
         // in message.location(); without it a 4xx/5xx failure is undebuggable
         // from the assertion output alone.
         const failedUrl = redactUrlQuery(message.location().url);
-        errors.push(
-          failedUrl === ""
-            ? `console.error: ${text}`
-            : `console.error: ${text} (${failedUrl})`,
-        );
+        errors.push({
+          entry:
+            failedUrl === ""
+              ? `console.error: ${text}`
+              : `console.error: ${text} (${failedUrl})`,
+          message,
+        });
       };
 
       page.on("pageerror", onPageError);

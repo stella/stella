@@ -24,6 +24,8 @@ import type {
 import type { PinnedPlaybook } from "@/api/lib/document-review/run-contract";
 import { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
 import type { CreatePlaybookTableRunsResult } from "@/api/lib/document-review/table-run-create";
+import { libraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
+import type { LibraryUse } from "@/api/lib/templates/library-usage/record";
 import {
   materializePlaybookRun,
   resolveScopedGate,
@@ -141,4 +143,23 @@ export const openPlaybookRun = async ({
   }
 
   return { ok: true, playbook, materializedPropertyIds, tableRuns };
+};
+
+/**
+ * The use of a playbook one opened run amounts to, for the caller to record
+ * once the run is dispatched: a run over many documents is one use, named by
+ * its first document run so a replay counts it once. Null when the run opened
+ * no document run (every document already under review).
+ */
+export const playbookRunUse = (
+  playbookId: SafeId<"playbookDefinition">,
+  tableRuns: CreatePlaybookTableRunsResult,
+): LibraryUse | null => {
+  const firstRun = tableRuns.runs.at(0);
+  return firstRun === undefined
+    ? null
+    : {
+        item: { kind: "playbook", id: playbookId },
+        operationKey: libraryUseOperationKey("playbook-run", firstRun.runId),
+      };
 };

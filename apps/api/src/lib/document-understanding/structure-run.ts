@@ -81,7 +81,7 @@ const DEFAULT_DEPENDENCIES: StructureRunDependencies = {
   recordStructure: recordDocumentStructure,
 };
 
-const isCurrentStructureSource = (
+export const isCurrentStructureSource = (
   run: StructureRun,
   source: CurrentDocumentSource | null,
 ): source is CurrentDocumentSource & {

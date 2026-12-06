@@ -30,6 +30,7 @@ not merge their separate application denominators.
 | [cz-regional](cz-regional.research.md) | `listing-enumerated`    | publication day                                      |
 | [cz-us](cz-us.research.md)             | `publisher-count`       | decision year                                        |
 | [eu-ecj](eu-ecj.research.md)           | `listing-enumerated`    | year, enumerated through month windows × language    |
+| [coe-echr](coe-echr.research.md)       | `listing-enumerated`    | month × official language                            |
 | [hu-bhgy](hu-bhgy.research.md)         | `publisher-count`       | decision year × kollégium                            |
 | [pl-courts](pl-courts.research.md)     | `publisher-count`       | decision day                                         |
 | [pl-kio](pl-kio.research.md)           | `publisher-count`       | issue day                                            |

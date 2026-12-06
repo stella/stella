@@ -53,7 +53,7 @@ type SourceRawPayloadPlan = {
  * stored as the payload itself, which is the shape every adapter wrote
  * before parts existed and the one `LEGACY_RAW_SHAPES` describes.
  */
-const planSourceRawPayload = ({
+export const planSourceRawPayload = ({
   result,
   sourceId,
   decisionId,

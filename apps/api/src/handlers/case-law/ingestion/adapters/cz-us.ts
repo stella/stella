@@ -1,3 +1,5 @@
+// parser-output-unchanged: the parallel citation bound keeps its value 32 under its own name.
+// parser-output-unchanged: Typed session refusal handling keeps the same accepted search rows and decision documents.
 // parser-output-unchanged: [cz-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -83,7 +85,6 @@ import { classifyFailure } from "@stll/errors";
 // parser-output-unchanged: imports ingestion bindings directly from their existing owner.
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
-import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -114,9 +115,12 @@ import {
   type TextField,
 } from "@/api/lib/case-law/decision-text";
 import {
+  PUBLICATION_RANGE_PREFIX,
+  publicationRange,
+} from "@/api/lib/case-law/publication-ranges";
+import {
   READ_OUTCOME_METADATA_KEY,
   type ReadOutcome,
-  readOutcomeOfStatus,
   type ReadRefusalScope,
   type ReadUnavailableCause,
   type StoredReadOutcome,
@@ -901,6 +905,13 @@ const detailMetadata = (
   );
 
 /**
+ * The identifier limit this adapter's output was built under. Raising it to
+ * the stored cap would keep more parallel citations of a decision citing
+ * over 30; that is a separate, replayed change.
+ */
+const CZ_US_IDENTIFIER_LIMIT = 32;
+
+/**
  * The ruling's gazette number and reporter entry, as reporter identifiers, so
  * a decision citing it either way resolves to it. Read from the record card's
  * two cells and the document page's combined field alike; the case number
@@ -918,7 +929,7 @@ const parallelCitationIdentifiers = ({
     ...(detail === null
       ? []
       : [...detail.parallelCitationLaws, ...detail.parallelCitationReports]),
-  ]).slice(0, DECISION_IDENTIFIER_MAX_COUNT - 2);
+  ]).slice(0, CZ_US_IDENTIFIER_LIMIT - 2);
   return first === undefined ? undefined : [first, ...rest];
 };
 
@@ -2138,21 +2149,6 @@ export const openNalusSession = async (
     fetchStage: "listing",
     signal,
   });
-  // The court refusing the session refuses the crawl: a typed source stop.
-  const outcome = readOutcomeOfStatus(
-    response.status,
-    "source",
-    response.headers.get("Retry-After"),
-  );
-  if (outcome.type === "refused") {
-    await response.body?.cancel();
-    throw unreadPublisherError({
-      outcome,
-      message: "NALUS session refused",
-      adapterKey: ADAPTER_KEYS.CZ_US,
-      cursor: null,
-    });
-  }
   if (!response.ok) {
     await response.body?.cancel();
     throw new NalusResponseError({
@@ -2859,8 +2855,8 @@ const czUsPreviousSlice = (slice: string): string | null => {
 const CZ_US_TIP_WINDOW_SLICES = 2;
 
 /**
- * One page of the publisher's own listing for a decision year, with no text or
- * abstract fetches.
+ * One page of a closed publication range or a decision-year census slice,
+ * with no text or abstract fetches.
  *
  * The availability filter is pinned to the latest closed publication day, the
  * same bound the crawl uses: NALUS keeps the current day's result set live, so
@@ -2875,20 +2871,35 @@ const CZ_US_TIP_WINDOW_SLICES = 2;
  * for — is an empty slice. A missing count banner, a 5xx, a page that moved
  * underneath the request: all throw, and the engine retries on a later pass.
  */
+// parser-output-unchanged: [cz-us] Publication bounds select listing rows without changing parsed decisions.
 const listCzUsSlicePage = async ({
   slice,
   page,
   signal,
 }: ReconciliationSlicePageOptions): Promise<ReconciliationSlicePage> => {
+  const range = slice.startsWith(PUBLICATION_RANGE_PREFIX)
+    ? publicationRange(slice)
+    : undefined;
+  const cursor = {
+    pass: CRAWL_PASS.COLLECT,
+    page,
+    digest: DIGEST_SEED,
+  } as const;
   const listing = await fetchSearchPage({
-    state: {
-      phase: SWEEP_PHASE.HISTORICAL,
-      availableTo: latestClosedAvailabilityDay(new Date()),
-      year: parseSlice(slice),
-      pass: CRAWL_PASS.COLLECT,
-      page,
-      digest: DIGEST_SEED,
-    },
+    state:
+      range === undefined
+        ? {
+            ...cursor,
+            phase: SWEEP_PHASE.HISTORICAL,
+            availableTo: latestClosedAvailabilityDay(new Date()),
+            year: parseSlice(slice),
+          }
+        : {
+            ...cursor,
+            phase: SWEEP_PHASE.RECENT,
+            verifiedThrough: addUtcDays(range.from, -1),
+            availableTo: range.to,
+          },
     pageSize: LISTING_PAGE_SIZE,
     signal,
   });
@@ -3313,10 +3324,8 @@ export const czUsAdapter = defineSourceAdapter({
   },
 
   /**
-   * The search form answers a decision-date range on its own, so what a year
-   * holds is answerable without the crawl cursor ever reaching it: list the
-   * year, key each record the way the ingest would, and compare against what
-   * is held. This loop is the only writer of coverage for this source.
+   * Closed publication months include decisions released late across decision
+   * years. Their coverage is independent of the ordinary crawl cursor.
    */
   reconciliation: {
     // Publisher identity and content fields exclude listing position, query decoration, and repair aliases.

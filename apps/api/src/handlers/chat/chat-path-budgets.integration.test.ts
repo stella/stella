@@ -1,18 +1,12 @@
 import { EventType } from "@tanstack/ai";
 import { panic } from "better-result";
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { createTestState } from "@stll/test-state";
 
 import { rootDb } from "@/api/db/root";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -24,6 +18,7 @@ import {
   chatTurns,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import getMessages from "@/api/handlers/chat/messages/list";
 import getOlderMessages from "@/api/handlers/chat/older-messages/list";
@@ -46,6 +41,7 @@ import {
 } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -56,6 +52,8 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { withQueryLogger } from "@/api/tests/security/test-utils";
 import { ROOT_POOL_SENTINEL_MESSAGE } from "@/api/tests/test-database-environment";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // What each chat path costs the database and the wire, measured through the
 // real handlers: the send route and `streamChat` with a scripted model behind
@@ -104,8 +102,9 @@ const CHAT_PATH_BUDGETS = {
   olderPage: { measured: { pageBytes: 14_365, statements: 5 } },
   /** A send up to its first delivery-log append: the thread and history
    *  reads, the turn's acceptance (which releases a held queue) and claim,
-   *  the run's setup. */
-  sendUntilStream: { measured: { statements: 64 } },
+   *  the run's setup. Acceptance also reads the thread's context mode
+   *  under the lock, so a plan made before a first share does not run. */
+  sendUntilStream: { measured: { statements: 65 } },
   /** The streamed answer: delivery-log appends batch deltas, so a delta
    *  costs a share of one append, and its SSE event a fixed frame. */
   streamedText: {
@@ -235,7 +234,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = withQueryLogger(fixture.testDb, queryCountLogger);
   ids = fixture.ids;
@@ -795,8 +794,14 @@ describe("the statement log", () => {
 });
 
 describe("chat path budgets", () => {
-  beforeAll(async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+  testState.beforeAll(async () => {
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     try {
       measured = {
         long: await measureThread(harness, THREADS.long),

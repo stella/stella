@@ -1,9 +1,11 @@
+import { panic } from "better-result";
 import { afterAll, afterEach, beforeEach, mock } from "bun:test";
 
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { reactCompilerBunPlugin } from "@stll/scripts/src/react-compiler-bun-plugin";
 import { DEFAULT_WAIT_TIMEOUT_MS } from "@stll/test-kit";
 
+import englishMessages from "@/i18n/langs/en.json";
 import {
   installDomNetworkGuard,
   markTestEnded,
@@ -46,6 +48,23 @@ Bun.plugin({
       contents: 'export default "/worker.js";',
       loader: "js",
     }));
+  },
+});
+
+// The build writes the boot chain chunk table (see
+// scripts/boot-chain-preloads-plugin.ts); tests, like development, serve
+// source modules and have no chunks to link.
+Bun.plugin({
+  name: "boot-chain-preloads",
+  setup(build) {
+    // Bun reads `virtual:x` as path `x` in the `virtual` namespace.
+    build.onLoad(
+      { filter: /^stella-boot-chain-preloads$/u, namespace: "virtual" },
+      () => ({
+        contents: 'export const bootChainPreloads = { kind: "unbundled" };',
+        loader: "js",
+      }),
+    );
   },
 });
 
@@ -93,6 +112,43 @@ await mock.module("@tanstack/start-fn-stubs", () => ({
   },
 }));
 
+// Tests run with the whole English catalog, as the app does once its root has
+// loaded a locale; a key that exists in no domain still fails the test. A
+// module that translates without importing the store reads the translators
+// installed here. Their handlers fail on every message error, as
+// `@/i18n/intl-errors` does in tests, without importing that module: its
+// telemetry owner reads the environment and API configuration, which a test
+// may set before it imports them, so the preload must not evaluate them
+// first.
+const { createTranslators, getTranslator, setTranslators } =
+  await import("@/i18n/translator");
+const preloadTranslators = createTranslators(
+  { status: "ready", locale: "en", messages: englishMessages },
+  {
+    onError: (error) => panic(error.message, error),
+    getMessageFallback: ({ key, namespace }) =>
+      namespace === undefined ? key : `${namespace}.${key}`,
+  },
+);
+setTranslators(preloadTranslators);
+
+// The store starts on the shell and installs the shell's translators when it
+// loads. For the same reason the preload does not import it; once a test file
+// has, every test starts from the whole English catalog, whatever locale or
+// in-flight load an earlier test (in this file or another one sharing the
+// process) left behind. Only the store and `@/testing/i18n-catalog`, which
+// imports it, replace the preload's translators, so a replacement is the
+// signal that the store has loaded: the module registry is not readable here
+// without a lint-banned `require.cache`. A test that needs the shell calls
+// `startFromShell` from there.
+const startFromReadyEnglishCatalog = async () => {
+  if (getTranslator() === preloadTranslators.full) {
+    return;
+  }
+  const { startFromReadyEnglish } = await import("@/testing/i18n-catalog");
+  startFromReadyEnglish();
+};
+
 // A timer a test starts never outlives it (see `installTimerGuard`).
 installTimerGuard();
 
@@ -100,6 +156,7 @@ beforeEach(async () => {
   markTestStarted();
   markTimerTestStarted();
   await configureWaitTimeout();
+  await startFromReadyEnglishCatalog();
 });
 
 afterEach(() => {

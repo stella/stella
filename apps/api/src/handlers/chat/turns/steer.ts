@@ -11,7 +11,7 @@ import {
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { readChatTurnView } from "@/api/handlers/chat/chat-turn-persistence";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
-import { lockOwnQueueThreadOnTx } from "@/api/handlers/chat/queue/chat-queue-store";
+import { lockQueueThreadOnTx } from "@/api/handlers/chat/queue/chat-queue-store";
 import {
   clearSteeredQueuedMessageOnTx,
   markSteeredQueuedMessageOnTx,
@@ -95,7 +95,7 @@ const markQueuedSteer = async ({
       return Result.ok("unqueued");
     case CHAT_LOCAL_RUN_STEER_SOURCE.queued:
       return await safeDb(async (tx) =>
-        (await lockOwnQueueThreadOnTx({
+        (await lockQueueThreadOnTx({
           organizationId,
           threadId,
           tx,
@@ -199,7 +199,7 @@ const steerChatTurn = createSafeRootHandler(
       yield* Result.await(
         safeDb(async (tx) => {
           if (
-            (await lockOwnQueueThreadOnTx({
+            (await lockQueueThreadOnTx({
               organizationId,
               threadId,
               tx,

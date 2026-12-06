@@ -9,9 +9,10 @@ import entry7 from "./chat.sweepCommandReceipts.tenMinute";
 import entry8 from "./dataExports.maintain.fiveMinute";
 import entry9 from "./dictation.deleteKeptTranscripts.minute";
 import entry10 from "./legislation.backfillExpressionIds.fiveMinute";
-import entry11 from "./requests.sweepReceipts.hourly";
-import entry12 from "./softLaw.sync.daily";
-import entry13 from "./usage.eraseHostedCustomers.minute";
+import entry11 from "./library.recountUsage.minute";
+import entry12 from "./requests.sweepReceipts.hourly";
+import entry13 from "./softLaw.sync.daily";
+import entry14 from "./usage.eraseHostedCustomers.minute";
 
 export default {
   "agentSkills.cleanOriginalObjects.oneMinute": entry0,
@@ -25,7 +26,8 @@ export default {
   "dataExports.maintain.fiveMinute": entry8,
   "dictation.deleteKeptTranscripts.minute": entry9,
   "legislation.backfillExpressionIds.fiveMinute": entry10,
-  "requests.sweepReceipts.hourly": entry11,
-  "softLaw.sync.daily": entry12,
-  "usage.eraseHostedCustomers.minute": entry13,
+  "library.recountUsage.minute": entry11,
+  "requests.sweepReceipts.hourly": entry12,
+  "softLaw.sync.daily": entry13,
+  "usage.eraseHostedCustomers.minute": entry14,
 } as const;

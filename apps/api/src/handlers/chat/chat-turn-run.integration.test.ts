@@ -1,11 +1,15 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
+
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatThreads, chatTurns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { processChatTurnOwnership } from "@/api/handlers/chat/chat-turn-run";
+import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -14,6 +18,7 @@ import {
   createApprovalHarness,
   pendingApprovalCallOf,
 } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -27,6 +32,8 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+const testState = createTestState({ file: import.meta.path, config: env });
+
 // A turn's run owns the turn once the send hands its response back. The
 // harness tears every request down at that moment: its signal aborts and any
 // later read of it is a `chat.run.outlives-request` finding. Here nobody reads
@@ -39,7 +46,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -60,7 +67,13 @@ afterAll(async () => {
 
 describe("a turn's run", () => {
   test("runs an approved call to completion after its request is torn down, with nobody reading", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     seededThreadIds.push(threadId);
     try {
@@ -125,7 +138,13 @@ describe("a turn's run", () => {
   });
 
   test("is over once the harness that crashed its request closes, with nothing left reading its turn", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     seededThreadIds.push(threadId);
     let executionId: string | null = null;
@@ -162,7 +181,13 @@ describe("a turn's run", () => {
   });
 
   test("records no defect when given up after another owner took its turn over", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     seededThreadIds.push(threadId);
     const logger = installRecordingLogger();
@@ -205,5 +230,51 @@ describe("a turn's run", () => {
     ).toEqual([{ interruptionReason: "owner-lost", status: "interrupted" }]);
     expect(logger.at("ERROR")).toEqual([]);
     expect(analytics.exceptions()).toEqual([]);
+  });
+});
+
+describe("a turn whose model fails to resolve", () => {
+  // The turn's request opens before its model resolves, so a model that
+  // fails to resolve still ends it: failed, once, outside any run.
+  test("ends the turn's request failed once", async () => {
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({
+        testState,
+        // The model seam fails while it resolves the turn's model.
+        textAdapterFactory: () => panic("The chat model is unavailable"),
+      }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
+    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    seededThreadIds.push(threadId);
+    const analytics = installRecordingAnalytics();
+    try {
+      await harness.send(
+        harness.sendContext({
+          message: {
+            id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+            parts: [{ content: "Draft the NDA", type: "text" }],
+            role: "user",
+          },
+          runId: `run-${Bun.randomUUIDv7()}`,
+          threadId,
+        }),
+        { readAfterSettling: true },
+      );
+    } finally {
+      await harness.close();
+      analytics.restore();
+    }
+
+    expect(
+      analytics.events.flatMap((event) =>
+        event.event === SERVER_ANALYTICS_EVENTS.aiGenerationFailed
+          ? [event.properties.failure_origin]
+          : [],
+      ),
+    ).toEqual(["outside_run"]);
   });
 });

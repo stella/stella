@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  isReadRefusal,
+  isStoredReadUnavailable,
+  READ_OUTCOME_METADATA_KEY,
+} from "@stll/case-law-ingestion-core/read-outcome";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CITATION_ARRIVAL_DRAIN_OWNER,
@@ -36,12 +43,11 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import {
-  CASE_LAW_CORPUS_DEPENDENCIES,
   CASE_LAW_JUDGE_DEPENDENCIES,
+  caseLawCorpusDependencies,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   FAILURE_EVIDENCE_RETENTION,
-  INGESTION_PARK_KIND,
   IngestionFailureEvidenceError,
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
@@ -60,6 +66,10 @@ import {
 import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import {
+  applySourceDatePolicy,
+  sourceDatePolicyNeedsWrite,
+} from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import { sourceFingerprintFromStoredRaw as readSourceFingerprintFromStoredRaw } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import {
   CONTENTION_RECONCILIATION,
@@ -86,10 +96,19 @@ import { detached } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DecisionCourtUnrecognizedError } from "@/api/lib/case-law/decision-court-identity";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
+import {
+  activeIsirProceedingWriteDb,
+  czIsirProceedingFromMetadata,
+  isirProceedingWriteDb,
+  isIsirProceedingStruckOff,
+  isIsirProceedingStruckOffTx,
+  isIsirProceedingWithdrawal,
+} from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/ingestion-normalization";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
@@ -152,12 +171,19 @@ const settleRowWriteStatus = async ({
         inserted: false,
         reason: PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE,
       };
+    case DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF:
     case DECISION_ROW_WRITE_STATUS.WINNER_REDACTED:
       return COMPLETE_WITHOUT_DECISION_WRITE;
     case DECISION_ROW_WRITE_STATUS.WINNER_SETTLED:
       return COMPLETE_WITHOUT_DECISION_WRITE;
     case DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD:
       return RECONCILE_CONTENTION;
+    case DECISION_ROW_WRITE_STATUS.NEWER_RULE_EPOCH:
+      return {
+        status: PROCESS_DECISION_STATUS.RETRYABLE,
+        inserted: false,
+        reason: PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH,
+      };
     case DECISION_ROW_WRITE_STATUS.FOREIGN_OWNER:
       // Only an update of a stored row reports this, and a row's owner
       // never changes, so the row identity resolution read names it.
@@ -207,7 +233,14 @@ const writeRowInTurn = async (
 ) =>
   await graphTurn(async () => {
     write.signal?.throwIfAborted();
-    return await writeDecisionRowWithSlug(scopedDb, write);
+    const proceeding = czIsirProceedingFromMetadata(write.result.metadata);
+    const outcome = await writeDecisionRowWithSlug(
+      activeIsirProceedingWriteDb(scopedDb, write.sourceId, proceeding),
+      write,
+    );
+    return outcome.isErr() && isIsirProceedingWithdrawal(outcome.error)
+      ? Result.ok(DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF)
+      : outcome;
   });
 
 const provenanceDecisionId = (
@@ -491,6 +524,94 @@ const resolveAttemptIdentity = async (
   }
 };
 
+/** Prepare the source's date projection before any payload or metadata plan. */
+const prepareAttemptObservation = (
+  {
+    datePolicy,
+    metadataUrlSchema,
+    refresh,
+    inputProvenance,
+  }: Pick<
+    ProcessDecisionAttemptOptions,
+    "datePolicy" | "metadataUrlSchema" | "refresh" | "inputProvenance"
+  >,
+  { existing, composition }: DecisionIdentity,
+  incoming: ObservedDecision,
+) => {
+  const observation = applySourceDatePolicy({
+    policy: datePolicy,
+    storedDate: existing?.decisionDate ?? null,
+    observation: incoming,
+    provenance: inputProvenance,
+  });
+  const composedSupplements =
+    composition === null ? [] : composition.supplements;
+  const result = composeDecisionWithSupplements({
+    judgment: observation.observed,
+    supplements: composedSupplements,
+    metadataUrlSchema,
+  });
+  const shape = classifyObservation({ result, existing, refresh });
+  return {
+    observation,
+    composedSupplements,
+    result,
+    shape,
+    refreshPolicy: sourceDatePolicyNeedsWrite({
+      metadataKeys: datePolicy?.metadataKeys,
+      incomingMetadata: observation.observed.metadata,
+      storedMetadata: existing?.metadata ?? null,
+    })
+      ? DECISION_REFRESH.ALWAYS
+      : refresh,
+    datePolicyWrite:
+      datePolicy === undefined || shape.preservesExistingDetail
+        ? {}
+        : {
+            datePolicyBasis: {
+              storedDate: existing?.decisionDate ?? null,
+              metadataKeys: datePolicy.metadataKeys,
+            },
+          },
+  };
+};
+
+type PrepareAttemptRawOptions = Pick<
+  ProcessDecisionAttemptOptions,
+  "sourceId" | "inputProvenance" | "scopedDb"
+> & {
+  signal: AbortSignal | undefined;
+  s3Policy: ProcessDecisionAttemptOptions["s3Policy"] | undefined;
+};
+
+const prepareAttemptRawOptions = (
+  {
+    signal,
+    s3Policy,
+    sourceId,
+    inputProvenance,
+    scopedDb,
+  }: PrepareAttemptRawOptions,
+  prepared: ReturnType<typeof prepareAttemptObservation>,
+  { existing, decisionId }: DecisionIdentity,
+  rawWrites: RawWriteState,
+) => ({
+  ...(signal === undefined ? {} : { signal }),
+  ...(s3Policy === undefined ? {} : { s3Policy }),
+  result: prepared.result,
+  existing,
+  sourceId,
+  decisionId,
+  rawWrites,
+  preservesExistingDetail: prepared.shape.preservesExistingDetail,
+  inputProvenance,
+  scopedDb,
+});
+
+const abandonsStagedRaw = (status: DecisionRowWriteStatus): boolean =>
+  status === DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED ||
+  status === DECISION_ROW_WRITE_STATUS.PROCEEDING_STRUCK_OFF;
+
 /**
  * One pass over a decision: resolve its identity, settle what an existing
  * row makes of it, store its raw payload, plan and write its row, then queue
@@ -500,12 +621,14 @@ const resolveAttemptIdentity = async (
  */
 const runDecisionAttempt = async (
   {
+    adapterKey,
     metadataUrlSchema,
     heldDecisionAttachment,
     heldDecisionPayloadWriter,
     retention,
     statedEcliIdentity,
     inputProvenance,
+    datePolicy,
     judges,
     sourceId,
     scopedDb,
@@ -521,8 +644,9 @@ const runDecisionAttempt = async (
     signal,
     s3Policy,
     rawUploadAdmission,
+    retainedEvidenceClaim,
   }: ProcessDecisionAttemptOptions,
-  observation: ObservedDecision,
+  incomingObservation: ObservedDecision,
 ): Promise<Result<AttemptStep, unknown>> => {
   // Opened before the read below that proves the decision is not erased, so
   // every raw write this attempt makes starts within the window of that
@@ -534,7 +658,7 @@ const runDecisionAttempt = async (
 
   const identity = await resolveAttemptIdentity(
     { scopedDb, sourceId, statedEcliIdentity, inputProvenance },
-    observation,
+    incomingObservation,
   );
   if (identity.type === SETTLED_BEFORE_WRITE) {
     return Result.ok(identity.step);
@@ -545,30 +669,21 @@ const runDecisionAttempt = async (
     return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
   }
 
-  const composedSupplements =
-    composition === null ? [] : composition.supplements;
-  const result = composeDecisionWithSupplements({
-    judgment: observation.observed,
-    supplements: composedSupplements,
-    metadataUrlSchema,
-  });
-  const shape = classifyObservation({ result, existing });
+  const prepared = prepareAttemptObservation(
+    { datePolicy, metadataUrlSchema, refresh, inputProvenance },
+    identity,
+    incomingObservation,
+  );
   if (!storedInputMatchesDecision(inputProvenance, existing)) {
     return Result.ok(RECONCILE_CONTENTION);
   }
 
-  const rawOptions = {
-    ...(signal === undefined ? {} : { signal }),
-    ...(s3Policy === undefined ? {} : { s3Policy }),
-    result,
-    existing,
-    sourceId,
-    decisionId,
+  const rawOptions = prepareAttemptRawOptions(
+    { signal, s3Policy, sourceId, inputProvenance, scopedDb },
+    prepared,
+    identity,
     rawWrites,
-    preservesExistingDetail: shape.preservesExistingDetail,
-    inputProvenance,
-    scopedDb,
-  };
+  );
   const abandonRawWrite = async () => await recordAbandonedRawWrite(rawOptions);
   const archiveOutcome = await archivePreservedObservationRaw(rawOptions);
   if (archiveOutcome !== null) {
@@ -577,10 +692,12 @@ const runDecisionAttempt = async (
 
   const existingPolicyOutcome = await resolveExistingDecisionPolicy({
     ...rawOptions,
-    shape,
+    ...prepared.datePolicyWrite,
+    shape: prepared.shape,
     observedAt,
     observationOrder,
-    refresh,
+    retainedEvidenceClaim,
+    refresh: prepared.refreshPolicy,
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw,
   });
@@ -608,14 +725,15 @@ const runDecisionAttempt = async (
       const planned = await planDecisionWrite({
         ...(signal === undefined ? {} : { signal }),
         ...(s3Policy === undefined ? {} : { s3Policy }),
+        adapterKey,
         metadataUrlSchema,
-        result,
+        result: prepared.result,
         existing,
         decisionId,
         sourceId,
         scopedDb,
         corpus,
-        incomingCarriesDocument: shape.incomingCarriesDocument,
+        incomingCarriesDocument: prepared.shape.incomingCarriesDocument,
         polarityRules,
       });
       if (planned.isErr()) {
@@ -629,7 +747,7 @@ const runDecisionAttempt = async (
       const ownPart = await stageOwnPartForAttempt({
         raw: rawOptions,
         declaration: heldDecisionAttachment,
-        observation,
+        observation: prepared.observation,
         payloadWriter: heldDecisionPayloadWriter,
       });
       if (Result.isError(ownPart)) {
@@ -643,39 +761,42 @@ const runDecisionAttempt = async (
         } as const);
       }
       const write: DecisionRowWrite = {
+        retainedEvidenceClaim,
         ownCollectionPart:
           ownPart.value.type === "stored" ? ownPart.value.part : undefined,
         heldDecisionCheck:
           heldDecisionAttachment === null
             ? undefined
-            : { declaration: heldDecisionAttachment, observation },
+            : {
+                declaration: heldDecisionAttachment,
+                observation: prepared.observation,
+              },
         ...(signal === undefined ? {} : { signal }),
         ...(s3Policy === undefined ? {} : { s3Policy }),
         existing,
         composition,
         persistedSourceDocumentId: identity.persistedSourceDocumentId,
         ecliIdentity: identity.ecliIdentity,
-        persistedDecisionDate: observation.persistedDecisionDate,
-        storageIdentity: observation.storageIdentity,
+        persistedDecisionDate: prepared.observation.persistedDecisionDate,
+        unreadDetailIdentities: prepared.observation.sourceIdentityCandidates,
+        ...prepared.datePolicyWrite,
+        storageIdentity: prepared.observation.storageIdentity,
         sourceId,
         decisionId,
         result: plan.preparedResult,
-        composedSupplements,
+        composedSupplements: prepared.composedSupplements,
         observedAt,
         observationOrder,
         sourceFingerprintVersion,
         inputProvenance,
-        shape,
+        shape: prepared.shape,
         plan,
         rawArtifact,
         rawWrites,
         judges,
       };
       const rowWrite = await writeRowInTurn(graphTurn, scopedDb, write);
-      if (Result.isError(rowWrite)) {
-        return Result.err(rowWrite.error);
-      }
-      return Result.ok({ write, writeStatus: rowWrite.value });
+      return rowWrite.map((writeStatus) => ({ write, writeStatus }));
     },
     catch: (cause) => cause,
   });
@@ -694,9 +815,8 @@ const runDecisionAttempt = async (
     return Result.ok(rowWrite.value);
   }
   const { write, writeStatus } = rowWrite.value;
-  if (writeStatus === DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED) {
-    // A new decision lost its fallback identity to another row: what it
-    // wrote under its own id is left for the sweep, as for a lost insert.
+  // Neither a lost insert nor a withdrawn proceeding retains staged raw bytes.
+  if (abandonsStagedRaw(writeStatus)) {
     await abandonRawWrite();
   }
 
@@ -708,7 +828,7 @@ const runDecisionAttempt = async (
     ...(corpusBatch === undefined ? {} : { corpusBatch }),
     ...(signal === undefined ? {} : { signal }),
     write,
-    observation,
+    observation: prepared.observation,
   });
 };
 
@@ -753,6 +873,51 @@ const parkForeignOwnedObservation = async (
   return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
 };
 
+const unstatedUnreadCourt = (input: ProcessDecisionAttemptOptions["input"]) => {
+  const outcome = input.metadata[READ_OUTCOME_METADATA_KEY];
+  return input.sourceDocumentId !== undefined &&
+    input.isListingOnly === true &&
+    input.court.trim() === "" &&
+    (isStoredReadUnavailable(outcome) || isReadRefusal(outcome))
+    ? outcome.scope
+    : undefined;
+};
+
+const UNREAD_COURT_PARK = {
+  errorType: INGESTION_PARK_KIND.UNREAD_DETAIL,
+  errorMessage: "Listed decision detail is unread",
+};
+
+const parkUnstatedCourt = async (
+  options: ProcessDecisionAttemptOptions,
+  diagnostic: { errorType: string; errorMessage: string },
+) => {
+  const { scopedDb, sourceId, input } = options;
+  const proceeding = czIsirProceedingFromMetadata(input.metadata);
+  const parked = await isirProceedingWriteDb(
+    scopedDb,
+    sourceId,
+    proceeding,
+  )<Result<void, IngestionFailureEvidenceError>>(async (tx) => {
+    if (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding)) {
+      return Result.ok();
+    }
+    return await parkIngestionFailureTx(tx, {
+      sourceId: options.sourceId,
+      input: options.input,
+      observation: {
+        order: options.observationOrder,
+        observedAt: options.observedAt,
+      },
+      ...diagnostic,
+      ...(options.recordIdentity === undefined
+        ? {}
+        : { recordIdentity: options.recordIdentity }),
+    });
+  });
+  return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
+};
+
 /**
  * Insert a single decision and its citations into the database.
  * Skips duplicates based on sourceHash.
@@ -764,29 +929,41 @@ const processDecisionAttempt = async (
   options: ProcessDecisionAttemptOptions,
 ): Promise<Result<ProcessResult, unknown>> => {
   options.signal?.throwIfAborted();
+  if (options.adapterKey === ADAPTER_KEYS.CZ_ISIR) {
+    const proceeding = czIsirProceedingFromMetadata(options.input.metadata);
+    if (
+      proceeding !== null &&
+      (await isIsirProceedingStruckOff({
+        scopedDb: options.scopedDb,
+        sourceId: options.sourceId,
+        proceeding,
+      }))
+    ) {
+      return Result.ok(COMPLETE_WITHOUT_DECISION_WRITE);
+    }
+  }
+  const unreadCourt = unstatedUnreadCourt(options.input);
+  if (
+    options.inputProvenance.type === "observation" &&
+    options.adapterKey === ADAPTER_KEYS.EU_ECJ &&
+    unreadCourt === "part"
+  ) {
+    return await parkUnstatedCourt(options, UNREAD_COURT_PARK);
+  }
   const observed = observeDecision(options);
   if (observed.isErr()) {
+    const error = observed.error;
     if (
+      options.retainedEvidenceClaim === undefined &&
       options.inputProvenance.type === "observation" &&
-      observed.error instanceof DecisionCourtUnrecognizedError
+      error instanceof DecisionCourtUnrecognizedError
     ) {
-      const parked = await options.scopedDb(
-        async (tx) =>
-          await parkIngestionFailureTx(tx, {
-            sourceId: options.sourceId,
-            input: options.input,
-            observation: {
-              order: options.observationOrder,
-              observedAt: options.observedAt,
-            },
-            errorType: observed.error._tag,
-            errorMessage: observed.error.message,
-            ...(options.recordIdentity === undefined
-              ? {}
-              : { recordIdentity: options.recordIdentity }),
-          }),
+      return await parkUnstatedCourt(
+        options,
+        unreadCourt === "document"
+          ? UNREAD_COURT_PARK
+          : { errorType: error._tag, errorMessage: error.message },
       );
-      return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
     }
     return observed;
   }
@@ -808,8 +985,9 @@ const processDecisionAttempt = async (
       return Result.ok(step);
     case FOREIGN_OWNER:
       if (
+        options.retainedEvidenceClaim === undefined &&
         foreignOwnerSettlement(options.inputProvenance) ===
-        FOREIGN_OWNER_SETTLEMENT.PARK
+          FOREIGN_OWNER_SETTLEMENT.PARK
       ) {
         return await parkForeignOwnedObservation(options, step);
       }
@@ -836,7 +1014,7 @@ const processDecisionAttempt = async (
 const processDecisionFromInput = async (
   {
     refresh = DECISION_REFRESH.WHEN_SOURCE_CHANGED,
-    corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+    corpus = caseLawCorpusDependencies(),
     judges = CASE_LAW_JUDGE_DEPENDENCIES,
     sourceFingerprintFromStoredRaw:
       readStoredFingerprint = readSourceFingerprintFromStoredRaw,
@@ -850,20 +1028,24 @@ const processDecisionFromInput = async (
   ),
 ): Promise<Result<ProcessResult, unknown>> => {
   const {
+    adapterKey,
     metadataUrlSchema,
     retention,
     sourceFingerprintVersion,
     statedEcliIdentity,
     heldDecisionAttachment,
+    datePolicy,
   } = await resolveSourceContract(options.sourceId);
   const attempted = await processDecisionAttempt({
     ...options,
+    adapterKey,
     metadataUrlSchema,
     retention,
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw: readStoredFingerprint,
     statedEcliIdentity,
     heldDecisionAttachment,
+    ...(datePolicy === undefined ? {} : { datePolicy }),
     contentionReconciliation: CONTENTION_RECONCILIATION.INITIAL,
     refresh,
     corpus,

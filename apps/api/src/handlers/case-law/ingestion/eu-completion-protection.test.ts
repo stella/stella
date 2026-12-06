@@ -6,6 +6,7 @@ import {
   encodeSourceRawEnvelope,
   type RawIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sha256Hex as legacyHex } from "@stll/sha256/node";
 
@@ -17,11 +18,14 @@ import {
   protectEcjFormexParts,
   protectEcjLegacyDocument,
 } from "@/api/handlers/case-law/ingestion/eu-completion-protection";
+import { printedDecisionJudgesForStorage } from "@/api/handlers/case-law/judges/decision-judges";
+import { createSafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
   presentTextField,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { sortDeep } from "@/api/lib/sort-deep";
 
 type ProtectOptions = Omit<
@@ -83,6 +87,68 @@ const candidate = (): RawIngestionResult => ({
 });
 
 describe("completion preserves stated values", () => {
+  test("a changed role still requires review after storage canonicalization", () => {
+    const decisionId = createSafeId<"caseLawDecision">();
+    const before = printedDecisionJudgesForStorage(decisionId, [
+      { role: "rapporteur", nameAsPrinted: "Printed judge" },
+      { role: "advocate-general", nameAsPrinted: "Other judge" },
+    ]);
+    const after = printedDecisionJudgesForStorage(decisionId, [
+      { role: "advocate-general", nameAsPrinted: "Other judge" },
+      { role: "panel-member", nameAsPrinted: "Printed judge" },
+    ]);
+    if (before === null || after === null) {
+      expect.unreachable("Expected printed bench fixtures");
+    }
+    expect(
+      protectEcjCompletion({
+        existing: stored(),
+        judges: before,
+        candidate: sanitizeResult({ ...candidate(), judges: after }).unwrap(),
+      }),
+    ).toEqual({ type: "review-required", fields: ["judges"] });
+  });
+
+  test("changed AST text still requires review after stable anchors are assigned", () => {
+    const ast = (text: string): RawIngestionResult["documentAst"] => ({
+      version: 1,
+      source: { system: "fixture", documentId: "id", webUrl: "", printUrl: "" },
+      metadata: {
+        caseNumber: "C-1/24",
+        ecli: null,
+        court: null,
+        decisionDate: null,
+        decisionType: null,
+        keywords: [],
+        statutes: [],
+      },
+      blocks: [
+        {
+          type: "paragraph",
+          id: "p1",
+          anchorId: "p-1",
+          inlines: [{ type: "text", text }],
+          plainText: text,
+        },
+      ],
+    });
+    const before = sanitizeResult({
+      ...candidate(),
+      documentAst: ast("Judgment"),
+    }).unwrap();
+    const after = sanitizeResult({
+      ...candidate(),
+      documentAst: ast("Changed statement"),
+    }).unwrap();
+    expect(
+      protectEcjCompletion({
+        existing: { ...stored(), documentAst: before.documentAst },
+        judges: [],
+        candidate: after,
+      }),
+    ).toEqual({ type: "review-required", fields: ["documentAst"] });
+  });
+
   test("adds absent values and nested provenance without dropping existing statements", () => {
     const outcome = protect({
       existing: stored(),
@@ -109,6 +175,52 @@ describe("completion preserves stated values", () => {
       candidate: outcome.candidate,
     });
     expect(repeated).toEqual(outcome);
+  });
+
+  test("a resolved pending Formex part clears only its stored read marker", () => {
+    const readOutcome = {
+      type: "unavailable",
+      scope: "part",
+      cause: { kind: "status", status: 503 },
+      consecutiveCycles: 1,
+    } as const;
+    const pending = {
+      ...stored(),
+      metadata: {
+        ...stored().metadata,
+        _stellaPartialObservation: { detail: "secondary-pending" },
+        readOutcome,
+      },
+      sourceRaw: encodeSourceRawEnvelope({
+        document: "Judgment",
+        "formex-state": "formex:pending",
+        "formex-pending-cause": JSON.stringify(readOutcome),
+      }),
+    };
+    const outcome = protect({
+      existing: pending,
+      judges: [],
+      candidate: {
+        ...candidate(),
+        sourceRaw: encodeSourceRawEnvelope({
+          document: "Judgment",
+          formex: "<JUDGMENT />",
+          "formex-state": "formex:completed",
+          "formex-pending-cause": JSON.stringify(readOutcome),
+        }),
+      },
+    });
+    if (outcome.type !== "accepted") {
+      expect.unreachable();
+    }
+    expect(outcome.candidate.metadata["readOutcome"]).toBeUndefined();
+    const provenance = toPlainTextMetadataObject({
+      provenance: { source: "listing" },
+    }).unwrap();
+    expect(outcome.candidate.metadata["provenance"]).toEqual(
+      provenance["provenance"],
+    );
+    expect(outcome.candidate.fulltext === "Judgment").toBe(true);
   });
 
   test("every stored scalar rejects a differing incoming statement", () => {
@@ -615,6 +727,43 @@ describe("full-refetch preserves every stored envelope part", () => {
         },
       }),
     ).toEqual({ type: "accepted" });
+  });
+  test("a newly served notice resolves its pending marker while the document stays protected", () => {
+    const raw = new TextEncoder().encode(
+      encodeSourceRawEnvelope({
+        ...parts,
+        "notice-state": "notice:pending",
+        "notice-pending-cause": JSON.stringify({
+          type: "unavailable",
+          scope: "part",
+        }),
+      }),
+    );
+    const verify = (notice: string | undefined, document: string) =>
+      protectEcjLegacyDocument({
+        storedRaw: raw,
+        candidate: {
+          sourceRaw: encodeSourceRawEnvelope({
+            ...parts,
+            document,
+            ...(notice === undefined ? {} : { notice }),
+          }),
+        },
+      });
+    expect(verify("served notice", parts.document)).toEqual({
+      type: "accepted",
+    });
+    expect(verify(undefined, parts.document)).toEqual({
+      type: "review-required",
+      fields: [
+        "sourceRaw.parts.notice-state",
+        "sourceRaw.parts.notice-pending-cause",
+      ],
+    });
+    expect(verify("served notice", "different document")).toEqual({
+      type: "review-required",
+      fields: ["sourceRaw.parts.document"],
+    });
   });
   test.each(Object.keys(parts))(
     "rejects changed or missing stored %s even without a notice",

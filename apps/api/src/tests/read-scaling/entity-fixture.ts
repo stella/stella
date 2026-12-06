@@ -27,8 +27,10 @@ import {
   extractedContent,
   featureEnrolments,
   fields,
+  fileComparisonUploads,
   organizationSettings,
   properties,
+  templates,
   timeEntries,
   workspaceMembers,
   workspaces,
@@ -120,6 +122,8 @@ export const prepareEntityReadScalingTables = async (db: GatedTestDb) =>
     agentSkillResources,
     billingGuidelineFiles,
     timeEntries,
+    templates,
+    fileComparisonUploads,
     workspaceMembers,
   ]);
 

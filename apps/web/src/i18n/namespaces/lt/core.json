@@ -475,16 +475,24 @@
       "aiUnknown": "DI užklausa nepavyko. Bandykite dar kartą.",
       "alreadyOrganizationMember": "Šis asmuo jau yra šios organizacijos narys.",
       "browserSiteGrantLimitReached": "Galite leisti ne daugiau kaip 100 svetainių. Pirmiausia pašalinkite vieną skiltyje Nustatymai, Ryšiai.",
+      "chatQueueSenderFull": "Šiame pokalbyje jau laukia tiek jūsų žinučių, kiek gali turėti vienas asmuo. Palaukite, kol kai kurios bus išsiųstos.",
       "chatShareAlreadyParticipant": "Šis pokalbis jau bendrinamas su šiuo asmeniu.",
+      "chatShareCoworkUnavailableForLocalRun": "Šis pokalbis veikia kompiuteryje, todėl jį galima bendrinti tik skaityti. Kad galėtumėte jame dirbti kartu, paleiskite jį debesyje.",
       "chatShareInviteeIsOwner": "Šis pokalbis jau priklauso jums. Pasirinkite kolegą, su kuriuo norite jį bendrinti.",
       "chatShareInviteeLacksMatterAccess": "Šis asmuo negali atidaryti bylos, kuria remiasi šis pokalbis. Pirmiausia suteikite jam prieigą prie bylos, tada bendrinkite pokalbį.",
       "chatShareInviteeNotMember": "Šis asmuo nėra jūsų organizacijos narys, todėl su juo pokalbio bendrinti negalima.",
       "chatShareLimitReached": "Šis pokalbis jau bendrinamas su didžiausiu galimu asmenų skaičiumi. Prieš pridėdami naują asmenį, ką nors pašalinkite.",
+      "chatShareLocalRunUnavailableWhileCoworking": "Šiame pokalbyje bendradarbiauja kiti asmenys, todėl jis negali veikti kompiuteryje. Pirmiausia pakeiskite jų prieigą į skaitymą arba tęskite savo pokalbyje.",
       "chatShareMatterShareCannotBeLeft": "Matote šį pokalbį, nes jis bendrinamas su visais jo byloje. Bendrinimą nutraukti gali tik jo savininkas.",
       "chatShareNotParticipant": "Šis asmuo nebeturi prieigos prie šio pokalbio.",
+      "chatShareNotQueuedMessageSender": "Šią žinutę į eilę įtraukė kitas asmuo, todėl tik jis gali ją keisti.",
       "chatShareNotSharedWithMatter": "Šis pokalbis nebebendrinamas su savo byla.",
       "chatShareOwnerOnly": "Tai gali padaryti tik šio pokalbio savininkas.",
+      "chatShareScopeLocked": "Ši žinutė įtrauktų bylų, kurių kuris nors šio pokalbio dalyvis negali atidaryti. Paprašykite savininko pašalinti jį iš pokalbio arba tęskite savo pokalbyje.",
+      "chatShareScopeLockedMatters": "Ne visi šiame pokalbyje gali atidaryti: {matters}. Paprašykite savininko pašalinti iš pokalbio tuos, kurie jų atidaryti negali, arba tęskite savo pokalbyje.",
       "chatShareThreadHasNoMatter": "Šis pokalbis nepriklauso jokiai bylai, todėl jo negalima bendrinti su byla. Bendrinkite jį su konkrečiais kolegomis.",
+      "chatShareTurnRunning": "Šiame pokalbyje dar rengiamas atsakymas. Bendrinkite jį, kai atsakymas bus baigtas.",
+      "chatShareViewOnly": "Galite skaityti šį pokalbį, bet negalite jame siųsti žinučių. Tęskite savo pokalbyje arba paprašykite savininko leisti bendradarbiauti.",
       "clauseDirectivesInvalid": "Susietoje sąlygoje yra netinkamų direktyvų. Prieš pildydami šabloną, pataisykite sąlygą.",
       "clauseDirectivesInvalidDetails": "Sąlygoje {clauseName}, esančioje lauke {slotName}, yra netinkamų direktyvų. Atidarykite sąlygų redaktorių, pataisykite nurodytas pastraipas ir dar kartą užpildykite šabloną.",
       "clauseDirectivesOverrideInvalidDetails": "Sąlygos {clauseName} pakeistas tekstas lauke {slotName} turi netinkamų direktyvų. Pataisykite šio pildymo pakeistą tekstą ir bandykite dar kartą.",
@@ -662,6 +670,7 @@
   "navigation": {
     "chat": "Pokalbis",
     "contacts": "Kontaktai",
+    "goToMatters": "Eiti į bylas",
     "inbox": "Gautieji",
     "knowledge": "Analitika",
     "openClipboardHistory": "Atidaryti iškarpinės istoriją",
@@ -749,6 +758,8 @@
     "registryCredentialUserAgentHint": "Įveskite organizacijos pavadinimą ir kontaktinį el. paštą. Duomenys bus saugiai išsaugoti visiems jūsų organizacijoje.",
     "registryDetails": {
       "enrichmentUnavailable": "Įmonių registro duomenys laikinai nepasiekiami",
+      "informationalExtract": "Registras šį išrašą skelbia tik informaciniais tikslais; tai nėra oficialus dokumentas.",
+      "licenceNumber": "Licencijos numeris",
       "tradeLicence": "Veiklos leidimas",
       "tradeLicencesAbsent": "ARES sistemoje nenurodyta jokių veiklos leidimų.",
       "tradeRegisterUnavailable": "Veiklos leidimų registro duomenys laikinai nepasiekiami."
@@ -789,6 +800,18 @@
       "month": "Per paskutines 30 dienų",
       "week": "Paskutinės 7 dienos",
       "year": "Per paskutinius metus"
+    }
+  },
+  "session": {
+    "expired": "Jūsų sesija baigėsi",
+    "expiredDescription": "Prisijunkite naujame skirtuke. Tai, ką įvedėte, liks šiame puslapyje.",
+    "rateLimitExceeded": "Per daug bandymų. Bandykite dar kartą vėliau.",
+    "reauthenticationRequired": "Norėdami tęsti šį veiksmą, prisijunkite iš naujo.",
+    "signIn": "Prisijungti",
+    "sso": {
+      "continueWithSso": "Tęsti per SSO",
+      "signInRequiredDescription": "Ši organizacija reikalauja prisijungti per savo tapatybės teikėją. Jūsų sesijos kitose organizacijose išlieka aktyvios.",
+      "signInRequiredTitle": "Reikalingas prisijungimas per SSO"
     }
   },
   "success": {

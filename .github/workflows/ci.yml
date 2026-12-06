@@ -414,7 +414,7 @@ jobs:
       # merge group validates the queued tree, so it needs no patch identity.
       - name: Checkout patch-id inputs
         if: (github.event_name == 'pull_request' && github.event.action != 'enqueued') || github.event_name == 'merge_group'
-        uses: stella/.github/actions/partial-clone-checkout@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           ref: ${{ (inputs.heavy_only == true || inputs.pr_depth_only == true) && inputs.sha || '' }}
           fetch-depth: 0
@@ -922,7 +922,7 @@ jobs:
         # are enough to list changed paths, and git fetches any other blob a
         # step reads (a `git show <base>:<file>`, say) on first access. Jobs
         # that never look past HEAD keep the default shallow checkout.
-        uses: stella/.github/actions/partial-clone-checkout@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -1811,7 +1811,7 @@ jobs:
       &quick-checks-steps # parser-version-guard reads Git history, so the checkout is full.
       - name: Checkout
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -2210,7 +2210,7 @@ jobs:
     steps:
       - name: Checkout
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -2225,7 +2225,7 @@ jobs:
 
       - name: Turbo remote cache
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
-        uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e # v2.5.2
+        uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
           provider: github
@@ -2511,7 +2511,7 @@ jobs:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
         id: checkout
-        uses: stella/.github/actions/partial-clone-checkout@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -2541,7 +2541,7 @@ jobs:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
-        uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e # v2.5.2
+        uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
           provider: github
@@ -2800,7 +2800,7 @@ jobs:
           CI_CHECK_CONTEXT: "Uses event target or Git base/merge-base rather than only the current input tree."
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (github.event_name == 'pull_request') && steps.policy.outcome == 'success' }}
         # The repository owner publishes this versioned shared contract.
-        uses: stella/.github/.github/actions/changeset-policy@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda # v1.8.0
+        uses: stella/.github/.github/actions/changeset-policy@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca # v1.8.0
         with:
           release-paths: ${{ steps.policy.outputs.release_paths }}
           generated-paths: ${{ steps.policy.outputs.generated_paths }}
@@ -3064,7 +3064,7 @@ jobs:
 
       - name: Turbo remote cache
         if: needs.ci-plan.outputs.package_checks_required == 'true'
-        uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e # v2.5.2
+        uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
           provider: github
@@ -3406,7 +3406,7 @@ jobs:
       - &full_checkout_input_sha
         id: checkout
         name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -3514,7 +3514,7 @@ jobs:
 
       - name: Turbo remote cache
         if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
-        uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e # v2.5.2
+        uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
           provider: github
@@ -3681,7 +3681,7 @@ jobs:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -3695,7 +3695,7 @@ jobs:
         # code-quality runs cacheable workspace and root checks. Restore the
         # same artifact store as ci-checks instead of rebuilding on every
         # ephemeral runner; the job is restricted to trusted code above.
-        uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e # v2.5.2
+        uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
         with:
           server-port: "0"
           provider: github
@@ -3881,7 +3881,7 @@ jobs:
       CI_GENERATED_SOURCES_MANIFEST: ${{ github.workspace }}/.cache/ci-generated-sources/manifest.json
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/partial-clone-checkout@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -4371,7 +4371,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -4428,7 +4428,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -4865,6 +4865,11 @@ jobs:
 
       - name: Startup bundle gates
         # Blocking: the startup graph's gates (scripts/bundle-startup-gates.ts).
+        # Over a budget, the script builds the merge base too and fails only
+        # on this change's own growth.
+        timeout-minutes: 8
+        env:
+          NPM_TOKEN: ""
         run: bash scripts/ci/web-startup-bundle-gates.sh
 
       - name: Bundle duplicate content guard
@@ -4921,7 +4926,7 @@ jobs:
       - *ci_image_mirror_login
       - &setup_bun_cached
         name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           bun-version-file: package.json
           save: ${{ github.ref == 'refs/heads/main' }}
@@ -6492,6 +6497,14 @@ jobs:
         shell: pwsh
         run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --target ${{ matrix.target }} --frozen
 
+      # Both legs own a single foreground session for this serial fixture test.
+      # macos-park lives under src-tauri and is covered by the same path prefix.
+      - name: Smoke test native Activity capture
+        if: contains(needs.ci-plan.outputs.changed_files, '"apps/desktop/src-tauri/')
+        timeout-minutes: 5
+        shell: bash
+        run: cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml -p stella-desktop-macos --example native_activity_capture --target ${{ matrix.target }} --frozen ${{ matrix.os == 'macos' && '-- --verify-ax-denial' || '' }}
+
       - name: Test
         if: matrix.os == 'macos'
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features allocation-tests,dev-runner-stand-in --target ${{ matrix.target }} --frozen
@@ -6629,7 +6642,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -6795,6 +6808,7 @@ jobs:
           allow-licenses: >-
             MIT,
             Apache-2.0,
+            Apache-2.0 WITH LLVM-exception,
             BSD-2-Clause,
             BSD-3-Clause,
             ISC,
@@ -7911,7 +7925,7 @@ jobs:
       # Reporting only: the verdict above is unchanged.
       - name: Setup Bun for the failure digest
         if: failure() && steps.outcome.outcome == 'failure'
-        uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: .workflow-tooling/package.json

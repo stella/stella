@@ -209,7 +209,8 @@ export type SystemSweep =
   | "search-indexing"
   | "deadline-scout"
   | "document-naming"
-  | "document-structure";
+  | "document-structure"
+  | "document-description";
 
 const resolveCurrentExtractedRowsFromDatabase = async (
   database: Pick<typeof rootDb, "query">,
@@ -603,13 +604,13 @@ export const loadCurrentDeadlineSourceReader = async (
 
 /**
  * The stored text and OCR page payload of exactly one processed source, for
- * the structure run that describes it. Null when no projection holds that
- * source. Decrypting each part is a separate call, so a caller reads only
+ * the structure or description run that describes it. Null when no
+ * projection holds that source. Decrypting each part is a separate call, so a caller reads only
  * what it needs.
  */
 export const loadStructureSourceProjection = async (
   db: SystemExtractionReadDb,
-  sweep: Extract<SystemSweep, "document-structure">,
+  sweep: Extract<SystemSweep, "document-structure" | "document-description">,
   run: Pick<
     DeadlineSourceRun,
     | "entityId"
@@ -621,7 +622,7 @@ export const loadStructureSourceProjection = async (
     | "workspaceId"
   >,
 ) => {
-  sweep satisfies "document-structure";
+  sweep satisfies "document-structure" | "document-description";
   const rows = await db
     .select({
       ciphertext: extractedContent.ciphertext,

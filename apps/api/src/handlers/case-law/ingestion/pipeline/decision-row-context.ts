@@ -1,8 +1,14 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, sql } from "drizzle-orm";
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  SHARED_TEXT_RULE_BASELINE_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
+import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
@@ -10,6 +16,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { enqueueCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
 import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
+import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
 import type { ObservationShape } from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type {
   DecisionIdentity,
@@ -25,6 +32,7 @@ import type { OwnCollectionPart } from "@/api/handlers/case-law/ingestion/pipeli
 import type { DecisionInputProvenance } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { StoredSupplement } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
@@ -34,7 +42,13 @@ import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 /** Everything one decision's row write reads, decided before it runs. */
 export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
   Pick<ObservedDecision, "persistedDecisionDate" | "storageIdentity"> & {
+    /** Rechecked against the snapshot the existing update already locks. */
+    datePolicyBasis?: {
+      storedDate: string | null;
+      metadataKeys: readonly string[];
+    };
     signal?: AbortSignal;
+    retainedEvidenceClaim?: FailureEvidenceClaim | undefined;
     s3Policy?: S3CredentialRefreshOptions;
     ownCollectionPart?: OwnCollectionPart | undefined;
     heldDecisionCheck?:
@@ -43,6 +57,7 @@ export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
           observation: ObservedDecision;
         }
       | undefined;
+    unreadDetailIdentities?: readonly string[] | undefined;
     sourceId: SafeId<"caseLawSource">;
     decisionId: SafeId<"caseLawDecision">;
     /** The observation composed with the supplements its document takes in. */
@@ -193,20 +208,34 @@ export const recordParsedGenerationTx = async (
   ) {
     return;
   }
+  const proof = replayWrite(caseLawDecisions, {
+    parsedSourceHash: result.rawHash,
+    parsedSourceHashVersion: sourceFingerprintVersion,
+    parsedSourceRawS3Key: sourceRawS3Key,
+    sharedTextRuleEpoch:
+      SHARED_TEXT_RULE_CURRENT_EPOCH === SHARED_TEXT_RULE_BASELINE_EPOCH
+        ? null
+        : SHARED_TEXT_RULE_CURRENT_EPOCH,
+    sharedTextRuleVersions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
+    sharedTextRuleEvidence: result.sharedTextRuleEvidence ?? null,
+    updatedAt: sql`${caseLawDecisions.updatedAt}`,
+  });
   // audit: skip — metadata-only public corpus parse proof; canonical ingestion owns the row transaction
   await tx
     .update(caseLawDecisions)
-    .set({
-      parsedSourceHash: result.rawHash,
-      parsedSourceHashVersion: sourceFingerprintVersion,
-      parsedSourceRawS3Key: sourceRawS3Key,
-      updatedAt: sql`${caseLawDecisions.updatedAt}`,
-    })
+    .set(proof.set)
     .where(
       and(
+        proof.setWhere,
         eq(caseLawDecisions.id, decisionId),
         eq(caseLawDecisions.sourceId, write.sourceId),
         eq(caseLawDecisions.parserVersion, result.parserVersion ?? 0),
+        lte(
+          storedDecisionSharedTextRuleEpoch(
+            caseLawDecisions.sharedTextRuleEpoch,
+          ),
+          SHARED_TEXT_RULE_CURRENT_EPOCH,
+        ),
         eq(caseLawDecisions.sourceHash, result.rawHash),
         eq(caseLawDecisions.sourceHashVersion, sourceFingerprintVersion),
         eq(caseLawDecisions.sourceRawS3Key, sourceRawS3Key),

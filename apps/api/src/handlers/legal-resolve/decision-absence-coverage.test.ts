@@ -144,6 +144,26 @@ describe("a source's verdict over the years a decision can carry", () => {
       reason: "not sliced",
     });
   });
+
+  test("a complete publication year does not establish a decision-year absence", () => {
+    expect(
+      sourceAbsenceVerdict(
+        {
+          ...CONSTITUTIONAL,
+          knownGaps: {
+            type: "reconciled",
+            basis: "publication-month",
+            years: [{ year: 2020, type: "complete" }],
+          },
+        },
+        { from: 2020, to: 2020 },
+      ),
+    ).toMatchObject({
+      verdict: "not_reconciled",
+      reason:
+        "Publication-year coverage cannot establish absence by decision year.",
+    });
+  });
 });
 
 describe("the absence of a cited decision", () => {

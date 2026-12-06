@@ -187,6 +187,35 @@ const chainableRows = (rows: readonly unknown[]): ChainableRows => {
   return builder;
 };
 
+/** The listing row a full read of the canary matter starts from. */
+const matterRows = (name: string): ChainableRows =>
+  chainableRows([
+    {
+      id: "00000000-0000-4000-8000-0000000a0001",
+      name,
+      reference: "REF-1",
+      status: "active",
+      lastActivityAt: new Date("2026-01-01"),
+      createdAt: new Date("2026-01-01"),
+    },
+  ]);
+
+/** The listing row a full read of the canary clause starts from. */
+const clauseRows = (title: string, description: string | null): ChainableRows =>
+  chainableRows([
+    {
+      id: "00000000-0000-4000-8000-0000000000c2",
+      title,
+      categoryId: null,
+      language: "en",
+      description,
+      currentVersion: 1,
+      createdAt: new Date("2026-01-01"),
+      createdAtCursor: new Date("2026-01-01"),
+      updatedAt: new Date("2026-01-01"),
+    },
+  ]);
+
 /**
  * A `tx.select` stand-in for `list_time_entries`, whose handler runs two
  * distinct select queries against one scopedDb double inside a single call:
@@ -429,17 +458,28 @@ describe("MCP anonymization canary corpus", () => {
     );
 
     const result = await STELLA_TOOL_HANDLERS.list_matters({
-      args: { matter_id: "00000000-0000-4000-8000-0000000a0001" },
-      context: buildContext(),
+      args: {
+        ids: ["00000000-0000-4000-8000-0000000a0001"],
+        detail: "full",
+      },
+      context: buildContext({
+        tx: { select: () => matterRows("Fixture matter") },
+      }),
     });
     expect(result).toMatchObject({
       egress: "structured",
       payload: {
-        matter: { name: "Fixture matter" },
-        contacts: [
-          { workspaceContactId: "wc_1", displayName: "Visible party" },
+        matters: [
+          {
+            name: "Fixture matter",
+            detail: {
+              contacts: [
+                { workspaceContactId: "wc_1", displayName: "Visible party" },
+              ],
+              contactsOverflow: true,
+            },
+          },
         ],
-        contactsOverflow: true,
       },
     });
   });
@@ -716,9 +756,14 @@ describe("MCP anonymization canary corpus", () => {
         },
       ]);
 
-      const context = buildContext();
+      const context = buildContext({
+        tx: { select: () => matterRows(matterNameSeed) },
+      });
       const response = await STELLA_TOOL_HANDLERS.list_matters({
-        args: { matter_id: "00000000-0000-4000-8000-0000000a0001" },
+        args: {
+          ids: ["00000000-0000-4000-8000-0000000a0001"],
+          detail: "full",
+        },
         context,
       });
       const result = await finalize(context, response);
@@ -853,7 +898,7 @@ describe("MCP anonymization canary corpus", () => {
       const context = buildContext({ tx });
 
       const response = await STELLA_TOOL_HANDLERS.read_content_across_matters({
-        args: { entity_id: "00000000-0000-4000-8000-0000000e0001" },
+        args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
         context,
       });
       const result = await finalize(context, response);
@@ -1024,7 +1069,7 @@ describe("MCP anonymization canary corpus", () => {
 
       const response = await DOCUMENT_TOOL_HANDLERS.read_document({
         args: {
-          entity_id: "00000000-0000-4000-8000-0000000e0001",
+          document_id: "00000000-0000-4000-8000-0000000e0001",
           include_versions: true,
         },
         context,
@@ -1084,7 +1129,7 @@ describe("MCP anonymization canary corpus", () => {
 
       const response = await DOCUMENT_TOOL_HANDLERS.read_document({
         args: {
-          entity_id: "00000000-0000-4000-8000-0000000e0001",
+          document_id: "00000000-0000-4000-8000-0000000e0001",
           version_id: "00000000-0000-4000-8000-000000030001",
         },
         context,
@@ -1222,6 +1267,21 @@ describe("MCP anonymization canary corpus", () => {
       const assigneeNameSeed = mkSeed(tool, 3);
       const linkedEntityNameSeed = mkSeed(tool, 4);
       const tx = {
+        // The listed row the full read's `detail` is added to.
+        select: () =>
+          chainableRows([
+            {
+              id: "00000000-0000-4000-8000-0000000b0001",
+              name: nameSeed,
+              status: "open",
+              priority: "high",
+              itemType: null,
+              dueDate: null,
+              matterId: "00000000-0000-4000-8000-0000000a0001",
+              matterName: "Fixture matter",
+              matterReference: "REF-1",
+            },
+          ]),
         query: {
           entities: {
             findFirst: async () => ({
@@ -1276,7 +1336,10 @@ describe("MCP anonymization canary corpus", () => {
       const context = buildContext({ tx });
 
       const response = await MATTER_TOOL_HANDLERS.list_tasks({
-        args: { task_id: "00000000-0000-4000-8000-0000000b0001" },
+        args: {
+          ids: ["00000000-0000-4000-8000-0000000b0001"],
+          detail: "full",
+        },
         context,
       });
       const result = await finalize(context, response);
@@ -1359,10 +1422,28 @@ describe("MCP anonymization canary corpus", () => {
         conditions: [],
         computed: [],
       });
-      const context = buildContext();
+      const context = buildContext({
+        tx: {
+          // The listed row the full read's `detail` is added to.
+          select: () =>
+            chainableRows([
+              {
+                id: "00000000-0000-4000-8000-0000000d0001",
+                name: nameSeed,
+                fieldCount: 1,
+                tags: [],
+                whenToUse: null,
+                whenNotToUse: null,
+              },
+            ]),
+        },
+      });
 
       const response = await TEMPLATE_TOOL_HANDLERS.list_templates({
-        args: { template_id: "00000000-0000-4000-8000-0000000d0001" },
+        args: {
+          ids: ["00000000-0000-4000-8000-0000000d0001"],
+          detail: "full",
+        },
         context,
       });
       const result = await finalize(context, response);
@@ -1508,7 +1589,10 @@ describe("MCP anonymization canary corpus", () => {
       const context = buildContext({ tx });
 
       const response = await BILLING_TOOL_HANDLERS.list_time_entries({
-        args: { time_entry_id: "00000000-0000-4000-8000-0000000f0002" },
+        args: {
+          ids: ["00000000-0000-4000-8000-0000000f0002"],
+          detail: "full",
+        },
         context,
       });
       const result = await finalize(context, response);
@@ -1591,6 +1675,14 @@ describe("MCP anonymization canary corpus", () => {
       buyerCountry: mkSeed(tool, 18),
     };
     const tx = {
+      // The listed row the full read's `detail` is added to.
+      select: () =>
+        chainableRows([
+          invoiceListRowFixture({
+            id: "00000000-0000-4000-8000-000000020002",
+            reference: referenceSeed,
+          }),
+        ]),
       query: {
         invoices: {
           findFirst: async () =>
@@ -1711,12 +1803,19 @@ describe("MCP anonymization canary corpus", () => {
     const context = buildContext({ tx });
 
     const response = await BILLING_TOOL_HANDLERS.list_invoices({
-      args: { invoice_id: "00000000-0000-4000-8000-000000020002" },
+      args: {
+        ids: ["00000000-0000-4000-8000-000000020002"],
+        detail: "full",
+      },
       context,
     });
     expect(response).toMatchObject({
       egress: "structured",
-      payload: { invoice: expect.objectContaining({ invoiceNumber: null }) },
+      payload: {
+        invoices: [
+          { detail: expect.objectContaining({ invoiceNumber: null }) },
+        ],
+      },
     });
     const result = await finalize(context, response);
 
@@ -1873,6 +1972,7 @@ describe("MCP anonymization canary corpus", () => {
       const variantBodySeed = mkSeed(tool, 9);
       const metadataSeed = mkSeed(tool, 10);
       const tx = {
+        select: () => clauseRows(titleSeed, descriptionSeed),
         $count: async () => 0,
         query: {
           clauses: {
@@ -1906,7 +2006,10 @@ describe("MCP anonymization canary corpus", () => {
       const context = buildContext({ tx });
 
       const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
-        args: { clause_id: "00000000-0000-4000-8000-0000000000c2" },
+        args: {
+          ids: ["00000000-0000-4000-8000-0000000000c2"],
+          detail: "full",
+        },
         context,
       });
       const result = await finalize(context, response);
@@ -1930,6 +2033,7 @@ describe("MCP anonymization canary corpus", () => {
     async (tool) => {
       const versionBodySeed = mkSeed(tool, 10);
       const tx = {
+        select: () => clauseRows("Fixture clause", null),
         query: {
           clauses: {
             findFirst: async () => ({
@@ -1950,7 +2054,8 @@ describe("MCP anonymization canary corpus", () => {
 
       const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
         args: {
-          clause_id: "00000000-0000-4000-8000-0000000000c2",
+          ids: ["00000000-0000-4000-8000-0000000000c2"],
+          detail: "full",
           version_id: "00000000-0000-4000-8000-000000040001",
         },
         context,
@@ -1994,7 +2099,10 @@ describe("MCP anonymization canary corpus", () => {
     const context = buildContext({ tx });
 
     const response = await KNOWLEDGE_TOOL_HANDLERS.list_clauses({
-      args: { clause_id: "00000000-0000-4000-8000-0000000000c3" },
+      args: {
+        ids: ["00000000-0000-4000-8000-0000000000c3"],
+        detail: "full",
+      },
       context,
     });
 
@@ -2069,6 +2177,18 @@ describe("MCP anonymization canary corpus", () => {
       const escalationSeed = mkSeed(tool, 15);
       const purposeSeed = mkSeed(tool, 16);
       const tx = {
+        // The listed row the full read's `detail` is added to.
+        select: () =>
+          chainableRows([
+            {
+              id: "00000000-0000-4000-8000-000000050002",
+              name: nameSeed,
+              description: descriptionSeed,
+              status: "active",
+              createdAt: new Date("2026-01-01"),
+              updatedAt: new Date("2026-01-01"),
+            },
+          ]),
         query: {
           playbookDefinitions: {
             findFirst: async () => ({
@@ -2167,7 +2287,10 @@ describe("MCP anonymization canary corpus", () => {
       const context = buildContext({ tx });
 
       const response = await KNOWLEDGE_TOOL_HANDLERS.list_playbooks({
-        args: { playbook_id: "00000000-0000-4000-8000-000000050002" },
+        args: {
+          ids: ["00000000-0000-4000-8000-000000050002"],
+          detail: "full",
+        },
         context,
       });
       const result = await finalize(context, response);

@@ -65,9 +65,10 @@ const CASE_LAW_INPUT = {
   },
   vacatedFrom: null,
   caseNumber: "4 As 3/2008",
+  identifiersOmitted: 0,
   identifiers: [
-    { type: "source", value: "NSS-4-AS-3-2008" },
     { type: "docket", value: "4 As 3/2008" },
+    { type: "source", value: "NSS-4-AS-3-2008" },
   ],
   court: "Nejvyšší správní soud",
   courtId: null,

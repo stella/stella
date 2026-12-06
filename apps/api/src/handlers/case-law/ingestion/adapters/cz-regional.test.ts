@@ -17,6 +17,7 @@ import {
   describe,
   expect,
   mock,
+  setSystemTime,
   spyOn,
   test,
 } from "bun:test";
@@ -1680,6 +1681,39 @@ describe("a failed publisher read is never built", () => {
       )
       .map((record) => record.attributes?.["documentId"]);
 
+  test("holds a linked decision whose empty document carries Retry-After", async () => {
+    const item = await itemByDocket(LISTING, DISTRICT_DOCKET);
+    let documentRequests = 0;
+    testFetchState.set(
+      asFetchMock(async (input: string) => {
+        if (input === item.odkaz) {
+          documentRequests++;
+          return Response.json(
+            { verdictText: null },
+            { headers: { "Retry-After": "30" } },
+          );
+        }
+        return Response.json({ items: [item], totalPages: 1, pageNumber: 0 });
+      }),
+    );
+
+    const page = (
+      await czRegionalAdapter.fetchPage("2025-06-11:0", {})
+    ).unwrap();
+
+    expect(page.itemBuildFailures).toEqual({
+      type: "item_build_failed",
+      count: 1,
+    });
+    expect(page.decisions).toHaveLength(1);
+    const decision = page.decisions.at(0);
+    expect(decision).toMatchObject({ isListingOnly: true });
+    expect(
+      Object.keys(decodeSourceRawEnvelope(decision?.sourceRaw ?? "") ?? {}),
+    ).toEqual(["listing"]);
+    expect(documentRequests).toBe(1);
+  });
+
   /**
    * What a failed document read does to its row. An error status fails the
    * page so the cursor holds; a request that did not answer or an empty 204
@@ -1939,6 +1973,50 @@ describe("a failed publisher read is never built", () => {
         type: "probe-failed",
         errorTag: COUNT_FAULT_TAG[fault],
       });
+    },
+  );
+
+  test.each(["complete", "refused"] as const)(
+    "sequences annual count probes when the walk is %s",
+    async (walk) => {
+      setSystemTime(new Date("2023-06-01T12:00:00Z"));
+      const years: string[] = [];
+      try {
+        testFetchState.set(
+          asFetchMock(async (input: string | URL | Request) => {
+            const url = new URL(input instanceof Request ? input.url : input);
+            years.push(url.pathname.replace(/^\/api/u, ""));
+            if (url.pathname.endsWith("/2021")) {
+              return await Promise.resolve(
+                new Response("[]", {
+                  headers: walk === "refused" ? { "Retry-After": "60" } : {},
+                }),
+              );
+            }
+            return await Promise.resolve(new Response('[{"pocet":10}]'));
+          }),
+        );
+        const total = await czRegionalAdapter.getTotalCount(
+          new AbortController().signal,
+        );
+        if (walk === "refused") {
+          expect(total).toEqual({
+            type: "probe-failed",
+            errorTag: SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          });
+          expect(years).toEqual(["/opendata/2020", "/opendata/2021"]);
+        } else {
+          expect(total).toMatchObject({ type: "count", total: 30 });
+          expect(years).toEqual([
+            "/opendata/2020",
+            "/opendata/2021",
+            "/opendata/2022",
+            "/opendata/2023",
+          ]);
+        }
+      } finally {
+        setSystemTime();
+      }
     },
   );
 });

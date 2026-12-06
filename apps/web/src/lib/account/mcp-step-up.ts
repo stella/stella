@@ -1,7 +1,7 @@
 import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
 import { stellaToast } from "@stll/ui/toast";
 
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { normalizeRedirectTo } from "@/lib/redirect";
 
 const requiresStepUp = (error: unknown): boolean => {
@@ -24,13 +24,13 @@ export const notifyStepUp = (error: unknown): boolean => {
   if (!requiresStepUp(error)) {
     return false;
   }
-  const t = getTranslator();
+  const t = getCoreTranslator();
   stellaToast.add({
     id: "mcp-handoff-step-up",
     type: "info",
-    title: t("auth.reauthenticationRequired"),
+    title: t("session.reauthenticationRequired"),
     action: {
-      label: t("auth.signIn"),
+      label: t("session.signIn"),
       onClick: () => {
         const path = normalizeRedirectTo(
           window.location.pathname + window.location.search,

@@ -1,12 +1,20 @@
 import { Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { asc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract";
+import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
+import {
+  chatMessages,
+  chatThreads,
+  chatThreadShares,
+  chatTurns,
+} from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import {
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
@@ -21,6 +29,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -29,6 +38,8 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // A send plans its turn on the history it read: the model's context, and for a
 // replay the rows it deletes. Another turn can run to its end between that
@@ -41,7 +52,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -105,7 +116,13 @@ const sendText = ({
 
 describe("a send whose thread changed between its read and its claim", () => {
   test("is refused, and its retry answers after the turn that won", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     try {
       harness.script(threadId, [
@@ -216,9 +233,10 @@ describe("a send whose thread changed between its read and its claim", () => {
 
 describe("a regeneration of the latest user turn", () => {
   test.each([
-    ["no turn settles in between", false],
-    ["a newer turn settles in between", true],
-  ] as const)("claims its plan when %s", async (_name, raced) => {
+    ["no turn settles in between", "none"],
+    ["a newer turn settles in between", "turn"],
+    ["the thread is first shared in between", "share"],
+  ] as const)("claims its plan when %s", async (_name, between) => {
     const threadId = newThreadId();
     await testDb.insert(chatThreads).values({
       id: threadId,
@@ -268,9 +286,21 @@ describe("a regeneration of the latest user turn", () => {
     expect(target.value.hasLaterUserMessage).toBe(false);
     expect(target.value.deleteMessageIdsBeforeLatest).toEqual([staleAnswer]);
 
-    if (raced) {
+    if (between === "turn") {
       await insertMessage({ id: newerQuestion, offset: 2, role: "user" });
       await insertMessage({ id: newerAnswer, offset: 3, role: "assistant" });
+    }
+    // The plan was made in a private thread, with its owner's personal
+    // context; once the thread is shared that plan may no longer run.
+    if (between === "share") {
+      await testDb.insert(chatThreadShares).values({
+        invitedByUserId: ids.userA1,
+        organizationId: ids.orgA,
+        role: "view",
+        targetKind: "member",
+        threadId,
+        userId: ids.userA2,
+      });
     }
 
     const accepted = await persistAcceptedMessageWithClaim({
@@ -286,6 +316,7 @@ describe("a regeneration of the latest user turn", () => {
         type: "update",
       },
       placement: CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite,
+      plannedContextMode: CHAT_THREAD_CONTEXT_MODE.private,
       plannedOnHistory: target.value.snapshot,
       recordAuditEvent: async () => await Promise.resolve(),
       safeDb,
@@ -307,17 +338,20 @@ describe("a regeneration of the latest user turn", () => {
       stored: (await storedThread(threadId)).map(({ id }) => id),
       turns: await turnsOf(threadId),
     }).toEqual(
-      raced
+      between === "none"
         ? {
-            refusal:
-              "The chat changed while this message was being sent; send it again",
-            stored: [regenerated, staleAnswer, newerQuestion, newerAnswer],
-            turns: [],
-          }
-        : {
             refusal: null,
             stored: [regenerated],
             turns: [{ status: "running", userMessageId: regenerated }],
+          }
+        : {
+            refusal:
+              "The chat changed while this message was being sent; send it again",
+            stored:
+              between === "turn"
+                ? [regenerated, staleAnswer, newerQuestion, newerAnswer]
+                : [regenerated, staleAnswer],
+            turns: [],
           },
     );
   });

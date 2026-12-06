@@ -120,6 +120,16 @@ export const COLLECTION_OBSERVATION_COLUMN_GRANTS_BY_RELATION = {
 } as const satisfies PublicLawColumnGrantsByRelation;
 
 /**
+ * Expansion release: permit whether a decision's text may be shown, on both
+ * decision views, before a later release grants the column and its reader
+ * requires it. This release neither grants the column nor reads it.
+ */
+export const DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION = {
+  case_law_published_decisions: { text_withdrawn_at: "permitted" },
+  case_law_unredacted_decisions: { text_withdrawn_at: "permitted" },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
  * Expansion release: tolerate these future public census grants without
  * requiring the relation or reading it. Deploy this declaration before the
  * follow-up migration grants the columns and its readers require them.
@@ -168,6 +178,19 @@ export const DOCTRINE_COLUMN_GRANTS_BY_RELATION = {
     citation_key: "permitted",
     doctrinal_treatment: "permitted",
     evidence_quote: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
+ * A source's publisher-total read times. Declared here one release before
+ * any migration grants them; until then the coverage read takes them from
+ * the attempts function. A later release grants them, marks them required
+ * and reads them directly.
+ */
+export const CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION = {
+  case_law_sources: {
+    reported_total_read_at: "permitted",
+    reported_total_unreadable_since: "permitted",
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
@@ -487,10 +510,14 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   },
   [CASE_LAW_DECISION_VIEWS[0]]: {
     ...CASE_LAW_DECISION_VIEW_COLUMN_GRANTS,
+    ...DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION.case_law_published_decisions,
     normalized_s3_key: "required",
     source_observed_at: "required",
   },
-  [CASE_LAW_DECISION_VIEWS[1]]: CASE_LAW_DECISION_VIEW_COLUMN_GRANTS,
+  [CASE_LAW_DECISION_VIEWS[1]]: {
+    ...CASE_LAW_DECISION_VIEW_COLUMN_GRANTS,
+    ...DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION.case_law_unredacted_decisions,
+  },
   case_law_collection_bodies: {
     host_decision_id: "required",
     collection_source_id: "required",
@@ -710,11 +737,14 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     name: "required",
     adapter_key: "required",
     descriptor: "required",
+    decision_identifier_backfill_version: "permitted",
     enabled: "required",
     last_sync_at: "required",
     reported_total: "required",
     reported_total_as_of: "required",
     reported_total_origin: "required",
+    // Since when the publisher's total cannot be read; the error tag is not.
+    ...CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION.case_law_sources,
     stored_total: "required",
     stored_total_as_of: "required",
     import_snapshot_date: "required",

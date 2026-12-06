@@ -30,7 +30,7 @@ const OTPPendingView = () => {
     <OTPRouteShell
       heading={
         <SignInHeading
-          title={<PendingText barClassName="w-24" id="auth.signIn" />}
+          title={<PendingText barClassName="w-24" id="session.signIn" />}
         />
       }
     >

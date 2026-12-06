@@ -314,7 +314,7 @@ describe("a configured policy drives the crawl", () => {
       {
         id: 2,
         courtType: "COMMON",
-        courtCases: [{ caseNumber: "\\par broken" }],
+        courtCases: [{ caseNumber: "\\par\\pard broken" }],
         textContent: "Rejected label",
       },
     ];
@@ -410,7 +410,10 @@ describe("a dump answer the crawl cannot read", () => {
     if (Result.isOk(result)) {
       return;
     }
-    expect(result.error.message).toContain("no items array");
+    expect(result.error).toMatchObject({
+      classification: "unusable",
+      reason: "invalid-shape",
+    });
   });
 });
 

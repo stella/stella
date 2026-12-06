@@ -93,6 +93,8 @@ export const DecisionReader = ({
             headnote: t("headnote"),
             openSource: t("openSource"),
             textUnavailable: t("textUnavailable"),
+            textPending: t("textPending"),
+            textReadFailed: t("textReadFailed"),
           },
         })}
         textScale={fontScale}

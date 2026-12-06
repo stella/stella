@@ -96,3 +96,86 @@ describe("committed-versus-working manifest guard", () => {
     expect(await failure([])).toContain("is not a regular file");
   });
 });
+
+describe("committed-versus-working patch key guard", () => {
+  const OLD_PATCH = "patches/@scope%2Fpatched@1.0.3.patch";
+  const NEW_PATCH = "patches/@scope%2Fpatched@1.0.4.patch";
+  const PATCHED_MANIFEST = `{
+  "name": "stella",
+  "resolutions": {
+    "alpha": "3.0.0"
+  },
+  "patchedDependencies": {
+    "@scope/patched@1.0.3": "${OLD_PATCH}"
+  }
+}
+`;
+  const MOVED_MANIFEST = `{
+  "name": "stella",
+  "resolutions": {
+    "alpha": "3.0.0"
+  },
+  "patchedDependencies": {
+    "@scope/patched@1.0.4": "${NEW_PATCH}"
+  }
+}
+`;
+  let root = "";
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "patch-key-guard-"));
+    git(root, ["init", "--quiet"]);
+    git(root, ["config", "user.email", "guard@example.test"]);
+    git(root, ["config", "user.name", "guard"]);
+    await Bun.write(path.join(root, "package.json"), PATCHED_MANIFEST);
+    await Bun.write(path.join(root, OLD_PATCH), "patch\n");
+    git(root, ["add", "package.json", OLD_PATCH]);
+    git(root, ["commit", "--quiet", "-m", "manifest"]);
+  });
+
+  afterEach(async () => {
+    await rm(root, { force: true, recursive: true });
+  });
+
+  const movePatchFile = async () => {
+    await rm(path.join(root, OLD_PATCH));
+    await Bun.write(path.join(root, NEW_PATCH), "patch\n");
+  };
+
+  const check = async (manifest: string) => {
+    await Bun.write(path.join(root, "package.json"), manifest);
+    return await runCheckResolutionsOnlyChange([], root);
+  };
+
+  it("passes when a patch key and its file moved to the new version", async () => {
+    await movePatchFile();
+
+    expect(await check(MOVED_MANIFEST)).toBe(0);
+  });
+
+  it("passes when a pin was raised beside the moved patch key", async () => {
+    await movePatchFile();
+
+    expect(await check(MOVED_MANIFEST.replace('"3.0.0"', '"3.4.0"'))).toBe(0);
+  });
+
+  it("fails when the old patch file stays beside the new one", async () => {
+    await Bun.write(path.join(root, NEW_PATCH), "patch\n");
+
+    expect(await check(MOVED_MANIFEST)).toBe(1);
+  });
+
+  it("fails when the moved key names another file", async () => {
+    await movePatchFile();
+
+    expect(
+      await check(MOVED_MANIFEST.replace(NEW_PATCH, "patches/elsewhere.patch")),
+    ).toBe(1);
+  });
+
+  it("fails when anything else moved beside the patch key", async () => {
+    await movePatchFile();
+
+    expect(await check(MOVED_MANIFEST.replace('"stella"', '"other"'))).toBe(1);
+  });
+});

@@ -30,6 +30,7 @@ export const INGESTION_CHECKPOINT_STATUS = {
  */
 export const PUBLISHER_CHECK = {
   ANSWERED: "answered",
+  COMPLETE_LISTING: "complete-listing",
   NOT_ASKED_OR_FAILED: "not-asked-or-failed",
 } as const;
 
@@ -113,8 +114,11 @@ export const advanceCorpusIngestionCheckpoint = async ({
           .update(caseLawSources)
           .set({
             syncCursor: nextCursor,
-            ...(source.publisherCheck === PUBLISHER_CHECK.ANSWERED
+            ...(source.publisherCheck !== PUBLISHER_CHECK.NOT_ASKED_OR_FAILED
               ? { lastSyncAt: new Date() }
+              : {}),
+            ...(source.publisherCheck === PUBLISHER_CHECK.COMPLETE_LISTING
+              ? { lastCompleteListingAt: sql`now()` }
               : {}),
             checkpointObservationOrder: source.observationOrder,
           })

@@ -356,7 +356,7 @@
     "lucide-react": "catalog:",
     "tailwind-merge": "^3.7.1",
     "temporal-polyfill": "catalog:",
-    "unicode-segmenter": "0.14.4"
+    "unicode-segmenter": "0.17.3"
   },
   "devDependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
@@ -370,7 +370,7 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@tailwindcss/vite": "catalog:",
-    "@tanstack/react-virtual": "^3.14.26",
+    "@tanstack/react-virtual": "^3.14.28",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/react": "catalog:react19",

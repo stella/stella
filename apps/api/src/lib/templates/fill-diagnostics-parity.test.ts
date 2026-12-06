@@ -32,7 +32,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { createTemplateTools } from "@/api/handlers/chat/tools/template-tools";
 import type { AuditRecorder } from "@/api/lib/audit-log";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { ClauseDirectiveWarning } from "@/api/lib/clauses/clause-directives";
 import type { AdaptAiFieldsResult } from "@/api/lib/docx/adapt-ai-fields";
 import type { FillTemplateResult as RenderedFill } from "@/api/lib/docx/patch-template";
@@ -400,6 +400,22 @@ const mcpContext = (
     testDependencies: {
       fillStoredTemplateWithText: filled,
       fillStoredTemplateWithTextStrict: filled,
+      // The docx bytes go to temporary file delivery; the verdict does not
+      // depend on where they are stored.
+      storeFileDelivery: async ({ bytes, contentType, fileName }) =>
+        await Promise.resolve(
+          Result.ok({
+            delivery: {
+              fileName,
+              contentType,
+              sizeBytes: bytes.byteLength,
+              sha256: "a".repeat(64),
+              downloadUrl: "https://files.example.test/filled-template",
+              expiresAt: "2099-01-01T00:00:00.000Z",
+            },
+            uploadId: createSafeId<"fileComparisonUpload">(),
+          }),
+        ),
     },
   });
 };

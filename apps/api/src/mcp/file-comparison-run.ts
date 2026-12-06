@@ -93,15 +93,6 @@ const RELEASE_CLAIM_FAILURE_SINK = failureSink({
   expected: [],
 });
 
-/**
- * `preview` reports the change summary and writes nothing; `download` writes
- * the redline to temporary storage and returns a link. `version` is not one of
- * them: an uploads comparison has no document to save a version into.
- */
-export const UPLOADS_OUTPUT_MODES = ["preview", "download"] as const;
-
-type UploadsOutputMode = (typeof UPLOADS_OUTPUT_MODES)[number];
-
 type DeleteObject = (
   key: string,
   signal: AbortSignal,
@@ -135,7 +126,9 @@ export type FileComparisonRunOptions = {
   context: AuthorizedMcpRequestContext;
   granularity: CompareGranularity;
   mode: CompareMode;
-  outputMode: UploadsOutputMode;
+  includeText?: boolean | undefined;
+  textCursor?: number | undefined;
+  outputMode?: "preview" | "download" | undefined;
   signal: AbortSignal;
   targetTrackedChanges: TrackedChangeDisposition;
   targetUploadId: SafeId<"fileComparisonUpload">;
@@ -160,7 +153,6 @@ export type FileComparisonRunResult =
       baseUploadId: string;
       comparison: CompareResult;
       download: TemporaryRedlineDelivery;
-      fileName: string;
       scanWarnings: string[];
       targetUploadId: string;
     }
@@ -491,40 +483,24 @@ const loadInput = async ({
   };
 };
 
-type Delivery = {
-  download: TemporaryRedlineDelivery;
-  fileName: string;
-  /** The staged redline row, withdrawn if the input settlement loses. */
-  uploadId: SafeId<"fileComparisonUpload">;
-};
-
-type DeliveryOutcome =
-  | { status: "ok"; delivery: Delivery | null }
-  | { status: "error"; response: InternalToolErrorResult };
-
-/**
- * Stage the redline and sign its link, or nothing at all in preview mode. The
- * link reaches the caller only after the input settlement commits.
- */
+/** Stage the file before settling the inputs. Publish its link only after the claim commits. */
 const deliver = async ({
   compared,
   context,
   dependencies,
-  outputMode,
+  includeText,
+  textCursor,
   signal,
   targetName,
 }: {
   compared: CompareResult;
   context: AuthorizedMcpRequestContext;
   dependencies: FileComparisonRunDependencies;
-  outputMode: UploadsOutputMode;
+  includeText: boolean | undefined;
+  textCursor: number | undefined;
   signal: AbortSignal;
   targetName: string;
-}): Promise<DeliveryOutcome> => {
-  if (outputMode === "preview") {
-    return { status: "ok", delivery: null };
-  }
-
+}) => {
   const fileName = redlineFileName(targetName);
   const delivered = await stageTemporaryRedline(
     {
@@ -536,6 +512,8 @@ const deliver = async ({
       signal,
       source: { kind: "background", reason: "MCP credential request" },
       userId: context.userId,
+      includeText,
+      textCursor,
     },
     dependencies,
   );
@@ -545,7 +523,7 @@ const deliver = async ({
       ctx: { stage: "deliver", step: delivered.error.step },
     });
     return {
-      status: "error",
+      status: "error" as const,
       response: structuredErrorResult({
         code: "internal_error",
         message: TEMPORARY_REDLINE_FAILURE_MESSAGE[delivered.error.step],
@@ -556,12 +534,8 @@ const deliver = async ({
   }
 
   return {
-    status: "ok",
-    delivery: {
-      download: delivered.value.delivery,
-      fileName,
-      uploadId: delivered.value.uploadId,
-    },
+    status: "ok" as const,
+    staged: delivered.value,
   };
 };
 
@@ -697,6 +671,8 @@ const compareClaimedInputs = async ({
     context,
     granularity,
     mode,
+    includeText,
+    textCursor,
     outputMode,
     signal,
     targetTrackedChanges,
@@ -783,19 +759,23 @@ const compareClaimedInputs = async ({
     };
   }
 
-  const delivered = await deliver({
-    compared: compared.value,
-    context,
-    dependencies,
-    outputMode,
-    signal,
-    targetName: target.declaredName,
-  });
+  const delivered =
+    outputMode === "preview"
+      ? null
+      : await deliver({
+          compared: compared.value,
+          context,
+          dependencies,
+          includeText,
+          textCursor,
+          signal,
+          targetName: target.declaredName,
+        });
   const changeCount = compared.value.changes.length;
   const audit = async () => {
     await recordComparisonAudit({ base, changeCount, context, target });
   };
-  if (delivered.status === "error") {
+  if (delivered?.status === "error") {
     await audit();
     await releaseInputClaim({
       baseUploadId,
@@ -808,8 +788,8 @@ const compareClaimedInputs = async ({
   const consumed = await consumeInputs();
   if (Result.isError(consumed)) {
     // The claim that settled the pair answers for it; withdraw this copy.
-    if (delivered.delivery !== null) {
-      await removeUpload(delivered.delivery.uploadId);
+    if (delivered !== null) {
+      await removeUpload(delivered.staged.uploadId);
     }
     return claimLostOutcome(consumed.error);
   }
@@ -818,11 +798,10 @@ const compareClaimedInputs = async ({
   const scanWarnings = [loadedBase.warnings, loadedTarget.warnings]
     .filter((warnings): warnings is string[] => warnings !== null)
     .flat();
-  const { delivery } = delivered;
   return {
     status: "ok",
     result:
-      delivery === null
+      delivered === null
         ? {
             status: "upload_previewed",
             baseUploadId,
@@ -834,8 +813,7 @@ const compareClaimedInputs = async ({
             status: "upload_downloadable",
             baseUploadId,
             comparison: compared.value,
-            download: delivery.download,
-            fileName: delivery.fileName,
+            download: delivered.staged.delivery,
             scanWarnings,
             targetUploadId,
           },
@@ -849,6 +827,8 @@ export const runFileComparison = async (
     context,
     granularity,
     mode,
+    includeText,
+    textCursor,
     outputMode,
     signal,
     targetTrackedChanges,
@@ -1000,6 +980,8 @@ export const runFileComparison = async (
       context,
       granularity,
       mode,
+      includeText,
+      textCursor,
       outputMode,
       signal,
       targetTrackedChanges,

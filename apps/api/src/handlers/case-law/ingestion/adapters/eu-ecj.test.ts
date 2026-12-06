@@ -2,6 +2,7 @@ import { Result } from "better-result";
 /* oxlint-disable typescript/promise-function-async -- fetch mock callbacks return Promise.resolve without being async */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
 import {
   decodeSourceRawEnvelope,
@@ -14,6 +15,7 @@ import {
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { createTestClock } from "@stll/test-kit";
 
 import {
   buildListingQuery,
@@ -23,7 +25,7 @@ import {
   ecjCaseNumber,
   ecjListingIdentity,
   euEcjAdapter as ecjAdapter,
-  fetchDecisionsByCelex,
+  readDecisionsByCelex,
   SPARQL_LIMIT,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { tipWindowSlices } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
@@ -34,8 +36,10 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 import { SHELL_STEM } from "../parsers/__fixtures__/eu-ecj/corpus";
 import sparqlFixture from "./__fixtures__/eu-ecj-sparql.json";
+import { resetPublisherGateFixtures } from "./publisher-request-gate";
 
 const testFetchState = createTestFetch();
+beforeEach(resetPublisherGateFixtures);
 
 const fulltextHtml = await Bun.file(
   new URL("__fixtures__/eu-ecj-fulltext-en.html", import.meta.url),
@@ -233,9 +237,35 @@ describe("euEcjAdapter.fetchPage", () => {
     Bun.sleep = originalSleep;
   });
 
+  test("a manifestation transport refusal records the document and advances the crawl", async () => {
+    let documentRequests = 0;
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes("sparql")) {
+          return Response.json({ results: { bindings: [enBinding] } });
+        }
+        documentRequests += 1;
+        return new Response(null, { status: 403 });
+      }),
+    );
+
+    const page = (await ecjAdapter.fetchPage("2024-01-18", {})).unwrap();
+    expect(documentRequests).toBe(1);
+    expect(page.decisions).toEqual([]);
+    expect(page.unreadItems).toMatchObject([
+      {
+        listing: { sourceDocumentId: "62021CJ0128:en", isListingOnly: true },
+        outcome: { type: "refused", status: 403, scope: "document" },
+      },
+    ]);
+    expect(page.nextCursor).toBe("2024-01-19");
+  });
+
   test.each([400, 401, 403, 408, 429, 500])(
-    "a branch notice HTTP %s holds the page only when retryable",
+    "a branch notice HTTP %s keeps its own read outcome",
     async (status) => {
+      const requestStartedAt = createTestClock().now();
       let noticeRequests = 0;
       testFetchState.set(
         asFetchMock(
@@ -249,7 +279,12 @@ describe("euEcjAdapter.fetchPage", () => {
               "application/xml; notice=branch"
             ) {
               noticeRequests += 1;
-              return new Response("refused", { status });
+              return new Response("refused", {
+                status,
+                ...([401, 403, 429].includes(status)
+                  ? { headers: { "Retry-After": "60" } }
+                  : {}),
+              });
             }
             expect(url).toContain("publications.europa.eu/resource/cellar/");
             return new Response(fulltextHtml, {
@@ -261,26 +296,32 @@ describe("euEcjAdapter.fetchPage", () => {
 
       const result = await ecjAdapter.fetchPage("2024-01-18", {});
       expect(noticeRequests).toBeGreaterThanOrEqual(1);
-      if ([400, 401, 403].includes(status)) {
+      if (
+        status === 400 ||
+        status === 401 ||
+        status === 403 ||
+        status === 429
+      ) {
         expect(result.isOk()).toBe(true);
         if (!result.isOk()) {
           throw new TypeError("Expected a completed page after notice refusal");
         }
+        expect(noticeRequests).toBe(1);
         expect(result.value.decisions).toHaveLength(1);
         expect(result.value.nextCursor).toBe("2024-01-19");
-        expect(result.value.decisions.at(0)?.judges).toBeUndefined();
-        return;
-      }
-      if (status === 429) {
-        expect(result.isErr()).toBe(true);
-        if (!result.isErr()) {
-          throw new TypeError("Expected the existing notice rate-limit stop");
+        const decision = result.value.decisions.at(0);
+        expect(decision?.judges).toBeUndefined();
+        if (status === 401 || status === 403 || status === 429) {
+          expect(decision?.observationDetail).toBe("secondary-pending");
+          expect(decision?.metadata["readOutcome"]).toMatchObject({
+            type: "unavailable",
+            scope: "part",
+            cause: { kind: "status", status },
+          });
+          expect(
+            await readPublisherCooldown("cellar-eu"),
+          ).toBeGreaterThanOrEqual(requestStartedAt + 60_000);
         }
-        expect(result.error).toBeInstanceOf(PublisherRateLimitRefusalError);
-        expect(result.error).toMatchObject({
-          cursor: "2024-01-18",
-          httpStatus: 429,
-        });
         return;
       }
       // A retryable failure is the variant's, carried as unread: the pipeline
@@ -799,7 +840,7 @@ const variantDecisions = async (walk: "crawl" | "celex" | "reconciliation") => {
     case "crawl":
       return (await ecjAdapter.fetchPage("2024-01-18", {})).unwrap().decisions;
     case "celex":
-      return await fetchDecisionsByCelex({
+      return await readDecisionsByCelex({
         celexNumbers: [enBinding.celex.value],
         signal: new AbortController().signal,
       });
@@ -833,7 +874,7 @@ describe("language variant completion", () => {
           ...firstFixtureBinding,
           ecli: {
             ...firstFixtureBinding.ecli,
-            value: String.raw`\rtf1 ECLI:EU:C:2024:49`,
+            value: String.raw`{\rtf1 ECLI:EU:C:}`,
           },
         },
         { cellarLanguage: "ENG", manifestationId: rejectedId },
@@ -883,7 +924,7 @@ describe("language variant completion", () => {
         ...enBinding,
         ecli: {
           ...enBinding.ecli,
-          value: String.raw`\rtf1 ECLI:EU:C:2024:49`,
+          value: String.raw`{\rtf1 ECLI:EU:C:}`,
         },
       };
       const lastBinding = withManifestation(rejectedBinding, {
@@ -1325,8 +1366,23 @@ describe("euEcjAdapter.reconciliation.listSlicePage", () => {
       page.items.map(({ identity }) => listingIdentityKey(identity)),
     ).toEqual(["document:62021CJ0128:en", "document:62021CJ0128:fr"]);
     expect(page.items.map(({ payload }) => payload)).toEqual([
-      { celex: "62021CJ0128", language: "EN" },
-      { celex: "62021CJ0128", language: "FR" },
+      {
+        celex: "62021CJ0128",
+        language: "EN",
+        ecli: enBinding.ecli.value,
+        date: enBinding.date.value,
+        manifestations: [
+          enBinding.manifestation.value,
+          republishedEn.manifestation.value,
+        ].toSorted(),
+      },
+      {
+        celex: "62021CJ0128",
+        language: "FR",
+        ecli: frBinding.ecli.value,
+        date: frBinding.date.value,
+        manifestations: [frBinding.manifestation.value],
+      },
     ]);
   });
 
@@ -1379,7 +1435,13 @@ describe("euEcjAdapter.reconciliation.listSlicePage", () => {
     );
 
     expect(rejection).toBeInstanceOf(AdapterFetchError);
-    expect(rejection).toMatchObject({ cause: expect.any(DOMException) });
+    expect(rejection).toMatchObject({
+      stopKind: "source_unreachable",
+      cause: {
+        stopKind: "source_unreachable",
+        cause: expect.any(DOMException),
+      },
+    });
   });
 
   test("keys the documents that settle one docket as separate rows", async () => {
@@ -1402,8 +1464,20 @@ describe("euEcjAdapter.reconciliation.listSlicePage", () => {
     });
 
     expect(page.items.map(({ payload }) => payload)).toEqual([
-      { celex: "62021CJ0128", language: "EN" },
-      { celex: "62021CO0128", language: "EN" },
+      {
+        celex: "62021CJ0128",
+        language: "EN",
+        ecli: enBinding.ecli.value,
+        date: enBinding.date.value,
+        manifestations: [enBinding.manifestation.value],
+      },
+      {
+        celex: "62021CO0128",
+        language: "EN",
+        ecli: orderBinding.ecli.value,
+        date: orderBinding.date.value,
+        manifestations: [orderBinding.manifestation.value],
+      },
     ]);
     expect(
       page.items.map(({ identity }) => listingIdentityKey(identity)),
@@ -1881,6 +1955,20 @@ describe("euEcjAdapter.reconciliation.buildDecision", () => {
     // Rejecting it would park and eventually retire a document Cellar serves,
     // which is the failure this whole change removes.
     installTypedDocumentMock(shortDocumentHtml, "Application/XHTML+XML");
+
+    const outcome = await reconciliation.buildDecision({
+      celex: "62021CJ0128",
+      language: "EN",
+    });
+
+    expect(outcome.type).toBe("built");
+  });
+
+  test("accepts simplified paragraphs without converter classes", async () => {
+    installTypedDocumentMock(
+      shortDocumentHtml.replace(' class="coj-normal"', ""),
+      "text/html;type=simplified",
+    );
 
     const outcome = await reconciliation.buildDecision({
       celex: "62021CJ0128",

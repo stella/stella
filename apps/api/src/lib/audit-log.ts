@@ -18,6 +18,7 @@ export {
   recordAuditGroups,
   createBackgroundAuditRecorder,
   searchHistoryAuditEvent,
+  libraryUsageAuditEvent,
 } from "./db/audit-recording";
 export type {
   AccountAuditRecorder,

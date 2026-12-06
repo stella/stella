@@ -102,6 +102,7 @@ export const CITATION_COURT_COUNTRY_HOLDINGS = {
 export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
   AUT: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
   BRA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+  COE: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
   CZE: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["SVK"] },
   EU: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
   GBR: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },

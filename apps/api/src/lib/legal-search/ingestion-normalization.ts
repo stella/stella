@@ -1,3 +1,4 @@
+// parser-output-unchanged: the identifier count bound reads the stored cap; a record naming more than 32 identifiers was refused before, so no stored row's output changes.
 import { panic, Result } from "better-result";
 
 import { storedDecisionDocketOf } from "@stll/api-contract/decision-docket-grammar";
@@ -10,7 +11,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   type DecisionIdentifier,
   type DecisionIdentifiers,
   isDecisionIdentifier,
@@ -163,7 +164,7 @@ const sanitizeDecisionIdentifiers = (
   if (identifiers === undefined) {
     return undefined;
   }
-  if (identifiers.length > DECISION_IDENTIFIER_MAX_COUNT) {
+  if (identifiers.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
     throw new UnpersistableDecisionFieldError({
       message: "Decision has too many publisher identifiers",
       field: UNPERSISTABLE_DECISION_FIELDS.IDENTIFIER_COUNT,
@@ -191,15 +192,14 @@ export const partialObservationFromMetadata = (
   ) {
     return { caseNumberIsPlaceholder, detail: OBSERVATION_DETAIL.LISTING_ONLY };
   }
+  const detail = isRecord(value)
+    ? value[PARTIAL_OBSERVATION_FIELD.DETAIL]
+    : undefined;
   if (
-    isRecord(value) &&
-    value[PARTIAL_OBSERVATION_FIELD.DETAIL] ===
-      OBSERVATION_DETAIL.SECONDARY_REFUSED
+    detail === OBSERVATION_DETAIL.SECONDARY_REFUSED ||
+    detail === OBSERVATION_DETAIL.SECONDARY_PENDING
   ) {
-    return {
-      caseNumberIsPlaceholder,
-      detail: OBSERVATION_DETAIL.SECONDARY_REFUSED,
-    };
+    return { caseNumberIsPlaceholder, detail };
   }
   return { caseNumberIsPlaceholder, detail: OBSERVATION_DETAIL.COMPLETE };
 };

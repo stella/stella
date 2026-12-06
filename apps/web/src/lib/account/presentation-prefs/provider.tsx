@@ -5,7 +5,7 @@ import { Result } from "better-result";
 
 import { useMountEffect } from "@stll/ui/effects";
 
-import { getTranslator } from "@/i18n/translator";
+import { getCoreTranslator } from "@/i18n/translator";
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import type { PresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import {
@@ -88,7 +88,7 @@ const savePrefs = (
 ) => {
   detachedUserAction(sync.update(patch), {
     context: "presentation-prefs.save",
-    failureMessage: getTranslator()("errors.actionFailed"),
+    failureMessage: getCoreTranslator()("errors.actionFailed"),
   });
 };
 

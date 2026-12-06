@@ -19,6 +19,7 @@ import {
   resetChatRequestStateForTests,
   sendThreadChatMessage,
 } from "@/features/chat/chat-runtime";
+import { showLocalChatMessages } from "@/features/chat/chat-runtime-registry";
 import { planTruncatedReplay } from "@/features/chat/hooks/edit-user-message";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
@@ -243,7 +244,7 @@ describe("the edit request", () => {
         messageId: SECOND,
         type: "user-message",
       }) ?? expect.unreachable("The edit plan");
-    runtime.setMessages(plan.messages);
+    showLocalChatMessages(runtime, () => plan.messages);
     await sendThreadChatMessage(
       runtime,
       buildEditedUserMessage({ edit: edited, messageId: SECOND }),

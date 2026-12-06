@@ -119,6 +119,32 @@ describe("every command accepts --server", () => {
 });
 
 describe("generated flag parser conformance", () => {
+  test("native document delivery commands offer --save", () => {
+    const root = buildApp(generatedRouteMap).root;
+    for (const [group, name] of [
+      ["document", "compare"],
+      ["document", "compare-download"],
+      ["template", "fill"],
+      ["template", "reformat-download"],
+    ]) {
+      const target =
+        "getAllEntries" in root
+          ? root.getAllEntries().find((entry) => entry.name.original === group)
+              ?.target
+          : undefined;
+      const leaf =
+        target !== undefined && "getAllEntries" in target
+          ? target.getAllEntries().find((entry) => entry.name.original === name)
+              ?.target
+          : undefined;
+      expect(
+        leaf !== undefined &&
+          "usesFlag" in leaf &&
+          leaf.usesFlag(RESERVED_FLAG_KEYS.save, "allow-kebab-for-camel"),
+      ).toBe(true);
+    }
+  });
+
   test("every generated long flag has a Stricli-supported key", () => {
     for (const spec of generatedFlags(generatedRouteMap)) {
       // Stricli reserves one-character names for aliases. Its long-flag scanner

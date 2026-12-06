@@ -15,6 +15,7 @@ import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readine
 import {
   DECISION_TEXT_FIELD_KEYS,
   DECISION_TEXT_SOURCE,
+  type DecisionBodyUnavailableReason,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
@@ -28,6 +29,7 @@ import {
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { COUNTRY_CODES } from "@stll/country-codes";
+import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 import { decisionParagraphNumbering } from "@stll/legal-ast/court-paragraph-number";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
@@ -38,7 +40,15 @@ import {
 
 import { workspaces } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
+import { resolvedDecisionBodyOf } from "@/api/handlers/case-law/decisions/body-payload";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
+import {
+  caseLawCompletenessReasonSentence,
+  caseLawIngestionRunSentence,
+  caseLawPublisherStatementSentence,
+  caseLawSourceCompletenessSentence,
+  caseLawSourceHealthSentence,
+} from "@/api/handlers/case-law/decisions/coverage-verdict-sentences";
 import {
   DECISION_DOCUMENT_STATE,
   type DecisionDocumentHydration,
@@ -77,10 +87,9 @@ import {
 } from "@/api/lib/case-law/decision-reviews";
 import { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
 import { withFacetValues } from "@/api/lib/case-law/search-warnings";
+import { withPublisherLinkKeys } from "@/api/lib/chat/decision-body-source-projection";
 import {
   CASE_LAW_COVERAGE_PROJECTION,
-  LIST_MATTERS_DETAIL_PROJECTION,
-  LIST_MATTERS_LIST_PROJECTION,
   LIST_MATTERS_PROJECTION,
   READ_CASE_LAW_CITATIONS_PROJECTION,
   READ_CASE_LAW_DECISION_PROJECTION,
@@ -168,6 +177,12 @@ import {
   uuidInputSchema,
 } from "@/api/mcp/input-schemas";
 import { legalFileReadError } from "@/api/mcp/legal-file-read-error";
+import {
+  fullReadPage,
+  listDetailInput,
+  listIdsInput,
+  resolveListSelection,
+} from "@/api/mcp/list-selection";
 import {
   defaultReadCaseLawCoverageHandler,
   defaultReadGatedDecisionCitationDigest,
@@ -268,8 +283,8 @@ import {
 } from "./stella-tools-case-law-helpers";
 import {
   buildContactTextFieldSpecs,
+  LIST_MATTERS_DETAIL_TEXT_FIELD_SPECS,
   LIST_MATTERS_LIST_TEXT_FIELD_SPECS,
-  MATTER_OVERVIEW_TEXT_FIELD_SPECS,
   READ_CONTENT_ACROSS_MATTERS_TEXT_FIELD_SPECS,
   SEARCH_ACROSS_MATTERS_TEXT_FIELD_SPECS,
 } from "./stella-tools-text-fields";
@@ -307,15 +322,12 @@ const defaultReadWorkspaceMembersHandler: typeof readWorkspaceMembersHandler =
 
 const listMattersArgsSchema = nullAsAbsent(
   v.strictObject({
-    matter_id: v.optional(
-      uuidInputSchema(
-        "Matter ID to return a single matter's overview; omit to list matters",
-      ),
-    ),
+    ids: listIdsInput(),
+    detail: listDetailInput(),
     status: v.optional(
       v.pipe(
         v.picklist(["active", "all"]),
-        v.description("Filter by matter status (list mode)"),
+        v.description("Default active; all with ids"),
       ),
     ),
     limit: v.optional(
@@ -324,12 +336,11 @@ const listMattersArgsSchema = nullAsAbsent(
         v.integer(),
         v.minValue(1),
         v.maxValue(MAX_LIST_LIMIT),
-        v.description("Max matters to return (list mode)"),
+        v.description("Max matters to return"),
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous list_matters call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -352,8 +363,7 @@ const searchAcrossMattersArgsSchema = nullAsAbsent(
       ),
     ),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous search_across_matters call to fetch the next page",
+      description: "nextCursor from the previous page",
     }),
   }),
 );
@@ -376,10 +386,9 @@ const SET_PRACTICE_JURISDICTIONS_TOOL = "set_practice_jurisdictions";
 
 const readContentAcrossMattersArgsSchema = nullAsAbsent(
   v.strictObject({
-    entity_id: uuidInputSchema("Entity ID"),
+    document_id: uuidInputSchema("Document ID"),
     cursor: cursorInput({
-      description:
-        "Opaque cursor from a previous call to read the next window of text",
+      description: "nextCursor from the previous window",
     }),
   }),
 );
@@ -468,15 +477,11 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
         ),
       ),
     ),
-    resume_after: v.optional(
-      v.pipe(
-        v.string(),
-        v.maxLength(LIMITS.caseLawDecisionQueryCursorMaxLength),
-        v.description(
-          "matches.resumeAfter of a previous query; pass the same query and section, one decision id.",
-        ),
-      ),
-    ),
+    matches_cursor: cursorInput({
+      maxLength: LIMITS.caseLawDecisionQueryCursorMaxLength,
+      description:
+        "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id.",
+    }),
     section: v.optional(
       v.pipe(
         v.picklist(DECISION_QUERY_SECTIONS),
@@ -554,11 +559,11 @@ export const STELLA_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List the matters you can access, or get one matter's overview. Omit " +
-      "matter_id to list accessible matters (filter with status, page with " +
+      "List the matters you can access (filter with status, page with " +
       "cursor); list first when the user does not name a matter or you need " +
-      "matter IDs for follow-up tools. Pass matter_id to return that matter's " +
-      "overview instead: counts, recent entities, linked contacts, and members.",
+      'matter IDs for follow-up tools. detail "full" ' +
+      "adds the matter's overview: counts, recent entities, linked " +
+      "contacts, and members.",
     inputSchema: listMattersArgsSchema,
     access: "read",
     permissions: openMcpRead(
@@ -569,7 +574,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       exposure: "anonymize",
       textFields: [
         ...deriveTextFieldPaths(LIST_MATTERS_LIST_TEXT_FIELD_SPECS),
-        ...deriveTextFieldPaths(MATTER_OVERVIEW_TEXT_FIELD_SPECS),
+        ...deriveTextFieldPaths(LIST_MATTERS_DETAIL_TEXT_FIELD_SPECS),
       ],
     },
     name: "list_matters",
@@ -635,7 +640,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+      "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     inputSchema: caseLawCoverageArgsSchema,
     inputNormalization: {
       country: countryNormalization({
@@ -694,7 +699,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       "Returns page/pageCount, textSource 'ast'/'fulltext'. Pass textVersion as " +
       "text_version; versionChanged flags text changes. " +
       `\`full: true\` returns whole text up to ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars. ` +
-      "`query`: matches/neighbours/deep links; matches.resumeAfter continues them. Page 1: " +
+      "`query`: matches/neighbours/deep links; matches.nextMatchesCursor continues them. Page 1: " +
       "reader/publisher URLs, metadata, textFields, citation summaries (top " +
       `citers may be bounded by ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
       "All citations: read_case_law_citations. One id adds outline. " +
@@ -869,37 +874,25 @@ const handleListMattersTool: TypedMcpToolHandler<
   const {
     cursor,
     limit: requestedLimit,
-    matter_id: matterId,
     status: requestedStatus,
   } = parsed.output;
-
-  // Detail mode: matter_id selects one matter's overview. The list-only
-  // filters (status/limit/cursor) do not apply, so reject the mixed request
-  // up front rather than silently ignoring them.
-  if (matterId !== undefined) {
-    if (
-      requestedStatus !== undefined ||
-      requestedLimit !== undefined ||
-      cursor !== undefined
-    ) {
-      return structuredErrorResult({
-        code: "validation_error",
-        message:
-          "status, limit, and cursor apply when listing matters; omit matter_id to list",
-        issues: [
-          {
-            path: "matter_id",
-            message:
-              "status, limit, and cursor apply when listing matters; omit matter_id to list",
-          },
-        ],
-        hint: "Omit 'matter_id' to list matters with 'status'/'limit'/'cursor', or pass only 'matter_id' to read one matter's overview.",
-      });
-    }
-    return await readMatterOverview({ context, matterId });
+  const selection = resolveListSelection(parsed.output);
+  if (!selection.ok) {
+    return selection.refusal;
   }
+  // Matters named by id are read whatever their status; an id this caller
+  // cannot reach is simply not on the page.
+  const selectedIds = selection.ids?.flatMap((id) => {
+    const workspaceId = ensureWorkspaceAccess({ context, workspaceId: id });
+    return workspaceId ? [workspaceId] : [];
+  });
 
-  const status = requestedStatus ?? "active";
+  // A full read names its matter, so the status that narrows a listing does
+  // not apply to it.
+  const status =
+    selection.full === undefined
+      ? (requestedStatus ?? (selectedIds === undefined ? "active" : "all"))
+      : "all";
   const limit = normalizePage(requestedLimit ?? DEFAULT_LIST_LIMIT);
 
   let boundaryId: string | undefined;
@@ -911,8 +904,9 @@ const handleListMattersTool: TypedMcpToolHandler<
     boundaryId = decoded;
   }
 
+  const listedWorkspaceIds = selectedIds ?? context.accessibleWorkspaceIds;
   const rows =
-    context.accessibleWorkspaceIds.length === 0 ||
+    listedWorkspaceIds.length === 0 ||
     (boundaryId !== undefined &&
       !ensureWorkspaceAccess({ context, workspaceId: boundaryId }))
       ? []
@@ -930,7 +924,7 @@ const handleListMattersTool: TypedMcpToolHandler<
             .where(
               and(
                 eq(workspaces.organizationId, context.organizationId),
-                inArray(workspaces.id, context.accessibleWorkspaceIds),
+                inArray(workspaces.id, listedWorkspaceIds),
                 status === "all" ? undefined : eq(workspaces.status, status),
                 // Compare the full-precision (lastActivityAt, id) tuple in-DB
                 // against the boundary row (looked up by id) so the cursor never
@@ -957,7 +951,7 @@ const handleListMattersTool: TypedMcpToolHandler<
     cursorForItem: (item) => encodePaginationCursor([item.id]),
   });
 
-  const matters = page.items.map((matter) => ({
+  let matters: ListedMatter[] = page.items.map((matter) => ({
     id: matter.id,
     name: matter.name,
     reference: matter.reference,
@@ -966,6 +960,21 @@ const handleListMattersTool: TypedMcpToolHandler<
     createdAt: matter.createdAt.toISOString(),
   }));
 
+  if (selection.full !== undefined) {
+    // A full read answers the one matter it names, or says it is not there.
+    const found = fullReadPage(matters, selection.full);
+    const workspaceId = selectedIds?.at(0);
+    if (found === undefined || workspaceId === undefined) {
+      return notFoundResult("Matter not found or not accessible");
+    }
+    const detail = await readMatterDetail({ context, workspaceId });
+    if (!detail.ok) {
+      return detail.refusal;
+    }
+    found[0].detail = detail.value;
+    matters = found;
+  }
+
   // An empty page carries no tenant text to anonymize, so return the finished
   // result directly (with the onboarding next step, if any). A non-empty page
   // runs through the egress pipeline, which anonymizes each matter's name under
@@ -973,7 +982,7 @@ const handleListMattersTool: TypedMcpToolHandler<
   // id.
   if (matters.length === 0) {
     return toolDataResult(
-      projectionPayload(LIST_MATTERS_LIST_PROJECTION, {
+      projectionPayload(LIST_MATTERS_PROJECTION, {
         matters,
         nextCursor: page.nextCursor,
         ...(await onboardingNextStep(context)),
@@ -981,42 +990,41 @@ const handleListMattersTool: TypedMcpToolHandler<
     );
   }
 
-  const payload = projectionPayload(LIST_MATTERS_LIST_PROJECTION, {
+  const payload = projectionPayload(LIST_MATTERS_PROJECTION, {
     matters,
     nextCursor: page.nextCursor,
   });
-  const textFields = runTextFieldSpecs(
-    LIST_MATTERS_LIST_TEXT_FIELD_SPECS,
-    payload,
-  );
+  // Everything in a matter's `detail` belongs to that matter, so it all
+  // anonymizes under its workspace scope. The selectors read the objects
+  // placed in the payload (the avatar-URL strip in `readMatterDetail` copies
+  // each entity), which keeps the write-back on what the response serializes.
+  const textFields = [
+    ...runTextFieldSpecs(LIST_MATTERS_LIST_TEXT_FIELD_SPECS, payload),
+    ...runTextFieldSpecs(LIST_MATTERS_DETAIL_TEXT_FIELD_SPECS, payload),
+  ];
 
   return structuredEgressPlan({ payload, textFields });
 };
 
-// Detail branch of list_matters: one matter's overview (counts, recent
-// entities, contacts, members). Reused verbatim from the former
-// get_matter_overview tool, which list_matters absorbed.
-const readMatterOverview = async ({
+type ListedMatter = v.InferInput<
+  typeof LIST_MATTERS_PROJECTION
+>["matters"][number];
+
+// What a full read adds to its one matter: the overview (counts, recent
+// entities), linked contacts and members.
+const readMatterDetail = async ({
   context,
-  matterId,
+  workspaceId,
 }: {
   context: AuthorizedMcpRequestContext;
-  matterId: string;
+  workspaceId: SafeId<"workspace">;
 }): Promise<
-  Awaited<
-    ReturnType<
-      TypedMcpToolHandler<v.InferInput<typeof LIST_MATTERS_PROJECTION>>
-    >
-  >
+  | { ok: true; value: NonNullable<ListedMatter["detail"]> }
+  | {
+      ok: false;
+      refusal: ReturnType<typeof notFoundResult | typeof internalFailureResult>;
+    }
 > => {
-  const workspaceId = ensureWorkspaceAccess({
-    context,
-    workspaceId: matterId,
-  });
-  if (!workspaceId) {
-    return notFoundResult("Matter not found or not accessible");
-  }
-
   const [workspace, overview, contacts, members] = await Promise.all([
     (
       context.testDependencies?.readWorkspaceHandler ??
@@ -1050,29 +1058,31 @@ const readMatterOverview = async ({
   ]);
 
   if (typeof workspace !== "object" || !("name" in workspace)) {
-    return notFoundResult("Matter not found or not accessible");
+    return {
+      ok: false,
+      refusal: notFoundResult("Matter not found or not accessible"),
+    };
   }
 
   if (overview.isErr()) {
-    return internalFailureResult(
-      overview.error,
-      "mcp.readMatterOverview.overview_error",
-    );
+    return {
+      ok: false,
+      refusal: internalFailureResult(
+        overview.error,
+        "mcp.readMatterOverview.overview_error",
+      ),
+    };
   }
   if (contacts.isErr()) {
-    return internalFailureResult(
-      contacts.error,
-      "mcp.readMatterOverview.contacts_error",
-    );
+    return {
+      ok: false,
+      refusal: internalFailureResult(
+        contacts.error,
+        "mcp.readMatterOverview.contacts_error",
+      ),
+    };
   }
 
-  const matter = {
-    id: workspace.id,
-    name: workspace.name,
-    reference: workspace.reference,
-    status: workspace.status,
-    clientName: workspace.client?.displayName ?? null,
-  };
   const contactCards = contacts.value.contacts.flatMap((workspaceContact) => {
     if (!workspaceContact.contact) {
       return [];
@@ -1112,29 +1122,16 @@ const readMatterOverview = async ({
       }) => entity,
     ),
   };
-  const payload = projectionPayload(LIST_MATTERS_DETAIL_PROJECTION, {
-    matter,
-    overview: overviewWithoutAvatarUrls,
-    contacts: contactCards,
-    contactsOverflow: contacts.value.overflow,
-    members: memberCards,
-  });
-
-  // Everything below belongs to one matter, so it all anonymizes under this
-  // single workspace scope. Ids/status/dates pass through; user-authored
-  // matter references and free-text party/person names are redacted. The
-  // entity/contact/member item selectors above read `payload.matter.id` for
-  // the scope and `payload.overview.recentEntities` (not the source
-  // `overview.recentEntities`) for the entities — the avatar-URL strip above
-  // copies each entity into a new object, so extracting items from the
-  // object actually placed in the payload (not the pre-strip source) is what
-  // keeps the write-back landing on the object the response serializes.
-  const textFields = runTextFieldSpecs(
-    MATTER_OVERVIEW_TEXT_FIELD_SPECS,
-    payload,
-  );
-
-  return structuredEgressPlan({ payload, textFields });
+  return {
+    ok: true,
+    value: {
+      clientName: workspace.client?.displayName ?? null,
+      overview: overviewWithoutAvatarUrls,
+      contacts: contactCards,
+      contactsOverflow: contacts.value.overflow,
+      members: memberCards,
+    },
+  };
 };
 
 const handleSearchAcrossMattersTool: TypedMcpToolHandler<
@@ -1475,7 +1472,7 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
-  const { cursor, entity_id: rawEntityId } = parsed.output;
+  const { cursor, document_id: rawEntityId } = parsed.output;
 
   const entityId = brandPersistedEntityId(rawEntityId);
 
@@ -2056,18 +2053,33 @@ const decisionReadFailedItem = (decisionId: string): DecisionItemResult => ({
   status: DECISION_READ_STATUS.readFailed,
 });
 
-/**
- * The primary reference's kind and every typed identifier, only where the
- * primary is not a docket: there `caseNumber` would otherwise read as one,
- * and the docket, if any, is among the identifiers.
- */
-const nonDocketReference = ({
+/** Show typed references for a non-docket primary or a consolidated docket. */
+const decisionReferences = ({
   caseNumberType,
   identifiers,
-}: Pick<ReadCaseLawDecisionSuccess, "caseNumberType" | "identifiers">) =>
-  caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+  identifiersOmitted = 0,
+  identifiersOmittedByType,
+}: Pick<
+  ReadCaseLawDecisionSuccess,
+  | "caseNumberType"
+  | "identifiers"
+  | "identifiersOmitted"
+  | "identifiersOmittedByType"
+>) =>
+  caseNumberType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER &&
+  identifiersOmitted === 0 &&
+  !identifiers
+    .slice(1)
+    .some(({ type }) => type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER)
     ? {}
-    : { caseNumberType, identifiers: [...identifiers] };
+    : {
+        caseNumberType,
+        identifiers: [...identifiers],
+        ...(identifiersOmitted === 0 ? {} : { identifiersOmitted }),
+        ...(identifiersOmittedByType === undefined
+          ? {}
+          : { identifiersOmittedByType }),
+      };
 
 /** Where the text window of each entry starts. */
 type DecisionTextPosition =
@@ -2091,6 +2103,7 @@ type DecisionItemOptions = {
   windowChars: number;
   outline: "include" | "omit";
   read: GatedDecisionRead;
+  body: ReturnType<typeof decisionBodyText>;
   digest: CitationDigestRead | undefined;
   position: DecisionTextPosition;
   includedFields: ReadonlySet<DecisionReadInclude>;
@@ -2227,7 +2240,7 @@ const decisionTextPart = ({
         ...(found.nextAfter === null
           ? {}
           : {
-              resumeAfter: encodeDecisionQueryCursor({
+              nextMatchesCursor: encodeDecisionQueryCursor({
                 after: found.nextAfter,
                 decisionId,
                 query: position.query,
@@ -2373,6 +2386,55 @@ const decisionStaticFields = ({
   };
 };
 
+const DECISION_BODY_ABSENCE_TEXT = {
+  absent:
+    "This decision has no judgment body in this corpus; its publisher metadata and citations remain available.",
+  emptyPayload:
+    "The stored payload has no rendered judgment body; publisher top matter, metadata and citations remain available.",
+  readFailed:
+    "The stored judgment body could not be read right now. Retry this decision later; metadata and citations remain available.",
+  pending:
+    "The judgment body is pending and this deployment cannot fetch it; metadata and citations remain available.",
+  unavailable:
+    "The publisher's judgment body is not available from this corpus; metadata and citations remain available.",
+} satisfies Record<DecisionBodyUnavailableReason, string>;
+
+/** Keep AST text behavior while including the reader's plaintext fallback. */
+const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
+  const resolved = resolvedDecisionBodyOf(read);
+  const ast = resolved?.ast ?? parseCachedDecisionAst(read.documentAst);
+  if (ast === null || ast.blocks.length === 0) {
+    return { blocks: null, text: read.fulltext };
+  }
+  const projection =
+    resolved?.projection ??
+    decisionBodyContent({
+      ast,
+      caseNumberType: read.caseNumberType,
+      fulltext: read.fulltext,
+      textFields: read.textFields,
+    });
+  // An AST with no printed text already used the plaintext source, page
+  // boundaries and outline behavior. Keep that existing response shape.
+  if (projection.content.type === "fulltext") {
+    const previousText = toPlainCorpusText({
+      blocks: ast.blocks,
+      fulltext: null,
+    });
+    if (previousText === null || previousText.length === 0) {
+      return { blocks: null, text: read.fulltext };
+    }
+  }
+  const parsedBlocks = ast.blocks;
+  const selectedBlocks =
+    projection.content.type === "fulltext"
+      ? [...ast.blocks, ...projection.fulltextBlocks]
+      : parsedBlocks;
+  const astText = toPlainCorpusText({ blocks: selectedBlocks, fulltext: null });
+  const blocks = astText !== null && astText.length > 0 ? selectedBlocks : null;
+  return { blocks, text: blocks === null ? read.fulltext : astText };
+};
+
 /** Why an entry has no text, when it has none; see the projection. */
 const decisionTextAbsence = (
   read: ReadCaseLawDecisionSuccess,
@@ -2386,13 +2448,22 @@ const decisionTextAbsence = (
   }
   // The licence and the missing document are different answers, and a
   // caller that conflated them would retry one that will never change.
-  return decisionDocumentState(read, readsSharedCorpus) ===
+  if (
+    decisionDocumentState(read, readsSharedCorpus) !==
     DECISION_DOCUMENT_STATE.unavailable
-    ? {
-        textUnavailableReason:
-          "The publisher's document for this decision is not available from this corpus, so the metadata and citations here are all it carries.",
-      }
-    : {};
+  ) {
+    return {};
+  }
+  const reason = read.bodyUnavailableReason;
+  return {
+    ...(reason === undefined || reason === null
+      ? {}
+      : { bodyUnavailableReason: reason }),
+    textUnavailableReason:
+      reason === undefined || reason === null
+        ? "The publisher's document for this decision is not available from this corpus, so the metadata and citations here are all it carries."
+        : DECISION_BODY_ABSENCE_TEXT[reason],
+  };
 };
 
 const decisionItemResult = ({
@@ -2400,6 +2471,7 @@ const decisionItemResult = ({
   windowChars,
   outline,
   read,
+  body,
   digest,
   readsSharedCorpus,
   documentHydration,
@@ -2428,18 +2500,9 @@ const decisionItemResult = ({
   // readable; allowsDerivedAi additionally gates feeding full text to a
   // model, which is exactly this tool's context.
   const aiTextAllowed = decisionBodyAllowsDerivedAi(read);
-  const parsedBlocks = aiTextAllowed
-    ? (parseCachedDecisionAst(read.documentAst)?.blocks ?? null)
-    : null;
-  const astText =
-    parsedBlocks === null
-      ? null
-      : toPlainCorpusText({ blocks: parsedBlocks, fulltext: null });
-  const blocks = astText !== null && astText.length > 0 ? parsedBlocks : null;
-  // The reader renders AST blocks: use that same text for passage anchors
-  // and every verbatim outline heading. Empty AST text falls back to fulltext.
-  const readableText = blocks === null ? read.fulltext : astText;
-  const plainText = aiTextAllowed ? readableText : null;
+  const selected = aiTextAllowed ? body : { blocks: null, text: null };
+  const blocks = selected.blocks;
+  const plainText = selected.text;
   const text = plainText === null || plainText.length === 0 ? null : plainText;
   const url = caseLawDecisionAppUrlOf(read);
 
@@ -2484,11 +2547,11 @@ const decisionItemResult = ({
     decision: {
       extractionWarnings: read.extractionWarnings,
       ...(read.bodySource.textSource === "collection"
-        ? { bodySource: read.bodySource }
+        ? { bodySource: withPublisherLinkKeys(read.bodySource) }
         : {}),
       decisionId: read.id,
       caseNumber: read.caseNumber,
-      ...nonDocketReference(read),
+      ...decisionReferences(read),
       ...decisionStaticFields({ url, digest, includedFields, read }),
       ...textPart,
       ...(text === null
@@ -2540,23 +2603,31 @@ const decisionTextCap = ({
   );
 };
 
-const readableDecisionTextLength = (
+const readableDecisionBody = (
   read: GatedDecisionRead,
   readsSharedCorpus: boolean,
-): number => {
+): ReturnType<typeof decisionBodyText> => {
   if (
     read === null ||
     !isReadCaseLawDecisionSuccess(read) ||
     isDecisionDocumentPending(read, readsSharedCorpus) ||
     !decisionBodyAllowsDerivedAi(read)
   ) {
-    return 0;
+    return { blocks: null, text: null };
   }
-  const blocks = parseCachedDecisionAst(read.documentAst)?.blocks ?? null;
-  const astText =
-    blocks === null ? null : toPlainCorpusText({ blocks, fulltext: null });
-  const text = astText !== null && astText.length > 0 ? astText : read.fulltext;
-  return text?.length ?? 0;
+  return decisionBodyText(read);
+};
+
+const decisionBodyLookup = <T extends string>(
+  ids: readonly T[],
+  readOf: (id: T) => GatedDecisionRead,
+  readsSharedCorpus: boolean,
+) => {
+  const bodies = new Map(
+    ids.map((id) => [id, readableDecisionBody(readOf(id), readsSharedCorpus)]),
+  );
+  return (id: T) =>
+    bodies.get(id) ?? panic("Missing a projected decision body");
 };
 
 /** A typed refusal of one input combination, naming the field to change. */
@@ -2574,15 +2645,15 @@ const decisionReadArgumentError = (
 
 type DecisionReadArgs = v.InferOutput<typeof readCaseLawDecisionArgsSchema>;
 
-/** A `resume_after` read back, or null when absent or issued for something else. */
+/** A `matches_cursor` read back, or null when absent or issued for something else. */
 const decodedResumeAfter = ({
   decision_ids: decisionIds,
   query,
-  resume_after: resumeAfter,
+  matches_cursor: resumeAfter,
   section,
 }: Pick<
   DecisionReadArgs,
-  "decision_ids" | "query" | "resume_after" | "section"
+  "decision_ids" | "query" | "matches_cursor" | "section"
 >) =>
   query === undefined || resumeAfter === undefined
     ? null
@@ -2601,7 +2672,7 @@ const decisionReadArgumentRefusal = ({
   max_chars: maxChars,
   page,
   query,
-  resume_after: resumeAfter,
+  matches_cursor: resumeAfter,
   section,
   text_version: seenTextVersion,
 }: DecisionReadArgs) => {
@@ -2623,9 +2694,9 @@ const decisionReadArgumentRefusal = ({
   if (query === undefined) {
     if (resumeAfter !== undefined || section !== undefined) {
       return decisionReadArgumentError(
-        resumeAfter === undefined ? "section" : "resume_after",
-        "resume_after and section apply to a query.",
-        "Pass query, or drop resume_after and section to read pages.",
+        resumeAfter === undefined ? "section" : "matches_cursor",
+        "matches_cursor and section apply to a query.",
+        "Pass query, or drop matches_cursor and section to read pages.",
       );
     }
     return null;
@@ -2633,23 +2704,23 @@ const decisionReadArgumentRefusal = ({
   if (resumeAfter !== undefined) {
     if (decisionIds.length > 1) {
       return decisionReadArgumentError(
-        "resume_after",
-        `resume_after continues one decision; the call carries ${String(decisionIds.length)} decision ids.`,
-        "Pass resume_after with the one decision id it came from.",
+        "matches_cursor",
+        `matches_cursor continues one decision; the call carries ${String(decisionIds.length)} decision ids.`,
+        "Pass matches_cursor with the one decision id it came from.",
       );
     }
     if (
       decodedResumeAfter({
         decision_ids: decisionIds,
         query,
-        resume_after: resumeAfter,
+        matches_cursor: resumeAfter,
         section,
       }) === null
     ) {
       return decisionReadArgumentError(
-        "resume_after",
-        "This resume_after is unreadable or belongs to another query.",
-        "Pass matches.resumeAfter of this query unchanged, with the same section, or drop it to start over.",
+        "matches_cursor",
+        "This matches_cursor is unreadable or belongs to another query.",
+        "Pass matches.nextMatchesCursor of this query unchanged, with the same section, or drop it to start over.",
       );
     }
   }
@@ -2921,10 +2992,10 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
     full,
     maxChars,
   });
+  // One text/projection per returned read, reused for budgets and rendering.
+  const bodyOf = decisionBodyLookup(uniqueIds, readOf, readsSharedCorpus);
   const windowChars = decisionTextAllowances(
-    decisionIds.map((decisionId) =>
-      readableDecisionTextLength(readOf(decisionId), readsSharedCorpus),
-    ),
+    decisionIds.map((decisionId) => bodyOf(decisionId).text?.length ?? 0),
     textCap,
   );
 
@@ -2940,6 +3011,7 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
                 windowChars: Math.max(1, windowChars[index] ?? 0),
                 outline: decisionIds.length === 1 ? "include" : "omit",
                 read: readOf(decisionId),
+                body: bodyOf(decisionId),
                 digest: digests.get(decisionId),
                 readsSharedCorpus,
                 documentHydration: onDemand.type,
@@ -3216,6 +3288,67 @@ const handleSetPracticeJurisdictionsTool: TypedMcpToolHandler<
   );
 };
 
+type CaseLawCoverageToolSource = Exclude<
+  Awaited<ReturnType<typeof defaultReadCaseLawCoverageHandler>>,
+  { message: string }
+>["countries"][number]["sources"][number];
+
+/** A source's verdict with its reasons as a plain list, as the tool states them. */
+const caseLawCoverageToolCompleteness = (
+  completeness: CaseLawCoverageToolSource["completeness"],
+) => {
+  switch (completeness.state) {
+    case "unverified":
+      return { ...completeness, reasons: [...completeness.reasons] };
+    case "not-measured-yet":
+    case "not-counted-yet":
+      return { state: completeness.state, reasons: [...completeness.reasons] };
+    case "complete":
+    case "incomplete":
+      return completeness;
+    default:
+      completeness satisfies never;
+      return panic("Unhandled case-law source completeness state");
+  }
+};
+
+/**
+ * One source as the agent tool states it: every typed state with its English
+ * sentence beside it, the verdict first and then one sentence per reason.
+ */
+const caseLawCoverageToolSource = (source: CaseLawCoverageToolSource) => {
+  const statementSentence =
+    "publisherStatement" in source.completeness
+      ? caseLawPublisherStatementSentence(
+          source.completeness.publisherStatement,
+        )
+      : null;
+  return {
+    adapterKey: source.adapterKey,
+    name: source.name,
+    edition: source.edition,
+    lastSyncAt: source.lastSyncAt,
+    health: source.health,
+    healthSentence: caseLawSourceHealthSentence(source.health),
+    completeness: caseLawCoverageToolCompleteness(source.completeness),
+    completenessSentences: [
+      caseLawSourceCompletenessSentence(source.completeness),
+      ...("reasons" in source.completeness
+        ? source.completeness.reasons.map(caseLawCompletenessReasonSentence)
+        : []),
+      ...(statementSentence === null ? [] : [statementSentence]),
+    ],
+    decisionYearFrom: source.decisionYearFrom,
+    decisionYearTo: source.decisionYearTo,
+    pendingTextCount: source.pendingTextCount,
+    publisherCensus: source.publisherCensus,
+    knownGaps:
+      source.knownGaps.type === "reconciled"
+        ? { ...source.knownGaps, years: [...source.knownGaps.years] }
+        : source.knownGaps,
+  };
+};
+
 const handleCaseLawCoverageTool: TypedMcpToolHandler<
   v.InferInput<typeof CASE_LAW_COVERAGE_PROJECTION>
 > = async ({ args, context }) => {
@@ -3254,6 +3387,8 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
   return toolDataResult({
     asOf: coverage.generatedAt,
     freshness: coverage.freshness,
+    ingestionRun: coverage.ingestionRun,
+    ingestionRunSentence: caseLawIngestionRunSentence(coverage.ingestionRun),
     countries: countries.map((entry) => {
       switch (entry.availability) {
         case "in-preparation":
@@ -3264,20 +3399,7 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
             decisions: entry.stored.decisions,
             decisionYearFrom: null,
             decisionYearTo: null,
-            sources: entry.sources.map((source) => ({
-              adapterKey: source.adapterKey,
-              name: source.name,
-              edition: source.edition,
-              lastSyncAt: source.lastSyncAt,
-              decisionYearFrom: source.decisionYearFrom,
-              decisionYearTo: source.decisionYearTo,
-              pendingTextCount: source.pendingTextCount,
-              publisherCensus: source.publisherCensus,
-              knownGaps:
-                source.knownGaps.type === "reconciled"
-                  ? { ...source.knownGaps, years: [...source.knownGaps.years] }
-                  : source.knownGaps,
-            })),
+            sources: entry.sources.map(caseLawCoverageToolSource),
             courts: null,
           };
         case "searchable":
@@ -3288,20 +3410,7 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
             decisions: entry.searchable,
             decisionYearFrom: entry.decisionYearFrom,
             decisionYearTo: entry.decisionYearTo,
-            sources: entry.sources.map((source) => ({
-              adapterKey: source.adapterKey,
-              name: source.name,
-              edition: source.edition,
-              lastSyncAt: source.lastSyncAt,
-              decisionYearFrom: source.decisionYearFrom,
-              decisionYearTo: source.decisionYearTo,
-              pendingTextCount: source.pendingTextCount,
-              publisherCensus: source.publisherCensus,
-              knownGaps:
-                source.knownGaps.type === "reconciled"
-                  ? { ...source.knownGaps, years: [...source.knownGaps.years] }
-                  : source.knownGaps,
-            })),
+            sources: entry.sources.map(caseLawCoverageToolSource),
             courts:
               entry.courts === null
                 ? null
