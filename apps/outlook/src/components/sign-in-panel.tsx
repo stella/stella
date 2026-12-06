@@ -10,7 +10,10 @@ import type { SignInState } from "@/hooks/use-outlook-auth";
 import type { TranslationKey } from "@/i18n/types";
 import type { SignInFailure } from "@/lib/oauth/errors";
 
-/** The web auth layout's backdrop: the page background, then blue toward the foot. */
+/**
+ * The web auth layout's backdrop: the page background, then the sky of the
+ * local time of day toward the foot (`data-sky`, set in main.tsx).
+ */
 const AUTH_BACKDROP =
   "linear-gradient(to bottom, var(--background) 40%, var(--auth-gradient-end))";
 

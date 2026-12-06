@@ -31,6 +31,7 @@ const JSON_MEMBER_REFERENCE_COLUMNS = [
   "chat_messages.content",
   "request_idempotency_receipts.response_body",
   "chat_message_revisions.content",
+  "chat_message_rewrites.content",
   "chat_run_log_entries.chunk",
   "chat_run_logs.reference_summary",
   "desktop_runner_app_calls.result",
@@ -407,6 +408,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "chat_message_revisions.created_by":
     "Retained edit attribution; current thread ownership and matter membership gate access.",
+  "chat_message_rewrites.author_user_id":
+    "Retained authorship of a kept message; current thread access and matter membership gate reading it.",
+  "chat_message_rewrites.editor_user_id":
+    "Retained edit attribution; current thread access and matter membership gate reading it.",
   "chat_messages.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "chat_secrets.user_id":
@@ -607,6 +612,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Flag and lock attribution history; grants no matter membership.",
   "chat_message_revisions.content":
     "Retained conversation history; tool payloads name members as they were.",
+  "chat_message_rewrites.content":
+    "Retained conversation history a rewrite replaced; tool payloads name members as they were.",
   "chat_messages.content":
     "Conversation history; tool payloads name members as they were.",
   "chat_run_log_entries.chunk":

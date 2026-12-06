@@ -75,6 +75,7 @@ export type SafeIdType =
   | "caseLawSourceIngestionLease"
   | "chatMessage"
   | "chatMessageRevision"
+  | "chatMessageRewrite"
   | "chatTurn"
   | "chatThreadCompaction"
   | "chatThread"

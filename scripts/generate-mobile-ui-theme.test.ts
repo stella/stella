@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   additionalColorsOf,
+  authSkyColorsOf,
   declarationsOf,
   mobileUiTheme,
   semanticColorsOf,
@@ -86,9 +87,18 @@ test("carries the option palette under its web names", () => {
   );
 });
 
-test("carries the sign-in backdrop in both schemes without adding web utility colours", () => {
-  // theme.css declares the backdrop in its own trailing :root and .dark
-  // blocks, after the main ones and before a utility with a dark variant.
+test("carries the sign-in sky per phase without adding web utility colours", () => {
+  // theme.css declares the sky in its own trailing :root and .dark blocks,
+  // after the main ones and before a utility with a dark variant.
+  const sky = (phase: string, light: string, dark: string) => `
+:root[data-sky="${phase}"] {
+  --auth-gradient-end: ${light};
+}
+
+.dark[data-sky="${phase}"] {
+  --auth-gradient-end: ${dark};
+}
+`;
   const css = `${UI}
 /* Screen accents, the same in every palette. */
 :root {
@@ -98,7 +108,7 @@ test("carries the sign-in backdrop in both schemes without adding web utility co
 .dark {
   --auth-gradient-end: #1a3a5c;
 }
-
+${sky("dawn", "#fad8cb", "#3b2638")}${sky("golden", "#f7dcb4", "#3d2a1c")}${sky("dusk", "#e5daf8", "#2a2148")}
 @utility category-tile {
   background-color: oklch(0.94 0.045 var(--cat-hue));
 
@@ -107,9 +117,30 @@ test("carries the sign-in backdrop in both schemes without adding web utility co
   }
 }
 `;
-  expect(mobileUiTheme(css, PALETTE)).toMatchObject({
-    light: { background: "#fff", "auth-gradient-end": "#cbe1fc" },
-    dark: { background: "#262626", "auth-gradient-end": "#1a3a5c" },
+  expect(authSkyColorsOf(css, PALETTE)).toEqual([
+    { phase: "dawn", light: "#fad8cb", dark: "#3b2638" },
+    { phase: "day", light: "#cbe1fc", dark: "#1a3a5c" },
+    { phase: "golden", light: "#f7dcb4", dark: "#3d2a1c" },
+    { phase: "dusk", light: "#e5daf8", dark: "#2a2148" },
+  ]);
+  expect(mobileUiTheme(css, PALETTE)).toEqual({
+    light: { background: "#fff", border: "#0000001a" },
+    dark: { background: "#262626", border: "#0000001a" },
   });
   expect(semanticColorsOf(css).has("auth-gradient-end")).toBe(false);
+});
+
+test("refuses a sky phase the theme gives no tint", () => {
+  const css = `${UI}
+:root {
+  --auth-gradient-end: #cbe1fc;
+}
+
+.dark {
+  --auth-gradient-end: #1a3a5c;
+}
+`;
+  expect(() => authSkyColorsOf(css, PALETTE)).toThrow(
+    ':root[data-sky="dawn"] no --auth-gradient-end',
+  );
 });

@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { legalLists, workspaces } from "@/api/db/schema";
 import { legalListRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
+import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -12,6 +13,7 @@ import { displayNameSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { LIMITS } from "@/api/lib/limits";
+import { requestMatterDescriptionsAsOwner } from "@/api/lib/search/process-extraction";
 
 const bodySchema = v.object({
   name: displayNameSchema(),
@@ -101,6 +103,12 @@ const createList = createSafeHandler(
         }),
       );
     }
+
+    // The matter may have just become active for document understanding:
+    // its files are described ahead of a request, after this commit.
+    detached(async () => {
+      await requestMatterDescriptionsAsOwner(workspaceId);
+    }, "lists.request-descriptions");
 
     return Result.ok({ id: result.id });
   },

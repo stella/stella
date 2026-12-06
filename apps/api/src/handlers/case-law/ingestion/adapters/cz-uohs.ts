@@ -898,11 +898,18 @@ export const parseCzUohsDocument = async (
  */
 const LETTERHEAD_SPAN = 1500;
 const PRINTED_DATE = printedDatePattern(CZ_PROFILE.versionGrammar.monthNames);
+// The PDF text layer sometimes splits digits inside the numeric date.
+const HORIZONTAL_SPACE = "[\\t\\p{Zs}]";
+const SHORT_DATE_COMPONENT = `\\d(?:${HORIZONTAL_SPACE}*\\d)?`;
+const GAPPED_ISSUE_DATE = `(?<gappedDate>${SHORT_DATE_COMPONENT}\\.\\s*${SHORT_DATE_COMPONENT}\\.\\s*\\d(?:${HORIZONTAL_SPACE}*\\d){3})(?![\\p{L}\\p{N}/]|\\.\\d|${HORIZONTAL_SPACE}+\\d)`;
+const ISSUE_DATE = `(?:${PRINTED_DATE}|${GAPPED_ISSUE_DATE})`;
+const DATE_DIGIT_GAPS = new RegExp(`(?<=\\d)${HORIZONTAL_SPACE}+(?=\\d)`, "gu");
+const NORMALIZED_ISSUE_DATE = new RegExp(`^${PRINTED_DATE}$`, "u");
 // Each value must follow its own label: a date elsewhere in the head is not it.
 const LETTERHEAD_DATES = [
-  new RegExp(`Datum,\\s*místo\\s+${PRINTED_DATE},\\s*Brno`, "u"),
+  new RegExp(`Datum,\\s*místo\\s+${ISSUE_DATE},\\s*Brno`, "u"),
   new RegExp(
-    `(?:Č\\.\\s?j\\.|Číslo jednací|Spisová značka):?\\s*ÚOHS-[^\\s]+\\s*Brno:?\\s*${PRINTED_DATE}`,
+    `(?:Č\\.\\s?j\\.|Číslo jednací|Spisová značka):?\\s*ÚOHS-[^\\s]+\\s*Brno:?\\s*${ISSUE_DATE}`,
     "u",
   ),
 ] as const;
@@ -951,7 +958,13 @@ export const czUohsLetterheadDate = (text: string): string | undefined => {
   for (const pattern of LETTERHEAD_DATES) {
     const match = pattern.exec(head);
     if (match !== null) {
-      return printedDateOf(match.groups, CZ_PROFILE.versionGrammar.monthNames);
+      const gappedDate = match.groups?.["gappedDate"];
+      const groups =
+        gappedDate === undefined
+          ? match.groups
+          : NORMALIZED_ISSUE_DATE.exec(gappedDate.replace(DATE_DIGIT_GAPS, ""))
+              ?.groups;
+      return printedDateOf(groups, CZ_PROFILE.versionGrammar.monthNames);
     }
   }
   return undefined;

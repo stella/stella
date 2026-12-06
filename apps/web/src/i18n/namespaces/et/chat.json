@@ -40,6 +40,7 @@
       "title": "Ühenda AI teenusepakkuja"
     },
     "ranOnYourComputer": "Käivitati teie arvutis · {harness}",
+    "ranPartlyOnYourComputer": "Käivitati osaliselt teie arvutis · {harness} ({desktop}/{total})",
     "refinePlaceholder": "Kuidas peaks AI sõnastust kohandama?",
     "rewriteDisabled": "Oodake, kuni teksti saab muuta.",
     "rewriteDraftChanged": "Mustand muutus, seega ümberkirjutust ei rakendatud.",
