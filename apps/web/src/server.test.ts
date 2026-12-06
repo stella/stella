@@ -4,6 +4,7 @@ import type * as StartServerExports from "@tanstack/react-start/server";
 import type { ServerEntry } from "@tanstack/react-start/server-entry";
 import { expect, mock, test } from "bun:test";
 
+import { PRODUCTION_SESSION_COOKIE_NAME } from "@stll/api-contract/session-cookie";
 import { assertSsrDocument } from "@stll/ssr-testkit";
 
 import {
@@ -68,7 +69,51 @@ await mock.module(
       "createStartHandler" | "StartServer"
     >,
 );
-const { default: server } = await import("@/server");
+const { createServerFetch, default: server } = await import("@/server");
+const { ssrAdmission } = await import("@/ssr-admission.server");
+const { createSingleFlight } = await import("@/ssr-single-flight");
+
+test("the root is redirected before rendering, never cached", async () => {
+  const serverFetch = createServerFetch(
+    ssrAdmission,
+    // A redirect never renders, so the shared-render clock never advances.
+    createSingleFlight({ now: () => 0 }),
+    { type: "server", sessionCookieName: PRODUCTION_SESSION_COOKIE_NAME },
+  );
+  for (const [method, cookie, location] of [
+    ["GET", `${PRODUCTION_SESSION_COOKIE_NAME}=fixture`, "/chat?x=1"],
+    ["HEAD", `${PRODUCTION_SESSION_COOKIE_NAME}=fixture`, "/chat?x=1"],
+    ["GET", null, "/auth?x=1"],
+    ["HEAD", null, "/auth?x=1"],
+  ] as const) {
+    const response = await serverFetch(
+      new Request("https://stella.test/?x=1", {
+        method,
+        headers: cookie === null ? {} : { Cookie: cookie },
+      }),
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe(location);
+    expect(response.headers.get("Cache-Control")).toBe(DOCUMENT_POLICY);
+    expect(response.headers.get("Vary")).toBe("Cookie");
+    expect(await response.text()).toBe("");
+  }
+  // Another method or path reaches the start handler.
+  for (const [method, path] of [
+    ["POST", "/?type=text/html"],
+    ["GET", "/chat?type=text/html"],
+  ] as const) {
+    const response = await serverFetch(
+      new Request(`https://stella.test${path}`, {
+        method,
+        headers: { Cookie: `${PRODUCTION_SESSION_COOKIE_NAME}=fixture` },
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Location")).toBeNull();
+    expect(await response.text()).toBe(HTML);
+  }
+});
 
 test("invoice link documents are not cached and never send a referrer", async () => {
   const response = await server.fetch(

@@ -1,6 +1,8 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result } from "better-result";
 
+import { WEB_ROOT_SIGNED_IN_PATH } from "@stll/api-contract/web-root";
+
 const URL_PATTERN = /https?:\/\/[^\s<>"'`\\]+/gu;
 
 const mapProseLinks = (text: string, transform: (url: string) => string) =>
@@ -72,6 +74,15 @@ const mapText = (text: string, transform: (value: string) => string) => {
   return parts.join("");
 };
 
+/**
+ * The page a handoff link opens. The web server may answer the root with a
+ * redirect chosen by the session cookie, and the fragment would then reach a
+ * path the code is not bound to (sign-in, without a session), so a root link
+ * names the page the root sends a signed-in visitor to.
+ */
+const handoffPathname = (pathname: string) =>
+  pathname === "/" ? WEB_ROOT_SIGNED_IN_PATH : pathname;
+
 export const webHandoffPaths = (
   value: unknown,
   appBaseUrl: string,
@@ -81,7 +92,7 @@ export const webHandoffPaths = (
   const collect = (url: string) => {
     const parsed = URL.parse(url);
     if (parsed?.origin === origin && !parsed.username && !parsed.password) {
-      links.set(url, `${parsed.pathname}${parsed.search}`);
+      links.set(url, `${handoffPathname(parsed.pathname)}${parsed.search}`);
     }
     return url;
   };
@@ -119,6 +130,10 @@ export const decorateWebHandoffLinks = (
       return url;
     }
     const parsed = new URL(url);
+    const pathname = handoffPathname(parsed.pathname);
+    if (pathname !== parsed.pathname) {
+      parsed.pathname = pathname;
+    }
     const fragment = parsed.hash
       .slice(1)
       .split("&")

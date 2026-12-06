@@ -31,7 +31,10 @@ type TestRunPlanInput = {
   readonly domShards?: number;
 };
 
-const DOM_TEST_SUFFIX = ".dom.test.tsx";
+// A DOM test registers a global document, so it runs in an isolated process
+// whichever extension it has; in the shared unit process it would see the
+// module mocks and globals of the files around it.
+const DOM_TEST_SUFFIXES = [".dom.test.ts", ".dom.test.tsx"];
 const E2E_UNIT_DIRECTORY = "e2e/unit";
 const E2E_DIRECTORY_PATTERN = "e2e/**";
 
@@ -40,7 +43,9 @@ const DEFAULT_RUNS: readonly TestRun[] = [
     label: "unit",
     args: [
       `--path-ignore-patterns=${E2E_DIRECTORY_PATTERN}`,
-      `--path-ignore-patterns=**/*${DOM_TEST_SUFFIX}`,
+      ...DOM_TEST_SUFFIXES.map(
+        (suffix) => `--path-ignore-patterns=**/*${suffix}`,
+      ),
     ],
   },
   { label: "dom", args: ["--isolate", ".dom.test"] },
@@ -51,7 +56,7 @@ const normalize = (filePath: string): string =>
   filePath.replace(/^\.\//u, "").replaceAll("\\", "/");
 
 const isDomTest = (filePath: string): boolean =>
-  filePath.endsWith(DOM_TEST_SUFFIX);
+  DOM_TEST_SUFFIXES.some((suffix) => filePath.endsWith(suffix));
 
 /**
  * A missing argument that looks like a path is a mistyped path, not a name

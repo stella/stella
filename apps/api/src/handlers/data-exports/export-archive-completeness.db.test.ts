@@ -346,6 +346,7 @@ const TABLE_CLASSIFICATIONS = {
   flowRuns: FORMAT_SCOPE_EXCLUSION,
   folioCollabContributions: FORMAT_SCOPE_EXCLUSION,
   folioCollabPublications: FORMAT_SCOPE_EXCLUSION,
+  folioCollabRoomRecords: FORMAT_SCOPE_EXCLUSION,
   folioCollabRoomTokens: FORMAT_SCOPE_EXCLUSION,
   folioCollabRooms: FORMAT_SCOPE_EXCLUSION,
   hostedCheckoutClaims: FORMAT_SCOPE_EXCLUSION,

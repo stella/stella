@@ -1,18 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  CHAT_THREAD_ACCESS_TYPE,
-  CHAT_THREAD_SHARE_TARGET,
-  CHAT_THREAD_SHARING,
-  type ChatThreadAccess,
-} from "@stll/api-contract/chat-thread-shares";
-
-import {
   canLeaveThread,
   readerAccessOf,
   splitSharedWithMe,
   threadPersonName,
-} from "@/features/chat/thread-shares/thread-share-reader.logic";
+} from "./chat-thread-seat";
+import {
+  CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_SHARE_TARGET,
+  CHAT_THREAD_SHARING,
+  type ChatThreadAccess,
+} from "./chat-thread-shares";
 
 const OWNER = {
   type: "member",

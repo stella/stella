@@ -460,6 +460,9 @@ export const ENUM_COLUMN_ROLES = {
   folio_collab_publications: {
     entity_feature_gate: ATTRIBUTE,
   },
+  folio_collab_room_records: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   folio_collab_room_tokens: {
     entity_feature_gate: ATTRIBUTE,
   },
