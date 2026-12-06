@@ -815,6 +815,49 @@ describe("checkDesktopRustInputs", () => {
     ).toContain('  "packages/probe": [".","./extra"],');
   });
 
+  test("reports a subpath import into a workspace without exports", () => {
+    const SMOKE_SERVER =
+      "apps/api/scripts/desktop-registry-transport-smoke-server.ts";
+    const root = createRoot({
+      extraFiles: {
+        "apps/api/package.json": JSON.stringify({ name: "@stll/api" }),
+        "scripts/ci/smoke-desktop-transport.sh": `bun ${SMOKE_SERVER}\n`,
+        [SMOKE_SERVER]: [
+          'import { probe } from "@fixture/probe";',
+          'import { extra } from "@fixture/probe/src/extra.ts";',
+          "export const server = [probe, extra];",
+          "",
+        ].join("\n"),
+        "packages/probe/package.json": JSON.stringify({
+          name: "@fixture/probe",
+          main: "./src/index.ts",
+        }),
+        "packages/probe/src/index.ts": "export const probe = 1;\n",
+        "packages/probe/src/extra.ts": "export const extra = 1;\n",
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bash scripts/ci/smoke-desktop-transport.sh"],
+    });
+    mkdirSync(path.join(root, "node_modules/@fixture"), { recursive: true });
+    symlinkSync(
+      "../../packages/probe",
+      path.join(root, "node_modules/@fixture/probe"),
+    );
+    const errors = checkDesktopRustWorkflow(root, {
+      ...FIXTURE_PLANNER,
+      workspaces: {
+        "apps/api": [],
+        "packages/probe": [".", "./src/extra.ts"],
+      },
+    }).filter((error) => !error.includes('reaches "packages/probe/'));
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain(
+      'add an exports entry for "./src/extra.ts" to packages/probe/package.json',
+    );
+  });
+
   test("requires the planner to select Bun's root settings when a gated job runs Bun", () => {
     const root = createRoot({
       extraFiles: {

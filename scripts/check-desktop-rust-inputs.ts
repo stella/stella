@@ -658,6 +658,8 @@ const installedPackage = (file: string) => {
 type WorkspaceManifest = {
   readonly directory: string;
   readonly name: string | undefined;
+  /** Whether the package.json declares `exports`, which the planner compares. */
+  readonly declaresExports: boolean;
 };
 
 const EXPORT_ROOT = ".";
@@ -694,6 +696,7 @@ const directoryWorkspace = (
     workspace = {
       directory,
       name: typeof declared === "string" ? declared : undefined,
+      declaresExports: isRecord(parsed) && parsed["exports"] !== undefined,
     };
   } else if (directory !== ".") {
     workspace = directoryWorkspace(scan, path.posix.dirname(directory));
@@ -756,10 +759,18 @@ const installedImports =
         );
         const name = specifierPackage(specifier);
         if (isBareSpecifier(specifier) && workspace?.name === name) {
-          workspaceSubpaths(scan, workspace.directory).add(
-            `${EXPORT_ROOT}${specifier.slice(name.length)}`,
-          );
+          const subpath = `${EXPORT_ROOT}${specifier.slice(name.length)}`;
+          workspaceSubpaths(scan, workspace.directory).add(subpath);
           recordImporterWorkspace(scan, importer);
+          // Without exports a subpath resolves straight to a file path,
+          // which the planner does not compare.
+          if (subpath !== EXPORT_ROOT && !workspace.declaresExports) {
+            const manifest = path.posix.join(workspace.directory, MANIFEST);
+            scan.errors.push(
+              `${importer} imports "${specifier}", a subpath of a workspace without exports, so the planner cannot tell when its resolution changes.\n` +
+                `    Fix: add an exports entry for "${subpath}" to ${manifest}.`,
+            );
+          }
         }
         return [relative];
       },
