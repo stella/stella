@@ -23,6 +23,15 @@ export const SOURCE_LEASE_LOSS_MESSAGE = {
   interrupted: "Case-law source ingestion lease heartbeat was interrupted",
 } as const;
 
+/** A rejected lease check stops ingestion and rolls back any guarded write. */
+export const assertCaseLawSourceLeaseOwned = (owned: boolean): void => {
+  if (!owned) {
+    throw new ConcurrentModificationError({
+      message: SOURCE_LEASE_LOSS_MESSAGE.rejected,
+    });
+  }
+};
+
 type CaseLawSourceLeasePurpose =
   (typeof caseLawSources.$inferSelect)["ingestionLeasePurpose"];
 
@@ -113,11 +122,7 @@ export const acquireCaseLawSourceIngestionLease = async ({
           action: "renew",
         }),
     );
-    if (!renewed) {
-      throw new ConcurrentModificationError({
-        message: SOURCE_LEASE_LOSS_MESSAGE.rejected,
-      });
-    }
+    assertCaseLawSourceLeaseOwned(renewed);
   };
 
   return {

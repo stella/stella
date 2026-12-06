@@ -15,10 +15,9 @@ import {
   lockCaseLawSourceIngestionLease,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
-import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import {
+  assertCaseLawSourceLeaseOwned,
   type CaseLawSourceIngestionLease,
-  SOURCE_LEASE_LOSS_MESSAGE,
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import type { CorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
 import { LIMITS } from "@/api/lib/limits";
@@ -272,11 +271,7 @@ const createRetainedEvidenceReplay =
           leaseToken: claimed.leaseToken,
           strength: "no key update",
         });
-        if (!owned) {
-          throw new ConcurrentModificationError({
-            message: SOURCE_LEASE_LOSS_MESSAGE.rejected,
-          });
-        }
+        assertCaseLawSourceLeaseOwned(owned);
       },
     });
     return await runRetainedFailureEvidence(

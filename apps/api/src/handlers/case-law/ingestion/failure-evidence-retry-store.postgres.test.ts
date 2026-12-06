@@ -777,13 +777,15 @@ if (!databaseUrl || !enabled) {
         }),
       );
       const bumped = ruleVersion(BASELINE + 1);
+      type CensusRow = Awaited<ReturnType<typeof census>>[number];
+      const exhaustedRefusal = {
+        retryClass: EVIDENCE_RETRY_CLASS.PERMANENT,
+        retryState: EVIDENCE_RETRY_STATE.HELD,
+        holdReason: EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED,
+        dueCount: 0,
+      } satisfies Partial<CensusRow>;
       expect(await census(bumped)).toContainEqual(
-        expect.objectContaining({
-          classification: EVIDENCE_RETRY_CLASS.PERMANENT,
-          retryState: EVIDENCE_RETRY_STATE.HELD,
-          holdReason: EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED,
-          dueCount: 0,
-        }),
+        expect.objectContaining(exhaustedRefusal),
       );
       expect(
         await db
