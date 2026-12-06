@@ -23,7 +23,11 @@
  * - session fence: `discardBootPrefetch` drops the slot, and voids a read
  *   still waiting on it; the auth client calls it for every non-GET auth
  *   request (sign-in, sign-out, organization switch), and the session change
- *   listener before it reads the session again.
+ *   listener before it reads the session again. Until the application
+ *   installs that listener, the script itself listens for another tab's
+ *   session change and closes the slot.
+ * - own budget: a read that ran out of its budget before anything took it
+ *   is not used; the caller sends its own request.
  * - never on public server-rendered documents: their responses are anonymous
  *   and shareable, and a pending sign-in handoff changes the session first,
  *   so the script sends nothing then, whether or not `handoff-init.js` has
@@ -72,6 +76,8 @@ type BootSessionState =
       status: "pending";
       url: string;
       controller: AbortController;
+      /** Stops the script listening for another tab's session change. */
+      release: () => void;
       /** The fetch itself: it rejects, as fetch does, once aborted. */
       request: Promise<Response>;
       outcome: Promise<BootSessionOutcome>;
@@ -157,8 +163,13 @@ export const takeBootPrefetch = async (
     return SEND;
   }
   globalThis.stellaBootSession = CLOSED;
+  early.release();
   if (url.href !== requestUrl(early.url).href) {
     early.controller.abort();
+    return SEND;
+  }
+  // Its budget ran out before this caller asked, and the caller has its own.
+  if (early.controller.signal.aborted) {
     return SEND;
   }
   const taken = generation;
@@ -237,6 +248,7 @@ export const discardBootPrefetch = (): void => {
   const early = globalThis.stellaBootSession;
   if (early?.status === "pending") {
     early.controller.abort();
+    early.release();
   }
   awaited?.abort();
   awaited = undefined;

@@ -33,6 +33,8 @@ const { fetchSession } = await import("@/lib/auth-queries");
 const { browserAuthBaseUrl } = await import("@/lib/api-origins");
 const { installSessionChangeListener } =
   await import("@/lib/account/session-change-listener");
+const { SESSION_CHANNEL_NAME, SESSION_SIGNAL_KEY } =
+  await import("@/lib/account/session-signal");
 
 /**
  * The document's early session read stands in for the auth client's own
@@ -141,9 +143,58 @@ const manualClock = () => {
   };
 };
 
+/**
+ * The document's view of other tabs: the session-change notes they send,
+ * by channel or, in a browser without channels, as storage events.
+ */
+const otherTabs = (transport: "channel" | "storage") => {
+  let listener: ((event: unknown) => void) | undefined;
+  const channels: string[] = [];
+  const globals =
+    transport === "channel"
+      ? {
+          BroadcastChannel: class {
+            constructor(name: string) {
+              channels.push(name);
+            }
+            addEventListener(_type: string, onMessage: () => void) {
+              listener = onMessage;
+            }
+            close() {
+              listener = undefined;
+            }
+          },
+        }
+      : {
+          addEventListener: (
+            type: string,
+            onStorage: (event: unknown) => void,
+          ) => {
+            listener = type === "storage" ? onStorage : listener;
+          },
+          removeEventListener: () => {
+            listener = undefined;
+          },
+        };
+  return {
+    globals,
+    channels,
+    listening: () => listener !== undefined,
+    signalSessionChange: () => {
+      listener?.({ key: SESSION_SIGNAL_KEY, newValue: "{}" });
+    },
+  };
+};
+
+const SIGNAL_TRANSPORTS: readonly Parameters<typeof otherTabs>[0][] = [
+  "channel",
+  "storage",
+];
+
 type DocumentScriptOptions = {
   data?: Record<string, string | undefined>;
   clock?: ReturnType<typeof manualClock>;
+  tabs?: ReturnType<typeof otherTabs>;
 };
 
 /**
@@ -154,6 +205,7 @@ type DocumentScriptOptions = {
 const runDocumentScript = ({
   data = {},
   clock = manualClock(),
+  tabs = otherTabs("channel"),
 }: DocumentScriptOptions = {}) => {
   const props = bootSessionScriptProps({
     sessionUrl: SESSION_URL,
@@ -181,6 +233,7 @@ const runDocumentScript = ({
     Number,
     setTimeout: clock.setTimer,
     clearTimeout: clock.clearTimer,
+    ...tabs.globals,
   });
   return clock;
 };
@@ -358,6 +411,18 @@ describe("boot session read", () => {
     expect(sent).toHaveLength(1);
   });
 
+  test("an early read that ran out of its budget before any read took it leaves the read its own request", async () => {
+    respond = async (request) => {
+      respond = answer;
+      return await stall(request);
+    };
+    const scriptClock = runDocumentScript();
+    scriptClock.armed.at(0)?.fire();
+
+    expect((await fetchSession())?.user.id).toBe(SESSION.user.id);
+    expect(sent).toHaveLength(2);
+  });
+
   test("an aborted caller is not held by the early read", async () => {
     respond = stall;
     runDocumentScript();
@@ -450,6 +515,33 @@ describe("boot session read", () => {
     expect((await fresh).url).toBe(SESSION_URL);
     expect(sent).toHaveLength(2);
     expect(early?.controller.signal.aborted).toBe(true);
+  });
+
+  test.each(SIGNAL_TRANSPORTS)(
+    "another tab's session change before the application listens closes the early read (%s)",
+    async (transport) => {
+      const tabs = otherTabs(transport);
+      runDocumentScript({ tabs });
+      const early = pendingRead();
+
+      tabs.signalSessionChange();
+
+      expect(pendingRead()).toBeUndefined();
+      expect(early?.controller.signal.aborted).toBe(true);
+      expect(tabs.listening()).toBe(false);
+      expect((await fetchSession())?.user.id).toBe(SESSION.user.id);
+      expect(sent).toHaveLength(2);
+    },
+  );
+
+  test("the script listens on the application's session channel until the read is taken", async () => {
+    const tabs = otherTabs("channel");
+    runDocumentScript({ tabs });
+
+    expect(tabs.channels).toEqual([SESSION_CHANNEL_NAME]);
+    expect(tabs.listening()).toBe(true);
+    await fetchSession();
+    expect(tabs.listening()).toBe(false);
   });
 
   test("public documents and a cross-origin auth API start no read", () => {

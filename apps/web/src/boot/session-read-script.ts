@@ -4,6 +4,10 @@
  * client's module graph never carries the script text.
  */
 import { AUTH_REQUEST_TIMEOUT_MS, sessionReadUrl } from "@/boot-prefetch";
+import {
+  SESSION_CHANNEL_NAME,
+  SESSION_SIGNAL_KEY,
+} from "@/lib/account/session-signal";
 import { sameOriginAuthBaseUrl } from "@/lib/api-origins";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
 
@@ -27,6 +31,8 @@ export const bootSessionScriptProps = ({
   "data-session-url": sessionUrl,
   "data-accept-language": acceptLanguage,
   "data-timeout-ms": AUTH_REQUEST_TIMEOUT_MS,
+  "data-session-channel": SESSION_CHANNEL_NAME,
+  "data-session-signal-key": SESSION_SIGNAL_KEY,
 });
 
 type DocumentBootSessionOptions = {
