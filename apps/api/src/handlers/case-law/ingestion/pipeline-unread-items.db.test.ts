@@ -39,6 +39,10 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import type { SourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { ZipArchive } from "@stll/docx-core/zip";
 import {
+  NO_FAILURE_RUN,
+  stepFailureRun,
+} from "@stll/legal-atlas/failure-backoff";
+import {
   CYCLE_HALT_REASON,
   INGESTION_STOP_KIND,
 } from "@stll/legal-atlas/ingestion-cycle";
@@ -5057,7 +5061,7 @@ describe("a listed item whose read stays unavailable", () => {
   /** A KIO publisher answering the recorded pages, with a detail page per id. */
   const kioPublisher = async (
     detailOf: (id: string, recorded: string) => string,
-    contentOf: (id: string) => string | null,
+    contentOf: (id: string) => string | Response | null,
   ) => {
     const listing = await fixtureText("pl-kio-listing-2025-09-01-p1.html");
     const detail = await fixtureText("pl-kio-detail-30308.html");
@@ -5072,10 +5076,8 @@ describe("a listed item whose read stays unavailable", () => {
           return new Response(detailOf(id, detail));
         }
         if (url.pathname.startsWith("/Home/ContentHtml/")) {
-          const content = contentOf(id);
-          return content === null
-            ? new Response(null, { status: 404 })
-            : new Response(content);
+          const content = contentOf(id) ?? new Response(null, { status: 404 });
+          return content instanceof Response ? content : new Response(content);
         }
         return new Response(null, { status: 404 });
       }),
@@ -5147,6 +5149,63 @@ describe("a listed item whose read stays unavailable", () => {
           unusable && attempt === 3,
         );
       }
+    },
+  );
+
+  test.each([
+    {
+      canary: "is not read in full",
+      canaryDocument: () => UNAVAILABLE_DOCUMENT,
+      // The canary names no stop of its own, so the held document's
+      // unusable answer grades every cycle and its wait climbs past a minute.
+      verdicts: [true, true, true, true, true],
+      waits: [10_000, 20_000, 40_000, 80_000, 160_000],
+    },
+    {
+      canary: "is refused",
+      canaryDocument: () => new Response(null, { status: 403 }),
+      // From the first canary read on, the canary's own refusal
+      // grades the cycle: a change of class never shortens the wait, and a
+      // transient stop stays within a minute.
+      verdicts: [true, true, false, false, false],
+      waits: [10_000, 20_000, 40_000, 60_000, 60_000],
+    },
+  ])(
+    "real KIO cycles held on an unusable answer whose canary $canary earn that class's wait",
+    async ({
+      canaryDocument,
+      verdicts: expectedVerdicts,
+      waits: expectedWaits,
+    }) => {
+      resetPublisherGateFixtures();
+      const cursor = "2025-09:0+0";
+      const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO, cursor);
+      // The held document's answer is unusable every time; the canary's detail
+      // is usable.
+      const rows = await kioPublisher(
+        (id, recorded) =>
+          id === "30317" ? recorded : unusableDetail(recorded),
+        (id) => (id === "30317" ? canaryDocument() : UNAVAILABLE_DOCUMENT),
+      );
+      await insertCanary({
+        sourceId,
+        documentId: "30317",
+        payload: rows[9],
+        createdAt: new Date("2025-09-03"),
+      });
+      const verdicts: boolean[] = [];
+      const waits: number[] = [];
+      let run = NO_FAILURE_RUN;
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        const held = await runSourceCycle(sourceId);
+        expect(held).toMatchObject({ nextCursor: cursor, outcome: "failed" });
+        verdicts.push(isUnusableAnswer(verdictOf(held)));
+        const step = stepFailureRun(run, { unusableAnswer: verdictOf(held) });
+        run = step.run;
+        waits.push(step.delayMs);
+      }
+      expect(verdicts).toEqual([...expectedVerdicts]);
+      expect(waits).toEqual([...expectedWaits]);
     },
   );
 

@@ -207,6 +207,23 @@ describe("model catalog newer-generation guard", () => {
     ).toEqual([]);
   });
 
+  test("an OpenAI healthcare-tuned variant passes as a known non-family id", () => {
+    const upstreamIds = emptyProviderMap();
+    upstreamIds.openai.push("gpt-6-astra-healthcare", "gpt-6-astra-finance");
+    const offered = emptyProviderMap();
+    offered.openai.push("gpt-6-astra");
+
+    expect(
+      findNewerGenerationModels({ upstreamIds, offered, asOf: "2026-12-05" }),
+    ).toEqual([
+      {
+        type: "unparseable",
+        provider: "openai",
+        modelId: "gpt-6-astra-finance",
+      },
+    ]);
+  });
+
   test("a Mistral point release of an offered generation passes", () => {
     const upstreamIds = emptyProviderMap();
     upstreamIds.mistral.push("mistral-large-4-0-8");
