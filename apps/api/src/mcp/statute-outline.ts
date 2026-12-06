@@ -2,14 +2,14 @@ import type { Block } from "@stll/legal-ast/document-ast";
 import { annexDesignator } from "@stll/legal-ast/statute-anchor-scheme";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 
-export type StatuteOutlineHeading = {
+type StatuteOutlineHeading = {
   anchorId: string;
   level: number;
   text: string;
 };
 
 /** Headings a bounded outline left out, by kind. */
-export type StatuteOutlineOmitted = {
+type StatuteOutlineOmitted = {
   /** Headings that enclose other headings: parts, titles, chapters. */
   divisions: number;
   /** Headings that enclose none: sections, articles, annexes. */
