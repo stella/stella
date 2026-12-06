@@ -1186,6 +1186,74 @@ for (const role of CHAT_THREAD_PARTICIPANT_ROLES) {
   });
 }
 
+const KEPT_IMAGE = "smlouva-podpis.png";
+const KEPT_DOCUMENT = "kupni-smlouva.pdf";
+
+/** The kept rewrite, its original message made of `parts`. */
+const keptRewriteOf = (parts: readonly Record<string, unknown>[]) => ({
+  ...keptRewrite,
+  replaced: {
+    ...keptRewrite.replaced,
+    message: { ...keptRewrite.replaced.message, parts },
+  },
+});
+
+const ORIGINALS_WITH_FILES = [
+  {
+    name: "an image alone",
+    parts: [
+      {
+        type: "image",
+        source: {
+          type: "url",
+          value: "stella://file::file_kept_image",
+          mimeType: "image/png",
+        },
+        metadata: { filename: KEPT_IMAGE },
+      },
+    ],
+    shows: async (ui: Awaited<ReturnType<typeof openThreadPage>>) => {
+      expect(await ui.findByAltText(KEPT_IMAGE)).toBeDefined();
+    },
+  },
+  {
+    name: "a document beside its text",
+    parts: [
+      {
+        type: "document",
+        source: {
+          type: "url",
+          value: "stella://file::file_kept_document",
+          mimeType: "application/pdf",
+        },
+        metadata: { filename: KEPT_DOCUMENT },
+      },
+      { type: "text", content: ORIGINAL_QUESTION },
+    ],
+    shows: async (ui: Awaited<ReturnType<typeof openThreadPage>>) => {
+      expect(await ui.findByText(ORIGINAL_QUESTION)).toBeDefined();
+      expect(await ui.findByText(KEPT_DOCUMENT)).toBeDefined();
+    },
+  },
+] as const;
+
+for (const original of ORIGINALS_WITH_FILES) {
+  test(`an original message shows its files as the chat did: ${original.name}`, async () => {
+    serveSavedBuilder({
+      thread: editedByCoworker("cowork"),
+      rewrite: keptRewriteOf(original.parts),
+    });
+    const ui = await openThreadPage(createClient());
+    await ui.findByText(ANSWER);
+
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.chat.share.seeOriginalMessage }),
+    );
+    await original.shows(ui);
+    testing.cleanup();
+  });
+}
+
 test("a co-worker's message on its way names them, and their composer keeps its placeholder", async () => {
   serveSavedBuilder({ thread: coworkThread() });
   draftPrompt("Which consents are still missing?");

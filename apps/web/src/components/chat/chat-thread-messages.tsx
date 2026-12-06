@@ -932,12 +932,7 @@ const StickyUserTurn = ({
     messages,
     headerIndex,
   );
-  const fileParts: UserAttachmentPart[] = [];
-  for (const part of headerMessage.parts) {
-    if (isChatAttachmentPart(part) || isChatPastedTextPart(part)) {
-      fileParts.push(part);
-    }
-  }
+  const fileParts = userAttachmentParts(headerMessage.parts);
   // A file-only turn (attachments, no visible text) would pin as an empty
   // bubble once stuck, because the full attachments row hides while stuck and
   // there is no text clamp to fall back on. Keep a compact count chip in that
@@ -1302,7 +1297,10 @@ const IMAGE_MEDIA_TYPES = Object.freeze([
   "image/gif",
 ]);
 
-const isChatAttachmentPart = (part: ChatPart): part is ChatAttachmentPart =>
+/** A part of a transcript message, or of an original a rewrite kept. */
+type DrawnPart = ChatPart | KeptMessage["parts"][number];
+
+const isChatAttachmentPart = (part: DrawnPart): part is ChatAttachmentPart =>
   part.type === "image" || part.type === "document";
 
 const getAttachmentUrl = (part: ChatAttachmentPart): string =>
@@ -1350,6 +1348,15 @@ const downloadDataAttachment = ({
 };
 
 type UserAttachmentPart = ChatAttachmentPart | ChatPastedTextPart;
+
+/** What the transcript draws above a member's text: files and pasted texts. */
+const userAttachmentParts = (
+  parts: readonly DrawnPart[],
+): UserAttachmentPart[] =>
+  parts.filter(
+    (part): part is UserAttachmentPart =>
+      isChatAttachmentPart(part) || isChatPastedTextPart(part),
+  );
 
 const MessageAttachments = ({
   parts,
@@ -2510,22 +2517,34 @@ const UserMessageBody = ({
 );
 
 /**
- * A kept message as it stood before a rewrite, by its text: a member's as
- * the transcript writes one (mentions as chips), an answer as written.
+ * A kept message as it stood before a rewrite, as the transcript draws it:
+ * a member's with its attachments and pasted texts above its text (mentions
+ * as chips), an answer as written with the files it carried.
  */
 const keptMessageRenderer = (message: KeptMessage): ReactNode => {
   const texts = message.parts.flatMap((part) =>
-    part.type === "text" && "content" in part && part.content.trim() !== ""
+    part.type === "text" &&
+    !isChatPastedTextPart(part) &&
+    part.content.trim() !== ""
       ? [part.content]
       : [],
   );
+  const text = texts.join("\n\n");
   return message.role === "user" ? (
-    <UserMessageText
-      restorationPairs={[]}
-      text={normalizeUserMessageTextForDisplay(texts.join("\n\n"))}
-    />
+    <div className="flex flex-col gap-1.5">
+      <MessageAttachments parts={userAttachmentParts(message.parts)} />
+      {text !== "" && (
+        <UserMessageText
+          restorationPairs={[]}
+          text={normalizeUserMessageTextForDisplay(text)}
+        />
+      )}
+    </div>
   ) : (
-    <p className="text-sm whitespace-pre-wrap">{texts.join("\n\n")}</p>
+    <div className="flex flex-col gap-1.5">
+      {text !== "" && <p className="text-sm whitespace-pre-wrap">{text}</p>}
+      <MessageAttachments parts={message.parts.filter(isChatAttachmentPart)} />
+    </div>
   );
 };
 
@@ -2674,16 +2693,7 @@ const TextMessageParts = ({
   index,
 }: TextMessagePartsProps) => (
   <>
-    {(() => {
-      const fileParts: UserAttachmentPart[] = [];
-      for (const part of message.parts) {
-        if (isChatAttachmentPart(part) || isChatPastedTextPart(part)) {
-          fileParts.push(part);
-        }
-      }
-
-      return <MessageAttachments parts={fileParts} />;
-    })()}
+    <MessageAttachments parts={userAttachmentParts(message.parts)} />
     {message.parts.map((part, partIndex) =>
       part.type === "text" && !isChatPastedTextPart(part) ? (
         <UserMessageText
