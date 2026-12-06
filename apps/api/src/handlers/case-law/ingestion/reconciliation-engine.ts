@@ -114,6 +114,7 @@ import {
   extendPublisherRefusalHold,
   isPublisherRefusalHeld,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
+import { initialReconciliationFailures } from "@/api/handlers/case-law/ingestion/reconciliation-internal-failures";
 import type {
   FailedSliceCandidate,
   LedgerSlice,
@@ -238,6 +239,8 @@ import { isRecord } from "@/api/lib/type-guards";
 
 /** Parked items rebuilt in one unit; each costs a publisher fetch. */
 const PARKED_RETRY_BATCH = 25;
+/** Initial listing items checked for a shared internal failure. */
+const REPEATED_INTERNAL_FAILURE_SAMPLE_SIZE = 25;
 /**
  * Decisions ingested per slice walk unless the unit says otherwise. A slice
  * the source barely stored can be missing hundreds; the cap keeps one unit
@@ -1543,6 +1546,7 @@ type IngestItemOptions = {
   signal: AbortSignal;
   isolatedPart?: CanaryPublisherPart | undefined;
   turn: ReconciliationTurn;
+  observeFailureInSample?: ((error: unknown) => void) | undefined;
 };
 
 const beforeReconciliationMark = async (
@@ -1830,6 +1834,7 @@ const failListedItem = async (options: IngestItemOptions, error: unknown) => {
     identityKey: item.identityKey,
     error,
   });
+  options.observeFailureInSample?.(error);
   if (failureDisposition !== "hold") {
     await parkListedItem(options, errorTag(error));
   }
@@ -2804,6 +2809,9 @@ const applyVerifiedListingItems = async ({
   walk: ReconciliationWalk | undefined;
   wholeSource: SourceReconciliation["wholeSource"];
 }): Promise<Result<"worked" | "yielded", unknown>> => {
+  const sample = initialReconciliationFailures(
+    REPEATED_INTERNAL_FAILURE_SAMPLE_SIZE,
+  );
   for (const [index, item] of fillable.entries()) {
     signal.throwIfAborted();
     if (index > 0) {
@@ -2850,6 +2858,7 @@ const applyVerifiedListingItems = async ({
       listingObservedAt,
       wholeSource,
       walk,
+      observeFailureInSample: sample.observe,
     });
     // Out of the day's requests, or held after a publisher refusal: what is
     // left is owed exactly as when the clock runs out.
@@ -2863,6 +2872,10 @@ const applyVerifiedListingItems = async ({
     if (fetched.value === "spent" || fetched.value === true) {
       summary.deferred += fillable.length - index;
       break;
+    }
+    const stop = sample.completeItem();
+    if (stop !== undefined) {
+      return Result.err(stop);
     }
     turn.progress("item");
   }
