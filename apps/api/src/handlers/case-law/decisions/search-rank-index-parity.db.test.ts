@@ -207,6 +207,7 @@ beforeAll(async () => {
         rankingSignals: signals.get(id) ?? panic("No signals for a fixture"),
         vacatedFrom: null,
         caseNumber: `${String(index + 1)} Cdo 1/2026`,
+        identifiersOmitted: 0,
         identifiers: [],
         court: fixture.court,
         courtId: null,

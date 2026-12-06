@@ -16,6 +16,7 @@ import { runDecisionIdentifierBackfill } from "@/api/handlers/case-law/ingestion
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -83,7 +84,7 @@ beforeAll(async () => {
       id: respelledCitation,
       citingDecisionId: citingId,
       citationText: "I. ÚS 3622/10",
-      citationKey: citationKeyOf("I. ÚS 3622/10"),
+      citationKey: citationFixtureKeyOf("I. ÚS 3622/10"),
       citedDecisionId: respelledHolder,
       resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
       resolutionAttemptedAt: attemptedAt,
@@ -92,7 +93,7 @@ beforeAll(async () => {
       id: unidentifiedCitation,
       citingDecisionId: citingId,
       citationText: "IV. ÚS 137/05",
-      citationKey: citationKeyOf("IV. ÚS 137/05"),
+      citationKey: citationFixtureKeyOf("IV. ÚS 137/05"),
       citedDecisionId: unidentifiedHolder,
       resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
       resolutionAttemptedAt: attemptedAt,
@@ -101,7 +102,7 @@ beforeAll(async () => {
       id: aliasCitation,
       citingDecisionId: citingId,
       citationText: "II. ÚS 7/18",
-      citationKey: citationKeyOf("II. ÚS 7/18"),
+      citationKey: citationFixtureKeyOf("II. ÚS 7/18"),
       resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
       resolutionAttemptedAt: attemptedAt,
     },
