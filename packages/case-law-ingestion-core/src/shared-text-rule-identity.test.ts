@@ -196,7 +196,7 @@ const baselineOutput = (input: string) => {
   return versionOneRtfSyntax.test(text) ? { refusal: "rtf-syntax" } : { text };
 };
 
-test("the stored candidate predicate covers v1 and v2 rule disagreements", () => {
+test("the stored candidate predicate covers both directions of RTF rule disagreement", () => {
   const currentOutput = (input: string) => {
     const result = toPlainText(input);
     return result.isOk()

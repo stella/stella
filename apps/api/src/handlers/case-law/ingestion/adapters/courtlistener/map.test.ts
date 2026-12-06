@@ -383,7 +383,7 @@ describe("complete CourtListener import mapping", () => {
       reparseStoredRaw({
         ...row,
         raw: new TextEncoder().encode(plan.sourceRaw),
-        contentType: plan.sourceRawContentType ?? null,
+        contentType: plan.sourceRawContentType,
       }),
     ).toMatchObject({
       type: "rejected",

@@ -4011,6 +4011,7 @@ if (!databaseUrl || !enabled) {
               sql.raw(`CREATE ROLE ${ownerRole} NOLOGIN NOSUPERUSER NOBYPASSRLS;
               GRANT ${ownerRole} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
               GRANT SELECT ON public.case_law_sources, public.case_law_decisions, public.case_law_replay_batches, public.case_law_replay_blocked TO ${ownerRole};
+              GRANT SELECT ON public.case_law_ingestion_failure_evidence TO ${ownerRole};
               CREATE SCHEMA ${fixtureSchema} AUTHORIZATION ${ownerRole};
               SET LOCAL ROLE ${ownerRole};
               SET LOCAL search_path TO ${fixtureSchema}, public;
@@ -4018,6 +4019,7 @@ if (!databaseUrl || !enabled) {
               CREATE TABLE case_law_decisions (LIKE public.case_law_decisions INCLUDING ALL);
               CREATE TABLE case_law_replay_batches (LIKE public.case_law_replay_batches INCLUDING ALL);
               CREATE TABLE case_law_replay_blocked (LIKE public.case_law_replay_blocked INCLUDING ALL);
+              CREATE TABLE case_law_ingestion_failure_evidence (LIKE public.case_law_ingestion_failure_evidence INCLUDING ALL);
               CREATE INDEX case_law_replay_blocked_source_version_idx ON case_law_replay_blocked (source_id, parser_version_to, decision_id)`),
             );
             const posture = await tx.execute<{

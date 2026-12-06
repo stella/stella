@@ -1515,14 +1515,19 @@ const advanceSharedRuleMetadata = async (
     verdict,
     now,
     target,
+    budgetAvailable,
   }: ReserveBatchOptions & {
     now: number;
     target: SharedTextRuleVersionVector;
+    budgetAvailable: boolean;
   },
 ): Promise<BackgroundReplayReservation> => {
   const row = (await sharedRuleMetadataRows(tx, source.id, target)).at(0);
   if (!row) {
     return { type: "empty" };
+  }
+  if (!budgetAvailable) {
+    return { type: "budget-exhausted" };
   }
   await lockCaseLawDecisionRows({ tx, decisionIds: [row.id] });
   const id = `${replayGeneration(source)}:${row.id}:rule-metadata`;
@@ -1646,15 +1651,13 @@ const reserveBatch = async (
       if (targetSharedTextRuleEpoch === SHARED_TEXT_RULE_BASELINE_EPOCH) {
         return { type: "empty" } as const;
       }
-      if (usage >= source.dailyBudget) {
-        return { type: "budget-exhausted" } as const;
-      }
       return await advanceSharedRuleMetadata(tx, {
         source,
         utcDay,
         verdict,
         now: now(),
         target: targetSharedTextRuleVersions,
+        budgetAvailable: usage < source.dailyBudget,
       });
     }
     const id = generationBatchId(source, row);
