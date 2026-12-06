@@ -106,7 +106,10 @@ test("work on a loaded document after its parse is not charged to the publisher'
     Bun.gunzipSync(
       new Uint8Array(
         await Bun.file(
-          new URL("__fixtures__/pl-kio-content-420.html.gz", import.meta.url),
+          new URL(
+            "../../../apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/pl-kio-content-420.html.gz",
+            import.meta.url,
+          ),
         ).arrayBuffer(),
       ),
     ),

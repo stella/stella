@@ -1967,6 +1967,13 @@
     "@stll/html#test": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/api/src/**"]
     },
+    "@stll/case-law-adapters#test": {
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/pl-kio-content-420.html.gz"
+      ]
+    },
     "@stll/case-law-parsers#test": {
       "dependsOn": ["transit"],
       "inputs": [
