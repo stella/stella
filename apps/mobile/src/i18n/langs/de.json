@@ -378,7 +378,7 @@
       "notSharedWithMatter": "Dieser Chat ist nicht mehr mit seiner Akte geteilt.",
       "ownerOnly": "Nur die Person, der dieser Chat gehört, kann das tun.",
       "scopeLocked": "Diese Nachricht würde Akten einbeziehen, die jemand in diesem Chat nicht öffnen kann. Bitten Sie die Person, der der Chat gehört, diese Person zu entfernen, oder arbeiten Sie in Ihrem eigenen Chat weiter.",
-      "scopeLockedMatters": "Nicht alle in diesem Chat können {matters} öffnen. Bitten Sie die Person, der der Chat gehört, wer sie nicht öffnen kann, aus dem Chat zu entfernen, oder arbeiten Sie in Ihrem eigenen Chat weiter.",
+      "scopeLockedMatters": "Nicht alle in diesem Chat können {matters} öffnen. Bitten Sie die Person, der der Chat gehört, diejenigen aus dem Chat zu entfernen, die sie nicht öffnen können, oder arbeiten Sie in Ihrem eigenen Chat weiter.",
       "senderFull": "In diesem Chat warten bereits so viele Ihrer Nachrichten, wie eine Person einreihen kann. Warten Sie, bis einige gesendet sind.",
       "threadHasNoMatter": "Dieser Chat gehört zu keiner Akte und kann daher nicht mit einer Akte geteilt werden. Teilen Sie ihn stattdessen mit einzelnen Personen.",
       "turnRunning": "In diesem Chat läuft noch eine Antwort. Teilen Sie ihn, sobald sie fertig ist.",

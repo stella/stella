@@ -20,7 +20,7 @@ import {
   type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
-import { useMountEffect } from "@stll/ui/effects";
+import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { Text } from "@stll/ui/text";
 
 import { useOpenThread } from "@/components/open-thread";
@@ -65,9 +65,13 @@ export const useThreadSeat = ({
     ((userId: string) => ChatThreadPerson | undefined) | undefined;
   /** The signed-in member as this chat names them, once known. */
   readonly self: ChatThreadPerson | undefined;
+  /**
+   * Takes the thread's latest read; true when it was shared or private and
+   * no longer is, so every loaded page names its authors anew.
+   */
   readonly read: (
     page: Pick<ChatMessagesPage, "access" | "authorship">,
-  ) => void;
+  ) => boolean;
   /** Learns who an older page names; the seat itself stays as it was. */
   readonly readOlder: (authorship: ChatMessagesPage["authorship"]) => void;
 } => {
@@ -122,8 +126,12 @@ export const useThreadSeat = ({
         authorOf: entry?.author ?? null,
         viewerUserId,
       }),
+    // An older page only adds people: those a later read named stay as
+    // that read named them.
     readOlder: (older) => {
-      setNamed((known) => namedPeople(known, older));
+      setNamed(
+        (known) => new Map([...namedPeople(new Map(), older), ...known]),
+      );
     },
     read: (page) => {
       setPage({ access: page.access, authorship: page.authorship });
@@ -131,8 +139,22 @@ export const useThreadSeat = ({
       if (page.authorship.type === "shared") {
         readMembers();
       }
+      return (page.authorship.type === "shared") !== shared;
     },
   };
+};
+
+/**
+ * Orders reads that overlap: each started read gets a check that answers
+ * whether it is still the newest, so an overtaken read shows nothing.
+ */
+export const useNewestRead = (): (() => () => boolean) => {
+  const newest = useRef(0);
+  return useLatestCallback(() => {
+    newest.current += 1;
+    const mine = newest.current;
+    return () => mine === newest.current;
+  });
 };
 
 /**

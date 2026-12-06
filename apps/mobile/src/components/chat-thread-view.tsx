@@ -37,6 +37,7 @@ import {
   ChatThreadViewOnlyFooter,
   ContinueInOwnChatButton,
   scopeLockedFor,
+  useNewestRead,
   useThreadSeat,
 } from "@/components/chat-thread-reader";
 import {
@@ -345,6 +346,7 @@ const ThreadMessages = ({
   const [retry, setRetry] = useState(firstPage.retry);
   const [inputNotice, setInputNotice] = useState<InputNotice>();
   const composer = useRef<ChatComposerHandle>(null);
+  const startRead = useNewestRead();
   const turn = useChatTurn({
     activeTurnId: firstPage.activeTurnId,
     activeTurnSteering: firstPage.activeTurnSteering,
@@ -410,6 +412,7 @@ const ThreadMessages = ({
    * be read (a lost sign-in ends the session).
    */
   const showStoredThread = async () => {
+    const newest = startRead();
     const latest = await readChatThread({ fetch, matterId, source, threadId });
     if (Result.isError(latest)) {
       if (latest.error._tag === "SignedOutError") {
@@ -417,8 +420,14 @@ const ThreadMessages = ({
       }
       return null;
     }
+    if (!newest()) {
+      return latest.value;
+    }
+    if (readSeat(latest.value)) {
+      onReload();
+      return latest.value;
+    }
     showLatest(latest.value);
-    readSeat(latest.value);
     setAnonymized(latest.value.usedAnonymization);
     setLocalRunTarget(latest.value.localRunTarget);
     setPending(latest.value.pendingInput);
@@ -426,7 +435,6 @@ const ThreadMessages = ({
     turn.steeringFromPage(latest.value.activeTurnSteering);
     return latest.value;
   };
-  // Shared or no longer: the thread says so as soon as its owner changes it.
   useChangeListener(["chatShares"], () => {
     void showStoredThread();
   });
