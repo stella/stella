@@ -66,7 +66,26 @@ const ENVIRONMENT_HOST_MODULES = new Set(["node:process", "process", "bun"]);
 // modules that build configuration rather than a list of their names.
 const CONFIG_BUILDER_MODULE = "@t3-oss/env-core";
 const CONFIG_BUILDER = "createEnv";
-const MODULE_FILE_SUFFIXES = [".ts", ".tsx", "/index.ts"];
+const SOURCE_EXTENSIONS = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+];
+const MODULE_FILE_SUFFIXES = SOURCE_EXTENSIONS.flatMap((extension) => [
+  extension,
+  `/index${extension}`,
+]);
+// Module identities keep every extension but a source one, so these name
+// data, styles and assets, never a module that builds configuration.
+const NON_SOURCE_EXTENSION =
+  /\.(?:json|jsonc|css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|wasm|txt|md|html|xml|ya?ml|toml|woff2?|ttf|otf|node)$/u;
+/** A candidate path that names nothing: no such file, or a file in its way. */
+const MISSING_PATH_CODES = new Set(["ENOENT", "ENOTDIR"]);
 // A persistent lint process sees files change: an entry holds while the
 // file's size and modification time do.
 const configExportsByFile = new Map<
@@ -147,16 +166,28 @@ const NO_EXPORTS: ReadonlySet<string> = new Set();
  * file inside the repository can be one; nothing outside it is read.
  */
 export const configExportsOf = (moduleId: string): ReadonlySet<string> => {
+  if (moduleId.includes("?") || NON_SOURCE_EXTENSION.test(moduleId)) {
+    return NO_EXPORTS;
+  }
   for (const suffix of MODULE_FILE_SUFFIXES) {
     const file = path.resolve(REPO_ROOT, `${moduleId}${suffix}`);
     if (!isPathStrictlyInside(REPO_ROOT, file)) {
       return NO_EXPORTS;
     }
-    const stats = Result.try(() => statSync(file, { throwIfNoEntry: false }));
+    const stats = Result.try(() => statSync(file));
     if (Result.isError(stats)) {
+      const { cause } = stats.error;
+      if (
+        cause instanceof Error &&
+        "code" in cause &&
+        typeof cause.code === "string" &&
+        MISSING_PATH_CODES.has(cause.code)
+      ) {
+        continue;
+      }
       return panic(`Cannot stat ${file} to resolve ${moduleId}`, stats.error);
     }
-    if (stats.value?.isFile() !== true) {
+    if (!stats.value.isFile()) {
       continue;
     }
     const { size, mtimeMs } = stats.value;

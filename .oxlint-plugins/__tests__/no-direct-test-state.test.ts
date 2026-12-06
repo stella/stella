@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -290,6 +291,27 @@ describe(RULE, () => {
       expect(() =>
         configExportsOf(repoRelativePath(REPO_ROOT, broken).slice(0, -3)),
       ).toThrow(`Cannot parse ${broken}`);
+    });
+  });
+
+  test("resolves only source modules and treats a missing candidate as no match", async () => {
+    await withDirectory(import.meta.dirname, async (directory) => {
+      const indexed = path.join(directory, "indexed");
+      mkdirSync(indexed);
+      writeFileSync(path.join(indexed, "index.ts"), CONFIG_MODULE_SOURCE);
+      writeFileSync(path.join(directory, "data.json"), "{}\n");
+      writeFileSync(path.join(directory, "styles.css"), "a {}\n");
+      const source = [
+        `import data from "${path.join(directory, "data.json")}";`,
+        `import styles from "${path.join(directory, "styles.css")}";`,
+        `import { settings } from "${indexed}";`,
+        `import { absent } from "${path.join(directory, "absent")}";`,
+        "data.A = 1;",
+        "styles.A = 1;",
+        "settings.A = 1;",
+        "absent.A = 1;",
+      ].join("\n");
+      expect(await lint(source)).toEqual([7]);
     });
   });
 
