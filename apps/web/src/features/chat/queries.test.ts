@@ -40,6 +40,7 @@ import {
 import {
   __resetChatRequestStateForTests,
   acquireChatRuntime,
+  showReadChatMessages,
 } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import {
@@ -139,7 +140,7 @@ test("retains answer revisions when hydrating and refreshing the live runtime", 
     revision: 1,
     edited: true,
   } as const satisfies PersistedChatMessage;
-  runtime.setMessages([editedAnswer]);
+  showReadChatMessages(runtime, [editedAnswer], nextChatThreadTick());
   expect(runtime.getSnapshot().messages).toEqual([editedAnswer]);
   runtime.leave();
 });

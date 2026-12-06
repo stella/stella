@@ -355,14 +355,6 @@ export type ChatRuntime = ChatActivitySession & {
   /** Answer the latest message again: a regeneration, which the server
    *  takes only for a message it stores. */
   reload: (options?: ChatSendMessageOptions) => Promise<void>;
-  /** Replace the shown messages. A write the server stored, shown without
-   *  reading the thread again, goes through `showSavedChatMessages`, so an
-   *  older thread read never takes it off the page. */
-  setMessages: (messages: PersistedChatMessage[]) => void;
-  /** Show the thread as the server stores it, after a request the server did
-   *  not accept: its messages replace the page's, and the request's error
-   *  leaves with the turn it described. */
-  showStoredMessages: (messages: PersistedChatMessage[]) => void;
   /** Resolves once the message is appended, without waiting for its stream. */
   startRouteHandoffMessage: (
     message: ChatRouteHandoffMessage,
@@ -404,6 +396,34 @@ export const sendThreadChatMessage = async (
 
   await sendMessage(message, options);
 };
+
+/**
+ * How the page replaces a runtime's shown messages. Held by the chat runtime
+ * registry alone (ownership row `chat-runtime-shown-messages`): it decides
+ * what each replacement means for the thread reads that may still rebuild
+ * the runtime, so the page reaches these only through the registry's
+ * `show*ChatMessages` functions.
+ */
+type ChatRuntimeMessageWriter = {
+  /** Replace the shown messages. */
+  show: (messages: PersistedChatMessage[]) => void;
+  /** Show the thread as the server stores it, after a request the server did
+   *  not accept: its messages replace the page's, and the request's error
+   *  leaves with the turn it described. */
+  showStored: (messages: PersistedChatMessage[]) => void;
+};
+
+const messageWriterByRuntime = new WeakMap<
+  ChatRuntime,
+  ChatRuntimeMessageWriter
+>();
+
+/** The message writer of `runtime`; only the registry may hold it. */
+export const chatRuntimeMessageWriter = (
+  runtime: ChatRuntime,
+): ChatRuntimeMessageWriter =>
+  messageWriterByRuntime.get(runtime) ??
+  panic("Missing message writer for chat runtime");
 
 /**
  * What the server answered a sent message, as soon as it answered: it
@@ -2206,8 +2226,6 @@ export const createChatRuntime = ({
         },
       });
     },
-    setMessages: showMessages,
-    showStoredMessages,
     startRouteHandoffMessage: async (message, options) => {
       const answer = listenForSendAcceptance();
       const started = startClientSend(message, options);
@@ -2302,6 +2320,10 @@ export const createChatRuntime = ({
     },
   } satisfies ChatRuntime;
 
+  messageWriterByRuntime.set(runtime, {
+    show: showMessages,
+    showStored: showStoredMessages,
+  });
   threadSendMessageByRuntime.set(runtime, sendThreadMessage);
   threadQueuedSendByRuntime.set(runtime, (message, options) => {
     const {

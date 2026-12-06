@@ -22,6 +22,7 @@ import type {
   ChatThreadOptionsContext,
 } from "./chat-query-contract";
 import {
+  chatRuntimeMessageWriter,
   createChatRuntime,
   resetChatRequestStateForTests,
 } from "./chat-runtime";
@@ -135,18 +136,28 @@ const seedSignalsEqual = (
   left.threadRevision === right.threadRevision;
 
 /**
- * The latest point each registered runtime is known to hold the thread as
- * stored: the read it was built from, then each stored write the page showed
- * on it without reading the thread again (`showSavedChatMessages`).
+ * The latest point each runtime is known to hold the thread as stored: the
+ * read it was built from, then each stored state the page showed on it
+ * without rebuilding it (`showSavedChatMessages`, `showReadChatMessages`,
+ * `showStoredChatThread`). Nothing else replaces a runtime's messages: the
+ * writer is the registry's alone (`chatRuntimeMessageWriter`).
  */
 const runtimesKnownAt = new WeakMap<ChatRuntime, ChatThreadTick>();
 
+/** The runtime holds the thread as stored at `at`, or later. */
+const learnedAt = (runtime: ChatRuntime, at: ChatThreadTick): void => {
+  const known = runtimesKnownAt.get(runtime);
+  if (known === undefined || at > known) {
+    runtimesKnownAt.set(runtime, at);
+  }
+};
+
 /**
  * Whether a thread read tells `entry`'s runtime something it does not hold:
- * it differs from the read the runtime was built from (the seed) and set out
- * after the runtime last learned of the thread. A read that set out before
- * that may lack what the runtime shows, so it never rebuilds or replaces it,
- * and the seed never moves to it; the next read decides.
+ * it differs from the read the runtime was built from (the seed) and did not
+ * set out before the runtime last learned of the thread. A read that set out
+ * before that may lack what the runtime shows, so it never rebuilds or
+ * replaces it, and the seed never moves to it; the next read decides.
  */
 const isNewerThreadRead = ({
   data,
@@ -158,7 +169,7 @@ const isNewerThreadRead = ({
   seed: ChatRuntimeSeedSignal;
 }): boolean =>
   !seedSignalsEqual(entry.seed, seed) &&
-  data.readAt >
+  data.readAt >=
     (runtimesKnownAt.get(entry.runtime) ??
       panic("A registered chat runtime has no known thread read"));
 
@@ -404,11 +415,13 @@ export const showStoredChatThread = async (
 ): Promise<void> => {
   const read = storedThreadReaders.get(runtime);
   const stored = read === undefined ? undefined : await Result.tryPromise(read);
+  const writer = chatRuntimeMessageWriter(runtime);
   if (stored === undefined || Result.isError(stored)) {
-    runtime.setMessages(fallback);
+    writer.show(fallback);
     return;
   }
-  runtime.showStoredMessages(stored.value.messages);
+  writer.showStored(stored.value.messages);
+  learnedAt(runtime, stored.value.readAt);
 };
 
 /**
@@ -422,8 +435,57 @@ export const showSavedChatMessages = (
   runtime: ChatRuntime,
   messages: PersistedChatMessage[],
 ): void => {
-  runtime.setMessages(messages);
-  runtimesKnownAt.set(runtime, nextChatThreadTick());
+  chatRuntimeMessageWriter(runtime).show(messages);
+  learnedAt(runtime, nextChatThreadTick());
+};
+
+/**
+ * Show on `runtime` messages the page read from the server outside a thread
+ * read, by a request that set out at `readAt` (`nextChatThreadTick`, taken
+ * before the request): an answer read again after its edit. A thread read
+ * that set out before that request may hold an older version, so it never
+ * rebuilds this runtime from what it read.
+ */
+export const showReadChatMessages = (
+  runtime: ChatRuntime,
+  messages: PersistedChatMessage[],
+  readAt: ChatThreadTick,
+): void => {
+  chatRuntimeMessageWriter(runtime).show(messages);
+  learnedAt(runtime, readAt);
+};
+
+/**
+ * Show `older`, a page of the thread's history before what `runtime` shows,
+ * above its messages. It tells nothing about the thread's current state: no
+ * thread read holds an older page, and a rebuild from any newer read starts
+ * paging again from the latest one. So it leaves the runtime's known point as
+ * it was, and a newer thread read still rebuilds it.
+ */
+export const showOlderChatMessages = (
+  runtime: ChatRuntime,
+  older: PersistedChatMessage[],
+): void => {
+  chatRuntimeMessageWriter(runtime).show([
+    ...older,
+    ...runtime.getSnapshot().messages,
+  ]);
+};
+
+/**
+ * Show messages the page derived from what `runtime` shows and the server
+ * does not store: the transcript rewound before a replay, a draft the page
+ * gave up settling. They are nothing a thread read could hold, so they leave
+ * the runtime's known point as it was; the turn that follows them, or the
+ * next thread read, puts the stored thread back.
+ */
+export const showLocalChatMessages = (
+  runtime: ChatRuntime,
+  derive: (shown: PersistedChatMessage[]) => PersistedChatMessage[],
+): void => {
+  chatRuntimeMessageWriter(runtime).show(
+    derive(runtime.getSnapshot().messages),
+  );
 };
 
 /**
@@ -854,7 +916,7 @@ export const acquireChatRuntime = ({
     );
   }
   builtRuntimes.set(runtime, { key: registryKey, runtime });
-  runtimesKnownAt.set(runtime, data.readAt);
+  learnedAt(runtime, data.readAt);
   chatRuntimeRegistry.set(registryKey, {
     runtime,
     seed,
