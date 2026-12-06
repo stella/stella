@@ -5887,3 +5887,42 @@ export const caseLawSitemapRefreshCursor = p.pgTable(
     }),
   ],
 );
+
+/** Exact immutable ISIR objects retained under another decision's prefix. */
+export const caseLawIsirAttachmentRaw = p.pgTable(
+  "case_law_isir_attachment_raw",
+  {
+    rawKey: p.varchar("raw_key", { length: 512 }).primaryKey(),
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    sourceDocumentId: p
+      .varchar("source_document_id", { length: 512 })
+      .notNull(),
+    hostDecisionId: safeUuid<"caseLawDecision">("host_decision_id").notNull(),
+    fileMark: p.varchar("file_mark", { length: 128 }).notNull(),
+    courtCode: p.varchar("court_code", { length: 64 }),
+    settleAfter: timestamptz("settle_after").notNull(),
+    nextAttemptAt: timestamptz("next_attempt_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p
+      .index("case_law_isir_attachment_raw_proceeding_idx")
+      .on(t.sourceId, t.fileMark, t.courtCode, t.nextAttemptAt, t.rawKey),
+    p.check(
+      "case_law_isir_attachment_raw_payload_key",
+      sql`${t.rawKey} ~ ('^case-law/raw/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/documents/' || ${t.hostDecisionId}::text || '/payloads/[0-9a-f]{64}$')`,
+    ),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
+/** A bounded historical walk resumes at its last fully accounted-for key. */
+export const caseLawIsirAttachmentRawScans = p.pgTable(
+  "case_law_isir_attachment_raw_scans",
+  {
+    hostSourceId: safeUuid<"caseLawSource">("host_source_id").primaryKey(),
+    afterKey: p.varchar("after_key", { length: 512 }),
+    completedAt: timestamptz("completed_at"),
+    unresolved: p.integer().default(0).notNull(),
+  },
+  () => caseLawIngestionOnlyPolicies(),
+);

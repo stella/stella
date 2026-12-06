@@ -32,6 +32,7 @@ import {
   caseLawHeldDecisionAttachments,
   caseLawIndexJobs,
   caseLawIngestionFailureEvidence,
+  caseLawIsirAttachmentRaw,
   caseLawIsirStruckOffProceedings,
   caseLawJudges,
   caseLawPopulationCountsLive,
@@ -76,6 +77,11 @@ import {
   corpusKeys,
   deleteCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
+import { sweepIsirAttachmentRaw } from "@/api/lib/legal-search/cz-isir-attachment-raw-sweep";
+import {
+  RAW_SOURCE_FAMILY,
+  rawDocumentPayloadKey,
+} from "@/api/lib/legal-search/raw-source-storage";
 import type { RemovalCheckpoint } from "@/api/lib/legal-search/removal-reconciliation-state";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -1227,6 +1233,14 @@ if (!databaseUrl || !runPostgresTests) {
       const anotherCourt = createSafeId<"caseLawDecision">();
       const host = createSafeId<"caseLawDecision">();
       const retiredIsir = createSafeId<"caseLawDecision">();
+      const currentRawKey = rawDocumentPayloadKey(
+        {
+          family: RAW_SOURCE_FAMILY.CASE_LAW,
+          sourceId: otherSource,
+          documentId: host,
+        },
+        "e".repeat(64),
+      );
       const ids = [older, later, mirror, anotherCourt, host, retiredIsir];
       const sources = [registerSource, otherSource];
       const location = formatCorpusLocation({
@@ -1244,6 +1258,11 @@ if (!databaseUrl || !runPostgresTests) {
         [CZ_ISIR_METADATA_KEY]: proceedingMetadata(courtCode),
       });
       cleanUp(async () => {
+        await scopedDb(async (tx) => {
+          await tx
+            .delete(caseLawIsirAttachmentRaw)
+            .where(eq(caseLawIsirAttachmentRaw.sourceId, registerSource));
+        });
         await db
           .delete(caseLawDecisionAliases)
           .where(
@@ -1361,7 +1380,7 @@ if (!databaseUrl || !runPostgresTests) {
         hostDecisionId: host,
         metadata: proceedingMetadata("KSSCEUL"),
         sourceHash: "e".repeat(64),
-        sourceRawS3Key: `case-law/raw/${host}/906`,
+        sourceRawS3Key: currentRawKey,
         documentPart: { extent: "complete", keywords: [], legalSentence: null },
         matchEvidence: {
           status: "matched",
@@ -1495,7 +1514,7 @@ if (!databaseUrl || !runPostgresTests) {
                           ),
                         ),
                   ),
-                ).toEqual([{ key: `case-law/raw/${host}/906` }]);
+                ).toEqual([{ key: currentRawKey }]);
                 await czIsirAdapter.reconciliation.listSlicePage({
                   slice: "00815",
                   page: 30,
@@ -1618,8 +1637,27 @@ if (!databaseUrl || !runPostgresTests) {
           .where(eq(caseLawHeldDecisionAttachments.sourceId, registerSource)),
       ).toEqual([]);
       expect(deletedAttachmentObjects).toEqual([
-        `case-law/raw/${host}/906`,
         `case-law/raw/${host}/906-body`,
+      ]);
+      await scopedDb(async (tx) => {
+        await tx
+          .update(caseLawIsirAttachmentRaw)
+          .set({ settleAfter: cycleNow, nextAttemptAt: cycleNow })
+          .where(eq(caseLawIsirAttachmentRaw.rawKey, currentRawKey));
+      });
+      expect(
+        await sweepIsirAttachmentRaw({
+          scopedDb,
+          signal: new AbortController().signal,
+          deleteRaw: async (key) => {
+            deletedAttachmentObjects.push(key);
+            await Promise.resolve();
+          },
+        }),
+      ).toEqual({ claimed: 1, swept: 1 });
+      expect(deletedAttachmentObjects).toEqual([
+        `case-law/raw/${host}/906-body`,
+        currentRawKey,
       ]);
       expect(await parkedEvidenceIds()).toEqual(["65350048"]);
 
