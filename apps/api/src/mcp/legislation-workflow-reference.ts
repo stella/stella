@@ -154,6 +154,21 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "bars AI use of its wording, matches carry no snippet.",
   },
   {
+    title: "Check the form-specific rules before relying on one",
+    detail:
+      "Name the legal form or type of each party first (a limited " +
+      "liability company, a joint-stock company, a cooperative, a " +
+      "consumer). An act often states a general rule once and a separate " +
+      "rule per form, in different parts. For each rule you rely on, " +
+      `search the act for its defined term with ${READ_STATUTE} \`query\` ` +
+      "and use each match's `headingPath` to tell the general part from " +
+      "the part for the party's own form; read the specific provision and " +
+      "apply it where it departs from the general one. An outline with " +
+      "`outlineOmitted` set does not show every section, so search rather " +
+      "than conclude from it. Saying that no special rule exists for a " +
+      "form requires that search.",
+  },
+  {
     title: "Read the provisions you need, batched",
     detail:
       `${READ_STATUTE_PROVISIONS} with \`items\`, up to ` +
