@@ -764,7 +764,7 @@ mod tests {
 
   /// A same-user process that is not part of any managed Codex run.
   fn unrelated_process() -> std::process::Child {
-    std::process::Command::new("/bin/sleep")
+    std::process::Command::new("/bin/sleep") // kit-allow: a real process outside the grant; killed and reaped
       .arg("30")
       .spawn()
       .unwrap()

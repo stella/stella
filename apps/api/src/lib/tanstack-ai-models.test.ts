@@ -399,9 +399,6 @@ describe("TanStack text model resolution", () => {
     const originalEnv = {
       AI_PROVIDER: env.AI_PROVIDER,
       ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
-      AZURE_API_KEY: env.AZURE_API_KEY,
-      AZURE_BASE_URL: env.AZURE_BASE_URL,
-      AZURE_RESOURCE_NAME: env.AZURE_RESOURCE_NAME,
       BEDROCK_API_KEY: env.BEDROCK_API_KEY,
       GOOGLE_GENERATIVE_AI_API_KEY: env.GOOGLE_GENERATIVE_AI_API_KEY,
       HUGGINGFACE_API_KEY: env.HUGGINGFACE_API_KEY,
@@ -418,11 +415,6 @@ describe("TanStack text model resolution", () => {
       testState.setConfig("GOOGLE_GENERATIVE_AI_API_KEY", undefined);
       testState.setConfig("OPENAI_API_KEY", undefined);
       testState.setConfig("OPENROUTER_API_KEY", undefined);
-      testState.setConfig("AZURE_API_KEY", "test-azure-key");
-      testState.setConfig(
-        "AZURE_BASE_URL",
-        "https://example.openai.azure.com/openai",
-      );
       testState.setConfig("HUGGINGFACE_API_KEY", "test-hf-key");
       testState.setConfig(
         "HUGGINGFACE_BASE_URL",
