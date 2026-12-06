@@ -39,6 +39,8 @@ import {
   FAKE_PLAN,
   FAKE_PRIVATE_TEXT,
   FAKE_RESUMED_SESSION_ID,
+  FAKE_REWORDED_RESUME_REFUSAL,
+  FAKE_REWORDED_SANDBOX_REFUSAL,
   FAKE_SANDBOX_HOST,
   FAKE_SANDBOX_REFUSAL,
   FAKE_STRUCTURED_ANSWER,
@@ -1307,6 +1309,42 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
+  test("a typed missing resume target falls back to the transcript, however the CLI words it", async () => {
+    const { events, startups } = await run("resume_missing_typed", {
+      overrides: {
+        continuation: {
+          type: "resume",
+          sessionId: harnessSessionId(FAKE_RESUMED_SESSION_ID),
+        },
+      },
+    });
+    expect(startups()).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      type: "session.started",
+      continuation: {
+        type: "resume_unavailable",
+        reason: "session_not_found",
+        message: FAKE_REWORDED_RESUME_REFUSAL,
+      },
+    });
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("a typed refusal other than a missing session is never read from its words", async () => {
+    const { events } = await run("resume_refused_typed", {
+      overrides: {
+        continuation: {
+          type: "resume",
+          sessionId: harnessSessionId(FAKE_RESUMED_SESSION_ID),
+        },
+      },
+    });
+    expect(events[0]).toMatchObject({
+      type: "session.started",
+      continuation: { type: "resume_unavailable", reason: "resume_rejected" },
+    });
+  });
+
   test("the turn's images and PDFs open its user message as blocks the CLI accepts", async () => {
     const { events, received } = await run("stella_tools", {
       overrides: { inputFiles: INPUT_FILES },
@@ -1554,6 +1592,52 @@ describe("Claude Code adapter over stream-json stdio", () => {
         resetsAt: "2026-10-28T14:00:00Z",
       },
     });
+  });
+
+  test("calls auto mode could not check fail the turn as unchecked, naming them", async () => {
+    const { events } = await run("auto_unchecked");
+    expect(terminal(events)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "actions_unchecked",
+        message:
+          "Auto could not check these actions (Bash), so they did not run. To run them, switch the chat's permission level to Ask and send your message again.",
+      },
+    });
+    // A release that marks no call says so in words.
+    const worded = await run("auto_unchecked_text");
+    expect(terminal(worded.events)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "actions_unchecked",
+        message:
+          "Auto could not check some actions, so they did not run. To run them, switch the chat's permission level to Ask and send your message again.",
+      },
+    });
+    // A call auto mode judged is no unchecked one: the error stays the
+    // provider's.
+    const judged = await run("auto_denied_error");
+    expect(terminal(judged.events)).toEqual({
+      type: "turn.failed",
+      failure: {
+        type: "provider_error",
+        message: "API Error: 500",
+        code: "success",
+      },
+    });
+  });
+
+  test("settings the CLI dropped end the turn before its prompt is sent", async () => {
+    const { events, received } = await run("settings_not_in_effect");
+    expect(terminal(events)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "provider_error", code: "start_rejected" },
+    });
+    expect(received().some(({ type }) => type === "user")).toBe(false);
+    expect(events.map(({ type }) => type)).not.toContain("tool.started");
+    // Any other notice is the CLI's own banner.
+    const other = await run("informational_other");
+    expect(terminal(other.events)?.type).toBe("turn.completed");
   });
 
   test("a malformed line fails the turn as a protocol violation", async () => {
@@ -2269,6 +2353,19 @@ describe("Claude Code approval modes", () => {
     });
     // A refused sandbox is not a missing session: no unsandboxed retry.
     expect(harness.startups()).toHaveLength(1);
+  });
+
+  test("a typed sandbox refusal is the sandbox's, however the CLI words it", async () => {
+    const harness = harnessFor("sandbox_unavailable_typed");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, {
+        policy: { network: "open", fs: "workspace", approvals: "full_auto" },
+      }),
+    );
+    expect(Result.isError(started) && started.error).toMatchObject({
+      reason: "sandbox_unavailable",
+      message: FAKE_REWORDED_SANDBOX_REFUSAL,
+    });
   });
 
   test("where the CLI has no sandbox, full auto is not offered and never starts the CLI", async () => {

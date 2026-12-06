@@ -55,12 +55,17 @@ import {
   type ClaudeCliLaunch,
   startClaudeCli,
 } from "./cli-client";
-import { usageLimitResetsAt } from "./errors";
+import {
+  classifyStartupRefusal,
+  type ClaudeStartupRefusal,
+  usageLimitResetsAt,
+} from "./errors";
 import {
   type ClaudeUserContentBlock,
   GetUsageResponseSchema,
   InitializeResponseSchema,
   McpSetServersResponseSchema,
+  StartupResultSchema,
 } from "./protocol";
 import {
   openSkillPlugin,
@@ -297,9 +302,6 @@ const sandboxSettings = (
  */
 const APPROVED_PLAN_MODE = PERMISSION_MODE.ask;
 
-/** The CLI's refusal when the sandbox it was told to require cannot start. */
-const SANDBOX_REFUSAL = "Sandbox required but unavailable";
-
 const approvalModes = (
   platform: NodeJS.Platform,
 ): DesktopRunnerApprovalMode[] =>
@@ -414,9 +416,6 @@ const PROTOCOL_ARGS = [
 const DEFAULT_MODEL_ROW = "default";
 /** A name in an allow rule and a tool prefix; kept to plain characters. */
 const MCP_SERVER_NAME = /^[A-Za-z0-9_-]+$/u;
-/** Missing-session refusals, in the CLI's wording: the session, or the entry a fork keeps through. */
-const SESSION_MISSING =
-  /no conversation found|no message found with message\.uuid/iu;
 /** What the agent is told when the browser server did not start. */
 const BROWSER_UNAVAILABLE_NOTE =
   "(The browser is unavailable for this message: its tools could not be connected. Do not try to use it; if the task needs it, tell the user the browser is unavailable right now.)";
@@ -471,6 +470,11 @@ type ConnectFailure = {
   message: string;
   /** The CLI did not answer a startup request in time: a slow start. */
   timedOut?: true;
+  /**
+   * A `start_rejected` because the session to resume, or the entry a fork
+   * keeps through, is not there.
+   */
+  sessionMissing?: true;
 };
 
 type ConnectOptions = {
@@ -495,7 +499,10 @@ const connect = async ({
 }: ConnectOptions): Promise<Result<Connection, ConnectFailure>> => {
   // A CLI that cannot start the session (a missing resume target, say)
   // writes a result with its errors before it answers `initialize`.
-  const startup: { initialized: boolean; refusal: string | null } = {
+  const startup: {
+    initialized: boolean;
+    refusal: ClaudeStartupRefusal | null;
+  } = {
     initialized: false,
     refusal: null,
   };
@@ -515,13 +522,10 @@ const connect = async ({
       ...handlers,
       message: (type, raw) => {
         if (!startup.initialized && type === "result") {
-          const errors = v.safeParse(
-            v.object({ errors: v.array(v.string()) }),
-            raw,
+          const refused = v.safeParse(StartupResultSchema, raw);
+          startup.refusal = classifyStartupRefusal(
+            refused.success ? refused.output : { errors: [] },
           );
-          startup.refusal = errors.success
-            ? errors.output.errors.join("\n")
-            : "The harness could not start the session.";
         }
         handlers.message(type, raw);
       },
@@ -544,11 +548,14 @@ const connect = async ({
   }
   await client.kill();
   if (startup.refusal !== null) {
+    const { cause, message } = startup.refusal;
     return Result.err({
-      reason: startup.refusal.startsWith(SANDBOX_REFUSAL)
-        ? "sandbox_unavailable"
-        : "start_rejected",
-      message: startup.refusal,
+      reason:
+        cause === "sandbox_unavailable"
+          ? "sandbox_unavailable"
+          : "start_rejected",
+      message,
+      ...(cause === "session_missing" ? { sessionMissing: true as const } : {}),
     });
   }
   return Result.err(
@@ -1010,9 +1017,10 @@ const openTurn = async (
     target = fresh();
     continuation = {
       type: "resume_unavailable",
-      reason: SESSION_MISSING.test(message)
-        ? "session_not_found"
-        : "resume_rejected",
+      reason:
+        opened.error.failure.sessionMissing === true
+          ? "session_not_found"
+          : "resume_rejected",
       message,
     };
     opened = await openSession(options, input, target, skills);
@@ -1075,6 +1083,11 @@ const sendTurn = ({
     continuation,
     unavailable: browserUnavailable ? ["browser"] : [],
   });
+  // A message held since the start can end the turn (settings the CLI
+  // dropped): the prompt then never reaches it.
+  if (session.ended) {
+    return;
+  }
   const told = browserUnavailable
     ? `${BROWSER_UNAVAILABLE_NOTE}\n\n${prompt}`
     : prompt;
