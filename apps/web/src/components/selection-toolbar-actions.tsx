@@ -253,52 +253,50 @@ export const SelectionAIActions = ({
           </Button>
         )}
       </CapabilityAction>
-      {onExplain !== undefined &&
-        (explainRefusal === undefined ? (
+      {onExplain !== undefined && (
+        <>
           <CapabilityAction action={{ capability: "ai" }} surface="control">
-            {(capabilityProps) =>
-              // Without the AI capability Explain only explains why, so its
-              // menu has nothing to choose for.
-              explainMenu === undefined ||
-              capabilityProps["aria-disabled"] === true ? (
+            {(capabilityProps) => {
+              // Without the AI capability Explain only says why, and its menu
+              // has nothing to choose for.
+              if (capabilityProps["aria-disabled"] === true) {
+                return (
+                  <Button size="sm" variant="ghost" {...capabilityProps}>
+                    <SparklesIcon className="size-3.5" />
+                    {t("readerAnswers.explain")}
+                  </Button>
+                );
+              }
+              if (explainMenu !== undefined) {
+                return (
+                  <ExplainSplitButton
+                    disabledReason={explainRefusal}
+                    menu={explainMenu}
+                    onExplain={onExplain}
+                  />
+                );
+              }
+              return (
                 <Button
-                  onClick={onExplain}
+                  {...(explainRefusal === undefined
+                    ? { onClick: onExplain }
+                    : { disabled: true, disabledReason: explainRefusal })}
                   size="sm"
                   variant="ghost"
-                  {...capabilityProps}
                 >
                   <SparklesIcon className="size-3.5" />
                   {t("readerAnswers.explain")}
                 </Button>
-              ) : (
-                <ExplainSplitButton menu={explainMenu} onExplain={onExplain} />
-              )
-            }
+              );
+            }}
           </CapabilityAction>
-        ) : (
-          <>
-            {explainMenu === undefined ? (
-              <Button
-                disabled
-                disabledReason={explainRefusal}
-                size="sm"
-                variant="ghost"
-              >
-                <SparklesIcon className="size-3.5" />
-                {t("readerAnswers.explain")}
-              </Button>
-            ) : (
-              <ExplainSplitButton
-                disabledReason={explainRefusal}
-                menu={explainMenu}
-                onExplain={onExplain}
-              />
-            )}
+          {explainRefusal !== undefined && (
             <span className="text-muted-foreground px-2 text-xs">
               {explainRefusal}
             </span>
-          </>
-        ))}
+          )}
+        </>
+      )}
     </>
   );
 };
