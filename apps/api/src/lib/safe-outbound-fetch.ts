@@ -527,14 +527,20 @@ const concatChunks = (
   return merged.buffer;
 };
 
-const responseBodyToReadableStream = ({
+// The parts of the response and its request that the body stream reads, so a
+// test can drive the stream with a stand-in response.
+type ResponseBodySource = Pick<IncomingMessage, typeof Symbol.asyncIterator> & {
+  destroy: (error?: Error) => unknown;
+};
+
+export const responseBodyToReadableStream = ({
   maxBytes,
   request,
   response,
 }: {
   maxBytes: number;
-  request: ReturnType<typeof requestHttp>;
-  response: IncomingMessage;
+  request: { destroy: () => unknown };
+  response: ResponseBodySource;
 }): ReadableStream<Uint8Array> => {
   let total = 0;
   // Set once the body has ended, failed or been cancelled: nothing reaches
