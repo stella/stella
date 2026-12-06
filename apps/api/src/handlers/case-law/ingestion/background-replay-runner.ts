@@ -32,7 +32,7 @@ import {
   runRetainedFailureEvidence,
 } from "./failure-evidence-retry-runner";
 import { processDecision } from "./pipeline/decision";
-import { CASE_LAW_CORPUS_DEPENDENCIES } from "./pipeline/dependencies";
+import { caseLawCorpusDependencies } from "./pipeline/dependencies";
 import { DECISION_REFRESH } from "./pipeline/types";
 import {
   parsedReplayInputPredicate,
@@ -279,8 +279,9 @@ const createRetainedEvidenceReplay =
       {
         read: async (reserved) =>
           await readReservedFailureEvidence(ingestionDb, reserved),
-        apply: async ({ input, observedAt, claim: reserved }) =>
-          await processDecision({
+        apply: async ({ input, observedAt, claim: reserved }) => {
+          const corpus = caseLawCorpusDependencies();
+          return await processDecision({
             input,
             sourceId: reserved.sourceId,
             scopedDb,
@@ -297,16 +298,17 @@ const createRetainedEvidenceReplay =
               onCreated: () => undefined,
             },
             corpus: {
-              ...CASE_LAW_CORPUS_DEPENDENCIES,
+              ...corpus,
               transfer: guardRetainedCorpusTransfer(
-                CASE_LAW_CORPUS_DEPENDENCIES.transfer,
+                corpus.transfer,
                 lease.beforeRemoteEffect,
               ),
             },
             ...(signal === undefined
               ? {}
               : { signal, s3Policy: { mode: "replay-strict", signal } }),
-          }),
+          });
+        },
         settle: store.settleFailureEvidence,
         fence,
         log,

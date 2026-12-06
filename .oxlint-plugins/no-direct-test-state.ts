@@ -3,11 +3,15 @@ import {
   type ESTree,
   type Variable,
 } from "@oxlint/plugins";
+import { panic, Result } from "better-result";
+import { readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { parseSync } from "oxc-parser";
 
-import { repoRelativePath } from "@stll/portable-path";
+import { isPathStrictlyInside, repoRelativePath } from "@stll/portable-path";
 
+import { apiTestPreloadFiles } from "../apps/api/scripts/test-preloads.ts";
 import { canonicalModuleId } from "./module-id.ts";
 import {
   type FilenameContext,
@@ -24,7 +28,6 @@ import {
 } from "./utils.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
-const CONFIG_MODULE = "apps/api/src/env";
 const FIXTURE_PACKAGE = "@stll/test-state";
 // Files inside the package import the fixture by relative path, which
 // canonicalises to its source path rather than the package name; the source
@@ -40,6 +43,227 @@ const FIXTURE_MODULES = new Set([
   ),
 ]);
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+const API_ROOT = "apps/api";
+// Helpers under the API test tree mutate the same process state as the test
+// files that call them.
+const API_TEST_TREE = `${API_ROOT}/src/tests/`;
+/** The file's path from `apps/api/src/tests/` on, or null outside that tree. */
+const apiTestTreePath = (filename: string) => {
+  const start = filename.indexOf(API_TEST_TREE);
+  return start === -1 ? null : filename.slice(start);
+};
+
+// A preload runs before any module parses the environment, so its writes are
+// the setup every test then reads.
+const API_TEST_PRELOAD_FILES = apiTestPreloadFiles();
+// `Bun.env` is `process.env`; either global, or its module, owns `env`.
+const ENVIRONMENT_HOSTS = new Set(["process", "Bun"]);
+const ENVIRONMENT_HOST_MODULES = new Set(["node:process", "process", "bun"]);
+
+// Validated configuration is what a module builds with t3-env's `createEnv`:
+// such a module's exported non-function constants are the objects
+// `createTestState({ config })` restores, so the guarded set follows the
+// modules that build configuration rather than a list of their names.
+const CONFIG_BUILDER_MODULE = "@t3-oss/env-core";
+const CONFIG_BUILDER = "createEnv";
+const SOURCE_EXTENSIONS = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+];
+const MODULE_FILE_SUFFIXES = SOURCE_EXTENSIONS.flatMap((extension) => [
+  extension,
+  `/index${extension}`,
+]);
+// Module identities keep every extension but a source one, so these name
+// data, styles and assets, never a module that builds configuration.
+const NON_SOURCE_EXTENSION =
+  /\.(?:json|jsonc|css|scss|sass|less|svg|png|jpe?g|gif|webp|avif|ico|wasm|txt|md|html|xml|ya?ml|toml|woff2?|ttf|otf|node)$/u;
+/** A candidate path that names nothing: no such file, or a file in its way. */
+const MISSING_PATH_CODES = new Set(["ENOENT", "ENOTDIR"]);
+// A persistent lint process sees files change: an entry holds while the
+// file's size and modification time do.
+const configExportsByFile = new Map<
+  string,
+  { size: number; mtimeMs: number; exports: ReadonlySet<string> }
+>();
+
+const configExportsOfFile = (file: string): ReadonlySet<string> => {
+  const source = Result.try(() => readFileSync(file, "utf-8"));
+  if (Result.isError(source)) {
+    return panic(
+      `Cannot read ${file} to find its validated configuration exports`,
+      source.error,
+    );
+  }
+  const { program, errors } = parseSync(file, source.value, {
+    sourceType: "module",
+    range: true,
+  });
+  if (errors.length > 0) {
+    panic(`Cannot parse ${file} to find its validated configuration exports`);
+  }
+  const buildsConfig = program.body.some(
+    (statement) =>
+      statement.type === "ImportDeclaration" &&
+      statement.source.value === CONFIG_BUILDER_MODULE &&
+      statement.specifiers.some(
+        (specifier) =>
+          specifier.type === "ImportSpecifier" &&
+          getPropertyName(specifier.imported) === CONFIG_BUILDER,
+      ),
+  );
+  if (!buildsConfig) {
+    return new Set();
+  }
+  const objects = new Set<string>();
+  const exported = new Map<string, string>();
+  for (const statement of program.body) {
+    const declaration =
+      statement.type === "ExportNamedDeclaration"
+        ? statement.declaration
+        : statement;
+    if (declaration?.type === "VariableDeclaration") {
+      for (const { id, init } of declaration.declarations) {
+        if (
+          id.type === "Identifier" &&
+          init?.type !== "ArrowFunctionExpression" &&
+          init?.type !== "FunctionExpression"
+        ) {
+          objects.add(id.name);
+          if (statement.type === "ExportNamedDeclaration") {
+            exported.set(id.name, id.name);
+          }
+        }
+      }
+    }
+    if (statement.type === "ExportNamedDeclaration" && !statement.source) {
+      for (const specifier of statement.specifiers) {
+        const local = getPropertyName(specifier.local);
+        const name = getPropertyName(specifier.exported);
+        if (local !== null && name !== null) {
+          exported.set(name, local);
+        }
+      }
+    }
+  }
+  return new Set(
+    [...exported]
+      .filter(([, local]) => objects.has(local))
+      .map(([name]) => name),
+  );
+};
+
+const NO_EXPORTS: ReadonlySet<string> = new Set();
+
+/**
+ * The validated configuration objects a repository module exports. Only a
+ * file inside the repository can be one; nothing outside it is read.
+ */
+export const configExportsOf = (moduleId: string): ReadonlySet<string> => {
+  if (moduleId.includes("?") || NON_SOURCE_EXTENSION.test(moduleId)) {
+    return NO_EXPORTS;
+  }
+  for (const suffix of MODULE_FILE_SUFFIXES) {
+    const file = path.resolve(REPO_ROOT, `${moduleId}${suffix}`);
+    if (!isPathStrictlyInside(REPO_ROOT, file)) {
+      return NO_EXPORTS;
+    }
+    const stats = Result.try(() => statSync(file));
+    if (Result.isError(stats)) {
+      const { cause } = stats.error;
+      if (
+        cause instanceof Error &&
+        "code" in cause &&
+        typeof cause.code === "string" &&
+        MISSING_PATH_CODES.has(cause.code)
+      ) {
+        continue;
+      }
+      return panic(`Cannot stat ${file} to resolve ${moduleId}`, stats.error);
+    }
+    if (!stats.value.isFile()) {
+      continue;
+    }
+    const { size, mtimeMs } = stats.value;
+    const cached = configExportsByFile.get(file);
+    if (cached?.size === size && cached.mtimeMs === mtimeMs) {
+      return cached.exports;
+    }
+    const exports = configExportsOfFile(file);
+    configExportsByFile.set(file, { size, mtimeMs, exports });
+    return exports;
+  }
+  return NO_EXPORTS;
+};
+
+type Provenance = "state" | "copy";
+
+type BindingSource = {
+  expression: unknown;
+  /** Property names from `expression` to the binding; null for an array slot. */
+  keys: readonly (string | null)[];
+  /**
+   * `alias` binds the value at `keys` itself; `copy` (an object rest) binds a
+   * fresh object holding that value's own properties, whose values it shares.
+   */
+  binding: "alias" | "copy";
+};
+
+/**
+ * What a binding identifier takes its value from: a default on the way out of
+ * its pattern, then the declaration's or assignment's right-hand side. A
+ * parameter without a default, a loop target or a catch binding has none.
+ */
+const bindingSources = (identifier: ESTree.Node): BindingSource[] => {
+  const sources: BindingSource[] = [];
+  const keys: (string | null)[] = [];
+  let binding: BindingSource["binding"] = "alias";
+  let node: ESTree.Node = identifier;
+  for (let parent = node.parent; parent !== null; parent = node.parent) {
+    if (parent.type === "AssignmentPattern") {
+      if (parent.left === node) {
+        sources.push({ expression: parent.right, keys: [...keys], binding });
+      }
+    } else if (parent.type === "Property" && parent.value === node) {
+      keys.unshift(getPropertyName(parent.key));
+    } else if (parent.type === "ArrayPattern") {
+      keys.unshift(null);
+    } else if (parent.type === "RestElement") {
+      // An array rest still holds the source's elements; an object rest
+      // copies the source object's remaining properties.
+      if (parent.parent.type === "ObjectPattern") {
+        binding = "copy";
+      }
+    } else if (parent.type === "VariableDeclarator") {
+      return parent.id === node
+        ? [...sources, { expression: parent.init, keys, binding }]
+        : sources;
+    } else if (parent.type === "AssignmentExpression") {
+      return parent.left === node
+        ? [...sources, { expression: parent.right, keys, binding }]
+        : sources;
+    } else if (parent.type !== "ObjectPattern") {
+      return sources;
+    }
+    node = parent;
+  }
+  return sources;
+};
+
+/** Every value a variable is declared or later assigned with. */
+const sourcesOf = (variable: Variable) =>
+  [
+    ...variable.defs.map((definition) => definition.name),
+    ...variable.references
+      .filter((reference) => reference.isWrite())
+      .map((reference) => reference.identifier),
+  ].flatMap((binding) => bindingSources(binding));
 
 const createStateResolver = (context: ScopeContext & FilenameContext) => {
   const variableOf = (node: unknown) =>
@@ -49,12 +273,37 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
     return variable === null || variable.defs.length === 0;
   };
 
-  const isProcess = (input: unknown, seen = new Set<Variable>()): boolean => {
+  /** `Object.assign`, `Reflect.set` and the like, through stable aliases. */
+  const builtinCall = (input: unknown) => {
+    let callee = unwrapExpression(input);
+    const seen = new Set<Variable>();
+    while (isIdentifierReference(callee)) {
+      const variable = variableOf(callee);
+      if (variable === null || seen.has(variable)) {
+        break;
+      }
+      seen.add(variable);
+      callee = stableInitializer(variable);
+    }
+    if (
+      callee?.type !== "MemberExpression" ||
+      !isIdentifierReference(callee.object) ||
+      !isGlobal(callee.object)
+    ) {
+      return null;
+    }
+    return { owner: callee.object.name, method: memberPropertyName(callee) };
+  };
+
+  const isEnvironmentHost = (
+    input: unknown,
+    seen = new Set<Variable>(),
+  ): boolean => {
     const node = unwrapExpression(input);
     const binding = resolveImport(context, node);
     if (
       binding !== null &&
-      (binding.moduleId === "node:process" || binding.moduleId === "process") &&
+      ENVIRONMENT_HOST_MODULES.has(binding.moduleId) &&
       (binding.imported === "default" || binding.imported === "*")
     ) {
       return true;
@@ -62,84 +311,112 @@ const createStateResolver = (context: ScopeContext & FilenameContext) => {
     if (isIdentifierReference(node)) {
       const variable = variableOf(node);
       if (variable === null || variable.defs.length === 0) {
-        return node.name === "process";
+        return ENVIRONMENT_HOSTS.has(node.name);
       }
       if (seen.has(variable)) {
         return false;
       }
       seen.add(variable);
-      return (
-        isProcess(stableInitializer(variable), new Set(seen)) ||
-        variable.references.some(
-          (reference) =>
-            reference.isWrite() &&
-            isProcess(reference.writeExpr, new Set(seen)),
-        )
+      return sourcesOf(variable).some(
+        ({ expression, keys }) =>
+          keys.length === 0 && isEnvironmentHost(expression, new Set(seen)),
       );
     }
+    const property = memberPropertyName(node);
     return (
       node?.type === "MemberExpression" &&
-      memberPropertyName(node) === "process" &&
+      property !== null &&
+      ENVIRONMENT_HOSTS.has(property) &&
       isIdentifierReference(node.object) &&
       node.object.name === "globalThis" &&
       isGlobal(node.object)
     );
   };
 
-  const isState = (input: unknown, seen = new Set<Variable>()): boolean => {
+  /**
+   * What a value is to the test-state check: the shared state itself (the
+   * parsed configuration, `process.env`, or any value read out of them), a
+   * shallow copy of it (an object rest), whose own top-level keys are its own
+   * while its values stay shared, or neither (null).
+   */
+  const provenanceOf = (
+    input: unknown,
+    seen = new Set<Variable>(),
+  ): Provenance | null => {
     const node = unwrapExpression(input);
     const binding = resolveImport(context, node);
     if (
-      binding?.imported === "env" &&
-      (binding.moduleId === CONFIG_MODULE ||
-        binding.moduleId === "node:process" ||
-        binding.moduleId === "process")
+      binding !== null &&
+      ((binding.imported === "env" &&
+        ENVIRONMENT_HOST_MODULES.has(binding.moduleId)) ||
+        configExportsOf(binding.moduleId).has(binding.imported))
     ) {
-      return true;
+      return "state";
     }
     if (node?.type === "MemberExpression") {
-      return (
-        (memberPropertyName(node) === "env" && isProcess(node.object)) ||
-        isState(node.object, seen)
+      if (
+        memberPropertyName(node) === "env" &&
+        isEnvironmentHost(node.object)
+      ) {
+        return "state";
+      }
+      // A property of the state, or of a copy of it, is a shared value.
+      return provenanceOf(node.object, new Set(seen)) === null ? null : "state";
+    }
+    if (node?.type === "ObjectExpression" && Array.isArray(node.properties)) {
+      // A fresh object: its own keys are its own, the values it spreads or
+      // holds stay shared, exactly like an object rest.
+      const held = node.properties.map((property) =>
+        isAstNode(property)
+          ? provenanceOf(property.argument ?? property.value, new Set(seen))
+          : null,
       );
+      return held.some((value) => value !== null) ? "copy" : null;
+    }
+    if (node?.type === "CallExpression" && Array.isArray(node.arguments)) {
+      const call = builtinCall(node.callee);
+      if (call?.owner !== "Object" || call.method !== "assign") {
+        return null;
+      }
+      // `Object.assign` returns its target, now holding the sources' values.
+      const [target, ...values] = node.arguments.map((argument) =>
+        provenanceOf(argument, new Set(seen)),
+      );
+      if (target === "state") {
+        return "state";
+      }
+      return [target, ...values].some((value) => value !== null)
+        ? "copy"
+        : null;
     }
     if (!isIdentifierReference(node)) {
-      return false;
+      return null;
     }
     const variable = variableOf(node);
     if (variable === null || seen.has(variable)) {
-      return false;
+      return null;
     }
     seen.add(variable);
-    const definition = variable.defs.at(0);
-    if (definition?.node.type !== "VariableDeclarator") {
-      return false;
-    }
-    const declaration = definition.node;
-    if (declaration.id.type === "Identifier") {
-      return (
-        isState(declaration.init, new Set(seen)) ||
-        variable.references.some(
-          (reference) =>
-            reference.isWrite() && isState(reference.writeExpr, new Set(seen)),
-        )
-      );
-    }
-    if (declaration.id.type !== "ObjectPattern") {
-      return false;
-    }
-    return declaration.id.properties.some(
-      (property) =>
-        property.type === "Property" &&
-        isIdentifierReference(property.value) &&
-        property.value.name === node.name &&
-        ((getPropertyName(property.key) === "env" &&
-          isProcess(declaration.init)) ||
-          isState(declaration.init, new Set(seen))),
+    const found = sourcesOf(variable).map(
+      ({ expression, keys, binding: bound }) => {
+        const read =
+          keys.at(0) === "env" && isEnvironmentHost(expression)
+            ? "state"
+            : provenanceOf(expression, new Set(seen));
+        // The value at `keys` is the source itself, or a value read out of it.
+        const value = keys.length === 0 || read === null ? read : "state";
+        return value !== null && bound === "copy" ? "copy" : value;
+      },
     );
+    if (found.includes("state")) {
+      return "state";
+    }
+    return found.includes("copy") ? "copy" : null;
   };
 
-  return { isGlobal, isState, variableOf };
+  const isState = (input: unknown) => provenanceOf(input) === "state";
+
+  return { builtinCall, isEnvironmentHost, isState };
 };
 
 const testRegistration = (
@@ -217,6 +494,7 @@ export default eslintCompatPlugin({
       },
       createOnce(context) {
         let filename = "";
+        let testFile = false;
         let mutations: ESTree.Node[] = [];
         let hasFixture = false;
         let concurrent: ESTree.Node[] = [];
@@ -224,12 +502,19 @@ export default eslintCompatPlugin({
         let fileSetup: ESTree.Node[] = [];
         let nestedFixtures: ESTree.Node[] = [];
 
-        const { isGlobal, isState, variableOf } = createStateResolver(context);
+        const { builtinCall, isEnvironmentHost, isState } =
+          createStateResolver(context);
 
         const mutates = (input: unknown): boolean => {
           const node = unwrapExpression(input);
           if (node?.type === "MemberExpression") {
-            return isState(node.object) || isState(node);
+            // The target is state through its object, or it is an
+            // environment host's `env` itself (`process.env = {}`).
+            return (
+              isState(node.object) ||
+              (memberPropertyName(node) === "env" &&
+                isEnvironmentHost(node.object))
+            );
           }
           if (
             node?.type === "ObjectPattern" &&
@@ -253,12 +538,23 @@ export default eslintCompatPlugin({
         return {
           before() {
             filename = repoRelativePath(REPO_ROOT, filenameForContext(context));
+            testFile = TEST_FILE.test(filename);
+            const helper = apiTestTreePath(filename);
+            // Decided before any visitor, so an ineligible file resolves no
+            // imports and reads no other module.
+            if (
+              !testFile &&
+              (helper === null || API_TEST_PRELOAD_FILES.has(helper))
+            ) {
+              return false;
+            }
             mutations = [];
             hasFixture = false;
             concurrent = [];
             earlyRegistrations = [];
             fileSetup = [];
             nestedFixtures = [];
+            return true;
           },
           AssignmentExpression(node) {
             if (mutates(node.left)) {
@@ -309,29 +605,12 @@ export default eslintCompatPlugin({
                 nestedFixtures.push(node);
               }
             }
-            let callee = unwrapExpression(node.callee);
-            const seen = new Set<Variable>();
-            while (isIdentifierReference(callee)) {
-              const variable = variableOf(callee);
-              if (variable === null || seen.has(variable)) {
-                break;
-              }
-              seen.add(variable);
-              callee = stableInitializer(variable);
-            }
+            const call = builtinCall(node.callee);
             if (
-              callee?.type !== "MemberExpression" ||
-              !isIdentifierReference(callee.object) ||
-              !isGlobal(callee.object)
+              call !== null &&
+              isReflectiveWrite(call.owner, call.method) &&
+              isState(node.arguments.at(0))
             ) {
-              return;
-            }
-            const method = memberPropertyName(callee);
-            const reflectiveWrite = isReflectiveWrite(
-              callee.object.name,
-              method,
-            );
-            if (reflectiveWrite && isState(node.arguments.at(0))) {
               mutations.push(node);
             }
           },
@@ -350,13 +629,10 @@ export default eslintCompatPlugin({
             }
           },
           "Program:exit"() {
-            if (!TEST_FILE.test(filename)) {
-              return;
-            }
             for (const mutation of mutations) {
               context.report({ node: mutation, messageId: "mutation" });
             }
-            if (hasFixture) {
+            if (testFile && hasFixture) {
               for (const registration of [
                 ...earlyRegistrations,
                 ...nestedFixtures,

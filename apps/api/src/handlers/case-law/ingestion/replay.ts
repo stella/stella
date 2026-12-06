@@ -94,7 +94,7 @@ import {
   describeDecisionRow,
   identifiersRewritten,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
-import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   PROCESS_DECISION_STATUS,
@@ -3029,7 +3029,7 @@ export const replayCaseLawSource = async ({
   onRow,
   rejectionPolicy = REPLAY_REJECTION_POLICY.REPORT,
   withdraw = withdrawCaseLawDecisionDocument,
-  corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+  corpus = caseLawCorpusDependencies(),
   recordRow,
   signal,
   s3Policy,

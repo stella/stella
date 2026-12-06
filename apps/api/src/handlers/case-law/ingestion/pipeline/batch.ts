@@ -22,7 +22,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/batch-types";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { planDecisionOrdering } from "@/api/handlers/case-law/ingestion/pipeline/decision-ordering";
-import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   captureFailureEvidence,
@@ -1047,7 +1047,7 @@ export const applyCaseLawIngestionBatch = async ({
   scopedDb,
   signal,
   refresh,
-  corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+  corpus = caseLawCorpusDependencies(),
 }: ApplyCaseLawIngestionBatchOptions): Promise<
   Result<CaseLawBatchReceipt, CaseLawBatchApplyError>
 > => {

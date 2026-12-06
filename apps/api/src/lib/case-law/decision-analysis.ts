@@ -4,7 +4,6 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
-import { corpusStorageMode } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
@@ -13,6 +12,7 @@ import {
   type DecisionPayloadRead,
   readDecisionVersionedPayload,
 } from "@/api/lib/case-law/decision-versioned-payload";
+import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import {
   parsePersistedCorpusAst,
@@ -114,10 +114,16 @@ type DecisionAstPointers = {
  * application and by the operator scripts, which run on a database login of
  * their own, so neither the reader nor this module may name a connection.
  */
+type ReadDecisionAnalysisAstOptions = {
+  /** The deployment's corpus storage mode: `off` reads the row alone. */
+  storageMode: CorpusStorageMode;
+  readTombstones: CorpusTombstoneReader;
+  readPgAst?: () => Promise<DocumentAst | EmptyAst | null>;
+};
+
 export const readDecisionAnalysisAst = async (
   { astS3Key, contentHash, documentAst, id }: DecisionAstPointers,
-  readTombstones: CorpusTombstoneReader,
-  readPgAst?: () => Promise<DocumentAst | EmptyAst | null>,
+  { storageMode, readTombstones, readPgAst }: ReadDecisionAnalysisAstOptions,
 ): Promise<DocumentAst | null> => {
   const recovered = await readCorpusForRecovery({
     documentId: id,
@@ -126,11 +132,7 @@ export const readDecisionAnalysisAst = async (
         readPgAst === undefined
           ? parsePersistedCorpusAst(documentAst, id)
           : await readPgAst();
-      if (
-        corpusStorageMode === "off" ||
-        astS3Key === null ||
-        contentHash === null
-      ) {
+      if (storageMode === "off" || astS3Key === null || contentHash === null) {
         return parseCachedDecisionAst(await readRowAst());
       }
       const stored = await readCorpusPayloadOrFallback({
