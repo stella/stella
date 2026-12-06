@@ -1227,8 +1227,19 @@ for (const name of ["__proto__", "constructor", "ENV_VALUE"]) {
 describe("catalog keys without a reader", () => {
   const names = new Set(["PLANTED_UNREAD_KEY", "READ_KEY", "SDK_READ_KEY"]);
   const envModules = new Set(["apps/api/src/env.ts", "apps/web/src/env.ts"]);
+  const sources = new Map([
+    [
+      "apps/api/src/lib/keys.ts",
+      'export const READ_KEY_NAME = "READ_KEY";\nexport const OTHER = "SDK_READ_KEY" as const;',
+    ],
+  ]);
+  const context = {
+    envModules,
+    rustEnvHelpers: new Set(["memory_only"]),
+    sources,
+  };
   const readsIn = (file: string, text: string) => [
-    ...findEnvNameReads({ envModules, file, names, text }),
+    ...findEnvNameReads({ context, file, names, text }),
   ];
 
   test.each([
@@ -1260,6 +1271,22 @@ describe("catalog keys without a reader", () => {
       "destructuring from an imported createEnv export",
       'import { env } from "@/api/env";\nconst { READ_KEY: value } = env;',
     ],
+    [
+      "a process.env member keyed by a constant in the file",
+      'const NAME = "READ_KEY";\nprocess.env[NAME];',
+    ],
+    [
+      "a process.env member keyed by an imported constant",
+      'import { READ_KEY_NAME } from "./keys";\nprocess.env[READ_KEY_NAME];',
+    ],
+    [
+      "a createEnv export member keyed by an aliased constant import",
+      'import { env } from "@/api/env";\nimport { READ_KEY_NAME as name } from "@/api/lib/keys";\nenv[name];',
+    ],
+    [
+      "a destructured computed key",
+      'const NAME = "READ_KEY";\nconst { [NAME]: value } = process.env;',
+    ],
   ])("counts %s", (_label, text) => {
     expect(readsIn("apps/api/src/lib/example.ts", text)).toEqual(["READ_KEY"]);
   });
@@ -1279,15 +1306,29 @@ describe("catalog keys without a reader", () => {
       "a member of a non-createEnv import",
       'import { env } from "@/api/tests/env";\nenv.READ_KEY;',
     ],
+    [
+      "a process.env member keyed by a parameter",
+      "const read = (name: string) => process.env[name];",
+    ],
+    [
+      "a constant declared twice",
+      'const NAME = "READ_KEY";\n{ const NAME = "OTHER"; }\nprocess.env[NAME];',
+    ],
   ])("ignores %s", (_label, text) => {
     expect(readsIn("apps/api/src/lib/example.ts", text)).toEqual([]);
   });
 
-  test("ignores the createEnv and schema modules themselves", () => {
+  test("ignores the arguments of createEnv and the schema modules", () => {
     expect(
       readsIn(
         "apps/web/src/env.ts",
         "export const env = createEnv({ runtimeEnv: { READ_KEY: import.meta.env.READ_KEY } });",
+      ),
+    ).toEqual([]);
+    expect(
+      readsIn(
+        "apps/web/src/env.ts",
+        'export const env = createEnv({ runtimeEnv: { READ_KEY: process.env["READ_KEY"] } });',
       ),
     ).toEqual([]);
     expect(
@@ -1299,11 +1340,32 @@ describe("catalog keys without a reader", () => {
   });
 
   test.each([
+    [
+      "a member of the module's createEnv result",
+      "export const envBase = createEnv({ runtimeEnv: process.env });\nexport const mode = () => envBase.READ_KEY;",
+    ],
+    [
+      "a process.env member outside the createEnv call",
+      "export const env = createEnv({ runtimeEnv: process.env });\nconst raw = process.env.READ_KEY;",
+    ],
+  ])("counts in a createEnv module %s", (_label, text) => {
+    expect(readsIn("apps/api/src/env.ts", text)).toEqual(["READ_KEY"]);
+  });
+
+  test.each([
     ["env::var", 'let value = env::var("READ_KEY");'],
     ["env::var_os", 'let value = env::var_os( "READ_KEY" );'],
     ["std::env::var", 'let value = std::env::var("READ_KEY");'],
     ["env!", 'const VALUE: &str = env!("READ_KEY");'],
     ["option_env!", 'const VALUE: Option<&str> = option_env!("READ_KEY");'],
+    [
+      "env::var_os of a constant",
+      'const NAME: &str =\n  "READ_KEY";\nfn read() { std::env::var_os(NAME); }',
+    ],
+    [
+      "a helper call with a constant",
+      'const NAME: &str = "READ_KEY";\nfn read() { crate::store::memory_only(NAME); }',
+    ],
   ])("counts the Rust lookup %s", (_label, text) => {
     expect(readsIn("apps/desktop/src-tauri/src/config.rs", text)).toEqual([
       "READ_KEY",
@@ -1313,6 +1375,10 @@ describe("catalog keys without a reader", () => {
   test.each([
     ["a comment", '// env::var("READ_KEY") was read here once.'],
     ["a constant", 'const DEBUG_ENV: &str = "READ_KEY";'],
+    [
+      "a constant passed to a function that is no helper",
+      'const NAME: &str = "READ_KEY";\nfn read() { describe(NAME); }',
+    ],
     [
       "a test module",
       '#[cfg(test)]\nmod tests {\n  fn read() { std::env::var("READ_KEY"); }\n}',

@@ -5,6 +5,7 @@ import path from "node:path";
 
 import {
   crateSourceFailures,
+  findRustEnvHelpers,
   findRustEnvLookups,
 } from "./env-dependency-readers";
 
@@ -176,6 +177,61 @@ describe("Rust lookups outside test-only items", () => {
     expect(findRustEnvLookups(text)).toEqual({
       type: "names",
       names: ["READ_KEY"],
+    });
+  });
+});
+
+describe("Rust environment helpers", () => {
+  test.each([
+    [
+      "a function looking up its &str parameter",
+      "pub fn memory_only(env: &str) -> bool {\n  if std::env::var_os(env).is_some() { return false; }\n  true\n}",
+      ["memory_only"],
+    ],
+    [
+      "a function looking up something else",
+      'fn other(env: &str) -> bool { std::env::var_os("READ_KEY").is_some() && !env.is_empty() }',
+      [],
+    ],
+    [
+      "a test-only helper",
+      "#[cfg(test)]\nfn memory_only(env: &str) -> bool { std::env::var_os(env).is_some() }",
+      [],
+    ],
+    [
+      "a function whose later code looks the parameter up elsewhere",
+      "fn first(env: &str) -> bool { !env.is_empty() }\nfn second(env: &str) -> bool { std::env::var(env).is_ok() }",
+      ["second"],
+    ],
+  ])("finds %s", (_label, text, names) => {
+    expect(findRustEnvHelpers(text)).toEqual({ type: "names", names });
+  });
+
+  test.each([
+    [
+      "a key literal",
+      'fn read() { crate::store::memory_only("READ_KEY"); }',
+      ["READ_KEY"],
+    ],
+    [
+      "a constant split across lines",
+      'const NAME: &str =\n  "READ_KEY";\nfn read() { store::memory_only(NAME); }',
+      ["READ_KEY"],
+    ],
+    [
+      "a constant only a test module declares",
+      '#[cfg(test)]\nmod tests { const NAME: &str = "READ_KEY"; }\nfn read(NAME: &str) { memory_only(NAME); }',
+      [],
+    ],
+    [
+      "the helper's own parameter",
+      "pub fn memory_only(env: &str) -> bool { std::env::var_os(env).is_some() }",
+      [],
+    ],
+  ])("resolves a helper call with %s", (_label, text, names) => {
+    expect(findRustEnvLookups(text, new Set(["memory_only"]))).toEqual({
+      type: "names",
+      names,
     });
   });
 });

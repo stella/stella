@@ -56,25 +56,111 @@ export type RustEnvLookups =
 const RUST_ENV_LOOKUP_PATTERN =
   /\b(?:env\s*::\s*var(?:_os)?\s*\(|(?:option_)?env\s*!\s*\()/gu;
 const RUST_ENV_NAME_ARGUMENT_PATTERN = /^\s*"([A-Z][A-Z0-9_]*)"/u;
+const RUST_IDENTIFIER_ARGUMENT_PATTERN = /^\s*([A-Za-z_]\w*)\s*\)/u;
+// Literals are blanked in production code, so a constant's initializer is
+// read from the source text after the `=`.
+const RUST_STR_CONSTANT_PATTERN =
+  /\b(?:const|static)\s+([A-Z][A-Z0-9_]*)\s*:\s*&(?:'static\s+)?str\s*=/gu;
+const RUST_KEY_INITIALIZER_PATTERN = /^\s*"([A-Z][A-Z0-9_]*)"\s*;/u;
+const RUST_STR_PARAMETER_FN_PATTERN =
+  /\bfn\s+([a-z_][a-z0-9_]*)\s*\(\s*([a-z_][a-z0-9_]*)\s*:\s*&(?:'\w+\s+)?str\s*\)[^{;]*\{/gu;
+
+/** `const NAME: &str = "KEY";` in production code. */
+const rustStrConstants = (code: string, text: string) => {
+  const constants = new Map<string, string>();
+  for (const match of code.matchAll(RUST_STR_CONSTANT_PATTERN)) {
+    const value = RUST_KEY_INITIALIZER_PATTERN.exec(
+      text.slice(match.index + match[0].length),
+    )?.[1];
+    if (match[1] !== undefined && value !== undefined) {
+      constants.set(match[1], value);
+    }
+  }
+  return constants;
+};
+
+/** The offset just past the brace that closes the one at `open`. */
+const closingBrace = (code: string, open: number) => {
+  let depth = 0;
+  for (let index = open; index < code.length; index += 1) {
+    if (code[index] === "{") {
+      depth += 1;
+    } else if (code[index] === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return index + 1;
+      }
+    }
+  }
+  return code.length;
+};
 
 /**
- * Names Rust code looks up with `env::var`, `env::var_os`, `env!` or
- * `option_env!` outside comments and test items. A constant naming a key
- * looks nothing up.
+ * Functions whose one `&str` parameter names the variable they look up with
+ * `env::var` or `env::var_os`, outside comments and test items.
  */
-export const findRustEnvLookups = (text: string): RustEnvLookups => {
+export const findRustEnvHelpers = (text: string): RustEnvLookups => {
   const production = rustProductionCode(text);
   if (production.type === "unparseable") {
     return production;
   }
-  const names = [...production.code.matchAll(RUST_ENV_LOOKUP_PATTERN)].flatMap(
+  const { code } = production;
+  const names = [...code.matchAll(RUST_STR_PARAMETER_FN_PATTERN)].flatMap(
     (match) => {
-      const name = RUST_ENV_NAME_ARGUMENT_PATTERN.exec(
-        text.slice(match.index + match[0].length),
-      )?.[1];
-      return name === undefined ? [] : [name];
+      const [header, name, parameter] = match;
+      if (name === undefined || parameter === undefined) {
+        return [];
+      }
+      const open = match.index + header.length - 1;
+      const body = code.slice(open, closingBrace(code, open));
+      return new RegExp(
+        String.raw`\benv\s*::\s*var(?:_os)?\s*\(\s*${parameter}\s*\)`,
+        "u",
+      ).test(body)
+        ? [name]
+        : [];
     },
   );
+  return { type: "names", names };
+};
+
+/**
+ * Names Rust code looks up with `env::var`, `env::var_os`, `env!`,
+ * `option_env!` or one of `helpers` (see {@link findRustEnvHelpers}) outside
+ * comments and test items: a key literal, or a `&str` constant the file
+ * initializes with one.
+ */
+export const findRustEnvLookups = (
+  text: string,
+  helpers: ReadonlySet<string> = new Set(),
+): RustEnvLookups => {
+  const production = rustProductionCode(text);
+  if (production.type === "unparseable") {
+    return production;
+  }
+  const { code } = production;
+  const constants = rustStrConstants(code, text);
+  const helperCall =
+    helpers.size === 0
+      ? undefined
+      : new RegExp(String.raw`\b(?:${[...helpers].join("|")})\s*\(`, "gu");
+  const calls = [
+    ...code.matchAll(RUST_ENV_LOOKUP_PATTERN),
+    ...(helperCall === undefined ? [] : code.matchAll(helperCall)),
+  ];
+  const names = calls.flatMap((match) => {
+    const offset = match.index + match[0].length;
+    const literal = RUST_ENV_NAME_ARGUMENT_PATTERN.exec(
+      text.slice(offset),
+    )?.[1];
+    const identifier = RUST_IDENTIFIER_ARGUMENT_PATTERN.exec(
+      code.slice(offset),
+    )?.[1];
+    const name =
+      literal ??
+      (identifier === undefined ? undefined : constants.get(identifier));
+    return name === undefined ? [] : [name];
+  });
   return { type: "names", names };
 };
 

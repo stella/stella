@@ -1465,7 +1465,10 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_DESKTOP_DEFAULT_ORIGINS",
   "STELLA_DESKTOP_TELEMETRY_LOCAL_DEBUG",
   "STELLA_DESKTOP_VIEW_PORT",
+  "STELLA_ENABLE_DEBUG_ACTIVITY_PERSISTENCE",
   "STELLA_ENABLE_DEBUG_CLIPBOARD_PERSISTENCE",
+  "STELLA_ENABLE_DEBUG_RUNNER_PERSISTENCE",
+  "STELLA_ENABLE_DEBUG_TRANSCRIBE_HISTORY_PERSISTENCE",
   "STELLA_GENERATED_STORE",
   "STELLA_MARKETING_CAPTURE",
   "STELLA_PGLITE_SNAPSHOT_CACHE_DIR",
@@ -1556,6 +1559,18 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
 
 export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_SHARED_POSTGRES_TESTS",
+  // packages/scripts/src/agent-local-runner.ts hands the desktop runner's
+  // stand-in (apps/desktop/src-tauri/src/desktop_runner/stand_in.rs) the
+  // local stack it links to.
+  "STELLA_STAND_IN_API",
+  "STELLA_STAND_IN_BUN",
+  "STELLA_STAND_IN_CLAUDE_CODE",
+  "STELLA_STAND_IN_CODEX",
+  "STELLA_STAND_IN_COOKIE",
+  "STELLA_STAND_IN_ORGANIZATION_ID",
+  "STELLA_STAND_IN_STATE",
+  "STELLA_STAND_IN_USER_ID",
+  "STELLA_STAND_IN_WEB",
 
   // Dated guard-rollout healing requests full scope before removing the temporary scope.
   "STELLA_GUARD_SCOPE",
