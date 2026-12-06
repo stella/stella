@@ -79,7 +79,6 @@ describe("which action kinds go through the customer completion owner", () => {
       "cells.translate",
       "chat.background",
       "chat.send",
-      "chat.table-chart",
       "contacts.extract-power-of-attorney",
       "dictation.cleanup",
       "document-reviews.background",

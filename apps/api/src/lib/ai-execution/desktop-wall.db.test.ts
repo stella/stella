@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
@@ -56,6 +56,7 @@ import { createGetThreadRecap } from "@/api/handlers/chat/get-thread-recap";
 import { createImprovePrompt } from "@/api/handlers/chat/improve-prompt";
 import { createProposeMessageSpanEdit } from "@/api/handlers/chat/messages/revisions/span-edit";
 import { createSuggestThreadTitle } from "@/api/handlers/chat/suggest-thread-title";
+import { createTableChart } from "@/api/handlers/chat/table-chart";
 import { RECAP_PROMPT_VERSION } from "@/api/handlers/chat/thread-recap";
 import type { ChatMessage } from "@/api/handlers/chat/types";
 import { createRewriteClause } from "@/api/handlers/clauses/rewrite";
@@ -70,10 +71,13 @@ import { createSuggestFields } from "@/api/handlers/templates/fields/suggest";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
+  type CompletionSession,
+  createCompletionSession,
   customerCompletionDeps,
   type CustomerObjectDeps,
   type CustomerTextDeps,
   generateCustomerObject,
+  generateCustomerText,
 } from "@/api/lib/ai-execution/customer-completion";
 import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import {
@@ -107,6 +111,7 @@ import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths"
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { decideMany } from "@/api/lib/workflow/decisions/decide";
 import {
   insertTestSkill,
   latestTestSkillRevisionId,
@@ -266,7 +271,8 @@ const framed = (message: object) => {
  */
 const serveComputer = (
   binding: Awaited<ReturnType<typeof connectComputer>>,
-  behaviour: Behaviour,
+  /** One behaviour for every run, or one per run in order (the last repeats). */
+  behaviours: Behaviour | readonly Behaviour[],
   runBell: ReturnType<typeof createLocalRunBell>,
   bell: ComputerBell,
 ) => {
@@ -306,6 +312,10 @@ const serveComputer = (
         }
         served.add(runId);
         received.push(v.parse(desktopRunnerServerMessageSchema, payload));
+        const sequence = ([] as readonly Behaviour[]).concat(behaviours);
+        const behaviour =
+          sequence[Math.min(served.size, sequence.length) - 1] ??
+          panic("The computer was given no behaviour");
         const now = new Date(clock.now());
         await recordRunAccepted(db, {
           binding,
@@ -447,11 +457,55 @@ const SKILL_FRONTMATTER =
 
 const skillMarkdown = (body: string) => `${SKILL_FRONTMATTER}${body}\n`;
 
+/** The chart the proof asks for: months and hours, two columns. */
+const CHART_TABLE = {
+  headers: ["Month", "Hours"],
+  rows: [
+    ["June", "12"],
+    ["July", "8"],
+  ],
+};
+
+/** A chart plan's decisions for `CHART_TABLE`, drawn as `kind`. */
+const chartDecisions = (kind: "bar" | "line") => {
+  const pick = (choice: string, criteria: readonly string[]) => ({
+    type: "choice",
+    choice,
+    probabilities: Object.fromEntries(
+      criteria.map((criterion) => [criterion, criterion === choice ? 1 : 0]),
+    ),
+    confidence: 1,
+  });
+  const roles = ["x", "y", "series", "label", "ignore", "none"];
+  return {
+    answers: [
+      {
+        id: "kind",
+        answer: pick(kind, ["bar", "line", "pie", "scatter", "none"]),
+        evidence: null,
+      },
+      {
+        id: "sort",
+        answer: pick("none", ["none", "ascending", "descending"]),
+        evidence: null,
+      },
+      {
+        id: "title",
+        answer: pick("column_1", ["none", "column_0", "column_1"]),
+        evidence: null,
+      },
+      { id: "column_0", answer: pick("label", roles), evidence: null },
+      { id: "column_1", answer: pick("y", roles), evidence: null },
+    ],
+  };
+};
+
 /** What the cloud answers each structured kind with: the one its schema takes. */
 const CLOUD_OBJECTS: readonly unknown[] = [
   CLOUD_DESCRIPTION,
   { markdown: skillMarkdown("Cloud draft."), resources: [] },
   { markdown: skillMarkdown("Cloud revision."), summary: "Cloud summary." },
+  chartDecisions("line"),
   { replacement: "Cloud replacement." },
   { paragraphs: [{ index: 0, text: "Cloud clause." }] },
   { summary: "Cloud version summary." },
@@ -1109,6 +1163,18 @@ const OWNED_KIND_DRIVERS: Record<
       },
       field: "draft",
     }),
+  "chat.table-chart": async (deps) => {
+    // The plan's choices carry no free text: the computer draws a bar chart
+    // and the cloud a line, so the kind shows who decided.
+    const run = await driveHandler({
+      actionKind: "chat.table-chart",
+      handler: createTableChart({ decide: decideMany, completionDeps: deps }),
+      input: { body: CHART_TABLE },
+      read: (answered) =>
+        v.parse(v.object({ kind: v.string() }), answered["plan"]).kind,
+    });
+    return run;
+  },
   "email.ask": async (deps) =>
     await driveEmailHandler({
       actionKind: "email.ask",
@@ -1168,6 +1234,7 @@ const OWNED_KIND_ANSWERS: Record<
   "email.summarize": (nonce) => nonce,
   "email.draft-reply": (nonce) => nonce,
   "email.ask": (nonce) => nonce,
+  "chat.table-chart": () => JSON.stringify(chartDecisions("bar")),
 };
 
 /**
@@ -1198,6 +1265,17 @@ const OWNED_KIND_ANSWER_TURNS: Record<
   "email.summarize": 1,
   "email.draft-reply": 1,
   "email.ask": 1,
+  "chat.table-chart": 2,
+};
+
+/**
+ * What shows a kind's answer came from the computer, when its answer cannot
+ * carry the nonce: a chart plan's choices name no free text.
+ */
+const ANSWER_MARKERS: Partial<
+  Record<(typeof OWNED_COMPLETION_KINDS)[number], (nonce: string) => string>
+> = {
+  "chat.table-chart": () => "bar",
 };
 
 /** The member the proof acts as. */
@@ -1283,7 +1361,7 @@ describe("every owned completion kind runs on the member's computer", () => {
         harness: "claude-code",
         policy: { network: "closed", fs: "none" },
       });
-      expect(result.text).toContain(nonce);
+      expect(result.text).toContain(ANSWER_MARKERS[kind]?.(nonce) ?? nonce);
       expect(result.ranOn).toEqual({
         target: "desktop",
         harness: "claude-code",
@@ -1542,6 +1620,121 @@ describe("where a stored result ran lives as long as the result", () => {
     });
     expect(computer.received).toHaveLength(0);
     expect(cloud.dispatches).toBe(0);
+    await disconnect(binding.desktopId);
+  });
+});
+
+describe("one request that asks the model several times keeps one place", () => {
+  const ask = async (deps: ProofDeps, session: CompletionSession) =>
+    await generateCustomerText(
+      {
+        userId: ids.userA1,
+        dataClass: "customer",
+        admission: admitFixtureModelDispatch({
+          userId: ids.userA1,
+          organizationId: ids.orgA,
+          actionKind: "chat.table-chart",
+          modelTier: MANAGED_MODEL_TIER.standard,
+        }),
+        task: "short-text",
+        serviceTier: "standard",
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        organizationId: ids.orgA,
+        tenantWorkspaceIds: [],
+        caching: { enabled: false, reason: "org-disabled" },
+        finishPolicy: "require-complete",
+        prompt: "Name the chart.",
+      },
+      { ...deps, session },
+    );
+
+  test("calls keep the computer until it stops, then the cloud answers the rest, never a second computer", async () => {
+    await setPolicy("preferred");
+    const runBell = createLocalRunBell();
+    const first = await connectComputer();
+    const bell = createComputerBell();
+    const computer = serveComputer(
+      first,
+      [
+        { type: "answer", text: "Bar chart." },
+        { type: "finish", outcome: "limit_reached" },
+      ],
+      runBell,
+      bell,
+    );
+    const { cloud, deps } = proofDeps(runBell, bell);
+    const session = createCompletionSession();
+    const answers = [];
+    let second: Awaited<ReturnType<typeof connectComputer>> | null = null;
+    for (let call = 0; call < 3; call += 1) {
+      // db-await-in-loop: the calls of one request run in turn
+      answers.push(await ask(deps(memberSafeDb()), session));
+      if (call === 0) {
+        // A second computer comes online mid-request; the request keeps
+        // the one it chose and then the cloud.
+        second = await connectComputer();
+      }
+    }
+    await computer.stop();
+
+    expect(computer.received).toHaveLength(2);
+    expect(answers.map(({ text }) => text)).toEqual([
+      "Bar chart.",
+      "Cloud narrative.",
+      "Cloud narrative.",
+    ]);
+    expect(cloud.dispatches).toBe(2);
+    expect(session.ranOn()).toEqual({
+      target: "mixed",
+      places: [
+        { target: "desktop", harness: "claude-code" },
+        { target: "cloud" },
+      ],
+      calls: { desktop: 1, cloud: 2 },
+    });
+    expect(
+      session
+        .executions()
+        .map((execution) =>
+          execution.target === "cloud" ? execution.fallbackReason : "desktop",
+        ),
+    ).toEqual(["desktop", "harness_limited", "harness_limited"]);
+    expect(second === null ? [] : await runsOn(second.desktopId)).toEqual([]);
+    await disconnect(first.desktopId);
+    if (second !== null) {
+      await disconnect(second.desktopId);
+    }
+  });
+
+  test("every call on the computer answers as the computer; an organization that keeps actions off answers as the cloud", async () => {
+    await setPolicy("preferred");
+    const runBell = createLocalRunBell();
+    const binding = await connectComputer();
+    const bell = createComputerBell();
+    const computer = serveComputer(
+      binding,
+      { type: "answer", text: "Bar chart." },
+      runBell,
+      bell,
+    );
+    const { deps } = proofDeps(runBell, bell);
+    const onComputer = createCompletionSession();
+    await ask(deps(memberSafeDb()), onComputer);
+    await ask(deps(memberSafeDb()), onComputer);
+    await setPolicy("off");
+    const inCloud = createCompletionSession();
+    await ask(deps(memberSafeDb()), inCloud);
+    await ask(deps(memberSafeDb()), inCloud);
+    await computer.stop();
+
+    expect(onComputer.ranOn()).toEqual({
+      target: "desktop",
+      harness: "claude-code",
+    });
+    expect(inCloud.ranOn()).toEqual({ target: "cloud" });
+    expect(computer.received).toHaveLength(2);
+    await setPolicy("preferred");
     await disconnect(binding.desktopId);
   });
 });
