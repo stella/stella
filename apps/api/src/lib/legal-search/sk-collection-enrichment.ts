@@ -1,17 +1,11 @@
-// parser-output-unchanged: explicit re-exports preserve the owner and all bindings; the stream version remains local.
+// parser-output-unchanged: the used bindings and local stream version retain their owners.
 export {
   SK_COLLECTION_SERIES,
   SkCollectionIssueError,
-  type SkCollectionConnector,
-  type SkCollectionDecision,
-  type SkCollectionDefect,
   type SkCollectionIssue,
   type SkCollectionIssueCache,
-  type SkCollectionJoinOutcome,
-  type SkCollectionParseOutcome,
   type SkCollectionReadOptions,
   type SkCollectionReadOutcome,
-  type SkCollectionRecord,
   type SkCollectionSeries,
 } from "@stll/case-law-ingestion-core/sk-collection-enrichment";
 

@@ -1,4 +1,4 @@
-// parser-output-unchanged: explicit re-exports preserve the owner and all bindings.
+// parser-output-unchanged: the API re-exports its used bindings from the same owner.
 export {
   ADAPTERS_DECLARING_ABSENT_TEXT,
   DECISION_TEXT_FIELD,
@@ -13,17 +13,13 @@ export {
   presentTextField,
   preserveStoredTextAfterParseFailure,
   readDecisionHeadnote,
-  readDecisionKeywords,
   readDecisionTextMetadata,
   readStoredDecisionTextAbsence,
-  readTextField,
   readWholeDecisionHeadnote,
   sourceTextField,
   splitStoredDecisionTextMetadata,
   storeDecisionTextFields,
   storeTextField,
-  type DecisionHeadnotePreview,
   type DecisionTextFields,
-  type TextAbsenceReason,
   type TextField,
 } from "@stll/case-law-ingestion-core/decision-text";

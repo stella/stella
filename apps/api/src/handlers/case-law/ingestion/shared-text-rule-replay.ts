@@ -61,13 +61,16 @@ const rtfCondition = () => {
   // A captured envelope digest and a decision's source fingerprint identify
   // different bytes. An anonymous refusal is uncertainty within its source,
   // so only decisions with no publisher identity need the conservative replay.
-  const unboundRefusal = sql<boolean>`${lacksPublisherIdentity(caseLawDecisions.sourceDocumentId)} AND EXISTS (
-    SELECT 1
+  // Scalar lookups retain their row keys. EXISTS can hash evidence across
+  // sources even when the enclosing replay probe needs at most one decision.
+  const unboundRefusal = sql<boolean>`${lacksPublisherIdentity(caseLawDecisions.sourceDocumentId)} AND coalesce((
+    SELECT true
     FROM ${caseLawIngestionFailureEvidence}
     WHERE ${caseLawIngestionFailureEvidence.sourceId} = ${caseLawDecisions.sourceId}
       AND ${lacksPublisherIdentity(caseLawIngestionFailureEvidence.sourceDocumentId)}
       AND ${caseLawIngestionFailureEvidence.refusedTextRule} = ${RTF_RESIDUE_RULE_ID}
-  )`;
+    LIMIT 1
+  ), false)`;
   const unknown = sql<boolean>`(NOT ${hasCoverage} AND ${inlineInput} IS NULL) OR (${unboundRefusal})`;
   const candidate = sql<boolean>`CASE
     WHEN (${unknown}) OR ${recorded} = 'present' THEN true
@@ -81,13 +84,14 @@ const rtfCondition = () => {
       FROM jsonb_path_query(${caseLawDecisions.metadata}, 'strict $.** ? (@.type() == "string")') AS metadata(value)
       WHERE ${hasTextRuleMarker(sql`metadata.value #>> '{}'`)}
     ) THEN true
-    ELSE EXISTS (
-      SELECT 1
+    ELSE coalesce((
+      SELECT true
       FROM ${caseLawIngestionFailureEvidence}
       WHERE ${caseLawIngestionFailureEvidence.sourceId} = ${caseLawDecisions.sourceId}
         AND ${caseLawIngestionFailureEvidence.sourceDocumentId} = ${caseLawDecisions.sourceDocumentId}
         AND ${caseLawIngestionFailureEvidence.refusedTextRule} = ${RTF_RESIDUE_RULE_ID}
-    )
+      LIMIT 1
+    ), false)
   END`;
   return { candidate, unknown };
 };

@@ -784,16 +784,23 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
           FROM generate_series(${chunk.first}, ${chunk.last}) AS n`);
       });
     }
-    // Give both evidence subplans realistic source selectivity. Fixture
-    // maintenance analyzes this table along with the decisions.
-    await database.execute(sql`WITH fixture_evidence AS (
+    // Keep evidence spread across sources so the fixture models the scope of
+    // a correlated read. Maintenance analyzes evidence along with decisions.
+    await database.execute(sql`WITH other_sources AS (
+      INSERT INTO case_law_sources (id, adapter_key, name, enabled)
+      SELECT md5('query-perf-evidence-' || n::text)::uuid,
+        'query-perf-evidence-' || n::text, 'Replay evidence fixture', false
+      FROM generate_series(1, 32) AS n
+      RETURNING id AS source_id
+    ), fixture_evidence AS (
       SELECT ${REPLAY_SOURCE_ID}::uuid AS source_id, n, 'replay-' || n::text AS document_id
       FROM generate_series(1, 32) AS n
       UNION ALL
       SELECT ${REPLAY_SOURCE_ID}::uuid, 33, NULL
       UNION ALL
-      SELECT ${COMPLETION_SOURCE_ID}::uuid, n, 'completion-' || n::text
-      FROM generate_series(1, 4096) AS n
+      SELECT other.source_id, n, 'other-replay-' || n::text
+      FROM other_sources AS other
+      CROSS JOIN generate_series(1, 128) AS n
     )
     INSERT INTO case_law_ingestion_failure_evidence (
       source_id, record_identity, identity_kind, source_document_id, payload_hash,
