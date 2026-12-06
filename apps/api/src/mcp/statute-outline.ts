@@ -34,7 +34,8 @@ type HeadingKind = "division" | "annex" | "provision";
  * encloses another heading, whatever the publisher calls it) is kept before
  * any section, shallowest first, so the outline maps the whole act and names
  * where each part starts. Annexes come last in an act and are cited by
- * number, so they are kept next, up to half the bound. Sections fill what is
+ * number, so they are kept next, up to half the bound and only in what the
+ * divisions leave. Sections fill what is
  * left, in document order. The answer is still in document order and counts
  * what it left out of each kind.
  */
@@ -73,10 +74,13 @@ export const buildStatuteOutline = (
   const levelOf = (index: number): number =>
     headings[index]?.level ?? Number.POSITIVE_INFINITY;
 
-  const annexes = indicesOf("annex").slice(0, Math.floor(max / 2));
   const divisions = indicesOf("division")
     .toSorted((left, right) => levelOf(left) - levelOf(right) || left - right)
-    .slice(0, max - annexes.length);
+    .slice(0, max);
+  const annexes = indicesOf("annex").slice(
+    0,
+    Math.min(Math.floor(max / 2), max - divisions.length),
+  );
   const provisions = indicesOf("provision").slice(
     0,
     max - annexes.length - divisions.length,

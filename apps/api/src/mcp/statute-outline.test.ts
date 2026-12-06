@@ -152,4 +152,33 @@ describe("buildStatuteOutline", () => {
     // 6 divisions and 2 annexes leave 12 of the 80 sections.
     expect(outlineOmitted).toEqual({ divisions: 0, provisions: 68 });
   });
+
+  test("divisions take the bound before annexes do", () => {
+    const blocks = [
+      ...syntheticCode({ parts: 3, titlesPerPart: 4, sectionsPerTitle: 2 }),
+      ...Array.from({ length: 10 }, (_, index) =>
+        heading(
+          `pril_${String(index + 1)}`,
+          1,
+          `Příloha č. ${String(index + 1)}`,
+        ),
+      ),
+    ];
+    // 15 divisions fit within 20, so annexes get the 5 slots left over.
+    const { outline, outlineOmitted } = buildStatuteOutline(
+      blocks,
+      E_SBIRKA_ANCHORS,
+      20,
+    );
+    const anchors = outline.map(({ anchorId }) => anchorId);
+    expect(anchors).toHaveLength(20);
+    expect(anchors.slice(-5)).toEqual([
+      "pril_1",
+      "pril_2",
+      "pril_3",
+      "pril_4",
+      "pril_5",
+    ]);
+    expect(outlineOmitted).toEqual({ divisions: 0, provisions: 29 });
+  });
 });
