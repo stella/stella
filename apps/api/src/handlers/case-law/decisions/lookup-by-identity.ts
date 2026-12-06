@@ -385,11 +385,7 @@ const ownColumnKeysOf = (
         country === undefined
           ? [bareCitationKey(locator.value), ...keys]
           : keys;
-      const [first, ...rest] = new Set(
-        readsUsReporterCitations(country) && locator.selector.kind !== "none"
-          ? directUsKeys
-          : [...existingKeys, ...directUsKeys],
-      );
+      const [first, ...rest] = new Set([...existingKeys, ...directUsKeys]);
       return first === undefined
         ? null
         : { column: "citation-key", keys: [first, ...rest] };

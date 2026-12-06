@@ -2893,6 +2893,37 @@ describe("stored decision identifier projection", () => {
     });
   });
 
+  test.each([30, 31])(
+    "legacy aliases stop when %i reporter identifiers leave no room",
+    (count) => {
+      const ecli = "ECLI:CZ:US:2024:EXAMPLE";
+      const identifiers = decisionIdentifiersFromStoredMetadata({
+        jurisdiction: "CZE",
+        caseNumber: "I. ÚS 1/24",
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        ecli,
+        metadata: {
+          additionalCaseNumbers: ["II. ÚS 2/24"],
+          parallelCitationReports: Array.from(
+            { length: count },
+            (_, index) => `N ${index + 1}/26 SbNU ${index + 1}`,
+          ),
+        },
+      });
+
+      expect(
+        identifiers.filter(
+          ({ type }) => type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        ),
+      ).toHaveLength(count);
+      expect(
+        identifiers.filter(
+          ({ type }) => type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
   test("reads the exact identifier set persisted by ingestion", () => {
     const metadata = storeDecisionIdentifiersInMetadata(
       { citation: "legacy reporter spelling" },

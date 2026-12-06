@@ -423,6 +423,13 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
   expect(await readDocket(bare, undefined)).toEqual([decisionId]);
   expect(await readDocket(bare, "USA")).toEqual([decisionId]);
   expect(
+    await findDecisionIdsByIdentity({
+      caseLawDb,
+      country: "USA",
+      identity: part,
+    }),
+  ).toEqual([partId]);
+  expect(
     await db
       .select({ version: caseLawSources.decisionIdentifierBackfillVersion })
       .from(caseLawSources)

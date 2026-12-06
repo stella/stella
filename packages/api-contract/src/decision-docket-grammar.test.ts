@@ -313,6 +313,31 @@ describe("declared decision docket grammars", () => {
     expect(canonicalDecisionIdentifierKey("21-123")).toBe("21");
   });
 
+  test("the United States scope accepts one docket, including grouped serials", () => {
+    const { parse } = DECISION_DOCKET_GRAMMARS.USA;
+    expect(parse("No. 21-123,21-456")).toBeNull();
+    expect(parse("No. 6,783")).toMatchObject({
+      formatted: "No. 6,783",
+      canonical: "6,783",
+    });
+  });
+
+  test("a parenthetical qualifier leaves the United States locator unchanged", () => {
+    const { parse } = DECISION_DOCKET_GRAMMARS.USA;
+    const unqualified = parse("No. 12-345");
+    expect(unqualified).toMatchObject({
+      formatted: "No. 12-345",
+      canonical: "12-345",
+    });
+    expect(parse("No. 12-345-(CON)")).toEqual(unqualified);
+    expect(parse("No. 12-345 (CON)")).toEqual(unqualified);
+    expect(parse("No. 12-345-")).toMatchObject({
+      formatted: "No. 12-345-",
+      canonical: "12-345-",
+    });
+    expect(parse("No. 12-345--(CON)")).toEqual(parse("No. 12-345-"));
+  });
+
   test("a United States docket is read only under its own scope", () => {
     for (const {
       canonical,

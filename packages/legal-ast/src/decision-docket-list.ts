@@ -1,7 +1,6 @@
-// parser-output-unchanged: [cz-nss] Moving the docket-list parser preserves Czech identifier output.
-// parser-output-unchanged: [cz-us] Moving the docket-list parser preserves Czech identifier output.
+// parser-output-unchanged: Only CourtListener and the versioned USA docket path consume this list parser.
 import {
-  isMiscellaneousDocketLabel,
+  isPostfixDocketLabel,
   readPrintedDocket,
   US_DOCKET_PREFIX_SOURCE,
 } from "./citation-prefix.js";
@@ -9,7 +8,7 @@ import {
 const DIGIT = /\p{Nd}/u;
 const LETTER_OR_MARK = /[\p{L}\p{M}]/u;
 const WHITESPACE = /\s/u;
-const GROUPING_COMMA = /(?<=\p{Nd}),\p{Nd}{3}(?!\p{Nd})/uy;
+const GROUPING_COMMA = /(?<=\p{Nd}),\p{Nd}{3}(?!\p{Nd}|\p{Pd}\p{Nd})/uy;
 const SEMICOLON_SEPARATOR = /;/gu;
 const ITEM_SEPARATOR =
   /&|,|(?<![\p{L}\p{M}\p{N}])(?:and|consolidated\s+with)(?![\p{L}\p{M}\p{N}])(?:\s*:)?/giu;
@@ -47,6 +46,14 @@ const PARENTHETICAL_DOCKET_GROUP = new RegExp(
   "iu",
 );
 
+// Keep offsets into the printed text while shielding qualifier contents in each scan.
+const withoutQualifierContents = (value: string): string =>
+  value.replaceAll(PARENTHETICAL_QUALIFIER, (qualifier) =>
+    PARENTHETICAL_DOCKET_GROUP.test(qualifier)
+      ? qualifier
+      : " ".repeat(qualifier.length),
+  );
+
 /** The spans of `value` within `range` between separators, empty ones dropped. */
 const separatedSpans = (
   value: string,
@@ -55,24 +62,9 @@ const separatedSpans = (
 ): Span[] => {
   const spans: Span[] = [];
   let start = range.start;
-  const text = value.slice(range.start, range.end);
-  const qualifiers = [...text.matchAll(PARENTHETICAL_QUALIFIER)]
-    .filter((match) => !PARENTHETICAL_DOCKET_GROUP.test(match[0]))
-    .map((match) => ({
-      start: match.index,
-      end: match.index + match[0].length,
-    }));
-  let qualifierIndex = 0;
+  const text = withoutQualifierContents(value.slice(range.start, range.end));
   const pattern = level === "semicolon" ? SEMICOLON_SEPARATOR : ITEM_SEPARATOR;
   for (const match of text.matchAll(pattern)) {
-    let qualifier = qualifiers.at(qualifierIndex);
-    while (qualifier !== undefined && qualifier.end <= match.index) {
-      qualifierIndex += 1;
-      qualifier = qualifiers.at(qualifierIndex);
-    }
-    if (qualifier !== undefined && qualifier.start < match.index) {
-      continue;
-    }
     const separator = match[0];
     const index = range.start + match.index;
     GROUPING_COMMA.lastIndex = index;
@@ -110,11 +102,7 @@ const listItems = (
     const fragment = value.slice(span.start, span.end);
     if (!DIGIT.test(fragment)) {
       const previous = items.at(-1);
-      if (
-        level === "item" &&
-        previous &&
-        isMiscellaneousDocketLabel(fragment)
-      ) {
+      if (level === "item" && previous && isPostfixDocketLabel(fragment)) {
         previous.end = span.end;
         continue;
       }
@@ -148,10 +136,11 @@ const splitAtRepeatedLabel = (item: string): string[] => {
     return [item];
   }
   const labelEndsInLetter = LETTER_OR_MARK.test(label.at(-1) ?? "");
+  const unqualified = withoutQualifierContents(item);
   const starts = [0];
   let from = 1;
   for (;;) {
-    const at = item.indexOf(label, from);
+    const at = unqualified.indexOf(label, from);
     if (at === -1) {
       break;
     }
@@ -175,14 +164,19 @@ const splitAtRepeatedLabel = (item: string): string[] => {
 /** A new label or two adjacent docket-shaped tokens delimit successive numbers. */
 const splitAtDocketBoundaries = (item: string): string[] => {
   const starts = new Set([0]);
-  for (const { index } of item.matchAll(INLINE_DOCKET_LABEL)) {
+  const unqualified = withoutQualifierContents(item);
+  for (const { index } of unqualified.matchAll(INLINE_DOCKET_LABEL)) {
     const before = item.slice(0, index);
-    if (DIGIT.test(before) && !RANGE_END.test(before)) {
+    if (
+      WHITESPACE.test(item.charAt(index - 1)) &&
+      DIGIT.test(before) &&
+      !RANGE_END.test(before)
+    ) {
       starts.add(index);
     }
   }
   let previousWasDocket = false;
-  for (const { 0: token, index } of item.matchAll(/\S+/gu)) {
+  for (const { 0: token, index } of unqualified.matchAll(/\S+/gu)) {
     const isDocket = COMPACT_DOCKET.test(token) && !DATE_TOKEN.test(token);
     if (previousWasDocket && isDocket) {
       starts.add(index);
@@ -199,24 +193,33 @@ const COMPLETE_SLASH_DOCKET =
   /^(?<series>\p{L}{0,3}\p{Nd}{2,4})\p{Pd}\p{Nd}+$/u;
 
 const slashDockets = (item: string): string[] => {
-  const slashAt = item.indexOf("/");
-  if (slashAt === -1) {
+  if (!item.includes("/")) {
     return [item];
   }
-  const left = item.slice(0, slashAt).trimEnd();
-  const right = item.slice(slashAt + 1).trimStart();
-  const leftNumber = readPrintedDocket(left).number;
-  const leftSeries = COMPLETE_SLASH_DOCKET.exec(leftNumber)?.groups?.["series"];
-  const rightNumber = readPrintedDocket(right).number;
-  const rightSeries =
-    COMPLETE_SLASH_DOCKET.exec(rightNumber)?.groups?.["series"];
-  const shape = (series: string) =>
-    series.replace(/\p{Nd}/gu, "0").replace(/\p{L}/gu, "L");
-  return leftSeries !== undefined &&
-    rightSeries !== undefined &&
-    shape(leftSeries) === shape(rightSeries)
-    ? [left, right]
-    : [item];
+  const parts: string[] = [];
+  let start = 0;
+  for (const { index } of withoutQualifierContents(item).matchAll(/\//gu)) {
+    parts.push(item.slice(start, index).trim());
+    start = index + 1;
+  }
+  if (parts.length === 0) {
+    return [item];
+  }
+  parts.push(item.slice(start).trim());
+  let shape: string | undefined;
+  for (const part of parts) {
+    const { number } = readPrintedDocket(part);
+    const series = COMPLETE_SLASH_DOCKET.exec(number)?.groups?.["series"];
+    if (series === undefined) {
+      return [item];
+    }
+    const partShape = series.replace(/\p{Nd}/gu, "0").replace(/\p{L}/gu, "L");
+    if (shape !== undefined && partShape !== shape) {
+      return [item];
+    }
+    shape = partShape;
+  }
+  return parts;
 };
 
 export type DocketListItem = ReturnType<typeof readPrintedDocket>;

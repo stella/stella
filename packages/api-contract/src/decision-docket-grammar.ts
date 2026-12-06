@@ -12,10 +12,8 @@
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import {
-  readPrintedDocket,
-  US_QUERY_DOCKET_PREFIX_SOURCE,
-} from "@stll/legal-ast/citation-prefix";
+import { US_QUERY_DOCKET_PREFIX_SOURCE } from "@stll/legal-ast/citation-prefix";
+import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
 import { normalizeUnicode, stripUnicodeMarks } from "@stll/text-normalize";
 
 import type { CaseLawJurisdiction } from "./case-law-jurisdictions";
@@ -164,8 +162,8 @@ type CreateDecisionDocketGrammarOptions<TJurisdiction extends string> = {
    * scope says which jurisdiction it comes from.
    */
   readonly ownScopePatterns?: readonly RegExp[];
-  /** The case-file key of an accepted docket, as folded input. */
-  readonly canonicalize: (folded: string) => string;
+  /** The case-file key, or null when the recognized form names several dockets. */
+  readonly canonicalize: (folded: string) => string | null;
   /**
    * An accepted docket as its court writes it. A reader's family is keyed by
    * the function that keys a stored docket (`citation_key`), which reads the
@@ -197,10 +195,14 @@ const createDecisionDocketGrammar = <const TJurisdiction extends string>({
       }
       // The case-file key reads the input, not the court spelling, so the
       // key a stored docket was given cannot move when a format changes.
+      const canonical = canonicalize(folded);
+      if (canonical === null) {
+        return null;
+      }
       return {
         jurisdiction,
         formatted: format(folded),
-        canonical: canonicalize(folded),
+        canonical,
         filingYear: filingYearOf(folded, filingYearRule),
       };
     };
@@ -898,7 +900,7 @@ const USA_DOCKET_FORMS = [
   },
   {
     pattern: new RegExp(
-      String.raw`^${US_QUERY_DOCKET_PREFIX_SOURCE}(?<number>(?=[^\s()]*\p{Nd})(?![^\s()]*\p{Nd}[-/,]${ROMAN_PART_NUMERAL_SOURCE}\.?$)[^\s()]+)(?:\s*\([^()]*\))*$`,
+      String.raw`^${US_QUERY_DOCKET_PREFIX_SOURCE}(?<number>(?=[^\s()]*\p{Nd})(?![^\s()]*\p{Nd}[-/,]${ROMAN_PART_NUMERAL_SOURCE}\.?$)[^\s()]+?)(?:\s*-?\s*\([^()]*\))*$`,
       "iu",
     ),
     format: ({ number }: UnitedStatesDocketParts) => `No. ${number}`,
@@ -936,8 +938,10 @@ const unitedStatesDocketFormOf = (
   return panic("Accepted United States docket matches no declared form");
 };
 
-const canonicalUnitedStatesDocketKey = (folded: string): string =>
-  readPrintedDocket(folded).key;
+const canonicalUnitedStatesDocketKey = (folded: string): string | null => {
+  const keys = normalizeUsDocketKeys(folded);
+  return keys.length === 1 ? (keys.at(0) ?? null) : null;
+};
 
 /**
  * A docket as the Court prints it, behind its `No.` (`No. 21-123`, `No.
