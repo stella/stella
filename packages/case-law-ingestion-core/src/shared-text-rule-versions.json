@@ -13,12 +13,24 @@
           {
             "from": "  if (RTF_SYNTAX.test(text)) {",
             "until": "  return Result.ok(v.parse(plainTextSchema, text));"
+          },
+          {
+            "after": "  for (;; ) {",
+            "until": "    const encoded = text;"
+          },
+          {
+            "from": "    const decoded = Result.try({",
+            "until": "    const normalized = decoded.value"
           }
         ],
         "imports": [
           {
             "specifier": "@stll/case-law-parsers/rtf-reader",
             "names": ["containsRtfResidueEvidence"]
+          },
+          {
+            "specifier": "./plain-text-controls",
+            "names": ["containsPlainTextControlCharacter"]
           }
         ]
       },
@@ -81,6 +93,25 @@
           },
           {
             "from": "const KNOWN_RTF_CONTROLS ="
+          },
+          {
+            "from": "const afterFallbackCharacters =",
+            "until": "const readRtfInto ="
+          }
+        ]
+      },
+      {
+        "path": "packages/case-law-ingestion-core/src/ingestion-types.ts",
+        "regions": [
+          {
+            "after": "  const identifiers = raw.identifiers;",
+            "until": "  const plainIdentifiers ="
+          }
+        ],
+        "imports": [
+          {
+            "specifier": "./plain-text",
+            "names": ["validatePlainTextControls"]
           }
         ]
       }

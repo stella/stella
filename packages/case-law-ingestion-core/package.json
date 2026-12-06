@@ -163,6 +163,10 @@
       "types": "./src/stored-raw-reparse-boundary.ts",
       "import": "./src/stored-raw-reparse-boundary.ts"
     },
+    "./stored-raw-reparse-rejection": {
+      "types": "./src/stored-raw-reparse-rejection.ts",
+      "import": "./src/stored-raw-reparse-rejection.ts"
+    },
     "./ordered-document-hold": {
       "types": "./src/ordered-document-hold.ts",
       "import": "./src/ordered-document-hold.ts"
