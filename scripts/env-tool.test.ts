@@ -1352,6 +1352,38 @@ describe("catalog keys without a reader", () => {
     expect([...mentions]).toEqual(["READ_KEY"]);
   });
 
+  test.each([
+    ["a comment", '// "READ_KEY" was read here once.'],
+    ["a block comment", '/* const KEY: &str = "READ_KEY"; */'],
+    [
+      "a test module",
+      '#[cfg(test)]\nmod tests {\n  const KEY: &str = "READ_KEY";\n}',
+    ],
+    ["a test function", '#[test]\nfn reads() { let _ = "READ_KEY"; }'],
+  ])("counts no Rust mention in %s", (_label, text) => {
+    expect([
+      ...findEnvNameMentions(
+        "apps/desktop/src-tauri/src/clipboard.rs",
+        text,
+        names,
+      ),
+    ]).toEqual([]);
+  });
+
+  test("counts a Rust string naming the key outside tests", () => {
+    expect([
+      ...findEnvNameMentions(
+        "apps/desktop/src-tauri/src/clipboard.rs",
+        [
+          'const DEBUG_ENV: &str = "READ_KEY";',
+          "#[cfg(test)]",
+          'mod tests { const KEY: &str = "SDK_READ_KEY"; }',
+        ].join("\n"),
+        names,
+      ),
+    ]).toEqual(["READ_KEY"]);
+  });
+
   const npmReader = {
     type: "npm",
     package: "example-sdk",

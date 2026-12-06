@@ -66,6 +66,7 @@ import {
   findRustEnvLookups,
   isInside,
 } from "./env-dependency-readers";
+import { rustProductionCode } from "./rust-source-mask";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const API_EXAMPLE_PATH = path.join(REPO_ROOT, "apps/api/.env.example");
@@ -860,14 +861,33 @@ const isDeclaredKey = (node: Node, parent: Node | undefined) => {
   return parent.type === "TSLiteralType";
 };
 
-// Rust reads a name through `env::var`, `option_env!` or a constant a helper
+// Rust names a key through `env::var`, `option_env!` or a constant a helper
 // passes on; each spells it as a string literal.
-const RUST_ENV_NAME_LITERAL_PATTERN = /"([A-Z][A-Z0-9_]*)"/gu;
+const RUST_ENV_NAME_LITERAL_PATTERN = /^"([A-Z][A-Z0-9_]*)"$/u;
+
+const findRustEnvNameLiterals = (file: string, text: string) => {
+  const production = rustProductionCode(text);
+  switch (production.type) {
+    case "unparseable":
+      return panic(`cannot parse a test item at ${file}:${production.line}`);
+    case "code":
+      return production.literals.flatMap(({ start, end }) => {
+        const name = RUST_ENV_NAME_LITERAL_PATTERN.exec(
+          text.slice(start, end),
+        )?.[1];
+        return name === undefined ? [] : [name];
+      });
+    default:
+      production satisfies never;
+      return panic("Unknown Rust production code outcome");
+  }
+};
 
 /**
  * Catalog names a source mentions as a read: a property access, a
- * destructured entry, or a string naming the key. A schema or type declaring
- * the key, a literal type and a comment do not count.
+ * destructured entry, or a string naming the key; in Rust, a string literal
+ * outside comments and test items. A schema or type declaring the key, a
+ * literal type and a comment do not count.
  */
 export const findEnvNameMentions = (
   file: string,
@@ -880,12 +900,10 @@ export const findEnvNameMentions = (
   }
   if (!SCRIPT_FILE_PATTERN.test(file)) {
     const named = file.endsWith(".rs")
-      ? [...text.matchAll(RUST_ENV_NAME_LITERAL_PATTERN)].map((match) =>
-          match.at(1),
-        )
+      ? findRustEnvNameLiterals(file, text)
       : findEnvUsages(file, text).map(({ name }) => name);
     for (const name of named) {
-      if (name !== undefined && names.has(name)) {
+      if (names.has(name)) {
         reads.add(name);
       }
     }
