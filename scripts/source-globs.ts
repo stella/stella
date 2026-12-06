@@ -107,20 +107,12 @@ export const isExcludedSource = (file: string): boolean =>
 // suppressions land.
 export const isExcludedTestInclusiveSource = isGeneratedSource;
 
-// Repo-relative paths of every scannable source file under `root`. With
-// `tracked`, only those paths: oxlint skips what Git ignores, and an untracked
-// local file is not part of the change under review.
-export const scanSourceFiles = (
-  root: string,
-  tracked?: ReadonlySet<string>,
-): readonly string[] => {
+// Repo-relative paths of every scannable source file under `root`.
+export const scanSourceFiles = (root: string): readonly string[] => {
   const seen = new Set<string>();
   for (const glob of ALL_SOURCE_GLOBS) {
     for (const rel of new Bun.Glob(glob).scanSync(root)) {
-      if (
-        (tracked === undefined || tracked.has(rel)) &&
-        !isExcludedSource(rel)
-      ) {
+      if (!isExcludedSource(rel)) {
         seen.add(rel);
       }
     }
