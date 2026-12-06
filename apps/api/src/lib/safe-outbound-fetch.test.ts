@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { createServer } from "node:http";
-import type { RequestListener } from "node:http";
+import type { RequestListener, ServerResponse } from "node:http";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -608,6 +608,117 @@ describe("fetchWithResolvedAddress", () => {
         reader.releaseLock();
       },
     );
+  });
+
+  // Runs `scenario` and fails if anything throws into the process meanwhile:
+  // a late body event written into a closed stream would surface here.
+  const withoutUncaughtErrors = async (scenario: () => Promise<void>) => {
+    const uncaught: unknown[] = [];
+    const recordUncaught = (error: unknown) => {
+      uncaught.push(error);
+    };
+    process.on("uncaughtException", recordUncaught);
+    try {
+      await scenario();
+    } finally {
+      process.off("uncaughtException", recordUncaught);
+    }
+    expect(uncaught).toEqual([]);
+  };
+
+  test("a reader that cancels mid-body closes the connection quietly", async () => {
+    const connectionClosed = deferred<undefined>();
+    const publisher = deferred<ServerResponse>();
+    await withoutUncaughtErrors(async () => {
+      await withHttpServer(
+        (_request, response) => {
+          response.on("close", () => {
+            connectionClosed.resolve(undefined);
+          });
+          response.writeHead(200);
+          response.write("first");
+          publisher.resolve(response);
+        },
+        async (port) => {
+          const result = await fetchStreamWithResolvedAddress({
+            permit: grantThirdPartyOutboundPermit(),
+            addresses: [{ address: "127.0.0.1", family: 4 }],
+            maxBytes: 1024,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            url: new URL(`http://example.test:${port}/partial`),
+          });
+          const reader = result.unwrap().body.getReader();
+          try {
+            const first = await reader.read();
+            expect(new TextDecoder().decode(first.value)).toBe("first");
+            await settledWithin(reader.cancel(), {
+              description: "the reader's cancel",
+            });
+            // The publisher keeps sending after the reader has gone.
+            (await publisher.promise).write("late");
+            await settledWithin(connectionClosed.promise, {
+              description: "the publisher connection to close",
+            });
+          } finally {
+            reader.releaseLock();
+          }
+        },
+      );
+    });
+  });
+
+  test("a body that crosses the cap mid-stream fails once and closes the connection", async () => {
+    const connectionClosed = deferred<undefined>();
+    await withoutUncaughtErrors(async () => {
+      await withHttpServer(
+        (_request, response) => {
+          response.on("close", () => {
+            connectionClosed.resolve(undefined);
+          });
+          response.writeHead(200);
+          // Four writes of 1 KiB against a 2 KiB cap, never ended.
+          for (let index = 0; index < 4; index++) {
+            response.write("x".repeat(1024));
+          }
+        },
+        async (port) => {
+          const result = await fetchStreamWithResolvedAddress({
+            permit: grantThirdPartyOutboundPermit(),
+            addresses: [{ address: "127.0.0.1", family: 4 }],
+            maxBytes: 2048,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            url: new URL(`http://example.test:${port}/growing`),
+          });
+          const reader = result.unwrap().body.getReader();
+          let received = 0;
+          try {
+            const read = await settledWithin(
+              Result.tryPromise(async () => {
+                for (
+                  let next = await reader.read();
+                  !next.done;
+                  next = await reader.read()
+                ) {
+                  received += next.value.byteLength;
+                }
+              }),
+              { description: "the capped body to fail" },
+            );
+            expect(read).toMatchObject({
+              error: {
+                cause: { message: "Response body exceeded size limit" },
+              },
+            });
+            expect(received).toBeLessThanOrEqual(2048);
+            await settledWithin(connectionClosed.promise, {
+              description: "the publisher connection to close",
+            });
+          } finally {
+            reader.releaseLock();
+          }
+        },
+      );
+    });
   });
 
   test("streams through a reachable fallback address", async () => {

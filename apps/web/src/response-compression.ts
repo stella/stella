@@ -1,5 +1,5 @@
-import { once } from "node:events";
-import type { Transform } from "node:stream";
+import { panic } from "better-result";
+import { Duplex } from "node:stream";
 import { constants, createBrotliCompress, createGzip } from "node:zlib";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
@@ -11,6 +11,14 @@ import { parseDecimalToken } from "@stll/agent-input/numeric-token";
  * document streams its shell before its data resolves, and an encoder that
  * waited for more input would hold that shell back. Bun's `CompressionStream`
  * keeps its output until the input ends, so the encoders are `node:zlib`.
+ *
+ * The runtime's own adapter (`Duplex.toWeb`) bridges an encoder into the
+ * response. Its readable side ends only with the encoder: a viewer that stops
+ * reading destroys the encoder, so a chunk still on the thread pool is
+ * dropped rather than written into a closed body, and the encoder pauses
+ * while the viewer is not reading. A hand-written `TransformStream` gets
+ * neither: once its input has ended it never runs its `cancel` hook, and a
+ * late chunk thrown from an encoder listener ends the process.
  */
 
 // Quality 11 (the default) is meant for static assets compressed once; on a
@@ -123,64 +131,46 @@ const varies = (headers: Headers, name: string): boolean =>
     .map((member) => member.trim().toLowerCase())
     .some((member) => member === VARY_ANY || member === name) ?? false;
 
-// The DOM library's `Transformer` predates the `cancel` hook, which Bun calls
-// when the viewer stops reading; it releases the encoder at once.
-type CancellableTransformer = Transformer<Uint8Array, Uint8Array> & {
-  cancel: () => void;
-};
-
-// The encoder's output, read chunk by chunk as each write is flushed.
-//
-// Output reaches the stream only from `transform` and `flush`, which run while
-// its readable side is open. zlib finishes a write on its thread pool, so its
-// output and errors can arrive after the viewer left and the stream closed;
-// they land in `pending` and on a listener, never on the closed controller.
-export const encodingStream = (
-  encoder: Transform,
-): TransformStream<Uint8Array, Uint8Array> => {
-  const pending: Uint8Array[] = [];
-  encoder.on("data", (chunk: Uint8Array) => {
-    pending.push(chunk);
+/** Passes each chunk on only once it is proven to be bytes. */
+const bytesOnly = (): TransformStream<unknown, Uint8Array> =>
+  new TransformStream<unknown, Uint8Array>({
+    transform: (chunk, controller) => {
+      if (chunk instanceof Uint8Array) {
+        controller.enqueue(chunk);
+        return;
+      }
+      controller.error(
+        new TypeError(
+          "The response encoder produced a chunk that is not bytes",
+        ),
+      );
+    },
   });
-  // While a hook awaits the encoder, its error fails that hook and so the
-  // stream; this listener only keeps one that arrives after close from being
-  // thrown by the emitter.
-  encoder.on("error", () => undefined);
-  const forward = (
-    controller: TransformStreamDefaultController<Uint8Array>,
-  ) => {
-    for (const chunk of pending.splice(0)) {
-      controller.enqueue(chunk);
-    }
-  };
-  const written = async (chunk: Uint8Array) =>
-    await new Promise<void>((resolve, reject) => {
-      encoder.once("error", reject);
-      encoder.write(chunk, (error) => {
-        encoder.off("error", reject);
-        if (error === null || error === undefined) {
-          resolve();
-        } else {
-          reject(error);
-        }
-      });
-    });
-  const transformer: CancellableTransformer = {
-    transform: async (chunk, controller) => {
-      await written(chunk);
-      forward(controller);
-    },
-    flush: async (controller) => {
-      const ended = once(encoder, "end");
-      encoder.end();
-      await ended;
-      forward(controller);
-    },
-    cancel: () => {
-      encoder.destroy();
-    },
-  };
-  return new TransformStream(transformer);
+
+/**
+ * `encoder` as the stream pair a response body pipes through.
+ *
+ * `@types/node` declares `Duplex.toWeb` with its own `node:stream/web`
+ * classes, which the TypeScript DOM library treats as unrelated to the global
+ * streams a `Response` uses (their reader signatures differ), and gives their
+ * chunks no type. The runtime has one implementation: the `instanceof` check
+ * proves the pair is the global classes. The encoder accepts any chunk, so it
+ * stands as a sink of the body's bytes; what it yields is checked chunk by
+ * chunk before it reaches the response.
+ */
+export const encoderStreams = (
+  encoder: Duplex,
+): ReadableWritablePair<Uint8Array, Uint8Array> => {
+  const { readable, writable } = Duplex.toWeb(encoder);
+  if (
+    !(readable instanceof ReadableStream) ||
+    !(writable instanceof WritableStream)
+  ) {
+    return panic("Duplex.toWeb returned streams of another implementation");
+  }
+  const encoded: ReadableStream<unknown> = readable;
+  const input: WritableStream<unknown> = writable;
+  return { readable: encoded.pipeThrough(bytesOnly()), writable: input };
 };
 
 /**
@@ -221,7 +211,7 @@ export const compressResponse = (
   headers.set("Content-Encoding", coding.name);
   headers.delete("Content-Length");
   return new Response(
-    body.pipeThrough(encodingStream(coding.createEncoder())),
+    body.pipeThrough(encoderStreams(coding.createEncoder())),
     init,
   );
 };

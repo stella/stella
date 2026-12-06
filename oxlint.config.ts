@@ -458,6 +458,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-async-context-enter-with.fixture.ts", [
     "no-async-context-enter-with/no-async-context-enter-with",
   ]),
+  fixtureRuleOverride("no-enqueue-from-event-listener.fixture.ts", [
+    "no-enqueue-from-event-listener/no-enqueue-from-event-listener",
+  ]),
   fixtureRuleOverride("prefer-bun-native.fixture.ts", [
     "prefer-bun-native/no-buffer-string-encoding",
     "prefer-bun-native/no-headers-from-entries",
@@ -2540,6 +2543,7 @@ const config = defineConfig({
     "./.oxlint-plugins/queue-worker-error-sink.ts",
     "./.oxlint-plugins/require-coordination-key.ts",
     "./.oxlint-plugins/no-async-context-enter-with.ts",
+    "./.oxlint-plugins/no-enqueue-from-event-listener.ts",
     "./.oxlint-plugins/prefer-bun-native.ts",
     "./.oxlint-plugins/request-lifetime.ts",
     "./.oxlint-plugins/no-omitted-prop-respread.ts",
@@ -4315,6 +4319,21 @@ const config = defineConfig({
       ],
       rules: {
         "no-async-context-enter-with/no-async-context-enter-with": "error",
+      },
+    },
+    {
+      // A Node stream bridged into a web stream by hand keeps emitting after
+      // the web stream has closed; the enqueue then throws from the listener
+      // and ends the process. The runtime's toWeb adapters own that lifecycle
+      // and backpressure. Scoped to every runtime that serves requests.
+      files: [
+        "apps/*/src/**/*.{ts,tsx}",
+        "packages/*/src/**/*.{ts,tsx}",
+        ".oxlint-plugins/__fixtures__/no-enqueue-from-event-listener.fixture.ts",
+      ],
+      rules: {
+        "no-enqueue-from-event-listener/no-enqueue-from-event-listener":
+          "error",
       },
     },
     {

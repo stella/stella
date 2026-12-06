@@ -3,8 +3,9 @@ import { PassThrough, Transform } from "node:stream";
 import { brotliDecompressSync, constants, gunzipSync } from "node:zlib";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { settledWithin } from "@stll/test-kit";
 
-import { compressResponse, encodingStream } from "./response-compression";
+import { compressResponse, encoderStreams } from "./response-compression";
 
 const HTML_TYPE = "text/html; charset=utf-8";
 const encoder = new TextEncoder();
@@ -369,7 +370,7 @@ describe("streaming", () => {
         controller.enqueue(encoder.encode("<html><body>"));
       },
     })
-      .pipeThrough(encodingStream(late))
+      .pipeThrough(encoderStreams(late))
       .getReader();
     await reader.read();
     await reader.cancel("viewer left");
@@ -394,7 +395,7 @@ describe("streaming", () => {
           controller.enqueue(encoder.encode("<html><body>"));
           controller.close();
         },
-      }).pipeThrough(encodingStream(stuck)),
+      }).pipeThrough(encoderStreams(stuck)),
     ).arrayBuffer();
     await writing.promise;
     stuck.emit("error", new Error("encoder failed"));
@@ -426,4 +427,164 @@ describe("streaming", () => {
     await reader.cancel("viewer left");
     expect(await cancelled.promise).toBe("viewer left");
   });
+
+  const bodyReader = (response: Response) => {
+    const { body } = response;
+    if (body === null) {
+      throw new Error("an encoded response has a body");
+    }
+    return body.getReader();
+  };
+
+  // A body the test produces by hand, as a streamed render produces it.
+  const handFedBody = () => {
+    let source!: ReadableStreamDefaultController<Uint8Array>;
+    const cancelled = Promise.withResolvers<unknown>();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        source = controller;
+      },
+      cancel(reason) {
+        cancelled.resolve(reason);
+      },
+    });
+    return {
+      stream,
+      cancelled: cancelled.promise,
+      send: (bytes: Uint8Array) => {
+        source.enqueue(bytes);
+      },
+      end: () => {
+        source.close();
+      },
+      fail: (error: Error) => {
+        source.error(error);
+      },
+    };
+  };
+
+  const readAll = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
+    for (
+      let next = await reader.read();
+      !next.done;
+      next = await reader.read()
+    ) {
+      // Each chunk is dropped; only how the body ends matters.
+    }
+  };
+
+  const shell = encoder.encode(largeDocument().slice(0, 16 * 1024));
+  const rest = encoder.encode(largeDocument().slice(16 * 1024, 32 * 1024));
+
+  // The encoder compresses on the thread pool, so its output lands a few
+  // turns after each write. Each scenario runs with its decisive step taken
+  // 0, 1, 2, ... microtask turns later, three times over, so some attempt
+  // lands inside every window between a write and its callback. An encoder
+  // callback that throws into the process fails the scenario.
+  const TURNS = 60;
+  const ROUNDS = 3;
+  const passTurns = async (turns: number) => {
+    for (let turn = 0; turn < turns; turn++) {
+      await Promise.resolve();
+    }
+  };
+  const acrossInterleavings = async (
+    coding: string,
+    attempt: (turns: number) => Promise<void>,
+  ) => {
+    const uncaught: unknown[] = [];
+    const recordUncaught = (error: unknown) => {
+      uncaught.push(error);
+    };
+    process.on("uncaughtException", recordUncaught);
+    try {
+      for (let round = 0; round < ROUNDS; round++) {
+        for (let turns = 0; turns < TURNS; turns++) {
+          await attempt(turns);
+        }
+      }
+      // The last attempt's late callbacks land while this body encodes.
+      await bodyBytes(
+        compressResponse(request(coding), htmlResponse(chunked("<p>", 3))),
+      );
+    } finally {
+      process.off("uncaughtException", recordUncaught);
+    }
+    expect(uncaught).toEqual([]);
+  };
+
+  for (const coding of ["gzip", "br"]) {
+    test(`with ${coding}, a viewer that leaves while the body is still rendering releases it quietly`, async () => {
+      await acrossInterleavings(coding, async (turns) => {
+        const body = handFedBody();
+        const reader = bodyReader(
+          compressResponse(request(coding), htmlResponse(body.stream)),
+        );
+        body.send(shell);
+        await reader.read();
+        body.send(rest);
+        await passTurns(turns);
+        await settledWithin(reader.cancel("viewer left"), {
+          description: `the viewer's cancel after ${String(turns)} turns`,
+        });
+        expect(
+          await settledWithin(body.cancelled, {
+            description: "the render to be cancelled",
+          }),
+        ).toBe("viewer left");
+      });
+    });
+
+    test(`with ${coding}, a viewer that leaves while the encoder finishes ends the body quietly`, async () => {
+      await acrossInterleavings(coding, async (turns) => {
+        const body = handFedBody();
+        const reader = bodyReader(
+          compressResponse(request(coding), htmlResponse(body.stream)),
+        );
+        body.send(shell);
+        await reader.read();
+        body.end();
+        await passTurns(turns);
+        await settledWithin(reader.cancel("viewer left"), {
+          description: `the viewer's cancel after ${String(turns)} turns`,
+        });
+      });
+    });
+
+    test(`with ${coding}, a viewer that leaves with encoded chunks still queued ends the body quietly`, async () => {
+      const document = largeDocument();
+      await acrossInterleavings(coding, async (turns) => {
+        const reader = bodyReader(
+          compressResponse(
+            request(coding),
+            htmlResponse(chunked(document, 16 * 1024)),
+          ),
+        );
+        await reader.read();
+        await passTurns(turns);
+        await settledWithin(reader.cancel("viewer left"), {
+          description: `the viewer's cancel after ${String(turns)} turns`,
+        });
+      });
+    });
+
+    test(`with ${coding}, a render that fails while the encoder works fails the body quietly`, async () => {
+      await acrossInterleavings(coding, async (turns) => {
+        const body = handFedBody();
+        const reader = bodyReader(
+          compressResponse(request(coding), htmlResponse(body.stream)),
+        );
+        body.send(shell);
+        await reader.read();
+        body.send(rest);
+        await passTurns(turns);
+        body.fail(new Error("render broke mid-document"));
+        expect(
+          await settledWithin(rejectionOf(readAll(reader)), {
+            description: `the failed body after ${String(turns)} turns`,
+          }),
+        ).toMatchObject({ message: "render broke mid-document" });
+      });
+    });
+  }
 });
