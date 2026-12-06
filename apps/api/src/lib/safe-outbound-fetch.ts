@@ -554,6 +554,7 @@ const responseBodyToReadableStream = ({
           );
           return;
         }
+        // oxlint-disable-next-line no-enqueue-from-event-listener/no-enqueue-from-event-listener -- a plain ReadableStream always runs its cancel hook, which sets `finished` before the stream closes, and every chunk counts against maxBytes
         controller.enqueue(chunk);
       });
       response.on("error", (cause) => {

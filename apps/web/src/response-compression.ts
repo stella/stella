@@ -1,5 +1,4 @@
-import { once } from "node:events";
-import type { Transform } from "node:stream";
+import { Duplex } from "node:stream";
 import { constants, createBrotliCompress, createGzip } from "node:zlib";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
@@ -11,6 +10,14 @@ import { parseDecimalToken } from "@stll/agent-input/numeric-token";
  * document streams its shell before its data resolves, and an encoder that
  * waited for more input would hold that shell back. Bun's `CompressionStream`
  * keeps its output until the input ends, so the encoders are `node:zlib`.
+ *
+ * The runtime's own adapter (`Duplex.toWeb`) bridges an encoder into the
+ * response. Its readable side ends only with the encoder: a viewer that stops
+ * reading destroys the encoder, so a chunk still on the thread pool is
+ * dropped rather than written into a closed body, and the encoder pauses
+ * while the viewer is not reading. A hand-written `TransformStream` gets
+ * neither: once its input has ended it never runs its `cancel` hook, and a
+ * late chunk thrown from an encoder listener ends the process.
  */
 
 // Quality 11 (the default) is meant for static assets compressed once; on a
@@ -123,47 +130,6 @@ const varies = (headers: Headers, name: string): boolean =>
     .map((member) => member.trim().toLowerCase())
     .some((member) => member === VARY_ANY || member === name) ?? false;
 
-// The DOM library's `Transformer` predates the `cancel` hook, which Bun calls
-// when the viewer stops reading; it releases the encoder at once.
-type CancellableTransformer = Transformer<Uint8Array, Uint8Array> & {
-  cancel: () => void;
-};
-
-// The encoder's output, read chunk by chunk as each write is flushed.
-const encodingStream = (
-  encoder: Transform,
-): TransformStream<Uint8Array, Uint8Array> => {
-  const transformer: CancellableTransformer = {
-    start: (controller) => {
-      encoder.on("data", (chunk: Uint8Array) => {
-        controller.enqueue(chunk);
-      });
-      encoder.on("error", (error) => {
-        controller.error(error);
-      });
-    },
-    transform: async (chunk) =>
-      await new Promise<void>((resolve, reject) => {
-        encoder.write(chunk, (error) => {
-          if (error === null || error === undefined) {
-            resolve();
-          } else {
-            reject(error);
-          }
-        });
-      }),
-    flush: async () => {
-      const ended = once(encoder, "end");
-      encoder.end();
-      await ended;
-    },
-    cancel: () => {
-      encoder.destroy();
-    },
-  };
-  return new TransformStream(transformer);
-};
-
 /**
  * `response` encoded for `request`. A body is encoded only when it is a
  * compressible text type, not already encoded, and the request names a
@@ -202,7 +168,7 @@ export const compressResponse = (
   headers.set("Content-Encoding", coding.name);
   headers.delete("Content-Length");
   return new Response(
-    body.pipeThrough(encodingStream(coding.createEncoder())),
+    body.pipeThrough(Duplex.toWeb(coding.createEncoder())),
     init,
   );
 };

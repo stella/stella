@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { brotliDecompressSync, constants, gunzipSync } from "node:zlib";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { settledWithin } from "@stll/test-kit";
 
 import { compressResponse } from "./response-compression";
 
@@ -382,4 +383,65 @@ describe("streaming", () => {
     await reader.cancel("viewer left");
     expect(await cancelled.promise).toBe("viewer left");
   });
+
+  const bodyReader = (response: Response) => {
+    const { body } = response;
+    if (body === null) {
+      throw new Error("an encoded response has a body");
+    }
+    return body.getReader();
+  };
+
+  // The encoder finishes on the thread pool: once the body has ended, its
+  // last chunks land a few turns later. A viewer that leaves inside that
+  // window must not have them written into its closed body, which would throw
+  // from the encoder's callback and end the process.
+  for (const coding of ["gzip", "br"]) {
+    test(`with ${coding}, a viewer that leaves while the encoder finishes ends the body quietly`, async () => {
+      const uncaught: unknown[] = [];
+      const recordUncaught = (error: unknown) => {
+        uncaught.push(error);
+      };
+      const shell = encoder.encode(largeDocument().slice(0, 16 * 1024));
+      process.on("uncaughtException", recordUncaught);
+      try {
+        // The body ends once the viewer has its first chunk; the viewer then
+        // leaves 0, 1, 2, ... microtask turns later, so some attempt lands
+        // after the encoder has begun to finish and before its last callback.
+        for (let turns = 0; turns < 60; turns++) {
+          let endBody!: () => void;
+          const response = compressResponse(
+            request(coding),
+            htmlResponse(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  controller.enqueue(shell);
+                  endBody = () => {
+                    controller.close();
+                  };
+                },
+              }),
+            ),
+          );
+          const reader = bodyReader(response);
+          await reader.read();
+          endBody();
+          for (let turn = 0; turn < turns; turn++) {
+            await Promise.resolve();
+          }
+          // The encoder's last callback lands while a later attempt waits.
+          await settledWithin(reader.cancel("viewer left"), {
+            description: `the viewer's cancel after ${String(turns)} turns`,
+          });
+        }
+        // Let the last attempt's callback land too.
+        await bodyBytes(
+          compressResponse(request(coding), htmlResponse(chunked("<p>", 3))),
+        );
+      } finally {
+        process.off("uncaughtException", recordUncaught);
+      }
+      expect(uncaught).toEqual([]);
+    });
+  }
 });
