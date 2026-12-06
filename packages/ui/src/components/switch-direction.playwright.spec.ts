@@ -36,11 +36,12 @@ const placement = async (
     }
     const thumbRect = element.getBoundingClientRect();
     const trackRect = track.getBoundingClientRect();
+    const style = getComputedStyle(element);
     const originX = Number.parseFloat(
-      getComputedStyle(element).transformOrigin.split(" ")[0] ?? "",
+      style.transformOrigin.split(" ")[0] ?? "",
     );
-    // offsetWidth: the layout width, before a press stretch scales it.
-    const width = element.offsetWidth;
+    // The layout width, before a press stretch scales it.
+    const width = Number.parseFloat(style.width);
     return dir === "ltr"
       ? {
           startGap: thumbRect.left - trackRect.left,
