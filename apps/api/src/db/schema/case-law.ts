@@ -5923,6 +5923,7 @@ export const caseLawIsirAttachmentRawScans = p.pgTable(
     afterKey: p.varchar("after_key", { length: 512 }),
     completedAt: timestamptz("completed_at"),
     unresolved: p.integer().default(0).notNull(),
+    revision: p.bigint("revision", { mode: "bigint" }).default(0n).notNull(),
   },
   () => caseLawIngestionOnlyPolicies(),
 );

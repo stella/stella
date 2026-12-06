@@ -217,7 +217,8 @@ type HistoricalMatch = {
 type PersistScan = {
   scopedDb: ScopedDb;
   hostSourceId: SafeId<"caseLawSource">;
-  previousKey: string | null;
+  previousRevision: bigint | null;
+  startAfter: string | null;
   nextKey: string | null;
   matches: readonly HistoricalMatch[];
   unresolved: number;
@@ -226,14 +227,15 @@ type PersistScan = {
 const persistScan = async ({
   scopedDb,
   hostSourceId,
-  previousKey,
+  previousRevision,
+  startAfter,
   nextKey,
   matches,
   unresolved,
 }: PersistScan): Promise<void> =>
   await scopedDb(async (tx) => {
     const checkpoint = {
-      afterKey: nextKey ?? previousKey,
+      afterKey: nextKey ?? startAfter,
       completedAt: nextKey === null ? sql`now()` : null,
     };
     const accepted = await tx
@@ -243,9 +245,11 @@ const persistScan = async ({
         target: scans.hostSourceId,
         set: {
           ...checkpoint,
-          unresolved: sql`${scans.unresolved} + ${unresolved}`,
+          unresolved,
+          revision: sql`${scans.revision} + 1`,
         },
-        setWhere: sql`${scans.completedAt} IS NULL AND ${scans.afterKey} IS NOT DISTINCT FROM ${previousKey}`,
+        // A restart can reach the same cursor while an older read is in flight.
+        setWhere: sql`${scans.revision} = ${previousRevision}::bigint`,
       })
       .returning({ id: scans.hostSourceId });
     if (accepted.length === 0) {
@@ -272,7 +276,7 @@ type ScanHistoricalIsirAttachmentRaw = {
   scopedDb: ScopedDb;
   hostSourceId: SafeId<"caseLawSource">;
   signal: AbortSignal;
-  mode: "plan" | "apply";
+  mode: "plan" | "apply" | "restart";
   io?: RawScanIo;
 };
 
@@ -291,7 +295,11 @@ export const scanHistoricalIsirAttachmentRaw = async ({
   if (!eligible || isirSourceId === undefined) {
     return { type: "ineligible" } as const;
   }
-  if (state !== undefined && state.completedAt !== null) {
+  const completed = state !== undefined && state.completedAt !== null;
+  if (mode === "restart" && !completed) {
+    return { type: "restart-unavailable" } as const;
+  }
+  if (mode !== "restart" && completed) {
     return {
       type: "complete",
       inspected: 0,
@@ -303,19 +311,19 @@ export const scanHistoricalIsirAttachmentRaw = async ({
     signal,
     AbortSignal.timeout(PAGE_TIMEOUT_MS),
   ]);
-  const previousKey = state?.afterKey ?? null;
+  const startAfter = mode === "restart" ? null : (state?.afterKey ?? null);
   const page = await io.list({
     prefix: documentsPrefix(hostSourceId),
-    startAfter: previousKey,
+    startAfter,
     maxKeys: RAW_PAGE_SIZE,
     signal: pageSignal,
   });
   const nextKey = page.truncated ? page.objects.at(-1)?.key : null;
-  if (nextKey === undefined || (nextKey !== null && nextKey === previousKey)) {
+  if (nextKey === undefined || (nextKey !== null && nextKey === startAfter)) {
     return { type: "stalled" } as const;
   }
   const matches: HistoricalMatch[] = [];
-  let unresolved = 0;
+  let unresolved = mode === "restart" ? 0 : (state?.unresolved ?? 0);
   await mapWithConcurrency({
     items: page.objects,
     limit: 1,
@@ -339,11 +347,12 @@ export const scanHistoricalIsirAttachmentRaw = async ({
       }
     },
   });
-  if (mode === "apply") {
+  if (mode !== "plan") {
     await persistScan({
       scopedDb,
       hostSourceId,
-      previousKey,
+      previousRevision: state?.revision ?? null,
+      startAfter,
       nextKey,
       matches,
       unresolved,
@@ -353,6 +362,6 @@ export const scanHistoricalIsirAttachmentRaw = async ({
     type: nextKey === null ? "complete" : "more",
     inspected: page.objects.length,
     owned: matches.length,
-    unresolved: (state?.unresolved ?? 0) + unresolved,
+    unresolved,
   } as const;
 };

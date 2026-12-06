@@ -29,7 +29,8 @@ CREATE TABLE "case_law_isir_attachment_raw_scans" (
   "host_source_id" uuid PRIMARY KEY,
   "after_key" varchar(512),
   "completed_at" timestamptz,
-  "unresolved" integer DEFAULT 0 NOT NULL
+  "unresolved" integer DEFAULT 0 NOT NULL,
+  "revision" bigint DEFAULT 0 NOT NULL
 );--> statement-breakpoint
 ALTER TABLE "case_law_isir_attachment_raw_scans" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "case_law_isir_attachment_raw_scans" FORCE ROW LEVEL SECURITY;--> statement-breakpoint

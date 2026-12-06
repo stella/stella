@@ -10,6 +10,7 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 import {
   CZ_ISIR_INSTANCE,
   CZ_ISIR_METADATA_KEY,
@@ -280,7 +281,10 @@ test("resumes a bounded historical scan and deletes only unreferenced objects of
   const keys = [...raw.keys()].toSorted();
   const pivot = keys.at(0) ?? panic("expected stored keys");
   const paths: (string | null)[] = [];
-  const scan = async (mode: "apply" | "plan") =>
+  const scan = async (
+    mode: "apply" | "plan" | "restart",
+    afterListing?: () => Promise<void>,
+  ) =>
     await scanHistoricalIsirAttachmentRaw({
       scopedDb,
       hostSourceId: hostSource,
@@ -289,11 +293,16 @@ test("resumes a bounded historical scan and deletes only unreferenced objects of
       io: {
         list: async ({ startAfter }) => {
           paths.push(startAfter);
-          const page = startAfter === null ? [pivot] : keys.slice(1);
-          return await Promise.resolve({
+          const listed = [...raw.keys()].toSorted();
+          const page =
+            startAfter === null
+              ? listed.slice(0, 1)
+              : listed.filter((key) => key > startAfter);
+          await afterListing?.();
+          return {
             objects: page.map((key) => ({ key, lastModified: settledAt })),
             truncated: startAfter === null,
-          });
+          };
         },
         head: async (key) =>
           await Promise.resolve({
@@ -335,6 +344,32 @@ test("resumes a bounded historical scan and deletes only unreferenced objects of
     ),
   ).toEqual([]);
   expect((await scan("apply")).type).toBe("more");
+  expect(await scan("restart")).toEqual({ type: "restart-unavailable" });
+  const listed = Promise.withResolvers<string>();
+  const resume = Promise.withResolvers<undefined>();
+  const oldApply = scan("apply", async () => {
+    listed.resolve(pivot);
+    await resume.promise;
+  });
+  const staleWrite = rejectionOf(oldApply);
+  const lateCopy = rawOf(actionOf(8), "Late layout copy");
+  const lateKey = keyOf(lateCopy);
+  try {
+    expect(await Promise.race([listed.promise, oldApply])).toBe(pivot);
+    expect((await scan("apply")).type).toBe("complete");
+    expect(lateKey > pivot).toBe(true);
+    raw.set(lateKey, lateCopy);
+    expect(await scan("apply")).toEqual({
+      type: "complete",
+      inspected: 0,
+      owned: 0,
+      unresolved: 1,
+    });
+    expect((await scan("restart")).type).toBe("more");
+  } finally {
+    resume.resolve(undefined);
+  }
+  expect(ConcurrentModificationError.is(await staleWrite)).toBe(true);
   expect((await scan("apply")).type).toBe("complete");
   expect(await scan("apply")).toEqual({
     type: "complete",
@@ -342,7 +377,7 @@ test("resumes a bounded historical scan and deletes only unreferenced objects of
     owned: 0,
     unresolved: 1,
   });
-  expect(paths).toEqual([null, null, pivot]);
+  expect(paths).toEqual([null, null, pivot, pivot, null, pivot]);
 
   const removed: string[] = [];
   const deleteRaw = async (key: string) => {
@@ -352,9 +387,9 @@ test("resumes a bounded historical scan and deletes only unreferenced objects of
   };
   expect(
     await sweepIsirAttachmentRaw({ scopedDb, signal: turnSignal, deleteRaw }),
-  ).toEqual({ claimed: 2, swept: 2 });
+  ).toEqual({ claimed: 3, swept: 3 });
   expect(removed.toSorted()).toEqual(
-    [keyOf(revisionOne), keyOf(revisionTwo)].toSorted(),
+    [keyOf(revisionOne), keyOf(revisionTwo), lateKey].toSorted(),
   );
   expect([...raw.keys()].toSorted()).toEqual(
     [liveReference, otherCourt, foreign, oversized, corrupted, hostText]
@@ -368,6 +403,7 @@ test("resumes a bounded historical scan and deletes only unreferenced objects of
   expect(
     await sweepIsirAttachmentRaw({ scopedDb, signal: turnSignal, deleteRaw }),
   ).toEqual({ claimed: 0, swept: 0 });
+
   const live = (
     await db
       .select({ id: caseLawDecisions.id, fulltext: caseLawDecisions.fulltext })

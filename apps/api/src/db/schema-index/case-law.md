@@ -1445,4 +1445,5 @@ case_law_isir_attachment_raw_scans.host_source_id  safeUuid     pk,not null     
 case_law_isir_attachment_raw_scans.after_key       varchar      null              case-law.ts:5923
 case_law_isir_attachment_raw_scans.completed_at    timestamptz  null              case-law.ts:5924
 case_law_isir_attachment_raw_scans.unresolved      integer      default,not null  case-law.ts:5925
+case_law_isir_attachment_raw_scans.revision        bigint       default,not null  case-law.ts:5926
 ```
