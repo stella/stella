@@ -3356,6 +3356,9 @@
               "type": ["object", "null"],
               "additionalProperties": true
             },
+            "outlineTruncated": {
+              "type": "boolean"
+            },
             "resourceName": {
               "type": "string"
             },
