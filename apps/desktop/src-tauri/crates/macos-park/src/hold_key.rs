@@ -55,7 +55,7 @@ use objc2_core_graphics::{
   CGEventTapProxy, CGEventType,
 };
 
-use crate::hold_key_edges::{HoldEdge, HoldKey, OtherKey};
+use crate::hold_key_edges::{HoldEdge, HoldKey, OtherCode, OtherKey};
 
 /// How long the run loop waits before the stop flag and the tap are checked.
 const TICK_SECONDS: f64 = 1.0;
@@ -125,6 +125,21 @@ impl TapHealth {
 /// down: both sides of Command, Shift, Option and Control, and fn. Caps Lock
 /// does not count.
 const MODIFIER_KEYCODES: [i64; 9] = [54, 55, 56, 58, 59, 60, 61, 62, 63];
+
+/// `kVK_CapsLock`.
+const CAPS_LOCK_KEYCODE: i64 = 57;
+
+/// What another key a `flagsChanged` event names is. Typed keys never reach
+/// the tap; an unknown keycode names no other key.
+fn other_code(keycode: i64) -> Option<OtherCode> {
+  if MODIFIER_KEYCODES.contains(&keycode) {
+    Some(OtherCode::Modifier)
+  } else if keycode == CAPS_LOCK_KEYCODE {
+    Some(OtherCode::Lock)
+  } else {
+    None
+  }
+}
 
 /// The keycodes of the modifiers besides fn, Caps Lock included: a
 /// `flagsChanged` event for one of them is that key changing, even when fn's
@@ -235,9 +250,9 @@ impl Matcher {
         edges.push(HoldEdge::Up);
       } else if edges.is_empty()
         && keycode != self.keycode
-        && MODIFIER_KEYCODES.contains(&keycode)
+        && let Some(edge) = other_code(keycode).and_then(OtherCode::edge)
       {
-        edges.push(HoldEdge::OtherKey(OtherKey::Modifier));
+        edges.push(edge);
       }
       return edges;
     }

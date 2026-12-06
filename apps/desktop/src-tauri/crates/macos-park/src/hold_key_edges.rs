@@ -47,6 +47,32 @@ pub enum OtherKey {
   NonModifier,
 }
 
+/// What a key other than the hold key is, as a listener reads its code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OtherCode {
+  /// Shift, Control, Option or Alt, Command or Windows, fn.
+  Modifier,
+  /// Caps Lock, and on Windows Num Lock and Scroll Lock: it switches a
+  /// state, takes part in no shortcut and types nothing.
+  Lock,
+  /// Any other key.
+  Typing,
+}
+
+impl OtherCode {
+  /// The one rule both listeners report another key going down by while
+  /// the hold key is held, so the platforms cannot drift: a lock key is not
+  /// reported at all, a modifier is reported as one, anything else as a key
+  /// that is not.
+  pub(crate) const fn edge(self) -> Option<HoldEdge> {
+    match self {
+      Self::Modifier => Some(HoldEdge::OtherKey(OtherKey::Modifier)),
+      Self::Lock => None,
+      Self::Typing => Some(HoldEdge::OtherKey(OtherKey::NonModifier)),
+    }
+  }
+}
+
 /// Whether a listener takes Escape for dictation, as its caller says: while
 /// taken, Escape is reported and never reaches the app in front. Shared
 /// with the listener thread.
@@ -103,6 +129,9 @@ impl Fed {
 pub(crate) mod vk {
   pub const SHIFT: u16 = 0x10;
   pub const MENU: u16 = 0x12;
+  pub const CAPITAL: u16 = 0x14;
+  pub const NUMLOCK: u16 = 0x90;
+  pub const SCROLL: u16 = 0x91;
   pub const LSHIFT: u16 = 0xA0;
   pub const RSHIFT: u16 = 0xA1;
   pub const LCONTROL: u16 = 0xA2;
@@ -160,16 +189,17 @@ impl Down {
     pair[0] || pair[1]
   }
 
-  /// What kind of key `code` is: a modifier on either side, or the
-  /// side-blind Shift, Control and Alt codes, or any other key. Caps Lock
-  /// changes what is typed, so it is not a modifier here.
-  fn kind(code: u16) -> OtherKey {
+  /// What kind of key `code` is: a modifier on either side or one of the
+  /// side-blind Shift, Control and Alt codes, a lock key, or any other key.
+  fn kind(code: u16) -> OtherCode {
     if Self::TRACKED.contains(&code)
       || matches!(code, vk::SHIFT | vk::CONTROL | vk::MENU)
     {
-      OtherKey::Modifier
+      OtherCode::Modifier
+    } else if matches!(code, vk::CAPITAL | vk::NUMLOCK | vk::SCROLL) {
+      OtherCode::Lock
     } else {
-      OtherKey::NonModifier
+      OtherCode::Typing
     }
   }
 }
@@ -285,8 +315,10 @@ impl WindowsMatcher {
         return Some(HoldEdge::Up);
       }
       // A repeat of the hold key's own keys while held is not another key.
-      return (down && !self.part_of_key(code))
-        .then(|| HoldEdge::OtherKey(Down::kind(code)));
+      if !down || self.part_of_key(code) {
+        return None;
+      }
+      return Down::kind(code).edge();
     }
     if down && self.part_of_key(code) && self.active() {
       self.held = true;
@@ -390,11 +422,17 @@ mod tests {
         "{code:#x}"
       );
     }
-    const CAPS_LOCK: u16 = 0x14;
-    assert_eq!(
-      edge(&mut control, CAPS_LOCK, true),
-      Some(HoldEdge::OtherKey(OtherKey::NonModifier))
-    );
+  }
+
+  #[test]
+  fn a_lock_key_while_held_is_not_another_key() {
+    for code in [vk::CAPITAL, vk::NUMLOCK, vk::SCROLL] {
+      let mut control = right_control();
+      edge(&mut control, vk::RCONTROL, true);
+      assert_eq!(edge(&mut control, code, true), None, "{code:#x}");
+      assert_eq!(edge(&mut control, code, false), None, "{code:#x}");
+      assert_eq!(edge(&mut control, vk::RCONTROL, false), Some(HoldEdge::Up));
+    }
   }
 
   #[test]
@@ -606,6 +644,7 @@ mod tests {
       vk::LMENU,
       vk::RMENU,
       vk::ESCAPE,
+      vk::CAPITAL,
       KEY_D,
     ];
     let mut random = SplitMix(0xC4_0AD5_EED0_0003);
@@ -652,6 +691,7 @@ mod tests {
               modifier,
               "a letter or Escape reported as a modifier, or a modifier as a typed key"
             );
+            assert_ne!(code, vk::CAPITAL, "Caps Lock reported as another key");
           }
           Some(HoldEdge::Escape) => assert_eq!(escape, Escape::Take),
           None => {}
