@@ -24,7 +24,7 @@ CREATE TABLE "chat_message_rewrites" (
 	"content" jsonb NOT NULL,
 	"message_created_at" timestamptz NOT NULL,
 	"created_at" timestamptz DEFAULT statement_timestamp() NOT NULL,
-	"kept_in_transaction" bigint DEFAULT (pg_catalog.pg_current_xact_id()::text::bigint) NOT NULL,
+	"kept_in_transaction" xid8 DEFAULT pg_current_xact_id() NOT NULL,
 	CONSTRAINT "chat_message_rewrites_fate_check" CHECK ("chat_message_rewrites"."fate" IN ('replaced', 'removed')),
 	CONSTRAINT "chat_message_rewrites_kind_check" CHECK ("chat_message_rewrites"."kind" IN ('edit', 'regenerate'))
 );
@@ -370,7 +370,7 @@ END) AND
                 AND kept.editor_user_id = (SELECT current_setting(
                   'app.user_id', true
                 ))
-                AND kept.kept_in_transaction = (SELECT pg_catalog.pg_current_xact_id()::text::bigint)
+                AND kept.kept_in_transaction = (SELECT pg_catalog.pg_current_xact_id())
             )
           )
         )

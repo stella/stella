@@ -72,6 +72,7 @@ import {
   timestamptz,
   tsvector,
   user,
+  xid8,
 } from "./common";
 import type {
   AnyPgColumn,
@@ -707,10 +708,9 @@ export const chatMessageRewrites = p.pgTable(
      * The transaction that kept the row: a writer deletes a message their
      * rewrite kept only in that same transaction (`chat_message_delete`).
      */
-    keptInTransaction: p
-      .bigint("kept_in_transaction", { mode: "bigint" })
+    keptInTransaction: xid8("kept_in_transaction")
       .notNull()
-      .default(sql`(pg_catalog.pg_current_xact_id()::text::bigint)`),
+      .default(sql`pg_current_xact_id()`),
   },
   (table) => [
     p

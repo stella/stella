@@ -409,7 +409,7 @@ const chatMessageChangeCheck = sql`(
                 AND kept.editor_user_id = (SELECT current_setting(
                   '${sql.raw(SETTING_USER_ID)}', true
                 ))
-                AND kept.kept_in_transaction = (SELECT pg_catalog.pg_current_xact_id()::text::bigint)
+                AND kept.kept_in_transaction = (SELECT pg_catalog.pg_current_xact_id())
             )
           )
         )
