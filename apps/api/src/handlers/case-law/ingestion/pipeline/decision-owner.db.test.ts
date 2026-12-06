@@ -434,7 +434,11 @@ test("a newer publisher input holds the page when the worker cannot apply the st
     }),
     rawHash: input.rawHash,
   };
-  const newlyStatedEcli = { ...input, ecli: "ECLI:CZ:NS:2025:FIXTURE.1" };
+  const newlyStatedEcli = observation({
+    sourceDocumentId,
+    ecli: "ECLI:CZ:NS:2025:FIXTURE.1",
+  });
+  expect(newlyStatedEcli.rawHash).toBe(input.rawHash);
   for (const candidate of [
     replacement,
     sameHashChangedDetail,

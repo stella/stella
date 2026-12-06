@@ -66,8 +66,9 @@ export const guardRetainedFailureEvidenceDb =
   async (work) =>
     await scopedDb(async (tx) => {
       await assertSlot();
+      const inTransaction: ScopedDb<TTx> = async (run) => await run(tx);
       return await runCitationGraphTransaction(
-        async (run) => await run(tx),
+        inTransaction,
         async (admitted) => {
           await assertSlot();
           await lockSourceLease(admitted);

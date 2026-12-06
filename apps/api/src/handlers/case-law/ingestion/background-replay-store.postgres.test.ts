@@ -98,6 +98,7 @@ import {
 } from "@/api/tests/gated-test-database";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { OFF_REPLAY_ENROLMENT_FIXTURE } from "@/api/tests/helpers/replay-enrolment";
+import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import {
   explainRoot,
   scanOccurrences,
@@ -1851,28 +1852,31 @@ if (!databaseUrl || !enabled) {
       await retainFailure(source.id, 23n, "initial input");
 
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-        const worker = () => {
-          const reachedBudgetFence = Promise.withResolvers<boolean>();
-          const { db: workerDb } = openClient({
-            logger: {
-              logQuery: (query) => {
-                if (query.includes("pg_advisory_xact_lock(hashtextextended(")) {
-                  reachedBudgetFence.resolve(true);
-                }
-              },
-            },
-          });
+        const observer = openClient().sql;
+        const worker = async () => {
+          const client = openClient({ max: 1 });
+          const session = (
+            await client.sql<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
+          ).at(0);
           return {
+            pid: session?.pid ?? panic("Expected a replay worker session"),
             store: createBackgroundReplayStore({
-              db: workerDb,
+              db: client.db,
               now: () => Date.UTC(2026, 9, 1),
             }),
-            reachedBudgetFence: reachedBudgetFence.promise,
           };
         };
-        const preview = worker();
-        const evidence = worker();
+        const [preview, evidence] = await Promise.all([worker(), worker()]);
         const pendingAdmissions = await db.transaction(async (tx) => {
+          const holdingPid = (
+            await tx.execute<{ pid: number }>(
+              sql`SELECT pg_backend_pid() AS pid`,
+              "objects",
+            )
+          ).at(0)?.pid;
+          if (holdingPid === undefined) {
+            panic("Expected the replay budget holder session");
+          }
           await lockCaseLawReplayDailyBudget(tx, {
             sourceId: source.id,
             utcDay,
@@ -1886,18 +1890,28 @@ if (!databaseUrl || !enabled) {
             utcDay,
             verdict(),
           );
-          const fenced = await Promise.all([
+          // Observe the server before committing the holder transaction. A
+          // completed request here would have admitted work past the fence.
+          await Promise.all([
             Promise.race([
-              preview.reachedBudgetFence,
-              previewAdmission.then(() => false),
+              waitForBlockedPid(observer, {
+                waitingPid: preview.pid,
+                holdingPid,
+              }),
+              previewAdmission.then(() =>
+                panic("Preview did not wait for the budget"),
+              ),
             ]),
             Promise.race([
-              evidence.reachedBudgetFence,
-              evidenceAdmission.then(() => false),
+              waitForBlockedPid(observer, {
+                waitingPid: evidence.pid,
+                holdingPid,
+              }),
+              evidenceAdmission.then(() =>
+                panic("Evidence did not wait for the budget"),
+              ),
             ]),
           ]);
-          expect(fenced).toEqual([true, true]);
-          // Return the promises without awaiting them while this lock is held.
           return [previewAdmission, evidenceAdmission] as const;
         });
         const admissions = await Promise.all(pendingAdmissions);
