@@ -554,6 +554,7 @@ describe("reconciliation fault isolation", () => {
     expect(results).toEqual({
       "deadline-scout": { count: 0, hasMore: false },
       delivery: { count: 5, hasMore: false },
+      "description-census": { count: 0, hasMore: false },
       "document-naming": { count: 0, hasMore: false },
       reindex: { count: 2, hasMore: false },
       repair: { count: 0, hasMore: true },
@@ -1419,6 +1420,7 @@ describe("reconciliationLeftWorkBehind", () => {
     expect(declared).toEqual([
       "deadline-scout",
       "delivery",
+      "description-census",
       "document-naming",
       "reindex",
       "repair",

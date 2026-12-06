@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "The description census inserts prefetched description runs: worker bookkeeping with no acting member and no member action, derived from files the audited upload already stored, deleted with the entity version."
+}
