@@ -66,7 +66,12 @@ import {
   type ImportResolver,
   sourceImportClosure,
 } from "./detect-route-smoke-changes.ts";
-import { INSTALL_SETTINGS } from "./landing-deploy-scope.ts";
+import {
+  INSTALL_SETTINGS,
+  packageClosure,
+  parseLockfile,
+  WORKSPACE_DEPENDENCY_FIELDS,
+} from "./landing-deploy-scope.ts";
 
 // The gated jobs' local actions are listed from disk, so a Markdown file in
 // one is an input of this check.
@@ -85,6 +90,8 @@ const TASK_NAME = "@stll/desktop#test:native";
 const PLANNER_SCRIPT = "scripts/ci-plan-scope.ts";
 const WORKFLOW = ".github/workflows/ci.yml";
 const NODE_MODULES = "node_modules";
+const LOCKFILE = "bun.lock";
+const SUBPATH_IMPORT_PREFIX = "#";
 const BUN_COMMAND = "bun";
 const SCOPE_PREFIX = "@";
 // Prefixes that name the checkout root, or the running action's directory.
@@ -660,6 +667,8 @@ type WorkspaceManifest = {
   readonly name: string | undefined;
   /** Whether the package.json declares `exports`, which the planner compares. */
   readonly declaresExports: boolean;
+  /** The dependency names it declares, aliases included. */
+  readonly dependencies: ReadonlySet<string>;
 };
 
 const EXPORT_ROOT = ".";
@@ -697,12 +706,76 @@ const directoryWorkspace = (
       directory,
       name: typeof declared === "string" ? declared : undefined,
       declaresExports: isRecord(parsed) && parsed["exports"] !== undefined,
+      dependencies: new Set(
+        WORKSPACE_DEPENDENCY_FIELDS.flatMap((field) => {
+          const ranges = isRecord(parsed) ? parsed[field] : undefined;
+          return isRecord(ranges) ? Object.keys(ranges) : [];
+        }),
+      ),
     };
   } else if (directory !== ".") {
     workspace = directoryWorkspace(scan, path.posix.dirname(directory));
   }
   scan.directoryWorkspaces.set(directory, workspace);
   return workspace;
+};
+
+/**
+ * The package.json named `name` at or above a directory. A nested manifest
+ * under a resolved target, such as an unnamed `dist/package.json`, does
+ * not own a bare import of the package.
+ */
+const namedWorkspace = (
+  scan: WorkflowScan,
+  { directory, name }: { directory: string; name: string },
+): WorkspaceManifest | undefined => {
+  const workspace = directoryWorkspace(scan, directory);
+  if (workspace === undefined || workspace.name === name) {
+    return workspace;
+  }
+  return workspace.directory === "."
+    ? undefined
+    : namedWorkspace(scan, {
+        directory: path.posix.dirname(workspace.directory),
+        name,
+      });
+};
+
+/**
+ * The lockfile key an installed import loads: its package name, or the
+ * alias the importer's package.json declares for it (`npm:` aliases install
+ * under the real name but lock under the alias). An import the check cannot
+ * tie to a key is an error.
+ */
+const lockfileKey = (
+  scan: WorkflowScan,
+  { importer, specifier, installed }: InstalledImport,
+) => {
+  const name = specifierPackage(specifier);
+  if (isBareSpecifier(specifier) && name === installed) {
+    return installed;
+  }
+  const importerWorkspace = directoryWorkspace(
+    scan,
+    path.posix.dirname(importer),
+  );
+  if (
+    isBareSpecifier(specifier) &&
+    importerWorkspace?.dependencies.has(name) === true
+  ) {
+    return name;
+  }
+  scan.errors.push(
+    `${importer} imports "${specifier}", installed as "${installed}", without declaring it as a dependency, so the planner cannot tell which lockfile entry it loads.\n` +
+      `    Fix: import the package by the name its package.json declares.`,
+  );
+  return undefined;
+};
+
+type InstalledImport = {
+  readonly importer: string;
+  readonly specifier: string;
+  readonly installed: string;
 };
 
 /** Records the workspace whose declared dependencies an importer resolves. */
@@ -740,7 +813,10 @@ const installedImports =
         const file = realpathSync(resolved);
         const installed = installedPackage(file);
         if (installed !== undefined) {
-          scan.packages.add(installed);
+          const key = lockfileKey(scan, { importer, specifier, installed });
+          if (key !== undefined) {
+            scan.packages.add(key);
+          }
           recordImporterWorkspace(scan, importer);
           return [];
         }
@@ -752,13 +828,20 @@ const installedImports =
           return [];
         }
         const relative = repoRelativePath(root, file);
+        // The importer's package.json `imports` field resolves a # import.
+        if (specifier.startsWith(SUBPATH_IMPORT_PREFIX)) {
+          recordImporterWorkspace(scan, importer);
+          return [relative];
+        }
         // A workspace package imported by name, through its node_modules link.
-        const workspace = directoryWorkspace(
-          scan,
-          path.posix.dirname(relative),
-        );
         const name = specifierPackage(specifier);
-        if (isBareSpecifier(specifier) && workspace?.name === name) {
+        const workspace = isBareSpecifier(specifier)
+          ? namedWorkspace(scan, {
+              directory: path.posix.dirname(relative),
+              name,
+            })
+          : undefined;
+        if (workspace?.name === name) {
           const subpath = `${EXPORT_ROOT}${specifier.slice(name.length)}`;
           workspaceSubpaths(scan, workspace.directory).add(subpath);
           recordImporterWorkspace(scan, importer);
@@ -846,6 +929,43 @@ const followReached = (scan: WorkflowScan) => {
     }
     followFile(scan, target);
   }
+};
+
+/**
+ * The planner compares only lockfile entries for the installed packages the
+ * jobs load, so none of them may link to a workspace, whose files would
+ * then load with no path selecting the jobs.
+ */
+const compareLockLinks = (scan: WorkflowScan): readonly string[] => {
+  if (scan.packages.size === 0) {
+    return [];
+  }
+  const lockPath = path.join(scan.root, LOCKFILE);
+  const lock = existsSync(lockPath)
+    ? Result.try(() =>
+        parseLockfile(Bun.JSONC.parse(readFileSync(lockPath, "utf-8"))),
+      ).unwrapOr(undefined)
+    : undefined;
+  if (lock === undefined) {
+    return [
+      `The desktop Rust jobs load installed packages, but ${LOCKFILE} is missing or does not parse, so this check cannot tell what they resolve to.\n` +
+        `    Fix: restore ${LOCKFILE}.`,
+    ];
+  }
+  const closure = packageClosure(lock, [...scan.packages]);
+  if (closure.type === "missing") {
+    return [
+      `${LOCKFILE} installs no ${closure.names.join(", ")}, which the desktop Rust jobs load.\n` +
+        `    Fix: regenerate ${LOCKFILE}.`,
+    ];
+  }
+  const linked = [...closure.closure.workspaceDirectories].toSorted();
+  return linked.length === 0
+    ? []
+    : [
+        `The desktop Rust jobs' lockfile links installed packages they load to workspace ${linked.join(", ")}; the planner compares only lockfile entries there, so an edit to its files would not select the jobs.\n` +
+          `    Fix: import the workspace directly from a file the jobs reach, or drop the link.`,
+      ];
 };
 
 /** The planner selection this check holds to what the gated jobs read. */
@@ -1004,6 +1124,7 @@ export const checkDesktopRustWorkflow = (
   return [
     ...scan.errors,
     ...comparePackages({ loaded: scan.packages, listed: planner.packages }),
+    ...compareLockLinks(scan),
     ...compareWorkspaces({
       loaded: scan.workspaces,
       listed: planner.workspaces,

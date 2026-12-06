@@ -31,6 +31,57 @@ const FIXTURE_PLANNER = {
   selects: desktopRustRequired,
 };
 
+const SMOKE_SERVER =
+  "apps/api/scripts/desktop-registry-transport-smoke-server.ts";
+
+/** A repository whose desktop transport smoke server runs the given source. */
+const smokeRoot = (
+  server: readonly string[],
+  extraFiles: Record<string, string>,
+) =>
+  createRoot({
+    extraFiles: {
+      "scripts/ci/smoke-desktop-transport.sh": `bun ${SMOKE_SERVER}\n`,
+      [SMOKE_SERVER]: [...server, ""].join("\n"),
+      ...extraFiles,
+    },
+    nativeTestInputs: ["src-tauri/**"],
+    rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+    rustSteps: ["- run: bash scripts/ci/smoke-desktop-transport.sh"],
+  });
+
+/** An installed package directory that exports `value`. */
+const installed = (directory: string, name: string) => ({
+  [`${directory}/package.json`]: JSON.stringify({ name, main: "index.js" }),
+  [`${directory}/index.js`]: "export const value = 1;\n",
+});
+
+/** A bun.lock with the given package entries and the fixture workspaces. */
+const fixtureLock = (packages: Record<string, readonly unknown[]>) =>
+  JSON.stringify({
+    lockfileVersion: 1,
+    workspaces: {
+      "": { name: "fixture-root" },
+      "apps/api": { name: "@stll/api" },
+      "packages/probe": { name: "@fixture/probe" },
+    },
+    packages: {
+      "@stll/api": ["@stll/api@workspace:apps/api"],
+      "@fixture/probe": ["@fixture/probe@workspace:packages/probe"],
+      ...packages,
+    },
+  });
+
+/** Links a fixture package directory into node_modules under a name. */
+const link = (root: string, name: string, target: string) => {
+  const linkPath = path.join(root, "node_modules", name);
+  mkdirSync(path.dirname(linkPath), { recursive: true });
+  symlinkSync(path.join(root, target), linkPath);
+};
+
+const withoutProbeReach = (errors: readonly string[]) =>
+  errors.filter((error) => !error.includes('reaches "packages/probe/'));
+
 const selectsExcept = (excluded: string) => (files: readonly string[]) =>
   desktopRustRequired(files.filter((file) => file !== excluded));
 
@@ -672,8 +723,6 @@ describe("checkDesktopRustInputs", () => {
   });
 
   test("holds the installed packages a gated job loads to those the planner compares", () => {
-    const SMOKE_SERVER =
-      "apps/api/scripts/desktop-registry-transport-smoke-server.ts";
     const root = createRoot({
       extraFiles: {
         "apps/api/package.json": JSON.stringify({ name: "@stll/api" }),
@@ -699,6 +748,11 @@ describe("checkDesktopRustInputs", () => {
           main: "index.js",
         }),
         "node_modules/unlisted/index.js": "export const unlisted = 1;\n",
+        "bun.lock": fixtureLock({
+          listed: ["listed@1.0.0", "", {}, "sha512-listed"],
+          "@scope/listed": ["@scope/listed@1.0.0", "", {}, "sha512-scoped"],
+          unlisted: ["unlisted@1.0.0", "", {}, "sha512-unlisted"],
+        }),
       },
       nativeTestInputs: ["src-tauri/**"],
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
@@ -745,8 +799,6 @@ describe("checkDesktopRustInputs", () => {
   });
 
   test("holds the workspace packages a gated job loads to those the planner compares", () => {
-    const SMOKE_SERVER =
-      "apps/api/scripts/desktop-registry-transport-smoke-server.ts";
     const root = createRoot({
       extraFiles: {
         "package.json": JSON.stringify({ name: "fixture-root" }),
@@ -815,9 +867,116 @@ describe("checkDesktopRustInputs", () => {
     ).toContain('  "packages/probe": [".","./extra"],');
   });
 
+  test("records an npm alias by its dependency key, and reports one it cannot place", () => {
+    const root = smokeRoot(
+      ['import { value } from "ts-alias";', "export const server = value;"],
+      {
+        "apps/api/package.json": JSON.stringify({
+          name: "@stll/api",
+          dependencies: { "ts-alias": "npm:typescript@6.0.0" },
+        }),
+        ...installed("store/node_modules/typescript", "typescript"),
+        "bun.lock": fixtureLock({
+          "ts-alias": ["typescript@6.0.0", "", {}, "sha512-ts"],
+        }),
+      },
+    );
+    link(root, "ts-alias", "store/node_modules/typescript");
+    const planner = {
+      ...FIXTURE_PLANNER,
+      packages: ["ts-alias"],
+      workspaces: { "apps/api": [] },
+    };
+
+    expect(checkDesktopRustWorkflow(root, planner)).toEqual([]);
+
+    write(root, "apps/api/package.json", JSON.stringify({ name: "@stll/api" }));
+    const errors = checkDesktopRustWorkflow(root, planner);
+    expect(errors.at(0)).toContain(
+      'imports "ts-alias", installed as "typescript"',
+    );
+  });
+
+  test("reports a workspace that a loaded package links to through the lockfile", () => {
+    const root = smokeRoot(
+      ['import { value } from "listed";', "export const server = value;"],
+      {
+        "apps/api/package.json": JSON.stringify({ name: "@stll/api" }),
+        ...installed("node_modules/listed", "listed"),
+        "bun.lock": fixtureLock({
+          listed: [
+            "listed@1.0.0",
+            "",
+            { dependencies: { "@fixture/probe": "workspace:*" } },
+            "sha512-listed",
+          ],
+        }),
+      },
+    );
+    const errors = checkDesktopRustWorkflow(root, {
+      ...FIXTURE_PLANNER,
+      packages: ["listed"],
+      workspaces: { "apps/api": [] },
+    });
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain(
+      "lockfile links installed packages they load to workspace packages/probe",
+    );
+  });
+
+  test("owns a bare workspace import by package name past a nested unnamed package.json", () => {
+    const root = smokeRoot(
+      [
+        'import { value } from "@fixture/probe";',
+        "export const server = value;",
+      ],
+      {
+        "apps/api/package.json": JSON.stringify({ name: "@stll/api" }),
+        "packages/probe/package.json": JSON.stringify({
+          name: "@fixture/probe",
+          exports: { ".": "./dist/index.js" },
+        }),
+        "packages/probe/dist/package.json": JSON.stringify({ type: "module" }),
+        "packages/probe/dist/index.js": "export const value = 1;\n",
+      },
+    );
+    link(root, "@fixture/probe", "packages/probe");
+
+    expect(
+      withoutProbeReach(
+        checkDesktopRustWorkflow(root, {
+          ...FIXTURE_PLANNER,
+          workspaces: { "apps/api": [], "packages/probe": ["."] },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test("records the workspace whose imports field resolves a # import", () => {
+    const root = smokeRoot(
+      ['import { value } from "#entry";', "export const server = value;"],
+      {
+        "apps/api/package.json": JSON.stringify({
+          name: "@stll/api",
+          imports: { "#entry": "./src/http/status.ts" },
+        }),
+        "apps/api/src/http/status.ts": "export const value = 1;\n",
+      },
+    );
+
+    expect(checkDesktopRustWorkflow(root, FIXTURE_PLANNER).at(0)).toContain(
+      "but the planner compares {}",
+    );
+    expect(
+      checkDesktopRustWorkflow(root, {
+        ...FIXTURE_PLANNER,
+        workspaces: { "apps/api": [] },
+      }),
+    ).toEqual([]);
+  });
+
   test("reports a subpath import into a workspace without exports", () => {
-    const SMOKE_SERVER =
-      "apps/api/scripts/desktop-registry-transport-smoke-server.ts";
     const root = createRoot({
       extraFiles: {
         "apps/api/package.json": JSON.stringify({ name: "@stll/api" }),
