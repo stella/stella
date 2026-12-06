@@ -328,36 +328,96 @@ type LockVersions = {
   transitive?: string;
   unrelated?: string;
   nested?: string;
+  peer?: string;
+  typescript?: string;
+  /** null leaves the entry out. */
+  contractEntry?: string | null;
+  contractLoadedRange?: string;
+  contractOtherRange?: string;
 };
 
 /**
- * A bun.lock, trailing commas included, where @stll/api loads `loaded`,
- * which depends on `transitive`; `unrelated` installs its own copy of
- * `loaded` below it.
+ * A bun.lock, trailing commas included. @stll/api and the workspace package
+ * @fixture/contract load `loaded`, which depends on `transitive` and the
+ * required peer `peer`, with `typescript` an optional peer; `unrelated`
+ * installs its own copy of `loaded` below it.
  */
 const lockText = ({
   loaded = "1.0.0",
   transitive = "1.0.0",
   unrelated = "1.0.0",
   nested = "0.9.0",
-}: LockVersions = {}) => `{
-  "lockfileVersion": 1,
-  "workspaces": {
-    "": { "name": "root", },
-    "apps/api": {
-      "name": "@stll/api",
-      "dependencies": { "loaded": "^1.0.0", "unrelated": "^1.0.0", },
+  peer = "1.0.0",
+  typescript = "5.0.0",
+  contractEntry = "@fixture/contract@workspace:packages/contract",
+  contractLoadedRange = "^1.0.0",
+  contractOtherRange = "^1.0.0",
+}: LockVersions = {}) => {
+  const lock = {
+    lockfileVersion: 1,
+    workspaces: {
+      "": { name: "root", devDependencies: { typescript: "^5.0.0" } },
+      "apps/api": {
+        name: "@stll/api",
+        dependencies: {
+          "@fixture/contract": "workspace:*",
+          loaded: "^1.0.0",
+          unrelated: "^1.0.0",
+        },
+      },
+      "packages/contract": {
+        name: "@fixture/contract",
+        dependencies: {
+          loaded: contractLoadedRange,
+          unrelated: contractOtherRange,
+        },
+      },
     },
-  },
-  "packages": {
-    "@stll/api": ["@stll/api@workspace:apps/api"],
-    "loaded": ["loaded@${loaded}", "", { "dependencies": { "transitive": "^1.0.0" } }, "sha512-loaded-${loaded}"],
-    "transitive": ["transitive@${transitive}", "", {}, "sha512-transitive-${transitive}"],
-    "unrelated": ["unrelated@${unrelated}", "", { "dependencies": { "loaded": "^0.9.0" } }, "sha512-unrelated-${unrelated}"],
-    "unrelated/loaded": ["loaded@${nested}", "", {}, "sha512-loaded-${nested}"],
-  },
-}
-`;
+    packages: {
+      "@stll/api": ["@stll/api@workspace:apps/api"],
+      ...(contractEntry === null
+        ? {}
+        : { "@fixture/contract": [contractEntry] }),
+      loaded: [
+        `loaded@${loaded}`,
+        "",
+        {
+          dependencies: { transitive: "^1.0.0" },
+          peerDependencies: { peer: "^1.0.0", typescript: ">=5" },
+          optionalPeers: ["typescript"],
+        },
+        `sha512-loaded-${loaded}`,
+      ],
+      transitive: [
+        `transitive@${transitive}`,
+        "",
+        {},
+        `sha512-transitive-${transitive}`,
+      ],
+      peer: [`peer@${peer}`, "", {}, `sha512-peer-${peer}`],
+      typescript: [
+        `typescript@${typescript}`,
+        "",
+        {},
+        `sha512-typescript-${typescript}`,
+      ],
+      unrelated: [
+        `unrelated@${unrelated}`,
+        "",
+        { dependencies: { loaded: "^0.9.0" } },
+        `sha512-unrelated-${unrelated}`,
+      ],
+      "unrelated/loaded": [
+        `loaded@${nested}`,
+        "",
+        {},
+        `sha512-loaded-${nested}`,
+      ],
+    },
+  };
+  // bun.lock closes every non-empty object and array with a trailing comma.
+  return `${JSON.stringify(lock, null, 2).replaceAll(/\n(\s*)([}\]])/gu, ",\n$1$2")}\n`;
+};
 
 type PackageRevision = {
   lock?: string;
@@ -384,6 +444,7 @@ const rustScopeForLock = (
         desktopRustPackagesChanged({
           ...range,
           packages: ["loaded"],
+          workspaces: ["@fixture/contract", "@stll/api"],
           read: (revision, file) => {
             const side = revision === range.base ? base : head;
             if (file.startsWith("patches/")) {
@@ -414,6 +475,40 @@ test("a lockfile change runs the desktop Rust jobs only when it moves a package 
   );
 });
 
+test("a lockfile change runs the desktop Rust jobs when a required peer moves, but not an optional one", () => {
+  expect(rustScopeForLock({}, { lock: lockText({ peer: "1.1.0" }) })).toBe(
+    "true",
+  );
+  expect(
+    rustScopeForLock({}, { lock: lockText({ typescript: "5.1.0" }) }),
+  ).toBe("false");
+});
+
+test("a lockfile change runs the desktop Rust jobs when a workspace package they load moves", () => {
+  expect(
+    rustScopeForLock(
+      {},
+      {
+        lock: lockText({
+          contractEntry: "@fixture/contract@workspace:packages/moved",
+        }),
+      },
+    ),
+  ).toBe("true");
+  expect(
+    rustScopeForLock({}, { lock: lockText({ contractEntry: null }) }),
+  ).toBe("true");
+});
+
+test("a lockfile change runs the desktop Rust jobs when a loaded workspace's range for a loaded package changes", () => {
+  expect(
+    rustScopeForLock({}, { lock: lockText({ contractLoadedRange: "^1.0.1" }) }),
+  ).toBe("true");
+  expect(
+    rustScopeForLock({}, { lock: lockText({ contractOtherRange: "^2.0.0" }) }),
+  ).toBe("false");
+});
+
 test("a patch change runs the desktop Rust jobs only when it patches a package they load", () => {
   const patchedBase = { patchedLock: true, patch: "before" };
   expect(
@@ -435,10 +530,15 @@ test("the desktop Rust jobs run when the lockfile does not parse or lacks a pack
     rustScopeForLock(
       {},
       {
-        lock: lockText().replace(
-          '"loaded": ["loaded@1.0.0"',
-          '"renamed": ["renamed@1.0.0"',
-        ),
+        lock: lockText().replace('"loaded": [', '"renamed": ['),
+      },
+    ),
+  ).toBe("true");
+  expect(
+    rustScopeForLock(
+      {},
+      {
+        lock: lockText().replace('"name": "@fixture/contract"', '"name": "x"'),
       },
     ),
   ).toBe("true");

@@ -31,17 +31,27 @@ const EMPTY_REVISION = /^0+$/u;
 // Root settings Bun reads on every install, and bunfig.toml on every run;
 // any edit counts.
 export const INSTALL_SETTINGS = ["bunfig.toml", ".npmrc"] as const;
-const WORKSPACE_DEPENDENCY_FIELDS = [
+export const WORKSPACE_DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
   "optionalDependencies",
   "peerDependencies",
 ] as const;
+const PEER_DEPENDENCIES = "peerDependencies";
 const PACKAGE_DEPENDENCY_FIELDS = [
   "dependencies",
   "optionalDependencies",
-  "peerDependencies",
+  PEER_DEPENDENCIES,
 ] as const;
+// bun.lock lists the peers a package's peerDependenciesMeta marks optional.
+const OPTIONAL_PEERS = "optionalPeers";
+
+/**
+ * Which peers a closure follows: every peer the install resolved, or only
+ * those the package requires, since an optional peer is often installed for
+ * another consumer (a TypeScript peer, say) and not loaded at run time.
+ */
+type PeerPolicy = "all-peers" | "required-peers";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -107,12 +117,40 @@ export type WorkspaceClosure = {
 
 type DependencyWalk = {
   readonly lock: Lockfile;
+  readonly peers: PeerPolicy;
   readonly workspaceDirectories: Set<string>;
   readonly packageKeys: Set<string>;
   readonly queue: {
     readonly path: readonly string[];
     readonly dependencies: readonly string[];
   }[];
+};
+
+/** The peers bun.lock marks optional for a package. */
+const optionalPeers = (metadata: JsonRecord): ReadonlySet<string> => {
+  const optional = metadata[OPTIONAL_PEERS];
+  return new Set(
+    Array.isArray(optional)
+      ? optional.filter((name): name is string => typeof name === "string")
+      : [],
+  );
+};
+
+const packageDependencies = (
+  metadata: JsonRecord,
+  peers: PeerPolicy,
+): readonly string[] => {
+  const skipped =
+    peers === "required-peers" ? optionalPeers(metadata) : new Set<string>();
+  return [
+    ...dependencyNames(
+      metadata,
+      PACKAGE_DEPENDENCY_FIELDS.filter((field) => field !== PEER_DEPENDENCIES),
+    ),
+    ...dependencyNames(metadata, [PEER_DEPENDENCIES]).filter(
+      (name) => !skipped.has(name),
+    ),
+  ];
 };
 
 /** Adds a lockfile package and queues what it depends on. */
@@ -139,7 +177,7 @@ const visitPackage = (walk: DependencyWalk, path: readonly string[]) => {
   if (metadata !== undefined) {
     walk.queue.push({
       path,
-      dependencies: dependencyNames(metadata, PACKAGE_DEPENDENCY_FIELDS),
+      dependencies: packageDependencies(metadata, walk.peers),
     });
   }
 };
@@ -176,6 +214,7 @@ export const workspaceClosure = (
   }
   return finishWalk({
     lock,
+    peers: "all-peers",
     workspaceDirectories: new Set([startingWorkspace[0]]),
     packageKeys: new Set(),
     queue: [
@@ -214,9 +253,10 @@ export type PackageClosure =
 
 /**
  * Every installed copy of the named packages, at any nesting, and everything
- * those copies resolve to. Taking every copy covers whichever one an importer
- * resolves without modelling where it imports from. A name with no copy is
- * reported, since the closure could not cover what it loads.
+ * those copies resolve to through dependencies and required peers. Taking
+ * every copy covers whichever one an importer resolves without modelling
+ * where it imports from. A name with no copy is reported, since the closure
+ * could not cover what it loads.
  */
 export const packageClosure = (
   lock: Lockfile,
@@ -233,6 +273,7 @@ export const packageClosure = (
   }
   const walk: DependencyWalk = {
     lock,
+    peers: "required-peers",
     workspaceDirectories: new Set(),
     packageKeys: new Set(),
     queue: [],

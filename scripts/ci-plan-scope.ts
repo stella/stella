@@ -31,8 +31,10 @@ import {
   installFingerprint,
   isInstallInput,
   LANDING_PACKAGE,
+  type Lockfile,
   packageClosure,
   parseLockfile,
+  WORKSPACE_DEPENDENCY_FIELDS,
 } from "./landing-deploy-scope";
 import { productionE2eChanged } from "./production-e2e-inputs.mjs";
 
@@ -97,15 +99,30 @@ export const DESKTOP_RUST_MANIFEST_FIELDS = [
   "engines.bun",
 ] as const;
 /**
- * The third-party packages the gated jobs load: the desktop transport smoke
+ * The installed packages the gated jobs load: the desktop transport smoke
  * server runs against the installed node_modules. check:desktop-rust-inputs
- * derives this list from their import closure and fails until it matches.
+ * derives this list and DESKTOP_RUST_WORKSPACES from their import closure
+ * and fails until both match.
  */
 export const DESKTOP_RUST_PACKAGES = [
   "@stll/time",
   "@tanstack/ai",
   "better-result",
   "valibot",
+] as const;
+/**
+ * The workspace packages the gated jobs import by name, and those whose
+ * files import an installed or workspace package; the install links each
+ * one's declared dependencies.
+ */
+export const DESKTOP_RUST_WORKSPACES = [
+  "@stll/agent-input",
+  "@stll/api",
+  "@stll/api-contract",
+  "@stll/legal-ast",
+  "@stll/runtime-mode",
+  "@stll/text-normalize",
+  "@stll/uuid-codec",
 ] as const;
 const LOCKFILE = "bun.lock";
 const GIT_SHOW_TIMEOUT_MS = 10_000;
@@ -240,14 +257,60 @@ export const desktopRustDefinitionChanged = ({
 
 type DesktopRustPackagesRange = DesktopRustDefinitionRange & {
   packages?: readonly string[];
+  workspaces?: readonly string[];
 };
+
+type LoadedWorkspacesOptions = {
+  lock: Lockfile;
+  workspaces: readonly string[];
+  loaded: ReadonlySet<string>;
+};
+
+/**
+ * Each loaded workspace's lockfile entry, which places it, and its declared
+ * ranges for the loaded packages, which pick the copy it links. Ranges for
+ * packages the jobs never load are left out: following a workspace's whole
+ * dependency tree would select the jobs on nearly every lockfile change.
+ * Throws when a workspace is missing, so the planner fails closed.
+ */
+const loadedWorkspaceEntries = ({
+  lock,
+  workspaces,
+  loaded,
+}: LoadedWorkspacesOptions) =>
+  workspaces.map((name) => {
+    const found = Object.entries(lock.workspaces).find(
+      ([, workspace]) => workspace["name"] === name,
+    );
+    if (found === undefined) {
+      throw new DesktopRustDefinitionError(
+        `${LOCKFILE} has no workspace named ${name}`,
+      );
+    }
+    const [directory, workspace] = found;
+    return [
+      name,
+      directory,
+      lock.packages[name] ?? null,
+      WORKSPACE_DEPENDENCY_FIELDS.map((field) => {
+        const declared = workspace[field];
+        return [
+          field,
+          Object.entries(isRecord(declared) ? declared : {})
+            .filter(([dependency]) => loaded.has(dependency))
+            .toSorted(([left], [right]) => (left < right ? -1 : 1)),
+        ];
+      }),
+    ];
+  });
 
 /**
  * Whether the lockfile resolves anything the gated jobs load differently
  * between `base` and `head`: every installed copy of DESKTOP_RUST_PACKAGES,
- * what those resolve to, and their patches and install-script trust. Throws
- * when a side cannot be read or parsed, or lacks a listed package, so the
- * planner fails closed.
+ * what those resolve to, their patches and install-script trust, and the
+ * entries of DESKTOP_RUST_WORKSPACES. Throws when a side cannot be read or
+ * parsed, or lacks a listed package or workspace, so the planner fails
+ * closed.
  */
 export const desktopRustPackagesChanged = ({
   base,
@@ -255,7 +318,9 @@ export const desktopRustPackagesChanged = ({
   root = REPO_ROOT,
   read = gitRevisionReader(root),
   packages = DESKTOP_RUST_PACKAGES,
+  workspaces = DESKTOP_RUST_WORKSPACES,
 }: DesktopRustPackagesRange) => {
+  const loaded = new Set([...packages, ...workspaces]);
   if (base === "") {
     throw new DesktopRustDefinitionError(
       "no comparison base for the desktop Rust packages",
@@ -274,11 +339,14 @@ export const desktopRustPackagesChanged = ({
         `${LOCKFILE} at ${revision} installs no ${closure.names.join(", ")}`,
       );
     }
-    return installFingerprint({
-      lock,
-      closure: closure.closure,
-      patchContents: (patchPath) => read(revision, patchPath),
-    });
+    return JSON.stringify([
+      installFingerprint({
+        lock,
+        closure: closure.closure,
+        patchContents: (patchPath) => read(revision, patchPath),
+      }),
+      loadedWorkspaceEntries({ lock, workspaces, loaded }),
+    ]);
   };
   return fingerprint(base) !== fingerprint(head);
 };

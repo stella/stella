@@ -393,3 +393,29 @@ test("a package closure takes every installed copy of a name and what each resol
     names: ["absent"],
   });
 });
+
+test("a workspace closure follows optional peers, and a package closure only required ones", () => {
+  const lock = lockfile({
+    site: [
+      "site@1.0.0",
+      "",
+      {
+        peerDependencies: { styles: "^1.0.0", tooling: ">=1" },
+        optionalPeers: ["tooling"],
+      },
+      "sha512-site",
+    ],
+  });
+
+  expect(
+    [
+      ...(workspaceClosure(lock, LANDING_PACKAGE)?.packageKeys ?? []),
+    ].toSorted(),
+  ).toEqual(["@stll/ui", "site", "styles", "tooling"]);
+  const closure = packageClosure(lock, ["site"]);
+  expect(
+    closure.type === "resolved"
+      ? [...closure.closure.packageKeys].toSorted()
+      : closure,
+  ).toEqual(["site", "styles"]);
+});
