@@ -1521,7 +1521,8 @@
 
 /* ---- Screen and elevation accents, the same in every palette ----
  * The tint the sign-in and error screens fade into, and a cool near-black for
- * the shadows of cards floating over light surfaces. */
+ * the shadows of cards floating over light surfaces. The sign-in tint is the
+ * daytime sky; `data-sky` below swaps it for the visitor's time of day. */
 :root {
   --auth-gradient-end: #cbe1fc;
   --error-gradient-end: #fbe9e4;
@@ -1537,6 +1538,34 @@
   --outcome-tile-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.06), 0 0 0 1px rgb(255 255 255 / 0.08),
     0 1px 2px rgb(0 0 0 / 0.4), 0 4px 12px -2px rgb(0 0 0 / 0.5);
+}
+
+/* The sign-in sky by local time of day, set as `data-sky` on the root before
+ * first paint. The phases and their hours: packages/ui/src/lib/auth-sky.logic.ts
+ * (scripts/auth-sky.test.ts holds these rules to its phases). Without the
+ * attribute (server render, scripts off) the daytime sky above shows. */
+:root[data-sky="dawn"] {
+  --auth-gradient-end: #fad8cb;
+}
+
+:root[data-sky="golden"] {
+  --auth-gradient-end: #f7dcb4;
+}
+
+:root[data-sky="dusk"] {
+  --auth-gradient-end: #e5daf8;
+}
+
+.dark[data-sky="dawn"] {
+  --auth-gradient-end: #3b2638;
+}
+
+.dark[data-sky="golden"] {
+  --auth-gradient-end: #3d2a1c;
+}
+
+.dark[data-sky="dusk"] {
+  --auth-gradient-end: #2a2148;
 }
 
 /* A category's tile takes its hue from the category (`--cat-hue`, set inline);

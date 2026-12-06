@@ -189,6 +189,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/portable-path/src/index.ts",
     "packages/sha256/src/bun.ts",
     "packages/sha256/src/types.ts",
+    "packages/ui/src/lib/auth-sky.logic.ts",
   ],
   "mobile-folio-fonts": ["packages/portable-path/src/index.ts"],
   "capability-catalog": [
@@ -1468,6 +1469,8 @@ const GENERATOR_DECLARATIONS = [
     ],
     inputs: [
       "packages/ui/src/styles/theme.css",
+      // The sign-in sky's phases, which the generator reads the tints for.
+      "packages/ui/src/lib/auth-sky.logic.ts",
       "scripts/generate-mobile-ui-theme.ts",
       "scripts/generated-artifacts.ts",
       "packages/scripts/src/generated-artifact-format.ts",

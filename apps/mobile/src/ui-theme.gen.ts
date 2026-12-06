@@ -5,7 +5,6 @@ export const UI_COLORS = {
   light: {
     accent: "#0000000a",
     accentForeground: "#171717",
-    authGradientEnd: "#cbe1fc",
     background: "#fff",
     border: "#0000001a",
     card: "#fff",
@@ -104,7 +103,6 @@ export const UI_COLORS = {
   dark: {
     accent: "#ffffff0a",
     accentForeground: "#f5f5f5",
-    authGradientEnd: "#1a3a5c",
     background: "#161616",
     border: "#ffffff14",
     card: "#1b1b1b",
@@ -203,3 +201,23 @@ export const UI_COLORS = {
 } as const;
 
 export type UiColors = (typeof UI_COLORS)[keyof typeof UI_COLORS];
+
+/** The sign-in tint per sky phase (packages/ui/src/lib/auth-sky.logic.ts). */
+export const AUTH_SKY_COLORS = {
+  dawn: {
+    light: "#fad8cb",
+    dark: "#3b2638",
+  },
+  day: {
+    light: "#cbe1fc",
+    dark: "#1a3a5c",
+  },
+  golden: {
+    light: "#f7dcb4",
+    dark: "#3d2a1c",
+  },
+  dusk: {
+    light: "#e5daf8",
+    dark: "#2a2148",
+  },
+} as const;
