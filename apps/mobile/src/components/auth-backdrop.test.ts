@@ -32,16 +32,16 @@ describe("the sign-in backdrop", () => {
   });
 
   test("ends in the sky the web shows at the same local hour", () => {
-    expect(authGradientEndAt(12, "light")).toBe(webTint(":root"));
-    expect(authGradientEndAt(12, "dark")).toBe(webTint(".dark"));
-    expect(authGradientEndAt(6, "light")).toBe(
-      webTint(':root[data-sky="dawn"]'),
+    expect(webTint(":root")).toBe(authGradientEndAt(12, "light"));
+    expect(webTint(".dark")).toBe(authGradientEndAt(12, "dark"));
+    expect(webTint(':root[data-sky="dawn"]')).toBe(
+      authGradientEndAt(6, "light"),
     );
-    expect(authGradientEndAt(18, "dark")).toBe(
-      webTint('.dark[data-sky="golden"]'),
+    expect(webTint('.dark[data-sky="golden"]')).toBe(
+      authGradientEndAt(18, "dark"),
     );
-    expect(authGradientEndAt(2, "light")).toBe(
-      webTint(':root[data-sky="dusk"]'),
+    expect(webTint(':root[data-sky="dusk"]')).toBe(
+      authGradientEndAt(2, "light"),
     );
   });
 });
