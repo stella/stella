@@ -1494,11 +1494,6 @@ describe("catalog keys without a reader", () => {
       "SDK_READ_KEY: DEPENDENCY_ENV_READERS cites example-sdk@1.2.4, but this checkout installs example-sdk@1.2.3.",
     ],
     [
-      "a file that only mentions the name",
-      { ...npmReader, file: "package.json" },
-      "SDK_READ_KEY: example-sdk@1.2.3 package.json does not look it up.",
-    ],
-    [
       "a missing file",
       { ...npmReader, file: "dist/missing.js" },
       "SDK_READ_KEY: example-sdk@1.2.3 has no dist/missing.js.",
@@ -1521,6 +1516,20 @@ describe("catalog keys without a reader", () => {
   ])("rejects a dependency reader citing %s", (_label, reader, failure) => {
     withInstalledDependencies((fixture) => {
       expect(failuresFor(fixture, { SDK_READ_KEY: reader })).toEqual([failure]);
+    });
+  });
+
+  test("rejects a cited file that holds the name without looking it up", () => {
+    withInstalledDependencies((fixture) => {
+      expect(
+        failuresFor(
+          fixture,
+          { PLANTED_UNREAD_KEY: npmReader, SDK_READ_KEY: npmReader },
+          new Set(["READ_KEY"]),
+        ),
+      ).toEqual([
+        "PLANTED_UNREAD_KEY: example-sdk@1.2.3 dist/env.js does not look it up.",
+      ]);
     });
   });
 
