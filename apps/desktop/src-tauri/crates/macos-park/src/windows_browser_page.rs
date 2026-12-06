@@ -1,8 +1,11 @@
 //! Ported from screenpipe's crates/screenpipe-a11y/src/tree/windows.rs at commit 892199f7 (MIT, see NOTICE).
 //! Approach informed by screenpipe (MIT).
+//!
+//! The one UI Automation worker for Activity's browser reads: the loaded
+//! page's host and the labels of the browser window's own controls.
 
 use std::{
-  collections::HashMap,
+  collections::{HashMap, VecDeque},
   sync::{LazyLock, Mutex, mpsc},
   time::{Duration, Instant},
 };
@@ -17,9 +20,13 @@ use windows::Win32::{
     Variant::VARIANT,
   },
   UI::Accessibility::{
-    CUIAutomation8, IUIAutomation2, IUIAutomationValuePattern, TreeScope_Descendants,
-    UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_E_TIMEOUT,
-    UIA_ValuePatternId,
+    CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationValuePattern,
+    TreeScope_Descendants, UIA_ButtonControlTypeId, UIA_CONTROLTYPE_ID,
+    UIA_ControlTypePropertyId, UIA_DataGridControlTypeId, UIA_DocumentControlTypeId,
+    UIA_E_TIMEOUT, UIA_EditControlTypeId, UIA_ImageControlTypeId,
+    UIA_ListControlTypeId, UIA_NamePropertyId, UIA_SplitButtonControlTypeId,
+    UIA_TabItemControlTypeId, UIA_TableControlTypeId, UIA_TextControlTypeId,
+    UIA_TreeControlTypeId, UIA_ValuePatternId,
   },
 };
 
@@ -28,11 +35,50 @@ use crate::{browser_page::wide_page_host, windows_window::FocusedWindowTitle};
 const READ_BUDGET_MS: u32 = 150;
 const READ_BUDGET: Duration = Duration::from_millis(READ_BUDGET_MS as u64);
 const BACKOFF: Duration = Duration::from_secs(60);
+/// Bounds on the walk through a browser window's own controls, as on macOS.
+const CHROME_MAX_DEPTH: usize = 10;
+const CHROME_MAX_ELEMENTS: usize = 200;
+const CHROME_MAX_LABELS: usize = 64;
+/// Controls whose name is the browser's own wording. A tab item names its
+/// page and an edit control's value is what was typed; an edit control's
+/// name is its label ("Address and search bar").
+const CHROME_LABELLED_CONTROLS: &[UIA_CONTROLTYPE_ID] = &[
+  UIA_ButtonControlTypeId,
+  UIA_SplitButtonControlTypeId,
+  UIA_TextControlTypeId,
+  UIA_ImageControlTypeId,
+  UIA_EditControlTypeId,
+];
+/// Subtrees that hold the page, its tabs or the person's own lists
+/// (bookmarks, history): never walked.
+const CHROME_SKIPPED_CONTROLS: &[UIA_CONTROLTYPE_ID] = &[
+  UIA_DocumentControlTypeId,
+  UIA_TabItemControlTypeId,
+  UIA_ListControlTypeId,
+  UIA_TreeControlTypeId,
+  UIA_TableControlTypeId,
+  UIA_DataGridControlTypeId,
+];
+
+/// What the worker reads from a browser window.
+#[derive(Clone, Copy)]
+enum Job {
+  /// The host of the loaded page.
+  PageHost,
+  /// The labels of the window's own controls.
+  ChromeLabels,
+}
+
+enum Answer {
+  PageHost(Option<String>),
+  ChromeLabels(Vec<String>),
+}
 
 struct Request {
   caption: FocusedWindowTitle,
   deadline: Instant,
-  result: mpsc::SyncSender<Result<Option<String>, windows::core::HRESULT>>,
+  job: Job,
+  result: mpsc::SyncSender<Result<Answer, windows::core::HRESULT>>,
 }
 
 #[derive(Default)]
@@ -52,7 +98,24 @@ static WORKER: LazyLock<Option<mpsc::SyncSender<Request>>> = LazyLock::new(|| {
   Some(sender)
 });
 
+/// The host of the page the browser window shows, within the read budget.
 pub(crate) fn read(caption: &FocusedWindowTitle) -> Option<String> {
+  match ask(caption, Job::PageHost)? {
+    Answer::PageHost(host) => host,
+    Answer::ChromeLabels(_) => None,
+  }
+}
+
+/// The labels of the browser window's own controls, within the read budget:
+/// `None` when the window did not answer in time or the read failed.
+pub(crate) fn chrome_labels(caption: &FocusedWindowTitle) -> Option<Vec<String>> {
+  match ask(caption, Job::ChromeLabels)? {
+    Answer::ChromeLabels(labels) => Some(labels),
+    Answer::PageHost(_) => None,
+  }
+}
+
+fn ask(caption: &FocusedWindowTitle, job: Job) -> Option<Answer> {
   let now = Instant::now();
   let deadline = now + READ_BUDGET;
   let pid = caption.process_id;
@@ -68,6 +131,7 @@ pub(crate) fn read(caption: &FocusedWindowTitle) -> Option<String> {
   if let Err(error) = WORKER.as_ref()?.try_send(Request {
     caption: caption.clone(),
     deadline,
+    job,
     result,
   }) {
     if matches!(error, mpsc::TrySendError::Full(_)) {
@@ -84,7 +148,6 @@ pub(crate) fn read(caption: &FocusedWindowTitle) -> Option<String> {
       TIMEOUTS.lock().ok()?.remove(&pid);
       result
         .ok()
-        .flatten()
         .filter(|_| Instant::now() < deadline && caption.still_current())
     }
     Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -131,9 +194,15 @@ fn run_in_apartment(receiver: mpsc::Receiver<Request>) {
   }
 
   for request in receiver {
-    let host = loaded_page_host(&automation, &request).map_err(|error| error.code());
+    let answer = match request.job {
+      Job::PageHost => loaded_page_host(&automation, &request).map(Answer::PageHost),
+      Job::ChromeLabels => {
+        window_chrome_labels(&automation, &request).map(Answer::ChromeLabels)
+      }
+    }
+    .map_err(|error| error.code());
     // The caller may have already stopped waiting.
-    drop(request.result.send(host));
+    drop(request.result.send(answer));
   }
 }
 
@@ -175,4 +244,70 @@ fn loaded_page_host(
     return Ok(None);
   }
   Ok(wide_page_host(&url))
+}
+
+/// The labels of a browser window's own controls, walked breadth first
+/// through the control view within fixed depth, element, label and time
+/// bounds. Each step fetches the control type and name in one cached call.
+fn window_chrome_labels(
+  automation: &IUIAutomation2,
+  request: &Request,
+) -> windows::core::Result<Vec<String>> {
+  let mut labels = Vec::new();
+  if Instant::now() >= request.deadline || !request.caption.still_current() {
+    return Ok(labels);
+  }
+  // SAFETY: The client is used on its owning thread. The HWND comes from a
+  // checked foreground caption and is validated by Windows on lookup.
+  let window =
+    unsafe { automation.ElementFromHandle(HWND(request.caption.window as _)) }?;
+  // SAFETY: These calls create and configure our own live interfaces in this
+  // apartment.
+  let (walker, cache) = unsafe {
+    let cache = automation.CreateCacheRequest()?;
+    cache.AddProperty(UIA_ControlTypePropertyId)?;
+    cache.AddProperty(UIA_NamePropertyId)?;
+    (automation.ControlViewWalker()?, cache)
+  };
+  let mut queue: VecDeque<(IUIAutomationElement, usize)> =
+    VecDeque::from([(window, 0)]);
+  let mut walked = 1;
+  while let Some((element, depth)) = queue.pop_front() {
+    if depth >= CHROME_MAX_DEPTH {
+      continue;
+    }
+    // SAFETY: The walker, element and cache request are live interfaces in
+    // this apartment. An element without children answers with an error.
+    let mut next = unsafe { walker.GetFirstChildElementBuildCache(&element, &cache) };
+    while let Ok(child) = next {
+      if walked >= CHROME_MAX_ELEMENTS
+        || labels.len() >= CHROME_MAX_LABELS
+        || Instant::now() >= request.deadline
+      {
+        return Ok(labels);
+      }
+      walked += 1;
+      // SAFETY: Both properties were requested in the cache this element was
+      // built with; the name is an owned BSTR.
+      let control = unsafe { child.CachedControlType() }?;
+      if CHROME_LABELLED_CONTROLS.contains(&control) {
+        // SAFETY: As above.
+        let name = unsafe { child.CachedName() }?.to_string();
+        if !name.trim().is_empty() {
+          labels.push(name);
+        }
+      }
+      // SAFETY: As for the first child.
+      next = unsafe { walker.GetNextSiblingElementBuildCache(&child, &cache) };
+      if !CHROME_SKIPPED_CONTROLS.contains(&control) {
+        queue.push_back((child, depth + 1));
+      }
+    }
+    if let Err(error) = next
+      && error.code().0 as u32 == UIA_E_TIMEOUT
+    {
+      return Err(error);
+    }
+  }
+  Ok(labels)
 }
