@@ -299,14 +299,13 @@ export const lostRowWriteStatus = async (
     await sweepRawWriteLostToErasureTx(tx, { rawWrites, id, sourceId });
     return DECISION_ROW_WRITE_STATUS.WINNER_REDACTED;
   }
+  const winnerEpoch =
+    winner?.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH;
   if (
-    winner &&
-    (winner.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH) >
-      SHARED_TEXT_RULE_CURRENT_EPOCH
+    payloadFenced &&
+    winnerEpoch <= SHARED_TEXT_RULE_CURRENT_EPOCH &&
+    observationStillOwns(winner, observationOrder)
   ) {
-    return DECISION_ROW_WRITE_STATUS.WINNER_SETTLED;
-  }
-  if (payloadFenced && observationStillOwns(winner, observationOrder)) {
     return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
   }
   return winner?.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
@@ -542,6 +541,11 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.metadata} IS DISTINCT FROM ${comparedMetadata}
   )`;
 
+  const retainedInputChanged = sql`(
+    ${caseLawDecisions.sourceRawS3Key} IS DISTINCT FROM ${sourceRawS3Key}
+    OR ${caseLawDecisions.sourceHash} IS DISTINCT FROM ${result.rawHash}
+    OR ${caseLawDecisions.sourceHashVersion} IS DISTINCT FROM ${write.sourceFingerprintVersion}
+  )`;
   const set = {
     ...describedColumns,
     ...(preservesExistingDetail ? {} : { docketFamilyKey }),
@@ -560,6 +564,10 @@ export const describeRowUpdateTx = async (
                 sourceRawS3Key,
                 sourceRawContentType,
                 sourceRawPartPresence: partPresence,
+                // The parsed-generation CAS restores proof only after this input settles.
+                sharedTextRuleEpoch: sql`CASE WHEN ${retainedInputChanged} THEN NULL ELSE ${caseLawDecisions.sharedTextRuleEpoch} END`,
+                sharedTextRuleVersions: sql`CASE WHEN ${retainedInputChanged} THEN NULL ELSE ${caseLawDecisions.sharedTextRuleVersions} END`,
+                sharedTextRuleEvidence: sql`CASE WHEN ${retainedInputChanged} THEN NULL ELSE ${caseLawDecisions.sharedTextRuleEvidence} END`,
               }),
         }),
     ...writtenPayload,

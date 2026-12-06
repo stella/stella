@@ -84,6 +84,8 @@ if (!databaseUrl || !enabled) {
       const unknown = freshId();
       const cleanInline = freshId();
       const cleanCaptured = freshId();
+      const anonymous = freshId();
+      const namedControl = freshId();
       const unrelatedA = freshId();
       const unrelatedB = freshId();
       const decisions = [
@@ -95,10 +97,13 @@ if (!databaseUrl || !enabled) {
         unknown,
         cleanInline,
         cleanCaptured,
+        anonymous,
+        namedControl,
         unrelatedA,
         unrelatedB,
       ];
       const document = "shared-rule-refusal-fixture";
+      const orphan = "shared-rule-anonymous-fixture";
       cleanUp(async () => {
         await db
           .delete(caseLawReplayAuditEvents)
@@ -108,7 +113,10 @@ if (!databaseUrl || !enabled) {
           .where(
             and(
               eq(caseLawIngestionFailureEvidence.sourceId, consumer),
-              eq(caseLawIngestionFailureEvidence.sourceDocumentId, document),
+              inArray(caseLawIngestionFailureEvidence.recordIdentity, [
+                document,
+                orphan,
+              ]),
             ),
           );
         await db
@@ -257,6 +265,38 @@ if (!databaseUrl || !enabled) {
         ).toHaveLength(0);
       });
       expect(await selected("metadata-only")).toEqual([]);
+      const anonymousRows = [anonymous, namedControl];
+      await db.insert(caseLawDecisions).values([
+        {
+          ...base,
+          id: anonymous,
+          sharedTextRuleEvidence: { [RTF_RESIDUE_RULE_ID]: "absent" },
+        },
+        {
+          ...base,
+          id: namedControl,
+          sourceDocumentId: "shared-rule-named-control",
+          sharedTextRuleEvidence: { [RTF_RESIDUE_RULE_ID]: "absent" },
+        },
+      ]);
+      await db.insert(caseLawIngestionFailureEvidence).values({
+        ...encodeIngestionFailureEvidence({ refusal: "anonymous" }),
+        sourceId: consumer,
+        recordIdentity: orphan,
+        sourceDocumentId: null,
+        identityKind: INGESTION_FAILURE_IDENTITY_KIND.CAPTURED_INPUT,
+        errorType: "fixture-refusal",
+        observationOrder: 1n,
+        observedAt: completedAt,
+        refusedTextRule: RTF_RESIDUE_RULE_ID,
+        refusedTextRuleVersion: baseline,
+      });
+      const amongNewRows = (ids: typeof decisions) =>
+        ids.filter((id) => anonymousRows.includes(id));
+      expect(amongNewRows(await selected("replay"))).toEqual([anonymous]);
+      expect(amongNewRows(await selected("metadata-only"))).toEqual([
+        namedControl,
+      ]);
       const audited = await db
         .select({ receiptId: caseLawReplayAuditEvents.resourceId })
         .from(caseLawReplayAuditEvents)

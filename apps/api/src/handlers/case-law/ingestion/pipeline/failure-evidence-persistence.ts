@@ -283,15 +283,14 @@ type PlanFailureEvidenceObservationOptions = {
 
 const refusalOfObservation = ({
   row,
-  record,
   prior,
-}: Omit<PlanFailureEvidenceObservationOptions, "withdrawn">) => {
+}: Pick<PlanFailureEvidenceObservationOptions, "row" | "prior">) => {
   const rule = row.refusedTextRule ?? null;
   if (rule === null) {
     return { refusedTextRule: null, refusedTextRuleVersion: null };
   }
   const earlierVersion =
-    record.payloadHash === row.payloadHash && prior?.refusedTextRule === rule
+    prior?.payloadHash === row.payloadHash && prior.refusedTextRule === rule
       ? prior.refusedTextRuleVersion
       : null;
   return {
@@ -300,6 +299,36 @@ const refusalOfObservation = ({
       row.refusedTextRuleVersion ?? 0,
       earlierVersion ?? 0,
     ),
+  };
+};
+
+const activeFailureEvidence = ({
+  record,
+  prior,
+}: Pick<PlanFailureEvidenceObservationOptions, "record" | "prior">) =>
+  prior?.observationOrder === record.observationOrder &&
+  prior.payloadHash === record.payloadHash &&
+  prior.retryHoldReason !== EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED
+    ? prior
+    : undefined;
+
+const inheritFailureEvidenceRetry = ({
+  row,
+  prior,
+}: Pick<PlanFailureEvidenceObservationOptions, "row" | "prior">) => {
+  const changedRefusal =
+    prior?.retryHoldReason === EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL &&
+    (prior.payloadHash !== row.payloadHash ||
+      prior.retryClass !== row.retryClass ||
+      prior.refusedTextRule !== (row.refusedTextRule ?? null));
+  const schedule = changedRefusal ? undefined : prior;
+  return {
+    retryState: schedule?.retryState ?? EVIDENCE_RETRY_STATE.PENDING,
+    retryHoldReason: schedule?.retryHoldReason ?? null,
+    retryAt: schedule?.retryAt ?? null,
+    retryRuleVersion: schedule?.retryRuleVersion ?? null,
+    retryAttempts: prior?.retryAttempts ?? 0,
+    retryReadmissions: prior?.retryReadmissions ?? 0,
   };
 };
 
@@ -314,14 +343,18 @@ const planFailureEvidenceObservation = ({
   const exhausted =
     record.totalAttempts >= MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS ||
     (record.holdReason === "exhausted" && !reset);
-  const previous = reset ? undefined : prior;
-  let hold = previous?.retryHoldReason ?? null;
+  const active = activeFailureEvidence({ record, prior });
+  const inherited = inheritFailureEvidenceRetry({
+    row,
+    prior: reset ? undefined : active,
+  });
+  let hold = inherited.retryHoldReason;
   if (withdrawn) {
     hold = EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED;
   } else if (exhausted) {
     hold = EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED;
   }
-  let retryState = previous?.retryState ?? EVIDENCE_RETRY_STATE.PENDING;
+  let retryState = inherited.retryState;
   if (hold !== null) {
     retryState = EVIDENCE_RETRY_STATE.HELD;
   } else if (retryState === EVIDENCE_RETRY_STATE.RESERVED) {
@@ -337,15 +370,15 @@ const planFailureEvidenceObservation = ({
     observationOrder: row.observationOrder,
     observedAt: row.observedAt,
     identityKind: row.identityKind,
-    ...refusalOfObservation({ row, record, prior }),
+    ...refusalOfObservation({ row, prior: active }),
     retryClass: row.retryClass,
     retryState,
     retryHoldReason: hold,
-    retryAt: hold === null ? (previous?.retryAt ?? null) : null,
+    retryAt: hold === null ? inherited.retryAt : null,
     retryClaimOrder: null,
-    retryRuleVersion: previous?.retryRuleVersion ?? null,
-    retryAttempts: previous?.retryAttempts ?? 0,
-    retryReadmissions: previous?.retryReadmissions ?? 0,
+    retryRuleVersion: inherited.retryRuleVersion,
+    retryAttempts: inherited.retryAttempts,
+    retryReadmissions: inherited.retryReadmissions,
     legacyRefusalCheckedAt: row.observedAt,
   };
   const budget = {

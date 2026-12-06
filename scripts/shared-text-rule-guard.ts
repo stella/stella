@@ -362,6 +362,19 @@ const checkBaselineReaders = (
   }
 };
 
+const changedPublishedAudiences = (original: SharedRule, rule: SharedRule) =>
+  original.replay.filter((previous) => {
+    const current = rule.replay.find(
+      ({ version }) => version === previous.version,
+    );
+    return (
+      current === undefined ||
+      current.type !== previous.type ||
+      JSON.stringify(current.sources.toSorted()) !==
+        JSON.stringify(previous.sources.toSorted())
+    );
+  });
+
 export const compareSharedTextRules = ({
   base,
   head,
@@ -409,7 +422,16 @@ export const compareSharedTextRules = ({
       }
       continue;
     }
-    let valid = true;
+    // Published audiences are durable obligations, even if a later parser no
+    // longer consumes the rule. A version bump may append, never rewrite them.
+    const changedAudiences = changedPublishedAudiences(original, rule);
+    errors.push(
+      ...changedAudiences.map(
+        ({ version }) =>
+          `Shared text rule ${id} must preserve the published replay audience for version ${version}`,
+      ),
+    );
+    let valid = changedAudiences.length === 0;
     if (
       rule.baseline !== original.baseline ||
       rule.version < original.version

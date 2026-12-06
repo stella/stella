@@ -24,6 +24,7 @@ import type {
   IngestionResult,
   StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { PL_UOKIK_RULING_UNREAD } from "@stll/case-law-parsers/pl-uokik";
 import { load } from "@stll/html";
@@ -56,6 +57,11 @@ import {
   plUokikSortKey,
   readPlUokikView,
 } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
+import {
+  decodeFailureEvidenceRetryInput,
+  rederiveFailureEvidenceFromStoredRaw,
+} from "@/api/handlers/case-law/ingestion/failure-evidence-retry-input";
+import { captureFailureEvidence } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence";
 import { CITATION_STORAGE_WIDTHS } from "@/api/lib/case-law/citation-storage-bounds";
 import { readGzipJson } from "@/api/lib/gzip-json";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
@@ -1619,19 +1625,20 @@ describe("replaying a stored envelope", () => {
       "first.pdf",
       "second.pdf",
     ]);
+    const files = [
+      { name: "missing.pdf", status: PL_UOKIK_FILE_STATUS.NOT_FOUND },
+      { name: "first.pdf", status: PL_UOKIK_FILE_STATUS.READ, bytes },
+      {
+        name: "second.pdf",
+        status: PL_UOKIK_FILE_STATUS.READ,
+        bytes: secondBytes,
+      },
+    ];
     const decision = decisionOf(
       await assemblePlUokikDecision({
         entry,
         rawParts: plUokikRawPartsOf(entry, detailHtml),
-        files: [
-          { name: "missing.pdf", status: PL_UOKIK_FILE_STATUS.NOT_FOUND },
-          { name: "first.pdf", status: PL_UOKIK_FILE_STATUS.READ, bytes },
-          {
-            name: "second.pdf",
-            status: PL_UOKIK_FILE_STATUS.READ,
-            bytes: secondBytes,
-          },
-        ],
+        files,
       }),
     );
     expect(decision.fulltext?.length ?? 0).toBeGreaterThan(0);
@@ -1653,6 +1660,39 @@ describe("replaying a stored envelope", () => {
       type: "rejected",
       rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
       status: "metadata-only",
+    });
+
+    const rejectedEntry = { ...entry, "@noteid": String.raw`{\rtf1 label}` };
+    const quarantined = decisionOf(
+      await assemblePlUokikDecision({
+        entry: rejectedEntry,
+        rawParts: plUokikRawPartsOf(rejectedEntry, detailHtml),
+        files,
+      }),
+    );
+    expect(quarantined.plainTextOutcome.type).toBe("item_build_failed");
+    expect(quarantined.metadata["decisionFiles"]).toBeUndefined();
+    const observation = captureFailureEvidence({
+      record: { type: "decision", decision: quarantined },
+      observation: { order: 1n, observedAt: new Date("2026-01-01") },
+    }).unwrap();
+    const decoded = decodeFailureEvidenceRetryInput(
+      { ...observation, sourceKey: plUokikAdapter.key },
+      { maxEncodedBytes: 4_000_000, maxDecodedBytes: 4_000_000 },
+    );
+    if (decoded.type !== "ready") {
+      panic("Expected the retained attachment evidence to decode");
+    }
+    expect(decoded.input.metadata).toEqual({});
+    expect(
+      await rederiveFailureEvidenceFromStoredRaw({
+        decoded,
+        registration: { key: plUokikAdapter.key, source: plUokikAdapter },
+      }),
+    ).toEqual({
+      type: "refused",
+      reason: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      refusedTextRule: RTF_RESIDUE_RULE_ID,
     });
   });
 

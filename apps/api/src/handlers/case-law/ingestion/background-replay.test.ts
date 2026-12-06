@@ -12,7 +12,6 @@ import {
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import type { ReplayRunReport } from "@/api/handlers/case-law/ingestion/replay";
 import { createSafeId } from "@/api/lib/branded-types";
-import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
 
 import {
   REPLAY_FAILURE_CODES,
@@ -214,10 +213,10 @@ test("metadata-only rule advancement consumes the normal budget without reading 
   expect(state.counts().slotted).toBe(false);
 });
 
-test("evidence and decision replay consume one budget and one slot each", async () => {
+const withRetainedEvidence = () => {
   const state = fixture(2, ({ id }) => ({
     type: "reserved-evidence",
-    claim: {
+    reservation: {
       claimId: "retained-claim",
       sourceId: id,
       recordIdentity: "record",
@@ -225,18 +224,21 @@ test("evidence and decision replay consume one budget and one slot each", async 
       errorType: "failure",
       observationOrder: 1n,
       targetRuleVersion: null,
-      attempt: 1,
-      readmissions: 0,
-      retryClass: EVIDENCE_RETRY_CLASS.INTERNAL,
+      utcDay: "2026-12-05",
     },
   }));
   state.source.retainedEvidence = "enrolled";
+  return state;
+};
+
+test("evidence and decision replay consume one budget and one slot each", async () => {
+  const state = withRetainedEvidence();
   const evidenceAttempts: string[] = [];
   state.dependencies.replayFailureEvidence = async (_source, claim) => {
     expect(state.counts().leased).toBe(true);
     expect(state.counts().slotted).toBe(true);
     evidenceAttempts.push(claim.claimId);
-    return "applied";
+    return { outcome: "applied" };
   };
   const report = await state.run();
   expect(report).toMatchObject({
@@ -251,6 +253,43 @@ test("evidence and decision replay consume one budget and one slot each", async 
     leased: false,
     slotted: false,
   });
+});
+
+test.each([
+  ["writer-retryable", "failed", 1],
+  ["adapter-exception", "budget-exhausted", 2],
+] as const)(
+  "retained %s decides whether the next row runs",
+  async (code, status, attempted) => {
+    const state = withRetainedEvidence();
+    state.dependencies.replayFailureEvidence = async () => ({
+      outcome: "retryable",
+      failure: replayFailure(code),
+    });
+    expect(await state.run()).toMatchObject({ status, attempted, errors: 1 });
+    expect(state.counts()).toMatchObject({
+      spent: attempted,
+      leased: false,
+      slotted: false,
+    });
+  },
+);
+
+test("an admitted retained receipt does not dispatch after the operator stops the tick", async () => {
+  const state = withRetainedEvidence();
+  state.dependencies.killRequested = async () => state.counts().spent !== 0;
+  let dispatches = 0;
+  state.dependencies.replayFailureEvidence = async () => {
+    dispatches += 1;
+    return { outcome: "applied" };
+  };
+  expect(await state.run()).toMatchObject({ status: "killed", attempted: 0 });
+  expect(state.counts()).toMatchObject({
+    spent: 1,
+    leased: false,
+    slotted: false,
+  });
+  expect(dispatches).toBe(0);
 });
 
 test("invalid invocation bounds fail before reading or reserving a source", async () => {

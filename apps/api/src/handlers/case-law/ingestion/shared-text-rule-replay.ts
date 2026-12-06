@@ -17,9 +17,9 @@ import {
   SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
   SHARED_TEXT_RULE_IDS,
-  sharedTextRuleConsumerKeys,
   sharedTextRuleEpoch,
   type SharedTextRuleId,
+  sharedTextRuleReplayAudiences,
   sharedTextRuleVersion,
   type SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
@@ -49,9 +49,19 @@ const rtfCondition = () => {
   const recorded = sql`${caseLawDecisions.sharedTextRuleEvidence} ->> ${RTF_RESIDUE_RULE_ID}`;
   const hasCoverage = sql<boolean>`coalesce(${recorded} IN ('present', 'absent'), false)`;
   const inlineInput = caseLawDecisions.sourceRaw;
-  const unknown = sql<boolean>`NOT ${hasCoverage} AND ${inlineInput} IS NULL`;
+  // A captured envelope digest and a decision's source fingerprint identify
+  // different bytes. An anonymous refusal is uncertainty within its source,
+  // so only decisions with no publisher identity need the conservative replay.
+  const unboundRefusal = sql<boolean>`${caseLawDecisions.sourceDocumentId} IS NULL AND EXISTS (
+    SELECT 1
+    FROM ${caseLawIngestionFailureEvidence}
+    WHERE ${caseLawIngestionFailureEvidence.sourceId} = ${caseLawDecisions.sourceId}
+      AND ${caseLawIngestionFailureEvidence.sourceDocumentId} IS NULL
+      AND ${caseLawIngestionFailureEvidence.refusedTextRule} = ${RTF_RESIDUE_RULE_ID}
+  )`;
+  const unknown = sql<boolean>`(NOT ${hasCoverage} AND ${inlineInput} IS NULL) OR (${unboundRefusal})`;
   const candidate = sql<boolean>`CASE
-    WHEN ${unknown} OR ${recorded} = 'present' THEN true
+    WHEN (${unknown}) OR ${recorded} = 'present' THEN true
     WHEN ${hasRtfMarker(sql`concat_ws(
       ' ', ${caseLawDecisions.fulltext}, ${caseLawDecisions.caseNumber},
       ${caseLawDecisions.court}, ${caseLawDecisions.ecli}, ${caseLawDecisions.decisionType}
@@ -98,19 +108,24 @@ const sharedRuleWork = (target: SharedTextRuleVersionVector) => {
     if (version === baseline) {
       continue;
     }
-    const readers = sharedTextRuleConsumerKeys(rule, version);
-    const scope = and(
-      lt(
-        sql<number>`coalesce(
-          (${caseLawDecisions.sharedTextRuleVersions} ->> ${rule})::integer,
-          ${baseline}
-        )`,
-        version,
+    const storedVersion = sql<number>`coalesce(
+      (${caseLawDecisions.sharedTextRuleVersions} ->> ${rule})::integer,
+      ${baseline}
+    )`;
+    const audience = or(
+      ...sharedTextRuleReplayAudiences(rule, version).map((declaration) =>
+        and(
+          lt(storedVersion, declaration.version),
+          inArray(caseLawSources.adapterKey, declaration.sources),
+        ),
       ),
+    );
+    const scope = and(
+      lt(storedVersion, version),
       sql<boolean>`EXISTS (
         SELECT 1 FROM ${caseLawSources}
         WHERE ${caseLawSources.id} = ${caseLawDecisions.sourceId}
-          AND ${inArray(caseLawSources.adapterKey, readers)}
+          AND ${audience}
       )`,
     );
     const condition = ruleCondition(rule);

@@ -285,9 +285,10 @@ const CASE_LAW_REPLAY_BATCH_TRANSITIONS = defineLifecycle({
         completed: ["reserved", "retry-terminal"],
         superseded: ["reserved", "retry-terminal"],
         failed: [],
-        blocked: [],
+        // Only a rejection under an older shared rule can be readmitted.
+        blocked: ["reserved", "retry-terminal"],
       },
-      terminal: ["retry-terminal", "failed", "blocked"],
+      terminal: ["retry-terminal", "failed"],
     },
     attemptState: {
       edges: { idle: ["picked-up"], "picked-up": ["idle"] },

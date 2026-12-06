@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 
 import {
   ADAPTER_KEYS,
@@ -1599,9 +1599,17 @@ if (!databaseUrl || !enabled) {
           if (retained.type !== "reserved-evidence") {
             panic("Expected the retained input to win the replay allowance");
           }
-          expect(retained.claim.payloadHash).toBe(payloadHash);
+          expect(retained.reservation.payloadHash).toBe(payloadHash);
+          const pickedUp = await store.pickUpFailureEvidence(
+            retainedSource,
+            retained.reservation,
+            async () => null,
+          );
+          if (pickedUp.type !== "ready") {
+            panic("Expected the retained input to dispatch");
+          }
           expect(
-            await store.settleFailureEvidence(retained.claim, {
+            await store.settleFailureEvidence(pickedUp.claim, {
               type: "applied",
             }),
           ).toBe("applied");
@@ -1655,7 +1663,15 @@ if (!databaseUrl || !enabled) {
         if (reserved.type !== "reserved-evidence") {
           panic("Expected a claim on the retained input");
         }
-        const old = reserved.claim;
+        const pickedUp = await store.pickUpFailureEvidence(
+          retainedSource,
+          reserved.reservation,
+          async () => null,
+        );
+        if (pickedUp.type !== "ready") {
+          panic("Expected the retained input to dispatch");
+        }
+        const old = pickedUp.claim;
         expect(old).toMatchObject({
           observationOrder: 23n,
           payloadHash: initialHash,
@@ -1705,24 +1721,33 @@ if (!databaseUrl || !enabled) {
           if (next.type !== "reserved-evidence") {
             panic("Expected the newer observation to remain replayable");
           }
-          expect(next.claim.observationOrder).toBe(
+          const pickedUpNext = await resumedStore.pickUpFailureEvidence(
+            retainedSource,
+            next.reservation,
+            async () => null,
+          );
+          if (pickedUpNext.type !== "ready") {
+            panic("Expected the replacement retained input to dispatch");
+          }
+          const { claim } = pickedUpNext;
+          expect(claim.observationOrder).toBe(
             retirement === "restored-payload" ? 25n : 24n,
           );
           if (retirement === "restored-payload") {
-            expect(next.claim.attempt).toBe(1);
+            expect(claim.attempt).toBe(1);
           }
-          expect(next.claim.claimId).not.toBe(old.claimId);
-          expect(next.claim.payloadHash === initialHash).toBe(
+          expect(claim.claimId).not.toBe(old.claimId);
+          expect(claim.payloadHash === initialHash).toBe(
             retirement === "new-observation" ||
               retirement === "restored-payload",
           );
           expect(
-            await resumedStore.settleFailureEvidence(next.claim, {
+            await resumedStore.settleFailureEvidence(claim, {
               type: "applied",
             }),
           ).toBe("applied");
           expect(
-            await resumedStore.settleFailureEvidence(next.claim, {
+            await resumedStore.settleFailureEvidence(claim, {
               type: "applied",
             }),
           ).toBe("superseded");
@@ -2677,7 +2702,7 @@ if (!databaseUrl || !enabled) {
       });
     });
 
-    test("a shared rule bump preserves a partial dry run and a blocked input", async () => {
+    test("a shared rule bump resumes a dry-run cursor and readmits an older rejected receipt", async () => {
       const { source: enrolled, ids } = await fixture(10);
       const source = { ...enrolled, mode: "dry-run" } as const;
       const utcDay = "2026-10-01";
@@ -2739,11 +2764,24 @@ if (!databaseUrl || !enabled) {
           selection: {
             type: "background",
             currentParserVersion: source.currentParserVersion,
-            targetSharedTextRuleEpoch: newEpoch,
+            targetSharedTextRuleEpoch: SHARED_TEXT_RULE_BASELINE_EPOCH,
             mode: "enrolled",
           },
         }),
       ).toBeNull();
+      expect(
+        await selectScopeEnd({
+          scopedDb,
+          sourceId: source.id,
+          scope: { type: "decision", decisionId: apply.batch.decisionId },
+          selection: {
+            type: "background",
+            currentParserVersion: source.currentParserVersion,
+            targetSharedTextRuleEpoch: newEpoch,
+            mode: "enrolled",
+          },
+        }),
+      ).toBe(apply.batch.decisionId);
       expect(
         await db
           .select()
@@ -2779,6 +2817,26 @@ if (!databaseUrl || !enabled) {
           .from(caseLawReplayDailyRows)
           .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
       ).toHaveLength(3);
+
+      // Leave only the rejected generation eligible, even after cursor wrap.
+      await db
+        .update(caseLawDecisions)
+        .set({ parserVersion: source.currentParserVersion + 1 })
+        .where(
+          and(
+            eq(caseLawDecisions.sourceId, source.id),
+            ne(caseLawDecisions.id, apply.batch.decisionId),
+          ),
+        );
+      const reopened = await bumped.reserveBatch(enrolled, utcDay, verdict());
+      if (reopened.type !== "reserved") {
+        panic("Expected the older rejection to be readmitted");
+      }
+      expect(reopened.batch).toMatchObject({
+        id: apply.batch.id,
+        claimReadmission: apply.batch.claimReadmission + 1,
+        targetSharedTextRuleEpoch: newEpoch,
+      });
     });
 
     test("a due apply reservation keeps its identity and spent attempt across a rule bump", async () => {

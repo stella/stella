@@ -1,5 +1,6 @@
 // parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
 // parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
+// parser-output-unchanged: Only quarantined attachment inputs gain a replay envelope part.
 import { panic, Result } from "better-result";
 
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
@@ -1252,6 +1253,7 @@ const RAW_PART = {
 } as const;
 
 const FILE_OBJECT = "decision-file";
+const QUARANTINED_FILE_STATUSES_PART = "decision-file-statuses";
 
 /** `decision-file`, then `decision-file-2` and on for a decision of several. */
 export const plUokikFileObjectName = (index: number): string =>
@@ -1703,7 +1705,7 @@ export const assemblePlUokikDecision = async ({
   // never published under no authority.
   const courtUnknown = detail !== undefined && court === undefined;
   const listingOnly = missing !== undefined || courtUnknown;
-  const decision: IngestionResult = plainTextIngestionResult(
+  const assembled: IngestionResult = plainTextIngestionResult(
     {
       caseNumber,
       ...(placeholder ? { caseNumberIsPlaceholder: true } : {}),
@@ -1775,6 +1777,19 @@ export const assemblePlUokikDecision = async ({
     },
     PL_UOKIK_METADATA_URL_SCHEMA,
   );
+  // Keep the sidecar order with the raw input when quarantine drops the row metadata.
+  const decision =
+    assembled.plainTextOutcome.type === "item_build_failed" && kept.length > 0
+      ? {
+          ...assembled,
+          sourceRaw: encodeSourceRawEnvelope({
+            ...rawParts,
+            [QUARANTINED_FILE_STATUSES_PART]: JSON.stringify(
+              files.map(({ status }) => status),
+            ),
+          }),
+        }
+      : assembled;
   return listingOnly
     ? { type: "detail-unavailable", decision }
     : { type: "built", decision };
@@ -2066,6 +2081,26 @@ export const buildPlUokikDecision = async ({
 const isFileStatus = (value: unknown): value is PlUokikFileStatus =>
   Object.values(PL_UOKIK_FILE_STATUS).some((status) => status === value);
 
+const readStoredFileStatuses = (
+  retained: string | undefined,
+  metadata: unknown,
+): readonly unknown[] | undefined => {
+  if (retained !== undefined) {
+    const parsed = Result.try({
+      try: (): unknown => JSON.parse(retained),
+      catch: (error) => error,
+    });
+    return parsed.isOk() && Array.isArray(parsed.value)
+      ? parsed.value
+      : undefined;
+  }
+  return Array.isArray(metadata)
+    ? metadata.map((file: unknown) =>
+        isRecord(file) ? file["status"] : undefined,
+      )
+    : undefined;
+};
+
 const metadataOnlyPlUokikReplay = (): StoredRawReparseOutcome => ({
   type: "rejected",
   rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
@@ -2186,19 +2221,24 @@ const reparsePlUokikStoredRaw = async (
     };
   }
 
+  const { [QUARANTINED_FILE_STATUSES_PART]: retainedStatuses, ...rawParts } =
+    read.parts;
   // A decision stored without attachment objects replays from its listing
   // and decision page, as it did before attachments were captured.
   if (objects[FILE_OBJECT] === undefined) {
     return plUokikReplayOutcome(
       await assemblePlUokikDecision({
         entry: read.listing,
-        rawParts: read.parts,
+        rawParts,
         ...(isDetailStatus(storedStatus) ? { detailStatus: storedStatus } : {}),
       }),
     );
   }
-  const storedFiles = stored.metadata["decisionFiles"];
-  if (!Array.isArray(storedFiles) || storedFiles.length !== listed.length) {
+  const storedFiles = readStoredFileStatuses(
+    retainedStatuses,
+    stored.metadata["decisionFiles"],
+  );
+  if (storedFiles?.length !== listed.length) {
     return {
       type: "rejected",
       rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
@@ -2208,8 +2248,7 @@ const reparsePlUokikStoredRaw = async (
   const files: PlUokikFetchedFile[] = [];
   let objectIndex = 0;
   for (const [index, file] of listed.entries()) {
-    const metadata: unknown = storedFiles[index];
-    const status = isRecord(metadata) ? metadata["status"] : undefined;
+    const status = storedFiles.at(index);
     if (!isFileStatus(status)) {
       return {
         type: "rejected",
@@ -2245,7 +2284,7 @@ const reparsePlUokikStoredRaw = async (
   return plUokikReplayOutcome(
     await assemblePlUokikDecision({
       entry: read.listing,
-      rawParts: read.parts,
+      rawParts,
       files,
       ...(isDetailStatus(storedStatus) ? { detailStatus: storedStatus } : {}),
     }),

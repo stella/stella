@@ -87,11 +87,14 @@ import {
   backfillLegacyFailureEvidenceRefusals,
   hasDueFailureEvidenceRetry,
   hasPendingLegacyFailureEvidenceClassification,
+  pickUpFailureEvidenceRetry,
   reserveFailureEvidenceRetry,
   settleFailureEvidenceRetry,
 } from "./failure-evidence-retry-store";
 import type {
   FailureEvidenceClaim,
+  FailureEvidenceDispatchStop,
+  FailureEvidenceReservation,
   FailureEvidenceSettlement,
 } from "./failure-evidence-retry-types";
 import {
@@ -1190,9 +1193,7 @@ const reserveRetainedEvidence = async (
   });
   switch (reserved.type) {
     case "reserved":
-      return { type: "reserved-evidence", claim: reserved.claim };
-    case "held":
-      return { type: "settled-evidence", outcome: reserved.outcome };
+      return { type: "reserved-evidence", reservation: reserved.reservation };
     case "budget-exhausted":
     case "empty":
       return reserved;
@@ -1305,7 +1306,10 @@ const readmitReplayBatch = async (
       spec: TRANSITIONS.caseLawReplayBatches,
       id,
       moves: {
-        status: { from: ["completed", "superseded"], to: "retry-terminal" },
+        status: {
+          from: ["completed", "superseded", "blocked"],
+          to: "retry-terminal",
+        },
         attemptState: { from: [previous.attemptState], to: "idle" },
       },
       set: {
@@ -1352,7 +1356,7 @@ const readmitReplayBatch = async (
     spec: TRANSITIONS.caseLawReplayBatches,
     id,
     moves: {
-      status: { from: ["completed", "superseded"], to: "reserved" },
+      status: { from: ["completed", "superseded", "blocked"], to: "reserved" },
       attemptState: { from: [previous.attemptState], to: "idle" },
     },
     set: {
@@ -1572,7 +1576,7 @@ const reserveBatch = async (
       const batch = reservationBatch(source, previous);
       const current = await lockReplayDecisionInput(tx, batch);
       if (
-        !canReadmitReplayBatch(previous) ||
+        !canReadmitReplayBatch(previous, targetSharedTextRuleEpoch) ||
         previous.sourceRawS3Key !== row.sourceRawS3Key ||
         current === undefined ||
         current.sourceRawS3Key !== row.sourceRawS3Key ||
@@ -2826,6 +2830,26 @@ export const createBackgroundReplayStore = ({
       utcDay: string,
       verdict: Verdict,
     ) => await reserveBatch(context, { source, utcDay, verdict }),
+    pickUpFailureEvidence: async (
+      source: BackgroundReplaySource,
+      reservation: FailureEvidenceReservation,
+      beforeDispatch: () => Promise<FailureEvidenceDispatchStop | null>,
+    ) =>
+      await withReplayTransaction(db, async (tx) => {
+        if (
+          source.id !== reservation.sourceId ||
+          source.mode !== "enrolled" ||
+          source.retainedEvidence !== "enrolled"
+        ) {
+          return panic("Retained evidence pickup requires the reserved source");
+        }
+        await lockCheckpoint(tx, source);
+        return await pickUpFailureEvidenceRetry(tx, {
+          reservation,
+          now: now(),
+          beforeDispatch,
+        });
+      }),
     settleFailureEvidence: async (
       claim: FailureEvidenceClaim,
       settlement: FailureEvidenceSettlement,

@@ -5,11 +5,13 @@ import {
   desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
   lt,
   lte,
+  ne,
   not,
   or,
   type SQL,
@@ -43,7 +45,10 @@ import {
   storedFeaturesForParserReparseScope,
 } from "@stll/case-law-ingestion-core/parser-reparse-scopes";
 import type { ParserReparseScope } from "@stll/case-law-ingestion-core/parser-reparse-scopes";
-import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import {
+  SHARED_TEXT_RULE_BASELINE_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_EPOCH,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -466,26 +471,42 @@ const REPLAY_READMISSION_DISPOSITIONS = [
     result: "success",
   },
   { status: "superseded", outcomes: [null], result: "unconsumed" },
+  {
+    status: "blocked",
+    outcomes: [REPLAY_ROW_OUTCOME.REJECTED],
+    result: "older-shared-rule",
+  },
 ] as const;
 
 type ReplayReadmissionRow = Pick<
   typeof caseLawReplayBatches.$inferSelect,
-  "status" | "outcome" | "applied" | "blocked"
+  "status" | "outcome" | "applied" | "blocked" | "sharedTextRuleEpoch"
 >;
 
-export const canReadmitReplayBatch = (row: ReplayReadmissionRow) =>
+export const canReadmitReplayBatch = (
+  row: ReplayReadmissionRow,
+  targetSharedTextRuleEpoch: number,
+) =>
   REPLAY_READMISSION_DISPOSITIONS.some(
     (rule) =>
       row.status === rule.status &&
       rule.outcomes.some((outcome) => row.outcome === outcome) &&
       (rule.result !== "unconsumed" ||
-        (row.applied === 0 && row.blocked === 0)),
+        (row.applied === 0 && row.blocked === 0)) &&
+      (rule.result !== "older-shared-rule" ||
+        row.sharedTextRuleEpoch < targetSharedTextRuleEpoch),
   );
 
 /** The selector and locked owner consume the same readmission dispositions. */
-export const replayBatchReadmissionPredicate = () =>
+export const replayBatchReadmissionPredicate = (
+  targetSharedTextRuleEpoch = SHARED_TEXT_RULE_CURRENT_EPOCH,
+) =>
   sql<boolean>`coalesce((${or(
-    ...REPLAY_READMISSION_DISPOSITIONS.map((rule) =>
+    ...REPLAY_READMISSION_DISPOSITIONS.filter(
+      (rule) =>
+        rule.result !== "older-shared-rule" ||
+        targetSharedTextRuleEpoch > SHARED_TEXT_RULE_BASELINE_EPOCH,
+    ).map((rule) =>
       and(
         eq(caseLawReplayBatches.status, rule.status),
         or(
@@ -499,6 +520,12 @@ export const replayBatchReadmissionPredicate = () =>
           ? and(
               eq(caseLawReplayBatches.applied, 0),
               eq(caseLawReplayBatches.blocked, 0),
+            )
+          : undefined,
+        rule.result === "older-shared-rule"
+          ? lt(
+              caseLawReplayBatches.sharedTextRuleEpoch,
+              targetSharedTextRuleEpoch,
             )
           : undefined,
       ),
@@ -525,6 +552,28 @@ const sharedOrAdapterReplayScope = (adapterKey: AdapterKey | undefined) => {
   return scope === undefined || !hasPendingSharedTextRuleVersion
     ? scope
     : or(scope, olderSharedTextRule("replay"));
+};
+
+const blockedReplayReceiptOutcome = ({
+  currentParserVersion,
+  targetSharedTextRuleEpoch = SHARED_TEXT_RULE_CURRENT_EPOCH,
+}: BackgroundReplaySelection) => {
+  const rejected = eq(
+    caseLawReplayBlocked.outcome,
+    REPLAY_ROW_OUTCOME.REJECTED,
+  );
+  const parsed = parsedReplayInputPredicate(currentParserVersion);
+  // Keep the installed baseline on the original native receipt plan.
+  if (targetSharedTextRuleEpoch === SHARED_TEXT_RULE_BASELINE_EPOCH) {
+    return or(rejected, parsed);
+  }
+  return or(
+    and(
+      rejected,
+      gte(caseLawReplayBlocked.sharedTextRuleEpoch, targetSharedTextRuleEpoch),
+    ),
+    and(ne(caseLawReplayBlocked.outcome, REPLAY_ROW_OUTCOME.REJECTED), parsed),
+  );
 };
 
 /** What excludes a pending row from the background replay, whatever its arm. */
@@ -567,7 +616,12 @@ const backgroundReplayExclusions = (
             selection.currentParserVersion,
           ),
           // Reopening is bounded and fenced by the locked reservation owner.
-          not(replayBatchReadmissionPredicate()),
+          not(
+            replayBatchReadmissionPredicate(
+              selection.targetSharedTextRuleEpoch ??
+                SHARED_TEXT_RULE_CURRENT_EPOCH,
+            ),
+          ),
         ),
       )
       .limit(1)})`,
@@ -577,10 +631,7 @@ const backgroundReplayExclusions = (
       .where(
         and(
           replayBlockedRawGeneration(selection.currentParserVersion),
-          or(
-            eq(caseLawReplayBlocked.outcome, "rejected"),
-            parsedReplayInputPredicate(selection.currentParserVersion),
-          ),
+          blockedReplayReceiptOutcome(selection),
         ),
       )
       .limit(1)})`,

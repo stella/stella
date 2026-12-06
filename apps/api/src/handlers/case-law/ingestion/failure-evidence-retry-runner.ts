@@ -31,6 +31,7 @@ import { failureEvidenceClaimPredicate } from "./failure-evidence-retry-store";
 import type {
   FailureEvidenceClaim,
   FailureEvidenceReplayOutcome,
+  FailureEvidenceReplayResult,
   FailureEvidenceSettlement,
 } from "./failure-evidence-retry-types";
 import type { processDecision } from "./pipeline/decision";
@@ -38,6 +39,7 @@ import { PROCESS_DECISION_STATUS } from "./pipeline/outcomes";
 import {
   type BackgroundReplaySource,
   classifyReplayFailure,
+  type ReplayFailure,
   replayFailure,
 } from "./replay-failure";
 
@@ -45,6 +47,21 @@ const INPUT_LIMITS = {
   maxEncodedBytes: LIMITS.corpusPayloadMaxDecompressedBytes,
   maxDecodedBytes: LIMITS.corpusPayloadMaxDecompressedBytes,
 };
+
+/** A replaced slot cannot start or commit a retained decision transaction. */
+export const guardRetainedFailureEvidenceDb =
+  <TTx>(
+    scopedDb: ScopedDb<TTx>,
+    assertSlot: () => Promise<void>,
+  ): ScopedDb<TTx> =>
+  async (work) =>
+    await scopedDb(async (tx) => {
+      await assertSlot();
+      const result = await work(tx);
+      // Check inside the transaction so a loss during SQL locks or writes rolls it back.
+      await assertSlot();
+      return result;
+    });
 
 /** Read only a live claim's capture. Oversized evidence stays in storage. */
 export const readReservedFailureEvidence = async (
@@ -140,7 +157,7 @@ const refusedSettlement = (
 export const runRetainedFailureEvidence = async (
   { source, claim, signal }: RetryFailureEvidenceOptions,
   { read, apply, settle, fence, log }: FailureEvidenceRetryDependencies,
-): Promise<FailureEvidenceReplayOutcome> => {
+): Promise<FailureEvidenceReplayResult> => {
   if (
     source.id !== claim.sourceId ||
     source.mode !== "enrolled" ||
@@ -150,10 +167,23 @@ export const runRetainedFailureEvidence = async (
   }
   await fence(source);
   signal?.throwIfAborted();
-  const finish = async (settlement: FailureEvidenceSettlement) => {
+  const finish = async (
+    settlement: FailureEvidenceSettlement,
+    failure?: ReplayFailure,
+  ): Promise<FailureEvidenceReplayResult> => {
     await fence(source);
     signal?.throwIfAborted();
-    return await settle(claim, settlement);
+    const outcome = await settle(claim, settlement);
+    return failure === undefined ? { outcome } : { outcome, failure };
+  };
+  const retry = async (failure: ReplayFailure) => {
+    log({
+      event: "case_law.replay.failure_evidence_failed",
+      sourceId: claim.sourceId,
+      claimId: claim.claimId,
+      ...failure,
+    });
+    return await finish({ type: "retry" }, failure);
   };
   const registration = getSourceRegistration(source.adapterKey);
   const supportsReplay = registration?.source.reparseStoredRaw !== undefined;
@@ -175,7 +205,7 @@ export const runRetainedFailureEvidence = async (
         currentRuleVersion(capture.refusedTextRule) !==
           claim.targetRuleVersion))
   ) {
-    return "superseded";
+    return { outcome: "superseded" };
   }
   if (capture.payload === null) {
     return await finish({
@@ -214,15 +244,8 @@ export const runRetainedFailureEvidence = async (
       return await finish(
         refusedSettlement(parsed.reason, parsed.refusedTextRule),
       );
-    case "failed": {
-      log({
-        event: "case_law.replay.failure_evidence_failed",
-        sourceId: claim.sourceId,
-        claimId: claim.claimId,
-        ...classifyReplayFailure(parsed.error),
-      });
-      return await finish({ type: "retry" });
-    }
+    case "failed":
+      return await retry(classifyReplayFailure(parsed.error));
     case "ready":
       break;
     default:
@@ -250,13 +273,9 @@ export const runRetainedFailureEvidence = async (
   ) {
     return await finish({ type: "applied" });
   }
-  log({
-    event: "case_law.replay.failure_evidence_failed",
-    sourceId: claim.sourceId,
-    claimId: claim.claimId,
-    ...(written.isOk()
+  return await retry(
+    written.isOk()
       ? replayFailure("writer-retryable")
-      : classifyReplayFailure(written.error)),
-  });
-  return await finish({ type: "retry" });
+      : classifyReplayFailure(written.error),
+  );
 };

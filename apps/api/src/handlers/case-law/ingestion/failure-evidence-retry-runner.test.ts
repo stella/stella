@@ -13,6 +13,7 @@ import {
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   EVIDENCE_RETRY_CLASS,
@@ -21,7 +22,10 @@ import {
 import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 
 import { courtListenerRecord } from "./adapters/courtlistener/test-records";
-import { runRetainedFailureEvidence } from "./failure-evidence-retry-runner";
+import {
+  guardRetainedFailureEvidenceDb,
+  runRetainedFailureEvidence,
+} from "./failure-evidence-retry-runner";
 import type { FailureEvidenceSettlement } from "./failure-evidence-retry-types";
 import { encodeIngestionFailureEvidence } from "./pipeline/failure-evidence";
 import { PROCESS_DECISION_STATUS } from "./pipeline/outcomes";
@@ -103,7 +107,7 @@ test("retained evidence reaches canonical apply once under the original observat
           },
         },
       );
-      expect(result).toBe("superseded");
+      expect(result).toEqual({ outcome: "superseded" });
       expect(reads).toBe(1);
       expect(writes).toBe(1);
     },
@@ -119,7 +123,7 @@ test("an absent exact claim leaves the newer observation alone", async () => {
         read: async () => undefined,
       },
     ),
-  ).toBe("superseded");
+  ).toEqual({ outcome: "superseded" });
 });
 
 test("a claim for another rule version cannot parse or write", async () => {
@@ -141,7 +145,7 @@ test("a claim for another rule version cannot parse or write", async () => {
         }),
       },
     ),
-  ).toBe("superseded");
+  ).toEqual({ outcome: "superseded" });
 });
 
 test("a source with an unfenced attachment path is held before the capture is read", async () => {
@@ -163,7 +167,7 @@ test("a source with an unfenced attachment path is held before the capture is re
         },
       },
     ),
-  ).toBe("blocked");
+  ).toEqual({ outcome: "blocked" });
 });
 
 test("a bounded claim with no retained raw is held without handing data to the writer", async () => {
@@ -200,13 +204,42 @@ test("a bounded claim with no retained raw is held without handing data to the w
         },
       },
     );
-    expect(result).toBe("blocked");
+    expect(result).toEqual({ outcome: "blocked" });
   }
 });
 
 class InternalWriterFailure extends TaggedError("InternalWriterFailure")<{
   message: string;
 }> {}
+
+test.each(["during raw upload", "during canonical write"] as const)(
+  "slot loss %s prevents commit",
+  async (when) => {
+    const lostSlot = new InternalWriterFailure({
+      message: "Heavy slot replaced",
+    });
+    const committed: string[] = [];
+    const transact: ScopedDb<string[]> = async (work) => {
+      const changes: string[] = [];
+      const result = await work(changes);
+      committed.push(...changes);
+      return result;
+    };
+    let active = when !== "during raw upload";
+    const fencedDb = guardRetainedFailureEvidenceDb(transact, async () => {
+      if (!active) {
+        throw lostSlot;
+      }
+    });
+    const attempt = fencedDb(async (changes) => {
+      expect(active).toBe(true);
+      changes.push("canonical row and exact evidence claim");
+      active = false;
+    });
+    expect(await rejectionOf(attempt)).toBe(lostSlot);
+    expect(committed).toEqual([]);
+  },
+);
 
 test("losing the source fence after parsing leaves the claim for recovery", async () => {
   const failure = new InternalWriterFailure({
@@ -251,7 +284,14 @@ test("internal writer errors use the charged attempt and the existing retry sett
       },
     },
   );
-  expect(result).toBe("retry-exhausted");
+  expect(result).toEqual({
+    outcome: "retry-exhausted",
+    failure: {
+      code: "unexpected",
+      scope: "systemic",
+      messageClass: "unexpected",
+    },
+  });
   expect(settlements).toEqual([{ type: "retry" }]);
   expect(logs).toEqual([
     {

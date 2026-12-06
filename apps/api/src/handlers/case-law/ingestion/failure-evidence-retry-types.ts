@@ -6,6 +6,8 @@ import type {
   EvidenceRetryHoldReason,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 
+import type { ReplayFailure } from "./replay-failure";
+
 export type FailureEvidenceIdentity = {
   sourceId: SafeId<"caseLawSource">;
   recordIdentity: string;
@@ -13,10 +15,17 @@ export type FailureEvidenceIdentity = {
   errorType: string;
 };
 
-export type FailureEvidenceClaim = FailureEvidenceIdentity & {
+type FailureEvidenceAdmissionIdentity = FailureEvidenceIdentity & {
   claimId: string;
   observationOrder: bigint;
   targetRuleVersion: number | null;
+};
+
+export type FailureEvidenceReservation = FailureEvidenceAdmissionIdentity & {
+  utcDay: string;
+};
+
+export type FailureEvidenceClaim = FailureEvidenceAdmissionIdentity & {
   attempt: number;
   readmissions: number;
   retryClass: EvidenceRetryClass;
@@ -33,3 +42,9 @@ export type FailureEvidenceSettlement =
 
 export type FailureEvidenceReplayOutcome =
   "applied" | "blocked" | "retryable" | "retry-exhausted" | "superseded";
+
+export type FailureEvidenceDispatchStop = "killed" | "time-limit";
+
+export type FailureEvidenceReplayResult =
+  | { outcome: FailureEvidenceReplayOutcome; failure?: ReplayFailure }
+  | { stopped: FailureEvidenceDispatchStop };
