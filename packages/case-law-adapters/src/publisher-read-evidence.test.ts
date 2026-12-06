@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  type PublisherFailureEvidence,
   publisherFailureEvidenceOf,
   publisherThrownEvidence,
 } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
@@ -21,6 +22,13 @@ const publisherFailure = (outcome: UnreadPublisherOutcome) =>
     cursor: null,
   });
 
+type ObservedEvidence = Omit<PublisherFailureEvidence, "transportError"> & {
+  transportError: string;
+};
+
+const evidenceOf = (outcome: UnreadPublisherOutcome): ObservedEvidence =>
+  publisherFailureEvidenceOf(publisherFailure(outcome));
+
 test("a rejected response records its HTTP evidence without reading its body", async () => {
   const outcome = await readGatedResponse({
     request: async () =>
@@ -33,9 +41,7 @@ test("a rejected response records its HTTP evidence without reading its body", a
   });
   expect(outcome).toMatchObject({ type: "unavailable" });
   if (outcome.type !== "present") {
-    expect<unknown>(
-      publisherFailureEvidenceOf(publisherFailure(outcome)),
-    ).toEqual({
+    expect(evidenceOf(outcome)).toEqual({
       status: 503,
       contentType: "text/html",
       bytesRead: 0,
@@ -66,9 +72,7 @@ test("a failed body records only the bytes read before the transport error", asy
   );
   expect(outcome).toMatchObject({ type: "unavailable" });
   if (outcome.type !== "present") {
-    expect<unknown>(
-      publisherFailureEvidenceOf(publisherFailure(outcome)),
-    ).toEqual({
+    expect(evidenceOf(outcome)).toEqual({
       status: 200,
       contentType: "application/json",
       bytesRead: 3,
@@ -88,9 +92,7 @@ test("a failed request before headers records an explicit unknown for each unrea
   });
   expect(outcome).toMatchObject({ type: "unavailable" });
   if (outcome.type !== "present") {
-    expect<unknown>(
-      publisherFailureEvidenceOf(publisherFailure(outcome)),
-    ).toEqual({
+    expect(evidenceOf(outcome)).toEqual({
       status: "unknown",
       contentType: "unknown",
       bytesRead: "unknown",
