@@ -1,3 +1,4 @@
+// parser-output-unchanged: Shares match offsets between diagnostics with the same patterns and acceptance gates.
 // parser-output-unchanged: adds stored-quality warning metadata; existing detector rules, order and parser text/AST remain unchanged
 import { decodeHTMLStrict } from "entities";
 
@@ -44,8 +45,8 @@ type MarkupResidueRule = {
   /** Why a court's text never looks like this. */
   reason: string;
   /**
-   * A Postgres pattern, escaped for an `E'…'` literal. Four backslashes in
-   * the SQL source become one literal backslash in a match.
+   * The same shape as a Postgres pattern, spelled as it appears inside a
+   * SQL string literal (so `\\` is one backslash to the regex engine).
    *
    * A candidate finder, not the adjudicator: where a length rule is
    * awkward to state in a POSIX ARE the pattern is deliberately the looser
@@ -53,13 +54,11 @@ type MarkupResidueRule = {
    */
   sqlPattern: string;
 } & (
-  | { kind: "rtf" }
   | {
-      kind: "pattern";
-      /** Global: a rule with an `accept` gate walks every match. */
       pattern: RegExp;
       accept?: (match: string) => boolean;
     }
+  | { findOffsets: (text: string) => Generator<number> }
 );
 
 /**
@@ -85,17 +84,35 @@ export const MARKUP_RESIDUE_EXCERPT_CHARS = 120;
  * Ordered: the first rule that matches names the finding, so a run of 48
  * digits reports as a number rather than as hex.
  */
+function* patternOffsets(
+  text: string,
+  pattern: RegExp,
+  accept?: (match: string) => boolean,
+): Generator<number> {
+  pattern.lastIndex = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (accept === undefined || accept(match[0])) {
+      yield match.index;
+    }
+  }
+}
+
+const ENTITY_PATTERN = /&(?:[a-zA-Z]{2,12}|#\d{1,7});/gu;
+
 const MARKUP_RESIDUE_RULE_BY_ID = {
   "rtf-control": {
     id: "rtf-control",
     reason: "RTF control words",
-    kind: "rtf",
+    *findOffsets(text) {
+      for (const { index } of rtfResidueEvidenceIn(text)) {
+        yield index;
+      }
+    },
     sqlPattern: RTF_RESIDUE_SQL_CANDIDATE_PATTERN,
   },
   "html-tag": {
     id: "html-tag",
     reason: "HTML tags",
-    kind: "pattern",
     // A tag closed right after its name, or opened with an attribute.
     // Deliberately not a bare `<name`: "a<b " is arithmetic, not markup.
     pattern: /<\/?[a-zA-Z][a-zA-Z0-9-]{0,30}(?:\s+[a-zA-Z-]+\s*=|\s*\/?>)/gu,
@@ -105,39 +122,36 @@ const MARKUP_RESIDUE_RULE_BY_ID = {
   "xml-marker": {
     id: "xml-marker",
     reason: "XML prologue or CDATA",
-    kind: "pattern",
     pattern: /<\?xml[\s?]|<!\[CDATA\[|<!DOCTYPE\s/giu,
-    sqlPattern: String.raw`(<\\?xml[[:space:]?]|<!\\[CDATA\\[|<!DOCTYPE[[:space:]])`,
+    sqlPattern: "(<\\?xml[[:space:]?]|<!\\[CDATA\\[|<!DOCTYPE[[:space:]])",
   },
   "pdf-object": {
     id: "pdf-object",
     reason: "PDF object syntax",
-    kind: "pattern",
     pattern: /<<\s*\/[a-zA-Z]|\bendobj\b|\bendstream\b/gu,
-    sqlPattern: String.raw`(<<[[:space:]]*/[a-zA-Z]|\\mendobj\\M|\\mendstream\\M)`,
+    sqlPattern: "(<<[[:space:]]*/[a-zA-Z]|\\mendobj\\M|\\mendstream\\M)",
   },
   entity: {
     id: "entity",
     reason: "undecoded character entities",
-    kind: "pattern",
-    pattern: /&(?:[a-zA-Z]{2,12}|#\d{1,7});/gu,
-    // The SQL pattern is intentionally a candidate superset; unknown
-    // publisher literals have the same shape but are not character refs.
-    // parser-output-unchanged: only logged elsewhere; gating parsers (pl-nsa, pl-uodo, CourtListener) bump
-    accept: (match) => decodeHTMLStrict(match) !== match,
+    // Publisher literals can look like entities without decoding to another character.
+    findOffsets: (text) =>
+      patternOffsets(
+        text,
+        ENTITY_PATTERN,
+        (match) => decodeHTMLStrict(match) !== match,
+      ),
     sqlPattern: "&([a-zA-Z]{2,12}|#[0-9]{1,7});",
   },
   "digit-run": {
     id: "digit-run",
     reason: "a digit run longer than any number a court writes",
-    kind: "pattern",
     pattern: new RegExp(String.raw`\d{${DIGIT_RUN_MIN},}`, "gu"),
     sqlPattern: `[0-9]{${DIGIT_RUN_MIN},}`,
   },
   "hex-run": {
     id: "hex-run",
     reason: "an embedded binary payload",
-    kind: "pattern",
     pattern: new RegExp(String.raw`[0-9a-fA-F]{${HEX_RUN_MIN},}`, "gu"),
     accept: (match) =>
       match.length >= HEX_RUN_DIGITS_ONLY_MIN || /[a-f]/iu.test(match),
@@ -149,25 +163,10 @@ const MARKUP_RESIDUE_RULE_BY_ID = {
 const MARKUP_RESIDUE_RULES: readonly MarkupResidueRule[] =
   MARKUP_RESIDUE_RULE_IDS.map((id) => MARKUP_RESIDUE_RULE_BY_ID[id]);
 
-function* residueOffsets(
-  rule: MarkupResidueRule,
-  text: string,
-): Generator<number> {
-  switch (rule.kind) {
-    case "rtf":
-      for (const { index } of rtfResidueEvidenceIn(text)) {
-        yield index;
-      }
-      return;
-    case "pattern":
-      for (const match of text.matchAll(rule.pattern)) {
-        if (!rule.accept || rule.accept(match[0])) {
-          yield match.index;
-        }
-      }
-      return;
-  }
-}
+const offsetsFor = (text: string, rule: MarkupResidueRule) =>
+  "findOffsets" in rule
+    ? rule.findOffsets(text)
+    : patternOffsets(text, rule.pattern, rule.accept);
 
 /**
  * What the documented sweep must contain: every rule, with the Postgres
@@ -194,7 +193,7 @@ export type MarkupResidue = {
  */
 export const markupResidueIn = (text: string): MarkupResidue | undefined => {
   for (const rule of MARKUP_RESIDUE_RULES) {
-    const first = residueOffsets(rule, text).next();
+    const first = offsetsFor(text, rule).next();
     if (!first.done) {
       return {
         rule: rule.id,
@@ -214,7 +213,7 @@ export const markupResidueWarnings = (text: string): ExtractionWarnings => {
   for (const rule of MARKUP_RESIDUE_RULES) {
     let count = 0;
     const firstOffsets: number[] = [];
-    for (const offset of residueOffsets(rule, text)) {
+    for (const offset of offsetsFor(text, rule)) {
       count += 1;
       if (firstOffsets.length < EXTRACTION_WARNING_FIRST_OFFSETS_MAX) {
         firstOffsets.push(offset);
