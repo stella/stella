@@ -4,7 +4,10 @@ import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
-import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  ADAPTER_TIMEOUT,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import { SOURCE_TOTAL_BASIS } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 /**
@@ -75,6 +78,7 @@ import {
   AdapterFetchError,
   ConfigurationError,
 } from "@/api/lib/errors/tagged-errors";
+import { readIsirStruckOffProceedings } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { isRecord } from "@/api/lib/type-guards";
 
 /** The key under the source's `config` that holds the census checkpoint. */
@@ -490,6 +494,7 @@ export const recordSlice = async ({
 type CountSliceOptions = {
   adapter: ListingCensusAdapter;
   publisherProbeDb: ScopedDb | undefined;
+  scopedDb: ScopedDb;
   slice: string;
   sleep: (ms: number) => Promise<void>;
   sourceId: SafeId<"caseLawSource">;
@@ -498,11 +503,25 @@ type CountSliceOptions = {
 const countSlice = async ({
   adapter,
   publisherProbeDb,
+  scopedDb,
   slice: target,
   sleep,
   sourceId,
 }: CountSliceOptions): Promise<Result<number, AdapterFetchError>> => {
   const { listSlicePage, publisherRefusalHoldMs } = adapter.reconciliation;
+  const listPage: typeof listSlicePage =
+    adapter.key === ADAPTER_KEYS.CZ_ISIR
+      ? async (page) =>
+          await listSlicePage({
+            ...page,
+            checkPublisherProceedings: async ({ proceedings }) =>
+              await readIsirStruckOffProceedings({
+                scopedDb,
+                sourceId,
+                proceedings,
+              }),
+          })
+      : listSlicePage;
   const fetchError = (cause: unknown) =>
     AdapterFetchError.is(cause)
       ? cause
@@ -523,13 +542,13 @@ const countSlice = async ({
         // lease and rechecks the hold before contacting the publisher.
         listSlicePage:
           publisherRefusalHoldMs === undefined
-            ? listSlicePage
+            ? listPage
             : async (page) =>
                 (
                   await runStandalonePublisherProbe({
                     adapterKey: adapter.key,
                     minimumHoldMs: publisherRefusalHoldMs,
-                    probe: async () => await listSlicePage(page),
+                    probe: async () => await listPage(page),
                     scopedDb: publisherProbeDb,
                     sourceId,
                   })
@@ -660,6 +679,7 @@ export const runListingCensus = async (
     const counted = await countSlice({
       adapter,
       publisherProbeDb,
+      scopedDb,
       slice: target,
       sleep,
       sourceId: plan.sourceId,

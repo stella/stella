@@ -3,12 +3,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { ReconciliationListingItem } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  caseLawIsirStruckOffProceedings,
   caseLawSources,
   relations,
   SOURCE_TOTAL_ORIGIN,
@@ -241,6 +243,56 @@ const runToEnd = async (publisher: FakePublisher, perCall: number) => {
 };
 
 describe("runListingCensus", () => {
+  test("counts ISIR listings against the stored withdrawals without recording new ones", async () => {
+    const key = ADAPTER_KEYS.CZ_ISIR;
+    const sourceId = createSafeId<"caseLawSource">();
+    const withdrawn = { courtCode: "KSPH", fileMark: "INS 42/2020" };
+    const active = { ...withdrawn, courtCode: "KSBR" };
+    const stored = { ...withdrawn, actionId: 1, sourceId };
+    await db.insert(caseLawSources).values({
+      id: sourceId,
+      adapterKey: key,
+      name: "ISIR listing census fixture",
+      config: { reconciliation: { firstSlice: FIRST_SLICE } },
+    });
+    await db.insert(caseLawIsirStruckOffProceedings).values(stored);
+
+    const publisher = fakePublisher({ key });
+    publisher.adapter.reconciliation.listSlicePage = async ({
+      checkPublisherProceedings,
+      signal,
+    }) => {
+      const checked =
+        checkPublisherProceedings ??
+        panic("census omitted the proceeding lookup");
+      const blocked = await checked(
+        {
+          proceedings: [withdrawn, active],
+          strikeOffs: [{ ...active, fileMark: "INS 43/2020", actionId: 2 }],
+        },
+        signal,
+      );
+      expect(blocked).toEqual([withdrawn]);
+      return {
+        items: [withdrawn, active]
+          .filter((proceeding) =>
+            blocked.every(
+              ({ courtCode }) => courtCode !== proceeding.courtCode,
+            ),
+          )
+          .map(({ courtCode }) => itemFor(courtCode)),
+        totalPages: 1,
+      };
+    };
+
+    const outcome = unwrap(await run({ publisher, maxSlices: 1, to: FROM }));
+    expect(outcome.type).toBe("completed");
+    expect((await readSource(key)).reportedTotal).toBe(1);
+    expect(await db.select().from(caseLawIsirStruckOffProceedings)).toEqual([
+      stored,
+    ]);
+  });
+
   test("an uninterrupted run writes the sum of distinct keyable identities", async () => {
     const adapterKey = await seedSource();
     const publisher = fakePublisher({ key: adapterKey });
