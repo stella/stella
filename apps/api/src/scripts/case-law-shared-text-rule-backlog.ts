@@ -10,6 +10,7 @@ import { Temporal } from "@stll/time";
 
 import {
   CASE_LAW_EVIDENCE_RETRY_DUE_INDEX,
+  CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX,
   CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
 } from "@/api/db/case-law-parsed-input-state";
 import { caseLawSources } from "@/api/db/schema";
@@ -21,6 +22,7 @@ import {
   sharedTextRuleReplayStrategy,
 } from "@/api/handlers/case-law/ingestion/shared-text-rule-replay";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { readOnlineIndexesReady } from "@/api/lib/db/online-index-readiness";
 
 const [source, ...extra] = Bun.argv.slice(2);
@@ -45,7 +47,7 @@ const target = {
   ...SHARED_TEXT_RULE_CURRENT_VERSIONS,
   [rule]: proposedVersion,
 };
-const { ingestionDb } = await openCaseLawReadOnlySession({
+const { rootDb } = await openCaseLawReadOnlySession({
   boundedRead: {
     laneWaitMs: 2000,
     statementTimeoutMs: 5000,
@@ -55,11 +57,13 @@ const { ingestionDb } = await openCaseLawReadOnlySession({
     signal: AbortSignal.timeout(12_000),
   },
 });
-const result = await ingestionDb(async (tx) => {
+// Replay receipts are owner-only. Keep their census in the bounded read-only transaction.
+const result = await withAggregateTransaction(rootDb, async (tx) => {
   if (
     !(await readOnlineIndexesReady(tx, [
       CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
       CASE_LAW_EVIDENCE_RETRY_DUE_INDEX,
+      CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX,
     ]))
   ) {
     return { type: "index-pending" } as const;
