@@ -194,6 +194,10 @@ export const TABLE_RETENTION = {
   folio_collab_contributions: {
     boundedBy: "Matter-owned collaboration history and matter deletion.",
   },
+  folio_collab_room_records: {
+    boundedBy:
+      "One collaboration room's record log, cascade-deleted with its room and matter.",
+  },
   organization_access_states: {
     boundedBy: "One access state per organization, deleted with its owner.",
   },

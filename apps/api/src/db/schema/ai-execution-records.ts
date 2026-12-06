@@ -13,6 +13,7 @@ import {
   timestamptz,
 } from "./common";
 import { workspaces } from "./contacts";
+import { agentSkillProposals } from "./skills";
 
 // The sweep deletes through the owner connection.
 const OWNER_CONDITION = sql.raw(
@@ -31,7 +32,7 @@ const TARGET_SQL_VALUES = sql.raw(
  * describes. A kind that persists its result into a new place adds its
  * subject here.
  */
-export const AI_EXECUTION_SUBJECTS = ["chat_thread"] as const;
+export const AI_EXECUTION_SUBJECTS = ["chat_thread", "skill_proposal"] as const;
 export type AIExecutionSubjectType = (typeof AI_EXECUTION_SUBJECTS)[number];
 
 /**
@@ -42,9 +43,10 @@ export type AIExecutionSubjectType = (typeof AI_EXECUTION_SUBJECTS)[number];
  *
  * Written only by `recordAIExecution` (`lib/ai-execution/execution-records`),
  * in the transaction that stores the result. Rows are append-only. A record
- * lives as long as its subject: it holds a link to the subject that the
- * subject's deletion clears, and only a record whose link is cleared is
- * swept, once it is older than the retention window (`db/retention.ts`,
+ * lives as long as the stored result it describes: it holds a link to the
+ * subject that the subject's deletion clears. Only a record older than the
+ * retention window whose link is cleared, or that a newer record for the same
+ * subject and action kind replaced, is swept (`db/retention.ts`,
  * `AI_EXECUTION_RECORD_RETENTION_MS`, `pruneAIExecutionRecords`). So a
  * subject deleted inside a matter leaves its rows, metadata only, until that
  * window ends. Rows cascade with their organization and, when the subject
@@ -80,6 +82,13 @@ export const aiExecutionRecords = p.pgTable(
       () => chatThreads.id,
       { onDelete: "set null" },
     ),
+    /**
+     * The skill proposal the result is stored as, while it exists: the
+     * proposal's deletion clears it, which makes the record sweepable.
+     */
+    agentSkillProposalId: safeUuid<"agentSkillProposal">(
+      "agent_skill_proposal_id",
+    ),
     /** Where the answer came from: the member's computer or stella's cloud. */
     target: p.text({ enum: AI_EXECUTION_TARGETS }).notNull(),
     /** The coding-agent harness that answered on the computer. */
@@ -110,16 +119,27 @@ export const aiExecutionRecords = p.pgTable(
       .index("ai_execution_records_org_created_idx")
       .on(table.organizationId, table.createdAt),
     p.index("ai_execution_records_chat_thread_idx").on(table.chatThreadId),
-    // The sweep reads only records whose subject is gone.
     p
-      .index("ai_execution_records_unlinked_created_idx")
-      .on(table.createdAt)
-      .where(sql`${table.chatThreadId} IS NULL`),
+      .foreignKey({
+        columns: [table.agentSkillProposalId],
+        foreignColumns: [agentSkillProposals.id],
+        name: "ai_execution_records_agent_skill_proposal_fk",
+      })
+      .onDelete("set null"),
+    p
+      .index("ai_execution_records_agent_skill_proposal_idx")
+      .on(table.agentSkillProposalId),
+    // The sweep reads records past the window, then keeps those still needed.
+    p.index("ai_execution_records_created_idx").on(table.createdAt),
     p.check(
       "ai_execution_records_target_check",
       sql`${table.target} IN (${TARGET_SQL_VALUES})`,
     ),
-    // A chat subject's link names that chat, until the chat is deleted.
+    // A subject's link names that subject, until it is deleted.
+    p.check(
+      "ai_execution_records_agent_skill_proposal_check",
+      sql`${table.agentSkillProposalId} IS NULL OR (${table.subjectType} = 'skill_proposal' AND ${table.agentSkillProposalId}::text = ${table.subjectId})`,
+    ),
     p.check(
       "ai_execution_records_chat_thread_check",
       sql`${table.chatThreadId} IS NULL OR (${table.subjectType} = 'chat_thread' AND ${table.chatThreadId}::text = ${table.subjectId})`,

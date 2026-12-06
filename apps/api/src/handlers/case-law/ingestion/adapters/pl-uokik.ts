@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
 // parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
 import { panic, Result } from "better-result";
 
@@ -6,7 +7,11 @@ import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import { plCommonCourtRulingKeys } from "@stll/case-law-adapters/pl-common-court-ruling-keys";
 import { plSupremeCourtRulingKeys } from "@stll/case-law-adapters/pl-sn-ruling-keys";
-import { readPublisherTextPage } from "@stll/case-law-adapters/publisher-page";
+import {
+  readPublisherBytesPage,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
 import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisher,
@@ -160,6 +165,7 @@ import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagno
 // parser-output-unchanged: source-fields-pl: Additional publisher categories and inventory targets leave existing parsed decisions unchanged.
 // parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256, sha256Hex as hashContent } from "@stll/sha256/bun";
 import { readCappedBytes } from "@stll/skills/streaming";
@@ -403,23 +409,13 @@ const request = async ({
   }
   const { body, headers, status } = outcome.value;
   if (body === null) {
-    if (fetchStage === "listing") {
-      return Result.ok({
-        type: "body",
-        bytes: new Uint8Array(),
-        url: address,
-        headers,
-        status,
-      });
-    }
-    return Result.err(
-      unreadPublisherError({
-        outcome: { type: "unavailable", cause: { kind: "empty-body", status } },
-        message: "decyzje.uokik.gov.pl: request failed",
-        adapterKey: ADAPTER_KEYS.PL_UOKIK,
-        cursor,
-      }),
-    );
+    return Result.ok({
+      type: "body",
+      bytes: new Uint8Array(),
+      url: address,
+      headers,
+      status,
+    });
   }
   const read = await Result.tryPromise({
     try: async () => await readCappedBytes(body, maxBytes),
@@ -444,16 +440,6 @@ const request = async ({
   }
   if (read.value === null) {
     return Result.ok({ type: "too-large" });
-  }
-  if (read.value.length === 0 && fetchStage !== "listing") {
-    return Result.err(
-      unreadPublisherError({
-        outcome: { type: "unavailable", cause: { kind: "empty-body", status } },
-        message: "decyzje.uokik.gov.pl: request failed",
-        adapterKey: ADAPTER_KEYS.PL_UOKIK,
-        cursor,
-      }),
-    );
   }
   return Result.ok({
     type: "body",
@@ -1070,11 +1056,27 @@ const fetchDetail = async ({
   }
   const answer = answered.value;
   switch (answer.type) {
-    case "body":
-      return Result.ok({
-        type: "served",
-        html: new TextDecoder().decode(answer.bytes),
-      });
+    case "body": {
+      const context = { adapterKey: ADAPTER_KEYS.PL_UOKIK, cursor };
+      return (
+        await settleCheckedPublisherPage(
+          readPublisherTextPage({
+            ...context,
+            body: new TextDecoder().decode(answer.bytes),
+            headers: answer.headers,
+            httpStatus: answer.status,
+            refusalScope: "document",
+            inspect: (body) =>
+              parsePlUokikDetail(body) === null
+                ? Result.err({ type: "expected-content-missing" })
+                : Result.ok(body),
+            isEmpty: () => false,
+          }),
+          context,
+          signal,
+        )
+      ).map((html): FetchedDetail => ({ type: "served", html }));
+    }
     case "redirected":
       return Result.ok({
         type: "absent",
@@ -1152,7 +1154,29 @@ const fetchFile = async ({
   const answer = answered.value;
   switch (answer.type) {
     case "body": {
-      if (isPdf(answer.bytes)) {
+      const context = { adapterKey: ADAPTER_KEYS.PL_UOKIK, cursor };
+      const checked = await settleCheckedPublisherPage(
+        readPublisherBytesPage({
+          ...context,
+          body: answer.bytes,
+          headers: answer.headers,
+          httpStatus: answer.status,
+          refusalScope: "part",
+          inspect: (bytes) =>
+            /^\s*(?:<(?:!doctype\s+html|html|form)\b|\[|\{(?!\\))/iu.test(
+              decodeUtf8(bytes.subarray(0, 1024)),
+            )
+              ? Result.err({ type: "expected-content-missing" })
+              : Result.ok(bytes),
+          isEmpty: () => false,
+        }),
+        context,
+        signal,
+      );
+      if (checked.isErr()) {
+        return checked;
+      }
+      if (isPdf(checked.value)) {
         return Result.ok({
           name: file.name,
           status: PL_UOKIK_FILE_STATUS.READ,

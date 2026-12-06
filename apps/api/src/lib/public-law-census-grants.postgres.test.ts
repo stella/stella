@@ -9,6 +9,7 @@ import {
   COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION,
   COLLECTION_OBSERVATION_COLUMN_GRANTS_BY_RELATION,
   COLLECTION_PART_COLUMN_GRANTS_BY_RELATION,
+  DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION,
   LEGISLATION_WORK_IDENTIFIER_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
   type PublicLawColumnGrantsByRelation,
@@ -25,7 +26,10 @@ describe.skipIf(!enabled)("staged public-law grants (postgres)", () => {
       case_law_published_decisions: {
         ...COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION.case_law_published_decisions,
         ...COLLECTION_OBSERVATION_COLUMN_GRANTS_BY_RELATION.case_law_published_decisions,
+        ...DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION.case_law_published_decisions,
       },
+      case_law_unredacted_decisions:
+        DECISION_TEXT_AVAILABILITY_COLUMN_GRANTS_BY_RELATION.case_law_unredacted_decisions,
       case_law_collection_bodies: {
         ...COLLECTION_BODY_COLUMN_GRANTS_BY_RELATION.case_law_collection_bodies,
         ...COLLECTION_PART_COLUMN_GRANTS_BY_RELATION.case_law_collection_bodies,
