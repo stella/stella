@@ -3,6 +3,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import type { CaseDecisionViewPayload } from "@/components/inspector/case-decision-view";
+import { courtParagraphNumbersByAnchor } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 
@@ -56,5 +57,6 @@ export const decisionInspectorAnnotationTarget = ({
     ecli: decision?.ecli ?? null,
     id: decisionId,
     name: decisionCaseName({ ast, caseNumber }),
+    paragraphNumberByAnchorId: courtParagraphNumbersByAnchor(ast?.blocks ?? []),
   };
 };

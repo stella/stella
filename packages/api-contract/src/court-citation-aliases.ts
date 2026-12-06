@@ -133,7 +133,11 @@ export const directoryCourtAliases = (
   court: DirectoryCourt,
 ): readonly string[] => {
   const head = headsOf(country).get(court.head);
-  const aliases: string[] = [court.name, ...(court.extraAliases ?? [])];
+  const aliases: string[] = [
+    court.name,
+    ...(court.citationGenitive === undefined ? [] : [court.citationGenitive]),
+    ...(court.extraAliases ?? []),
+  ];
   if (head === undefined) {
     return [...new Set(aliases)];
   }

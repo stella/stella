@@ -906,6 +906,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
             decisionType: null,
             ecli: null,
             name: null,
+            paragraphNumberByAnchorId: new Map(),
           }}
           onExplain={(spans) => {
             const selected = spans.at(0);

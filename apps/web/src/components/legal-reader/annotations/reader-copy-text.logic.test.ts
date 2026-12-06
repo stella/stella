@@ -39,10 +39,11 @@ for (const { decisionDate, caseNumber, inlineCitation, citation } of [
       decisionType: "ítélet",
       ecli: null,
       name: null,
+      paragraphNumberByAnchorId: new Map(),
     } satisfies ReaderAnnotationTarget;
 
     for (const locator of [null, "12", "13"]) {
-      const selected = { cleanText: "teljesítés", locator };
+      const selected = { cleanText: "teljesítés", locator, spans: [] };
       const locatedInline =
         locator === null ? inlineCitation : `${inlineCitation} [${locator}]`;
       const locatedSentence = locator === null ? citation : `${locatedInline}.`;
@@ -84,6 +85,7 @@ describe("rich reader copy", () => {
   const selected = {
     cleanText: `<tag> & "double" and 'single'`,
     locator: "§ 1",
+    spans: [],
   };
 
   test.each(READER_COPY_MODES)(
@@ -108,12 +110,12 @@ describe("rich reader copy", () => {
   test("uses Czech marks for alpha-2 decisions and statutes", () => {
     const statuteText = copyTextFor({
       mode: "textOnly",
-      selected: { cleanText: "ustanovení", locator: null },
+      selected: { cleanText: "ustanovení", locator: null, spans: [] },
       target: statute,
     });
     const decisionText = copyTextFor({
       mode: "textOnly",
-      selected: { cleanText: "ustanovení", locator: null },
+      selected: { cleanText: "ustanovení", locator: null, spans: [] },
       target: {
         type: "decision",
         id: "00000000-0000-4000-8000-000000000893",
@@ -125,6 +127,7 @@ describe("rich reader copy", () => {
         decisionType: null,
         ecli: null,
         name: null,
+        paragraphNumberByAnchorId: new Map(),
       },
     });
     expect(statuteText.plain).toBe("ustanovení");
@@ -133,14 +136,14 @@ describe("rich reader copy", () => {
     expect(
       copyTextFor({
         mode: "quoteWithCitation",
-        selected: { cleanText: "ustanovení", locator: null },
+        selected: { cleanText: "ustanovení", locator: null, spans: [] },
         target: statute,
       }).plain,
     ).toStartWith("„ustanovení“");
     expect(
       copyTextFor({
         mode: "quoteWithCitation",
-        selected: { cleanText: "provision", locator: null },
+        selected: { cleanText: "provision", locator: null, spans: [] },
         target: { ...statute, country: "unknown" },
       }).plain,
     ).toStartWith("“provision”");
@@ -159,6 +162,7 @@ describe("rich reader copy", () => {
         selected: {
           cleanText: "first line\nsecond line\n\nthird line",
           locator: "§ 1",
+          spans: [],
         },
         target: statute,
       });
@@ -175,4 +179,52 @@ describe("rich reader copy", () => {
       );
     },
   );
+});
+
+describe("a Czech decision passage cites the paragraph the court numbered", () => {
+  const target = {
+    type: "decision",
+    id: "00000000-0000-4000-8000-000000000894",
+    country: "CZE",
+    court: "Úřad pro ochranu hospodářské soutěže",
+    caseNumber: "ÚOHS-S0412/2025/VZ",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    decisionDate: "2025-11-04",
+    decisionType: null,
+    ecli: null,
+    name: null,
+    paragraphNumberByAnchorId: new Map([["p-115", 115]]),
+  } satisfies ReaderAnnotationTarget;
+
+  test("a passage starting in a numbered paragraph carries its number, quoted once", () => {
+    expect(
+      copyTextFor({
+        mode: "citationWithQuote",
+        selected: {
+          cleanText: "„Zadavatel u posuzované nabídky posoudil nabídkovou cenu",
+          locator: null,
+          spans: [{ blockAnchorId: "p-115" }, { blockAnchorId: "p-116" }],
+        },
+        target,
+      }).plain,
+    ).toBe(
+      "rozhodnutí Úřadu pro ochranu hospodářské soutěže ze dne 4. 11. 2025, sp. zn. ÚOHS-S0412/2025/VZ, bod 115 („Zadavatel u posuzované nabídky posoudil nabídkovou cenu“).",
+    );
+  });
+
+  test("a passage starting in an unnumbered block carries no pinpoint", () => {
+    expect(
+      copyTextFor({
+        mode: "citationOnly",
+        selected: {
+          cleanText: "Odůvodnění",
+          locator: null,
+          spans: [{ blockAnchorId: "heading-1" }, { blockAnchorId: "p-115" }],
+        },
+        target,
+      }).plain,
+    ).toBe(
+      "rozhodnutí Úřadu pro ochranu hospodářské soutěže ze dne 4. 11. 2025, sp. zn. ÚOHS-S0412/2025/VZ.",
+    );
+  });
 });

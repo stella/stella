@@ -1,8 +1,11 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { foldCourtText } from "./court-citation-aliases";
-import { courtCitationGrammarOf } from "./court-citation-directory";
+import { directoryCourtsNamed, foldCourtText } from "./court-citation-aliases";
+import {
+  courtCitationGenitive,
+  courtCitationGrammarOf,
+} from "./court-citation-directory";
 import {
   directoryCourtById,
   directoryCourtIdentities,
@@ -203,4 +206,31 @@ test("every registered Czech branch contributes its inflected forms", () => {
         .map(({ id }) => id ?? panic("A registered Czech branch has no id")),
     ),
   );
+});
+
+describe("a Czech or Slovak citation names every decision body in the genitive", () => {
+  test.each(PRINTED_COURT_JURISDICTIONS)(
+    "%s: every directory court declines its head, and its genitive reads back to the same court",
+    (country) => {
+      const courts =
+        courtCitationGrammarOf(country)?.courts ??
+        panic(`No grammar for ${country}`);
+      expect(courts.length).toBeGreaterThan(70);
+      for (const { name } of courts) {
+        const genitive =
+          courtCitationGenitive(country, name) ??
+          panic(`No citation genitive for ${name}`);
+        // Every Czech and Slovak head (`Krajský soud`, `Úřad`) declines, so
+        // the name's opening word always changes in the genitive.
+        expect(genitive.split(" ")[0]).not.toBe(name.split(" ")[0]);
+        expect(
+          directoryCourtsNamed(country, genitive).map((court) => court.name),
+        ).toEqual([name]);
+      }
+    },
+  );
+
+  test("a name the directory does not list has no genitive to guess", () => {
+    expect(courtCitationGenitive("CZE", "Rozhodčí soud")).toBeUndefined();
+  });
 });

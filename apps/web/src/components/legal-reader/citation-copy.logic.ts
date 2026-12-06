@@ -108,6 +108,120 @@ export const quotationMarksFor = ({
     : ENGLISH_MARKS;
 };
 
+/**
+ * A quotation a source text may open with one mark and close with any of
+ * `closes`. A single mark doubles as an apostrophe (`dogs’`, `'tis`), so a
+ * single-mark quotation is taken for the passage's own only when it stands
+ * on both edges.
+ */
+type SourceQuotation = {
+  open: string;
+  closes: readonly string[];
+  edges: "both" | "either";
+};
+
+/**
+ * Every way a source may quote, whatever its language: low-high and
+ * low-right (`„…“`, `„…”`, `‚…‘`, `‚…’`), English (`“…”`, `‘…’`), both
+ * guillemet directions and straight marks.
+ */
+const SOURCE_QUOTATIONS: readonly SourceQuotation[] = [
+  { open: "„", closes: ["“", "”"], edges: "either" },
+  { open: "“", closes: ["”"], edges: "either" },
+  { open: "«", closes: ["»"], edges: "either" },
+  { open: "»", closes: ["«"], edges: "either" },
+  { open: '"', closes: ['"'], edges: "either" },
+  { open: "‚", closes: ["‘", "’"], edges: "both" },
+  { open: "‘", closes: ["’"], edges: "both" },
+  { open: "‹", closes: ["›"], edges: "both" },
+  { open: "›", closes: ["‹"], edges: "both" },
+  { open: "'", closes: ["'"], edges: "both" },
+];
+
+/**
+ * Whether `text` closes every quotation of this kind it opens and closes
+ * none it did not open, read left to right. Where the opening and closing
+ * mark are one character they cannot be told apart, so the text counts as
+ * balanced only where the mark does not occur at all.
+ */
+const closesWhatItOpens = (
+  text: string,
+  { open, closes }: SourceQuotation,
+): boolean => {
+  if (closes.includes(open)) {
+    return !text.includes(open);
+  }
+  let depth = 0;
+  for (const character of text) {
+    if (character === open) {
+      depth += 1;
+    } else if (closes.includes(character)) {
+      depth -= 1;
+      if (depth < 0) {
+        return false;
+      }
+    }
+  }
+  return depth === 0;
+};
+
+/**
+ * The text inside this kind of quotation's marks on the edges named, where
+ * they are the text's outer marks; null where they are not.
+ */
+const insideOuterMarks = (
+  text: string,
+  quotation: SourceQuotation,
+  edges: { open: boolean; close: boolean },
+): string | null => {
+  const opening = edges.open ? quotation.open : "";
+  const closing = edges.close
+    ? quotation.closes.find((close) => text.endsWith(close))
+    : "";
+  if (
+    closing === undefined ||
+    !text.startsWith(opening) ||
+    text.length < opening.length + closing.length
+  ) {
+    return null;
+  }
+  const inner = text.slice(opening.length, text.length - closing.length);
+  return closesWhatItOpens(inner, quotation) ? inner.trim() : null;
+};
+
+/**
+ * The passage without the source's own outer quotation marks: a selection
+ * that starts on the document's opening mark, ends on its closing mark, or
+ * both, would otherwise be quoted twice (`„„…“`). A mark is dropped only where
+ * it is the passage's outer one: an inner quotation (`„A“ a „B“`) and a mark
+ * the passage still closes or opens inside stay. Both edges are tried before
+ * either one.
+ */
+const withoutOuterQuotationMarks = (passage: string): string => {
+  const text = passage.trim();
+  const tries = [
+    { open: true, close: true },
+    { open: true, close: false },
+    { open: false, close: true },
+  ] as const;
+  for (const edges of tries) {
+    for (const quotation of SOURCE_QUOTATIONS) {
+      if (quotation.edges === "both" && !(edges.open && edges.close)) {
+        continue;
+      }
+      const inner = insideOuterMarks(text, quotation, edges);
+      if (inner !== null) {
+        return inner;
+      }
+    }
+  }
+  return text;
+};
+
+/** A passage quoted in `marks`, once, whatever marks it was selected with. */
+export const quoteIn = (marks: QuotationMarks, passage: string): string =>
+  `${marks.open}${withoutOuterQuotationMarks(passage)}${marks.close}`;
+
 export const citationCopyText = (
   mode: ReaderCopyMode,
   {
@@ -116,7 +230,7 @@ export const citationCopyText = (
     quote,
   }: { citation: string; marks: QuotationMarks; quote: string },
 ): string => {
-  const quoted = `${marks.open}${quote}${marks.close}`;
+  const quoted = quoteIn(marks, quote);
   switch (mode) {
     case "quoteWithCitation": {
       return `${quoted} ${citation}.`;

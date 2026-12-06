@@ -514,11 +514,15 @@ export const AnnotationToolbar = ({
   // the passage's own locator, which for a statute is the provision: a
   // question about "the act" and a question about "§ 2079 of the act" are not
   // the same question, and the tools look the provision up by it.
-  const askAboutPassage = (quote: string, locator: string | null) => {
+  const askAboutPassage = (
+    spans: readonly SelectionAnchor[],
+    locator: string | null,
+  ) => {
+    const quote = spans.map((span) => span.quote).join(" ");
     askAboutReaderPassage({
       locator,
       prompt: t("legalReader.annotations.askPassagePrompt", {
-        citation: readerTargetCitation({ locator, target }).inline,
+        citation: readerTargetCitation({ locator, spans, target }).inline,
         quote,
       }),
       quote,
@@ -558,7 +562,7 @@ export const AnnotationToolbar = ({
               <Button
                 onClick={() => {
                   askAboutPassage(
-                    activeSpans.map((span) => span.quote).join(" "),
+                    activeSpans,
                     readerSpansLocator({ spans: activeSpans, target }),
                   );
                   onClearActive();
@@ -693,7 +697,11 @@ export const AnnotationToolbar = ({
           textFor={(copyMode, quote) =>
             copyTextFor({
               mode: copyMode,
-              selected: { cleanText: quote, locator: selected.locator },
+              selected: {
+                cleanText: quote,
+                locator: selected.locator,
+                spans,
+              },
               target,
             })
           }
@@ -707,10 +715,7 @@ export const AnnotationToolbar = ({
             explainRefusal={explainRefusal?.(spans)}
             explainLanguagePicker={explainLanguagePicker}
             onAsk={() => {
-              askAboutPassage(
-                spans.map(({ quote }) => quote).join(" "),
-                selected.locator,
-              );
+              askAboutPassage(spans, selected.locator);
               clearSelection();
             }}
             onExplain={

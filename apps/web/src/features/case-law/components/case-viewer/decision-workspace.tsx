@@ -49,6 +49,7 @@ import {
 import { AnnotationToolbar } from "@/components/legal-reader/annotations/annotation-toolbar";
 import { GuestAnnotationPrompt } from "@/components/legal-reader/annotations/guest-annotation-prompt";
 import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations/orphaned-annotations-notice";
+import { courtParagraphNumbersByAnchor } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
@@ -528,6 +529,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     ecli: decision.ecli ?? null,
     id: decisionId,
     name: caseName,
+    paragraphNumberByAnchorId: courtParagraphNumbersByAnchor(astBlocks),
   } as const satisfies ReaderAnnotationTarget;
   const { element: contentElement, attach: attachContent } =
     useReaderElement<HTMLElement>();

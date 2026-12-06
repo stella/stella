@@ -105,6 +105,57 @@ describe("a Czech or Slovak citation pinpoints the court's paragraph", () => {
   });
 });
 
+describe("a Czech or Slovak citation names the decision body in the genitive", () => {
+  const decision = {
+    caseNumber: "ÚOHS-S0412/2025/VZ",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    decisionDate: "2025-11-04",
+    decisionType: null,
+    ecli: null,
+    name: null,
+    paragraph: null,
+    pincite: null,
+  } as const satisfies Partial<CitationInput>;
+
+  test("a decision body that is no court is declined too", () => {
+    expect(
+      formatDecisionCitation({
+        ...decision,
+        country: "CZE",
+        court: "Úřad pro ochranu hospodářské soutěže",
+      }),
+    ).toBe(
+      "rozhodnutí Úřadu pro ochranu hospodářské soutěže ze dne 4. 11. 2025, sp. zn. ÚOHS-S0412/2025/VZ",
+    );
+  });
+
+  test("a Slovak court declines its head and keeps the rest of its name", () => {
+    expect(
+      formatDecisionCitation({
+        ...decision,
+        caseNumber: "2Sžfk/14/2025",
+        country: "SVK",
+        court: "Najvyšší správny súd Slovenskej republiky",
+      }),
+    ).toBe(
+      "rozhodnutie Najvyššieho správneho súdu Slovenskej republiky zo dňa 4. 11. 2025, sp. zn. 2Sžfk/14/2025",
+    );
+  });
+
+  test("a name the directory does not list stands as stored", () => {
+    expect(
+      formatDecisionCitation({
+        ...decision,
+        caseNumber: "Rsp 118/25",
+        country: "CZE",
+        court: "Rozhodčí soud při Hospodářské komoře",
+      }),
+    ).toBe(
+      "rozhodnutí Rozhodčí soud při Hospodářské komoře ze dne 4. 11. 2025, sp. zn. Rsp 118/25",
+    );
+  });
+});
+
 describe("a USA citation follows what the primary reference is", () => {
   const supremeCourt = {
     country: "USA",

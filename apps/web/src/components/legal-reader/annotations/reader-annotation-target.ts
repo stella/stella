@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { ReaderDocumentTargetType } from "@stll/api-contract/legal-reader-annotations";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
+import type { Block } from "@stll/legal-ast/document-ast";
 
 import {
   activeLegalDocumentRef,
@@ -46,6 +47,9 @@ export type ReaderAnnotationTarget =
       /** Citable case name ("Brown v. Board of Education"); null when the
        * document does not state one. */
       name: string | null;
+      /** The number the court printed on each numbered paragraph, so a
+       * quotation is pinpointed the way the court's own text is cited. */
+      paragraphNumberByAnchorId: ReadonlyMap<string, number>;
     }
   | {
       type: "statute";
@@ -68,6 +72,36 @@ export const readerAnnotationTargetKey = (
   targetId: target.id,
   targetType: target.type,
 });
+
+/** The court's printed paragraph numbers, by the block they head. */
+export const courtParagraphNumbersByAnchor = (
+  blocks: readonly Block[],
+): ReadonlyMap<string, number> =>
+  new Map(
+    blocks.flatMap((block) =>
+      block.type === "paragraph" && block.number !== undefined
+        ? [[block.anchorId, block.number] as const]
+        : [],
+    ),
+  );
+
+/**
+ * The court's number on the paragraph a decision passage starts in, the
+ * pinpoint Czech and Slovak practice cites ("bod 115"); null for a statute,
+ * or where the court numbered no such paragraph.
+ */
+export const readerSpansParagraph = ({
+  spans,
+  target,
+}: {
+  spans: readonly { blockAnchorId: string }[];
+  target: ReaderAnnotationTarget;
+}): number | null => {
+  const blockAnchorId = spans.at(0)?.blockAnchorId;
+  return target.type !== "decision" || blockAnchorId === undefined
+    ? null
+    : (target.paragraphNumberByAnchorId.get(blockAnchorId) ?? null);
+};
 
 /**
  * What a citation points at inside the document, from the marked paragraphs

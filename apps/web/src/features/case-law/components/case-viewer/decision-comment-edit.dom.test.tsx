@@ -92,6 +92,7 @@ const target = {
   ecli: null,
   id: "019b0121-9dd7-7000-8000-0000000000aa",
   name: null,
+  paragraphNumberByAnchorId: new Map<string, number>(),
 } as const;
 const queryKey = readerAnnotationsOptions({
   activeOrganizationId: organizationId,

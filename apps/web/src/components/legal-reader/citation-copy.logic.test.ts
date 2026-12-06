@@ -8,6 +8,7 @@ import {
   PREVIEW_QUOTE_CHARS,
   previewQuotation,
   quotationMarksFor,
+  quoteIn,
 } from "@/components/legal-reader/citation-copy.logic";
 
 const CITATION =
@@ -135,5 +136,57 @@ describe("a copy preview trims a long quotation after a whole word", () => {
     const body = "b".repeat(PREVIEW_QUOTE_CHARS - 20);
     const spaced = `${word}\n\n${body}  ${word.repeat(3)}`;
     expect(previewQuotation(spaced)).toBe(`${word}\n\n${body}…`);
+  });
+});
+
+describe("a passage selected with its own quotation marks is quoted once", () => {
+  const PASSAGE = "Zadavatel u posuzované nabídky posoudil cenu";
+  // Every way a source in any language opens and closes a quotation; a
+  // double mark alone on one edge is the passage's own too, a single mark
+  // alone may be an apostrophe.
+  const SOURCE_QUOTATIONS = [
+    { open: "„", close: "“", lone: true },
+    { open: "„", close: "”", lone: true },
+    { open: "“", close: "”", lone: true },
+    { open: "«", close: "»", lone: true },
+    { open: "« ", close: " »", lone: true },
+    { open: "»", close: "«", lone: true },
+    { open: '"', close: '"', lone: true },
+    { open: "‚", close: "‘", lone: false },
+    { open: "‚", close: "’", lone: false },
+    { open: "‘", close: "’", lone: false },
+    { open: "‹", close: "›", lone: false },
+    { open: "'", close: "'", lone: false },
+  ] as const;
+
+  test.each(UI_LANGUAGES)(
+    "$code marks replace the source's own outer pair, edge mark or none",
+    ({ code }) => {
+      const marks = quotationMarksFor({ country: null, language: code });
+      const once = `${marks.open}${PASSAGE}${marks.close}`;
+      expect(quoteIn(marks, PASSAGE)).toBe(once);
+      for (const { open, close, lone } of SOURCE_QUOTATIONS) {
+        const selected = `${open}${PASSAGE}${close}`;
+        expect(selected).not.toBe(PASSAGE);
+        expect(quoteIn(marks, selected)).toBe(once);
+        if (lone) {
+          expect(quoteIn(marks, `${open}${PASSAGE}`)).toBe(once);
+          expect(quoteIn(marks, `${PASSAGE}${close}`)).toBe(once);
+        }
+      }
+    },
+  );
+
+  test("marks the passage still opens or closes inside it stay", () => {
+    const marks = quotationMarksFor({ country: null, language: "cs" });
+    for (const passage of [
+      "„nabídková cena“ a „mimořádně nízká nabídka“",
+      "„nabídková cena“ podle § 113",
+      "podle § 113 „nabídková cena“",
+      "the parties’",
+      "'tis the season",
+    ]) {
+      expect(quoteIn(marks, passage)).toBe(`„${passage}“`);
+    }
   });
 });
