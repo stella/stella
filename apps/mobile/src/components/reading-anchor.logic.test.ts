@@ -89,7 +89,7 @@ describe("the reader's position across a column changing width", () => {
       { content: wide.content, offset: 600, viewport: VIEWPORT },
       wide.frames,
     );
-    if (wideAt === undefined || wideAt.kind !== "row") {
+    if (wideAt?.kind !== "row") {
       throw new Error(`expected a row, got ${JSON.stringify(wideAt)}`);
     }
     const restored = restoredOffset(wideAt, narrow.frames, {

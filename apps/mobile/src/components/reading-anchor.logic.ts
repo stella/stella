@@ -21,7 +21,7 @@ export type ScrollMetrics = {
  * is, as a share of the row's height, so a row that wraps taller keeps the
  * same passage in the middle.
  */
-export type RowPosition = { readonly fraction: number; readonly id: string };
+type RowPosition = { readonly fraction: number; readonly id: string };
 
 export type ReadingPosition =
   /** At the content's start: the newest message in a chat thread. */
@@ -39,7 +39,7 @@ export type ReadingPosition =
   | ({ readonly kind: "row" } & RowPosition);
 
 /** How close to an edge still counts as at it, in points. */
-export const EDGE_SLOP = 4;
+const EDGE_SLOP = 4;
 
 const lastOffset = ({
   content,
@@ -131,17 +131,13 @@ export const restoredOffset = (
     const middle = frame.y + fraction * frame.height;
     return Math.min(last, Math.max(0, middle - metrics.viewport / 2));
   };
-  switch (position.kind) {
-    case "start": {
-      return 0;
-    }
-    case "end": {
-      return lastRowId(frames) === position.lastId
-        ? last
-        : offsetOf(position.row);
-    }
-    case "row": {
-      return offsetOf(position);
-    }
+  if (position.kind === "start") {
+    return 0;
   }
+  if (position.kind === "end") {
+    return lastRowId(frames) === position.lastId
+      ? last
+      : offsetOf(position.row);
+  }
+  return offsetOf(position);
 };

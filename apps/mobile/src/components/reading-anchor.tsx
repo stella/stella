@@ -134,9 +134,13 @@ const RowFrames = createContext<((id: string, frame: RowFrame) => void) | null>(
 );
 
 /** What the list hands the component that draws each of its cells. */
-type CellProps = React.ComponentProps<
-  NonNullable<FlatListProps<Keyed>["CellRendererComponent"]>
->;
+/** What the list hands a cell; the list's own typing leaves `item` untyped. */
+type CellProps = Omit<
+  React.ComponentProps<
+    NonNullable<FlatListProps<Keyed>["CellRendererComponent"]>
+  >,
+  "item"
+> & { readonly item: Keyed };
 
 /**
  * A list cell as the list draws it, which also tells the anchor its frame;
