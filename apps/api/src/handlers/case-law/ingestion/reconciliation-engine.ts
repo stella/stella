@@ -1844,10 +1844,13 @@ const settleOutOfScopeListing = async (
     item.payload,
     lease.source.config ?? {},
   );
-  if (inScope?.isErr()) {
+  if (inScope === undefined) {
+    return false;
+  }
+  if (inScope.isErr()) {
     return await Promise.reject(inScope.error);
   }
-  if (inScope?.value !== false) {
+  if (inScope.value) {
     return false;
   }
   // Drop the retained listing so widening can discover it again without
