@@ -1,11 +1,4 @@
-import {
-  createElement,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { createElement, useCallback, useMemo, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,6 +29,7 @@ import {
   chatSendIntent,
   type ChatThreadSendState,
 } from "@stll/api-contract/chat-send-intent";
+import type { OlderPageAuthors } from "@stll/api-contract/chat-thread-seat";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { sleep } from "@stll/concurrency/sleep";
 import type { HandlerExceptionScope } from "@stll/errors";
@@ -115,7 +109,6 @@ import type {
   UserMessageEditOutcome,
 } from "@/components/chat/user-message-edit.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
-import type { OlderPageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import { queryView } from "@/lib/query-view.logic";
 import "@/components/chat/create-document-draft-inspector";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -163,8 +156,15 @@ import {
   sendThreadChatMessageUntilAccepted,
 } from "@/features/chat/chat-runtime";
 import {
+  currentChatRuntime,
+  type HeldChatRuntime,
   settleRouteHandoff,
+  showLocalChatMessages,
+  showOlderChatMessages,
+  showReadChatMessages,
+  showSavedChatMessages,
   showStoredChatThread,
+  useHeldChatSnapshot,
 } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
@@ -199,6 +199,7 @@ import {
   fetchChatMessage,
   fetchOlderMessages,
   invalidateChatThreadAcrossScopes,
+  nextChatThreadTick,
 } from "@/features/chat/queries";
 import { getChatTurnPhase } from "@/features/chat/turn-notifications.logic";
 import { useChatTurnNotifications } from "@/features/chat/use-chat-turn-notifications";
@@ -265,7 +266,12 @@ type UseChatSessionOptions = {
    * someone in the chat cannot open.
    */
   sendRefusalAction?: ChatSendRefusalAction | undefined;
-  chat: ChatRuntime;
+  /**
+   * The runtime the page acquired this render. Held, not used: what the page
+   * shows is read through `useHeldChatSnapshot`, and every action reaches the
+   * runtime through `liveChat()` when it acts (`HeldChatRuntime`).
+   */
+  chat: HeldChatRuntime;
   conversationId: string;
   getDocxEditRepresentation?:
     (() => DocxEditRepresentation | undefined) | undefined;
@@ -431,17 +437,19 @@ export const useChatSession = ({
     [storedChatToolGrants],
   );
 
-  const snapshot = useSyncExternalStore(
-    chat.subscribe,
-    chat.getSnapshot,
-    chat.getSnapshot,
-  );
+  const snapshot = useHeldChatSnapshot(chat);
+  // Every action reaches the runtime through this, when it acts: it can run
+  // after the render it began in (the page awaits the AI's availability, a
+  // model being picked, the draft or a write first), and a thread read landing
+  // meanwhile may rebuild this idle runtime. Each acts on the runtime the page
+  // shows when it runs, never on the one that render held.
+  const liveChat = useCallback(() => currentChatRuntime(chat), [chat]);
   // What the thread already waits on when this page opens it: it resumes only
   // once the user acts. Read per page open, not per runtime, because the
   // registry keeps a waiting thread's runtime across a reopen.
   const workAwaitedAtOpen = useMemo(
-    () => getChatWorkAwaitedAtOpen(chat.getSnapshot().messages),
-    [chat],
+    () => getChatWorkAwaitedAtOpen(liveChat().getSnapshot().messages),
+    [liveChat],
   );
   const {
     error: runtimeError,
@@ -586,7 +594,12 @@ export const useChatSession = ({
     [messages, openCreateDocumentDraft],
   );
   const settlingCreateDocumentDraftIdsRef = useRef(new Set<string>());
-  const addToolResult = chat.addToolResult;
+  const addToolResult = useCallback<ChatRuntime["addToolResult"]>(
+    async (result, options) => {
+      await liveChat().addToolResult(result, options);
+    },
+    [liveChat],
+  );
   useExternalSyncEffect(() => {
     // TanStack can accept a client tool result while the parent stream is
     // active without issuing its continuation after that stream settles.
@@ -608,7 +621,7 @@ export const useChatSession = ({
           const settleResult = await settleCreateDocumentDraftWithRetry({
             isActive: () =>
               isCreateDocumentDraftSettlementActive(
-                chat.getSnapshot().messages,
+                liveChat().getSnapshot().messages,
                 draft.toolCallId,
               ),
             settle: async () => {
@@ -651,11 +664,8 @@ export const useChatSession = ({
               fingerprintKey: "useChatSession:failure",
               scope: { type: "handler", handlerId: exceptionHandlerId },
             });
-            chat.setMessages(
-              terminalizeUnsettledCreateDocumentDraft(
-                chat.getSnapshot().messages,
-                draft.toolCallId,
-              ),
+            showLocalChatMessages(liveChat(), (shown) =>
+              terminalizeUnsettledCreateDocumentDraft(shown, draft.toolCallId),
             );
             notifyUserError(
               settleResult.error,
@@ -666,11 +676,19 @@ export const useChatSession = ({
         "use-chat-session.settle-create-document-draft-with-retry",
       );
     }
-  }, [addToolResult, chat, messages, status, t, exceptionHandlerId]);
-  const setMessages = chat.setMessages;
-  const stop = chat.stop;
+  }, [addToolResult, liveChat, messages, status, t, exceptionHandlerId]);
+  const stop = useCallback(() => {
+    liveChat().stop();
+  }, [liveChat]);
+  const answerLocalRunQuestion = useCallback<
+    ChatRuntime["answerLocalRunQuestion"]
+  >(
+    async (interruptId, answers) =>
+      await liveChat().answerLocalRunQuestion(interruptId, answers),
+    [liveChat],
+  );
+  // Leaving lets go of the runtime this render held, never a later one.
   const leave = chat.leave;
-  const resolveToolApproval = chat.resolveToolApproval;
 
   // Load-older paging. `olderCursor` seeds from the thread fetch and advances
   // with each older page. Re-seed whenever a fresh runtime is hydrated — both
@@ -716,7 +734,11 @@ export const useChatSession = ({
 
   const refreshAnswers = useCallback(
     async (messageId: string) => {
-      const runtime = chat;
+      const requestedChat = chat;
+      const runtime = liveChat();
+      // Taken before the answer is read: a thread read that set out earlier
+      // may hold the answer as it was before its edit.
+      const readAt = nextChatThreadTick();
       const [refreshed] = await Promise.all([
         fetchChatMessage({ threadId: threadRef.threadId, messageId }),
         invalidateChatThreadAcrossScopes({
@@ -724,8 +746,9 @@ export const useChatSession = ({
           threadId: threadRef.threadId,
         }),
       ]);
-      if (seededChatRef.current === runtime) {
-        runtime.setMessages(
+      if (seededChatRef.current === requestedChat && liveChat() === runtime) {
+        showReadChatMessages(
+          runtime,
           runtime
             .getSnapshot()
             .messages.map((message) =>
@@ -735,10 +758,11 @@ export const useChatSession = ({
                 ? refreshed
                 : message,
             ),
+          readAt,
         );
       }
     },
-    [chat, queryClient, threadRef],
+    [chat, liveChat, queryClient, threadRef],
   );
 
   const loadOlder = useCallback(async () => {
@@ -747,6 +771,7 @@ export const useChatSession = ({
       return;
     }
     const requestedChat = seededChatRef.current;
+    const requestedRuntime = liveChat();
     isLoadingOlderRef.current = true;
     setIsLoadingOlder(true);
     setLoadOlderError(false);
@@ -759,7 +784,10 @@ export const useChatSession = ({
     // (thread switch OR same-thread refetch): the re-seed already reset paging
     // for the new page, so applying this would corrupt its cursor and prepend
     // a stale page (skipping the boundary message).
-    if (seededChatRef.current !== requestedChat) {
+    if (
+      seededChatRef.current !== requestedChat ||
+      liveChat() !== requestedRuntime
+    ) {
       return;
     }
 
@@ -781,7 +809,7 @@ export const useChatSession = ({
     }
 
     const older = result.value;
-    const current = chat.getSnapshot().messages;
+    const current = requestedRuntime.getSnapshot().messages;
     const existingIds = new Set(current.map((message) => message.id));
     // Older pages are historical by definition — they can never contain
     // the live turn — so rewriting their dead running tool-call parts is
@@ -797,7 +825,7 @@ export const useChatSession = ({
         handledToolCallIds: historicalPlaybookSaveToolCallIdsRef.current,
         messages: prepend,
       });
-      setMessages([...prepend, ...current]);
+      showOlderChatMessages(requestedRuntime, prepend);
     }
     if (older.authorship.type === "shared") {
       const { authors } = older.authorship;
@@ -805,7 +833,7 @@ export const useChatSession = ({
     }
     olderCursorRef.current = older.olderCursor;
     setOlderCursor(older.olderCursor);
-  }, [chat, setMessages, t, threadRef, exceptionHandlerId]);
+  }, [liveChat, t, threadRef, exceptionHandlerId]);
 
   // The chat's queue is the server's: it sends the first message as the
   // member once the turn has ended and nothing holds it. Read for a thread
@@ -909,7 +937,7 @@ export const useChatSession = ({
 
   /** Whether a turn of the thread runs on this page now. */
   const turnRuns = useCallback((): boolean => {
-    const runtime = chat.getSnapshot();
+    const runtime = liveChat().getSnapshot();
     const shown = projectCanonicalChatUIMessages(runtime.messages);
     return (
       runtime.isLoading ||
@@ -924,7 +952,7 @@ export const useChatSession = ({
         stopStatus: runtime.stop.status,
       })
     );
-  }, [chat]);
+  }, [liveChat]);
 
   /** What the thread is doing now, as the send routing reads it. */
   const threadSendState = useCallback((): ChatThreadSendState => {
@@ -934,7 +962,7 @@ export const useChatSession = ({
       localRunQuestion,
       messages: shown,
       turnSteering: steering,
-    } = chat.getSnapshot();
+    } = liveChat().getSnapshot();
     if (
       openMemberWaitKeys({
         localRunQuestion,
@@ -952,7 +980,7 @@ export const useChatSession = ({
     return current.items.length > 0 && current.hold === null
       ? { type: "working", steering: CHAT_TURN_STEERING.notSteerable }
       : { type: "idle" };
-  }, [chat, readQueue, turnRuns]);
+  }, [liveChat, readQueue, turnRuns]);
 
   /**
    * Where a message the member sends now goes (`chatSendIntent`), read
@@ -1043,7 +1071,7 @@ export const useChatSession = ({
       typeof CHAT_SEND_KEPT | (typeof CHAT_SEND_SENT & { item: ChatQueueItem })
     > => {
       const send = queuedChatSendOf(
-        chat,
+        liveChat(),
         message,
         withRequestSnapshots(options),
       );
@@ -1063,7 +1091,7 @@ export const useChatSession = ({
       return { ...CHAT_SEND_SENT, item: queued.value };
     },
     [
-      chat,
+      liveChat,
       queryClient,
       queueThread,
       t,
@@ -1117,7 +1145,7 @@ export const useChatSession = ({
       text: string;
     }): Promise<ChatSteerOutcome> => {
       removedHereRef.current.add(id);
-      const outcome = await chat.steerLocalTurn({
+      const outcome = await liveChat().steerLocalTurn({
         inputId: id,
         text,
         revision,
@@ -1129,7 +1157,7 @@ export const useChatSession = ({
       }
       return outcome;
     },
-    [chat, settleSteeredHandOff],
+    [liveChat, settleSteeredHandOff],
   );
 
   /**
@@ -1181,9 +1209,12 @@ export const useChatSession = ({
           }
           // A run on the member's computer that waits only on approvals
           // beside its running turn takes the message now: what they ask is
-          // declined below, and the turn never pauses to resume.
+          // declined below, and the turn never pauses to resume. The runtime
+          // they are read from is the one that declines them: its turn runs,
+          // so no thread read replaces it while the message is queued.
+          const running = liveChat();
           const localApprovalIds = pendingLocalRunApprovalIds(
-            chat.getSnapshot().messages,
+            running.getSnapshot().messages,
           );
           if (
             state.type === "waiting_on_member" &&
@@ -1195,8 +1226,11 @@ export const useChatSession = ({
             // dismissing one stops the run's turn. Either way the message
             // waits queued until then.
             const queued = await enqueueMessage(message, options);
+            // The runtime the page shows once the message is queued: the
+            // approvals it holds are the ones it answers.
+            const shown = liveChat();
             const approvalIds = openHarnessApprovalRequestIds(
-              projectCanonicalChatUIMessages(chat.getSnapshot().messages),
+              projectCanonicalChatUIMessages(shown.getSnapshot().messages),
             );
             // As queued just now: an edit before the turn resumes keeps it
             // queued rather than remove what the turn was not handed.
@@ -1208,7 +1242,10 @@ export const useChatSession = ({
               };
               for (const approvalId of approvalIds) {
                 detached(
-                  resolveToolApproval({ id: approvalId, approved: false }),
+                  shown.resolveToolApproval({
+                    id: approvalId,
+                    approved: false,
+                  }),
                   "use-chat-session.decline-for-steer",
                 );
               }
@@ -1224,12 +1261,17 @@ export const useChatSession = ({
             const { item } = queued;
             // A step the run waits on the member's approval for is declined,
             // explicitly, as the member's own Deny would: the message goes
-            // to the run instead of that step.
+            // to the run instead of that step. Only the steps it still waits
+            // on once the message is queued: one answered meanwhile (on
+            // another device) is not the run's to hear again.
             // The decision goes first: the run hears it, then the message.
             const declined = Promise.all(
-              localApprovalIds.map(
+              pendingLocalRunApprovalIds(running.getSnapshot().messages).map(
                 async (requestId) =>
-                  await resolveToolApproval({ id: requestId, approved: false }),
+                  await running.resolveToolApproval({
+                    id: requestId,
+                    approved: false,
+                  }),
               ),
             );
             detached(
@@ -1260,9 +1302,10 @@ export const useChatSession = ({
           return panic(`Unhandled send intent: ${String(intent)}`);
       }
 
-      const shownBefore = chat.getSnapshot().messages;
+      const sender = liveChat();
+      const shownBefore = sender.getSnapshot().messages;
       const acceptance = await sendThreadChatMessageUntilAccepted(
-        chat,
+        sender,
         message,
         { ...withRequestSnapshots(options), timingSurface },
       );
@@ -1273,9 +1316,9 @@ export const useChatSession = ({
       // the server stored (it took the turn before the request failed) stays
       // there with its turn; any other goes into the queue when a turn or the
       // queue was ahead of it, or back into the composer.
-      await showStoredChatThread(chat, shownBefore);
+      await showStoredChatThread(sender, shownBefore);
       if (
-        chat.getSnapshot().messages.some((shown) => shown.id === message.id)
+        sender.getSnapshot().messages.some((shown) => shown.id === message.id)
       ) {
         return CHAT_SEND_SENT;
       }
@@ -1286,11 +1329,10 @@ export const useChatSession = ({
       return CHAT_SEND_KEPT;
     },
     [
-      chat,
       enqueueMessage,
+      liveChat,
       notifySendRefused,
       notifySteerRefused,
-      resolveToolApproval,
       steerQueuedMessage,
       t,
       threadSendState,
@@ -1559,9 +1601,14 @@ export const useChatSession = ({
 
   const resendLatestMessage = useCallback(
     async ({ messageId, sendMode }: ResendLatestMessageOptions = {}) => {
-      const latestAssistant = messages.findLast(
-        (message) => message.role === "assistant",
-      );
+      // Reload regenerates the latest answer of the runtime it runs on, so a
+      // retry of a named answer is checked against that same runtime: the
+      // one the page shows now, which a thread read may have rebuilt with a
+      // newer answer since the retry was offered.
+      const runtime = liveChat();
+      const latestAssistant = projectCanonicalChatUIMessages(
+        runtime.getSnapshot().messages,
+      ).findLast((message) => message.role === "assistant");
       if (
         messageId !== undefined &&
         latestAssistant !== undefined &&
@@ -1570,11 +1617,11 @@ export const useChatSession = ({
         return;
       }
 
-      await chat.reload(
+      await runtime.reload(
         sendMode === undefined ? undefined : { body: { sendMode } },
       );
     },
-    [chat, messages],
+    [liveChat],
   );
 
   const handleApprove = useCallback(
@@ -1583,9 +1630,9 @@ export const useChatSession = ({
       _toolName?: ApprovalToolName,
       options?: ChatSendMessageOptions,
     ) => {
-      await resolveToolApproval({ id, approved: true }, options);
+      await liveChat().resolveToolApproval({ id, approved: true }, options);
     },
-    [resolveToolApproval],
+    [liveChat],
   );
   // The API stores the grant and decides what it covers; it refuses tools
   // that ask on every call. This call is approved either way, since the user
@@ -1619,14 +1666,16 @@ export const useChatSession = ({
           queryKey: chatKeys.toolGrants(organizationId, userId, conversationId),
         });
       }
-      await resolveToolApproval({ id, approved: true });
+      // The runtime the page shows once the grant is stored: a thread read
+      // landing meanwhile may have rebuilt the one the member approved on.
+      await liveChat().resolveToolApproval({ id, approved: true });
     },
     [
       conversationId,
+      liveChat,
       notifyError,
       organizationId,
       queryClient,
-      resolveToolApproval,
       userId,
     ],
   );
@@ -1665,9 +1714,9 @@ export const useChatSession = ({
   );
   const handleDeny = useCallback(
     async (id: string) => {
-      await resolveToolApproval({ id, approved: false });
+      await liveChat().resolveToolApproval({ id, approved: false });
     },
-    [resolveToolApproval],
+    [liveChat],
   );
   /**
    * Approves a step a run on the member's computer asks about, for the rest
@@ -1675,9 +1724,13 @@ export const useChatSession = ({
    */
   const handleApproveForRun = useCallback(
     async (id: string) => {
-      await resolveToolApproval({ id, approved: true, scope: "session" });
+      await liveChat().resolveToolApproval({
+        id,
+        approved: true,
+        scope: "session",
+      });
     },
-    [resolveToolApproval],
+    [liveChat],
   );
   const handleAskUserSubmit = useCallback(
     async (toolCallId: string, output: AskUserOutput) => {
@@ -1777,14 +1830,15 @@ export const useChatSession = ({
         rewoundFrom: PersistedChatMessage[],
       ) => Promise<TReplayed>,
     ): Promise<TReplayed | null> => {
+      const live = liveChat();
       const rewoundFrom = projectCanonicalChatUIMessages(
-        chat.getSnapshot().messages,
+        live.getSnapshot().messages,
       );
       const plan = planTruncatedReplay(rewoundFrom, target);
       if (plan === null) {
         return null;
       }
-      setMessages(plan.messages);
+      showLocalChatMessages(live, () => plan.messages);
       return await replay(
         snapshotChatRequestOptions({
           docxEditRepresentation: undefined,
@@ -1795,7 +1849,7 @@ export const useChatSession = ({
         rewoundFrom,
       );
     },
-    [chat, getSendMode, setMessages],
+    [getSendMode, liveChat],
   );
 
   /**
@@ -1808,7 +1862,8 @@ export const useChatSession = ({
       await replayFromTruncation(
         { type: "ask-user-answer", toolCallId },
         async (options) => {
-          await addToolResult(
+          // The runtime the replay just rewound: nothing awaited since.
+          await liveChat().addToolResult(
             {
               tool: "ask-user",
               toolCallId,
@@ -1819,7 +1874,7 @@ export const useChatSession = ({
         },
       );
     },
-    [addToolResult, replayFromTruncation],
+    [liveChat, replayFromTruncation],
   );
 
   /**
@@ -1937,8 +1992,10 @@ export const useChatSession = ({
       const replayed = await replayFromTruncation(
         { type: "user-message", messageId },
         async (options, rewoundFrom): Promise<UserMessageEditOutcome> => {
+          // The runtime the replay just rewound: nothing awaited since.
+          const sender = liveChat();
           const acceptance = await sendThreadChatMessageUntilAccepted(
-            chat,
+            sender,
             buildEditedUserMessage({ edit, messageId }),
             { ...options, timingSurface },
           );
@@ -1947,7 +2004,7 @@ export const useChatSession = ({
             editPauseRef.current.paused = false;
             return { type: "accepted" };
           }
-          await showStoredChatThread(chat, rewoundFrom);
+          await showStoredChatThread(sender, rewoundFrom);
           return userMessageEditFailure(acceptance.error);
         },
       );
@@ -1959,7 +2016,7 @@ export const useChatSession = ({
         }
       );
     },
-    [chat, replayFromTruncation, timingSurface],
+    [liveChat, replayFromTruncation, timingSurface],
   );
 
   const createDocumentMattersView = queryView(
@@ -2227,7 +2284,7 @@ export const useChatSession = ({
 
       const matterId = destination.matterId;
       const draftMessageId = findReadyCreateDocumentDraftMessageId(
-        chat.getSnapshot().messages,
+        liveChat().getSnapshot().messages,
         toolCallId,
       );
       if (draftMessageId === null) {
@@ -2358,9 +2415,15 @@ export const useChatSession = ({
       }
       const output = createResult.value;
 
-      setMessages(
+      // The runtime the page shows once the document is saved: a thread
+      // read landing during the upload may have rebuilt the one it began on.
+      // The server stored the saved output; a read that set out before now
+      // may not hold it, so it never takes it off the page.
+      const shown = liveChat();
+      showSavedChatMessages(
+        shown,
         replaceReadyCreateDocumentDraftOutput(
-          chat.getSnapshot().messages,
+          shown.getSnapshot().messages,
           toolCallId,
           output,
         ),
@@ -2410,7 +2473,7 @@ export const useChatSession = ({
         );
       }
     },
-    [chat, queryClient, router, setMessages, t, threadRef, exceptionHandlerId],
+    [liveChat, queryClient, router, t, threadRef, exceptionHandlerId],
   );
 
   const handleOpenCreatedDocument = useCallback(
@@ -2651,6 +2714,6 @@ export const useChatSession = ({
     streamdownComponents,
     approvalPendingMessageId,
     localRunQuestion: snapshot.localRunQuestion,
-    answerLocalRunQuestion: chat.answerLocalRunQuestion,
+    answerLocalRunQuestion,
   };
 };

@@ -301,6 +301,15 @@ const Screens = () => {
               }}
             />
             <Stack.Screen
+              name="chat-share/[threadId]"
+              options={{
+                ...pushedScreen,
+                presentation: "formSheet",
+                sheetAllowedDetents: [0.75, 1],
+                sheetGrabberVisible: true,
+              }}
+            />
+            <Stack.Screen
               name="task/new"
               options={{
                 ...pushedScreen,

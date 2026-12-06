@@ -38,6 +38,9 @@ export const ENUM_COLUMN_ROLES = {
     origin: ATTRIBUTE,
     scope: ATTRIBUTE,
   },
+  ai_execution_records: {
+    target: ATTRIBUTE,
+  },
   ai_memories: {
     kind: ATTRIBUTE,
     scope: ATTRIBUTE,
@@ -179,6 +182,14 @@ export const ENUM_COLUMN_ROLES = {
   },
   case_law_ingestion_failure_evidence: {
     identity_kind: ATTRIBUTE,
+    retry_class: ATTRIBUTE,
+    retry_hold_reason: ATTRIBUTE,
+  },
+  case_law_failure_evidence_retry_records: {
+    hold_reason: ATTRIBUTE,
+  },
+  case_law_reconciliation_walk_pages: {
+    pass: ATTRIBUTE,
   },
   case_law_sources: {
     ingestion_lease_purpose: ATTRIBUTE,
@@ -452,6 +463,9 @@ export const ENUM_COLUMN_ROLES = {
     entity_feature_gate: ATTRIBUTE,
   },
   folio_collab_publications: {
+    entity_feature_gate: ATTRIBUTE,
+  },
+  folio_collab_room_records: {
     entity_feature_gate: ATTRIBUTE,
   },
   folio_collab_room_tokens: {

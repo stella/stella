@@ -89,7 +89,7 @@ incremental = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [
+tauri = { version = "~2.13.0", features = [
   "macos-private-api",
   "tray-icon",
   "webview-data-url",
@@ -103,7 +103,14 @@ tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-process = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
-tauri-plugin-updater = "2"
+# Default features stay off: the updater's `rustls-tls` would install ring's
+# provider, which has no post-quantum key exchange, as the process default
+# on its first check. Its reqwest is the app's, whose `default-tls` serves
+# the HTTPS.
+tauri-plugin-updater = { version = "2", default-features = false, features = [
+  "system-proxy",
+  "zip",
+] }
 axum = "0.8"
 aes-gcm = "0.11"
 ammonia = "4"
@@ -143,6 +150,7 @@ reqwest = { version = "0.13", features = [
 ] }
 rustls = { version = "0.23", default-features = false, features = [
   "aws_lc_rs",
+  "prefer-post-quantum",
   "std",
   "tls12",
 ] }

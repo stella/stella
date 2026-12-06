@@ -9,8 +9,14 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
+import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
+import type { FailureEvidenceClaim } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-types";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import {
+  clearUnreadDetailEvidenceTx,
+  supersedableUnreadDetailTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -74,11 +80,13 @@ type ClassifyObservationOptions = {
   result: IngestionResult;
   /** The stored row, as far as its shape decides: what its metadata says. */
   existing: Pick<ExistingDecision, "metadata"> | undefined;
+  refresh?: DecisionRefresh | undefined;
 };
 
 export const classifyObservation = ({
   result,
   existing,
+  refresh,
 }: ClassifyObservationOptions): ObservationShape => {
   const storedPartialObservation = existing
     ? partialObservationFromMetadata(existing.metadata)
@@ -95,12 +103,17 @@ export const classifyObservation = ({
     OBSERVATION_DETAIL_RANK[observationDetailOf(result)];
   const storedDetailRank =
     OBSERVATION_DETAIL_RANK[storedPartialObservation.detail];
+  const protectedSecondaryCompletion =
+    refresh === DECISION_REFRESH.PROTECTED_SECONDARY_COMPLETION &&
+    result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING &&
+    incomingCarriesDocument;
   const preservesExistingDetail =
     existing !== undefined &&
-    (result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING ||
-      (result.caseNumberIsPlaceholder === true &&
-        !storedPartialObservation.caseNumberIsPlaceholder) ||
-      incomingDetailRank < storedDetailRank);
+    ((result.caseNumberIsPlaceholder === true &&
+      !storedPartialObservation.caseNumberIsPlaceholder) ||
+      (!protectedSecondaryCompletion &&
+        (result.observationDetail === OBSERVATION_DETAIL.SECONDARY_PENDING ||
+          incomingDetailRank < storedDetailRank)));
   return {
     storedPartialObservation,
     incomingCarriesDocument,
@@ -157,6 +170,7 @@ const synchronizeSettledProjection = async (
 };
 
 type WatermarkOptions = {
+  retainedEvidenceClaim?: FailureEvidenceClaim | undefined;
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   existing: ExistingDecision;
@@ -215,12 +229,21 @@ const advancePartialObservationWatermark = async ({
   result,
   observedAt,
   observationOrder,
+  retainedEvidenceClaim,
 }: WatermarkOptions) =>
   await scopedDb(async (tx) => {
     const projectionActive = await lockActiveCorpusProjectionSourceTx(tx, {
       family: "case_law",
       entityId: existing.id,
     });
+    if (
+      !(await lockRetainedFailureEvidenceForDecisionWrite(tx, {
+        claim: retainedEvidenceClaim,
+        existing,
+      }))
+    ) {
+      return null;
+    }
     const write = replayWrite(caseLawDecisions, {
       sourceObservedAt: observedAt,
       sourceObservationOrder: observationOrder,
@@ -272,15 +295,32 @@ const advanceUnchangedObservationWatermark = async ({
   observationOrder,
   sourceFingerprintVersion,
   datePolicyBasis,
+  retainedEvidenceClaim,
 }: WatermarkOptions &
   Pick<DecisionRowWrite, "datePolicyBasis"> & {
     sourceFingerprintVersion: number;
   }) =>
   await scopedDb(async (tx) => {
+    const fence =
+      result.sourceDocumentId !== undefined && result.isListingOnly !== true
+        ? {
+            sourceId,
+            sourceDocumentId: result.sourceDocumentId,
+            observationOrder,
+          }
+        : null;
     const projectionActive = await lockActiveCorpusProjectionSourceTx(tx, {
       family: "case_law",
       entityId: existing.id,
     });
+    if (
+      !(await lockRetainedFailureEvidenceForDecisionWrite(tx, {
+        claim: retainedEvidenceClaim,
+        existing,
+      }))
+    ) {
+      return null;
+    }
     const write = replayWrite(caseLawDecisions, {
       sourceObservedAt: observedAt,
       sourceObservationOrder: observationOrder,
@@ -326,7 +366,15 @@ const advanceUnchangedObservationWatermark = async ({
         )
         .returning({ id: caseLawDecisions.id })
     ).at(0);
-    if (advanced !== undefined && projectionActive !== null) {
+    if (advanced === undefined) {
+      return undefined;
+    }
+    // The watermark update holds the same row lock as the evidence writer.
+    // Read committed now sees any park that committed while the update waited.
+    if (fence !== null && (await supersedableUnreadDetailTx(tx, fence))) {
+      await clearUnreadDetailEvidenceTx(tx, fence);
+    }
+    if (projectionActive !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
         lock: projectionActive,
         subject: { family: "case_law", entityId: existing.id },
@@ -402,21 +450,59 @@ const watermarkMissOutcome = async ({
   return RECONCILE_CONTENTION;
 };
 
-type ResolveExistingDecisionPolicyOptions = Pick<
-  DecisionRowWrite,
-  "datePolicyBasis"
-> & {
-  scopedDb: ScopedDb;
-  sourceId: SafeId<"caseLawSource">;
-  existing: ExistingDecision | undefined;
+type PublisherDetailsComparison = {
+  existing: Pick<
+    ExistingDecision,
+    | "caseNumber"
+    | "caseNumberType"
+    | "contentHash"
+    | "ecli"
+    | "hasStoredDocument"
+    | "sheetNumber"
+  >;
   result: IngestionResult;
   shape: ObservationShape;
-  observedAt: Date;
-  observationOrder: bigint;
-  refresh: DecisionRefresh;
-  sourceFingerprintVersion: number;
-  sourceFingerprintFromStoredRaw: (key: string) => Promise<string>;
 };
+
+/** A publisher fingerprint can leave these parts of the observation out. */
+export const publisherDetailsMatch = ({
+  existing,
+  result,
+  shape: {
+    incomingCarriesDocument,
+    storedPartialObservation,
+    storesUnpublishedWithoutDocument,
+    upgradesStoredDetail,
+  },
+}: PublisherDetailsComparison): boolean =>
+  // A matching publisher hash cannot settle a row this observation
+  // completes: the hash may leave out the detail that completes it.
+  !upgradesStoredDetail &&
+  // A matching publisher hash cannot settle a row whose stored document
+  // is gone when this observation can restore it.
+  !(incomingCarriesDocument && !existing.hasStoredDocument) &&
+  // A row stored with no document before the marker existed is still
+  // public. The unchanged observation that would be skipped is the one
+  // that can mark it, so it is written instead.
+  !(
+    storesUnpublishedWithoutDocument &&
+    storedPartialObservation.detail !== OBSERVATION_DETAIL.LISTING_ONLY &&
+    !corpusCarriesDocument(existing.contentHash)
+  ) &&
+  (result.ecli === undefined || existing.ecli === result.ecli) &&
+  (result.sheetNumber === undefined ||
+    existing.sheetNumber === result.sheetNumber) &&
+  existing.caseNumber === result.caseNumber &&
+  existing.caseNumberType === parsePrimaryReferenceType(result.caseNumberType);
+
+type ResolveExistingDecisionPolicyOptions = Omit<WatermarkOptions, "existing"> &
+  Pick<DecisionRowWrite, "datePolicyBasis"> & {
+    existing: ExistingDecision | undefined;
+    shape: ObservationShape;
+    refresh: DecisionRefresh;
+    sourceFingerprintVersion: number;
+    sourceFingerprintFromStoredRaw: (key: string) => Promise<string>;
+  };
 
 /**
  * Settle an observation that has nothing to write beyond its watermark: a
@@ -428,22 +514,17 @@ export const resolveExistingDecisionPolicy = async ({
   sourceId,
   existing,
   result,
-  shape: {
-    incomingCarriesDocument,
-    preservesExistingDetail,
-    storedPartialObservation,
-    storesUnpublishedWithoutDocument,
-    upgradesStoredDetail,
-  },
+  shape,
   observedAt,
   observationOrder,
   refresh,
   sourceFingerprintVersion,
   sourceFingerprintFromStoredRaw,
   datePolicyBasis,
+  retainedEvidenceClaim,
 }: ResolveExistingDecisionPolicyOptions): Promise<AttemptStep | null> => {
   if (
-    preservesExistingDetail &&
+    shape.preservesExistingDetail &&
     existing !== undefined &&
     existing.corpusMirrorStatus !== CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
   ) {
@@ -460,8 +541,9 @@ export const resolveExistingDecisionPolicy = async ({
       result,
       observedAt,
       observationOrder,
+      retainedEvidenceClaim,
     });
-    if (!watermarkAdvanced) {
+    if (watermarkAdvanced === undefined) {
       return await watermarkMissOutcome({
         scopedDb,
         sourceId,
@@ -480,26 +562,7 @@ export const resolveExistingDecisionPolicy = async ({
     existing !== undefined &&
     existing.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED &&
     refresh === DECISION_REFRESH.WHEN_SOURCE_CHANGED &&
-    // A matching publisher hash cannot settle a row this observation
-    // completes: the hash may leave out the detail that completes it.
-    !upgradesStoredDetail &&
-    // A matching publisher hash cannot settle a row whose stored document
-    // is gone when this observation can restore it.
-    !(incomingCarriesDocument && !existing.hasStoredDocument) &&
-    // A row stored with no document before the marker existed is still
-    // public. The unchanged observation that would be skipped is the one
-    // that can mark it, so it is written instead.
-    !(
-      storesUnpublishedWithoutDocument &&
-      storedPartialObservation.detail !== OBSERVATION_DETAIL.LISTING_ONLY &&
-      !corpusCarriesDocument(existing.contentHash)
-    ) &&
-    (result.ecli === undefined || existing.ecli === result.ecli) &&
-    (result.sheetNumber === undefined ||
-      existing.sheetNumber === result.sheetNumber) &&
-    existing.caseNumber === result.caseNumber &&
-    existing.caseNumberType ===
-      parsePrimaryReferenceType(result.caseNumberType);
+    publisherDetailsMatch({ existing, result, shape });
   if (!couldSkip) {
     return null;
   }
@@ -549,9 +612,10 @@ export const resolveExistingDecisionPolicy = async ({
       observedAt,
       observationOrder,
       sourceFingerprintVersion,
+      retainedEvidenceClaim,
       ...(datePolicyBasis === undefined ? {} : { datePolicyBasis }),
     });
-    if (!watermarkAdvanced) {
+    if (watermarkAdvanced === undefined) {
       return await watermarkMissOutcome({
         scopedDb,
         sourceId,

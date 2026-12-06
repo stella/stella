@@ -98,17 +98,20 @@ fn tray_icon_updates_always_restore_template_tinting() {
       .collect::<String>()
   };
   for outside in [before, after] {
-    assert!(
-      !compact(outside).contains(".set_icon("),
-      "tray icon updates must go through set_tray_icon"
-    );
+    for setter in [".set_icon(", ".set_icon_templated(", ".set_native_icon("] {
+      assert!(
+        !compact(outside).contains(setter),
+        "tray icon updates must go through set_tray_icon"
+      );
+    }
   }
-  // Only macOS tints templates; elsewhere the tray draws the art as given.
+  // One call sets the art and its template tinting, which only macOS draws;
+  // a plain set_icon would clear the tinting.
+  let helper = compact(helper);
   assert!(
-    compact(helper).contains(
-      "tray.set_icon(Some(icon))?;#[cfg(target_os=\"macos\")]tray.set_icon_as_template(true)?;"
-    ),
-    "setting the tray icon must immediately restore template tinting on macOS"
+    helper.contains("tray.set_icon_templated(Some(icon))")
+      && !helper.contains(".set_icon("),
+    "setting the tray icon must keep template tinting on macOS"
   );
 }
 

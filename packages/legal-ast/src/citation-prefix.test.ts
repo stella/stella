@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import { stripCitationPrefix } from "./citation-prefix.js";
+import {
+  readPrintedDocket,
+  stripCitationPrefix,
+  US_DOCKET_LABELS,
+} from "./citation-prefix.js";
 
 describe("the bare case number behind a citation prefix", () => {
   test.each([
@@ -36,4 +40,46 @@ describe("the bare case number behind a citation prefix", () => {
       "21\nCdo 1234/2020",
     );
   });
+});
+
+describe("the bare docket behind a published US label", () => {
+  test.each(US_DOCKET_LABELS)("%p keeps the complete number", (prefix) => {
+    expect(readPrintedDocket(`${prefix} 6,783`).key).toBe("6,783");
+  });
+
+  test("recognizes no label inside unrelated words or where it carries no number", () => {
+    expect(readPrintedDocket("Docketing 24-1648").number).toBe(
+      "Docketing 24-1648",
+    );
+    expect(readPrintedDocket("No. pending").number).toBe("No. pending");
+    expect(readPrintedDocket("no21-123").number).toBe("no21-123");
+  });
+
+  test.each([
+    ["Docket Nos, No, 12-345", "12-345"],
+    ["(No. 12-345)", "12-345"],
+    ["No. 12-345. (CON)", "12-345"],
+    ["No. ２１-１２３", "21-123"],
+    ["No. ５, Orig.", "5 orig"],
+    ["no.21‑123", "21-123"],
+    ["No.1", "1"],
+    ["no.8", "8"],
+  ])(
+    "%j preserves its printing and normalizes to the same bare key",
+    (original, key) => {
+      expect(readPrintedDocket(original)).toMatchObject({ original, key });
+      expect(readPrintedDocket(key).key).toBe(key);
+    },
+  );
+
+  test.each(["(No. 12-345 (CON))", "No. 12-345. (CON)"])(
+    "%j keeps the qualifier with its docket",
+    (original) => {
+      expect(readPrintedDocket(original)).toMatchObject({
+        original,
+        key: "12-345",
+        suffixQualifiers: [{ type: "docket-suffix", value: "(CON)" }],
+      });
+    },
+  );
 });

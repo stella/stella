@@ -955,6 +955,12 @@ export const LIMITS = {
   /** Governing wording entries one provision read carries beside its text. */
   legislationGoverningTextMax: 32,
   /**
+   * Headings a provision read names to place the provision in its act. Codes
+   * nest part, title, chapter, division and subdivision above a section, so
+   * a deeper path keeps the outermost heading and the nearest ones.
+   */
+  legislationProvisionHeadingPathMax: 6,
+  /**
    * Characters of a European Legislation Identifier a tool input accepts. An
    * ELI is a path the publisher mints (`/eli/cz/sb/2012/89`), so the bound is
    * a wire cap rather than a grammar; every surface that takes one (the

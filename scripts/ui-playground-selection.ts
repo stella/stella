@@ -13,7 +13,6 @@ const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".jsx", ".css"];
 // route and the dev route. A change anywhere in their closure can move any
 // visual, so it selects every spec.
 const APP_SHELL_ENTRIES = [
-  `${WEB_SOURCE}/boot-prefetch-entry.ts`,
   `${WEB_SOURCE}/client.tsx`,
   `${WEB_SOURCE}/router.tsx`,
   `${WEB_SOURCE}/routes/__root.tsx`,

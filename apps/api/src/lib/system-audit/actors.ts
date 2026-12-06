@@ -88,8 +88,27 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "extractionVersions",
   ],
   "system:case-law-citation-form-repair": ["attempted", "applied", "skipped"],
+  "system:case-law-reconciliation-continuation": [
+    "started",
+    "staged",
+    "removed",
+  ],
+  "system:case-law-reconciliation-rollover": ["reserved", "removed"],
   "system:case-law-publisher-refusal": ["updatedSources"],
   "system:case-law-parked-retry-deferral": ["deferredItems"],
+  "system:case-law-canary-presence": ["stampedDecisions"],
+  "system:case-law-isir-strike-off": [
+    "fencedProceedings",
+    "removedEvidence",
+    "withdrawnAliases",
+    "withdrawnIdentities",
+  ],
+  "system:case-law-isir-attachment-raw": [
+    "ownedKeys",
+    "sweptKeys",
+    "scannedPages",
+  ],
+  "system:case-law-evidence-retry-accounting": ["initialized", "updated"],
   "system:case-law-background-replay": [
     "attempted",
     "applied",

@@ -89,6 +89,7 @@ const citationDecision = {
   caseNumberType: "case-number",
   slug: "22-as-40-2025",
   ecli: "ECLI:CZ:NSS:2026:22.AS.40.2025.49",
+  identifiersOmitted: 0,
   identifiers: [{ type: "case-number", value: "22 As 40/2025 - 49" }],
   court: "Nejvyšší správní soud",
   courtAbbreviation: "NSS",
@@ -622,6 +623,7 @@ test("a bare docket shows the sheet identifier of every matching decision", asyn
     {
       ...first,
       decisionId: "00000000-0000-4000-8000-000000000050",
+      identifiersOmitted: 0,
       identifiers: [{ type: "case-number", value: "22 As 40/2025 - 50" }],
     },
   ];
@@ -645,6 +647,7 @@ test("highlighting a citation clears the selected supplemental case-law preview"
     {
       ...first,
       decisionId: "00000000-0000-4000-8000-000000000051",
+      identifiersOmitted: 0,
       identifiers: [{ type: "case-number", value: "22 As 40/2025 - 51" }],
     },
   ];

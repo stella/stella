@@ -83,7 +83,7 @@ const stubPublisher = (
         (_, offset) => {
           const item = listItem(start + offset);
           return start + offset === poisonIndex
-            ? { ...item, spisovaZnacka: "\\rtf1 rejected" }
+            ? { ...item, spisovaZnacka: "{\\rtf1 rejected}" }
             : item;
         },
       );
@@ -133,7 +133,7 @@ describe("the sk-courts steady-state frontier", () => {
     expect(rejected?.sourceDocumentId).toBe(listItem(0).guid);
     expect(
       decodeSourceRawEnvelope(rejected?.sourceRaw ?? "")?.["listing"],
-    ).toContain("\\\\rtf1 rejected");
+    ).toContain("{\\\\rtf1 rejected}");
     expect(
       page.decisions.some(
         (decision) => decision.caseNumber === listItem(1).spisovaZnacka,

@@ -28,6 +28,7 @@ export const RECONCILIATION_TURN = {
   IDLE: "idle",
   /** Another writer holds the source. Not an error; asked again next turn. */
   LEASED: "leased",
+  CRAWL_HELD: "crawl-held",
   /** The unit stopped after losing or failing to confirm its source lease. */
   LEASE_LOST: "lease-lost",
   /**
@@ -77,6 +78,8 @@ export type ReconciliationTurnResult = {
   counts?: ReconciliationCounts | undefined;
   /** A renewal failed to confirm ownership and should back off this source. */
   leaseRenewalUnconfirmed?: boolean;
+  /** A stopped non-slice turn uses the existing per-source retry ladder. */
+  retrySource?: boolean;
 };
 
 /** One source the loop takes turns over. */
@@ -93,6 +96,7 @@ export type ReconciliationSweepSummary = ReconciliationCounts & {
   idle: number;
   /** Turns that found the source held by another writer. */
   leased: number;
+  crawlHeld: number;
   /** Turns that stopped after losing ownership. */
   leaseLost: number;
   /** Turns that found the source stating something no unit can act on. */
@@ -121,6 +125,7 @@ const emptySummary = (): ReconciliationSweepSummary => ({
   worked: 0,
   idle: 0,
   leased: 0,
+  crawlHeld: 0,
   leaseLost: 0,
   misconfigured: 0,
   aborted: 0,
@@ -325,6 +330,9 @@ export const runCaseLawReconciliationLoop = async ({
           case RECONCILIATION_TURN.LEASED:
             summary.leased += 1;
             break;
+          case RECONCILIATION_TURN.CRAWL_HELD:
+            summary.crawlHeld += 1;
+            break;
           case RECONCILIATION_TURN.LEASE_LOST:
             summary.leaseLost += 1;
             break;
@@ -341,7 +349,10 @@ export const runCaseLawReconciliationLoop = async ({
             );
           }
         }
-        if (result.leaseRenewalUnconfirmed === true) {
+        if (
+          result.leaseRenewalUnconfirmed === true ||
+          result.retrySource === true
+        ) {
           deferFailedSource(sourceIndex);
           worked = true;
         } else {

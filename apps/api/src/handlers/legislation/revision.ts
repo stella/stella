@@ -143,10 +143,12 @@ export type LegislationCorpusDependencies = {
   write: typeof writeCorpusDocument;
 };
 
-export const LEGISLATION_CORPUS_DEPENDENCIES: LegislationCorpusDependencies = {
-  mode: corpusStorageMode,
-  write: writeCorpusDocument,
-};
+/** The deployment's corpus settings, read once per operation. */
+export const legislationCorpusDependencies =
+  (): LegislationCorpusDependencies => ({
+    mode: corpusStorageMode(),
+    write: writeCorpusDocument,
+  });
 
 // Not exported as a constructor: only a revision can pair a storage result
 // with the source fingerprint used to commit its metadata.

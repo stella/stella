@@ -1,10 +1,10 @@
 import { TaggedError } from "better-result";
 
-import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
-
 import type { SafeId } from "@/api/lib/branded-types";
 import { getPgDriverErrorCode, getPgErrorCode } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
+
+import type { ReplaySourceKey } from "./replay-enrolment";
 
 export const MAX_REPLAY_ROW_READMISSIONS = 3;
 
@@ -142,7 +142,8 @@ export type ReplayRowOutcome =
 
 export type BackgroundReplaySource = {
   id: SafeId<"caseLawSource">;
-  adapterKey: AdapterKey;
+  adapterKey: ReplaySourceKey;
+  retainedEvidence?: "enrolled";
   currentParserVersion: number;
   dailyBudget: number;
   mode: "enrolled" | "dry-run";

@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [hu-bhgy] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -17,11 +18,18 @@ import { panic, Result } from "better-result";
 
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
-import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
 // parser-output-unchanged: publisher reads now route through typed readPublisherText/readPublisherBytes; served payloads and parsed decisions are unchanged.
 import {
-  readPublisherBytes,
-  readPublisherText,
+  inspectPublisherJson,
+  readPublisherBytesPage,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
+import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
+import {
+  readPageResponseBytes,
+  readPageResponseText,
+  readPublisher,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { adapterCatch } from "@stll/case-law-adapters/utils";
@@ -411,7 +419,7 @@ const search = async ({
     return panic("eakta.birosag.hu search escaped the publisher origin");
   }
 
-  const body = await readPublisherText(target.toString(), {
+  const response = await readPublisher(target.toString(), {
     fetchStage: "listing",
     refusalScope: "source",
     adapterKey: ADAPTER_KEYS.HU_BHGY,
@@ -426,6 +434,10 @@ const search = async ({
     body: huBhgySearchBody(query),
     redirect: "error",
   });
+  const body =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
   if (body.type !== "present") {
     const error = unreadPublisherError({
       outcome: body,
@@ -441,21 +453,24 @@ const search = async ({
     }
     return Result.err(error);
   }
-  const raw = body.value;
-  const parsed = Result.try({
-    try: (): unknown => JSON.parse(raw),
-    catch: () => null,
-  }).unwrapOr(null);
-  const read = readHuBhgySearch(parsed);
-  if (read === null) {
-    return Result.err(
-      searchError(
-        cursor,
-        `search answered no readable result: ${raw.slice(0, 200)}`,
-      ),
-    );
-  }
-  return Result.ok({ ...read, raw, url: target.toString() });
+  const context = { adapterKey: ADAPTER_KEYS.HU_BHGY, cursor };
+  return await settleCheckedPublisherPage(
+    readPublisherTextPage<SearchResponse>({
+      ...context,
+      ...body.value,
+      refusalScope: "source",
+      isEmpty: (page) => page.rows.length === 0,
+      inspect: (raw) =>
+        inspectPublisherJson(raw, (json) => {
+          const read = readHuBhgySearch(json);
+          return read === null
+            ? null
+            : { ...read, raw, url: target.toString() };
+        }),
+    }),
+    context,
+    signal,
+  );
 };
 
 /** The publisher's own page for a decision, which is what a reader is sent to. */
@@ -530,16 +545,51 @@ const fetchDocument = async (
   if (target === null) {
     return panic("eakta.birosag.hu download escaped the publisher origin");
   }
-  const outcome = await readPublisherBytes(target.toString(), {
+  const response = await readPublisher(target.toString(), {
     fetchStage: "document",
     adapterKey: ADAPTER_KEYS.HU_BHGY,
     signal,
     timeoutMs: ADAPTER_TIMEOUT.PAGE,
     redirect: "error",
   });
+  const outcome =
+    response.type === "present"
+      ? await readPageResponseBytes(response.value, signal)
+      : response;
   switch (outcome.type) {
-    case "present":
-      return { type: "read", document: huBhgyDocumentOf(outcome.value) };
+    case "present": {
+      const context = { adapterKey: ADAPTER_KEYS.HU_BHGY, cursor };
+      const checked = await settleCheckedPublisherPage(
+        readPublisherBytesPage<DecisionDocument>({
+          ...context,
+          ...outcome.value,
+          refusalScope: "document",
+          isEmpty: () => false,
+          inspect: (bytes) => {
+            const document = huBhgyDocumentOf(bytes);
+            return document === undefined
+              ? Result.err({ type: "expected-content-missing" })
+              : Result.ok(document);
+          },
+        }),
+        context,
+        signal,
+      );
+      if (checked.isOk()) {
+        return { type: "read", document: checked.value };
+      }
+      if (checked.error.stopKind === "publisher_refusal") {
+        return { type: "halted", error: checked.error };
+      }
+      return {
+        type: "unread",
+        outcome: {
+          type: "unavailable",
+          cause: { kind: "thrown", error: checked.error },
+        },
+        error: checked.error,
+      };
+    }
     case "absent":
       // The listing states the decision exists and the download does not serve
       // it: a durable listing-only observation, not a page failure (rule 20).

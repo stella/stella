@@ -15,8 +15,15 @@ import {
 
 import {
   ADAPTER_KEYS,
+  IMPORT_SOURCE_KEYS,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  SHARED_TEXT_RULE_BASELINE_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  sharedTextRuleEpoch,
+  type SharedTextRuleVersionVector,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import {
   type BatchState,
@@ -27,7 +34,13 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { DAY_IN_MS } from "@stll/time";
 
 import { decodeCheckpoint } from "@/api/db/backfill-runtime";
-import { CASE_LAW_REPLAY_PENDING_INDEX } from "@/api/db/case-law-parsed-input-state";
+import {
+  CASE_LAW_EVIDENCE_RETRY_DUE_INDEX,
+  CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX,
+  CASE_LAW_REPLAY_PENDING_INDEX,
+  CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
+  storedDecisionSharedTextRuleEpoch,
+} from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
@@ -35,6 +48,7 @@ import {
   caseLawReplayBatches,
   caseLawReplayBlocked,
   caseLawReplayDailyRows,
+  caseLawReplayEvidenceDailyRows,
   caseLawReplaySourceProgress,
   caseLawSources,
   databaseBackfillStates,
@@ -45,12 +59,14 @@ import {
   setSharedStatementTimeout,
 } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
-import { createSafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   buildCaseLawReplayCompactionQuery,
   lockCaseLawDecisionRows,
   lockCaseLawReplayBatch,
+  lockCaseLawReplayDailyBudget,
   lockCaseLawReplayPendingBatch,
   withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
@@ -63,12 +79,27 @@ import { logger } from "@/api/lib/observability/logger";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import { getAdapter } from "./adapters/adapter-registry";
+import { COURTLISTENER_PARSER_VERSION } from "./adapters/courtlistener/map";
 import type {
   BackgroundReplayBatch,
   BackgroundReplayReservation,
   BackgroundReplaySource,
   BackgroundReplayTickReport,
 } from "./background-replay";
+import {
+  backfillLegacyFailureEvidenceRefusals,
+  hasDueFailureEvidenceRetry,
+  hasPendingLegacyFailureEvidenceClassification,
+  pickUpFailureEvidenceRetry,
+  reserveFailureEvidenceRetry,
+  settleFailureEvidenceRetry,
+} from "./failure-evidence-retry-store";
+import type {
+  FailureEvidenceClaim,
+  FailureEvidenceDispatchStop,
+  FailureEvidenceReservation,
+  FailureEvidenceSettlement,
+} from "./failure-evidence-retry-types";
 import {
   BACKGROUND_REPLAY_PREVIEW_SUFFIX,
   buildBackgroundReplayProbe,
@@ -78,9 +109,11 @@ import {
   parsedReplayInputPredicate,
   REPLAY_ROW_OUTCOME,
   replayBatchReadmissionPredicate,
+  replayBlockedRawGeneration,
   replayCapability,
   type ReplayDecisionRow,
   replayReadmissionInputPredicate,
+  type ReplayReadmissionTarget,
   type ReplayRowReport,
   type ReplayRowResult,
   replayRowResult,
@@ -88,8 +121,10 @@ import {
 } from "./replay";
 import {
   BACKGROUND_REPLAY_LIMITS,
+  isReplayCrawlerKey,
   REPLAY_ENROLMENT,
-  type ReplayEnrolment,
+  type ReplayEnrolmentBySource,
+  type ReplaySourceKey,
   validateReplayEnrolment,
 } from "./replay-enrolment";
 import {
@@ -97,6 +132,10 @@ import {
   type ReplayFailure,
   replayFailure,
 } from "./replay-failure";
+import {
+  advanceStoredSharedTextRuleMetadata,
+  olderSharedTextRule,
+} from "./shared-text-rule-replay";
 
 /** Every statement of a replay transaction, the lag probe included. */
 export const REPLAY_STATEMENT_TIMEOUT_MS = 5000;
@@ -114,9 +153,13 @@ const withReplayTransaction = async <T>(
 const REPLAY_SYSTEMIC_ISOLATION_THRESHOLD = 3;
 const PREFLIGHT_CHECKPOINT = "case-law-replay:preflight";
 
+const replayGeneration = (
+  source: Pick<BackgroundReplaySource, "id" | "currentParserVersion">,
+) => `${source.id}:${source.currentParserVersion}`;
+
 const checkpointName = (
   source: Pick<BackgroundReplaySource, "id" | "currentParserVersion">,
-) => `case-law-replay:${source.id}:${source.currentParserVersion}`;
+) => `case-law-replay:${replayGeneration(source)}`;
 
 const reservationBatch = (
   source: BackgroundReplaySource,
@@ -127,6 +170,7 @@ const reservationBatch = (
   decisionId: row.firstDecisionId,
   parserVersionFrom: row.parserVersionFrom,
   targetParserVersion: row.parserVersionTo,
+  targetSharedTextRuleEpoch: row.sharedTextRuleEpoch,
   sourceRawS3Key: row.sourceRawS3Key,
   claimReadmission: row.readmissions,
 });
@@ -136,6 +180,10 @@ const replayReservationPredicate = (batch: BackgroundReplayBatch) =>
     eq(caseLawReplayBatches.id, batch.id),
     eq(caseLawReplayBatches.sourceId, batch.source.id),
     eq(caseLawReplayBatches.readmissions, batch.claimReadmission),
+    eq(
+      caseLawReplayBatches.sharedTextRuleEpoch,
+      batch.targetSharedTextRuleEpoch,
+    ),
     batch.sourceRawS3Key === null
       ? isNull(caseLawReplayBatches.sourceRawS3Key)
       : eq(caseLawReplayBatches.sourceRawS3Key, batch.sourceRawS3Key),
@@ -144,8 +192,7 @@ const replayReservationPredicate = (batch: BackgroundReplayBatch) =>
 const generationBatchId = (
   source: BackgroundReplaySource,
   row: Pick<ReplayDecisionRow, "id" | "sourceRawS3Key">,
-) =>
-  `${source.id}:${source.currentParserVersion}:${row.id}:${sha256Hex(row.sourceRawS3Key)}`;
+) => `${replayGeneration(source)}:${row.id}:${sha256Hex(row.sourceRawS3Key)}`;
 
 const lockReplayDecisionInput = async (
   tx: Transaction,
@@ -153,6 +200,7 @@ const lockReplayDecisionInput = async (
     BackgroundReplayBatch,
     "decisionId" | "source" | "targetParserVersion"
   >,
+  target?: ReplayReadmissionTarget,
 ) => {
   await lockCaseLawDecisionRows({ tx, decisionIds: [batch.decisionId] });
   return (
@@ -164,9 +212,11 @@ const lockReplayDecisionInput = async (
         corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
         parsedInputCurrent: parsedReplayInputPredicate(
           batch.targetParserVersion,
+          target?.versions,
         ),
         readmissionEligible: replayReadmissionInputPredicate(
           batch.targetParserVersion,
+          target,
         ),
       })
       .from(caseLawDecisions)
@@ -183,10 +233,11 @@ const lockReplayDecisionInput = async (
 type ReplayStoreOptions = {
   db: CaseLawRootHandle;
   now: () => number;
-  enrolment?: Readonly<Record<keyof typeof PARSER_VERSIONS, ReplayEnrolment>>;
+  targetSharedTextRuleVersions?: SharedTextRuleVersionVector;
+  enrolment?: ReplayEnrolmentBySource;
   onLag?: (source: BackgroundReplaySource) => void;
   onBudgetExhausted?: (source: BackgroundReplaySource) => void;
-  sourceEnabled?: (key: keyof typeof PARSER_VERSIONS) => boolean;
+  sourceEnabled?: (key: ReplaySourceKey) => boolean;
   beforeCheckpoint?: (tx: Transaction) => Promise<void>;
   beforeComplete?: () => Promise<void>;
   gate?: () => Promise<Verdict>;
@@ -196,7 +247,9 @@ type ReplayStoreOptions = {
 type ReplayStoreContext = {
   db: CaseLawRootHandle;
   now: () => number;
-  enrolment: Readonly<Record<keyof typeof PARSER_VERSIONS, ReplayEnrolment>>;
+  targetSharedTextRuleVersions: SharedTextRuleVersionVector;
+  targetSharedTextRuleEpoch: number;
+  enrolment: ReplayEnrolmentBySource;
   onLag: ReplayStoreOptions["onLag"];
   onBudgetExhausted: ReplayStoreOptions["onBudgetExhausted"];
   beforeCheckpoint: ReplayStoreOptions["beforeCheckpoint"];
@@ -206,34 +259,81 @@ type ReplayStoreContext = {
   onHeld: ReplayStoreOptions["onHeld"];
 };
 
+const readReplayDailyUsage = async (
+  tx: Transaction,
+  sourceId: BackgroundReplaySource["id"],
+  utcDay: string,
+) => {
+  const sums = await tx
+    .select({
+      total: sql<number>`(
+      (SELECT count(*) FROM ${caseLawReplayDailyRows}
+        WHERE ${caseLawReplayDailyRows.sourceId} = ${sourceId}
+          AND ${caseLawReplayDailyRows.budgetDay} = ${utcDay})
+      + (SELECT count(*) FROM ${caseLawReplayEvidenceDailyRows}
+        WHERE ${caseLawReplayEvidenceDailyRows.sourceId} = ${sourceId}
+          AND ${caseLawReplayEvidenceDailyRows.budgetDay} = ${utcDay})
+    )::int`,
+    })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId))
+    .limit(1);
+  return sums.at(0)?.total ?? panic("Replay budget source no longer exists");
+};
+
+const replayNativeVersion = (sourceKey: ReplaySourceKey) =>
+  isReplayCrawlerKey(sourceKey)
+    ? PARSER_VERSIONS[sourceKey]
+    : COURTLISTENER_PARSER_VERSION;
+
+const retainedEvidenceEnabled = (
+  policy: ReplayEnrolmentBySource[ReplaySourceKey],
+) => policy?.mode === "enrolled" && policy.retainedEvidence === "enrolled";
+
 type DailyAllowanceOptions = {
   db: CaseLawRootHandle;
   source: BackgroundReplaySource;
   utcDay: string;
   currentTime: number;
+  targetSharedTextRuleVersions: SharedTextRuleVersionVector;
 };
 const hasDailyAllowance = async ({
   db,
   source,
   utcDay,
   currentTime,
+  targetSharedTextRuleVersions,
 }: DailyAllowanceOptions) =>
   await withReplayTransaction(db, async (tx) => {
-    const usage =
-      (
-        await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(caseLawReplayDailyRows)
-          .where(
-            and(
-              eq(caseLawReplayDailyRows.sourceId, source.id),
-              eq(caseLawReplayDailyRows.budgetDay, utcDay),
-            ),
-          )
-      ).at(0)?.count ?? 0;
+    const usage = await readReplayDailyUsage(tx, source.id, utcDay);
     if (usage < source.dailyBudget) {
       return true;
     }
+    if (
+      source.retainedEvidence === "enrolled" &&
+      (await hasDueFailureEvidenceRetry(tx, {
+        sourceId: source.id,
+        now: currentTime,
+        utcDay,
+        versions: targetSharedTextRuleVersions,
+      }))
+    ) {
+      return true;
+    }
+    const nativeReadmission = replayReadmissionInputPredicate(
+      source.currentParserVersion,
+      { versions: targetSharedTextRuleVersions },
+    );
+    const joinedReadmission =
+      sharedTextRuleEpoch(targetSharedTextRuleVersions) >
+      SHARED_TEXT_RULE_BASELINE_EPOCH
+        ? sql<boolean>`CASE WHEN ${eq(caseLawReplayBatches.status, "blocked")}
+          THEN ${replayReadmissionInputPredicate(source.currentParserVersion, {
+            versions: targetSharedTextRuleVersions,
+            rejectionEpoch: caseLawReplayBatches.sharedTextRuleEpoch,
+          })}
+          ELSE ${nativeReadmission} END`
+        : nativeReadmission;
     const recoverable = await tx
       .select({ id: caseLawReplayBatches.id })
       .from(caseLawReplayBatches)
@@ -250,7 +350,7 @@ const hasDailyAllowance = async ({
             caseLawDecisions.sourceRawS3Key,
             caseLawReplayBatches.sourceRawS3Key,
           ),
-          replayReadmissionInputPredicate(source.currentParserVersion),
+          joinedReadmission,
         ),
       )
       .where(
@@ -267,7 +367,7 @@ const hasDailyAllowance = async ({
                     REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED,
                   ),
                 ),
-                sql`${caseLawReplayBatches.id} LIKE ${`${escapeLike(`${source.id}:${source.currentParserVersion}:`)}%${escapeLike(BACKGROUND_REPLAY_PREVIEW_SUFFIX)}`}`,
+                sql`${caseLawReplayBatches.id} LIKE ${`${escapeLike(`${replayGeneration(source)}:`)}%${escapeLike(BACKGROUND_REPLAY_PREVIEW_SUFFIX)}`}`,
               )
             : or(
                 inArray(caseLawReplayBatches.status, [
@@ -275,7 +375,7 @@ const hasDailyAllowance = async ({
                   "retry-exhausted",
                 ]),
                 and(
-                  replayBatchReadmissionPredicate(),
+                  replayBatchReadmissionPredicate(targetSharedTextRuleVersions),
                   lt(
                     caseLawReplayBatches.readmissions,
                     BACKGROUND_REPLAY_LIMITS.maxRowReadmissions,
@@ -299,14 +399,216 @@ const hasDailyAllowance = async ({
   });
 
 const ROUND_ROBIN_CHECKPOINT = "case-law-replay:round-robin";
-const previewCheckpointName = (source: BackgroundReplaySource) =>
-  `${checkpointName(source)}:dry-run`;
+const previewCheckpointName = (
+  source: Pick<BackgroundReplaySource, "id" | "currentParserVersion">,
+) => `${checkpointName(source)}:dry-run`;
+
+/** Dry-run and blocked progress is retained for the native parser generation. */
+export const readSharedRuleReplayProgress = async (
+  tx: Pick<Transaction, "select">,
+  {
+    sourceId,
+    sourceKey,
+  }: { sourceId: BackgroundReplaySource["id"]; sourceKey: string },
+) => {
+  const key = [
+    ...Object.values(ADAPTER_KEYS),
+    ...Object.values(IMPORT_SOURCE_KEYS),
+  ].find((candidate) => candidate === sourceKey);
+  if (key === undefined) {
+    return panic("Replay progress requires a registered source");
+  }
+  const currentParserVersion = replayNativeVersion(key);
+  const dryRun = (
+    await tx
+      .select({
+        reviewed: sql<string>`count(*) FILTER (WHERE ${caseLawReplayBatches.failed} = 0)::text`,
+        exhausted: sql<string>`count(*) FILTER (WHERE ${caseLawReplayBatches.outcome} = ${REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED})::text`,
+        pending: sql<string>`count(*) FILTER (WHERE ${caseLawReplayBatches.failed} = 1 AND ${caseLawReplayBatches.outcome} IS DISTINCT FROM ${REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED})::text`,
+      })
+      .from(caseLawReplayBatches)
+      .where(
+        and(
+          eq(caseLawReplayBatches.sourceId, sourceId),
+          eq(caseLawReplayBatches.parserVersionTo, currentParserVersion),
+          sql`right(${caseLawReplayBatches.id}, length(${BACKGROUND_REPLAY_PREVIEW_SUFFIX})) = ${BACKGROUND_REPLAY_PREVIEW_SUFFIX}`,
+        ),
+      )
+  ).at(0);
+  const blocked = (
+    await tx
+      .select({ count: sql<string>`count(*)::text` })
+      .from(caseLawReplayBlocked)
+      .innerJoin(
+        caseLawDecisions,
+        replayBlockedRawGeneration(currentParserVersion),
+      )
+      .where(
+        and(
+          eq(caseLawReplayBlocked.sourceId, sourceId),
+          eq(caseLawReplayBlocked.parserVersionTo, currentParserVersion),
+          eq(caseLawReplayBlocked.outcome, REPLAY_ROW_OUTCOME.REJECTED),
+          isNull(caseLawDecisions.redactedAt),
+        ),
+      )
+  ).at(0);
+  const cursor = (
+    await tx
+      .select({
+        resumed: sql<boolean>`${databaseBackfillStates.cursor} IS NOT NULL`,
+      })
+      .from(databaseBackfillStates)
+      .where(
+        eq(
+          databaseBackfillStates.name,
+          previewCheckpointName({
+            id: sourceId,
+            currentParserVersion,
+          }),
+        ),
+      )
+      .limit(1)
+  ).at(0);
+  if (!dryRun || !blocked) {
+    return panic("Replay progress aggregate did not return a row");
+  }
+  return {
+    dryRun: { ...dryRun, hasProgress: cursor?.resumed ?? false },
+    blocked: blocked.count,
+  };
+};
+
+const sourceHasReplayCandidate = async (
+  db: CaseLawRootHandle,
+  source: BackgroundReplaySource,
+  {
+    now,
+    probeIndexReady,
+    targetSharedTextRuleVersions,
+  }: {
+    now: number;
+    probeIndexReady: boolean;
+    targetSharedTextRuleVersions: SharedTextRuleVersionVector;
+  },
+) =>
+  await withReplayTransaction(db, async (tx) => {
+    if (
+      source.retainedEvidence === "enrolled" &&
+      ((await hasDueFailureEvidenceRetry(tx, {
+        sourceId: source.id,
+        now,
+        versions: targetSharedTextRuleVersions,
+      })) ||
+        (await hasPendingLegacyFailureEvidenceClassification(tx, source.id)))
+    ) {
+      return true;
+    }
+    if (!probeIndexReady || !isReplayCrawlerKey(source.adapterKey)) {
+      return false;
+    }
+    const nativeOrShared = await buildBackgroundReplayProbe(tx, {
+      sourceId: source.id,
+      adapterKey: source.adapterKey,
+      currentParserVersion: source.currentParserVersion,
+      targetSharedTextRuleVersions,
+      mode: source.mode,
+    });
+    if (nativeOrShared.length > 0) {
+      return true;
+    }
+    return (
+      sharedTextRuleEpoch(targetSharedTextRuleVersions) >
+        SHARED_TEXT_RULE_BASELINE_EPOCH &&
+      source.mode === "enrolled" &&
+      (
+        await sharedRuleMetadataRows(
+          tx,
+          source.id,
+          targetSharedTextRuleVersions,
+        )
+      ).length > 0
+    );
+  });
+
+const readReplaySchedulingState = async ({
+  db,
+  now,
+  gateNames,
+  sourceIds,
+  includeEvidenceIndex,
+  targetSharedTextRuleEpoch,
+}: Pick<ReplayStoreContext, "db" | "now" | "targetSharedTextRuleEpoch"> & {
+  gateNames: string[];
+  sourceIds: SafeId<"caseLawSource">[];
+  includeEvidenceIndex: boolean;
+}) =>
+  await withReplayTransaction(db, async (tx) => {
+    const gateRows =
+      gateNames.length === 0
+        ? []
+        : await tx
+            .select()
+            .from(databaseBackfillStates)
+            .where(inArray(databaseBackfillStates.name, gateNames));
+    const pendingRows =
+      sourceIds.length === 0
+        ? []
+        : await tx
+            .selectDistinct({ sourceId: caseLawReplayBatches.sourceId })
+            .from(caseLawReplayBatches)
+            .where(
+              and(
+                inArray(caseLawReplayBatches.sourceId, sourceIds),
+                inArray(caseLawReplayBatches.status, [
+                  "reserved",
+                  "retry-exhausted",
+                ]),
+                or(
+                  isNull(caseLawReplayBatches.retryAt),
+                  lte(
+                    caseLawReplayBatches.retryAt,
+                    sql`${new Date(now())}::timestamptz`,
+                  ),
+                ),
+              ),
+            );
+    return {
+      gateStates: new Map(
+        gateRows.map((row) => [row.name, decodeCheckpoint(row).batch]),
+      ),
+      pendingSourceIds: new Set(pendingRows.map((row) => row.sourceId)),
+      // The lag probe is an index-only existence read. Until the online
+      // migrator has built the replay-pending index, the same read scans the
+      // source and outlasts the statement budget on every tick.
+      probeIndexReady: await readOnlineIndexesReady(tx, [
+        CASE_LAW_REPLAY_PENDING_INDEX,
+        ...(targetSharedTextRuleEpoch > SHARED_TEXT_RULE_BASELINE_EPOCH
+          ? [CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX]
+          : []),
+      ]),
+      evidenceIndexReady:
+        includeEvidenceIndex &&
+        (await readOnlineIndexesReady(tx, [
+          CASE_LAW_EVIDENCE_RETRY_DUE_INDEX,
+          CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX,
+        ])),
+    };
+  });
 
 const chooseSource = async (
   context: ReplayStoreContext,
 ): Promise<BackgroundReplaySource | null> => {
-  const { db, now, enrolment, onLag, onBudgetExhausted, sourceEnabled, gate } =
-    context;
+  const {
+    db,
+    now,
+    enrolment,
+    onLag,
+    onBudgetExhausted,
+    sourceEnabled,
+    gate,
+    targetSharedTextRuleVersions,
+    targetSharedTextRuleEpoch,
+  } = context;
   if (gate && (await gate()).kind !== "normal") {
     return null;
   }
@@ -321,7 +623,10 @@ const chooseSource = async (
           .limit(1)
       ).at(0)?.cursor ?? null,
   );
-  const keys = Object.values(ADAPTER_KEYS);
+  const keys = [
+    ...Object.values(ADAPTER_KEYS),
+    ...Object.values(IMPORT_SOURCE_KEYS),
+  ];
   const previousKey = keys.find((key) => key === previous);
   const previousIndex =
     previousKey === undefined ? -1 : keys.indexOf(previousKey);
@@ -352,56 +657,20 @@ const chooseSource = async (
       : [
           checkpointName({
             id: source.id,
-            currentParserVersion: PARSER_VERSIONS[adapterKey],
+            currentParserVersion: replayNativeVersion(adapterKey),
           }),
         ];
   });
-  const { gateStates, pendingSourceIds, probeIndexReady } =
-    await withReplayTransaction(db, async (tx) => {
-      const gateRows =
-        gateNames.length === 0
-          ? []
-          : await tx
-              .select()
-              .from(databaseBackfillStates)
-              .where(inArray(databaseBackfillStates.name, gateNames));
-      const pendingRows =
-        availableSources.length === 0
-          ? []
-          : await tx
-              .selectDistinct({ sourceId: caseLawReplayBatches.sourceId })
-              .from(caseLawReplayBatches)
-              .where(
-                and(
-                  inArray(
-                    caseLawReplayBatches.sourceId,
-                    availableSources.map((source) => source.id),
-                  ),
-                  inArray(caseLawReplayBatches.status, [
-                    "reserved",
-                    "retry-exhausted",
-                  ]),
-                  or(
-                    isNull(caseLawReplayBatches.retryAt),
-                    lte(
-                      caseLawReplayBatches.retryAt,
-                      sql`${new Date(now())}::timestamptz`,
-                    ),
-                  ),
-                ),
-              );
-      return {
-        gateStates: new Map(
-          gateRows.map((row) => [row.name, decodeCheckpoint(row).batch]),
-        ),
-        pendingSourceIds: new Set(pendingRows.map((row) => row.sourceId)),
-        // The lag probe is an index-only existence read. Until the online
-        // migrator has built the replay-pending index, the same read scans the
-        // source and outlasts the statement budget on every tick.
-        probeIndexReady: await readOnlineIndexesReady(tx, [
-          CASE_LAW_REPLAY_PENDING_INDEX,
-        ]),
-      };
+  const { gateStates, pendingSourceIds, probeIndexReady, evidenceIndexReady } =
+    await readReplaySchedulingState({
+      db,
+      now,
+      gateNames,
+      targetSharedTextRuleEpoch,
+      sourceIds: availableSources.map((source) => source.id),
+      includeEvidenceIndex: Object.values(enrolment).some(
+        retainedEvidenceEnabled,
+      ),
     });
   if (!probeIndexReady) {
     logger.info("case_law_replay.lag_probe_index_not_ready", {
@@ -410,13 +679,25 @@ const chooseSource = async (
   }
   for (const adapterKey of ordered) {
     const policy = enrolment[adapterKey];
-    if (policy.mode === "off" || sourceEnabled?.(adapterKey) === false) {
+    if (
+      policy === undefined ||
+      policy.mode === "off" ||
+      sourceEnabled?.(adapterKey) === false
+    ) {
       continue;
     }
     validateReplayEnrolment(policy);
-    const adapter = getAdapter(adapterKey);
-    if (!adapter || replayCapability(adapter).type === "unsupported") {
-      panic("Enrolled adapter cannot replay stored raw");
+    const canReplayEvidence =
+      evidenceIndexReady && retainedEvidenceEnabled(policy);
+    if (!isReplayCrawlerKey(adapterKey)) {
+      if (!canReplayEvidence) {
+        continue;
+      }
+    } else {
+      const adapter = getAdapter(adapterKey);
+      if (!adapter || replayCapability(adapter).type === "unsupported") {
+        panic("Enrolled adapter cannot replay stored raw");
+      }
     }
     // Each source is an independent failure boundary. Timeout or contention in
     // one source must not prevent the next source's bounded probe.
@@ -428,9 +709,10 @@ const chooseSource = async (
       const candidate: BackgroundReplaySource = {
         id: source.id,
         adapterKey,
-        currentParserVersion: PARSER_VERSIONS[adapterKey],
+        currentParserVersion: replayNativeVersion(adapterKey),
         dailyBudget: policy.dailyBudget,
         mode: policy.mode,
+        ...(canReplayEvidence ? { retainedEvidence: "enrolled" } : {}),
         // A bounded existence probe supplies a lower bound, not a corpus census.
         rowsBehind: 1,
       };
@@ -442,24 +724,15 @@ const chooseSource = async (
         context.onHeld?.(candidate, state);
         return null;
       }
-      const pending = pendingSourceIds.has(source.id);
-      let probe = pending;
-      if (!pending && probeIndexReady) {
+      if (
+        !pendingSourceIds.has(source.id) &&
         // db-await-in-loop: Only probe lag after this source has no pending receipt, before advancing to the next source in round-robin order.
-        probe = await withReplayTransaction(
-          db,
-          async (tx) =>
-            (
-              await buildBackgroundReplayProbe(tx, {
-                sourceId: candidate.id,
-                adapterKey: candidate.adapterKey,
-                currentParserVersion: candidate.currentParserVersion,
-                mode: candidate.mode,
-              })
-            ).length > 0,
-        );
-      }
-      if (!probe) {
+        !(await sourceHasReplayCandidate(db, candidate, {
+          now: now(),
+          probeIndexReady,
+          targetSharedTextRuleVersions,
+        }))
+      ) {
         return null;
       }
       onLag?.(candidate);
@@ -470,6 +743,7 @@ const chooseSource = async (
           source: candidate,
           utcDay: new Date(now()).toISOString().slice(0, 10),
           currentTime: now(),
+          targetSharedTextRuleVersions,
         }))
       ) {
         onBudgetExhausted?.(candidate);
@@ -513,18 +787,23 @@ const chooseSource = async (
 type SelectNextOptions = {
   source: BackgroundReplaySource;
   after: BackgroundReplayBatch["decisionId"] | null;
+  targetSharedTextRuleVersions: SharedTextRuleVersionVector;
 };
 
 const selectNext = async (
   tx: Transaction,
-  { source, after }: SelectNextOptions,
+  { source, after, targetSharedTextRuleVersions }: SelectNextOptions,
 ) => {
+  if (!isReplayCrawlerKey(source.adapterKey)) {
+    return null;
+  }
   const scopedDb = async <T>(work: (tx: Transaction) => Promise<T>) =>
     await work(tx);
   const selection = {
     type: "background",
     adapterKey: source.adapterKey,
     currentParserVersion: source.currentParserVersion,
+    targetSharedTextRuleVersions,
     mode: source.mode,
   } as const;
   const until = await selectScopeEnd({
@@ -557,11 +836,15 @@ type PreviewBatchOptions = {
 };
 
 const previewBatch = async (
-  { db, now }: ReplayStoreContext,
+  {
+    db,
+    now,
+    targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
+  }: ReplayStoreContext,
   { source, after }: PreviewBatchOptions,
 ): Promise<BackgroundReplayReservation | { type: "waiting" }> =>
   await withReplayTransaction(db, async (tx) => {
-    // Preview and apply serialize their shared source/day allowance here.
     await lockCheckpoint(tx, source);
     const persisted =
       after ??
@@ -583,14 +866,16 @@ const previewBatch = async (
               .where(eq(caseLawDecisions.id, sql`${persisted}::uuid`))
               .limit(1)
           ).at(0)?.id ?? null);
-    let row = await selectNext(tx, { source, after: cursorRow });
+    const selection = { source, targetSharedTextRuleVersions };
+    let row = await selectNext(tx, { ...selection, after: cursorRow });
     if (!row && after === null && cursorRow !== null) {
-      row = await selectNext(tx, { source, after: null });
+      row = await selectNext(tx, { ...selection, after: null });
     }
     if (row === null) {
       return { type: "empty" };
     }
     const utcDay = new Date(now()).toISOString().slice(0, 10);
+    await lockCaseLawReplayDailyBudget(tx, { sourceId: source.id, utcDay });
     const id = `${generationBatchId(source, row)}${BACKGROUND_REPLAY_PREVIEW_SUFFIX}`;
     const receipt = (
       await tx
@@ -600,6 +885,12 @@ const previewBatch = async (
         .for("update")
         .limit(1)
     ).at(0);
+    if (
+      receipt !== undefined &&
+      receipt.sharedTextRuleEpoch > targetSharedTextRuleEpoch
+    ) {
+      return { type: "waiting" };
+    }
     if (receipt?.retryAt && receipt.retryAt.getTime() > now()) {
       return { type: "waiting" };
     }
@@ -613,18 +904,7 @@ const previewBatch = async (
       baseMs: BACKGROUND_REPLAY_LIMITS.rowRetryBaseMs,
       maxMs: BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs,
     });
-    const usage =
-      (
-        await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(caseLawReplayDailyRows)
-          .where(
-            and(
-              eq(caseLawReplayDailyRows.sourceId, source.id),
-              eq(caseLawReplayDailyRows.budgetDay, utcDay),
-            ),
-          )
-      ).at(0)?.count ?? 0;
+    const usage = await readReplayDailyUsage(tx, source.id, utcDay);
     const charged =
       (
         await tx
@@ -653,6 +933,7 @@ const previewBatch = async (
         lastDecisionId: row.id,
         parserVersionFrom: row.parserVersion,
         parserVersionTo: source.currentParserVersion,
+        sharedTextRuleEpoch: targetSharedTextRuleEpoch,
         sourceRawS3Key: row.sourceRawS3Key,
         budgetDay: utcDay,
         status: "completed",
@@ -668,6 +949,7 @@ const previewBatch = async (
       .onConflictDoUpdate({
         target: caseLawReplayBatches.id,
         set: {
+          sharedTextRuleEpoch: targetSharedTextRuleEpoch,
           budgetDay: utcDay,
           failed: 1,
           attempts,
@@ -696,6 +978,7 @@ const previewBatch = async (
         decisionId: row.id,
         parserVersionFrom: row.parserVersion,
         targetParserVersion: source.currentParserVersion,
+        targetSharedTextRuleEpoch,
         sourceRawS3Key: row.sourceRawS3Key,
         claimReadmission: receipt?.readmissions ?? 0,
       },
@@ -727,18 +1010,7 @@ const admitDailyRow = async (
   if (charged) {
     return true;
   }
-  const usage =
-    (
-      await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(caseLawReplayDailyRows)
-        .where(
-          and(
-            eq(caseLawReplayDailyRows.sourceId, source.id),
-            eq(caseLawReplayDailyRows.budgetDay, utcDay),
-          ),
-        )
-    ).at(0)?.count ?? 0;
+  const usage = await readReplayDailyUsage(tx, source.id, utcDay);
   if (usage >= source.dailyBudget) {
     return false;
   }
@@ -760,11 +1032,20 @@ type PendingInTransactionOptions = {
   utcDay: string;
   now: number;
   cursor: string | null;
+  targetSharedTextRuleEpoch: number;
+  targetSharedTextRuleVersions: SharedTextRuleVersionVector;
 };
 
 const pendingInTransaction = async (
   tx: Transaction,
-  { source, utcDay, now, cursor }: PendingInTransactionOptions,
+  {
+    source,
+    utcDay,
+    now,
+    cursor,
+    targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
+  }: PendingInTransactionOptions,
 ) => {
   const row = await lockCaseLawReplayPendingBatch({
     tx,
@@ -791,16 +1072,28 @@ const pendingInTransaction = async (
               .where(eq(caseLawDecisions.id, sql`${cursor}::uuid`))
               .limit(1)
           ).at(0);
-    if (await selectNext(tx, { source, after: cursorRow?.id ?? null })) {
+    if (
+      await selectNext(tx, {
+        source,
+        after: cursorRow?.id ?? null,
+        targetSharedTextRuleVersions,
+      })
+    ) {
       return { type: "empty" } as const;
     }
   }
-  if (row.parserVersionTo > source.currentParserVersion) {
-    panic("Pending replay targets a newer parser; this worker must stop");
+  if (
+    row.parserVersionTo > source.currentParserVersion ||
+    row.sharedTextRuleEpoch > targetSharedTextRuleEpoch
+  ) {
+    panic(
+      "Pending replay targets a newer parser identity; this worker must stop",
+    );
   }
   const decision = await lockReplayDecisionInput(
     tx,
     reservationBatch(source, row),
+    { versions: targetSharedTextRuleVersions },
   );
   if (
     row.parserVersionTo < source.currentParserVersion ||
@@ -837,6 +1130,7 @@ const pendingInTransaction = async (
         .update(caseLawReplayBatches)
         .set({
           status: "reserved",
+          sharedTextRuleEpoch: targetSharedTextRuleEpoch,
           readmissions: row.readmissions + 1,
           attempts: 0,
           systemicFailures: 0,
@@ -862,6 +1156,29 @@ const pendingInTransaction = async (
         failureCode:
           row.failureCode ?? panic("Exhausted replay has no failure code"),
       },
+      createdAt: new Date(now),
+    });
+  } else if (row.sharedTextRuleEpoch < targetSharedTextRuleEpoch) {
+    // Keep this raw object's attempts and charges, and fence the older worker.
+    const epochWrite = replayWrite(caseLawReplayBatches, {
+      sharedTextRuleEpoch: targetSharedTextRuleEpoch,
+    });
+    const updated = (
+      await tx
+        .update(caseLawReplayBatches)
+        .set(epochWrite.set)
+        .where(and(eq(caseLawReplayBatches.id, row.id), epochWrite.setWhere))
+        .returning()
+    ).at(0);
+    if (updated === undefined) {
+      panic("The locked replay reservation disappeared during epoch advance");
+    }
+    reserved = updated;
+    await recordReplayMaintenanceAuditEvent(tx, {
+      sourceId: source.id,
+      action: "receipt-reserved",
+      resourceId: row.id,
+      details: { parserVersion: row.parserVersionTo, attempts: row.attempts },
       createdAt: new Date(now),
     });
   }
@@ -907,18 +1224,91 @@ type PendingBatchOptions = {
   utcDay: string;
 };
 
+const reserveRetainedEvidence = async (
+  tx: Transaction,
+  {
+    source,
+    utcDay,
+    now,
+    budgetAvailable,
+    versions,
+  }: PendingBatchOptions & {
+    now: number;
+    budgetAvailable: boolean;
+    versions: SharedTextRuleVersionVector;
+  },
+  phase: "any" | "reserved",
+): Promise<BackgroundReplayReservation> => {
+  if (source.retainedEvidence !== "enrolled") {
+    return { type: "empty" };
+  }
+  if (phase === "any" && budgetAvailable) {
+    const legacy = await backfillLegacyFailureEvidenceRefusals(tx, {
+      sourceId: source.id,
+      now,
+    });
+    if (legacy.checked !== 0) {
+      return { type: "advanced-rule-metadata" };
+    }
+  }
+  const reserved = await reserveFailureEvidenceRetry(tx, {
+    sourceId: source.id,
+    utcDay,
+    now,
+    budgetAvailable,
+    versions,
+    phase,
+  });
+  switch (reserved.type) {
+    case "reserved":
+      return { type: "reserved-evidence", reservation: reserved.reservation };
+    case "budget-exhausted":
+    case "empty":
+      return reserved;
+    default:
+      reserved satisfies never;
+      return panic("Unhandled retained evidence admission");
+  }
+};
+
 const pendingBatch = async (
-  { db, now }: ReplayStoreContext,
+  {
+    db,
+    now,
+    targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
+  }: ReplayStoreContext,
   { source, utcDay }: PendingBatchOptions,
 ) =>
   await withReplayTransaction(db, async (tx) => {
     const state = await lockCheckpoint(tx, source);
-    return await pendingInTransaction(tx, {
+    await lockCaseLawReplayDailyBudget(tx, { sourceId: source.id, utcDay });
+    const pending = await pendingInTransaction(tx, {
       source,
       utcDay,
       now: now(),
       cursor: state.cursor,
+      targetSharedTextRuleEpoch,
+      targetSharedTextRuleVersions,
     });
+    if (pending.type !== "empty" || source.retainedEvidence !== "enrolled") {
+      return pending;
+    }
+    const usage = await readReplayDailyUsage(tx, source.id, utcDay);
+    const resumed = await reserveRetainedEvidence(
+      tx,
+      {
+        source,
+        utcDay,
+        now: now(),
+        budgetAvailable: usage < source.dailyBudget,
+        versions: targetSharedTextRuleVersions,
+      },
+      "reserved",
+    );
+    return resumed.type === "budget-exhausted"
+      ? ({ type: "empty" } as const)
+      : resumed;
   });
 const loadGateState = async (
   { db }: ReplayStoreContext,
@@ -971,12 +1361,19 @@ type ReadmitReplayBatchOptions = {
   previous: typeof caseLawReplayBatches.$inferSelect;
   utcDay: string;
   now: () => number;
+  targetSharedTextRuleEpoch: number;
 };
 
 // The caller retains checkpoint, reservation and input locks through readmission.
 const readmitReplayBatch = async (
   tx: Transaction,
-  { source, previous, utcDay, now }: ReadmitReplayBatchOptions,
+  {
+    source,
+    previous,
+    utcDay,
+    now,
+    targetSharedTextRuleEpoch,
+  }: ReadmitReplayBatchOptions,
 ) => {
   const id = previous.id;
   if (previous.readmissions >= BACKGROUND_REPLAY_LIMITS.maxRowReadmissions) {
@@ -985,7 +1382,10 @@ const readmitReplayBatch = async (
       spec: TRANSITIONS.caseLawReplayBatches,
       id,
       moves: {
-        status: { from: ["completed", "superseded"], to: "retry-terminal" },
+        status: {
+          from: ["completed", "superseded", "blocked"],
+          to: "retry-terminal",
+        },
         attemptState: { from: [previous.attemptState], to: "idle" },
       },
       set: {
@@ -1032,11 +1432,12 @@ const readmitReplayBatch = async (
     spec: TRANSITIONS.caseLawReplayBatches,
     id,
     moves: {
-      status: { from: ["completed", "superseded"], to: "reserved" },
+      status: { from: ["completed", "superseded", "blocked"], to: "reserved" },
       attemptState: { from: [previous.attemptState], to: "idle" },
     },
     set: {
       outcome: null,
+      sharedTextRuleEpoch: targetSharedTextRuleEpoch,
       readmissions,
       attempts: 0,
       systemicFailures: 0,
@@ -1070,37 +1471,162 @@ const readmitReplayBatch = async (
     batch: {
       ...reservationBatch(source, previous),
       claimReadmission: readmissions,
+      targetSharedTextRuleEpoch,
     },
   } as const;
 };
 
+const sharedRuleMetadataRows = (
+  tx: Pick<Transaction, "select">,
+  sourceId: BackgroundReplaySource["id"],
+  target: SharedTextRuleVersionVector,
+) =>
+  tx
+    .select({
+      id: caseLawDecisions.id,
+      parserVersion: caseLawDecisions.parserVersion,
+      sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+    })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        eq(caseLawDecisions.sourceId, sourceId),
+        isNull(caseLawDecisions.redactedAt),
+        eq(
+          caseLawDecisions.corpusMirrorStatus,
+          CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+        ),
+        olderSharedTextRule("metadata-only", target),
+      ),
+    )
+    .orderBy(
+      asc(
+        storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
+      ),
+      asc(caseLawDecisions.id),
+    )
+    .limit(1);
+
+const advanceSharedRuleMetadata = async (
+  tx: Transaction,
+  {
+    source,
+    utcDay,
+    verdict,
+    now,
+    target,
+    budgetAvailable,
+  }: ReserveBatchOptions & {
+    now: number;
+    target: SharedTextRuleVersionVector;
+    budgetAvailable: boolean;
+  },
+): Promise<BackgroundReplayReservation> => {
+  const row = (await sharedRuleMetadataRows(tx, source.id, target)).at(0);
+  if (!row) {
+    return { type: "empty" };
+  }
+  if (!budgetAvailable) {
+    return { type: "budget-exhausted" };
+  }
+  await lockCaseLawDecisionRows({ tx, decisionIds: [row.id] });
+  const id = `${replayGeneration(source)}:${row.id}:rule-metadata`;
+  const completedAt = new Date(now);
+  const advanced = await advanceStoredSharedTextRuleMetadata(tx, {
+    decisionId: row.id,
+    sourceId: source.id,
+    receiptId: id,
+    completedAt,
+    target,
+  });
+  const updated = advanced.at(0);
+  if (!updated) {
+    return { type: "empty" };
+  }
+  const receipt = {
+    parserVersionFrom: updated.parserVersion,
+    sharedTextRuleEpoch: sharedTextRuleEpoch(target),
+    sourceRawS3Key: updated.sourceRawS3Key,
+    budgetDay: utcDay,
+    gateVerdict: verdict,
+    completedAt,
+  };
+  const receiptWrite = replayWrite(caseLawReplayBatches, {
+    parserVersionFrom: receipt.parserVersionFrom,
+    sharedTextRuleEpoch: receipt.sharedTextRuleEpoch,
+    sourceRawS3Key: receipt.sourceRawS3Key,
+    budgetDay: receipt.budgetDay,
+    gateVerdict: receipt.gateVerdict,
+    completedAt: receipt.completedAt,
+  });
+  await tx
+    .insert(caseLawReplayBatches)
+    .values({
+      ...receipt,
+      id,
+      sourceId: source.id,
+      firstDecisionId: row.id,
+      lastDecisionId: row.id,
+      parserVersionTo: source.currentParserVersion,
+      status: "completed",
+      attempted: 1,
+      outcome: REPLAY_ROW_OUTCOME.UNCHANGED,
+    })
+    .onConflictDoUpdate({
+      target: caseLawReplayBatches.id,
+      set: receiptWrite.set,
+      setWhere: receiptWrite.setWhere,
+    });
+  if (!(await admitDailyRow(tx, { source, batchId: id, utcDay }))) {
+    return panic(
+      "Shared-rule metadata work exceeded its granted replay budget",
+    );
+  }
+  await recordVerifiedProgress(tx, { sourceId: source.id, completedAt });
+  return { type: "advanced-rule-metadata" };
+};
+
 const reserveBatch = async (
-  { db, now }: ReplayStoreContext,
+  {
+    db,
+    now,
+    targetSharedTextRuleEpoch,
+    targetSharedTextRuleVersions,
+  }: ReplayStoreContext,
   { source, utcDay, verdict }: ReserveBatchOptions,
 ) =>
   await withReplayTransaction(db, async (tx) => {
     const state = await lockCheckpoint(tx, source);
+    await lockCaseLawReplayDailyBudget(tx, { sourceId: source.id, utcDay });
     const pending = await pendingInTransaction(tx, {
       source,
       utcDay,
       now: now(),
       cursor: state.cursor,
+      targetSharedTextRuleEpoch,
+      targetSharedTextRuleVersions,
     });
     if (pending.type !== "empty") {
       return pending;
     }
-    const usage =
-      (
-        await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(caseLawReplayDailyRows)
-          .where(
-            and(
-              eq(caseLawReplayDailyRows.sourceId, source.id),
-              eq(caseLawReplayDailyRows.budgetDay, utcDay),
-            ),
-          )
-      ).at(0)?.count ?? 0;
+    const usage = await readReplayDailyUsage(tx, source.id, utcDay);
+    const evidence = await reserveRetainedEvidence(
+      tx,
+      {
+        source,
+        utcDay,
+        now: now(),
+        budgetAvailable: usage < source.dailyBudget,
+        versions: targetSharedTextRuleVersions,
+      },
+      "any",
+    );
+    if (
+      !isReplayCrawlerKey(source.adapterKey) ||
+      (evidence.type !== "empty" && evidence.type !== "budget-exhausted")
+    ) {
+      return evidence;
+    }
     const after = state.cursor;
     // Cursor strings originate from branded database IDs, never external input.
     const cursorRow =
@@ -1113,12 +1639,26 @@ const reserveBatch = async (
               .where(eq(caseLawDecisions.id, sql`${after}::uuid`))
               .limit(1)
           ).at(0);
-    let row = await selectNext(tx, { source, after: cursorRow?.id ?? null });
+    const selection = { source, targetSharedTextRuleVersions };
+    let row = await selectNext(tx, {
+      ...selection,
+      after: cursorRow?.id ?? null,
+    });
     if (!row && after !== null) {
-      row = await selectNext(tx, { source, after: null });
+      row = await selectNext(tx, { ...selection, after: null });
     }
     if (!row) {
-      return { type: "empty" } as const;
+      if (targetSharedTextRuleEpoch === SHARED_TEXT_RULE_BASELINE_EPOCH) {
+        return { type: "empty" } as const;
+      }
+      return await advanceSharedRuleMetadata(tx, {
+        source,
+        utcDay,
+        verdict,
+        now: now(),
+        target: targetSharedTextRuleVersions,
+        budgetAvailable: usage < source.dailyBudget,
+      });
     }
     const id = generationBatchId(source, row);
     const previous = await lockCaseLawReplayBatch({
@@ -1127,10 +1667,20 @@ const reserveBatch = async (
       predicate: undefined,
     });
     if (previous !== undefined) {
+      if (previous.sharedTextRuleEpoch > targetSharedTextRuleEpoch) {
+        return panic(
+          "Replay reservation targets a newer shared text rule epoch",
+        );
+      }
       const batch = reservationBatch(source, previous);
-      const current = await lockReplayDecisionInput(tx, batch);
+      const current = await lockReplayDecisionInput(tx, batch, {
+        versions: targetSharedTextRuleVersions,
+        ...(previous.status === "blocked"
+          ? { rejectionEpoch: previous.sharedTextRuleEpoch }
+          : {}),
+      });
       if (
-        !canReadmitReplayBatch(previous) ||
+        !canReadmitReplayBatch(previous, targetSharedTextRuleEpoch) ||
         previous.sourceRawS3Key !== row.sourceRawS3Key ||
         current === undefined ||
         current.sourceRawS3Key !== row.sourceRawS3Key ||
@@ -1138,7 +1688,13 @@ const reserveBatch = async (
       ) {
         return { type: "empty" } as const;
       }
-      return await readmitReplayBatch(tx, { source, previous, utcDay, now });
+      return await readmitReplayBatch(tx, {
+        source,
+        previous,
+        utcDay,
+        now,
+        targetSharedTextRuleEpoch,
+      });
     }
     if (usage >= source.dailyBudget) {
       return { type: "budget-exhausted" } as const;
@@ -1154,6 +1710,7 @@ const reserveBatch = async (
           lastDecisionId: row.id,
           parserVersionFrom: row.parserVersion,
           parserVersionTo: source.currentParserVersion,
+          sharedTextRuleEpoch: targetSharedTextRuleEpoch,
           sourceRawS3Key: row.sourceRawS3Key,
           budgetDay: utcDay,
           status: "reserved",
@@ -1328,6 +1885,14 @@ const recordReplayBlockedReceipt = async (
   if (receipt.sourceRawS3Key === null || receipt.sourceRawS3Key === undefined) {
     return;
   }
+  const write = replayWrite(caseLawReplayBlocked, {
+    sourceRawS3Key: receipt.sourceRawS3Key,
+    parserVersionFrom: receipt.parserVersionFrom,
+    sharedTextRuleEpoch: receipt.sharedTextRuleEpoch,
+    outcome: receipt.outcome,
+    reason: receipt.reason,
+    detail: receipt.detail,
+  });
   await tx
     .insert(caseLawReplayBlocked)
     .values(receipt)
@@ -1336,13 +1901,15 @@ const recordReplayBlockedReceipt = async (
         caseLawReplayBlocked.decisionId,
         caseLawReplayBlocked.parserVersionTo,
       ],
-      set: {
-        sourceRawS3Key: receipt.sourceRawS3Key,
-        parserVersionFrom: receipt.parserVersionFrom,
-        outcome: receipt.outcome,
-        reason: receipt.reason,
-        detail: receipt.detail,
-      },
+      set: write.set,
+      setWhere:
+        and(
+          write.setWhere,
+          lte(
+            caseLawReplayBlocked.sharedTextRuleEpoch,
+            receipt.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH,
+          ),
+        ) ?? panic("A blocked replay receipt requires its epoch fence"),
     });
 };
 
@@ -1446,15 +2013,14 @@ const recordPreviewFailure = async (
 ): Promise<"retryable" | "failed"> =>
   await withReplayTransaction(db, async (tx) => {
     await lockCheckpoint(tx, batch.source);
-    const receipt =
-      (
-        await tx
-          .select()
-          .from(caseLawReplayBatches)
-          .where(eq(caseLawReplayBatches.id, batch.id))
-          .for("update")
-          .limit(1)
-      ).at(0) ?? panic("Preview failure has no reservation");
+    const receipt = await lockCaseLawReplayBatch({
+      tx,
+      id: batch.id,
+      predicate: replayReservationPredicate(batch),
+    });
+    if (receipt === undefined || receipt.failed === 0) {
+      return "retryable";
+    }
     // Admission spends an attempt before inspection; outages cannot spend
     // the row's bounded failure allowance.
     const attempts =
@@ -1483,7 +2049,7 @@ const recordPreviewFailure = async (
         gateVerdict: failure.verdict,
         completedAt: new Date(now()),
       })
-      .where(eq(caseLawReplayBatches.id, batch.id));
+      .where(replayReservationPredicate(batch));
     await recordReplayMaintenanceAuditEvent(tx, {
       sourceId: batch.source.id,
       action: "receipt-failed",
@@ -1607,6 +2173,7 @@ const recordFailure = async (
         sourceRawS3Key: batch.sourceRawS3Key,
         parserVersionFrom: batch.parserVersionFrom,
         parserVersionTo: batch.targetParserVersion,
+        sharedTextRuleEpoch: batch.targetSharedTextRuleEpoch,
         outcome: "changed",
         reason: null,
       });
@@ -1770,6 +2337,7 @@ export const completeReplayReceipt = async ({
     sourceRawS3Key: report.replayedSourceRawS3Key ?? null,
     parserVersionFrom: batch.parserVersionFrom,
     parserVersionTo: terminal.targetParserVersion,
+    sharedTextRuleEpoch: batch.targetSharedTextRuleEpoch,
     outcome: terminal.outcome,
     reason,
     detail: reason,
@@ -1960,20 +2528,32 @@ const advancePreview = async (
 ) =>
   await withReplayTransaction(db, async (tx) => {
     await lockCheckpoint(tx, batch.source);
-    await tx
+    const completedAt = new Date(now());
+    const completion = replayWrite(caseLawReplayBatches, {
+      failed: 0,
+      failureCode: null,
+      failureMessageClass: null,
+      outcome: null,
+      retryAt: null,
+      completedAt,
+    });
+    const updated = await tx
       .update(caseLawReplayBatches)
-      .set({
-        failed: 0,
-        failureCode: null,
-        failureMessageClass: null,
-        outcome: null,
-        retryAt: null,
-        completedAt: new Date(now()),
-      })
-      .where(eq(caseLawReplayBatches.id, batch.id));
+      .set(completion.set)
+      .where(
+        and(
+          completion.setWhere,
+          replayReservationPredicate(batch),
+          eq(caseLawReplayBatches.failed, 1),
+        ),
+      )
+      .returning({ id: caseLawReplayBatches.id });
+    if (updated.length === 0) {
+      return;
+    }
     await advancePreviewCursor(tx, {
       batch,
-      completedAt: new Date(now()),
+      completedAt,
       kind: "reviewed",
     });
   });
@@ -2003,7 +2583,7 @@ const resetDryRunCursor = async (
             caseLawReplayBatches.outcome,
             REPLAY_PREVIEW_FAILURE.RETRY_EXHAUSTED,
           ),
-          sql`${caseLawReplayBatches.id} LIKE ${`${escapeLike(`${source.id}:${source.currentParserVersion}:`)}%${escapeLike(BACKGROUND_REPLAY_PREVIEW_SUFFIX)}`}`,
+          sql`${caseLawReplayBatches.id} LIKE ${`${escapeLike(`${replayGeneration(source)}:`)}%${escapeLike(BACKGROUND_REPLAY_PREVIEW_SUFFIX)}`}`,
         ),
       );
     // explicit reset of owner-only dry-run progress
@@ -2064,6 +2644,47 @@ export const buildReplayRetirementQuery = (tx: Transaction, limit: number) => {
     .limit(limit);
 };
 
+const compactEvidenceCharges = async (
+  tx: Transaction,
+  cutoffDay: string,
+  limit: number,
+) => {
+  const charged = caseLawReplayEvidenceDailyRows;
+  const sourcePage = tx
+    .select({
+      sourceId: charged.sourceId,
+      budgetDay: charged.budgetDay,
+      claimId: charged.claimId,
+    })
+    .from(charged)
+    .where(
+      and(
+        eq(charged.sourceId, caseLawSources.id),
+        lt(charged.budgetDay, cutoffDay),
+      ),
+    )
+    .orderBy(asc(charged.budgetDay), asc(charged.claimId))
+    .limit(limit)
+    .as("old_evidence_charges");
+  const expired = tx
+    .select({
+      sourceId: sourcePage.sourceId,
+      budgetDay: sourcePage.budgetDay,
+      claimId: sourcePage.claimId,
+    })
+    .from(caseLawSources)
+    .innerJoinLateral(sourcePage, sql`true`)
+    .limit(limit);
+  return (
+    await tx
+      .delete(charged)
+      .where(
+        sql`(${charged.sourceId}, ${charged.budgetDay}, ${charged.claimId}) IN (${expired})`,
+      )
+      .returning({ id: charged.claimId })
+  ).length;
+};
+
 const compact = async ({ db, now }: ReplayStoreContext, limit: number) => {
   if (
     !Number.isSafeInteger(limit) ||
@@ -2081,12 +2702,15 @@ const compact = async ({ db, now }: ReplayStoreContext, limit: number) => {
         supersededAt: sql`coalesce(${caseLawReplayBatches.completedAt}, now())`,
       })
       .where(inArray(caseLawReplayBatches.id, stale));
-    const old = await buildCaseLawReplayCompactionQuery(tx, {
-      cutoff: new Date(
-        now() - BACKGROUND_REPLAY_LIMITS.receiptRetentionDays * DAY_IN_MS,
-      ),
+    const cutoff = new Date(
+      now() - BACKGROUND_REPLAY_LIMITS.receiptRetentionDays * DAY_IN_MS,
+    );
+    const old = await buildCaseLawReplayCompactionQuery(tx, { cutoff, limit });
+    const compactedEvidenceCharges = await compactEvidenceCharges(
+      tx,
+      cutoff.toISOString().slice(0, 10),
       limit,
-    });
+    );
     const auditPage = await tx
       .select({ id: caseLawReplayAuditEvents.id })
       .from(caseLawReplayAuditEvents)
@@ -2102,7 +2726,11 @@ const compact = async ({ db, now }: ReplayStoreContext, limit: number) => {
       )
       .limit(limit)
       .for("update");
-    if (old.length === 0 && auditPage.length === 0) {
+    if (
+      old.length === 0 &&
+      auditPage.length === 0 &&
+      compactedEvidenceCharges === 0
+    ) {
       return 0;
     }
     if (auditPage.length > 0) {
@@ -2120,6 +2748,7 @@ const compact = async ({ db, now }: ReplayStoreContext, limit: number) => {
         details: {
           compactedReceipts: 0,
           compactedAuditEvents: auditPage.length,
+          compactedEvidenceCharges,
         },
         createdAt: new Date(now()),
       });
@@ -2143,6 +2772,7 @@ const compact = async ({ db, now }: ReplayStoreContext, limit: number) => {
       details: {
         compactedReceipts: compacted,
         compactedAuditEvents: auditPage.length,
+        compactedEvidenceCharges,
       },
       createdAt: new Date(now()),
     });
@@ -2232,6 +2862,7 @@ const recordTick = async (
 export const createBackgroundReplayStore = ({
   db,
   now,
+  targetSharedTextRuleVersions = SHARED_TEXT_RULE_CURRENT_VERSIONS,
   enrolment = REPLAY_ENROLMENT,
   onLag,
   beforeCheckpoint,
@@ -2244,6 +2875,10 @@ export const createBackgroundReplayStore = ({
   const context = {
     db,
     now,
+    targetSharedTextRuleEpoch: sharedTextRuleEpoch(
+      targetSharedTextRuleVersions,
+    ),
+    targetSharedTextRuleVersions,
     enrolment,
     onLag,
     beforeCheckpoint,
@@ -2302,6 +2937,40 @@ export const createBackgroundReplayStore = ({
       utcDay: string,
       verdict: Verdict,
     ) => await reserveBatch(context, { source, utcDay, verdict }),
+    pickUpFailureEvidence: async (
+      source: BackgroundReplaySource,
+      reservation: FailureEvidenceReservation,
+      beforeDispatch: () => Promise<FailureEvidenceDispatchStop | null>,
+    ) =>
+      await withReplayTransaction(db, async (tx) => {
+        if (
+          source.id !== reservation.sourceId ||
+          source.mode !== "enrolled" ||
+          source.retainedEvidence !== "enrolled"
+        ) {
+          return panic("Retained evidence pickup requires the reserved source");
+        }
+        await lockCheckpoint(tx, source);
+        return await pickUpFailureEvidenceRetry(tx, {
+          reservation,
+          now,
+          versions: targetSharedTextRuleVersions,
+          beforeDispatch,
+        });
+      }),
+    settleFailureEvidence: async (
+      claim: FailureEvidenceClaim,
+      settlement: FailureEvidenceSettlement,
+    ) =>
+      await withReplayTransaction(
+        db,
+        async (tx) =>
+          await settleFailureEvidenceRetry(tx, {
+            claim,
+            settlement,
+            now: now(),
+          }),
+      ),
     completeBatch: async (
       batch: BackgroundReplayBatch,
       options: Omit<CompleteBatchOptions, "batch">,

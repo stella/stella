@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { extractNssPublisherMetadata } from "@stll/case-law-adapters/cz-nss-publisher-metadata";
+import { CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-nss.metadata-urls";
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
@@ -14,9 +16,6 @@ import { assertProperty } from "@stll/property-testing";
 
 import { czNssAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
 import { czNssFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
-
-import { extractNssPublisherMetadata } from "./cz-nss-publisher-metadata";
-import { CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA } from "./cz-nss.metadata-urls";
 
 const capture = async (id: number) =>
   new TextDecoder().decode(
