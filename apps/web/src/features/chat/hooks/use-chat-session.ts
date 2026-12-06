@@ -36,6 +36,7 @@ import {
   chatSendIntent,
   type ChatThreadSendState,
 } from "@stll/api-contract/chat-send-intent";
+import type { OlderPageAuthors } from "@stll/api-contract/chat-thread-seat";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { sleep } from "@stll/concurrency/sleep";
 import type { HandlerExceptionScope } from "@stll/errors";
@@ -115,7 +116,6 @@ import type {
   UserMessageEditOutcome,
 } from "@/components/chat/user-message-edit.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
-import type { OlderPageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
 import { queryView } from "@/lib/query-view.logic";
 import "@/components/chat/create-document-draft-inspector";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";

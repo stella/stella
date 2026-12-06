@@ -1,5 +1,10 @@
+export type IdleScheduler = Pick<
+  Window,
+  "requestIdleCallback" | "cancelIdleCallback" | "setTimeout" | "clearTimeout"
+>;
+
 type ScheduleIdleOptions = IdleRequestOptions & {
-  browser?: Window;
+  browser?: IdleScheduler;
 };
 
 /** Schedule background work even in browsers without the idle callback API. */

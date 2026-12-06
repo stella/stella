@@ -1,0 +1,7 @@
+{
+  "add-column": "A nullable column without a default is a catalog-only change to ai_execution_records under the migration's one-second lock timeout.",
+  "add-foreign-key": "Every existing row has a null agent_skill_proposal_id, so the new foreign key validates no references and takes only brief locks on ai_execution_records and agent_skill_proposals.",
+  "add-constraint": "Every existing row has a null agent_skill_proposal_id, so the check holds for all of them; ai_execution_records holds metadata rows only.",
+  "create-index": "ai_execution_records is small metadata and its sweep index is rebuilt in the same transaction; the build stays within the migration's five-second statement timeout.",
+  "drop-index": "The sweep's partial index is replaced in the same transaction to also cover the new link; ai_execution_records holds metadata rows only, so the brief exclusive lock waits at most the one-second lock timeout."
+}

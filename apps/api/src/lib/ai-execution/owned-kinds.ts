@@ -18,6 +18,11 @@ export const OWNED_COMPLETION_KINDS = [
   "email.ask",
   "email.draft-reply",
   "email.summarize",
+  "skills.draft-from-chat",
+  "skills.generate-draft",
+  "skills.propose-from-comments",
+  "skills.rewrite-resource",
+  "skills.suggest-improvements",
 ] as const satisfies readonly ActionKind[];
 
 /**

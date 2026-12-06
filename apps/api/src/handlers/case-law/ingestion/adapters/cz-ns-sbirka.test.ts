@@ -33,6 +33,7 @@ import {
   czNsSbirkaSliceUrl,
   encodeCzNsSbirkaCursor,
   readCzNsSbirkaArchivePage,
+  readCzNsSbirkaEntry,
   readCzNsSbirkaSitemap,
   readCzNsSbirkaSitemapIndex,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
@@ -44,6 +45,8 @@ import {
 } from "@/api/lib/legal-search/cz-ns-collection-entry";
 import { isRecord } from "@/api/lib/type-guards";
 import {
+  CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE,
+  CZ_NS_SBIRKA_RECORDINGS,
   czNsSbirkaRecordedPage,
   type CzNsSbirkaRecording,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
@@ -584,6 +587,103 @@ describe("the sitemap walk", () => {
         page.value.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
     ).toEqual(["101"]);
   });
+
+  test("one unreadable entry leaves the others readable, including a heading without a table", async () => {
+    const served = stubSite({
+      sitemaps: [sitemapXml(entries(100, 3))],
+      detail: (postId) => {
+        if (postId === "100") {
+          return new Response(
+            "<html><body><h1>Przerwa techniczna</h1></body></html>",
+          );
+        }
+        // A unit fixture for the base parser's heading-only acceptance.
+        return new Response(
+          postId === "101"
+            ? CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE
+            : czNsSbirkaRecordedPage("9586"),
+        );
+      },
+    });
+    const page = (await czNsSbirkaFetchPage(null)).unwrap();
+    expect(page.unreadItems).toMatchObject([
+      {
+        listing: { sourceDocumentId: "100", isListingOnly: true },
+        outcome: { type: "unavailable" },
+      },
+    ]);
+    expect(
+      page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
+    ).toEqual(["101", "102"]);
+    expect(detailRequests(served)).toHaveLength(3);
+  });
+
+  test("an unkeyable entry is a failed read instead of a counted omission", async () => {
+    testFetchState.set(
+      asFetchMock(async () => new Response(czNsSbirkaRecordedPage("9586"))),
+    );
+    const read = await readCzNsSbirkaEntry("invalid", "held-cursor", undefined);
+    expect(read.isErr() && read.error).toMatchObject({
+      stopKind: "adapter_error",
+      cursor: "held-cursor",
+      message: "Collection listing invalid could not be keyed",
+    });
+  });
+
+  test.each(CZ_NS_SBIRKA_RECORDINGS)(
+    "recorded entry %s passes the detail reader with its original fingerprint",
+    async (postId) => {
+      const body = czNsSbirkaRecordedPage(postId);
+      testFetchState.set(asFetchMock(async () => new Response(body)));
+      const read = (
+        await readCzNsSbirkaEntry(postId, null, undefined)
+      ).unwrap();
+      const parsedRecording =
+        buildCzNsSbirkaDecision({ postId, detailHtml: body }) ??
+        panic("Expected the captured collection entry");
+      expect(read).toEqual({ type: "built", decision: parsedRecording });
+    },
+  );
+
+  test.each(["verified challenge header", "document refusal"] as const)(
+    "reconciles an entry with %s without requesting its suffix",
+    async (response) => {
+      const served = stubSite({
+        sitemaps: [sitemapXml(entries(100, 2))],
+        detail: () =>
+          response === "verified challenge header"
+            ? new Response(null, { headers: { "cf-mitigated": "challenge" } })
+            : new Response(null, { status: 403 }),
+      });
+      const page = (await czNsSbirkaFetchPage(null)).unwrap();
+      expect(page.decisions).toEqual([]);
+      expect(page.itemBuildFailures).toEqual({
+        type: "item_build_failed",
+        count: 0,
+      });
+      expect(page.unreadItems).toMatchObject([
+        {
+          listing: { sourceDocumentId: "100", isListingOnly: true },
+          outcome:
+            response === "verified challenge header"
+              ? {
+                  type: "unavailable",
+                  cause: {
+                    kind: "thrown",
+                    error: { stopKind: "publisher_refusal" },
+                  },
+                }
+              : { type: "refused", scope: "document", status: 403 },
+        },
+      ]);
+      expect(detailRequests(served).map(({ url }) => url)).toEqual([
+        czNsSbirkaEntryUrl("100"),
+      ]);
+      expect(JSON.parse(page.nextCursor ?? "")).toMatchObject({
+        after: { postId: "100" },
+      });
+    },
+  );
 
   test("a page that could not be read fails the cycle, cursor untouched", async () => {
     const served = stubSite({

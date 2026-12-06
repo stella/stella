@@ -1,10 +1,17 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
+import { FOLIO_COLLAB_RECORD_REFUSAL } from "@stll/api-contract/folio-collab";
+import { createTestState } from "@stll/test-state";
+
 import { env } from "@/api/env";
 import { folioCollabRoute } from "@/api/handlers/folio-collab/routes";
 import { createHttpApp } from "@/api/http/app";
+import { FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES } from "@/api/lib/entity-versions/folio-collab-room-records";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import { folioCollabBudget } from "@/api/lib/rate-limit/dedicated-budgets";
 import { serveForTest } from "@/api/tests/helpers/test-server";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // The folio-collab room endpoints authorize themselves from either a
 // caller-supplied room credential or a deployment service credential. Their route schemas
@@ -18,7 +25,12 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 // address, and the budget's own refusal is the rate-limit tests' subject.
 const app = serveForTest(
   createHttpApp({
-    routes: folioCollabRoute.map((entry) => ({ ...entry, middleware: [] })),
+    routes: folioCollabRoute.map((entry) => ({
+      ...entry,
+      middleware: entry.middleware.filter(
+        (stage) => stage !== folioCollabBudget,
+      ),
+    })),
     middleware: [errorBoundary],
   }),
 );
@@ -57,6 +69,23 @@ const serviceAuthFailure =
         status: 401 as const,
       };
 
+test("the append route checks the bearer before refusing an empty batch", async () => {
+  const path = "/folio-collab-rooms/records/append";
+  const body = { roomId: VALID_UUID, term: 1, fromSeq: 0, records: [] };
+  await expectAuthShapedFailure(jsonRequest(path, body), serviceAuthFailure);
+
+  const token = Bun.randomUUIDv7();
+  testState.setConfig("STELLA_COLLAB_SERVICE_TOKEN", token);
+  const request = jsonRequest(path, body);
+  request.headers.set("authorization", `Bearer ${token}`);
+  const response = await app.fetch(request);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    code: FOLIO_COLLAB_RECORD_REFUSAL.emptyBatch,
+    hint: "Skip the append when there are no records, or send a nonempty batch.",
+  });
+});
+
 const credentialPaths = [
   {
     expected: { body: NOT_FOUND_BODY, status: 404 as const },
@@ -82,7 +111,27 @@ const credentialPaths = [
     expected: serviceAuthFailure,
     path: "/folio-collab-rooms/snapshot/store",
   },
+  {
+    expected: serviceAuthFailure,
+    path: "/folio-collab-rooms/records/take-over",
+  },
+  {
+    expected: serviceAuthFailure,
+    path: "/folio-collab-rooms/records/append",
+  },
 ];
+
+test("room record requests are rejected at the byte limit before decoding", async () => {
+  const response = await app.fetch(
+    new Request("http://localhost/folio-collab-rooms/records/append", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{".repeat(FOLIO_COLLAB_RECORDS_MAX_REQUEST_BYTES + 1),
+    }),
+  );
+  expect(response.status).toBe(413);
+  expect(await response.json()).toMatchObject({ code: "request_too_large" });
+});
 
 describe("folio-collab probes with malformed bodies never see validation errors", () => {
   test.each(credentialPaths)(

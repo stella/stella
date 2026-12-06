@@ -3,9 +3,11 @@ import { and, asc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
 import { classifyFailure } from "@stll/errors";
 
 import { abortableTx } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { agentSkillProposals, agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { aiRevisionSchema } from "@/api/handlers/skills/proposals/from-comments/create";
@@ -20,6 +22,14 @@ import { checkSkillPackage } from "@/api/lib/agent-skills/skill-package-check";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
+import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
 import {
   generateArtefact,
   readUnsourcedArtefact,
@@ -36,6 +46,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import { requireTanStackAIAvailableForTask } from "@/api/lib/tanstack-ai-models";
 
@@ -93,113 +104,162 @@ const config = {
   },
 } satisfies HandlerConfig;
 
-const suggestSkillImprovements = createSafeRootHandler(
-  config,
-  async function* ({
-    body,
-    managedAIResidency,
-    modelAdmission,
-    orgAIConfig,
-    orgAIConfigStatus,
-    params,
-    promptCachingEnabled,
-    recordAuditEvent,
-    safeDb,
-    session,
-    user,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
-    yield* requireTanStackAIAvailableForTask({
-      dataClass: "customer",
-      configStatus: orgAIConfigStatus,
-      orgConfig: orgAIConfig,
-      task: "short-text",
-    });
+/** Where a proposal is written: the member's computer or the cloud. */
+type ProposalCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps &
+  Partial<Pick<CustomerObjectDeps, "generateObject">>;
 
-    const sourceResult = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const skill = await loadVisibleSkill(tx, {
-          skillId: params.skillId,
-          organizationId: session.activeOrganizationId,
-        });
-        const editableOrigin = requireEditableSkillOrigin(skill.origin);
-        if (Result.isError(editableOrigin)) {
-          return Result.err(editableOrigin.error);
-        }
-        await lockSkillForAnchor(tx, params.skillId);
-        const revision = await loadLatestSkillRevision(tx, {
-          skillId: params.skillId,
-          organizationId: session.activeOrganizationId,
-        });
-        if (!revision) {
-          return panic("agent skill has no revision");
-        }
-        const resourcesPage = await readCursorPage(
-          tx
-            .select({
-              content: agentSkillResources.content,
-              path: agentSkillResources.path,
-            })
-            .from(agentSkillResources)
-            .where(
-              and(
-                eq(agentSkillResources.skillId, params.skillId),
-                eq(
-                  agentSkillResources.organizationId,
-                  session.activeOrganizationId,
-                ),
-              ),
-            )
-            .orderBy(asc(agentSkillResources.path)),
-          {
-            limit: LIMITS.agentSkillResourcesPerSkill,
-            cursorForItem: (row) => row.path,
-          },
-        );
-        const resources = resourcesPage.items;
-        return Result.ok({ resources, revision });
-      }),
-    );
-    if (Result.isError(sourceResult)) {
-      return Result.err(sourceResult.error);
-    }
-    const source = sourceResult.value;
-    const packageCheck = checkSkillPackage({
-      resources: source.resources.map((entry) => ({
-        content: entry.content,
-        path: entry.path,
-        type: "text" as const,
-      })),
-      skillMd: source.revision.body,
-    });
+/**
+ * The revision as an unsourced artefact, written where the owner sends it,
+ * and where that was.
+ */
+const generateOwnedRevision = async (
+  options: Parameters<
+    typeof generateCustomerObject<typeof aiRevisionSchema>
+  >[0],
+  completion: ReturnType<ProposalCompletionDeps>,
+) => {
+  const ran: { execution: AIExecutionRecord | null } = { execution: null };
+  const artefact = await generateArtefact({
+    generator: GENERATOR,
+    sources: { decisionIds: [], inputs: [] },
+    generate: async () => {
+      const answered = await generateCustomerObject(options, {
+        generateObject: async (cloud) =>
+          await generateTanStackObjectForTask(cloud),
+        ...completion,
+      });
+      ran.execution = answered.execution;
+      return answered.object;
+    },
+  });
+  return { artefact, execution: ran.execution };
+};
 
-    const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-      dataClass: "customer",
-      usageMetering: {
-        actionType: "chat",
-        organizationId: session.activeOrganizationId,
-        safeDb,
-        serviceTier: "flex",
-        userId: user.id,
-        workspaceId: null,
-      },
-      feature: "skills.suggest_improvements",
-      modelTask: "short-text",
+/** The refusal when no usable proposal came back. */
+const suggestionUnavailable = (cause: unknown) =>
+  classifyFailure(
+    new HandlerError({
+      status: 502,
+      code: AI_FAILURE_CODES.provider_unavailable,
+      message: "Could not suggest improvements. Please try again.",
+      cause,
+    }),
+    "upstream_unavailable",
+  );
+
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createSuggestSkillImprovements = (
+  completionDeps: ProposalCompletionDeps = customerCompletionDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      body,
+      managedAIResidency,
+      modelAdmission,
       orgAIConfig,
-      modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-      properties: { organization_id: session.activeOrganizationId },
-      traceId: Bun.randomUUIDv7(),
-    });
+      orgAIConfigStatus,
+      params,
+      promptCachingEnabled,
+      recordAuditEvent,
+      safeDb,
+      session,
+      user,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
+      yield* requireTanStackAIAvailableForTask({
+        dataClass: "customer",
+        configStatus: orgAIConfigStatus,
+        orgConfig: orgAIConfig,
+        task: "short-text",
+      });
 
-    const generation = await Result.tryPromise({
-      try: async () =>
-        await generateArtefact({
-          generator: GENERATOR,
-          sources: { decisionIds: [], inputs: [] },
-          generate: async () =>
-            await generateTanStackObjectForTask({
+      const sourceResult = yield* Result.await(
+        abortableTx(safeDb, async (tx) => {
+          const skill = await loadVisibleSkill(tx, {
+            skillId: params.skillId,
+            organizationId: session.activeOrganizationId,
+          });
+          const editableOrigin = requireEditableSkillOrigin(skill.origin);
+          if (Result.isError(editableOrigin)) {
+            return Result.err(editableOrigin.error);
+          }
+          await lockSkillForAnchor(tx, params.skillId);
+          const revision = await loadLatestSkillRevision(tx, {
+            skillId: params.skillId,
+            organizationId: session.activeOrganizationId,
+          });
+          if (!revision) {
+            return panic("agent skill has no revision");
+          }
+          const resourcesPage = await readCursorPage(
+            tx
+              .select({
+                content: agentSkillResources.content,
+                path: agentSkillResources.path,
+              })
+              .from(agentSkillResources)
+              .where(
+                and(
+                  eq(agentSkillResources.skillId, params.skillId),
+                  eq(
+                    agentSkillResources.organizationId,
+                    session.activeOrganizationId,
+                  ),
+                ),
+              )
+              .orderBy(asc(agentSkillResources.path)),
+            {
+              limit: LIMITS.agentSkillResourcesPerSkill,
+              cursorForItem: (row) => row.path,
+            },
+          );
+          const resources = resourcesPage.items;
+          return Result.ok({ resources, revision });
+        }),
+      );
+      if (Result.isError(sourceResult)) {
+        return Result.err(sourceResult.error);
+      }
+      const source = sourceResult.value;
+      const packageCheck = checkSkillPackage({
+        resources: source.resources.map((entry) => ({
+          content: entry.content,
+          path: entry.path,
+          type: "text" as const,
+        })),
+        skillMd: source.revision.body,
+      });
+
+      const aiAnalytics = createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        usageMetering: {
+          actionType: "chat",
+          organizationId: session.activeOrganizationId,
+          safeDb,
+          serviceTier: "flex",
+          userId: user.id,
+          workspaceId: null,
+        },
+        feature: "skills.suggest_improvements",
+        modelTask: "short-text",
+        orgAIConfig,
+        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+        properties: { organization_id: session.activeOrganizationId },
+        traceId: Bun.randomUUIDv7(),
+      });
+
+      const generation = await Result.tryPromise({
+        try: async () =>
+          await generateOwnedRevision(
+            {
               userId: user.id,
               dataClass: "customer",
               admission: configuredModelAdmission({ modelAdmission }),
@@ -225,83 +285,80 @@ const suggestSkillImprovements = createSafeRootHandler(
                 missingReferences: packageCheck.missingReferences,
                 resourcePaths: source.resources.map((r) => r.path),
               }),
-            }),
-        }),
-      catch: (cause) => {
-        aiAnalytics.captureError(cause);
-        return classifyFailure(
-          new HandlerError({
-            status: 502,
-            code: AI_FAILURE_CODES.provider_unavailable,
-            message: "Could not suggest improvements. Please try again.",
-            cause,
-          }),
-          "upstream_unavailable",
-        );
-      },
-    });
-    if (Result.isError(generation)) {
-      return Result.err(generation.error);
-    }
-    if (Result.isError(generation.value)) {
-      return Result.err(
-        classifyFailure(
-          new HandlerError({
-            status: 502,
-            code: AI_FAILURE_CODES.provider_unavailable,
-            message: "Could not suggest improvements. Please try again.",
-            cause: generation.value.error,
-          }),
-          "upstream_unavailable",
-        ),
-      );
-    }
-    const generated = readUnsourcedArtefact(generation.value.value);
+            },
+            completionDeps(safeDb),
+          ),
+        catch: (cause) => {
+          aiAnalytics.captureError(cause);
+          return suggestionUnavailable(cause);
+        },
+      });
+      if (Result.isError(generation)) {
+        return Result.err(generation.error);
+      }
+      const { artefact, execution: ranOn } = generation.value;
+      if (Result.isError(artefact)) {
+        return Result.err(suggestionUnavailable(artefact.error));
+      }
+      if (ranOn === null) {
+        return panic("A generated proposal has no execution record");
+      }
+      const generated = readUnsourcedArtefact(artefact.value);
 
-    const validated = validateSuggestedMarkdown({
-      original: source.revision.body,
-      raw: generated.markdown,
-    });
-    if (Result.isError(validated)) {
-      return Result.err(validated.error);
-    }
-    const markdown = validated.value;
-    const summary = buildSummary(generated.summary);
+      const validated = validateSuggestedMarkdown({
+        original: source.revision.body,
+        raw: generated.markdown,
+      });
+      if (Result.isError(validated)) {
+        return Result.err(validated.error);
+      }
+      const markdown = validated.value;
+      const summary = buildSummary(generated.summary);
 
-    const created = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const [row] = await tx
-          .insert(agentSkillProposals)
-          .values({
+      const created = yield* Result.await(
+        abortableTx(safeDb, async (tx) => {
+          const [row] = await tx
+            .insert(agentSkillProposals)
+            .values({
+              organizationId: session.activeOrganizationId,
+              skillId: params.skillId,
+              baseRevisionId: source.revision.id,
+              body: markdown,
+              summary,
+              status: "draft",
+              authorId: user.id,
+            })
+            .returning({ id: agentSkillProposals.id });
+          if (!row) {
+            return panic("insert into agent_skill_proposals returned no row");
+          }
+          // The proposal keeps where it was written.
+          await recordAIExecution(tx, {
             organizationId: session.activeOrganizationId,
-            skillId: params.skillId,
-            baseRevisionId: source.revision.id,
-            body: markdown,
-            summary,
-            status: "draft",
-            authorId: user.id,
-          })
-          .returning({ id: agentSkillProposals.id });
-        if (!row) {
-          return panic("insert into agent_skill_proposals returned no row");
-        }
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
-          resourceId: row.id,
-          changes: { status: { old: null, new: "draft" } },
-          metadata: {
-            skillId: params.skillId,
-            source: "suggest_improvements",
-          },
-        });
-        return row;
-      }),
-    );
+            subject: { type: "skill_proposal", id: row.id, workspaceId: null },
+            record: ranOn,
+          });
+          await recordAuditEvent(tx, {
+            action: AUDIT_ACTION.CREATE,
+            resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+            resourceId: row.id,
+            changes: { status: { old: null, new: "draft" } },
+            metadata: {
+              skillId: params.skillId,
+              source: "suggest_improvements",
+            },
+          });
+          return row;
+        }),
+      );
 
-    return Result.ok({ id: created.id, summary });
-  },
-);
+      return Result.ok({
+        id: created.id,
+        summary,
+        ranOn: ranOnOf(ranOn),
+      } satisfies OwnedResult<{ id: typeof created.id; summary: string }>);
+    },
+  );
 
 const validateSuggestedMarkdown = ({
   original,
@@ -402,4 +459,4 @@ const buildPrompt = ({
   return sections.join("\n\n");
 };
 
-export default suggestSkillImprovements;
+export default createSuggestSkillImprovements();

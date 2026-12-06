@@ -140,6 +140,9 @@ export const openScannedDocxReviewer = async (
   options?: Parameters<typeof FolioDocxReviewer.fromBuffer>[1],
 ) => await FolioDocxReviewer.fromBuffer(file.bytes, options);
 
+export const openScannedRoomBase = async (file: ScannedFile) =>
+  await FolioDocxReviewer.openRoomBase(file.bytes);
+
 /** The document with every tracked change accepted or rejected. */
 export const resolveScannedTrackedChanges = async (
   file: ScannedFile,

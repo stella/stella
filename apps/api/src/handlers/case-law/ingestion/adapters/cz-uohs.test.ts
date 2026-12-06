@@ -1360,6 +1360,36 @@ describe("the export as the office serves it", () => {
     ]);
   });
 
+  test("a cached listing with a document stand-in records a failed request and keeps the item unread", async () => {
+    const record = await recordOf("24613");
+    const rows = Array.from({ length: CZ_UOHS_PAGE_SIZE + 1 }, (_, index) => ({
+      ...record,
+      iri: record.iri.replace(
+        "detail-24613.html",
+        () => `detail-${index + 1}.html`,
+      ),
+      ...(index < CZ_UOHS_PAGE_SIZE ? { dokument: [] } : {}),
+    }));
+    serve(
+      () => rows,
+      new TextEncoder().encode(
+        "<html><body>Temporarily unavailable</body></html>",
+      ),
+    );
+    const first = await walk(null);
+    expect(first.publisherRequest).toBe(PUBLISHER_REQUEST.ANSWERED);
+    const cached = await walk(first.nextCursor);
+    expect(cached.publisherRequest).toBe(PUBLISHER_REQUEST.FAILED);
+    expect(cached.decisions).toEqual([]);
+    expect(cached.unreadItems).toHaveLength(1);
+    expect(cached.completeListingCount).toBeUndefined();
+    expect(requested).toEqual([
+      "https://uohs.gov.cz/opendata/rozhodnuti.jsonld",
+      record.dokument.at(0)?.url ??
+        panic("Expected the recorded document address"),
+    ]);
+  });
+
   test("a version 1 cursor fetches no document: the listing's highest detail number becomes the frontier", async () => {
     const all = await excerpt();
     const publishedLater = new Set(["24613"]);
