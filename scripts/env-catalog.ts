@@ -1490,6 +1490,23 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "SSR",
 ]);
 
+export type DependencyEnvReader = {
+  readonly package: string;
+  readonly version: string;
+  /** Relative to the installed package root. */
+  readonly file: string;
+};
+
+/**
+ * Schema keys no stella source reads because an installed dependency reads
+ * them from `process.env` by name. `env:check` verifies each citation against
+ * this checkout's install and bun.lock.
+ */
+export const DEPENDENCY_ENV_READERS = {} as const satisfies Record<
+  string,
+  DependencyEnvReader
+>;
+
 export const DEPLOYMENT_ENV_KEYS = new Set([
   "BUILDPLATFORM",
   "GOTENBERG_API_BASIC_AUTH_PASSWORD",

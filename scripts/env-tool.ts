@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -39,12 +40,15 @@ import {
   type Function as SyntaxFunction,
   type Node,
   parseSource,
+  staticPropertyName,
   walk,
 } from "../packages/scripts/src/syntax-tree.ts";
 import {
   AMBIENT_ENV_KEYS,
   API_ENV_SCHEMA,
   COLLAB_ENV_SCHEMA,
+  DEPENDENCY_ENV_READERS,
+  type DependencyEnvReader,
   DEPLOYMENT_ENV_KEYS,
   ENV_CATALOG,
   ENV_CREDENTIAL_KIND,
@@ -836,6 +840,199 @@ export const findEnvUsages = (file: string, text: string): EnvUsage[] => {
   return usages;
 };
 
+const isDeclaredKey = (node: Node, parent: Node | undefined) => {
+  if (parent === undefined) {
+    return false;
+  }
+  if (
+    parent.type === "Property" ||
+    parent.type === "TSPropertySignature" ||
+    parent.type === "PropertyDefinition" ||
+    parent.type === "MethodDefinition"
+  ) {
+    return parent.key === node;
+  }
+  return parent.type === "TSLiteralType";
+};
+
+// Rust reads a name through `env::var`, `option_env!` or a constant a helper
+// passes on; each spells it as a string literal.
+const RUST_ENV_NAME_LITERAL_PATTERN = /"([A-Z][A-Z0-9_]*)"/gu;
+
+/**
+ * Catalog names a source reads: a property access, a destructured entry, or a
+ * string naming the key for a lookup. A schema or type declaring the key, a
+ * literal type and a comment declare it without reading it.
+ */
+export const findEnvNameReads = (
+  file: string,
+  text: string,
+  names: ReadonlySet<string>,
+): ReadonlySet<string> => {
+  const reads = new Set<string>();
+  if (!SCRIPT_FILE_PATTERN.test(file)) {
+    const named = file.endsWith(".rs")
+      ? [...text.matchAll(RUST_ENV_NAME_LITERAL_PATTERN)].map((match) =>
+          match.at(1),
+        )
+      : findEnvUsages(file, text).map(({ name }) => name);
+    for (const name of named) {
+      if (name !== undefined && names.has(name)) {
+        reads.add(name);
+      }
+    }
+    return reads;
+  }
+  if (![...names].some((name) => text.includes(name))) {
+    return reads;
+  }
+  const read = (name: string | null | undefined) => {
+    if (name && names.has(name)) {
+      reads.add(name);
+    }
+  };
+  walk(parseSource(file, text).program, (node, ancestors) => {
+    if (
+      node.type === "MemberExpression" &&
+      !node.computed &&
+      node.property.type === "Identifier"
+    ) {
+      read(node.property.name);
+    } else if (node.type === "ObjectPattern") {
+      for (const property of node.properties) {
+        if (property.type === "Property") {
+          read(staticPropertyName(property));
+        }
+      }
+    } else if (
+      node.type === "Literal" &&
+      typeof node.value === "string" &&
+      !isDeclaredKey(node, ancestors.at(-1))
+    ) {
+      read(node.value);
+    } else if (
+      node.type === "TemplateLiteral" &&
+      node.expressions.length === 0 &&
+      !isDeclaredKey(node, ancestors.at(-1))
+    ) {
+      read(node.quasis.at(0)?.value.cooked);
+    }
+  });
+  return reads;
+};
+
+const ENV_READER_TEST_PATTERN =
+  /(?:^|\/)(?:__mocks__|__tests__|e2e|fixtures|tests?)\/|\.(?:bench|scenario|spec|test)\.[^/]+$/u;
+
+/** Tooling that declares, documents or generates the catalog rather than reading it. */
+const ENV_READER_IGNORE_FILES = new Set([
+  "docker-compose.selfhost.yml",
+  "packages/runtime-mode/src/secret-examples.generated.ts",
+  "scripts/env-catalog.ts",
+  "scripts/env-tool.ts",
+]);
+
+const isEnvReaderSource = (file: string) =>
+  !ENV_READER_TEST_PATTERN.test(file) && !ENV_READER_IGNORE_FILES.has(file);
+
+const ENV_READER_WORKSPACES = ["apps/api", "apps/collab", "apps/web", "."];
+
+const installedPackageRoot = (root: string, name: string) => {
+  const realRoot = realpathSync(root);
+  for (const workspace of ENV_READER_WORKSPACES) {
+    const candidate = path.join(root, workspace, "node_modules", name);
+    if (!existsSync(candidate)) {
+      continue;
+    }
+    const resolved = realpathSync(candidate);
+    // A copy outside the checkout would make the check depend on the machine.
+    return resolved.startsWith(`${realRoot}${path.sep}`) ? resolved : undefined;
+  }
+  return undefined;
+};
+
+type DependencyEnvReaderFailureOptions = {
+  name: string;
+  reader: DependencyEnvReader;
+  root: string;
+};
+
+const dependencyEnvReaderFailure = ({
+  name,
+  reader,
+  root,
+}: DependencyEnvReaderFailureOptions) => {
+  const cited = `${reader.package}@${reader.version}`;
+  const packageRoot = installedPackageRoot(root, reader.package);
+  if (packageRoot === undefined) {
+    return `${name}: DEPENDENCY_ENV_READERS cites ${reader.package}, which this checkout does not install.`;
+  }
+  const manifest = v.safeParse(
+    v.object({ name: v.string(), version: v.string() }),
+    JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf-8")),
+  );
+  const installed = manifest.success
+    ? `${manifest.output.name}@${manifest.output.version}`
+    : "an unversioned copy";
+  if (
+    installed !== cited ||
+    !readFileSync(path.join(root, "bun.lock"), "utf-8").includes(`"${cited}"`)
+  ) {
+    return `${name}: DEPENDENCY_ENV_READERS cites ${cited}, but this checkout installs ${installed}.`;
+  }
+  const file = path.join(packageRoot, reader.file);
+  if (!existsSync(file)) {
+    return `${name}: ${cited} has no ${reader.file}.`;
+  }
+  return new RegExp(`\\b${name}\\b`, "u").test(readFileSync(file, "utf-8"))
+    ? undefined
+    : `${name}: ${cited} ${reader.file} does not read it by name.`;
+};
+
+type UnreadEnvKeyFailuresOptions = {
+  dependencyReaders: Readonly<Record<string, DependencyEnvReader>>;
+  names: ReadonlySet<string>;
+  reads: ReadonlySet<string>;
+  root: string;
+};
+
+/**
+ * Every schema key needs a reader: a read in stella's own sources, or an
+ * installed dependency that reads it by name. A key with neither configures
+ * nothing.
+ */
+export const unreadEnvKeyFailures = ({
+  dependencyReaders,
+  names,
+  reads,
+  root,
+}: UnreadEnvKeyFailuresOptions) => {
+  const failures: string[] = [];
+  for (const name of [...names].toSorted()) {
+    const reader = dependencyReaders[name];
+    if (reader !== undefined) {
+      const failure = reads.has(name)
+        ? `${name}: stella reads it by name; drop its DEPENDENCY_ENV_READERS entry.`
+        : dependencyEnvReaderFailure({ name, reader, root });
+      if (failure !== undefined) {
+        failures.push(failure);
+      }
+    } else if (!reads.has(name)) {
+      failures.push(
+        `${name}: nothing reads it. Remove it from its schema and scripts/env-catalog.ts, or, when an installed dependency reads it by name, cite that package@version and file in DEPENDENCY_ENV_READERS.`,
+      );
+    }
+  }
+  for (const name of Object.keys(dependencyReaders).toSorted()) {
+    if (!names.has(name)) {
+      failures.push(
+        `${name}: DEPENDENCY_ENV_READERS cites a key no schema declares; drop the entry.`,
+      );
+    }
+  }
+  return failures;
+};
+
 const isKnownEnvName = (name: string) =>
   ENV_CATALOG.some((entry) => entry.name === name) ||
   MANUAL_SCHEMA_KEYS.has(name) ||
@@ -855,11 +1052,33 @@ const auditEnvironment = async () => {
     }
   }
   const unknown: EnvUsage[] = [];
+  const schemaKeys = new Set([
+    ...ENV_CATALOG.map(({ name }) => name),
+    ...MANUAL_SCHEMA_KEYS,
+  ]);
+  const reads = new Set<string>();
   for (const file of files) {
     const text = readFileSync(path.join(REPO_ROOT, file), "utf-8");
     unknown.push(
       ...findEnvUsages(file, text).filter(({ name }) => !isKnownEnvName(name)),
     );
+    if (isEnvReaderSource(file)) {
+      for (const name of findEnvNameReads(file, text, schemaKeys)) {
+        reads.add(name);
+      }
+    }
+  }
+  const unread = unreadEnvKeyFailures({
+    dependencyReaders: DEPENDENCY_ENV_READERS,
+    names: schemaKeys,
+    reads,
+    root: REPO_ROOT,
+  });
+  for (const failure of unread) {
+    console.error(failure);
+  }
+  if (unread.length === 0) {
+    console.log("Every schema key has a reader.");
   }
   const unique = [
     ...new Map(
@@ -871,7 +1090,7 @@ const auditEnvironment = async () => {
   ];
   if (unique.length === 0) {
     console.log("All static environment-variable reads are cataloged.");
-    return true;
+    return unread.length === 0;
   }
   for (const usage of unique) {
     console.error(`${usage.file}:${usage.line}: uncataloged env ${usage.name}`);
