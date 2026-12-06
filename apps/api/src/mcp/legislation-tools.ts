@@ -61,6 +61,7 @@ import {
 import { CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
 import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
 import { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
+import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
@@ -1151,7 +1152,15 @@ const provisionItemResult = ({
             ? { governingTextTruncated: true as const }
             : {}),
           ...(firstWindow
-            ? provisionHeadingPathFields(statute, reading.provisionAnchor)
+            ? {
+                ...provisionHeadingPathFields(statute, reading.provisionAnchor),
+                ...statuteTermFields({
+                  blocks,
+                  language: version.language,
+                  provisionAnchor: reading.provisionAnchor,
+                  text: reading.text,
+                }),
+              }
             : {}),
           truncated: window.truncated,
           nextTextCursor: window.nextTextCursor,

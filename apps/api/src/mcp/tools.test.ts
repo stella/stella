@@ -894,6 +894,7 @@ const createProvisionVersionRow = ({
 } = {}) => ({
   allowsDerivedAi,
   country,
+  language: country === "SVK" ? "sk" : "cs",
   slug: "89-2012-sb-obcansky-zakonik",
   sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
   astS3Key: null,
@@ -7116,6 +7117,102 @@ describe("OpenAI-compatible MCP tools", () => {
         .slice(0, 2)
         .map((item) => isRecord(item) && item["headingPathTruncated"]),
     ).toEqual([undefined, undefined]);
+  });
+
+  test("read_statute_provisions names the terms a provision defines and uses", async () => {
+    const heading = (anchorId: string, level: number, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      level,
+      plainText: text,
+      type: "heading",
+    });
+    const paragraph = (anchorId: string, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      plainText: text,
+      type: "paragraph",
+    });
+    const general = "ČÁST PRVNÍ\nOBECNÁ USTANOVENÍ";
+    const companies = "ČÁST DRUHÁ\nOBCHODNÍ SPOLEČNOSTI";
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue([
+      heading("cast_1", 1, general),
+      heading("par_1", 3, "§ 1"),
+      paragraph(
+        "par_1-odst_1",
+        "(1) Tento zákon upravuje poměry obchodních společností a družstva (dále jen „obchodní korporace“).",
+      ),
+      heading("cast_2", 1, companies),
+      heading("par_41", 3, "§ 41"),
+      paragraph(
+        "par_41-odst_1",
+        `(1) Obchodní korporace jedná statutárním orgánem. ${"a".repeat(LIMITS.legislationProvisionTextChars)}`,
+      ),
+    ]);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            { anchor: "par_1", eli: STATUTE_ELI },
+            { anchor: "par_41", eli: STATUTE_ELI },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+    expect(payload).toMatchObject({
+      items: [
+        {
+          status: "found",
+          definesTerms: [
+            {
+              term: "obchodní korporace",
+              scope: "act",
+              usedIn: [{ headingPath: [companies], anchors: ["par_41"] }],
+              usedInTotal: 1,
+            },
+          ],
+        },
+        {
+          status: "found",
+          usesTerms: [
+            { term: "obchodní korporace", definedIn: "par_1-odst_1" },
+          ],
+        },
+      ],
+    });
+
+    // A continuation window carries on the same text without the terms.
+    const items =
+      isRecord(payload) && Array.isArray(payload["items"])
+        ? payload["items"]
+        : [];
+    const second = items.at(1);
+    const cursor = isRecord(second) ? second["nextTextCursor"] : undefined;
+    expect(typeof cursor).toBe("string");
+    const next = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [{ anchor: "par_41", eli: STATUTE_ELI, text_cursor: cursor }],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+    const continued =
+      isRecord(next) && Array.isArray(next["items"]) ? next["items"].at(0) : {};
+    expect(isRecord(continued) && "usesTerms" in continued).toBe(false);
   });
 
   test("read_statute_provisions reads an open-start consolidation by document handle", async () => {
