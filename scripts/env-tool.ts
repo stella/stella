@@ -950,8 +950,8 @@ const findScriptEnvLookups = (
   const lookups = lookupsIn({
     root: program,
     resolveKey,
-    receiver: (node) =>
-      isEnvObject(node) &&
+    receiver: (node, key) =>
+      isEnvObject(node, key) &&
       !createEnvCalls.some(
         ({ start, end }) => node.start >= start && node.end <= end,
       ),

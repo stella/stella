@@ -29,7 +29,11 @@ const NAMES = new Set([
   "W_UPDATE",
 ]);
 
-const ENV_MODULES = new Set(["src/env-module.ts"]);
+const ENV_MODULES = new Set([
+  "src/env-module.ts",
+  "src/env.ts",
+  "src/override-env.ts",
+]);
 
 const SOURCES = new Map(
   Object.entries({
@@ -135,6 +139,24 @@ const SOURCES = new Map(
       "const writtenCaps = (kind: Kind) => {",
       "  env[CAP_ENV[kind].active] = 0;",
       "};",
+      "const localConstCaps = () => {",
+      '  const kind = "list";',
+      "  return env[CAP_ENV[kind].active];",
+      "};",
+      "const localLetCaps = () => {",
+      "  let kind = pick();",
+      "  return env[CAP_ENV[kind].active];",
+      "};",
+      "const nestedCaps = () => (kind: Kind) => env[CAP_ENV[kind].active];",
+      "const keyLoopCaps = () => {",
+      "  for (const kind of Object.keys(CAP_ENV)) { env[CAP_ENV[kind].active]; }",
+      "};",
+      "const entryLoopCaps = () => {",
+      "  for (const [kind] of Object.entries(CAP_ENV)) { env[CAP_ENV[kind].active]; }",
+      "};",
+      "const listLoopCaps = () => {",
+      '  for (const kind of ["list"]) { env[CAP_ENV[kind].active]; }',
+      "};",
     ].join("\n"),
     "src/topology.ts": [
       'import { envBase } from "./env-module";',
@@ -171,6 +193,8 @@ const SOURCES = new Map(
       "export const readUnread = (label: string) => unread?.(label);",
     ].join("\n"),
     "src/env.ts": [
+      "const envApi = createEnv({});",
+      "const validated = { ...envApi, OWN_SETTING: 1 };",
       "import {",
       "  bindFlagReader,",
       "  bindIgnoredReader,",
@@ -183,6 +207,17 @@ const SOURCES = new Map(
       "bindIgnoredReader((flag) => validated[flag]);",
       "bindStoredReader((flag) => validated[flag]);",
       'bindLabelledReader((flag) => validated[flag], "flags");',
+    ].join("\n"),
+    "src/defaults-reader.ts": [
+      'import { bindFlagReader } from "./binding";',
+      "const defaults = { FLAG_A: false, FLAG_B: false };",
+      "bindFlagReader((flag) => defaults[flag]);",
+    ].join("\n"),
+    "src/override-env.ts": [
+      'import { bindFlagReader } from "./binding";',
+      "const envApi = createEnv({});",
+      "const validated = { ...envApi, FLAG_B: true };",
+      "bindFlagReader((flag) => validated[flag]);",
     ].join("\n"),
     "src/constant-reader.ts": [
       'import { bindFlagReader } from "./binding";',
@@ -279,6 +314,16 @@ describe("source environment readers", () => {
       "a key destructured from a map entry",
       routed({ file: "src/topology.ts", symbol: "topology", map: "CLUSTERS" }),
       ["TOPOLOGY_KEY"],
+    ],
+    [
+      "keys routed by a loop over the map's keys",
+      routed({ file: "src/caps.ts", symbol: "keyLoopCaps", map: "CAP_ENV" }),
+      ["CAP_LIST_ACTIVE", "CAP_REVIEW_ACTIVE"],
+    ],
+    [
+      "keys routed by a loop over the map's entries",
+      routed({ file: "src/caps.ts", symbol: "entryLoopCaps", map: "CAP_ENV" }),
+      ["CAP_LIST_ACTIVE", "CAP_REVIEW_ACTIVE"],
     ],
     [
       "keys typed by a binding and a total record",
@@ -459,7 +504,45 @@ describe("source environment readers", () => {
     [
       "a routed lookup on something other than the environment",
       routed({ file: "src/caps.ts", symbol: "settingsCaps", map: "CAP_ENV" }),
-      "settingsCaps in src/caps.ts looks up no key taken from CAP_ENV.",
+      "settingsCaps in src/caps.ts reads CAP_LIST_ACTIVE, CAP_REVIEW_ACTIVE from something other than the environment.",
+    ],
+    [
+      "a routed lookup at a function-local constant",
+      routed({ file: "src/caps.ts", symbol: "localConstCaps", map: "CAP_ENV" }),
+      "localConstCaps in src/caps.ts looks up no key taken from CAP_ENV.",
+    ],
+    [
+      "a routed lookup at a function-local let",
+      routed({ file: "src/caps.ts", symbol: "localLetCaps", map: "CAP_ENV" }),
+      "localLetCaps in src/caps.ts looks up no key taken from CAP_ENV.",
+    ],
+    [
+      "a routed lookup at a parameter of an inner function",
+      routed({ file: "src/caps.ts", symbol: "nestedCaps", map: "CAP_ENV" }),
+      "nestedCaps in src/caps.ts looks up no key taken from CAP_ENV.",
+    ],
+    [
+      "a routed lookup in a loop over something other than the map",
+      routed({ file: "src/caps.ts", symbol: "listLoopCaps", map: "CAP_ENV" }),
+      "listLoopCaps in src/caps.ts looks up no key taken from CAP_ENV.",
+    ],
+    [
+      "a typed reader looking its key up outside the environment",
+      typed({
+        file: "src/defaults-reader.ts",
+        binding: "bindFlagReader",
+        record: "FLAGS",
+      }),
+      "src/defaults-reader.ts hands bindFlagReader a reader that reads FLAG_A, FLAG_B from something other than the environment.",
+    ],
+    [
+      "a typed reader on an environment copy that overrides a key",
+      typed({
+        file: "src/override-env.ts",
+        binding: "bindFlagReader",
+        record: "FLAGS",
+      }),
+      "src/override-env.ts hands bindFlagReader a reader that reads FLAG_B from something other than the environment.",
     ],
     [
       "a routed write",

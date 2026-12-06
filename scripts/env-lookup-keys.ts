@@ -186,6 +186,10 @@ const scopeBindings = (scope: Node): ReadonlySet<string> => {
   return names;
 };
 
+/** The innermost of `ancestors` that binds `name` for the code inside it. */
+export const bindingScope = (name: string, ancestors: readonly Node[]) =>
+  ancestors.findLast((scope) => scopeBindings(scope).has(name));
+
 /** Resolves a key expression, given its ancestors, to the string it names. */
 export type KeyResolver = (
   node: Node,
@@ -255,7 +259,7 @@ export const keyResolver = ({
     if (!local.has(name) && !imported.has(name)) {
       return undefined;
     }
-    if (ancestors.some((scope) => scopeBindings(scope).has(name))) {
+    if (bindingScope(name, ancestors) !== undefined) {
       return undefined;
     }
     return local.get(name) ?? importedValue(name);
@@ -293,10 +297,15 @@ type EnvObjectsOptions = {
   envModules: ReadonlySet<string>;
 };
 
+/** Whether reading `key` (unknown when undefined) from `node` reads the environment. */
+export type EnvReceiver = (node: Node, key: string | undefined) => boolean;
+
 /**
  * Whether an expression is the environment: `process.env`, `Bun.env`,
  * `import.meta.env`, an export of a `createEnv` module imported statically
- * or dynamically, or, inside such a module, its own `createEnv` result.
+ * or dynamically, or, inside such a module, its own `createEnv` result. A
+ * module-level `const X = { ...env, OWN: value }` is the environment for
+ * every known key it does not declare itself.
  */
 export const envObjects = ({
   file,
@@ -350,9 +359,46 @@ export const envObjects = ({
       }
     }
   });
-  return (node: Node) =>
+  const isEnv = (node: Node) =>
     isRuntimeEnvObject(node) ||
     (node.type === "Identifier" && bindings.has(node.name));
+  const spreads = new Map<string, ReadonlySet<string>>();
+  for (const statement of program.body) {
+    const declaration =
+      statement.type === "ExportNamedDeclaration"
+        ? statement.declaration
+        : statement;
+    if (
+      declaration?.type !== "VariableDeclaration" ||
+      declaration.kind !== "const"
+    ) {
+      continue;
+    }
+    for (const { id, init } of declaration.declarations) {
+      const object = init === null ? undefined : unwrapped(init);
+      if (id.type !== "Identifier" || object?.type !== "ObjectExpression") {
+        continue;
+      }
+      const own = object.properties.map((property) =>
+        property.type === "Property" ? staticPropertyName(property) : "",
+      );
+      const spreadsEnv = object.properties.some(
+        (property) =>
+          property.type === "SpreadElement" && isEnv(property.argument),
+      );
+      // A computed own key could shadow any variable.
+      if (spreadsEnv && !own.includes(undefined)) {
+        spreads.set(id.name, new Set(own.filter((key) => key !== undefined)));
+      }
+    }
+  }
+  const receiver: EnvReceiver = (node, key) => {
+    const own = node.type === "Identifier" ? spreads.get(node.name) : undefined;
+    return (
+      isEnv(node) || (own !== undefined && key !== undefined && !own.has(key))
+    );
+  };
+  return receiver;
 };
 
 /** Whether `node` is assigned, updated or deleted rather than read. */
@@ -407,7 +453,7 @@ type LookupsOptions = {
   root: Node;
   resolveKey: KeyResolver;
   /** Keeps only lookups whose receiver passes; then a receiver is required. */
-  receiver?: (node: Node) => boolean;
+  receiver?: EnvReceiver;
 };
 
 /**
@@ -425,15 +471,14 @@ export const lookupsIn = ({ root, resolveKey, receiver }: LookupsOptions) => {
     ancestors: readonly Node[];
   };
   const add = ({ from, keyNode, name, ancestors }: AddOptions) => {
-    if (receiver !== undefined && (from === undefined || !receiver(from))) {
+    const key = name ?? (keyNode && resolveKey(keyNode, ancestors));
+    if (
+      receiver !== undefined &&
+      (from === undefined || !receiver(from, key))
+    ) {
       return;
     }
-    found.push({
-      receiver: from,
-      keyNode,
-      key: name ?? (keyNode && resolveKey(keyNode, ancestors)),
-      ancestors: [...ancestors],
-    });
+    found.push({ receiver: from, keyNode, key, ancestors: [...ancestors] });
   };
   walk(root, (node, ancestors) => {
     const inside = [...ancestors, node];

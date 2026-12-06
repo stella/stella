@@ -1398,8 +1398,21 @@ describe("catalog keys without a reader", () => {
       "a process.env member outside the createEnv call",
       "export const env = createEnv({ runtimeEnv: process.env });\nconst raw = process.env.READ_KEY;",
     ],
+    [
+      "a member of a copy spreading the createEnv result",
+      "const envApi = createEnv({ runtimeEnv: process.env });\nconst validated = { ...envApi, OTHER: 1 };\nvalidated.READ_KEY;",
+    ],
   ])("counts in a createEnv module %s", (_label, text) => {
     expect(readsIn("apps/api/src/env.ts", text)).toEqual(["READ_KEY"]);
+  });
+
+  test("ignores a key a copy of the createEnv result declares itself", () => {
+    expect(
+      readsIn(
+        "apps/api/src/env.ts",
+        'const envApi = createEnv({ runtimeEnv: process.env });\nconst validated = { ...envApi, READ_KEY: "x" };\nvalidated.READ_KEY;',
+      ),
+    ).toEqual([]);
   });
 
   test.each([

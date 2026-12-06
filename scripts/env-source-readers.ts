@@ -16,7 +16,9 @@ import {
   walk,
 } from "../packages/scripts/src/syntax-tree.ts";
 import {
+  bindingScope,
   envObjects,
+  type EnvReceiver,
   functionNode,
   importCandidates,
   type KeyResolver,
@@ -353,7 +355,7 @@ type Source = {
   readonly declarations: Declarations;
   readonly resolveKey: KeyResolver;
   /** Whether an expression is the environment (see {@link envObjects}). */
-  readonly isEnv: (node: Node) => boolean;
+  readonly isEnv: EnvReceiver;
   /** Bindings imported by name, mapped to the file that declares them. */
   readonly imports: ReadonlyMap<string, string>;
 };
@@ -440,20 +442,75 @@ const routedValue = (entry: Node, route: readonly string[]) => {
 
 type RouteOptions = { body: Node; map: string; source: Source };
 
+/** Whether `iterated` is `Object.keys(map)` or `Object.entries(map)`, and which. */
+const mapIteration = (iterated: Node, map: string) => {
+  const argument =
+    iterated.type === "CallExpression" ? iterated.arguments.at(0) : undefined;
+  if (
+    iterated.type !== "CallExpression" ||
+    iterated.callee.type !== "MemberExpression" ||
+    iterated.callee.computed ||
+    iterated.callee.object.type !== "Identifier" ||
+    iterated.callee.object.name !== "Object" ||
+    iterated.callee.property.type !== "Identifier" ||
+    argument?.type !== "Identifier" ||
+    argument.name !== map
+  ) {
+    return undefined;
+  }
+  const { name } = iterated.callee.property;
+  return name === "keys" || name === "entries" ? name : undefined;
+};
+
+type Route = { readonly route: readonly string[]; readonly receiver: Node };
+
 /**
- * The field paths `body` reads environment keys from `map` by: `[]` for
- * `env[MAP[k]]`, `[field]` for `env[MAP[k].field]` or a `field`
- * destructured from `MAP[k]`. `k` must vary (a parameter or loop
- * variable), so the lookup can reach every entry.
+ * The field paths `body` reads keys from `map` by, with what it reads them
+ * from: `[]` for `env[MAP[k]]`, `[field]` for `env[MAP[k].field]` or a
+ * `field` destructured from `MAP[k]`. `k` must reach every entry: a
+ * parameter of `body`, or the key of a loop over `Object.keys(MAP)` or
+ * `Object.entries(MAP)`.
  */
 const mapRoutes = ({ body, map, source }: RouteOptions) => {
+  const reachesEveryEntry = (name: string, ancestors: readonly Node[]) => {
+    const scope = bindingScope(name, ancestors);
+    const cited = scope === body ? functionNode(body) : undefined;
+    if (cited !== undefined) {
+      return cited.params.some(
+        (parameter) =>
+          parameter.type === "Identifier" && parameter.name === name,
+      );
+    }
+    if (
+      scope?.type !== "ForOfStatement" ||
+      scope.left.type !== "VariableDeclaration"
+    ) {
+      return false;
+    }
+    const binding = scope.left.declarations.at(0)?.id;
+    const iteration = mapIteration(scope.right, map);
+    switch (iteration) {
+      case "keys":
+        return binding?.type === "Identifier" && binding.name === name;
+      case "entries": {
+        const key =
+          binding?.type === "ArrayPattern" ? binding.elements.at(0) : undefined;
+        return key?.type === "Identifier" && key.name === name;
+      }
+      case undefined:
+        return false;
+      default:
+        iteration satisfies never;
+        return panic("Unknown map iteration");
+    }
+  };
   const isMapEntry = (node: Node | undefined, ancestors: readonly Node[]) =>
     node?.type === "MemberExpression" &&
     node.computed &&
     node.object.type === "Identifier" &&
     node.object.name === map &&
     node.property.type === "Identifier" &&
-    source.resolveKey(node.property, ancestors) === undefined;
+    reachesEveryEntry(node.property.name, ancestors);
   const routedLocals = new Map<string, string>();
   walk(body, (node, ancestors) => {
     if (
@@ -472,27 +529,25 @@ const mapRoutes = ({ body, map, source }: RouteOptions) => {
       }
     }
   });
-  const routes: (readonly string[])[] = [];
-  const lookups = lookupsIn({
-    root: body,
-    resolveKey: source.resolveKey,
-    receiver: source.isEnv,
-  });
-  for (const { keyNode: key, ancestors } of lookups) {
+  const routes: Route[] = [];
+  const lookups = lookupsIn({ root: body, resolveKey: source.resolveKey });
+  for (const { keyNode: key, ancestors, receiver } of lookups) {
+    let route: readonly string[] | undefined;
     if (isMapEntry(key, ancestors)) {
-      routes.push([]);
+      route = [];
     } else if (
       key?.type === "MemberExpression" &&
       !key.computed &&
       key.property.type === "Identifier" &&
       isMapEntry(key.object, [...ancestors, key])
     ) {
-      routes.push([key.property.name]);
+      route = [key.property.name];
     } else if (key?.type === "Identifier") {
       const field = routedLocals.get(key.name);
-      if (field !== undefined) {
-        routes.push([field]);
-      }
+      route = field === undefined ? undefined : [field];
+    }
+    if (route !== undefined && receiver !== undefined) {
+      routes.push({ route, receiver });
     }
   }
   return routes;
@@ -526,21 +581,37 @@ const exportedFunctions = (program: Program) =>
     });
   });
 
-/** Whether `node` is `(parameter, ...) => ...` looking up `<expr>[parameter]`. */
-const looksUpItsParameter = (node: Node, resolveKey: KeyResolver) => {
+/** What `node`, `(parameter, ...) => ...`, looks `parameter` up in. */
+const parameterReceivers = (node: Node, resolveKey: KeyResolver) => {
   const reader = functionNode(node);
-  if (reader?.body === null || reader?.body === undefined) {
-    return false;
+  const parameter = reader?.params.at(0);
+  if (
+    reader?.body === null ||
+    reader === undefined ||
+    parameter?.type !== "Identifier"
+  ) {
+    return [];
   }
-  const parameter = reader.params.at(0);
-  return (
-    parameter?.type === "Identifier" &&
-    lookupsIn({ root: reader.body, resolveKey }).some(
-      ({ keyNode }) =>
-        keyNode?.type === "Identifier" && keyNode.name === parameter.name,
-    )
+  return lookupsIn({ root: reader.body, resolveKey }).flatMap(
+    ({ keyNode, receiver, ancestors }) =>
+      keyNode?.type === "Identifier" &&
+      keyNode.name === parameter.name &&
+      bindingScope(parameter.name, ancestors) === undefined &&
+      receiver !== undefined
+        ? [receiver]
+        : [],
   );
 };
+
+type OffEnvironmentOptions = {
+  keys: readonly string[];
+  receivers: readonly Node[];
+  isEnv: EnvReceiver;
+};
+
+/** Keys none of `receivers` reads from the environment. */
+const offEnvironment = ({ keys, receivers, isEnv }: OffEnvironmentOptions) =>
+  keys.filter((key) => !receivers.some((receiver) => isEnv(receiver, key)));
 
 const typeReferenceName = (node: Node | null | undefined) =>
   node?.type === "TSTypeReference" && node.typeName.type === "Identifier"
@@ -791,7 +862,8 @@ const routedCoverage = ({
     return failed(`${reader.map} is not an object literal.`);
   }
   const keys: string[] = [];
-  for (const route of routes) {
+  const offEnv = new Set<string>();
+  for (const { route, receiver } of routes) {
     for (const entry of entries.properties) {
       const leaf =
         entry.type === "Property" ? routedValue(entry.value, route) : undefined;
@@ -803,9 +875,16 @@ const routedCoverage = ({
         );
       }
       keys.push(key);
+      if (!source.isEnv(receiver, key)) {
+        offEnv.add(key);
+      }
     }
   }
-  return { type: "keys", keys };
+  return offEnv.size === 0
+    ? { type: "keys", keys }
+    : failed(
+        `${reader.symbol} in ${reader.file} reads ${[...offEnv].join(", ")} from something other than the environment.`,
+      );
 };
 
 const typedCoverage = ({
@@ -830,18 +909,19 @@ const typedCoverage = ({
       `${reader.binding} neither calls its reader nor stores it for an exported function that calls it with a ${reader.keyType}.`,
     );
   }
-  const handsOver = containsNode(source.program, (node) => {
+  const receivers: Node[] = [];
+  walk(source.program, (node) => {
     const argument =
       node.type === "CallExpression" &&
       node.callee.type === "Identifier" &&
       node.callee.name === reader.binding
         ? node.arguments.at(parameter.position)
         : undefined;
-    return (
-      argument !== undefined && looksUpItsParameter(argument, source.resolveKey)
-    );
+    if (argument !== undefined) {
+      receivers.push(...parameterReceivers(argument, source.resolveKey));
+    }
   });
-  if (!handsOver) {
+  if (receivers.length === 0) {
     return failed(
       `${reader.file} hands ${reader.binding} no reader that looks up its parameter.`,
     );
@@ -857,10 +937,20 @@ const typedCoverage = ({
     );
   }
   const derived = schemaKeys(record, recordRead.source.declarations, new Set());
-  return derived.type === "keys"
+  if (derived.type === "unreadable") {
+    return failed(
+      `${reader.record.file} ${reader.record.symbol} holds ${derived.reason}; ${UNREADABLE_SCHEMA_FIX}.`,
+    );
+  }
+  const offEnv = offEnvironment({
+    keys: derived.keys,
+    receivers,
+    isEnv: source.isEnv,
+  });
+  return offEnv.length === 0
     ? derived
     : failed(
-        `${reader.record.file} ${reader.record.symbol} holds ${derived.reason}; ${UNREADABLE_SCHEMA_FIX}.`,
+        `${reader.file} hands ${reader.binding} a reader that reads ${offEnv.join(", ")} from something other than the environment.`,
       );
 };
 
