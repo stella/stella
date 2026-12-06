@@ -559,7 +559,7 @@
     "apps/api/src/handlers/case-law/ingestion/adapters/cz-us.ts": 2,
     "apps/api/src/handlers/case-law/ingestion/adapters/hu-bhgy.ts": 1,
     "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio.ts": 1,
-    "apps/api/src/handlers/case-law/ingestion/adapters/pl-uokik.ts": 2,
+    "packages/case-law-adapters/src/pl-uokik.ts": 2,
     "apps/api/src/handlers/case-law/ingestion/adapters/sk-courts.ts": 1,
     "apps/api/src/handlers/case-law/ingestion/citation-extractor.ts": 1,
     "apps/api/src/handlers/chat/send-message.ts": 2,
