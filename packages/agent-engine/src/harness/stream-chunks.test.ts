@@ -567,6 +567,10 @@ describe("local harness chunks", () => {
         type: "tools_unavailable",
         message: "The harness could not connect to the stella MCP server.",
       },
+      actions_unchecked: {
+        type: "actions_unchecked",
+        message: "Auto could not check some actions, so they did not run.",
+      },
     } as const satisfies {
       [Type in HarnessFailure["type"]]: Extract<HarnessFailure, { type: Type }>;
     };
