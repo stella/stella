@@ -133,8 +133,16 @@ describe("the revision the surface file is compared with", () => {
     ).toEqual({ ok: true, revision: MAIN_TIP });
   });
 
-  test("a merge group is compared with the queue's base, from the workflow or the payload", () => {
-    const git = checkout({ head: BRANCH_TIP, history: HISTORY });
+  test("a merge group is compared with its target branch, never the queue entry ahead of it", () => {
+    // Main at MAIN_BEFORE, an earlier queue entry at MAIN_TIP and this group
+    // on top: the payload's `base_sha` is that entry, whose changes the group
+    // also carries.
+    const git = checkout({
+      head: BRANCH_TIP,
+      main: MAIN_BEFORE,
+      history: HISTORY,
+    });
+    const queue = () => ({ merge_group: { base_sha: MAIN_TIP } });
     expect(
       surfaceBaseRevision({
         env: {
@@ -142,16 +150,18 @@ describe("the revision the surface file is compared with", () => {
           MERGE_GROUP_BASE_SHA: MAIN_BEFORE,
         },
         git,
-        readEvent: () => ({ merge_group: { base_sha: MAIN_TIP } }),
+        readEvent: queue,
       }),
     ).toEqual({ ok: true, revision: MAIN_BEFORE });
-    expect(
-      surfaceBaseRevision({
-        env: { GITHUB_EVENT_NAME: "merge_group", MERGE_GROUP_BASE_SHA: "" },
-        git,
-        readEvent: () => ({ merge_group: { base_sha: MAIN_TIP } }),
-      }),
-    ).toEqual({ ok: true, revision: MAIN_TIP });
+    for (const env of [
+      { GITHUB_EVENT_NAME: "merge_group", MERGE_GROUP_BASE_SHA: "" },
+      { GITHUB_EVENT_NAME: "merge_group" },
+    ]) {
+      expect(surfaceBaseRevision({ env, git, readEvent: queue })).toEqual({
+        ok: true,
+        revision: MAIN_BEFORE,
+      });
+    }
   });
 
   test("a base the shallow checkout did not fetch fails", () => {
@@ -162,7 +172,6 @@ describe("the revision the surface file is compared with", () => {
     for (const [GITHUB_EVENT_NAME, payload] of [
       ["push", { before: ABSENT }],
       ["pull_request", { pull_request: { base: { sha: ABSENT } } }],
-      ["merge_group", { merge_group: { base_sha: ABSENT } }],
     ] as const) {
       expect(
         surfaceBaseRevision({
@@ -175,6 +184,16 @@ describe("the revision the surface file is compared with", () => {
         problem: `the base ${ABSENT} of the ${GITHUB_EVENT_NAME} event is not a commit before HEAD in this checkout`,
       });
     }
+    expect(
+      surfaceBaseRevision({
+        env: { GITHUB_EVENT_NAME: "merge_group", MERGE_GROUP_BASE_SHA: ABSENT },
+        git: shallow,
+        readEvent: noEvent,
+      }),
+    ).toEqual({
+      ok: false,
+      problem: `the base ${ABSENT} of the merge_group event is not a commit before HEAD in this checkout`,
+    });
   });
 
   test("an event base that is the tested commit, or off its history, fails", () => {
@@ -322,9 +341,12 @@ describe("the revision the surface file is compared with", () => {
       head = BRANCH_TIP,
       main = MAIN_TIP,
       fork = MAIN_BEFORE,
+      before,
       files,
     }: {
       head?: string;
+      /** The commit before HEAD; absent where the checkout lacks it. */
+      before?: string;
       /** `null` where the checkout has no `origin/main`. */
       main?: string | null;
       /** Where HEAD left main; `null` where the lookup fails. */
@@ -333,6 +355,9 @@ describe("the revision the surface file is compared with", () => {
     }): GitRead => {
       const names = new Map([
         ["HEAD^{commit}", head],
+        ...(before === undefined
+          ? []
+          : ([["HEAD^^{commit}", before]] as const)),
         ...(main === null ? [] : ([["origin/main^{commit}", main]] as const)),
       ]);
       return ([command, ...rest]) => {
@@ -364,13 +389,39 @@ describe("the revision the surface file is compared with", () => {
 
     test("no file at the base and none on main is the change that adds it", () => {
       expect(at(holding({ files: {} }))).toEqual({ ok: true, file: null });
-      // The tested commit is main's tip: main before it is the base itself.
+      // The tested commit is main's tip and the commit before it has no
+      // file: the tip is the commit that adds it.
       expect(
         at(
-          holding({ head: MAIN_TIP, files: { [MAIN_TIP]: "{}" } }),
+          holding({
+            head: MAIN_TIP,
+            before: MAIN_BEFORE,
+            files: { [MAIN_TIP]: "{}" },
+          }),
           MAIN_BEFORE,
         ),
       ).toEqual({ ok: true, file: null });
+    });
+
+    test("main's tip is compared with the file before it, whatever older base was named", () => {
+      // The file came at MAIN_BEFORE; MAIN_TIP changes it, and the base
+      // named is an older commit from before the file.
+      const OLDER = sha("d");
+      const git = holding({
+        head: MAIN_TIP,
+        before: MAIN_BEFORE,
+        files: {
+          [MAIN_BEFORE]: '{"exceptions":{}}',
+          [MAIN_TIP]: '{"exceptions":{"a":{}}}',
+        },
+      });
+      expect(at(git, OLDER)).toEqual({ ok: true, file: { exceptions: {} } });
+      expect(
+        at(holding({ head: MAIN_TIP, files: { [MAIN_TIP]: "{}" } }), OLDER),
+      ).toEqual({
+        ok: false,
+        problem: "the commit before HEAD is not in this checkout",
+      });
     });
 
     test("a base from before the file, once main has it, fails", () => {
