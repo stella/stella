@@ -193,38 +193,48 @@ describe("a Czech decision passage cites the paragraph the court numbered", () =
     decisionType: null,
     ecli: null,
     name: null,
-    paragraphNumberByAnchorId: new Map([["p-115", 115]]),
+    paragraphNumberByAnchorId: new Map([
+      ["p-115", 115],
+      ["p-116", 116],
+    ]),
   } satisfies ReaderAnnotationTarget;
 
-  test("a passage starting in a numbered paragraph carries its number, quoted once", () => {
+  const CITATION =
+    "rozhodnutí Úřadu pro ochranu hospodářské soutěže ze dne 4. 11. 2025, sp. zn. ÚOHS-S0412/2025/VZ";
+  const citationOver = (blockAnchorIds: readonly string[]) =>
+    copyTextFor({
+      mode: "citationOnly",
+      selected: {
+        cleanText: "nabídková cena",
+        locator: null,
+        spans: blockAnchorIds.map((blockAnchorId) => ({ blockAnchorId })),
+      },
+      target,
+    }).plain;
+
+  test("a passage in one numbered paragraph carries its number, quoted once", () => {
     expect(
       copyTextFor({
         mode: "citationWithQuote",
         selected: {
           cleanText: "„Zadavatel u posuzované nabídky posoudil nabídkovou cenu",
           locator: null,
-          spans: [{ blockAnchorId: "p-115" }, { blockAnchorId: "p-116" }],
+          spans: [{ blockAnchorId: "p-115" }],
         },
         target,
       }).plain,
     ).toBe(
-      "rozhodnutí Úřadu pro ochranu hospodářské soutěže ze dne 4. 11. 2025, sp. zn. ÚOHS-S0412/2025/VZ, bod 115 („Zadavatel u posuzované nabídky posoudil nabídkovou cenu“).",
+      `${CITATION}, bod 115 („Zadavatel u posuzované nabídky posoudil nabídkovou cenu“).`,
     );
   });
 
-  test("a passage starting in an unnumbered block carries no pinpoint", () => {
-    expect(
-      copyTextFor({
-        mode: "citationOnly",
-        selected: {
-          cleanText: "Odůvodnění",
-          locator: null,
-          spans: [{ blockAnchorId: "heading-1" }, { blockAnchorId: "p-115" }],
-        },
-        target,
-      }).plain,
-    ).toBe(
-      "rozhodnutí Úřadu pro ochranu hospodářské soutěže ze dne 4. 11. 2025, sp. zn. ÚOHS-S0412/2025/VZ.",
-    );
+  test("a passage over several numbered paragraphs cites their range", () => {
+    expect(citationOver(["p-115", "p-116"])).toBe(`${CITATION}, body 115–116.`);
+  });
+
+  test("an unnumbered block the passage also covers adds nothing", () => {
+    expect(citationOver(["heading-1", "p-115"])).toBe(`${CITATION}, bod 115.`);
+    expect(citationOver(["p-115", "list-1"])).toBe(`${CITATION}, bod 115.`);
+    expect(citationOver(["heading-1", "list-1"])).toBe(`${CITATION}.`);
   });
 });

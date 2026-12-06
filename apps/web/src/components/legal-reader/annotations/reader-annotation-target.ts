@@ -19,6 +19,7 @@ import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-t
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { openPublicLawChat } from "@/components/public-law-ask";
+import type { CitedParagraphs } from "@/features/case-law/citation-format";
 import { decisionChatKey } from "@/features/chat/legal-document-chat-key";
 import { ensureLegalDocumentChatThread } from "@/features/chat/legal-document-chat-threads";
 import {
@@ -86,21 +87,29 @@ export const courtParagraphNumbersByAnchor = (
   );
 
 /**
- * The court's number on the paragraph a decision passage starts in, the
- * pinpoint Czech and Slovak practice cites ("bod 115"); null for a statute,
- * or where the court numbered no such paragraph.
+ * The court's numbers on the first and last numbered paragraph a decision
+ * passage covers, the pinpoint Czech and Slovak practice cites ("bod 115",
+ * "body 115–116"): a heading or other unnumbered block the passage also
+ * covers adds nothing. Null for a statute, or where the court numbered none
+ * of the paragraphs.
  */
-export const readerSpansParagraph = ({
+export const readerSpansParagraphs = ({
   spans,
   target,
 }: {
   spans: readonly { blockAnchorId: string }[];
   target: ReaderAnnotationTarget;
-}): number | null => {
-  const blockAnchorId = spans.at(0)?.blockAnchorId;
-  return target.type !== "decision" || blockAnchorId === undefined
-    ? null
-    : (target.paragraphNumberByAnchorId.get(blockAnchorId) ?? null);
+}): CitedParagraphs | null => {
+  if (target.type !== "decision") {
+    return null;
+  }
+  const numbers = spans.flatMap(({ blockAnchorId }) => {
+    const number = target.paragraphNumberByAnchorId.get(blockAnchorId);
+    return number === undefined ? [] : [number];
+  });
+  const [first] = numbers;
+  const last = numbers.at(-1);
+  return first === undefined || last === undefined ? null : { first, last };
 };
 
 /**

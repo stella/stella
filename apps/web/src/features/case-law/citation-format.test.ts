@@ -96,7 +96,7 @@ describe("a Czech or Slovak citation pinpoints the court's paragraph", () => {
         decisionType: "nález",
         ecli: null,
         name: null,
-        paragraph: 27,
+        paragraph: { first: 27, last: 27 },
         pincite: null,
       }),
     ).toBe(

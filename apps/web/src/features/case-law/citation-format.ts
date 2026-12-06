@@ -47,12 +47,16 @@ export type CitationInput = {
   /** Supplied pinpoint locator, formatted by the cited jurisdiction. */
   pincite: string | null;
   /**
-   * The number the court printed on the cited paragraph, when the quotation
-   * was located in a numbered block (Czech and Slovak "bod N"); null when the
-   * passage is unlocated or the court numbered none.
+   * The numbers the court printed on the first and last cited paragraph,
+   * when the quotation was located in numbered blocks (Czech and Slovak
+   * "bod N", "body N–M"); null when the passage is unlocated or the court
+   * numbered none of them.
    */
-  paragraph: number | null;
+  paragraph: CitedParagraphs | null;
 };
+
+/** The court's numbered paragraphs a quotation runs over, in reading order. */
+export type CitedParagraphs = { first: number; last: number };
 
 export const parseDecisionDate = (
   value: Date | string | null,
@@ -101,9 +105,16 @@ const genitiveCourt = (court: string, country: "CZE" | "SVK"): string =>
   courtCitationGenitive(country, court) ?? court;
 
 // Czech and Slovak practice pinpoints a passage by the court's own numbered
-// paragraph: "…, sp. zn. III. ÚS 2429/24, bod 12".
-const paragraphPincite = (input: CitationInput): string =>
-  input.paragraph === null ? "" : `, bod ${String(input.paragraph)}`;
+// paragraphs: "…, sp. zn. III. ÚS 2429/24, bod 12", and a passage over
+// several "body 12–14", with an unspaced en dash in both languages.
+const paragraphPincite = ({ paragraph }: CitationInput): string => {
+  if (paragraph === null) {
+    return "";
+  }
+  return paragraph.first === paragraph.last
+    ? `, bod ${String(paragraph.first)}`
+    : `, body ${String(paragraph.first)}–${String(paragraph.last)}`;
+};
 
 const czechCitation = (input: CitationInput): string => {
   const type = input.decisionType ?? "rozhodnutí";

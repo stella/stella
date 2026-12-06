@@ -2,7 +2,7 @@ import { panic } from "better-result";
 
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
 
-import { readerSpansParagraph } from "@/components/legal-reader/annotations/reader-annotation-target";
+import { readerSpansParagraphs } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import {
   punctuateCitation,
@@ -65,7 +65,7 @@ export const readerTargetCitation = ({
           decisionType: target.decisionType,
           ecli: target.ecli,
           name: target.name,
-          paragraph: readerSpansParagraph({ spans, target }),
+          paragraph: readerSpansParagraphs({ spans, target }),
           pincite: locator,
         }),
       );
