@@ -3033,9 +3033,7 @@ const citationTextEvidenceColumns = {
 export const caseLawIsirStruckOffProceedings = p.pgTable(
   "case_law_isir_struck_off_proceedings",
   {
-    sourceId: safeUuid<"caseLawSource">("source_id")
-      .notNull()
-      .references(() => caseLawSources.id, { onDelete: "cascade" }),
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
     fileMark: p.varchar("file_mark", { length: 128 }).notNull(),
     courtCode: p.varchar("court_code", { length: 64 }).notNull(),
     actionId: p.bigint("action_id", { mode: "number" }).notNull(),
@@ -3045,7 +3043,19 @@ export const caseLawIsirStruckOffProceedings = p.pgTable(
       name: "case_law_isir_struck_off_proceedings_pk",
       columns: [t.sourceId, t.fileMark, t.courtCode],
     }),
+    p
+      .foreignKey({
+        name: "case_law_isir_struck_off_source_fk",
+        columns: [t.sourceId],
+        foreignColumns: [caseLawSources.id],
+      })
+      .onDelete("cascade"),
     ...caseLawIngestionOnlyPolicies(),
+    p.pgPolicy("case_law_isir_struck_off_owner_read", {
+      for: "select",
+      to: "public",
+      using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_isir_struck_off_proceedings'::regclass)`,
+    }),
   ],
 );
 

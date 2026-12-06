@@ -669,7 +669,6 @@
     "apps/api/src/handlers/bilingual-translations/create-run.ts": 1,
     "apps/api/src/handlers/case-law/citation-resolution.ts": 1,
     "apps/api/src/handlers/case-law/decisions/search.ts": 2,
-    "apps/api/src/handlers/case-law/erasure.ts": 1,
     "apps/api/src/handlers/case-law/ingestion/pipeline.ts": 1,
     "apps/api/src/handlers/catalogue/list.ts": 1,
     "apps/api/src/handlers/chat/chat-message-persistence.ts": 1,

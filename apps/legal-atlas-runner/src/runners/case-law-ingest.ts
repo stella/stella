@@ -63,11 +63,11 @@ import {
   listDeferredDocumentDrains,
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
-import { czIsirProceedingRemoval } from "@/api/handlers/case-law/ingestion/cz-isir-proceeding-removal";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import {
   createReconciliationTurnHealth,
   expireReconciliationContinuations,
+  leasedPublisherProceedingCheck,
   runReconciliationWorkUnit,
   type SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
@@ -721,15 +721,10 @@ const runOneCycle = async (
             source,
             sourceLease,
             scopedDb: ingestionDb,
-            checkPublisherProceedings:
-              source.adapterKey === ADAPTER_KEYS.CZ_ISIR
-                ? czIsirProceedingRemoval({
-                    scopedDb: ingestionDb,
-                    sourceId: source.id,
-                    leaseToken: sourceLease.leaseToken,
-                    beforeRemoval: sourceLease.beforeDatabaseMark,
-                  })
-                : undefined,
+            checkPublisherProceedings: leasedPublisherProceedingCheck(
+              sourceLease,
+              ingestionDb,
+            ),
             acquireStoredTotalAdmission:
               getStoredTotalMaintenance().acquireAdmission,
             dbSlot: dbWriteSemaphore,

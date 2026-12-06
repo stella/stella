@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { CZ_ISIR_METADATA_KEY } from "@stll/legal-ast/cz-isir-decision";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -68,6 +69,7 @@ import { CITATION_REVIEW_ORIGIN } from "@/api/handlers/case-law/polarity/consts"
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { createSafeId } from "@/api/lib/branded-types";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
@@ -1260,7 +1262,7 @@ if (!databaseUrl || !runPostgresTests) {
       await db.insert(caseLawSources).values([
         caseLawSourceRow({
           id: registerSource,
-          adapterKey: `isir-strike-fixture-${registerSource}`,
+          adapterKey: ADAPTER_KEYS.CZ_ISIR,
         }),
         caseLawSourceRow({
           id: otherSource,
@@ -1328,6 +1330,30 @@ if (!databaseUrl || !runPostgresTests) {
         sourceId: registerSource,
         sourceDocumentId: "alternate-907",
       });
+      expect(
+        executedRows(
+          await db.execute(sql`
+        SELECT has_table_privilege('stella_ingestion', 'public.case_law_decision_aliases', 'DELETE') AS direct_delete,
+          has_function_privilege('stella_ingestion', 'public.withdraw_isir_retired_alias(uuid, uuid)', 'EXECUTE') AS ingestion_execute,
+          has_function_privilege('stella', 'public.withdraw_isir_retired_alias(uuid, uuid)', 'EXECUTE') AS request_execute
+      `),
+        ),
+      ).toEqual([
+        {
+          direct_delete: false,
+          ingestion_execute: true,
+          request_execute: false,
+        },
+      ]);
+      expect(
+        await scopedDb(async (tx) =>
+          executedRows(
+            await tx.execute(sql`
+        SELECT * FROM public.withdraw_isir_retired_alias(${retiredIsir}::uuid, ${host}::uuid)
+      `),
+          ),
+        ),
+      ).toEqual([]);
       await db.insert(caseLawHeldDecisionAttachments).values({
         sourceId: registerSource,
         sourceDocumentId: "906",
@@ -1492,14 +1518,21 @@ if (!databaseUrl || !runPostgresTests) {
                   });
                 expect(
                   unfiltered.items.map(({ identity }) => identity),
-                ).toEqual([{ type: "document", sourceDocumentId: "81534000" }]);
+                ).toEqual([
+                  { type: "document", sourceDocumentId: "65350048" },
+                  { type: "document", sourceDocumentId: "81161847" },
+                  { type: "document", sourceDocumentId: "81534000" },
+                ]);
                 const filtered =
                   await czIsirAdapter.reconciliation.listSlicePage({
                     slice: "00815",
                     page: 30,
                     checkPublisherProceedings,
                   });
-                expect(filtered.items).toEqual([]);
+                expect(filtered.items.map(({ identity }) => identity)).toEqual([
+                  { type: "document", sourceDocumentId: "65350048" },
+                  { type: "document", sourceDocumentId: "81161847" },
+                ]);
               },
             );
             return true;

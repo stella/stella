@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 
+import { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -24,6 +25,7 @@ import {
   lockCaseLawDecisionRows,
   lockCaseLawRepublication,
 } from "@/api/lib/db/aggregate-lock";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
   cancelCaseLawCorpusUploadIntents,
@@ -451,15 +453,20 @@ const withdrawRetiredIsirAliasTx = async (
       sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
     });
   await eraseDecisionReconciliationPayloadsTx(tx, withdrawn);
-  const removedAliases = await tx
-    .delete(caseLawDecisionAliases)
-    .where(
-      and(
-        eq(caseLawDecisionAliases.retiredDecisionId, retiredId),
-        eq(caseLawDecisionAliases.canonicalDecisionId, canonicalId),
-      ),
-    )
-    .returning({ retiredId: caseLawDecisionAliases.retiredDecisionId });
+  const removedAliases = executedRows(
+    await tx.execute(sql`
+    SELECT * FROM public.withdraw_isir_retired_alias(${retiredId}::uuid, ${canonicalId}::uuid)
+  `),
+  );
+  if (removedAliases.length !== 1) {
+    await Promise.reject(
+      new ConcurrentModificationError({
+        message:
+          "ISIR alias withdrawal was not authorized by the stored proceeding fence",
+      }),
+    );
+    return;
+  }
   await recordSystemAudit(tx, "system:case-law-isir-strike-off", {
     subject: createSafeId<"systemScriptRun">(),
     counts: {
@@ -603,18 +610,6 @@ const fenceRedactionTx = async (
         retryItem,
       });
 
-  if (detachedCanonicalId !== null) {
-    const retired =
-      decisions.find(({ id }) => id === decisionId) ??
-      panic("ISIR alias withdrawal omitted the retired decision");
-    await withdrawRetiredIsirAliasTx(
-      tx,
-      decisionId,
-      detachedCanonicalId,
-      retired,
-    );
-  }
-
   const pendingFenceResults = [];
   for (const decision of decisions) {
     const { sourceLock, subject } =
@@ -640,6 +635,15 @@ const fenceRedactionTx = async (
           .update(caseLawDecisions)
           .set(redaction.set)
           .where(and(redaction.setWhere, eq(caseLawDecisions.id, decision.id)));
+        if (detachedCanonicalId !== null && decision.id === decisionId) {
+          await withdrawRetiredIsirAliasTx(
+            tx,
+            decisionId,
+            detachedCanonicalId,
+            decision,
+          );
+        }
+
         // Supplements carry the same personal text: those merged into this
         // decision, and the one this row stands for. Payloads under this
         // decision's prefix go with the sweep below; one its judgment holds is

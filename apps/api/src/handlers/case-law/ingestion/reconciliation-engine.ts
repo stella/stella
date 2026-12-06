@@ -2430,20 +2430,29 @@ const createSliceWalkCheckpoint = ({
   };
 };
 
+/** Bind publisher page effects to the same lease for crawl and reconciliation. */
+export const leasedPublisherProceedingCheck = (
+  lease: Pick<
+    ReconciliationLease,
+    "source" | "leaseToken" | "beforeDatabaseMark"
+  >,
+  scopedDb: ScopedDb,
+) =>
+  lease.source.adapterKey === ADAPTER_KEYS.CZ_ISIR
+    ? czIsirProceedingRemoval({
+        scopedDb,
+        sourceId: lease.source.id,
+        leaseToken: lease.leaseToken,
+        beforeRemoval: lease.beforeDatabaseMark,
+      })
+    : undefined;
+
 const leasedListingOptions = (
   lease: ReconciliationLease,
   scopedDb: ScopedDb,
 ) => ({
   config: lease.source.config,
-  checkPublisherProceedings:
-    lease.source.adapterKey === ADAPTER_KEYS.CZ_ISIR
-      ? czIsirProceedingRemoval({
-          scopedDb,
-          sourceId: lease.source.id,
-          leaseToken: lease.leaseToken,
-          beforeRemoval: lease.beforeDatabaseMark,
-        })
-      : undefined,
+  checkPublisherProceedings: leasedPublisherProceedingCheck(lease, scopedDb),
 });
 
 const listSliceForReconciliation = async ({

@@ -16,6 +16,7 @@ import {
 import { removeHeldAttachmentAtPublisher } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { readCursorPage } from "@/api/lib/db/read-bounded";
 import {
   isKeyedIsirStrikeOff,
   type KeyedIsirStrikeOff,
@@ -130,48 +131,55 @@ const removeStruckOffRecords = async ({
   signal: AbortSignal | undefined;
 }): Promise<void> => {
   const { decisions, attachments } = await scopedDb(async (tx) => ({
-    decisions: await tx
-      .select({
-        id: caseLawDecisions.id,
-        sourceDocumentId: caseLawDecisions.sourceDocumentId,
-        sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
-        sourceObservedAt: caseLawDecisions.sourceObservedAt,
-      })
-      .from(caseLawDecisions)
-      .where(
-        and(
-          eq(caseLawDecisions.sourceId, sourceId),
-          isNotNull(caseLawDecisions.sourceDocumentId),
-          proceedingMatches(
-            sql`(${caseLawDecisions.metadata}->${CZ_ISIR_METADATA_KEY}::text)`,
-            keyed,
+    decisions: await readCursorPage(
+      tx
+        .select({
+          id: caseLawDecisions.id,
+          sourceDocumentId: caseLawDecisions.sourceDocumentId,
+          sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
+          sourceObservedAt: caseLawDecisions.sourceObservedAt,
+        })
+        .from(caseLawDecisions)
+        .where(
+          and(
+            eq(caseLawDecisions.sourceId, sourceId),
+            isNotNull(caseLawDecisions.sourceDocumentId),
+            proceedingMatches(
+              sql`(${caseLawDecisions.metadata}->${CZ_ISIR_METADATA_KEY}::text)`,
+              keyed,
+            ),
           ),
-        ),
-      )
-      .orderBy(caseLawDecisions.id)
-      .limit(REMOVAL_PAGE_LIMIT + 1),
-    attachments: await tx
-      .select({
-        sourceDocumentId: caseLawHeldDecisionAttachments.sourceDocumentId,
-        sourceRawS3Key: caseLawHeldDecisionAttachments.sourceRawS3Key,
-        documentBodyS3Key: caseLawHeldDecisionAttachments.documentBodyS3Key,
-      })
-      .from(caseLawHeldDecisionAttachments)
-      .where(
-        and(
-          eq(caseLawHeldDecisionAttachments.sourceId, sourceId),
-          proceedingMatches(caseLawHeldDecisionAttachments.metadata, keyed),
-        ),
-      )
-      .orderBy(caseLawHeldDecisionAttachments.sourceDocumentId)
-      .limit(REMOVAL_PAGE_LIMIT + 1),
+        )
+        .orderBy(caseLawDecisions.id),
+      { limit: REMOVAL_PAGE_LIMIT, cursorForItem: ({ id }) => id },
+    ),
+    attachments: await readCursorPage(
+      tx
+        .select({
+          sourceDocumentId: caseLawHeldDecisionAttachments.sourceDocumentId,
+          sourceRawS3Key: caseLawHeldDecisionAttachments.sourceRawS3Key,
+          documentBodyS3Key: caseLawHeldDecisionAttachments.documentBodyS3Key,
+        })
+        .from(caseLawHeldDecisionAttachments)
+        .where(
+          and(
+            eq(caseLawHeldDecisionAttachments.sourceId, sourceId),
+            proceedingMatches(caseLawHeldDecisionAttachments.metadata, keyed),
+          ),
+        )
+        .orderBy(caseLawHeldDecisionAttachments.sourceDocumentId),
+      {
+        limit: REMOVAL_PAGE_LIMIT,
+        cursorForItem: ({ sourceDocumentId }) => sourceDocumentId,
+      },
+    ),
   }));
   const observedAt = Temporal.Now.instant().toString({
     fractionalSecondDigits: 3,
   });
   const rawSignal = signal ?? new AbortController().signal;
   await mapWithConcurrency({
-    items: decisions.slice(0, REMOVAL_PAGE_LIMIT),
+    items: decisions.items,
     limit: 1,
     operation: async (decision): Promise<void> => {
       signal?.throwIfAborted();
@@ -210,7 +218,7 @@ const removeStruckOffRecords = async ({
     },
   });
   await mapWithConcurrency({
-    items: attachments.slice(0, REMOVAL_PAGE_LIMIT),
+    items: attachments.items,
     limit: 1,
     operation: async ({
       sourceDocumentId,
@@ -238,10 +246,7 @@ const removeStruckOffRecords = async ({
       });
     },
   });
-  if (
-    decisions.length > REMOVAL_PAGE_LIMIT ||
-    attachments.length > REMOVAL_PAGE_LIMIT
-  ) {
+  if (decisions.nextCursor !== null || attachments.nextCursor !== null) {
     await Promise.reject(
       new ConcurrentModificationError({
         message:
