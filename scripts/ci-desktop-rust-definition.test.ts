@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { desktopRustDefinitionChanged } from "./ci-desktop-rust-definition";
@@ -13,12 +13,14 @@ const indent = (text: string, spaces: number) =>
 const workflow = ({
   rustRun = "bun run env:check-crate-sources",
   otherRun = "bun run lint",
+  rustUses = "actions/checkout@v6",
 } = {}) =>
   [
     "jobs:",
     "  desktop-rust-tests:",
     "    if: needs.ci-plan.outputs.desktop_rust_checks_required == 'true'",
     "    steps:",
+    `      - uses: ${rustUses}`,
     "      - run: |",
     indent(rustRun, 10),
     "  ci-checks:",
@@ -35,13 +37,49 @@ const manifest = (scripts: Record<string, string>) =>
 const SCRIPTS = {
   "env:check-crate-sources": "bun run env:readers",
   "env:readers": "bun --no-env-file scripts/env-dependency-readers.ts",
-  lint: "oxlint",
-  fmt: "prettier --check .",
+  lint: "echo lint",
+  fmt: "echo fmt",
   x: "echo root x",
   outer: "CI=1 bun run lint",
+  postinstall: "echo installed",
 };
 
-type Revision = { workflow: string; manifest: string };
+// Repository files the fixture steps run, by path.
+const FILES: Readonly<Record<string, string>> = {
+  "scripts/ci/lint.sh": "#!/usr/bin/env bash\nset -e\nbun run lint\n",
+  "scripts/ci/npm-lint.sh": "npm run lint\n",
+  "scripts/ci/retry.sh": 'for attempt in 1 2; do\n  "$@" && exit 0\ndone\n',
+  "scripts/ci/beside.sh": [
+    `here="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"`,
+    'bash "$here/lint.sh"',
+  ].join("\n"),
+  "scripts/ci/ping.sh": "bash scripts/ci/pong.sh\n",
+  "scripts/ci/pong.sh": "bash scripts/ci/ping.sh\nbun run lint\n",
+  "scripts/ci/tool.ts": "#!/usr/bin/env bun\nconsole.log(1);\n",
+  ".github/actions/lint/action.yml": [
+    "runs:",
+    "  using: composite",
+    "  steps:",
+    "    - shell: bash",
+    '      run: bash "$GITHUB_ACTION_PATH/run.sh"',
+  ].join("\n"),
+  ".github/actions/lint/run.sh": "bun run lint\n",
+  ".github/actions/node/action.yml":
+    "runs:\n  using: node24\n  main: index.mjs\n",
+  ...Object.fromEntries(
+    Array.from({ length: 10 }, (_, index) => [
+      `scripts/ci/depth-${String(index)}.sh`,
+      `bash scripts/ci/depth-${String(index + 1)}.sh\n`,
+    ]),
+  ),
+  "scripts/ci/depth-10.sh": "echo bottom\n",
+};
+
+type Revision = {
+  workflow: string;
+  manifest: string;
+  files?: (file: string) => string | undefined;
+};
 
 const changed = (base: Revision, head: Revision) =>
   desktopRustDefinitionChanged({
@@ -49,20 +87,33 @@ const changed = (base: Revision, head: Revision) =>
     head: "head",
     read: (revision, file) => {
       const side = revision === "base" ? base : head;
-      return file === "package.json" ? side.manifest : side.workflow;
+      const known = new Map([
+        ["package.json", side.manifest],
+        [".github/workflows/ci.yml", side.workflow],
+      ]);
+      const text =
+        known.get(file) ??
+        (side.files ?? ((name: string) => FILES[name]))(file);
+      return text === undefined
+        ? { type: "unreadable", reason: `${file} does not exist` }
+        : { type: "read", text };
     },
   });
 
 /** Whether editing `script` changes what a Rust job running `rustRun` runs. */
-const reaches = (rustRun: string, script: keyof typeof SCRIPTS) => {
-  const steps = workflow({ rustRun });
+const reaches = (
+  rustRun: string,
+  script: keyof typeof SCRIPTS,
+  rustUses?: string,
+) => {
+  const steps = workflow({ rustRun, rustUses });
   return changed(
     { workflow: steps, manifest: manifest(SCRIPTS) },
     {
       workflow: steps,
       manifest: manifest({
         ...SCRIPTS,
-        [script]: `false && ${SCRIPTS[script]}`,
+        [script]: `echo edited && ${SCRIPTS[script]}`,
       }),
     },
   );
@@ -98,8 +149,29 @@ test.each([
   ["stacked wrappers", "CI=1 exec env FORCE_COLOR=0 nice bun run lint"],
   ["env -S", "env -S 'bun run lint'"],
   ["env --split-string", "env --split-string='CI=1 bun run lint'"],
+  ["a command substitution", "echo $(bun run lint)"],
+  ["a trap handler", "trap 'bun run lint' EXIT"],
+  ["a repository shell script", "bash scripts/ci/lint.sh"],
+  ["a repository script run by path", "./scripts/ci/lint.sh"],
+  [
+    "the command a script runs from $@",
+    "bash scripts/ci/retry.sh bun run lint",
+  ],
+  ["a script beside the running one", "bash scripts/ci/beside.sh"],
+  ["scripts that call each other", "bash scripts/ci/ping.sh"],
 ])("reaches a script named in %s", (_label, rustRun) => {
   expect(reaches(rustRun, "lint")).toBe(true);
+});
+
+test("reaches a script a local composite action runs", () => {
+  expect(reaches("echo setup", "lint", "./.github/actions/lint")).toBe(true);
+  expect(reaches("echo setup", "lint", "$/.github/actions/lint")).toBe(true);
+  expect(reaches("echo setup", "lint", "actions/checkout@v6")).toBe(false);
+});
+
+test("reaches the root lifecycle scripts of an install", () => {
+  expect(reaches("bun install --frozen-lockfile", "postinstall")).toBe(true);
+  expect(reaches("bun install --ignore-scripts", "postinstall")).toBe(false);
 });
 
 test.each([
@@ -110,6 +182,8 @@ test.each([
   ["a file", "bun run scripts/lint.ts", "lint"],
   ["a comment", "# bun run lint\necho done", "lint"],
   ["a command lookup", "command -v bun run lint", "lint"],
+  ["an argument to echo", "echo 'bun run lint'", "lint"],
+  ["a file a script runs with bun", "./scripts/ci/tool.ts lint", "lint"],
 ] as const)("does not read %s as a root script", (_label, rustRun, script) => {
   expect(reaches(rustRun, script)).toBe(false);
 });
@@ -118,6 +192,7 @@ test.each([
 const selectsOnAnyScriptChange = (runs: {
   rustRun?: string;
   otherRun?: string;
+  rustUses?: string;
 }) => {
   const steps = workflow(runs);
   return changed(
@@ -134,12 +209,49 @@ test.each([
   ["xargs", "echo lint | xargs bun run"],
   ["an unknown wrapper option", "nice --unknown bun run lint"],
   ["an unknown Bun option", "bun --unknown-option lint"],
-  ["a command substitution", "echo $(bun run lint)"],
-  ["a quoted argument", "echo 'bun run lint'"],
   ["a script named by a variable", 'bun run "$SCRIPT"'],
   ["env -S with several commands", "env -S 'bun run lint; bun run fmt'"],
+  ["npm run", "npm run lint"],
+  ["yarn run", "yarn run lint"],
+  ["pnpm run", "pnpm run lint"],
+  ["node --run", "node --run lint"],
+  ["make", "make lint"],
+  ["an unknown executable", "lint-everything --fix"],
+  [
+    "an executable named by a variable",
+    'tool=echo\ntool=npm\n"$tool" run lint',
+  ],
+  ["a repository script that runs npm", "bash scripts/ci/npm-lint.sh"],
+  ["a repository script that does not exist", "bash scripts/ci/missing.sh"],
+  ["scripts nested past the depth bound", "bash scripts/ci/depth-0.sh"],
+  ["a here-document", "bash <<EOF\nbun run lint\nEOF"],
+  ["a command after an argument [[", "echo [[ && npm run lint"],
+  ["a command after a test", "if [[ -n $CI && -z $X ]]; then npm run lint; fi"],
 ])("selects on any package.json script change for %s", (_label, rustRun) => {
   expect(selectsOnAnyScriptChange({ rustRun })).toBe(true);
+});
+
+test.each([
+  ["a local JavaScript action", "./.github/actions/node"],
+  ["a local action that does not exist", "./.github/actions/missing"],
+])("selects on any package.json script change for %s", (_label, rustUses) => {
+  expect(selectsOnAnyScriptChange({ rustRun: "echo setup", rustUses })).toBe(
+    true,
+  );
+});
+
+test("selects the desktop Rust jobs when a repository script they run changes", () => {
+  const base = {
+    workflow: workflow({ rustRun: "bash scripts/ci/lint.sh" }),
+    manifest: manifest(SCRIPTS),
+  };
+  expect(
+    changed(base, {
+      ...base,
+      files: (file) =>
+        file === "scripts/ci/lint.sh" ? "bun run fmt\n" : FILES[file],
+    }),
+  ).toBe(true);
 });
 
 test("a resolved step or an unrelated job's unresolved one selects only its scripts", () => {
@@ -151,7 +263,7 @@ test("a resolved step or an unrelated job's unresolved one selects only its scri
   );
 });
 
-test("the repository's desktop Rust jobs resolve every bun command they run", () => {
+test("the repository's desktop Rust jobs resolve every command they run", () => {
   const root = path.resolve(import.meta.dir, "..");
   const repository = {
     workflow: readFileSync(
@@ -159,6 +271,10 @@ test("the repository's desktop Rust jobs resolve every bun command they run", ()
       "utf-8",
     ),
     manifest: readFileSync(path.join(root, "package.json"), "utf-8"),
+    files: (file: string) =>
+      existsSync(path.join(root, file))
+        ? readFileSync(path.join(root, file), "utf-8")
+        : undefined,
   };
   const scriptsOpen = '"scripts": {';
   expect(repository.manifest.split(scriptsOpen)).toHaveLength(2);
@@ -196,7 +312,11 @@ test("ignores scripts and jobs the desktop Rust jobs do not run", () => {
 test("fails without a base or a desktop Rust job to compare", () => {
   const base = { workflow: workflow(), manifest: manifest(SCRIPTS) };
   expect(() =>
-    desktopRustDefinitionChanged({ base: "", head: "head", read: () => "" }),
+    desktopRustDefinitionChanged({
+      base: "",
+      head: "head",
+      read: () => ({ type: "read", text: "" }),
+    }),
   ).toThrow("no comparison base");
   expect(() =>
     changed(base, {
