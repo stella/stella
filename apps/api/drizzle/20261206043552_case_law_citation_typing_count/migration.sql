@@ -1,4 +1,4 @@
--- requires: 20261206005000_case_law_us_identifier_completion
+-- requires: 20261206043551_case_law_us_identifier_completion
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
