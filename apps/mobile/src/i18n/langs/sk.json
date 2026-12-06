@@ -310,6 +310,7 @@
       "earlier": "Skôr",
       "needsYou": "Čaká na vás",
       "pinned": "Pripnuté",
+      "sharedWithMe": "Zdieľané so mnou",
       "today": "Dnes",
       "week": "Posledných 7 dní",
       "working": "Prebieha",
@@ -321,6 +322,16 @@
     "sendFileRefused": "Súbor sa nepodarilo odoslať, takže sa správa neodoslala. Odstráňte súbor a skúste to znova.",
     "sendLocalRunNotAnonymizable": "Táto konverzácia je anonymizovaná a programovací agent vo vašom počítači číta vaše dokumenty tak, ako sú, preto sa mu nič neodoslalo.",
     "sendWithoutAnonymization": "Odoslať bez anonymizácie",
+    "share": {
+      "answering": "odpoveď pre používateľa {name}",
+      "continueFailed": "Vlastnú kópiu tohto chatu sa nepodarilo vytvoriť. Skúste to znova.",
+      "continueInOwnChat": "Pokračovať vo vlastnom chate",
+      "formerMember": "Bývalý člen",
+      "readerFooter": "Tento chat si môžete prečítať. Správy doň môže písať len používateľ {name}.",
+      "readerFooterFormerOwner": "Tento chat si môžete prečítať. Správy doň môže písať len jeho vlastník.",
+      "sharedBy": "Zdieľa používateľ {name}",
+      "sharedByFormerMember": "Zdieľa bývalý člen"
+    },
     "steerPrompt": "Poslať agentovi počas práce",
     "steerRefused": {
       "cannotSteer": "Tento agent počas práce neprijíma správy.",

@@ -26,6 +26,10 @@ import { ChatMessage } from "@/components/chat-message";
 import { useMessageEdit } from "@/components/chat-message-edit";
 import { ChatQueueList } from "@/components/chat-queue-list";
 import type { QueueThreadState } from "@/components/chat-queue-list";
+import {
+  ChatThreadViewOnlyFooter,
+  useThreadSeat,
+} from "@/components/chat-thread-reader";
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
 import { LocalRunRequestCard } from "@/components/local-run-request-card";
 import { PagingFooter, RetryButton } from "@/components/retry-button";
@@ -58,6 +62,7 @@ import {
 } from "@/state/chat-pending-input";
 import type { PendingAnswer, PendingInput } from "@/state/chat-pending-input";
 import { answerEntry } from "@/state/chat-stream";
+import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
 import { useAppColors } from "@/theme";
 
 const EMPTY_PAGE: ChatMessagesPage = {
@@ -70,6 +75,9 @@ const EMPTY_PAGE: ChatMessagesPage = {
   retry: null,
   runTargetKind: CHAT_RUN_TARGET_KIND.cloud,
   localRunTarget: undefined,
+  // A chat this phone just started is the person's own, shared with no one.
+  access: OWN_PRIVATE_ACCESS,
+  authorship: { type: "private" },
 };
 
 /**
@@ -192,6 +200,74 @@ const LoadedThread = ({
  * stored thread is loaded again in its place. A turn that waits for the
  * person ends the thread with what it waits for, answered right there.
  */
+/**
+ * The stored message whose turn waits, when the page holds it: what the
+ * waiting turn asks is its sender's to answer.
+ */
+const pausedEntryOf = (
+  entries: readonly ChatEntry[],
+  pending: PendingInput | null,
+): ChatEntry | undefined =>
+  pending === null || pending.type === "elsewhere"
+    ? undefined
+    : entries.find(({ id }) => id === pending.messageId);
+
+/**
+ * Under the newest stored message: the turn answering now, what its run on
+ * the person's computer asks, and what a paused turn waits for, answered
+ * right there when the turn is the member's own.
+ */
+const ThreadEnd = ({
+  answerable,
+  inputNotice,
+  onAnswer,
+  pending,
+  source,
+  threadId,
+  turn,
+}: {
+  answerable: boolean;
+  inputNotice: InputNotice | undefined;
+  onAnswer: (reply: PendingAnswer) => void;
+  pending: PendingInput | null;
+  source: AccessTokenSource;
+  threadId: string;
+  turn: ReturnType<typeof useChatTurn>;
+}) => {
+  const { live } = turn;
+  return (
+    <View style={styles.live}>
+      {live === null ? null : (
+        <LiveTurnView accepted={turn.accepted} turn={live} />
+      )}
+      {live?.answer.status === "streaming" ? (
+        <LocalRunRequestCard
+          onAnswer={turn.answerRequest}
+          requests={live.answer.localRunRequests}
+        />
+      ) : null}
+      {answerable &&
+      showsPendingInput(
+        live === null
+          ? null
+          : {
+              streaming: live.answer.status === "streaming",
+              continues: live.continues,
+            },
+      ) ? (
+        <ChatInputCard
+          busy={turn.busy}
+          notice={inputNotice}
+          onAnswer={onAnswer}
+          pending={pending}
+          source={source}
+          threadId={threadId}
+        />
+      ) : null}
+    </View>
+  );
+};
+
 const ThreadMessages = ({
   dictated,
   firstPage,
@@ -224,6 +300,7 @@ const ThreadMessages = ({
   const [retry, setRetry] = useState(firstPage.retry);
   const [inputNotice, setInputNotice] = useState<InputNotice>();
   const composer = useRef<ChatComposerHandle>(null);
+  const { actsOn, read: readSeat, seat } = useThreadSeat({ firstPage, source });
   const turn = useChatTurn({
     activeTurnId: firstPage.activeTurnId,
     activeTurnSteering: firstPage.activeTurnSteering,
@@ -261,7 +338,10 @@ const ThreadMessages = ({
   // Only the thread's latest answer is answered again, and only while no
   // turn runs.
   const retryFor = (entry: ChatEntry) =>
-    retry === null || live !== null || entry.id !== retry.answerId
+    retry === null ||
+    live !== null ||
+    entry.id !== retry.answerId ||
+    !actsOn(entry)
       ? undefined
       : () => {
           turn.regenerate(retry);
@@ -270,7 +350,7 @@ const ThreadMessages = ({
   const messageOf = (entry: ChatEntry) => (
     <ChatMessage
       entry={entry}
-      onLongPress={edits.longPressOf(entry)}
+      onLongPress={actsOn(entry) ? edits.longPressOf(entry) : undefined}
       onRetry={retryFor(entry)}
     />
   );
@@ -294,6 +374,7 @@ const ThreadMessages = ({
       return null;
     }
     showLatest(latest.value);
+    readSeat(latest.value);
     setAnonymized(latest.value.usedAnonymization);
     setLocalRunTarget(latest.value.localRunTarget);
     setPending(latest.value.pendingInput);
@@ -373,8 +454,14 @@ const ThreadMessages = ({
 
   // A conversation with nothing in it yet is the web's new chat: the mark,
   // the greeting and the message box together, centred, not a card over a
-  // box at the bottom.
-  if (shown.length === 0 && live === null && cursor === null) {
+  // box at the bottom. A chat shared with the reader always holds what was
+  // shared, so it never opens as one.
+  if (
+    shown.length === 0 &&
+    live === null &&
+    cursor === null &&
+    seat.type === "owner"
+  ) {
     return (
       <View style={styles.fill}>
         <View style={[screenStyles.readable, styles.landing]}>
@@ -406,6 +493,16 @@ const ThreadMessages = ({
     );
   }
 
+  const markFailureNotice =
+    markFailure === null ? null : (
+      <View style={styles.markFailure}>
+        <WriteFailureNotice
+          failure={markFailure}
+          message={t("markReadFailed")}
+        />
+      </View>
+    );
+
   return (
     <View style={styles.fill}>
       <FlatList
@@ -427,34 +524,15 @@ const ThreadMessages = ({
         }
         // And the header below the newest.
         ListHeaderComponent={
-          <View style={styles.live}>
-            {live === null ? null : (
-              <LiveTurnView accepted={turn.accepted} turn={live} />
-            )}
-            {live?.answer.status === "streaming" ? (
-              <LocalRunRequestCard
-                onAnswer={turn.answerRequest}
-                requests={live.answer.localRunRequests}
-              />
-            ) : null}
-            {showsPendingInput(
-              live === null
-                ? null
-                : {
-                    streaming: live.answer.status === "streaming",
-                    continues: live.continues,
-                  },
-            ) ? (
-              <ChatInputCard
-                busy={turn.busy}
-                notice={inputNotice}
-                onAnswer={answer}
-                pending={pending}
-                source={source}
-                threadId={threadId}
-              />
-            ) : null}
-          </View>
+          <ThreadEnd
+            answerable={actsOn(pausedEntryOf(entries, pending))}
+            inputNotice={inputNotice}
+            onAnswer={answer}
+            pending={pending}
+            source={source}
+            threadId={threadId}
+            turn={turn}
+          />
         }
         onEndReached={() => {
           void loadOlder();
@@ -480,44 +558,51 @@ const ThreadMessages = ({
         }
       />
       <View style={screenStyles.readable}>
-        {edits.form}
-        <View style={edits.form === null ? undefined : styles.hidden}>
-          {markFailure === null ? null : (
-            <View style={styles.markFailure}>
-              <WriteFailureNotice
-                failure={markFailure}
-                message={t("markReadFailed")}
+        {seat.type === "view" ? (
+          <>
+            {markFailureNotice}
+            <ChatThreadViewOnlyFooter
+              matterId={matterId}
+              owner={seat.access.owner}
+              source={source}
+              threadId={threadId}
+            />
+          </>
+        ) : (
+          <>
+            {edits.form}
+            <View style={edits.form === null ? undefined : styles.hidden}>
+              {markFailureNotice}
+              <ChatQueueList
+                onEdit={(text) => {
+                  composer.current?.handBack(text);
+                }}
+                onSentByServer={followServerTurn}
+                source={source}
+                steerQueued={turn.steerQueued}
+                thread={queueThreadOf({
+                  busy: turn.busy,
+                  steerOffered,
+                  waiting: pending !== null,
+                })}
+                threadId={threadId}
+              />
+              <ChatComposer
+                busy={turn.busy}
+                canStop={turn.canStop}
+                dictated={undefined}
+                handle={composer}
+                onQueue={turn.queue}
+                onSend={send}
+                onSteer={steerOffered ? turn.steer : undefined}
+                onStop={turn.stop}
+                sendError={turn.sendError}
+                shareId={undefined}
+                steerRefusal={turn.steerRefusal}
               />
             </View>
-          )}
-          <ChatQueueList
-            onEdit={(text) => {
-              composer.current?.handBack(text);
-            }}
-            onSentByServer={followServerTurn}
-            source={source}
-            steerQueued={turn.steerQueued}
-            thread={queueThreadOf({
-              busy: turn.busy,
-              steerOffered,
-              waiting: pending !== null,
-            })}
-            threadId={threadId}
-          />
-          <ChatComposer
-            busy={turn.busy}
-            canStop={turn.canStop}
-            dictated={undefined}
-            handle={composer}
-            onQueue={turn.queue}
-            onSend={send}
-            onSteer={steerOffered ? turn.steer : undefined}
-            onStop={turn.stop}
-            sendError={turn.sendError}
-            shareId={undefined}
-            steerRefusal={turn.steerRefusal}
-          />
-        </View>
+          </>
+        )}
       </View>
     </View>
   );
