@@ -99,8 +99,12 @@ export const runsAgainstSharedTestDatabase = (
   environment[packageJson.ciGateTestRunners["test:perf"].gate] ===
     packageJson.ciGateTestRunners["test:perf"].gateValue;
 
+/**
+ * Points `environment` at the root pool sentinel unless a runner selected a
+ * real database. The preload passes `process.env` before anything parses it.
+ */
 export const configureTestDatabaseEnvironment = (
-  environment: NodeJS.ProcessEnv = process.env,
+  environment: NodeJS.ProcessEnv,
   sentinelUrl: () => string = rootPoolSentinelUrl,
 ) => {
   if (runsAgainstSharedTestDatabase(environment)) {

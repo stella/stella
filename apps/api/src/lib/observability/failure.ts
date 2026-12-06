@@ -15,12 +15,9 @@
 
 import { Panic, panic } from "better-result";
 
-import type {
-  FailureGrade,
-  FailureReason,
-  UpstreamReadEvidence,
-} from "@stll/errors";
-import { failureGradeOf, upstreamReadEvidence } from "@stll/errors";
+import { publisherFailureFields } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
+import type { FailureGrade, FailureReason } from "@stll/errors";
+import { failureGradeOf } from "@stll/errors";
 
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { GRADED_HANDLER_CODE_REASON } from "@/api/lib/errors/graded-handler-codes";
@@ -983,54 +980,28 @@ export const errorFields = (evidence: FailureEvidence): Fields => {
   };
 };
 
+/** Publisher diagnostics for case-law failures graded by the shared owner. */
+const upstreamPublisherFailureFields = (
+  reason: FailureReason,
+  error: unknown,
+): Fields =>
+  reason === "upstream_unavailable" ? publisherFailureFields(error) : {};
+
 /** The classifier's own fields; always present on an owned record. */
 export const failureFields = (
   grading: FailureGrading,
   sink: FailureSink,
-  evidence: FailureEvidence,
+  subject?: { error: unknown },
 ): Fields => ({
   "failure.grade": grading.grade,
   "failure.reason": grading.reason,
   "failure.rule": grading.rule,
   "failure.evidence_depth": grading.evidenceDepth,
   "failure.sink": sink.event,
-  ...upstreamFailureFields(grading.reason, evidence),
+  ...(subject !== undefined && sink.event.startsWith("case_law.")
+    ? upstreamPublisherFailureFields(grading.reason, subject.error)
+    : {}),
 });
-
-const upstreamFailureFields = (
-  reason: FailureReason,
-  { nodes }: FailureEvidence,
-): Record<string, string> => {
-  if (reason !== "upstream_unavailable") {
-    return {};
-  }
-  const reads = nodes.flatMap(({ upstreamRead }) =>
-    upstreamRead === undefined ? [] : [upstreamRead],
-  );
-  // A wrapper may name its exception without having seen the response.
-  // Prefer one observation from the read itself so its facts stay together.
-  const read =
-    reads.find(
-      ({ status, contentType, bytesRead }) =>
-        status.type === "known" ||
-        contentType.type === "known" ||
-        bytesRead.type === "known",
-    ) ??
-    reads.at(0) ??
-    upstreamReadEvidence({
-      status: firstProviderStatus(nodes)?.node.providerStatus?.status,
-    });
-  const field = (
-    observation: UpstreamReadEvidence[keyof UpstreamReadEvidence],
-  ) =>
-    observation.type === "known" ? String(observation.value) : observation.type;
-  return {
-    "failure.upstream.status": field(read.status),
-    "failure.upstream.media_type": field(read.contentType),
-    "failure.upstream.bytes_read": field(read.bytesRead),
-    "failure.upstream.transport_error": field(read.transportErrorName),
-  };
-};
 
 // --- Shadow grading for the record helpers ------------------------------------
 
@@ -1044,12 +1015,23 @@ const RECORD_HELPER_SINK = failureSink({
  * build. The helpers do not know their sink or the severity it logs at, so
  * the keys say "shadow": a record carrying them is still not an owned one.
  */
-export const shadowGradeFields = (error: unknown): Record<string, string> => {
-  const evidence = readEvidence(error);
-  const { grade, reason } = gradeFailure(evidence, RECORD_HELPER_SINK);
+export const shadowGradeFields = (
+  error: unknown,
+  domain?: "case-law",
+): Record<string, string> => {
+  const { grade, reason } = gradeFailure(
+    readEvidence(error),
+    RECORD_HELPER_SINK,
+  );
   return {
     "failure.shadow_grade": grade,
     "failure.shadow_reason": reason,
-    ...upstreamFailureFields(reason, evidence),
+    ...(domain === "case-law"
+      ? Object.fromEntries(
+          Object.entries(upstreamPublisherFailureFields(reason, error)).map(
+            ([key, value]) => [key, String(value)],
+          ),
+        )
+      : {}),
   };
 };

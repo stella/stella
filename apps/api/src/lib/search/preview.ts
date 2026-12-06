@@ -577,7 +577,7 @@ type CaseLawDecisionTextSource = {
 export const readCaseLawDecisionText = async (
   { id, fulltext, textS3Key, contentHash }: CaseLawDecisionTextSource,
   {
-    storageMode = corpusStorageMode,
+    storageMode = corpusStorageMode(),
     readStoredText,
   }: {
     storageMode?: CorpusStorageMode;

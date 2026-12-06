@@ -1,3 +1,4 @@
+// parser-output-unchanged: Shares match offsets between diagnostics with the same patterns and acceptance gates.
 // parser-output-unchanged: adds stored-quality warning metadata; existing detector rules, order and parser text/AST remain unchanged
 import { decodeHTMLStrict } from "entities";
 
@@ -38,10 +39,6 @@ type MarkupResidueRule = {
   id: MarkupResidueRuleId;
   /** Why a court's text never looks like this. */
   reason: string;
-  /** Global: a rule with an `accept` gate walks every match, not the first. */
-  pattern: RegExp;
-  /** Second gate for a pattern that matches more than it reports. */
-  accept?: (match: string) => boolean;
   /**
    * The same shape as a Postgres pattern, spelled as it appears inside a
    * SQL string literal (so `\\` is one backslash to the regex engine).
@@ -51,7 +48,13 @@ type MarkupResidueRule = {
    * superset, and the rows it returns are re-parsed, which is what decides.
    */
   sqlPattern: string;
-};
+} & (
+  | {
+      pattern: RegExp;
+      accept?: (match: string) => boolean;
+    }
+  | { findOffsets: (text: string) => Generator<number> }
+);
 
 /**
  * A run of digits long enough that no number a court writes reaches it.
@@ -76,6 +79,21 @@ export const MARKUP_RESIDUE_EXCERPT_CHARS = 120;
  * Ordered: the first rule that matches names the finding, so a run of 48
  * digits reports as a number rather than as hex.
  */
+function* patternOffsets(
+  text: string,
+  pattern: RegExp,
+  accept?: (match: string) => boolean,
+): Generator<number> {
+  pattern.lastIndex = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (accept === undefined || accept(match[0])) {
+      yield match.index;
+    }
+  }
+}
+
+const ENTITY_PATTERN = /&(?:[a-zA-Z]{2,12}|#\d{1,7});/gu;
+
 const MARKUP_RESIDUE_RULE_BY_ID = {
   "rtf-control": {
     id: "rtf-control",
@@ -111,11 +129,13 @@ const MARKUP_RESIDUE_RULE_BY_ID = {
   entity: {
     id: "entity",
     reason: "undecoded character entities",
-    pattern: /&(?:[a-zA-Z]{2,12}|#\d{1,7});/gu,
-    // The SQL pattern is intentionally a candidate superset; unknown
-    // publisher literals have the same shape but are not character refs.
-    // parser-output-unchanged: only logged elsewhere; gating parsers (pl-nsa, pl-uodo, CourtListener) bump
-    accept: (match) => decodeHTMLStrict(match) !== match,
+    // Publisher literals can look like entities without decoding to another character.
+    findOffsets: (text) =>
+      patternOffsets(
+        text,
+        ENTITY_PATTERN,
+        (match) => decodeHTMLStrict(match) !== match,
+      ),
     sqlPattern: "&([a-zA-Z]{2,12}|#[0-9]{1,7});",
   },
   "digit-run": {
@@ -137,6 +157,11 @@ const MARKUP_RESIDUE_RULE_BY_ID = {
 };
 const MARKUP_RESIDUE_RULES: readonly MarkupResidueRule[] =
   MARKUP_RESIDUE_RULE_IDS.map((id) => MARKUP_RESIDUE_RULE_BY_ID[id]);
+
+const offsetsFor = (text: string, rule: MarkupResidueRule) =>
+  "findOffsets" in rule
+    ? rule.findOffsets(text)
+    : patternOffsets(text, rule.pattern, rule.accept);
 
 /**
  * What the documented sweep must contain: every rule, with the Postgres
@@ -163,19 +188,15 @@ export type MarkupResidue = {
  */
 export const markupResidueIn = (text: string): MarkupResidue | undefined => {
   for (const rule of MARKUP_RESIDUE_RULES) {
-    rule.pattern.lastIndex = 0;
-    let match = rule.pattern.exec(text);
-    while (match) {
-      if (!rule.accept || rule.accept(match[0])) {
-        return {
-          rule: rule.id,
-          reason: rule.reason,
-          excerpt: text
-            .slice(match.index, match.index + MARKUP_RESIDUE_EXCERPT_CHARS)
-            .trim(),
-        };
-      }
-      match = rule.pattern.exec(text);
+    const first = offsetsFor(text, rule).next();
+    if (!first.done) {
+      return {
+        rule: rule.id,
+        reason: rule.reason,
+        excerpt: text
+          .slice(first.value, first.value + MARKUP_RESIDUE_EXCERPT_CHARS)
+          .trim(),
+      };
     }
   }
   return undefined;
@@ -187,14 +208,10 @@ export const markupResidueWarnings = (text: string): ExtractionWarnings => {
   for (const rule of MARKUP_RESIDUE_RULES) {
     let count = 0;
     const firstOffsets: number[] = [];
-    rule.pattern.lastIndex = 0;
-    for (const match of text.matchAll(rule.pattern)) {
-      if (rule.accept && !rule.accept(match[0])) {
-        continue;
-      }
+    for (const offset of offsetsFor(text, rule)) {
       count += 1;
       if (firstOffsets.length < EXTRACTION_WARNING_FIRST_OFFSETS_MAX) {
-        firstOffsets.push(match.index);
+        firstOffsets.push(offset);
       }
     }
     if (count > 0) {

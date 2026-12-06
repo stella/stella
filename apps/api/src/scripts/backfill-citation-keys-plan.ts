@@ -6,9 +6,6 @@ import { primaryReferenceTypeFromStored } from "@/api/lib/legal-search/decision-
  * so a test can hold it to the row writer: a script module runs on import.
  */
 
-/** Fill only what is missing, or rewrite every key the rule now spells differently. */
-export type CitationKeyScope = "missing" | "stale";
-
 /**
  * A decision row as the backfill reads it: what it stores, named apart from
  * the columns it writes so the row-writer guard does not read it as a write.
@@ -29,28 +26,21 @@ export type DecisionKeysToWrite = {
 
 /**
  * A decision's keys as its row writer derives them (`decisionDocketColumns`),
- * so a backfilled row holds what ingestion would have written. Filling what is
- * missing keeps every key already stored; only a recanonicalization rewrites
- * one.
+ * so a backfilled row holds what ingestion would have written for a missing
+ * key. Existing keys stay with the reconciliation owner.
  */
 export const decisionKeysToWrite = (
   row: StoredDecisionKeys,
-  scope: CitationKeyScope,
 ): DecisionKeysToWrite => {
   const derived = decisionDocketColumns({
     caseNumber: row.storedReference,
     caseNumberType: primaryReferenceTypeFromStored(row.storedReferenceType),
     country: row.country,
   });
-  return scope === "missing"
-    ? {
-        citationKey: row.storedCitationKey ?? derived.citationKey,
-        docketFamilyKey: row.storedDocketFamilyKey ?? derived.docketFamilyKey,
-      }
-    : {
-        citationKey: derived.citationKey,
-        docketFamilyKey: derived.docketFamilyKey,
-      };
+  return {
+    citationKey: row.storedCitationKey ?? derived.citationKey,
+    docketFamilyKey: row.storedDocketFamilyKey ?? derived.docketFamilyKey,
+  };
 };
 
 /** A decision row's keys before (`stored`, `storedFamily`) and after the pass. */

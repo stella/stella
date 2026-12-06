@@ -182,6 +182,14 @@ export const ENUM_COLUMN_ROLES = {
   },
   case_law_ingestion_failure_evidence: {
     identity_kind: ATTRIBUTE,
+    retry_class: ATTRIBUTE,
+    retry_hold_reason: ATTRIBUTE,
+  },
+  case_law_failure_evidence_retry_records: {
+    hold_reason: ATTRIBUTE,
+  },
+  case_law_reconciliation_walk_pages: {
+    pass: ATTRIBUTE,
   },
   case_law_sources: {
     ingestion_lease_purpose: ATTRIBUTE,

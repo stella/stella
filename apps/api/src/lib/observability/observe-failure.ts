@@ -267,7 +267,7 @@ const observe = (
     ...(summary === undefined
       ? {}
       : { "cause.summary": sanitizeQueryErrorText(summary) }),
-    ...failureFields(grading, sink, evidence),
+    ...failureFields(grading, sink, { error }),
     "failure.policy": sanitizeQueryErrorText(policy.source),
     ...(rejectedContext > 0 ? { "failure.ctx_rejected": rejectedContext } : {}),
   };

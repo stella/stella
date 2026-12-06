@@ -29,12 +29,19 @@ import { statuteActNumber } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { Block } from "@stll/legal-ast/document-ast";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import {
+  hasUsableAst,
+  resolveDocumentHeadingAnchor,
+} from "@stll/legal-ast/document-ast";
+import { provisionHeadingChain } from "@stll/legal-ast/provision-preview";
 import {
   annexDesignator,
   requestedAnnexDesignator,
 } from "@stll/legal-ast/statute-anchor-scheme";
-import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
+import type {
+  StatuteAnchorScheme,
+  StatuteBlocks,
+} from "@stll/legal-ast/statute-anchor-scheme";
 import { anchorProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
 import { STATUTE_TIMELINE_RESOURCE_URI } from "@stll/mcp-apps/resource-uri";
 
@@ -972,6 +979,38 @@ const provisionCitationField = ({
   return citation === null ? {} : { citation };
 };
 
+/**
+ * Where a provision sits in its act: the headings enclosing it, outermost
+ * first, ending with its own heading (designation and caption), each as the
+ * publisher prints it. A path past the bound keeps the outermost heading and
+ * the nearest ones and says it was cut.
+ */
+const provisionHeadingPathFields = (
+  statute: StatuteBlocks<Block>,
+  provisionAnchor: string,
+): { headingPath?: string[]; headingPathTruncated?: true } => {
+  const own = resolveDocumentHeadingAnchor(statute, provisionAnchor);
+  const chain = provisionHeadingChain(statute, provisionAnchor);
+  if (own === null || chain === null) {
+    return {};
+  }
+  const titles = [...chain, own].flatMap((heading) => {
+    const title = heading.plainText.trim();
+    return title === "" ? [] : [title];
+  });
+  if (titles.length === 0) {
+    return {};
+  }
+  const max = LIMITS.legislationProvisionHeadingPathMax;
+  if (titles.length <= max) {
+    return { headingPath: titles };
+  }
+  return {
+    headingPath: [...titles.slice(0, 1), ...titles.slice(1 - max)],
+    headingPathTruncated: true,
+  };
+};
+
 const provisionItemResult = ({
   blocksByDocumentId,
   item,
@@ -1071,15 +1110,18 @@ const provisionItemResult = ({
       const blocks =
         blocksByDocumentId.get(String(version.id)) ??
         panic(`No block list was read for consolidation ${version.id}`);
-      const scheme = statuteAnchorSchemeFor(version.country);
-      const reading = readProvision({ blocks, scheme }, item.anchor);
+      const statute = {
+        blocks,
+        scheme: statuteAnchorSchemeFor(version.country),
+      };
+      const reading = readProvision(statute, item.anchor);
       if (reading === null) {
         return {
           type: "item",
           item: {
             ...subject,
             message: `This consolidation carries no such anchor. ${annexAnchorHint(
-              { blocks, scheme },
+              statute,
               item.anchor,
             )}${PICK_AN_ANCHOR_HINT}`,
             status: PROVISION_STATUS.provisionNotFound,
@@ -1096,6 +1138,7 @@ const provisionItemResult = ({
       if (window.type === "invalid-cursor") {
         return { type: "invalid-cursor" };
       }
+      const firstWindow = item.text_cursor === undefined;
       return {
         type: "item",
         item: {
@@ -1103,10 +1146,12 @@ const provisionItemResult = ({
           ...cited,
           text: window.text,
           // Once per read: a continuation window carries on the same text.
-          governingText:
-            item.text_cursor === undefined ? reading.governing : [],
-          ...(item.text_cursor === undefined && reading.governingTruncated
+          governingText: firstWindow ? reading.governing : [],
+          ...(firstWindow && reading.governingTruncated
             ? { governingTextTruncated: true as const }
+            : {}),
+          ...(firstWindow
+            ? provisionHeadingPathFields(statute, reading.provisionAnchor)
             : {}),
           truncated: window.truncated,
           nextTextCursor: window.nextTextCursor,

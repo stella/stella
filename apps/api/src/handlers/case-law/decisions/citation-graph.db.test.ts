@@ -49,6 +49,7 @@ import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -1546,7 +1547,7 @@ test("a reviewed doctrine quote cannot bypass the source text disposition", asyn
   await db
     .update(caseLawCitations)
     .set({
-      citationKey: "doctrine-licence-fixture",
+      citationKey: citationFixtureKeyOf("doctrine-licence-fixture"),
       doctrinalTreatment: "limits",
     })
     .where(eq(caseLawCitations.id, citationId(999)));

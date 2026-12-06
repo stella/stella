@@ -71,6 +71,10 @@
       "types": "./src/decision-caption.ts",
       "import": "./src/decision-caption.ts"
     },
+    "./decision-docket-list": {
+      "types": "./src/decision-docket-list.ts",
+      "import": "./src/decision-docket-list.ts"
+    },
     "./decision-identifier": {
       "types": "./src/decision-identifier.ts",
       "import": "./src/decision-identifier.ts"

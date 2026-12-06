@@ -1,13 +1,8 @@
-// parser-output-unchanged: Record HTTP read evidence alongside the existing transport classification.
+// parser-output-unchanged: Record the status and media type of an unavailable HTTP response. The transport admits the same responses.
 // parser-output-unchanged: Transport authority classifies failures and preserves successful response data.
 import { panic, Result } from "better-result";
 
-import {
-  FetchBoundaryError,
-  upstreamReadEvidence,
-  upstreamReadEvidenceOf,
-  withUpstreamReadEvidence,
-} from "@stll/errors";
+import { FetchBoundaryError } from "@stll/errors";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import {
@@ -21,6 +16,11 @@ import {
   ownedStatusErrors,
   OWNER_STOP_KIND,
 } from "./owned-adapter-failure";
+import {
+  publisherFailureEvidenceOf,
+  publisherResponseEvidence,
+  rememberPublisherFailure,
+} from "./publisher-failure-evidence";
 import type { PublisherGateId } from "./publisher-gates";
 import {
   type ReadOutcome,
@@ -178,32 +178,19 @@ export const readOutcomeOfStatus = (
     scope,
     response.headers.get("Retry-After"),
   );
-  if (outcome.type === "present") {
-    return outcome;
-  }
-  const observation = publisherResponseEvidence(response, 0);
   if (outcome.type === "refused") {
     liveReadRefusals.add(outcome);
   } else if (outcome.type === "unavailable") {
     livePublisherStatuses.set(outcome.cause, response.status);
-    withUpstreamReadEvidence(outcome.cause, observation);
-  } else {
+    rememberPublisherFailure(
+      outcome.cause,
+      publisherResponseEvidence(response, 0),
+    );
+  } else if (outcome.type === "absent") {
     livePublisherStatuses.set(outcome, response.status);
   }
-  return withUpstreamReadEvidence(outcome, observation);
+  return outcome;
 };
-
-export const publisherResponseEvidence = (
-  response: Pick<Response, "headers" | "status">,
-  bytesRead: number,
-  transportError?: unknown,
-) =>
-  upstreamReadEvidence({
-    status: response.status,
-    contentType: response.headers.get("content-type"),
-    bytesRead,
-    transportError,
-  });
 
 /** Classify a retryable status from the response whose retry budget was spent. */
 export const publisherRequestStatusError = (
@@ -215,7 +202,7 @@ export const publisherRequestStatusError = (
     httpStatus: response.status,
   });
   ownedStatusErrors.set(error, response.status);
-  return withUpstreamReadEvidence(
+  return rememberPublisherFailure(
     error,
     publisherResponseEvidence(response, 0),
   );
@@ -233,10 +220,7 @@ export const publisherStatusBoundaryError = (
   if (status !== undefined) {
     ownedStatusErrors.set(error, status);
   }
-  const observation = upstreamReadEvidenceOf(evidence);
-  return observation === undefined
-    ? error
-    : withUpstreamReadEvidence(error, observation);
+  return rememberPublisherFailure(error, publisherFailureEvidenceOf(evidence));
 };
 
 export const ownedPublisherStatusOf = (error: object): number | undefined =>

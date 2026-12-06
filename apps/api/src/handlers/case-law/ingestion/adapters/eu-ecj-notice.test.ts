@@ -43,6 +43,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import type { Element } from "@stll/html/nodes";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentStageObservation } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { Temporal } from "@stll/time";
 
@@ -860,6 +861,8 @@ describe("notice publication outcomes", () => {
           contentHash: "refused-secondary-with-complete-primary-text",
           redactedAt: null,
           caseNumber: refused.caseNumber,
+          caseNumberType:
+            refused.caseNumberType ?? DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
           identifiers: [],
           court: refused.court,
           courtId: null,

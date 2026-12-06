@@ -1,6 +1,8 @@
 import { panic, UnhandledException } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { createTestState } from "@stll/test-state";
+
 import { envBase } from "@/api/env-base";
 import { resolveHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -36,6 +38,7 @@ import {
 } from "@/api/tests/helpers/corpus-projection-revisions";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
+const baseState = createTestState({ file: import.meta.path, config: envBase });
 const testFetchState = createTestFetch();
 
 /**
@@ -51,13 +54,9 @@ const testFetchState = createTestFetch();
  */
 
 const originalFetch = globalThis.fetch;
-const originalSearchEndpoint = envBase.CORPUS_INDEX_Q09_SEARCH_ENDPOINT;
 
 afterEach(() => {
   testFetchState.restore();
-  Object.assign(envBase, {
-    CORPUS_INDEX_Q09_SEARCH_ENDPOINT: originalSearchEndpoint,
-  });
 });
 
 const stubFetch = (answer: () => Promise<Response>) => {
@@ -235,7 +234,7 @@ describe("the client reads an unavailable index from the request", () => {
     // Read before the stop: the address is the one nothing listens on after.
     const closedOrigin = server.url.origin;
     await server.stop(true);
-    Object.assign(envBase, {
+    baseState.patchConfig({
       CORPUS_INDEX_Q09_SEARCH_ENDPOINT: closedOrigin,
     });
 

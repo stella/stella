@@ -68,7 +68,7 @@ export const readLegislationProvisionVersions = async ({
     async (tx) =>
       await tx
         .select({
-          ...versionAstColumns,
+          ...versionAstColumns(),
           eli: legislationDocuments.eli,
           country: legislationDocuments.country,
           slug: legislationDocuments.slug,

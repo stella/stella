@@ -6,6 +6,7 @@ import {
   gt,
   inArray,
   isNull,
+  lte,
   notInArray,
   or,
   type SQL,
@@ -35,12 +36,16 @@ import {
   transition as transitionLifecycleRow,
   transitionBatch,
 } from "@/api/lib/db/transitions";
-import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  CORPUS_INDEX_ACTIVE_GENERATION_STATUSES,
+  type CorpusFamily,
+} from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import { unattestedCorpusIndexIdsTx } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
 import {
   type CorpusIndexManifest,
   corpusIndexRevisionRetrieval,
+  requireCorpusIndexIdForManifest,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
@@ -94,7 +99,12 @@ import {
   entityIdsForCorpusProjectionWorkScope,
   indexIdForCorpusProjectionWorkScope,
 } from "@/api/lib/legal-search/corpus-index-projection-scope";
-import { corpusIndexProjectionProducesAppend } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import {
+  corpusIndexProjectionAppendIsReachableBesideNamedCopy,
+  corpusIndexProjectionAppendIsUnblocked,
+  corpusIndexProjectionNeedsWork,
+  corpusIndexProjectionProducesAppend,
+} from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 export const CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE =
@@ -434,37 +444,116 @@ type ReadCorpusProjectionRouteBacklogOptions = {
   indexId: string;
 };
 
+const ROUTE_PEEK_LIMIT = 1;
+const ROUTE_PEEK_PREFIX_LIMIT = ROUTE_PEEK_LIMIT * 32;
+
 /**
- * How far behind one route's reservation queue is: the instant, in epoch
- * milliseconds, from which its oldest reservable state has been runnable, or
- * null when none is. It reads the reservation's own queue statement
- * (`corpusProjectionReservationQueue`), unattested routes and the append gate
- * included, so a route reads as idle only when its reservation would be empty
- * too. It locks nothing, so it is a scheduling hint, not a claim: a row
- * another reservation holds is still counted here, and the reservation that
- * follows may find nothing. A scheduler uses it to hand slots to the routes
- * that have work, oldest first.
+ * Read the oldest reservable instant in epoch milliseconds and measure a
+ * bounded prefix through that head in the same statement snapshot. Capped
+ * counts are lower bounds. The reservation queue owns eligibility and order.
+ * The peek takes no locks, so a later reservation can observe a different head.
  */
 export const readCorpusProjectionRouteBacklogTx = async (
   tx: Transaction,
   { family, generation, indexId }: ReadCorpusProjectionRouteBacklogOptions,
-): Promise<number | null> => {
+) => {
   const manifest = requireCorpusIndexManifest(family, generation);
-  const head = await corpusProjectionReservationQueue(tx, {
+  const scopedIndexId = requireCorpusIndexIdForManifest(manifest, indexId);
+  const eligibilityAt = await readPostgresClock(tx);
+  const excludedIndexIds = await unattestedCorpusIndexIdsTx(tx, manifest);
+  if (excludedIndexIds.some((excluded) => excluded === scopedIndexId)) {
+    return {
+      runnableSinceMs: null,
+      statistics: {
+        indexId,
+        dueExamined: 0,
+        intentGateRejected: 0,
+        exactMs: 0,
+        capped: false,
+      },
+    };
+  }
+
+  const revisionRetrieval = corpusIndexRevisionRetrieval(manifest);
+  const head = corpusProjectionReservationQueue(tx, {
     family,
     generation,
-    revisionRetrieval: corpusIndexRevisionRetrieval(manifest),
-    limit: 1,
-    eligibilityAt: await readPostgresClock(tx),
+    revisionRetrieval,
+    limit: ROUTE_PEEK_LIMIT,
+    eligibilityAt,
     scopedEntityIds: null,
-    scopedIndexId: indexIdForCorpusProjectionWorkScope(
-      { type: "route", indexId },
-      manifest,
-    ),
-    excludedIndexIds: await unattestedCorpusIndexIdsTx(tx, manifest),
+    scopedIndexId,
+    excludedIndexIds,
     lock: "peek",
   });
-  return head.at(0)?.runnableAtMs ?? null;
+
+  const state = corpusIndexProjectionStates;
+  const registered = corpusIndexGenerations;
+  const runnableAt = sql<Date>`coalesce(${state.retryNotBefore}, ${state.updatedAt})`;
+  const reaches =
+    revisionRetrieval.type === "stored"
+      ? corpusIndexProjectionAppendIsReachableBesideNamedCopy(state)
+      : corpusIndexProjectionAppendIsUnblocked(state);
+  // Every due candidate reaching the gate before the exact head was rejected.
+  // The counted prefix needs only state reads, even when the head is beyond it.
+  const measured = sql`
+    WITH started AS MATERIALIZED (
+      SELECT clock_timestamp() AS started_at
+    ), timed_head AS MATERIALIZED (
+      SELECT h.runnable_at, h.runnable_at_ms, h.entity_id,
+             (1000 * extract(epoch FROM clock_timestamp() - started.started_at))::float8 AS exact_ms
+      FROM started
+      LEFT JOIN LATERAL (
+        SELECT h.runnable_at, h.runnable_at_ms, h.entity_id
+        FROM (${head}) AS h(runnable_at, runnable_at_ms, entity_id)
+        WHERE started.started_at IS NOT NULL
+        OFFSET 0
+      ) h ON true
+    )
+    SELECT t.runnable_at_ms, t.exact_ms, prefix.due_examined,
+           prefix.intent_gate_rejected, prefix.due_examined = ${ROUTE_PEEK_PREFIX_LIMIT} AS capped
+    FROM timed_head t
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS due_examined,
+             (count(*) FILTER (
+               WHERE due.gate_candidate AND due.entity_id IS DISTINCT FROM t.entity_id
+             ))::int AS intent_gate_rejected
+      FROM (
+        SELECT ${state.entityId} AS entity_id,
+               (${eq(state.desiredAction, "upsert")} AND ${reaches}) AS gate_candidate
+        FROM ${state}
+        INNER JOIN ${registered} ON ${and(eq(state.family, registered.family), eq(state.generation, registered.generation))}
+        WHERE ${and(
+          eq(state.family, family),
+          eq(state.generation, generation),
+          eq(state.desiredIndexId, scopedIndexId),
+          inArray(registered.status, CORPUS_INDEX_ACTIVE_GENERATION_STATUSES),
+          lte(runnableAt, eligibilityAt),
+          corpusIndexProjectionNeedsWork(state),
+        )}
+          AND (${runnableAt}, ${state.entityId})
+              <= (coalesce(t.runnable_at::timestamptz, 'infinity'::timestamptz),
+                  coalesce(t.entity_id, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))
+        ORDER BY ${runnableAt}, ${state.entityId}
+        LIMIT ${ROUTE_PEEK_PREFIX_LIMIT}
+      ) due
+    ) prefix
+  `;
+  const [sample] = await tx
+    .select({
+      runnableSinceMs: sql<number | null>`peek.runnable_at_ms`,
+      exactMs: sql<number>`peek.exact_ms`,
+      dueExamined: sql<number>`peek.due_examined`,
+      intentGateRejected: sql<number>`peek.intent_gate_rejected`,
+      capped: sql<boolean>`peek.capped`,
+    })
+    .from(sql`(${measured}) AS peek`);
+  const { runnableSinceMs, exactMs, ...counts } =
+    sample ?? panic("Projection peek did not return a sample");
+  return {
+    runnableSinceMs,
+    statistics: { indexId, exactMs: Math.max(0, exactMs), ...counts },
+  };
 };
 
 /**

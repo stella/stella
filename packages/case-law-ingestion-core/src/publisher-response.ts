@@ -1,20 +1,18 @@
-// parser-output-unchanged: Carry structured evidence across the same read outcomes and adapter errors.
+// parser-output-unchanged: Carry transport evidence through failed read results without changing successful responses.
 // parser-output-unchanged: Classify responses at the transport without changing accepted bytes.
 import { panic, Result } from "better-result";
 
-import {
-  type FetchBoundaryError,
-  type UpstreamReadEvidence,
-  upstreamReadEvidence,
-  upstreamReadEvidenceOf,
-  withUpstreamReadEvidence,
-} from "@stll/errors";
+import type { FetchBoundaryError } from "@stll/errors";
 
 import { AdapterFetchError } from "./adapter-fetch-error";
+import {
+  publisherFailureEvidenceOf,
+  publisherThrownEvidence,
+  rememberPublisherFailure,
+} from "./publisher-failure-evidence";
 import { rethrowCycleStop } from "./publisher-retry";
 import {
   ownedPublisherStatusOf,
-  publisherResponseEvidence,
   publisherStatusBoundaryError,
   readOutcomeOfStatus,
 } from "./publisher-transport-internal";
@@ -25,10 +23,9 @@ import {
   type ReadOutcome,
   readPresent,
   type ReadRefusalScope,
+  readUnavailable,
   type ReadUnavailableCause,
 } from "./read-outcome";
-
-export { publisherResponseEvidence };
 
 /**
  * Run one step of a read: its value, or the failure as `unavailable`. Errors
@@ -45,28 +42,20 @@ export const readStep = async <T>(
   if (Result.isOk(result)) {
     return Result.ok(result.value);
   }
-  return Result.err(publisherReadFailure(result.error, signal));
-};
-
-/** Classify the original rejection, with facts available to the reader. */
-export const publisherReadFailure = (
-  error: unknown,
-  signal: AbortSignal | undefined,
-  observation?: UpstreamReadEvidence,
-): UnreadPublisherOutcome => {
+  const { error } = result;
   rethrowCycleStop(error, signal);
   if (
     error instanceof AdapterFetchError &&
     isLiveReadRefusal(error.cause) &&
     error.cause.scope !== "source"
   ) {
-    return error.cause;
+    return Result.err(error.cause);
   }
-  return withUpstreamReadEvidence(
-    { type: "unavailable", cause: { kind: "thrown", error } } as const,
-    observation ??
-      (error instanceof Error ? upstreamReadEvidenceOf(error) : undefined) ??
-      upstreamReadEvidence({ transportError: error }),
+  const cause = { kind: "thrown" as const, error };
+  return Result.err(
+    readUnavailable(
+      rememberPublisherFailure(cause, publisherThrownEvidence(error)),
+    ),
   );
 };
 
@@ -106,10 +95,7 @@ export const readGatedResponse = async ({
       return readPresent(response);
     case "absent":
       await response.body?.cancel();
-      return withUpstreamReadEvidence(
-        readAbsent(outcome.evidence),
-        publisherResponseEvidence(response, 0),
-      );
+      return readAbsent(outcome.evidence);
     case "refused":
       await response.body?.cancel();
       return outcome;
@@ -147,15 +133,14 @@ export const unavailablePublisherStatus = (
   if (status === undefined) {
     return undefined;
   }
-  const cause = { kind: "status", status } as const;
-  const observation =
-    upstreamReadEvidenceOf(error) ??
-    (error.cause instanceof Error
-      ? upstreamReadEvidenceOf(error.cause)
-      : undefined);
-  return observation === undefined
-    ? cause
-    : withUpstreamReadEvidence(cause, observation);
+  const cause: Extract<ReadUnavailableCause, { kind: "status" }> = {
+    kind: "status",
+    status,
+  };
+  return rememberPublisherFailure(cause, {
+    ...publisherFailureEvidenceOf(error),
+    status,
+  });
 };
 
 /** Keep a failed transport read's status at the boundary that observed it. */
@@ -238,7 +223,7 @@ const unavailableReadError = ({
  * refusal carries its typed `ReadRefusal` as the cause, and stops the
  * source only when its scope is the source.
  */
-const createUnreadPublisherError = ({
+export const unreadPublisherError = ({
   outcome,
   ...context
 }: UnreadPublisherErrorOptions): AdapterFetchError => {
@@ -261,25 +246,23 @@ const createUnreadPublisherError = ({
           : { retryAfter: outcome.cause.retryAfter }),
         cause: outcome,
       });
-    case "unavailable":
-      return unavailableReadError({ ...context, cause: outcome.cause });
+    case "unavailable": {
+      const { cause } = outcome;
+      return rememberPublisherFailure(
+        unavailableReadError({ ...context, cause }),
+        {
+          ...publisherFailureEvidenceOf(
+            cause,
+            cause.kind === "thrown"
+              ? () => publisherThrownEvidence(cause.error)
+              : undefined,
+          ),
+          ...("status" in cause ? { status: cause.status } : {}),
+        },
+      );
+    }
     default:
       outcome satisfies never;
       return panic(`Unhandled unread outcome: ${String(outcome)}`);
   }
-};
-
-export const unreadPublisherError = (
-  options: UnreadPublisherErrorOptions,
-): AdapterFetchError => {
-  const error = createUnreadPublisherError(options);
-  const { outcome } = options;
-  const observation =
-    upstreamReadEvidenceOf(outcome) ??
-    (outcome.type === "unavailable"
-      ? upstreamReadEvidenceOf(outcome.cause)
-      : undefined);
-  return observation === undefined
-    ? error
-    : withUpstreamReadEvidence(error, observation);
 };

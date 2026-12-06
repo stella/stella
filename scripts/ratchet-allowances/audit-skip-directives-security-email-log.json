@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "security_email_log.record persists non-tenant security email dispatch bookkeeping outside member-mutation audit flows"
-}

@@ -13,7 +13,7 @@ import { Result, TaggedError } from "better-result";
  */
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { envBase } from "@/api/env-base";
+import { corpusStorageMode, envBase } from "@/api/env-base";
 import {
   devReparseEnabled,
   reparseForDev,
@@ -127,41 +127,44 @@ export const resolveAnalysisInput = defineWindowedRead(
         (reparsedOutcome.status === "reparsed" ? reparsedOutcome.ast : null) ??
         (await readDecisionAnalysisAst(
           { ...decision, documentAst: null },
-          readCorpusTombstones,
-          async () =>
-            await readCachedDecisionRowAst({
-              documentId: decision.id,
-              key: decisionPayloadKey(decision),
-              onVersionChanged: () => {
-                versionState.changed = true;
-              },
-              read: async () => {
-                const result =
-                  envBase.PUBLIC_LAW_DATABASE_URL === undefined
-                    ? await scopedDb(
-                        async (tx) =>
-                          await readDecisionAnalysisAstColumn(tx, {
-                            decisionId,
-                            versionTimestamp: decision.versionTimestamp,
-                            contentHash: decision.contentHash,
-                            astS3Key: decision.astS3Key,
-                          }),
-                      )
-                    : await caseLawPublicReadDb(
-                        async (tx) =>
-                          await readDecisionAnalysisAstColumn(tx, {
-                            decisionId,
-                            versionTimestamp: decision.versionTimestamp,
-                            contentHash: decision.contentHash,
-                            astS3Key: decision.astS3Key,
-                          }),
-                      );
-                if (result.kind === "version-changed") {
-                  return DECISION_ROW_AST_VERSION_CHANGED;
-                }
-                return result.value;
-              },
-            }),
+          {
+            storageMode: corpusStorageMode(),
+            readTombstones: readCorpusTombstones,
+            readPgAst: async () =>
+              await readCachedDecisionRowAst({
+                documentId: decision.id,
+                key: decisionPayloadKey(decision),
+                onVersionChanged: () => {
+                  versionState.changed = true;
+                },
+                read: async () => {
+                  const result =
+                    envBase.PUBLIC_LAW_DATABASE_URL === undefined
+                      ? await scopedDb(
+                          async (tx) =>
+                            await readDecisionAnalysisAstColumn(tx, {
+                              decisionId,
+                              versionTimestamp: decision.versionTimestamp,
+                              contentHash: decision.contentHash,
+                              astS3Key: decision.astS3Key,
+                            }),
+                        )
+                      : await caseLawPublicReadDb(
+                          async (tx) =>
+                            await readDecisionAnalysisAstColumn(tx, {
+                              decisionId,
+                              versionTimestamp: decision.versionTimestamp,
+                              contentHash: decision.contentHash,
+                              astS3Key: decision.astS3Key,
+                            }),
+                        );
+                  if (result.kind === "version-changed") {
+                    return DECISION_ROW_AST_VERSION_CHANGED;
+                  }
+                  return result.value;
+                },
+              }),
+          },
         ));
       if (versionState.changed) {
         if (attempt < ANALYSIS_INPUT_VERSION_ATTEMPTS) {

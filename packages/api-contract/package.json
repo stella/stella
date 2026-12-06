@@ -22,6 +22,8 @@
     "./stella-logo-512.png": "./assets/stella-logo-512.png",
     "./mcp-web-handoff": "./src/mcp-web-handoff.ts",
     "./security-email-log": "./src/security-email-log.ts",
+    "./session-cookie": "./src/session-cookie.ts",
+    "./web-root": "./src/web-root.ts",
     "./session-sign-ins": "./src/session-sign-ins.ts",
     "./microsoft365": "./src/microsoft365.ts",
     "./redirect-path": "./src/redirect-path.ts",

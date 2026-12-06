@@ -22,7 +22,7 @@ import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { resolveLegislationAddressesTx } from "@/api/handlers/legislation/address-owner";
 import { restrictLegislationDocumentUrls } from "@/api/handlers/legislation/ingestion/outbound-urls";
 import {
-  LEGISLATION_CORPUS_DEPENDENCIES,
+  legislationCorpusDependencies,
   LegislationRevision,
 } from "@/api/handlers/legislation/revision";
 import type {
@@ -1239,7 +1239,10 @@ export const processLegislationDocument = async (
   input: LegislationDocumentInput,
   scopedDb: ScopedDb,
   {
-    corpus = LEGISLATION_CORPUS_DEPENDENCIES,
+    corpus: {
+      mode: corpusMode,
+      write: writeCorpus,
+    } = legislationCorpusDependencies(),
     writeSourceRaw = writeRawSourcePayload,
   }: ProcessLegislationDocumentOptions = {},
 ): Promise<ProcessLegislationResult> => {
@@ -1287,7 +1290,7 @@ export const processLegislationDocument = async (
           stored: storedCorpusWrite(existing),
         });
   const corpusAlreadySettled =
-    corpus.mode === "off"
+    corpusMode === "off"
       ? existing?.contentHash === null &&
         existing.textS3Key === null &&
         existing.normalizedS3Key === null &&
@@ -1344,7 +1347,7 @@ export const processLegislationDocument = async (
     existing,
     stated,
     sourceRaw,
-    corpusMode: corpus.mode,
+    corpusMode,
     scopedDb,
   });
   if (isCountryRefreshRefused(written)) {
@@ -1371,14 +1374,14 @@ export const processLegislationDocument = async (
   // Postgres columns, and its readers key off row state, which stays correct
   // either way. Treating `canonical` as `dual-write` here is the scope
   // decision, not an oversight.
-  if (corpus.mode !== "off") {
+  if (corpusMode !== "off") {
     const mirrored = (
       await Result.tryPromise(async () => {
         const projected = await revision.writeCorpus({
           documentId: id,
           stored: existing === undefined ? null : storedCorpusWrite(existing),
           classification,
-          write: corpus.write,
+          write: writeCorpus,
         });
         if (projected.isErr()) {
           return projected;
