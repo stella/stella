@@ -5,10 +5,8 @@ import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
 import type { McpToolName } from "@/api/mcp/static-tool-names";
-import {
-  mcpToolArgs,
-  mcpToolDefinition,
-} from "@/api/tests/helpers/mcp-tool-args";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { seedEntityReadScaling } from "@/api/tests/read-scaling/entity-fixture";
 import {
@@ -61,16 +59,12 @@ export const mcpScalingScenarios = [
       await runWithMeasuredQueryCounter(async (counter) => {
         const scopedDb: ScopedDb = async (work) =>
           (await fixture.safeDb(work)).unwrap();
-        const response = await DOCUMENT_TOOL_SET.handlers.list_documents({
-          args: mcpToolArgs(
-            mcpToolDefinition(DOCUMENT_TOOL_SET, "list_documents"),
-            { matter_id: fixture.workspaceId, limit: 10 },
-          ),
-          context: asTestRaw<
-            Parameters<
-              typeof DOCUMENT_TOOL_SET.handlers.list_documents
-            >[0]["context"]
-          >({
+        const response = await mcpToolHandler(
+          DOCUMENT_TOOL_SET,
+          "list_documents",
+        )({
+          args: { matter_id: fixture.workspaceId, limit: 10 },
+          context: asTestRaw<AuthorizedMcpRequestContext>({
             userId: fixture.userId,
             organizationId: fixture.organizationId,
             memberRole: "owner",
@@ -80,9 +74,8 @@ export const mcpScalingScenarios = [
         });
         if (
           !("egress" in response) ||
-          response.egress !== "structured" ||
           !isRecord(response.payload) ||
-          !isUnknownArray(response.payload["documents"])
+          !isUnknownArray(response.payload.documents)
         ) {
           return panic(
             "list_documents scaling requires a successful egress payload",
@@ -92,7 +85,7 @@ export const mcpScalingScenarios = [
           statements: counter.count,
           transactionRoundTrips: counter.transactions,
           responseBytes: Buffer.byteLength(JSON.stringify(response.payload)),
-          rows: response.payload["documents"].length,
+          rows: response.payload.documents.length,
         };
       }),
   },

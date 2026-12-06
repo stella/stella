@@ -60,6 +60,7 @@ import { advertisedMcpOutputSchema } from "@/api/mcp/write-result-omission";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { selectableOperations } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   compileWireSchema,
@@ -151,7 +152,10 @@ test("every declared tool permission is refused before database access", async (
     const result = await handleMcpToolCall({
       args: {},
       context: contextWithoutDeclaredPermissions(),
-      toolName: definition.name,
+      toolName: uncheckedMcpToolName(
+        definition.name,
+        "sends {} to each tool, refused for its permission before its input is read",
+      ),
     });
     expect(toolResultErrorCode(result), definition.name).toBe(
       "permission_denied",

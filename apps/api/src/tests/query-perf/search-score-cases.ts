@@ -14,6 +14,7 @@ import {
   searchCallShapeKey,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
 
+import type { SearchCaseLawToolInput } from "./request-surfaces";
 import {
   REQUEST_WORK_HITS,
   REQUEST_WORK_HOME,
@@ -50,7 +51,7 @@ export type SearchScoreCase = {
   key: SearchScoreCaseKey;
   shape: SearchCallShape;
   /** The measured call's arguments; a deep page adds the first page's cursor. */
-  args: Record<string, unknown>;
+  args: SearchCaseLawToolInput;
   /** A deep page reads the first page with this limit, then the next. */
   firstPageLimit: number | null;
   /** Decision ids that answer the call: the planted answers its filters keep. */
@@ -137,7 +138,10 @@ const FILTER_CASES = {
   },
 } as const satisfies Record<
   SearchCallFilter,
-  { args: Record<string, unknown>; keeps: (index: number) => boolean }
+  {
+    args: Omit<SearchCaseLawToolInput, "country">;
+    keeps: (index: number) => boolean;
+  }
 >;
 
 const PHRASING_COUNTS = {
@@ -172,7 +176,7 @@ const caseOf = ({
   answers: readonly number[];
   top1: number | null;
   keeps: (index: number) => boolean;
-  filterArgs: Record<string, unknown>;
+  filterArgs: Omit<SearchCaseLawToolInput, "country">;
   phrasingCount: number;
 }): SearchScoreCase => {
   const firstPageLimit = PAGE_FIRST_LIMITS[shape.page](phrasingCount);

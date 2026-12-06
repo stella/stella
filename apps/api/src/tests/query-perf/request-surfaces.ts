@@ -33,6 +33,7 @@ import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { MAX_SEARCH_LIMIT } from "@/api/mcp/input-schemas";
+import type { RegisteredMcpToolInput } from "@/api/mcp/static-tool-definitions";
 import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
 import { searchCaseLawArgs } from "@/api/mcp/stella-tools-case-law-helpers";
 import { handleMcpToolCall } from "@/api/mcp/tools";
@@ -298,12 +299,15 @@ const searchCaseLawToolSurface: RequestSurface<SearchCaseLawInput> = {
   },
 };
 
+/** What a `search_case_law` call sends, as the tool advertises it. */
+export type SearchCaseLawToolInput = RegisteredMcpToolInput<"search_case_law">;
+
 /**
  * One `search_case_law` call through the MCP dispatcher, reading the corpus
  * through `caseLawDb` and waiting for its own answer.
  */
 export const callSearchCaseLawTool = async (
-  input: Record<string, unknown>,
+  input: SearchCaseLawToolInput,
   caseLawDb: CaseLawPublicReadDb,
   /** Who calls: each user is its own caller in the engine queue. */
   userId = "user_request_work",

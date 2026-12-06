@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -11,6 +11,7 @@ import {
   withBillingRead,
 } from "@stll/permissions";
 
+import type { ScopedDb } from "@/api/db/safe-db";
 import listExpenses from "@/api/handlers/expenses/list";
 import type { RouteEntry } from "@/api/http/route";
 import { status, unwrapStatus } from "@/api/http/status";
@@ -20,12 +21,13 @@ import {
   getSafeHandlerAccessMetadata,
 } from "@/api/lib/api-handlers";
 import { moneyPaths } from "@/api/lib/billing/money-response";
+import { toSafeId } from "@/api/lib/branded-types";
 import {
   authorizedMemberRole,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
 import { isRecord } from "@/api/lib/type-guards";
-import { BILLING_TOOL_HANDLERS } from "@/api/mcp/billing-tools";
+import { BILLING_TOOL_SET } from "@/api/mcp/billing-tools";
 import { finalizeToolEgress } from "@/api/mcp/egress";
 import {
   ANONYMIZED_MCP_TOOL_DEFINITIONS,
@@ -34,12 +36,15 @@ import {
 } from "@/api/mcp/static-tool-definitions";
 import { hasMcpToolAuthority } from "@/api/mcp/write-tool-authority";
 import { apiApp } from "@/api/server";
+import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import {
   createTestHandlerContext,
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const carriesBillingRead = (permissions: unknown) =>
   isRecord(permissions) &&
@@ -315,9 +320,29 @@ test("money permissions preserve operation grants and require both credential re
     billing: ["read"],
   });
   const credentialPermissions = BILLING_READ_PERMISSION;
-  const context = asTestRaw<
-    Parameters<typeof BILLING_TOOL_HANDLERS.list_invoices>[0]["context"]
-  >({ memberRole: "owner", credentialPermissions });
+  // A whole request context whose database refuses every read: the handler
+  // must answer from the credential alone.
+  const scopedDb: ScopedDb = async () =>
+    await Promise.resolve(
+      panic("list_invoices read the database for a credential it refuses"),
+    );
+  const context = authorizedMcpContextForTest({
+    accessibleWorkspaceIds: [],
+    accessibleWorkspaceIdSet: new Set(),
+    accessibleWorkspaceStatusById: new Map(),
+    accessibleWorkspaces: [],
+    credentialPermissions,
+    grantedScopes: [],
+    memberRole: "owner",
+    organizationId: toSafeId<"organization">("org_1"),
+    safeDb: toSafeDbMock(scopedDb),
+    recordAuditEvent: async () => {
+      await Promise.resolve();
+    },
+    scopedDb,
+    userEmail: "owner@example.test",
+    userId: toSafeId<"user">("user_1"),
+  });
   const definition = DEFAULT_MCP_TOOL_DEFINITIONS.find(
     ({ name }) => name === "list_invoices",
   );
@@ -334,10 +359,13 @@ test("money permissions preserve operation grants and require both credential re
   ).toBe(true);
   for (const args of [
     { matter_id: "00000000-0000-4000-8000-000000000001" },
-    { ids: ["00000000-0000-4000-8000-000000000002"], detail: "full" },
+    { ids: ["00000000-0000-4000-8000-000000000002"], detail: "full" as const },
   ]) {
     expect(
-      await BILLING_TOOL_HANDLERS.list_invoices({ context, args }),
+      await mcpToolHandler(
+        BILLING_TOOL_SET,
+        "list_invoices",
+      )({ context, args }),
     ).toEqual({
       status: "error",
       error: { type: "text", message: "Forbidden" },
