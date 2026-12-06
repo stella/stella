@@ -5393,9 +5393,9 @@ describe("a listed item whose read stays unavailable", () => {
         },
         identityOfStoredListing: (listing) =>
           typeof listing["id"] === "string" ? listing["id"] : undefined,
-        buildDecision: () => {
+        buildDecision: async () => {
           publisherReads += 1;
-          return Promise.resolve({ type: "unkeyable" });
+          return { type: "unkeyable" };
         },
       });
       expect(outcome).toMatchObject({
