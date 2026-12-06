@@ -159,6 +159,10 @@ import {
   currentChatRuntime,
   type HeldChatRuntime,
   settleRouteHandoff,
+  showLocalChatMessages,
+  showOlderChatMessages,
+  showReadChatMessages,
+  showSavedChatMessages,
   showStoredChatThread,
   useHeldChatSnapshot,
 } from "@/features/chat/chat-runtime-registry";
@@ -195,6 +199,7 @@ import {
   fetchChatMessage,
   fetchOlderMessages,
   invalidateChatThreadAcrossScopes,
+  nextChatThreadTick,
 } from "@/features/chat/queries";
 import { getChatTurnPhase } from "@/features/chat/turn-notifications.logic";
 import { useChatTurnNotifications } from "@/features/chat/use-chat-turn-notifications";
@@ -659,12 +664,8 @@ export const useChatSession = ({
               fingerprintKey: "useChatSession:failure",
               scope: { type: "handler", handlerId: exceptionHandlerId },
             });
-            const shown = liveChat();
-            shown.setMessages(
-              terminalizeUnsettledCreateDocumentDraft(
-                shown.getSnapshot().messages,
-                draft.toolCallId,
-              ),
+            showLocalChatMessages(liveChat(), (shown) =>
+              terminalizeUnsettledCreateDocumentDraft(shown, draft.toolCallId),
             );
             notifyUserError(
               settleResult.error,
@@ -735,6 +736,9 @@ export const useChatSession = ({
     async (messageId: string) => {
       const requestedChat = chat;
       const runtime = liveChat();
+      // Taken before the answer is read: a thread read that set out earlier
+      // may hold the answer as it was before its edit.
+      const readAt = nextChatThreadTick();
       const [refreshed] = await Promise.all([
         fetchChatMessage({ threadId: threadRef.threadId, messageId }),
         invalidateChatThreadAcrossScopes({
@@ -743,7 +747,8 @@ export const useChatSession = ({
         }),
       ]);
       if (seededChatRef.current === requestedChat && liveChat() === runtime) {
-        runtime.setMessages(
+        showReadChatMessages(
+          runtime,
           runtime
             .getSnapshot()
             .messages.map((message) =>
@@ -753,6 +758,7 @@ export const useChatSession = ({
                 ? refreshed
                 : message,
             ),
+          readAt,
         );
       }
     },
@@ -819,7 +825,7 @@ export const useChatSession = ({
         handledToolCallIds: historicalPlaybookSaveToolCallIdsRef.current,
         messages: prepend,
       });
-      requestedRuntime.setMessages([...prepend, ...current]);
+      showOlderChatMessages(requestedRuntime, prepend);
     }
     if (older.authorship.type === "shared") {
       const { authors } = older.authorship;
@@ -1832,7 +1838,7 @@ export const useChatSession = ({
       if (plan === null) {
         return null;
       }
-      live.setMessages(plan.messages);
+      showLocalChatMessages(live, () => plan.messages);
       return await replay(
         snapshotChatRequestOptions({
           docxEditRepresentation: undefined,
@@ -2411,8 +2417,11 @@ export const useChatSession = ({
 
       // The runtime the page shows once the document is saved: a thread
       // read landing during the upload may have rebuilt the one it began on.
+      // The server stored the saved output; a read that set out before now
+      // may not hold it, so it never takes it off the page.
       const shown = liveChat();
-      shown.setMessages(
+      showSavedChatMessages(
+        shown,
         replaceReadyCreateDocumentDraftOutput(
           shown.getSnapshot().messages,
           toolCallId,

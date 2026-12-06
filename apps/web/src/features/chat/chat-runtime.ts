@@ -355,11 +355,6 @@ export type ChatRuntime = ChatActivitySession & {
   /** Answer the latest message again: a regeneration, which the server
    *  takes only for a message it stores. */
   reload: (options?: ChatSendMessageOptions) => Promise<void>;
-  setMessages: (messages: PersistedChatMessage[]) => void;
-  /** Show the thread as the server stores it, after a request the server did
-   *  not accept: its messages replace the page's, and the request's error
-   *  leaves with the turn it described. */
-  showStoredMessages: (messages: PersistedChatMessage[]) => void;
   /** Resolves once the message is appended, without waiting for its stream. */
   startRouteHandoffMessage: (
     message: ChatRouteHandoffMessage,
@@ -401,6 +396,34 @@ export const sendThreadChatMessage = async (
 
   await sendMessage(message, options);
 };
+
+/**
+ * How the page replaces a runtime's shown messages. Held by the chat runtime
+ * registry alone (ownership row `chat-runtime-shown-messages`): it decides
+ * what each replacement means for the thread reads that may still rebuild
+ * the runtime, so the page reaches these only through the registry's
+ * `show*ChatMessages` functions.
+ */
+type ChatRuntimeMessageWriter = {
+  /** Replace the shown messages. */
+  show: (messages: PersistedChatMessage[]) => void;
+  /** Show the thread as the server stores it, after a request the server did
+   *  not accept: its messages replace the page's, and the request's error
+   *  leaves with the turn it described. */
+  showStored: (messages: PersistedChatMessage[]) => void;
+};
+
+const messageWriterByRuntime = new WeakMap<
+  ChatRuntime,
+  ChatRuntimeMessageWriter
+>();
+
+/** The message writer of `runtime`; only the registry may hold it. */
+export const chatRuntimeMessageWriter = (
+  runtime: ChatRuntime,
+): ChatRuntimeMessageWriter =>
+  messageWriterByRuntime.get(runtime) ??
+  panic("Missing message writer for chat runtime");
 
 /**
  * What the server answered a sent message, as soon as it answered: it
@@ -1525,6 +1548,20 @@ export const createChatRuntime = ({
     }
   };
 
+  /** Settles once the interrupt submission now running has ended, rejecting
+   *  with its error; joins the answers already waiting on it. */
+  const awaitInterruptSubmission = async (): Promise<void> =>
+    await new Promise((resolve, reject) => {
+      const waiter = interruptSubmissionWaiter ?? {
+        resolutions: [],
+        sawResuming: true,
+      };
+      waiter.sawResuming = true;
+      waiter.resolutions.push({ apply: () => undefined, reject, resolve });
+      interruptSubmissionWaiter = waiter;
+      observeInterruptSubmission(client.getInterruptState());
+    });
+
   const resolveNativeInterrupt = async (
     resolveInterrupt: () => void,
   ): Promise<void> =>
@@ -2119,7 +2156,8 @@ export const createChatRuntime = ({
         try {
           await withBody(options, async () => {
             try {
-              await client.addToolResult({
+              const resumingBefore = client.getInterruptState().resuming;
+              const continued = client.addToolResult({
                 tool: result.tool,
                 toolCallId: result.toolCallId,
                 output: result.output,
@@ -2128,6 +2166,18 @@ export const createChatRuntime = ({
                   ? {}
                   : { errorText: result.errorText }),
               });
+              // A result the turn paused on resolves its interrupt, and
+              // TanStack posts the continuation on its own: the call above
+              // returns before the server answered it. The result is added
+              // once that submission ran, as a continuation the stream posts
+              // is, so a refused one fails this call and its caller can add
+              // the result again.
+              const resumedInterrupt =
+                !resumingBefore && client.getInterruptState().resuming;
+              await continued;
+              if (resumedInterrupt) {
+                await awaitInterruptSubmission();
+              }
               if (
                 operation.rejection !== undefined &&
                 isSettledTurnRefusal(operation.rejection)
@@ -2176,8 +2226,6 @@ export const createChatRuntime = ({
         },
       });
     },
-    setMessages: showMessages,
-    showStoredMessages,
     startRouteHandoffMessage: async (message, options) => {
       const answer = listenForSendAcceptance();
       const started = startClientSend(message, options);
@@ -2272,6 +2320,10 @@ export const createChatRuntime = ({
     },
   } satisfies ChatRuntime;
 
+  messageWriterByRuntime.set(runtime, {
+    show: showMessages,
+    showStored: showStoredMessages,
+  });
   threadSendMessageByRuntime.set(runtime, sendThreadMessage);
   threadQueuedSendByRuntime.set(runtime, (message, options) => {
     const {

@@ -32,7 +32,7 @@ const sends: unknown[] = [];
 const unexpected: string[] = [];
 
 const testing = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, notifyManager } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
@@ -70,6 +70,8 @@ const { setThreadActiveSkill, useThreadActiveSkillStore } =
   await import("@/features/chat/thread-active-skill-store");
 const { toSafeId } = await import("@/lib/safe-id");
 const { skillsOptions } = await import("@/lib/knowledge/queries");
+const { entityReferenceHref } =
+  await import("@/components/references/reference.logic");
 const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
 const { ChatThreadPage } = await import("./chat-thread.page");
 
@@ -1451,13 +1453,17 @@ const answeredApprovals = () =>
 
 /**
  * The page's server, the thread read as `stored()` answers it, and the
- * writes `held` answers kept unanswered until the test releases them.
+ * writes `held` answers kept unanswered until the test releases them. A
+ * thread read answers what was stored when it arrived; `readAnswered` holds
+ * that answer back until it settles.
  */
 const serveHeld = ({
   held,
+  readAnswered,
   stored,
 }: {
   held: (request: Request, pathname: string) => Promise<Response | null>;
+  readAnswered?: () => Promise<unknown>;
   stored: () => ThreadResponse;
 }) => {
   serveSavedBuilder();
@@ -1468,7 +1474,9 @@ const serveHeld = ({
       const { pathname } = new URL(request.url);
       if (pathname.endsWith(`/chat/threads/${threadRef.threadId}/messages`)) {
         requests.push(request);
-        return Response.json(stored());
+        const answer = stored();
+        await readAnswered?.();
+        return Response.json(answer);
       }
       // A page that opens on the paused turn reads where it stands: its
       // transcript, which waits on the member.
@@ -2197,5 +2205,240 @@ test("a document saved while a thread refresh overtakes it shows saved in the ch
   });
 
   await ui.findByText(SAVED_FILE_NAME);
+  expect(unexpected).toEqual([]);
+});
+
+const SAVED_ENTITY_ID = "00000000-0000-7000-8000-0000000000f2";
+const savedHref = entityReferenceHref({
+  entityId: SAVED_ENTITY_ID,
+  matterId: SAVE_MATTER_ID,
+});
+/** The draft once saved to the matter, as the server stores its output. */
+const savedDraftCall = {
+  ...draftCall,
+  state: "complete",
+  output: {
+    success: true,
+    fileName: SAVED_FILE_NAME,
+    entityId: SAVED_ENTITY_ID,
+    fieldId: "00000000-0000-7000-8000-0000000000f3",
+    workspaceId: SAVE_MATTER_ID,
+    entityRef: SAVED_ENTITY_ID,
+    matterRef: SAVE_MATTER_ID,
+    href: savedHref,
+    mention: `[${SAVED_FILE_NAME}](${savedHref})`,
+  },
+} as const;
+
+/** The chat as stored once its answer leads `call` with a note, at `at`. */
+const withDraftNote = (
+  call: ThreadResponse["messages"][number]["parts"][number],
+  at: string,
+): ThreadResponse => {
+  const waiting = waitingOnCard(call, {});
+  return {
+    ...waiting,
+    lastActivityAt: at,
+    threadRevision: at,
+    messages: waiting.messages.map((message) =>
+      message.id === CARD_ASK_ID
+        ? {
+            ...message,
+            parts: [
+              { type: "text" as const, content: DRAFT_NOTE },
+              ...message.parts,
+            ],
+          }
+        : message,
+    ),
+  };
+};
+
+/** The page with a matter to save the draft to, the draft's card open. */
+const openSaveableDraft = async (client: InstanceType<typeof QueryClient>) => {
+  client.setQueryData(
+    workspacesNavigationOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    {
+      workspaces: [
+        {
+          client: null,
+          clientId: null,
+          color: null,
+          defaultViewId: null,
+          id: SAVE_MATTER_ID,
+          lastActivityAt: new Date("2026-10-10T12:00:00.000Z"),
+          name: "Lease review",
+          reference: "M-0001",
+          status: "active",
+        },
+      ],
+      features: { timeBilling: false },
+    },
+  );
+  client.setQueryData(propertiesOptions(SAVE_MATTER_ID).queryKey, [
+    {
+      id: toSafeId<"property">("00000000-0000-7000-8000-0000000000f4"),
+      name: "Document",
+      createdAt: "2026-10-10T12:00:00.000Z",
+      workspaceId: SAVE_MATTER_ID,
+      status: "fresh",
+      kinds: null,
+      content: { version: 1, type: "file" },
+      tool: { version: 1, type: "manual-input" },
+    },
+  ]);
+  const ui = await openThreadPage(client);
+  testing.fireEvent.click(
+    await ui.findByRole("button", { name: "Lease review" }),
+  );
+  return ui;
+};
+
+/**
+ * Settles once the page's thread read holding `revision` has been handed to
+ * the page: the cache hears of the read first and queues the page's update,
+ * so this settles from the same queue, after it.
+ */
+const pageDelivered = async (
+  client: InstanceType<typeof QueryClient>,
+  revision: string,
+) =>
+  await new Promise<void>((resolve) => {
+    const stop = client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "success" &&
+        JSON.stringify(event.query.queryKey) ===
+          JSON.stringify(pageThreadKey) &&
+        client.getQueryData(pageThreadKey)?.threadRevision === revision
+      ) {
+        stop();
+        notifyManager.schedule(resolve);
+      }
+    });
+  });
+
+/** Whether the answer that made the draft shows it saved, as its file. */
+const answerShowsSaved = (ui: ReturnType<typeof testing.render>) => {
+  const answer = ui.container.querySelector(
+    `[data-chat-message-id="${CARD_ASK_ID}"]`,
+  );
+  return (
+    answer instanceof HTMLElement &&
+    testing.within(answer).queryByText(SAVED_FILE_NAME) !== null
+  );
+};
+
+// The save above, with a thread read that set out before the upload ended
+// and lands after it: that read holds the answer as stored before the save.
+// It never takes the saved document off the page, and a read after the save
+// shows the thread as stored then.
+test("a thread read older than a saved document never takes it off the page", async () => {
+  let stored: ThreadResponse = waitingOnCard(readyDraftCall, {});
+  const upload = Promise.withResolvers<undefined>();
+  const uploads: string[] = [];
+  let heldRead: Promise<undefined> | null = null;
+  serveHeld({
+    stored: () => stored,
+    readAnswered: async () => await heldRead,
+    held: async (_request, pathname) => {
+      if (pathname.startsWith(`/v1/files/${SAVE_MATTER_ID}/`)) {
+        return Response.json({ message: "Not read here" }, { status: 404 });
+      }
+      if (!pathname.endsWith("/upload-generated-document")) {
+        return null;
+      }
+      uploads.push(pathname);
+      await upload.promise;
+      return Response.json({
+        entityId: SAVED_ENTITY_ID,
+        fieldId: "00000000-0000-7000-8000-0000000000f3",
+        fileName: SAVED_FILE_NAME,
+      });
+    },
+  });
+  const client = createClient();
+  const ui = await openSaveableDraft(client);
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.chat.createDocument.continue }),
+    );
+  });
+  await testing.waitFor(() => expect(uploads).toHaveLength(1));
+
+  // The answer as stored now leads its draft with a note, and a thread read
+  // sets out while the upload still runs.
+  stored = withDraftNote(readyDraftCall, "2026-10-10T12:00:05.000Z");
+  const read = Promise.withResolvers<undefined>();
+  heldRead = read.promise;
+  const readsBefore = requests.length;
+  const olderRead = client.refetchQueries({
+    queryKey: pageThreadKey,
+    exact: true,
+  });
+  await testing.waitFor(() =>
+    expect(requests.length).toBeGreaterThan(readsBefore),
+  );
+  heldRead = null;
+
+  await testing.act(async () => {
+    upload.resolve(undefined);
+  });
+  await testing.waitFor(() => expect(answerShowsSaved(ui)).toBe(true));
+
+  // The older read lands after the save, and the page renders it.
+  await testing.act(async () => {
+    const delivered = pageDelivered(client, "2026-10-10T12:00:05.000Z");
+    read.resolve(undefined);
+    await olderRead;
+    await delivered;
+  });
+  expect(answerShowsSaved(ui)).toBe(true);
+
+  // A read after the save shows the note and the saved document.
+  stored = withDraftNote(savedDraftCall, "2026-10-10T12:00:06.000Z");
+  await refreshThread(client);
+  await ui.findByText(DRAFT_NOTE);
+  expect(answerShowsSaved(ui)).toBe(true);
+  expect(unexpected).toEqual([]);
+});
+
+// A draft its turn paused on is compiled on the page and its result resumes
+// the turn. The server refuses the first continuation; the page tries again
+// and the turn goes on.
+test("a paused draft whose continuation the server refuses is tried again", async () => {
+  const stored = waitingOnCard(
+    draftCall,
+    clientToolPause("create-document", DRAFT_CALL_ID, { ...draftInput }),
+  );
+  const tries: unknown[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      if (
+        !pathname.endsWith("/v1/chat") ||
+        request.method !== "POST" ||
+        tries.length > 0
+      ) {
+        return null;
+      }
+      tries.push(await request.json());
+      return Response.json(
+        {
+          code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+          message: "Chat continuation does not match its awaited interaction",
+        },
+        { status: 400 },
+      );
+    },
+  });
+  const ui = await openThreadPage(createClient());
+  await testing.waitFor(() => expect(tries).toHaveLength(1));
+
+  await ui.findByText(ANSWER);
+  expect(continuationsOf(DRAFT_CALL_ID)).toHaveLength(1);
   expect(unexpected).toEqual([]);
 });
