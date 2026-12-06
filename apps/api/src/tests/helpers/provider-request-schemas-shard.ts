@@ -939,29 +939,23 @@ const checkImageRefusal = async ({
   }
 };
 
-/**
- * `assertProperty` called from a shard's test file: a property's pinned
- * seeds are keyed by the test file that runs it, which `assertProperty`
- * reads from its call site.
- */
-export type ShardPropertyCheck = (
-  id: string,
-  property: fc.IAsyncProperty<[string]>,
-  params: { numRuns: number },
-) => Promise<void>;
+/** Free-form user text, as a turn's property samples it. */
+const userText = fc
+  .string({ minLength: 1, maxLength: 400, unit: "grapheme" })
+  .filter((text) => text.trim() !== "");
 
 /**
  * Registers shard `shard` of the suite in the test file `file`: the
  * conversations that continue on the target providers it owns, with their
  * per-provider checks, and (in shard 0) the checks that run no
- * conversation.
+ * conversation. The shard's test file runs the free-form text property for
+ * each provider it returns: a property's id and pinned seeds belong to the
+ * test file that calls `assertProperty`.
  */
 export const registerProviderRequestSchemaShard = ({
-  checkProperty,
   file,
   shard,
 }: {
-  checkProperty: ShardPropertyCheck;
   file: string;
   shard: number;
 }) => {
@@ -1342,29 +1336,6 @@ export const registerProviderRequestSchemaShard = ({
         },
         propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
       );
-
-      describe(provider, () => {
-        test(
-          "a turn with any user text holds to the provider's rules",
-          async () => {
-            await checkProperty(
-              "a turn with any user text holds to the provider's rules",
-              fc.asyncProperty(
-                fc
-                  .string({ minLength: 1, maxLength: 400, unit: "grapheme" })
-                  .filter((text) => text.trim() !== ""),
-                async (text) => {
-                  expect(
-                    await turnViolations({ provider, slot: "recorded" }, text),
-                  ).toEqual([]);
-                },
-              ),
-              { numRuns: 2 },
-            );
-          },
-          propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
-        );
-      });
     }
 
     // Each provider that signs its reasoning gets it back on the same model:
@@ -1436,4 +1407,13 @@ export const registerProviderRequestSchemaShard = ({
       }
     }
   });
+
+  return {
+    providers: ownedProviders,
+    conversationTimeoutMs: CONVERSATION_TIMEOUT_MS,
+    /** What a fresh thread's first turn with `text` on `provider` breaks. */
+    turnViolations: async (provider: TanStackAIProvider, text: string) =>
+      await turnViolations({ provider, slot: "recorded" }, text),
+    userText,
+  };
 };
