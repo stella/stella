@@ -32,6 +32,17 @@ describe("country-grouped registry search", () => {
     ).toEqual(["rpo"]);
   });
 
+  test("keeps the ERÚ licence register selectable but out of automatic Czech search", () => {
+    expect(
+      LOOKUP_REGISTRY_OPTIONS.some((registry) => registry.slug === "eru"),
+    ).toBe(true);
+    expect(
+      AUTOMATIC_REGISTRY_OPTIONS.filter(
+        (registry) => registry.country === "CZ",
+      ).map((registry) => registry.slug),
+    ).toEqual(["ares"]);
+  });
+
   test("places each automatically searched registry exactly once in its own country group", () => {
     const sourceCountries = new Set(
       AUTOMATIC_REGISTRY_OPTIONS.map((registry) => registry.country),

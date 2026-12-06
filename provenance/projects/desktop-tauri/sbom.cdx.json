@@ -10632,6 +10632,92 @@
       "version": "0.6.0"
     },
     {
+      "bom-ref": "pkg:cargo/icu_casemap@2.4.0",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1a6f143e9349267b80ae071a6ec25d4797c45756d8b2671a8b24b7b25b81ab94"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Unicode-3.0"
+          }
+        }
+      ],
+      "name": "icu_casemap",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/icu_casemap@2.4.0",
+      "type": "library",
+      "version": "2.4.0"
+    },
+    {
+      "bom-ref": "pkg:cargo/icu_casemap_data@2.4.0",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "71a5c321208537711696af55bc2ab5dad939e4f6e0aef92dd6a2555deceedf3a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Unicode-3.0"
+          }
+        }
+      ],
+      "name": "icu_casemap_data",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/icu_casemap_data@2.4.0",
+      "type": "library",
+      "version": "2.4.0"
+    },
+    {
       "bom-ref": "pkg:cargo/icu_collections@2.4.0",
       "evidence": {
         "identity": [
@@ -18417,7 +18503,7 @@
       "version": "0.3.34"
     },
     {
-      "bom-ref": "pkg:cargo/plist@1.10.4",
+      "bom-ref": "pkg:cargo/plist@1.10.5",
       "evidence": {
         "identity": [
           {
@@ -18438,7 +18524,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d86a77b7d9cdebd9643c180c158748db7d894b24a3935ed4b5843e698ae086eb"
+          "content": "cb7a42747bbcc4374e6922a15040dccacf720e4ce48a77e668f7116b9aa19a0a"
         }
       ],
       "licenses": [
@@ -18455,9 +18541,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/plist@1.10.4",
+      "purl": "pkg:cargo/plist@1.10.5",
       "type": "library",
-      "version": "1.10.4"
+      "version": "1.10.5"
     },
     {
       "bom-ref": "pkg:cargo/png@0.18.1",
@@ -27882,7 +27968,7 @@
       "version": "0.3.23"
     },
     {
-      "bom-ref": "pkg:cargo/transcribe-cpp@0.5.1",
+      "bom-ref": "pkg:cargo/transcribe-cpp@0.5.2",
       "evidence": {
         "identity": [
           {
@@ -27903,7 +27989,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "61e75c48306ea56be8bb2361f03d81d6a5f9ad916e7a07ea8d3f64ed12749da0"
+          "content": "82b6ffc3aa664b29053c48ff14a52585c257d92f560a204563dd3d85fae6e666"
         }
       ],
       "licenses": [
@@ -27920,12 +28006,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/transcribe-cpp@0.5.1",
+      "purl": "pkg:cargo/transcribe-cpp@0.5.2",
       "type": "library",
-      "version": "0.5.1"
+      "version": "0.5.2"
     },
     {
-      "bom-ref": "pkg:cargo/transcribe-cpp-sys@0.5.1",
+      "bom-ref": "pkg:cargo/transcribe-cpp-sys@0.5.2",
       "evidence": {
         "identity": [
           {
@@ -27946,7 +28032,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "323903fad2bcebaf025314ccb5dc3e178ba8e61622fc935fe17096d5ab93244b"
+          "content": "b6d94c272d5610ec0cc79ada0ad4c18ec7d265196eedd8f811781bb101e8dc7b"
         }
       ],
       "licenses": [
@@ -27963,12 +28049,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/transcribe-cpp-sys@0.5.1",
+      "purl": "pkg:cargo/transcribe-cpp-sys@0.5.2",
       "type": "library",
-      "version": "0.5.1"
+      "version": "0.5.2"
     },
     {
-      "bom-ref": "pkg:cargo/transcribe-cpp-types@0.5.1",
+      "bom-ref": "pkg:cargo/transcribe-cpp-types@0.5.2",
       "evidence": {
         "identity": [
           {
@@ -27989,7 +28075,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "876ac0d2b1f250507a2e9f46b1a8ec50dcad8371be83977d6e23e6a5824a9ef8"
+          "content": "557f183a92e9f6467bef5722bfdf16cd03a759e3f7b0392c085daa393d5c7318"
         }
       ],
       "licenses": [
@@ -28006,9 +28092,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/transcribe-cpp-types@0.5.1",
+      "purl": "pkg:cargo/transcribe-cpp-types@0.5.2",
       "type": "library",
-      "version": "0.5.1"
+      "version": "0.5.2"
     },
     {
       "bom-ref": "pkg:cargo/tray-icon@0.25.1",
@@ -34830,7 +34916,7 @@
       "version": "0.11.7"
     },
     {
-      "bom-ref": "pkg:cargo/zip@9.8.2",
+      "bom-ref": "pkg:cargo/zip@9.9.0",
       "evidence": {
         "identity": [
           {
@@ -34851,7 +34937,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2d8dbe089cf6b0448b78f5fc50139ab5aaa40d08ac07cdc1baf2c13add35fcce"
+          "content": "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
         }
       ],
       "licenses": [
@@ -34868,9 +34954,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zip@9.8.2",
+      "purl": "pkg:cargo/zip@9.9.0",
       "type": "library",
-      "version": "9.8.2"
+      "version": "9.9.0"
     },
     {
       "bom-ref": "pkg:cargo/zlib-rs@0.6.9",
@@ -36871,8 +36957,26 @@
     },
     {
       "dependsOn": [
+        "pkg:cargo/icu_casemap_data@2.4.0",
+        "pkg:cargo/icu_collections@2.4.0",
+        "pkg:cargo/icu_locale_core@2.4.0",
+        "pkg:cargo/icu_properties@2.4.0",
+        "pkg:cargo/icu_provider@2.4.0",
+        "pkg:cargo/potential_utf@0.1.6",
+        "pkg:cargo/writeable@0.6.4",
+        "pkg:cargo/zerovec@0.11.9"
+      ],
+      "ref": "pkg:cargo/icu_casemap@2.4.0"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:cargo/icu_casemap_data@2.4.0"
+    },
+    {
+      "dependsOn": [
         "pkg:cargo/displaydoc@0.2.7",
         "pkg:cargo/potential_utf@0.1.6",
+        "pkg:cargo/serde@1.0.229",
         "pkg:cargo/utf8_iter@1.1.0",
         "pkg:cargo/yoke@0.8.4",
         "pkg:cargo/zerofrom@0.1.8",
@@ -36884,6 +36988,7 @@
       "dependsOn": [
         "pkg:cargo/displaydoc@0.2.7",
         "pkg:cargo/litemap@0.8.3",
+        "pkg:cargo/serde@1.0.229",
         "pkg:cargo/tinystr@0.8.5",
         "pkg:cargo/writeable@0.6.4",
         "pkg:cargo/zerovec@0.11.9"
@@ -36925,6 +37030,8 @@
       "dependsOn": [
         "pkg:cargo/displaydoc@0.2.7",
         "pkg:cargo/icu_locale_core@2.4.0",
+        "pkg:cargo/serde@1.0.229",
+        "pkg:cargo/stable_deref_trait@1.2.1",
         "pkg:cargo/writeable@0.6.4",
         "pkg:cargo/yoke@0.8.4",
         "pkg:cargo/zerofrom@0.1.8",
@@ -37989,7 +38096,7 @@
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/time@0.3.55"
       ],
-      "ref": "pkg:cargo/plist@1.10.4"
+      "ref": "pkg:cargo/plist@1.10.5"
     },
     {
       "dependsOn": [
@@ -38032,6 +38139,8 @@
     },
     {
       "dependsOn": [
+        "pkg:cargo/serde_core@1.0.229",
+        "pkg:cargo/writeable@0.6.4",
         "pkg:cargo/zerovec@0.11.9"
       ],
       "ref": "pkg:cargo/potential_utf@0.1.6"
@@ -38331,7 +38440,6 @@
       "dependsOn": [
         "pkg:cargo/aws-lc-rs@1.19.0",
         "pkg:cargo/once_cell@1.21.4",
-        "pkg:cargo/ring@0.17.14",
         "pkg:cargo/rustls-pki-types@1.16.0",
         "pkg:cargo/rustls-webpki@0.103.17",
         "pkg:cargo/subtle@2.6.1",
@@ -38758,6 +38866,9 @@
         "pkg:cargo/futures-util@0.3.34",
         "pkg:cargo/hex@0.4.3",
         "pkg:cargo/icns@0.5.0",
+        "pkg:cargo/icu_casemap@2.4.0",
+        "pkg:cargo/icu_normalizer@2.4.0",
+        "pkg:cargo/icu_properties@2.4.0",
         "pkg:cargo/image@0.25.10",
         "pkg:cargo/keyring-core@1.1.0",
         "pkg:cargo/minisign-verify@0.3.0",
@@ -38767,7 +38878,7 @@
         "pkg:cargo/objc2-foundation@0.3.2",
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/opener@0.9.0",
-        "pkg:cargo/plist@1.10.4",
+        "pkg:cargo/plist@1.10.5",
         "pkg:cargo/regex@1.13.2",
         "pkg:cargo/reqwest@0.13.5",
         "pkg:cargo/ring@0.17.14",
@@ -38802,7 +38913,7 @@
         "pkg:cargo/tower@0.5.3",
         "pkg:cargo/tracing-subscriber@0.3.23",
         "pkg:cargo/tracing@0.1.44",
-        "pkg:cargo/transcribe-cpp@0.5.1",
+        "pkg:cargo/transcribe-cpp@0.5.2",
         "pkg:cargo/ts-rs@12.0.1",
         "pkg:cargo/uuid@1.29.3",
         "pkg:cargo/windows-icons@0.4.0",
@@ -38811,7 +38922,7 @@
         "pkg:cargo/winsafe@0.0.29",
         "pkg:cargo/zbus-secret-service-keyring-store@1.0.1",
         "pkg:cargo/zeroize@1.9.2",
-        "pkg:cargo/zip@9.8.2"
+        "pkg:cargo/zip@9.9.0"
       ],
       "ref": "pkg:cargo/stella-desktop@0.0.1"
     },
@@ -38831,6 +38942,7 @@
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/tauri@2.12.7",
         "pkg:cargo/tokio@1.54.1",
+        "pkg:cargo/url@2.5.9",
         "pkg:cargo/windows-future@0.3.2",
         "pkg:cargo/windows-sys@0.61.2",
         "pkg:cargo/windows@0.62.2"
@@ -39212,7 +39324,7 @@
         "pkg:cargo/objc2-web-kit@0.3.2",
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/percent-encoding@2.3.2",
-        "pkg:cargo/plist@1.10.4",
+        "pkg:cargo/plist@1.10.5",
         "pkg:cargo/raw-window-handle@0.6.2",
         "pkg:cargo/reqwest@0.13.5",
         "pkg:cargo/serde@1.0.229",
@@ -39262,7 +39374,7 @@
         "pkg:cargo/brotli@9.1.3",
         "pkg:cargo/ico@0.6.0",
         "pkg:cargo/json-patch@4.2.0",
-        "pkg:cargo/plist@1.10.4",
+        "pkg:cargo/plist@1.10.5",
         "pkg:cargo/png@0.18.1",
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
@@ -39295,7 +39407,7 @@
       "dependsOn": [
         "pkg:cargo/anyhow@1.0.105",
         "pkg:cargo/glob@0.3.4",
-        "pkg:cargo/plist@1.10.4",
+        "pkg:cargo/plist@1.10.5",
         "pkg:cargo/schemars@0.8.22",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
@@ -39330,7 +39442,7 @@
     {
       "dependsOn": [
         "pkg:cargo/dunce@1.0.5",
-        "pkg:cargo/plist@1.10.4",
+        "pkg:cargo/plist@1.10.5",
         "pkg:cargo/rust-ini@0.21.3",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
@@ -39464,7 +39576,6 @@
         "pkg:cargo/osakit@0.3.1",
         "pkg:cargo/percent-encoding@2.3.2",
         "pkg:cargo/reqwest@0.13.5",
-        "pkg:cargo/rustls@0.23.46",
         "pkg:cargo/semver@1.0.28",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
@@ -39477,7 +39588,7 @@
         "pkg:cargo/tokio@1.54.1",
         "pkg:cargo/url@2.5.9",
         "pkg:cargo/windows-sys@0.61.2",
-        "pkg:cargo/zip@9.8.2"
+        "pkg:cargo/zip@9.9.0"
       ],
       "ref": "pkg:cargo/tauri-plugin-updater@2.14.1"
     },
@@ -39540,7 +39651,7 @@
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/memchr@2.8.3",
         "pkg:cargo/phf@0.13.1",
-        "pkg:cargo/plist@1.10.4",
+        "pkg:cargo/plist@1.10.5",
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
         "pkg:cargo/regex@1.13.2",
@@ -39664,6 +39775,7 @@
     {
       "dependsOn": [
         "pkg:cargo/displaydoc@0.2.7",
+        "pkg:cargo/serde_core@1.0.229",
         "pkg:cargo/zerovec@0.11.9"
       ],
       "ref": "pkg:cargo/tinystr@0.8.5"
@@ -39848,21 +39960,21 @@
       "dependsOn": [
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/thiserror@2.0.21",
-        "pkg:cargo/transcribe-cpp-sys@0.5.1",
-        "pkg:cargo/transcribe-cpp-types@0.5.1"
+        "pkg:cargo/transcribe-cpp-sys@0.5.2",
+        "pkg:cargo/transcribe-cpp-types@0.5.2"
       ],
-      "ref": "pkg:cargo/transcribe-cpp@0.5.1"
+      "ref": "pkg:cargo/transcribe-cpp@0.5.2"
     },
     {
       "dependsOn": [
         "pkg:cargo/cmake@0.1.58",
         "pkg:cargo/serde_json@1.0.154"
       ],
-      "ref": "pkg:cargo/transcribe-cpp-sys@0.5.1"
+      "ref": "pkg:cargo/transcribe-cpp-sys@0.5.2"
     },
     {
       "dependsOn": [],
-      "ref": "pkg:cargo/transcribe-cpp-types@0.5.1"
+      "ref": "pkg:cargo/transcribe-cpp-types@0.5.2"
     },
     {
       "dependsOn": [
@@ -40714,12 +40826,14 @@
       "dependsOn": [
         "pkg:cargo/displaydoc@0.2.7",
         "pkg:cargo/yoke@0.8.4",
-        "pkg:cargo/zerofrom@0.1.8"
+        "pkg:cargo/zerofrom@0.1.8",
+        "pkg:cargo/zerovec@0.11.9"
       ],
       "ref": "pkg:cargo/zerotrie@0.2.5"
     },
     {
       "dependsOn": [
+        "pkg:cargo/serde@1.0.229",
         "pkg:cargo/yoke@0.8.4",
         "pkg:cargo/zerofrom@0.1.8",
         "pkg:cargo/zerovec-derive@0.11.7"
@@ -40747,7 +40861,7 @@
         "pkg:cargo/windows-sys@0.61.2",
         "pkg:cargo/zeroize@1.9.2"
       ],
-      "ref": "pkg:cargo/zip@9.8.2"
+      "ref": "pkg:cargo/zip@9.9.0"
     },
     {
       "dependsOn": [],

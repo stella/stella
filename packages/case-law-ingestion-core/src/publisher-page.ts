@@ -1,3 +1,7 @@
+// parser-output-unchanged: Keep transport facts on classified page failures without changing page validation or accepted records.
+// parser-output-unchanged: A refusal hold's minimum length changes when the next request goes out, not what any read returns.
+// parser-output-unchanged: The checked reader classifies missing data and returns valid payload values unchanged.
+// parser-output-unchanged: The unusable-answer check reads the page reader's own classification and changes no read.
 // parser-output-unchanged: The shared classifier preserves accepted payloads and distinguishes failed reads by evidence.
 // parser-output-unchanged: expected payloads survive publisher interstitial markers.
 // parser-output-unchanged: the common publisher page classifier preserves accepted payloads.
@@ -30,6 +34,10 @@ import { AdapterFetchError, ingestionStopKindOf } from "./adapter-fetch-error";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { OWNER_STOP_KIND } from "./owned-adapter-failure";
 import {
+  publisherResponseEvidence,
+  rememberPublisherFailure,
+} from "./publisher-failure-evidence";
+import {
   ADAPTER_PUBLISHER_GATES,
   deferPublisherGate,
   PUBLISHER_GATES,
@@ -45,6 +53,7 @@ import {
 } from "./publisher-request-gate-hook";
 import {
   parsePublisherRetryAfter,
+  PUBLISHER_REFUSAL_MIN_HOLD_MS,
   publisherRefusalRetryCeiling,
   publisherRetryDelay,
 } from "./publisher-retry-after";
@@ -95,12 +104,14 @@ type PublisherPageContext = {
   adapterKey: string;
   cursor: string | null;
   headers?: Headers | undefined;
+  bytesRead?: number | undefined;
   refusalScope?: ReadRefusalScope | undefined;
   httpStatus?: number | undefined;
   emptyBody?: "inspect" | undefined;
 };
 
 type PageEvidenceDetails = {
+  cause?: Error | undefined;
   message?: string | undefined;
   httpStatus?: number | undefined;
 };
@@ -124,6 +135,7 @@ type PageInspectionFailure =
   PublisherPageEvidence | (PageEvidenceDetails & { type: ValidatorFailure });
 
 type PublisherPageFailureOptions = PublisherPageContext & {
+  cause?: Error | undefined;
   reason: PublisherPageReason;
   message?: string | undefined;
   httpStatus?: number | undefined;
@@ -154,11 +166,13 @@ export class PublisherPageError extends AdapterFetchError {
       adapterKey,
       cursor,
       headers,
+      bytesRead,
       refusalScope = "source",
       reason,
       message,
       httpStatus,
       diagnostic,
+      cause,
       failure,
       cooldownUntil,
     }: PublisherPageFailureOptions,
@@ -178,7 +192,7 @@ export class PublisherPageError extends AdapterFetchError {
       message: message ?? `Publisher page rejected: ${reason}`,
       ...(failedStatus === undefined ? {} : { httpStatus: failedStatus }),
       ...(retryAfter === undefined ? {} : { retryAfter }),
-      ...(failure === undefined ? {} : { cause: failure }),
+      ...((failure ?? cause) === undefined ? {} : { cause: failure ?? cause }),
       [OWNER_STOP_KIND]: PUBLISHER_PAGE_STOP_KIND[classification],
     });
     this.reason = reason;
@@ -187,12 +201,42 @@ export class PublisherPageError extends AdapterFetchError {
     this.refusalScope = refusalScope;
     this.diagnostic = diagnostic;
     this.cooldownUntil = cooldownUntil;
+    rememberPublisherFailure(
+      this,
+      publisherResponseEvidence(
+        { status: httpStatus, headers },
+        bytesRead ?? "unknown",
+      ),
+    );
   }
 
   get classification() {
     return this.#classification;
   }
 }
+
+/** How far a wrapped failure is followed to the page reader's own error. */
+const MAX_CAUSE_DEPTH = 8;
+
+/**
+ * Whether the shared page reader read the publisher's answer and classified
+ * it as unusable, through any wrapping the failure gathered on its way. Only
+ * that reader decides; nothing else marks an answer unusable.
+ */
+export const isUnusablePublisherAnswer = (failure: unknown): boolean => {
+  let current = failure;
+  for (
+    let depth = 0;
+    depth < MAX_CAUSE_DEPTH && current instanceof Error;
+    depth += 1
+  ) {
+    if (current instanceof PublisherPageError) {
+      return current.classification === "unusable";
+    }
+    current = current.cause;
+  }
+  return false;
+};
 
 /** Preserve the checked page reason in the listed item's unavailable outcome. */
 export const unavailablePublisherPageCause = (
@@ -215,10 +259,12 @@ export const unavailablePublisherPageCause = (
 const publisherSessionCooldownError = ({
   expiry,
   failure,
+  persistenceFailed,
   ...context
 }: PublisherPageContext & {
   expiry: Date;
   failure?: AdapterFetchError | undefined;
+  persistenceFailed?: boolean | undefined;
 }): PublisherPageError => {
   const cooldownUntil = expiry.toISOString();
   const reason =
@@ -233,7 +279,7 @@ const publisherSessionCooldownError = ({
     failure,
     cooldownUntil,
     reason,
-    message: `Publisher refusal holds the session until ${cooldownUntil}${retryAfter}${detail}`,
+    message: `Publisher refusal holds the session until ${cooldownUntil}${retryAfter}${detail}${persistenceFailed ? " (shared cooldown could not be stored)" : ""}`,
     httpStatus:
       failure instanceof PublisherPageError
         ? failure.responseStatus
@@ -375,16 +421,22 @@ export const parkPublisherReadRefusal = async (
       now,
       random: Math.random(),
       retryAfterMaxMs: publisherRefusalRetryCeiling(retryAfter, now),
+      minMs: PUBLISHER_REFUSAL_MIN_HOLD_MS,
     }),
   );
-  const stored = await deferPublisherGate(gateId, delay, signal);
-  const deadline = stored ?? now + delay;
+  const deferred = await Result.tryPromise({
+    try: async () => await deferPublisherGate(gateId, delay, signal),
+    catch: (cause) => cause,
+  });
+  signal?.throwIfAborted();
+  const deadline = deferred.unwrapOr(null) ?? now + delay;
   publisherRunControls(gateId)?.onRefusal?.(deadline);
   return refusal instanceof PublisherPageError
     ? publisherSessionCooldownError({
         ...context,
         expiry: new Date(deadline),
         failure: refusal,
+        persistenceFailed: deferred.isErr(),
         refusalScope: refusal.refusalScope,
       })
     : publisherRateLimitRefusal({
@@ -396,19 +448,44 @@ export const parkPublisherReadRefusal = async (
       });
 };
 
+export const settleCheckedPublisherPage = async <TValue>(
+  checked: Result<TValue, PublisherPageError>,
+  context: { adapterKey: AdapterKey; cursor: string | null },
+  signal?: AbortSignal,
+): Promise<Result<TValue, AdapterFetchError>> => {
+  if (checked.isOk() || checked.error.classification !== "refusal") {
+    return checked;
+  }
+  return Result.err(
+    await parkPublisherReadRefusal(
+      ADAPTER_PUBLISHER_GATES[context.adapterKey],
+      checked.error,
+      context,
+      signal,
+    ),
+  );
+};
+
 /** Report an active shared publisher hold before a crawl sends a request. */
 export const readPublisherHold = async (
   gateId: PublisherGateId,
   context: Pick<PublisherPageContext, "adapterKey" | "cursor">,
+  persistedCooldownUntil?: string,
 ): Promise<Result<PublisherPageError | null, AdapterFetchError>> =>
   await runPublisherGateOperation(
     async () => {
       const deadline = await readPublisherCooldown(gateId);
-      if (deadline === null) {
+      if (deadline !== null) {
+        const expiry = new Date(deadline);
+        return Number.isFinite(expiry.getTime())
+          ? publisherSessionCooldownError({ ...context, expiry })
+          : null;
+      }
+      if (persistedCooldownUntil === undefined) {
         return null;
       }
-      const expiry = new Date(deadline);
-      return Number.isFinite(expiry.getTime())
+      const expiry = new Date(persistedCooldownUntil);
+      return expiry.getTime() > Temporal.Now.instant().epochMilliseconds
         ? publisherSessionCooldownError({ ...context, expiry })
         : null;
     },
@@ -552,6 +629,21 @@ const startsJsonContainer = (text: string): boolean => {
   return first === "{" || first === "[";
 };
 
+/** JSON readers supply their existing envelope parser as shape evidence. */
+export const inspectPublisherJson = <TValue>(
+  body: string,
+  inspect: (json: unknown) => TValue | null | undefined,
+): Result<TValue, PublisherPageEvidence> => {
+  const parsed = Result.try((): unknown => JSON.parse(body));
+  if (parsed.isErr()) {
+    return Result.err({ type: "body-did-not-parse" });
+  }
+  const accepted = inspect(parsed.value);
+  return accepted === null || accepted === undefined
+    ? Result.err({ type: "expected-content-invalid" })
+    : Result.ok(accepted);
+};
+
 const inspectedFailureReason = (
   failure: PageInspectionFailure,
   body: string | Uint8Array,
@@ -571,6 +663,29 @@ const inspectedFailureReason = (
     : failure.type;
 };
 
+const publisherPageRefusal = (
+  context: PublisherPageContext,
+  challenge: BotChallengeVendor | null,
+): PublisherPageError =>
+  pageFailure({
+    ...context,
+    reason: "interstitial",
+    message:
+      challenge === null
+        ? undefined
+        : `${context.adapterKey}: publisher answered a bot challenge (${challenge})`,
+  });
+
+/** Explicit refusal headers can reject before an archive or compressed body is read. */
+export const checkPublisherPageRefusalHeader = (
+  context: PublisherPageContext,
+): Result<void, PublisherPageError> => {
+  const challenge = readBotChallengeHeader(context.headers);
+  return challenge === null
+    ? Result.ok(undefined)
+    : Result.err(publisherPageRefusal(context, challenge));
+};
+
 const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
   {
     body,
@@ -580,21 +695,12 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
   }: PublisherPageReaderOptions<TBody, TValue, PageInspectionFailure>,
   challengeText: string,
 ): Result<TValue, PublisherPageError> => {
-  const refusal = (challenge: BotChallengeVendor | null) =>
-    Result.err(
-      pageFailure({
-        ...context,
-        reason: "interstitial",
-        message:
-          challenge === null
-            ? undefined
-            : `${context.adapterKey}: publisher answered a bot challenge (${challenge})`,
-      }),
-    );
-  const headerChallenge = readBotChallengeHeader(context.headers);
-  if (headerChallenge !== null) {
-    return refusal(headerChallenge);
+  const header = checkPublisherPageRefusalHeader(context);
+  if (header.isErr()) {
+    return Result.err(header.error);
   }
+  const refusal = (challenge: BotChallengeVendor | null) =>
+    Result.err(publisherPageRefusal(context, challenge));
   const hasRetryAfter = context.headers?.has("Retry-After") === true;
   const inspected: Result<TValue, PageInspectionFailure> =
     body.length === 0 && context.emptyBody !== "inspect"
@@ -620,12 +726,13 @@ const readCheckedPublisherPage = <TBody extends string | Uint8Array, TValue>(
       return refusal(challenge);
     }
   }
-  const { message, httpStatus } = inspected.error;
+  const { message, httpStatus, cause } = inspected.error;
   return Result.err(
     pageFailure({
       ...context,
       reason: inspectedFailureReason(inspected.error, body),
       message,
+      cause,
       diagnostic:
         inspected.error.type === "expected-content-invalid"
           ? inspected.error.diagnostic
@@ -646,7 +753,10 @@ export const readPublisherTextPage = <TValue>(
 export const readPublisherBytesPage = <TValue>(
   options: PublisherPageReaderOptions<Uint8Array, TValue>,
 ): Result<TValue, PublisherPageError> =>
-  readCheckedPublisherPage(options, challengeTextOf(options.body));
+  readCheckedPublisherPage(
+    { ...options, bytesRead: options.body.byteLength },
+    challengeTextOf(options.body),
+  );
 
 const challengeTextOf = (body: string | Uint8Array): string => {
   if (typeof body === "string") {
@@ -835,6 +945,7 @@ export const validatePublisherPage = ({
     {
       ...context,
       body,
+      bytesRead: typeof body === "string" ? context.bytesRead : body.byteLength,
       inspect: (payload) =>
         inspectPublisherPage(payload, expectation, context.headers),
     },

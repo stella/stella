@@ -1,0 +1,5 @@
+{
+  "add-foreign-key": "The table is new and empty, so its foreign keys validate no existing rows and take only brief catalog locks on organization, workspaces and chat_threads under the migration's one-second lock timeout.",
+  "row-level-security": "Row security is enabled and forced on the new empty table before application code can write it.",
+  "create-policy": "Policies are catalog-only additions to the new empty table and run under the migration's one-second lock timeout."
+}

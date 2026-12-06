@@ -7,7 +7,9 @@ import {
   CZ_ISIR_LAST_ID_REQUEST,
   type CzIsirAction,
   czIsirActionsRequest,
+  czIsirActiveStrikeOffs,
   czIsirDecisionAction,
+  type CzIsirDecisionScope,
   czIsirDocumentIdOf,
   czIsirDocumentUrl,
   czIsirStruckOffOnPage,
@@ -116,7 +118,7 @@ describe("readCzIsirActionPage", () => {
 describe("czIsirDecisionAction", () => {
   const select = async (
     id: number,
-    scope = CZ_ISIR_DECISION_SCOPE.APPELLATE,
+    scope: CzIsirDecisionScope = CZ_ISIR_DECISION_SCOPE.APPELLATE,
   ) => {
     const action = (await fixturePage()).actions.find(
       (candidate) => candidate.id === id,
@@ -124,11 +126,7 @@ describe("czIsirDecisionAction", () => {
     if (action === undefined) {
       throw new Error(`no action ${id}`);
     }
-    return czIsirDecisionAction(
-      action,
-      scope,
-      CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
-    );
+    return czIsirDecisionAction(action, scope);
   };
 
   test("reads a high court's decision with its document", async () => {
@@ -150,7 +148,6 @@ describe("czIsirDecisionAction", () => {
       czIsirDecisionAction(
         { ...decision, documentId: null, documentReference: "malformed" },
         CZ_ISIR_DECISION_SCOPE.APPELLATE,
-        CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
       ),
     ).toEqual({
       type: "skip",
@@ -190,6 +187,45 @@ describe("czIsirDecisionAction", () => {
     expect(CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS.has(373)).toBe(false);
     expect(CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS.has(94)).toBe(true);
   });
+
+  test.each([
+    [67, "A", true], // moratorium
+    [75, "A", true], // insolvency declaration
+    [94, "B", true], // bankruptcy
+    [158, "B", true], // reorganisation plan
+    [176, "B", true], // rejection of debt relief
+    [218, "B", true], // distribution order
+    [1038, "P3", true], // claims review
+    [183, "C298", true], // incidental judgment
+    [753, "C", true], // partial judgment
+    [838, "C298", true], // interim judgment on the merits
+    [1092, "C298", true], // final disposition of an incidental dispute
+    [183, "B", false],
+    [183, null, false],
+    [7, "A", false], // filing
+    [66, "B", false], // generic order
+    [190, "A", false], // advance costs
+    [636, "B", false], // strike-off
+    [749, "C298", false], // procedural extension
+    [769, "C298", false], // costs order
+  ] as const)(
+    "classifies event %i in section %s as substantive %s",
+    async (eventType, section, included) => {
+      const action =
+        (await fixturePage()).actions.find(({ id }) => id === 65_000_689) ??
+        panic("fixture action missing");
+      expect(
+        czIsirDecisionAction(
+          { ...action, eventType, section },
+          CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_SUBSTANTIVE_INSOLVENCY,
+        ),
+      ).toEqual(
+        included
+          ? { type: "decision", documentId: "65350048" }
+          : { type: "skip", reason: CZ_ISIR_ACTION_SKIP.NOT_A_DECISION },
+      );
+    },
+  );
 });
 
 describe("czIsirStruckOffProceedings", () => {
@@ -230,6 +266,25 @@ describe("czIsirStruckOffOnPage", () => {
   });
   const STRIKE_OFF = 636;
   const DECISION = 373;
+
+  test("authorizes historical withdrawal from active strike-offs and strike-off dates", () => {
+    const dated = action(2, DECISION, "MSPHAAB", "INS 2/2023");
+    const cancelled = action(3, STRIKE_OFF, "MSPHAAB", "INS 3/2023");
+    expect(
+      czIsirActiveStrikeOffs([
+        action(1, STRIKE_OFF, "MSPHAAB", "INS 1/2023"),
+        { ...dated, note: { ...dated.note, struckOffOn: "2026-12-01" } },
+        {
+          ...cancelled,
+          note: { ...cancelled.note, cancelledAt: "2026-12-02" },
+        },
+        action(4, DECISION, "MSPHAAB", "INS 4/2023"),
+      ]),
+    ).toEqual([
+      { actionId: 1, courtCode: "MSPHAAB", fileMark: "INS 1/2023" },
+      { actionId: 2, courtCode: "MSPHAAB", fileMark: "INS 2/2023" },
+    ]);
+  });
 
   test("holds back a decision of a struck-off file by court and file", () => {
     const isStruckOff = czIsirStruckOffOnPage([

@@ -8,9 +8,9 @@
       "severity": "high",
       "package": "zod",
       "title": "Zod can exhaust memory while validating oversized constrained collections",
-      "reason": "Every zod 4 consumer resolves to a release outside the advisory range (>=4.6.6). The remaining reported copies are zod 3.25.76, for which no patched 3.x release exists (accepted 2026-10-24): @mcp-ui/client (pinned 7.1.1, latest, declares zod ^3.23.8) is loaded only in the browser through @tanstack/ai-react's MCP app resource renderer, so validation runs on the viewer's own client and never in the API or web server; @expo/cli (declares zod ^3.25.76 through its latest release) is @stll/mobile developer tooling outside the shipped app and server images. The acceptance is temporary: it lapses on 2026-11-23 or once the advisory is no longer reported. untilPatched is not set because zod 4.6.6 already exists, which would lapse the acceptance for copies that cannot take it.",
-      "affectedPaths": ["@expo/cli/zod", "@mcp-ui/client/zod"],
-      "expiresOn": "2026-11-23"
+      "reason": "Every zod 4 consumer resolves to a release outside the advisory range (>=4.6.6). The only remaining zod 3 copy is zod 3.25.76 under @mcp-ui/client 7.1.1 (pinned, its latest release, declares zod ^3.23.8); no patched 3.x release exists and 3.25.76 is the latest 3.x. @mcp-ui/client loads only in the browser through the MCP app renderer, behind the server-render guards in chat-rich-message-part.tsx, so validation runs on the viewer's own client and never in the API or web server. Re-checked 2026-11-29: no newer @mcp-ui/client release, no patched zod 3.x. The acceptance is temporary: it lapses on 2026-12-29 or once the advisory is no longer reported. untilPatched is not set because zod 4.6.6 already exists, which would lapse the acceptance for copies that cannot take it.",
+      "affectedPaths": ["@mcp-ui/client/zod"],
+      "expiresOn": "2026-12-29"
     }
   ]
 }

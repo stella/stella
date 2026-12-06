@@ -41,6 +41,16 @@ const scopes = [
     false,
   ],
   [
+    "cfg(all(test, unix)) function",
+    (body: string) => `#[cfg(all(test, unix))] fn helper() { ${body} }`,
+    false,
+  ],
+  [
+    "cfg(test) static initializer",
+    (body: string) => `#[cfg(test)] static HELPER: fn() = || { ${body} };`,
+    false,
+  ],
+  [
     "test function",
     (body: string) => `#[test] fn example() { ${body} }`,
     false,
@@ -395,7 +405,7 @@ test("enumeration discovers newly added crates and assigns files to their neares
     "crates/new-engine/Cargo.toml":
       '[package]\nname = "new-engine"\nversion = "0.1.0"',
     "crates/new-engine/src/lib.rs":
-      "#[cfg(test)] mod tests { #[test] fn example() {} }\n#[cfg(test)] mod support;\n#[cfg(test)] mod outer { mod helper; }",
+      "#[cfg(test)] mod tests { #[test] fn example() {} }\n#[cfg(test)] mod support;\n#[cfg(test)] mod outer { mod helper; }\n#[cfg(all(test, unix))] mod unix_support;",
     "crates/new-engine/src/outer/helper.rs": "fn helper() { Instant::now(); }",
     "crates/new-engine/src/support.rs":
       "fn helper() { Instant::now(); }\nmod nested;",
@@ -403,6 +413,7 @@ test("enumeration discovers newly added crates and assigns files to their neares
       "fn helper() { SystemTime::now(); }",
     "crates/new-engine/src/production.rs":
       "fn production() { Instant::now(); }",
+    "crates/new-engine/src/unix_support.rs": "fn helper() { Instant::now(); }",
     "crates/new-engine/tests/integration.rs": "fn helper() { Instant::now(); }",
     "crates/new-engine/tests/support/helper.rs": "fn helper() {}",
     "crates/new-engine/nested/Cargo.toml":
@@ -445,6 +456,11 @@ test("enumeration discovers newly added crates and assigns files to their neares
       },
       {
         file: "crates/new-engine/src/support/nested.rs",
+        crate: "crates/new-engine",
+        integrationTest: true,
+      },
+      {
+        file: "crates/new-engine/src/unix_support.rs",
         crate: "crates/new-engine",
         integrationTest: true,
       },

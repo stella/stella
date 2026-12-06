@@ -35,6 +35,7 @@ import {
   mcpPublicReadCallerKey,
   withMcpPublicReadAdmission,
 } from "@/api/lib/rate-limit/mcp-public-read-admission";
+import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import type { McpMode } from "@/api/mcp/constants";
 import {
   bindApprovedMcpAuditContext,
@@ -407,14 +408,24 @@ const callGatewayTool = async ({
         ),
       catch: (error) => error,
     });
-    return Result.isError(serialized)
-      ? internalErrorResult({
-          mode,
-          context,
-          toolName,
-          error: serialized.error,
-        })
-      : serialized.value;
+    if (Result.isError(serialized)) {
+      return internalErrorResult({
+        mode,
+        context,
+        toolName,
+        error: serialized.error,
+      });
+    }
+    // What the call delivered is a use only now that it is served.
+    if (gatewayResult.uses !== undefined) {
+      await recordLibraryUsesAfterCommit({
+        safeDb: context.safeDb,
+        organizationId: context.organizationId,
+        userId: context.userId,
+        uses: gatewayResult.uses,
+      });
+    }
+    return serialized.value;
   }
 
   return undefined;

@@ -2,7 +2,8 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { createServer } from "node:http";
-import type { RequestListener } from "node:http";
+import type { RequestListener, ServerResponse } from "node:http";
+import { PassThrough } from "node:stream";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -15,9 +16,11 @@ import {
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { fetchStreamFollowingRedirects } from "@/api/lib/redirect-fetch";
 import {
+  isOutboundResponseTooLarge,
   OUTBOUND_IPV6_POLICY,
   OUTBOUND_USER_AGENT,
   parseSafeOutboundUrl,
+  responseBodyToReadableStream,
   validateOutboundFetchTarget,
 } from "@/api/lib/safe-outbound-fetch";
 import { outboundPermitContract } from "@/api/lib/safe-outbound-fetch.type-test";
@@ -39,6 +42,28 @@ const fetchMetadataAt = async ({
     signal,
     url: new URL(`http://metadata.example.test:${port}/metadata`),
   });
+
+// Runs `scenario` and fails if anything throws into the process meanwhile: a
+// late body event written into a closed stream would surface here. The test
+// runner fails a test on an unhandled rejection by itself; waiting one turn
+// before returning keeps one raised by the scenario inside the test that
+// caused it.
+const withoutUncaughtErrors = async (scenario: () => Promise<void>) => {
+  const uncaught: unknown[] = [];
+  const recordUncaught = (error: unknown) => {
+    uncaught.push(error);
+  };
+  process.on("uncaughtException", recordUncaught);
+  try {
+    await scenario();
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  } finally {
+    process.off("uncaughtException", recordUncaught);
+  }
+  expect(uncaught).toEqual([]);
+};
 
 describe("bounded metadata transfers", () => {
   test("a progressing slow-drip body still expires at the total deadline", async () => {
@@ -107,6 +132,7 @@ describe("bounded metadata transfers", () => {
           expect(result.error.message).toBe(
             "Response body exceeded size limit",
           );
+          expect(isOutboundResponseTooLarge(result.error)).toBe(true);
         }
       },
     );
@@ -608,6 +634,101 @@ describe("fetchWithResolvedAddress", () => {
     );
   });
 
+  test("a reader that cancels mid-body closes the connection quietly", async () => {
+    const connectionClosed = deferred<undefined>();
+    const publisher = deferred<ServerResponse>();
+    await withoutUncaughtErrors(async () => {
+      await withHttpServer(
+        (_request, response) => {
+          response.on("close", () => {
+            connectionClosed.resolve(undefined);
+          });
+          response.writeHead(200);
+          response.write("first");
+          publisher.resolve(response);
+        },
+        async (port) => {
+          const result = await fetchStreamWithResolvedAddress({
+            permit: grantThirdPartyOutboundPermit(),
+            addresses: [{ address: "127.0.0.1", family: 4 }],
+            maxBytes: 1024,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            url: new URL(`http://example.test:${port}/partial`),
+          });
+          const reader = result.unwrap().body.getReader();
+          try {
+            const first = await reader.read();
+            expect(new TextDecoder().decode(first.value)).toBe("first");
+            await settledWithin(reader.cancel(), {
+              description: "the reader's cancel",
+            });
+            // The publisher keeps sending after the reader has gone.
+            (await publisher.promise).write("late");
+            await settledWithin(connectionClosed.promise, {
+              description: "the publisher connection to close",
+            });
+          } finally {
+            reader.releaseLock();
+          }
+        },
+      );
+    });
+  });
+
+  test("a body that crosses the cap mid-stream fails once and closes the connection", async () => {
+    const connectionClosed = deferred<undefined>();
+    await withoutUncaughtErrors(async () => {
+      await withHttpServer(
+        (_request, response) => {
+          response.on("close", () => {
+            connectionClosed.resolve(undefined);
+          });
+          response.writeHead(200);
+          // Four writes of 1 KiB against a 2 KiB cap, never ended.
+          for (let index = 0; index < 4; index++) {
+            response.write("x".repeat(1024));
+          }
+        },
+        async (port) => {
+          const result = await fetchStreamWithResolvedAddress({
+            permit: grantThirdPartyOutboundPermit(),
+            addresses: [{ address: "127.0.0.1", family: 4 }],
+            maxBytes: 2048,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+            url: new URL(`http://example.test:${port}/growing`),
+          });
+          const reader = result.unwrap().body.getReader();
+          let received = 0;
+          try {
+            const read = await settledWithin(
+              Result.tryPromise(async () => {
+                for (
+                  let next = await reader.read();
+                  !next.done;
+                  next = await reader.read()
+                ) {
+                  received += next.value.byteLength;
+                }
+              }),
+              { description: "the capped body to fail" },
+            );
+            expect(read).toMatchObject({
+              error: {
+                cause: { message: "Response body exceeded size limit" },
+              },
+            });
+            expect(received).toBeLessThanOrEqual(2048);
+            await settledWithin(connectionClosed.promise, {
+              description: "the publisher connection to close",
+            });
+          } finally {
+            reader.releaseLock();
+          }
+        },
+      );
+    });
+  });
+
   test("streams through a reachable fallback address", async () => {
     await withHttpServer(
       (_request, response) => {
@@ -641,6 +762,99 @@ describe("fetchWithResolvedAddress", () => {
         );
       },
     );
+  });
+});
+
+describe("responseBodyToReadableStream", () => {
+  // A real readable stands in for the response: the test writes the body into
+  // it, then fires the data and end events a misbehaving response could still
+  // send once the body stream has settled. A late error is never faked: a
+  // destroyed response does not emit one, so only the size limit, which
+  // destroys a live response with its error, delivers one for real.
+  const streamOver = (maxBytes: number) => {
+    const response = new PassThrough();
+    let requestDestroyed = false;
+    const body = responseBodyToReadableStream({
+      maxBytes,
+      request: {
+        destroy: () => {
+          requestDestroyed = true;
+        },
+      },
+      response,
+    });
+    return { body, requestDestroyed: () => requestDestroyed, response };
+  };
+
+  test("a cancelled body stays cancelled when the response sends more", async () => {
+    await withoutUncaughtErrors(async () => {
+      const { body, requestDestroyed, response } = streamOver(1024);
+      const reader = body.getReader();
+      response.write(new Uint8Array([1]));
+      const first = await reader.read();
+      expect([...(first.value ?? [])]).toEqual([1]);
+
+      await reader.cancel();
+      // Cancelling destroys the response without an error, so no error event
+      // can follow it.
+      expect(response.destroyed).toBe(true);
+      expect(response.errored).toBeNull();
+      expect(requestDestroyed()).toBe(true);
+      expect(() => {
+        response.emit("data", new Uint8Array([2]));
+        response.emit("end");
+      }).not.toThrow();
+
+      expect(await reader.read()).toEqual({ done: true, value: undefined });
+      // A cancelled reader stays closed: this rejects if a late event errored it.
+      await reader.closed;
+    });
+  });
+
+  test("an errored body stays errored when the response ends afterwards", async () => {
+    await withoutUncaughtErrors(async () => {
+      const { body, response } = streamOver(1024);
+      const reader = body.getReader();
+      const reset = new Error("reset");
+      response.destroy(reset);
+      expect(await rejectionOf(reader.read())).toBe(reset);
+
+      expect(() => {
+        response.emit("end");
+      }).not.toThrow();
+
+      expect(await rejectionOf(reader.read())).toBe(reset);
+      expect(await rejectionOf(reader.closed)).toBe(reset);
+    });
+  });
+
+  test("a body over its size limit keeps the limit error when the response sends more", async () => {
+    await withoutUncaughtErrors(async () => {
+      const { body, response } = streamOver(1);
+      const responseClosed = deferred<undefined>();
+      response.on("close", () => {
+        responseClosed.resolve(undefined);
+      });
+      const reader = body.getReader();
+      response.write(new Uint8Array([1, 2]));
+      const limitError = await rejectionOf(reader.read());
+      expect(isOutboundResponseTooLarge(limitError)).toBe(true);
+      expect(response.destroyed).toBe(true);
+
+      // The stream settles as the limit is crossed; the response it destroys
+      // with the limit error emits that error on a later tick, then closes.
+      await settledWithin(responseClosed.promise, {
+        description: "the over-limit response to close",
+      });
+      expect(limitError).toBe(response.errored);
+      expect(() => {
+        response.emit("data", new Uint8Array([3]));
+        response.emit("end");
+      }).not.toThrow();
+
+      expect(await rejectionOf(reader.read())).toBe(limitError);
+      expect(await rejectionOf(reader.closed)).toBe(limitError);
+    });
   });
 });
 

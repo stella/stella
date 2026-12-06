@@ -65,6 +65,7 @@ const UNPUBLISHED_DECISION = {
   fulltext: null,
   headnote: ABSENT_TEXT_FIELD,
   id: toSafeId<"caseLawDecision">("00000000-0000-4000-8000-000000000001"),
+  identifiersOmitted: 0,
   identifiers: [
     {
       type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,

@@ -154,7 +154,7 @@ test("invalid EU identities omit external anchors and report a placement defect"
       }),
     {
       wrapper: ({ children }: { children: ReactNode }) => (
-        <AnalyticsProvider value={{ analytics, client: null }}>
+        <AnalyticsProvider value={{ analytics }}>
           <QueryClientProvider client={client}>
             <IntlProvider locale="en" messages={messages} timeZone="UTC">
               {children}

@@ -5,6 +5,7 @@
 // parser-output-unchanged: the ÚOHS adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: Known-gap declarations serve coverage reads only; manifest parser policies and parsed decision output are unchanged.
 // parser-output-unchanged: known gaps now come from the coverage slice ledger; removing the static declarations changes coverage reads only.
+// parser-output-unchanged: The HUDOC manifest and COE grammar disposition leave all existing source manifests unchanged.
 // parser-output-unchanged: the common courts' thesis placeholders are read only by the pl-courts and pl-ncourt text fields, whose versions are bumped; other adapters read their own patterns.
 import { panic } from "better-result";
 
@@ -13,13 +14,17 @@ import {
   isCaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
 import {
+  DECISION_DOCKET_GRAMMAR_UNAVAILABLE,
   DECISION_DOCKET_GRAMMARS,
   type DecisionDocketGrammar,
 } from "@stll/api-contract/decision-docket-grammar";
+import { ownEntry } from "@stll/api-contract/own-key";
 import type { DocumentStage } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { DAY_IN_MS } from "@stll/time";
 
 import {
   CZ_ECLI_COURTS,
+  ECHR_ECLI_COURTS,
   EU_ECLI_COURTS,
   SK_ECLI_COURTS,
 } from "./ecli-court-codes";
@@ -29,6 +34,7 @@ import {
   IMPORT_SOURCE_KEYS,
   type ImportSourceKey,
 } from "./ingestion-constants";
+import type { SourceTotalBasis, SourceTotalCount } from "./ingestion-types";
 
 type SourcePlaceholderPattern = {
   readonly type: "exact";
@@ -65,13 +71,124 @@ export type AdapterEdition =
 
 const LIVE_EDITION = { type: "live" } as const satisfies AdapterEdition;
 
+// parser-output-unchanged: schedules and publisher-total declarations say how a source is run and counted; parsed output is unchanged.
+/**
+ * How the adapter's cycles are started.
+ *
+ * `standing` runs on the ingestion loop's own schedule: it records a cycle
+ * event every day, so a source with none while the rest run is not being run.
+ * `on-request` runs only when an operator starts a cycle: no event is expected
+ * between requests, so its health is read from what those cycles recorded and
+ * never from their absence.
+ */
+/**
+ * How recently both counts, ours and the publisher's, must have been taken
+ * for a completeness to be stated from them. Past this the ratio is still
+ * shown, with the date of the older count: an old count is a fact worth
+ * stating, not a number to present as today's. Our count is refreshed inside
+ * every ingestion cycle and the publisher's by the total poll, whose ask
+ * bound is derived from this one.
+ */
+export const COVERAGE_COUNT_FRESH_WITHIN_MS = 3 * DAY_IN_MS;
+
+export const ADAPTER_SCHEDULE = {
+  STANDING: "standing",
+  ON_REQUEST: "on-request",
+} as const;
+
+export type AdapterSchedule =
+  (typeof ADAPTER_SCHEDULE)[keyof typeof ADAPTER_SCHEDULE];
+
+/**
+ * What the publisher's total counts, set beside the rows this adapter stores.
+ *
+ * `stored-row` when one counted item is one stored row; `other` names what
+ * the publisher counts instead, so a ratio of the two is shown but never
+ * stated as complete.
+ */
+export type PublisherTotalUnit =
+  | { readonly type: "stored-row" }
+  | { readonly type: "other"; readonly counts: string };
+
+/**
+ * How a publisher states the number we read:
+ * - `stated-total`: the publisher states how many items it holds;
+ * - `search-results`: the hit count of a search or listing query, which a
+ *   query window may cap;
+ * - `derived`: our arithmetic over several numbers the publisher states.
+ */
+export type PublisherTotalStatement =
+  | { readonly type: "stated-total" }
+  | { readonly type: "search-results" }
+  | { readonly type: "derived"; readonly arithmetic: "sum" | "difference" };
+
+/**
+ * Where an adapter's total comes from, declared beside the adapter so every
+ * new source states it: a count the publisher states (and how it states
+ * it), the length of the source's own listing, or no count at all. The total
+ * poll refuses a count whose basis is not the declared one.
+ */
+export type PublisherTotalDeclaration =
+  | { readonly type: "none" }
+  | {
+      readonly type: "count";
+      readonly basis: Extract<SourceTotalBasis, "own-listing">;
+      readonly unit: PublisherTotalUnit;
+    }
+  | {
+      readonly type: "count";
+      readonly basis: Extract<SourceTotalBasis, "publisher-stated">;
+      readonly statement: PublisherTotalStatement;
+      readonly unit: PublisherTotalUnit;
+    };
+
+const STORED_ROW = { type: "stored-row" } as const satisfies PublisherTotalUnit;
+/** The publisher states its holding. */
+const STATED_TOTAL_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "stated-total" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+/** The hit count of a search or listing query the publisher answers. */
+const SEARCH_RESULT_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "search-results" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+/** Our sum of several counts the publisher states. */
+const DERIVED_SUM_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "derived", arithmetic: "sum" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+/** Our difference of counts the publisher states. */
+const DERIVED_DIFFERENCE_ROWS = {
+  type: "count",
+  basis: "publisher-stated",
+  statement: { type: "derived", arithmetic: "difference" },
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+const OWN_LISTING_ROWS = {
+  type: "count",
+  basis: "own-listing",
+  unit: STORED_ROW,
+} as const satisfies PublisherTotalDeclaration;
+const NO_PUBLISHER_TOTAL = {
+  type: "none",
+} as const satisfies PublisherTotalDeclaration;
+
 type AdapterJurisdictionDeclaration = {
   readonly [TJurisdiction in CaseLawJurisdiction]: {
     readonly country: TJurisdiction;
-    readonly identifierGrammar: Extract<
-      DecisionDocketGrammar,
-      { readonly jurisdiction: TJurisdiction }
-    >;
+    readonly identifierGrammar: TJurisdiction extends keyof typeof DECISION_DOCKET_GRAMMAR_UNAVAILABLE
+      ? null
+      : Extract<
+          DecisionDocketGrammar,
+          { readonly jurisdiction: TJurisdiction }
+        >;
   };
 }[CaseLawJurisdiction];
 
@@ -95,6 +212,8 @@ export type StatedEcliIdentity =
 
 type AdapterManifest<TKey extends string> = {
   readonly key: TKey;
+  /** Automatic runner scheduling requires explicit deployment activation. */
+  readonly runnerActivation?: "opt-in";
   readonly documentStage: DocumentStage;
   /** The feed's English label, for operators and logs. */
   readonly name: string;
@@ -134,6 +253,10 @@ type AdapterManifest<TKey extends string> = {
   readonly dateRange: AdapterDateRange;
   /** Required, so a new adapter states whether its publisher can still add. */
   readonly edition: AdapterEdition;
+  /** Required, so a new adapter states whether it runs on a schedule. */
+  readonly schedule: AdapterSchedule;
+  /** Required, so a new adapter states what its total counts. */
+  readonly publisherTotal: PublisherTotalDeclaration;
 } & AdapterJurisdictionDeclaration;
 
 type AdapterManifestMap = {
@@ -159,6 +282,10 @@ const ADAPTER_JURISDICTIONS = {
   BRA: {
     country: "BRA",
     identifierGrammar: DECISION_DOCKET_GRAMMARS.BRA,
+  },
+  COE: {
+    country: "COE",
+    identifierGrammar: DECISION_DOCKET_GRAMMAR_UNAVAILABLE.COE,
   },
   CZE: {
     country: "CZE",
@@ -217,6 +344,17 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: {
+      type: "count",
+      basis: "publisher-stated",
+      statement: { type: "derived", arithmetic: "sum" },
+      unit: {
+        type: "other",
+        counts:
+          "every item in the open-data feed, including the ministry's own administrative items, which are not stored",
+      },
+    },
     dateRange: {
       type: "publication-date",
       fromInclusive: "2020-10-01",
@@ -234,6 +372,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: STATED_TOTAL_ROWS,
     dateRange: {
       type: "publication-date",
       fromInclusive: "2010-01-01",
@@ -256,6 +396,8 @@ export const ADAPTER_MANIFESTS = {
       { type: "exact", text: "−" },
     ],
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2003-02-04",
@@ -276,6 +418,8 @@ export const ADAPTER_MANIFESTS = {
       { type: "exact", text: "Právní věta není k dispozici." },
     ],
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1993-01-01",
@@ -295,6 +439,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.DECISION,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1965-07-11",
@@ -312,6 +458,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1993-01-01",
@@ -330,6 +478,8 @@ export const ADAPTER_MANIFESTS = {
     // SAOS copies the courts' thesis into its summary, markers and all.
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1986-05-28",
@@ -348,6 +498,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: NO_PUBLISHER_TOTAL,
     dateRange: {
       type: "decision-date",
       // The oldest decision date the search answers with: a query bounded at
@@ -371,6 +523,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       // The oldest issue date the search answers with. Rulings the database
@@ -391,6 +545,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       type: "decision-date",
       // The Tribunal's first ruling, U 1/86; the portal lists nothing older.
@@ -415,6 +571,8 @@ export const ADAPTER_MANIFESTS = {
     // The pinned dataset revision's own date (`PL_NSA_SNAPSHOT` reads it
     // from here); no run can add a decision the revision does not hold.
     edition: { type: "snapshot", snapshotDate: "2025-03-06" },
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       // The oldest and newest decision dates the pinned revision holds.
       type: "decision-date",
@@ -433,6 +591,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: PL_COMMON_COURT_THESIS_PLACEHOLDERS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       // The oldest judgment date the listing answers with, sorted by date.
@@ -451,6 +611,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: DERIVED_DIFFERENCE_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1925-04-01",
@@ -468,6 +630,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1919-03-01",
@@ -485,6 +649,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1876-10-01",
@@ -502,6 +668,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2014-01-01",
@@ -519,6 +687,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2002-03-01",
@@ -536,6 +706,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2008-07-01",
@@ -553,6 +725,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1998-01-01",
@@ -570,6 +744,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1991-02-01",
@@ -587,6 +763,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1994-04-01",
@@ -604,6 +782,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1995-10-01",
@@ -621,6 +801,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2001-10-01",
@@ -638,6 +820,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2003-01-01",
@@ -655,6 +839,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "2001-01-01",
@@ -675,6 +861,17 @@ export const ADAPTER_MANIFESTS = {
     // résumé states `Rezume: null`.
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: {
+      type: "count",
+      basis: "publisher-stated",
+      statement: { type: "derived", arithmetic: "sum" },
+      unit: {
+        type: "other",
+        counts:
+          "in years that reach the search cap, one per college listing; a decision filed under two colleges counts twice",
+      },
+    },
     dateRange: {
       // `MeghozatalIdejeTol`/`Ig` take a year, and the search form's own list
       // opens at 1988. 1990 to 1995 answer nothing; they are inside the range
@@ -695,6 +892,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       // One general interpretation of 2004 predates the individual ones, which
       // open in July 2007.
@@ -715,6 +914,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       // The authority's own decisions start in 2018; the court rulings the
       // portal files beside them reach back to a 1981 judgment, and the
@@ -736,6 +937,17 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: {
+      type: "count",
+      basis: "publisher-stated",
+      statement: { type: "stated-total" },
+      unit: {
+        type: "other",
+        counts:
+          "one per decision in the publisher's view; the corpus also stores each court ruling attached to a decision as a row of its own",
+      },
+    },
     dateRange: {
       // The register's oldest decision is dated 4 January 2000.
       type: "decision-date",
@@ -755,6 +967,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1991-01-01",
@@ -775,6 +989,9 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    // The collection is read in bounded cycles an operator starts.
+    schedule: ADAPTER_SCHEDULE.ON_REQUEST,
+    publisherTotal: OWN_LISTING_ROWS,
     dateRange: {
       // The earliest decision date the collection states, in its Vážný
       // volumes of the interwar Supreme Court (measured over all 9,832
@@ -797,6 +1014,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: NO_PUBLISHER_TOTAL,
     dateRange: {
       // The register opened on 1 January 2008 (insolvenční zákon in force).
       // It strikes a debtor's file off five years after the proceeding
@@ -819,6 +1038,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: DERIVED_DIFFERENCE_ROWS,
     dateRange: {
       // Sliced by publication date. The court sits since 1960, but the
       // search dates 21 acórdãos between 1900 and 1957 (data-entry dates,
@@ -840,6 +1061,8 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
     dateRange: {
       type: "publication-date",
       fromInclusive: "1985-01-01",
@@ -857,9 +1080,31 @@ export const ADAPTER_MANIFESTS = {
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
     edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: DERIVED_SUM_ROWS,
     dateRange: {
       type: "decision-date",
       fromInclusive: "1952-01-01",
+      through: OPEN_RANGE,
+    },
+  },
+  [ADAPTER_KEYS.COE_ECHR]: {
+    key: ADAPTER_KEYS.COE_ECHR,
+    runnerActivation: "opt-in",
+    documentStage: "inline",
+    name: "European Court of Human Rights (HUDOC)",
+    publisher: "European Court of Human Rights",
+    publicHomeUrl: "https://hudoc.echr.coe.int",
+    ...ADAPTER_JURISDICTIONS.COE,
+    ecliCourtCodes: ECHR_ECLI_COURTS,
+    statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
+    edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.STANDING,
+    publisherTotal: SEARCH_RESULT_ROWS,
+    dateRange: {
+      type: "decision-date",
+      fromInclusive: "1959-01-01",
       through: OPEN_RANGE,
     },
   },
@@ -877,6 +1122,10 @@ export const IMPORT_SOURCE_MANIFESTS = {
     ecliCourtCodes: NO_DECLARED_ECLI_COURT_CODES,
     statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
     placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
+    // An operator loads each release.
+    schedule: ADAPTER_SCHEDULE.ON_REQUEST,
+    // An import of bulk records: no total is polled.
+    publisherTotal: NO_PUBLISHER_TOTAL,
   },
 } as const satisfies {
   readonly [TKey in ImportSourceKey]: Omit<
@@ -948,6 +1197,7 @@ export const SOURCE_APP_READER_TEXT = {
   [ADAPTER_KEYS.AT_BKS]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.AT_FINDOK]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.EU_ECJ]: APP_READER_TEXT.FULL,
+  [ADAPTER_KEYS.COE_ECHR]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.HU_BHGY]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.UK_FCL]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_KIS]: APP_READER_TEXT.FULL,
@@ -976,6 +1226,51 @@ export type DeferredDocumentAdapterKey = {
 type AdapterManifestEntry =
   (typeof ADAPTER_MANIFESTS)[keyof typeof ADAPTER_MANIFESTS];
 
+type AdapterActivation = {
+  disabledAdapters: ReadonlySet<string>;
+  optInAdapters: ReadonlySet<string>;
+};
+
+const configuredAdapterKeys = (keys: string | undefined) =>
+  new Set(
+    (keys ?? "")
+      .split(",")
+      .map((key) => key.trim())
+      .filter(Boolean),
+  );
+
+export const readAdapterActivation = (
+  env: Record<string, string | undefined>,
+): AdapterActivation => ({
+  disabledAdapters: configuredAdapterKeys(env["DISABLED_ADAPTERS"]),
+  optInAdapters: configuredAdapterKeys(env["OPT_IN_ADAPTERS"]),
+});
+
+export const isAdapterActive = (
+  key: string,
+  activation: AdapterActivation,
+): boolean => {
+  const manifest = ownEntry(ADAPTER_MANIFESTS, key);
+  return (
+    manifest !== undefined &&
+    !activation.disabledAdapters.has(key) &&
+    (!("runnerActivation" in manifest) || activation.optInAdapters.has(key))
+  );
+};
+
+/** Whether a registered source requires explicit activation and lacks it. */
+export const isOptInAdapterInactive = (
+  key: string,
+  activation: AdapterActivation,
+): boolean => {
+  const manifest = ownEntry(ADAPTER_MANIFESTS, key);
+  return (
+    manifest !== undefined &&
+    "runnerActivation" in manifest &&
+    !isAdapterActive(key, activation)
+  );
+};
+
 const deferredDocumentKeys = (
   manifest: AdapterManifestEntry,
 ): DeferredDocumentAdapterKey[] => {
@@ -1003,3 +1298,44 @@ export const isDeferredDocumentAdapterKey = (
   key: string,
 ): key is DeferredDocumentAdapterKey =>
   DEFERRED_DOCUMENT_ADAPTER_KEYS.some((deferred) => deferred === key);
+
+/**
+ * A count whose basis is not the one the adapter's manifest declares: the
+ * adapter's code and its declaration disagree, so the number is not used.
+ */
+export const UNDECLARED_TOTAL_BASIS = "undeclared-basis";
+
+/** What one probe's answer means for the source row. */
+export type SourceTotalReading =
+  | { type: "no-count" }
+  | { type: "unreadable"; errorTag: string }
+  | { type: "total"; total: number; basis: SourceTotalBasis };
+
+/**
+ * The one rule every poller of publisher totals follows, the standing sweep
+ * and the operator script alike: a failed probe is recorded as unreadable,
+ * and a count is used only on the basis its adapter declares.
+ */
+export const readingOfSourceTotal = ({
+  adapterKey,
+  count,
+}: {
+  adapterKey: keyof typeof ADAPTER_MANIFESTS;
+  count: SourceTotalCount;
+}): SourceTotalReading => {
+  switch (count.type) {
+    case "no-count-endpoint":
+      return { type: "no-count" };
+    case "probe-failed":
+      return { type: "unreadable", errorTag: count.errorTag };
+    case "count": {
+      const declared = ADAPTER_MANIFESTS[adapterKey].publisherTotal;
+      return declared.type === "count" && declared.basis === count.basis
+        ? { type: "total", total: count.total, basis: count.basis }
+        : { type: "unreadable", errorTag: UNDECLARED_TOTAL_BASIS };
+    }
+    default:
+      count satisfies never;
+      return panic(`Unhandled source total: ${JSON.stringify(count)}`);
+  }
+};

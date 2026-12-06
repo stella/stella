@@ -164,6 +164,22 @@ const currentRegistry = (deploymentEnabled: boolean): CurrentRegistry => ({
 });
 
 describe("deployment command census", () => {
+  test("case-law coverage advertises the Council of Europe on its generated command", () => {
+    const coverage = leaves(catalogTree).find(
+      (leaf) =>
+        leaf.kind === "leaf" && leaf.spec.toolName === "case_law_coverage",
+    );
+    expect(coverage?.spec.inputSchema).toMatchObject({
+      properties: {
+        country: {
+          "x-stella-agent-input": {
+            country: { admitted: expect.arrayContaining(["COE"]) },
+          },
+        },
+      },
+    });
+  });
+
   test("every static tool deployment feature survives generation and hides off or unknown", () => {
     const declared = new Map<string, string>();
     for (const { name, cli } of registrySnapshot) {

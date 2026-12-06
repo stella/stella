@@ -222,6 +222,30 @@ describe("template field input schema", () => {
     ).toBe(false);
   });
 
+  test("a condition stated as none disagrees with one under the earlier key", () => {
+    // `null` states that the field is under no condition, so it is not a
+    // placeholder the earlier key may fill in.
+    for (const entry of [
+      { path: "company", visible_when: null, visibleWhen: "type == 'llc'" },
+      { path: "company", visible_when: "type == 'llc'", visibleWhen: null },
+    ]) {
+      const sent = resolveDeprecatedInputAliases("configure_template_fields", {
+        template_id: TEMPLATE_ID,
+        fields: [entry],
+      });
+      if (!sent.ok) {
+        throw new Error(JSON.stringify(sent.issues));
+      }
+
+      expect(mcpItemAliasConflict("configure_template_fields", entry)).toEqual(
+        expect.objectContaining({ old: "visibleWhen", new: "visible_when" }),
+      );
+      expect(
+        v.safeParse(configureTemplateFieldsArgsSchema, sent.value).success,
+      ).toBe(false);
+    }
+  });
+
   test("refuses the flat derived keys the source union replaced", () => {
     for (const key of PERSISTED_KEYS_FOLDED_INTO_SOURCE) {
       const parsed = parseFieldsOverlay([

@@ -475,6 +475,7 @@
       "aiUnknown": "Die KI-Anfrage ist fehlgeschlagen. Versuchen Sie es erneut.",
       "alreadyOrganizationMember": "Diese Person ist bereits Mitglied dieser Organisation.",
       "browserSiteGrantLimitReached": "Sie können höchstens 100 Websites erlauben. Entfernen Sie zuerst eine unter Einstellungen, Verbindungen.",
+      "chatQueueSenderFull": "In diesem Chat warten bereits so viele Ihrer Nachrichten, wie eine Person einreihen kann. Warten Sie, bis einige gesendet sind.",
       "chatShareAlreadyParticipant": "Dieser Chat ist bereits mit dieser Person geteilt.",
       "chatShareCoworkUnavailableForLocalRun": "Dieser Chat läuft auf einem Computer und kann daher nur zum Lesen geteilt werden. Führen Sie ihn in der Cloud aus, um gemeinsam darin zu arbeiten.",
       "chatShareInviteeIsOwner": "Dieser Chat gehört bereits Ihnen. Wählen Sie eine Person aus, mit der Sie ihn teilen möchten.",
@@ -488,6 +489,7 @@
       "chatShareNotSharedWithMatter": "Dieser Chat ist nicht mehr mit seiner Akte geteilt.",
       "chatShareOwnerOnly": "Nur die Person, der dieser Chat gehört, kann das tun.",
       "chatShareScopeLocked": "Diese Nachricht würde Akten einbeziehen, die jemand in diesem Chat nicht öffnen kann. Bitten Sie die Person, der der Chat gehört, diese Person zu entfernen, oder arbeiten Sie in Ihrem eigenen Chat weiter.",
+      "chatShareScopeLockedMatters": "Nicht alle in diesem Chat können {matters} öffnen. Bitten Sie die Person, der der Chat gehört, diejenigen aus dem Chat zu entfernen, die sie nicht öffnen können, oder arbeiten Sie in Ihrem eigenen Chat weiter.",
       "chatShareThreadHasNoMatter": "Dieser Chat gehört zu keiner Akte und kann daher nicht mit einer Akte geteilt werden. Teilen Sie ihn stattdessen mit einzelnen Personen.",
       "chatShareTurnRunning": "In diesem Chat läuft noch eine Antwort. Teilen Sie ihn, sobald sie fertig ist.",
       "chatShareViewOnly": "Sie können diesen Chat lesen, aber darin keine Nachrichten senden. Arbeiten Sie in Ihrem eigenen Chat weiter oder bitten Sie die Person, der er gehört, Sie mitarbeiten zu lassen.",
@@ -756,6 +758,8 @@
     "registryCredentialUserAgentHint": "Geben Sie den Organisationsnamen und eine Kontakt-E-Mail-Adresse ein. Die Angaben werden für alle in Ihrer Organisation sicher gespeichert.",
     "registryDetails": {
       "enrichmentUnavailable": "Details aus dem Unternehmensregister sind vorübergehend nicht verfügbar",
+      "informationalExtract": "Das Register veröffentlicht diesen Auszug nur zur Information; er ist kein amtlicher Nachweis.",
+      "licenceNumber": "Lizenznummer",
       "tradeLicence": "Gewerbeberechtigung",
       "tradeLicencesAbsent": "In ARES sind keine Gewerbeberechtigungen eingetragen.",
       "tradeRegisterUnavailable": "Die Angaben aus dem Gewerberegister sind vorübergehend nicht verfügbar."

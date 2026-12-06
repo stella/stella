@@ -391,7 +391,7 @@ const withCorpus = async (body: () => Promise<void>) =>
 /** The alpha-2 code the practice-jurisdiction column stores for a country. */
 const alpha2Of = (alpha3: string): string | undefined => {
   const normalized = normalizeCountry(alpha3, { spelling: "alpha-3" });
-  return normalized.ok ? normalized.value.alpha2 : undefined;
+  return normalized.ok ? (normalized.value.alpha2 ?? undefined) : undefined;
 };
 
 describe("practice jurisdictions rank the corpus countries", () => {

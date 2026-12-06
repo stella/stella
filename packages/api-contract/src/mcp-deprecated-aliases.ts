@@ -67,6 +67,12 @@ export type McpDeprecatedAlias = {
   within: readonly string[];
   old: string;
   new: string;
+  /**
+   * What a client sends under the name it is not setting: `null` or `""`
+   * for an id, a filter, a date or a cursor, which never take either as a
+   * value; only `""` for a condition, whose `null` states there is none.
+   */
+  placeholders: "null or empty" | "empty";
   removeAfter: "next stable release";
 };
 
@@ -85,6 +91,7 @@ const inputAlias = (
   within,
   old,
   new: replacement,
+  placeholders: "null or empty",
   removeAfter: "next stable release",
 });
 
@@ -99,6 +106,7 @@ const outputAlias = (
   within,
   old,
   new: replacement,
+  placeholders: "null or empty",
   removeAfter: "next stable release",
 });
 
@@ -154,10 +162,14 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
   ]),
   // A described field echoes its configure entry, so its condition is
   // `visible_when` on both sides.
-  inputAlias("configure_template_fields", "visibleWhen", "visible_when", [
-    "fields",
-    "[]",
-  ]),
+  // Its `null` states a field under no condition, so it is a value.
+  {
+    ...inputAlias("configure_template_fields", "visibleWhen", "visible_when", [
+      "fields",
+      "[]",
+    ]),
+    placeholders: "empty",
+  },
   outputAlias("create_template", "visibleWhen", "visible_when", [
     "fields",
     "[]",
@@ -338,13 +350,17 @@ export const mcpItemAliasConflict = (
     : undefined;
 
 /**
- * What a client sends under a name it is not setting. Every aliased input is
- * an id, a filter, a date or a cursor, for which the empty string is never a
- * value; the handler's own schema decides about a placeholder that arrives
+ * What a client sends under a name it is not setting, as the alias states
+ * it; the handler's own schema decides about a placeholder that arrives
  * alone, under whichever name.
  */
-const isUnset = (value: unknown): boolean =>
-  value === undefined || value === null || value === "";
+const isUnset = (
+  value: unknown,
+  placeholders: McpDeprecatedAlias["placeholders"] = "null or empty",
+): boolean =>
+  value === undefined ||
+  value === "" ||
+  (value === null && placeholders === "null or empty");
 
 /** Arguments are JSON, so two of them agree when they serialize alike. */
 const agree = (left: unknown, right: unknown): boolean =>
@@ -433,12 +449,16 @@ export const resolveDeprecatedInputAliases = (
       const current = record[alias.new];
       // The record is this call's own clone of the arguments.
       Reflect.deleteProperty(record, alias.old);
-      if (isUnset(old) && alias.new in record) {
+      if (isUnset(old, alias.placeholders) && alias.new in record) {
         // A client that fills every declared input sends the name it is
         // not using as a placeholder; the other name carries the value.
         continue;
       }
-      if (alias.new in record && !isUnset(current) && !agree(current, old)) {
+      if (
+        alias.new in record &&
+        !isUnset(current, alias.placeholders) &&
+        !agree(current, old)
+      ) {
         if (alias.within.includes(MCP_ALIAS_ARRAY_ITEMS)) {
           // A batch answers each item on its own, so a disagreement inside
           // one item stays with it: the item keeps both names as sent and

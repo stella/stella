@@ -8,6 +8,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { listSkillMetadata } from "@stll/skills";
@@ -15,7 +16,7 @@ import { listSkillMetadata } from "@stll/skills";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { CachedMcpToolDefinition } from "@/api/db/schema";
-import { agentSkills } from "@/api/db/schema";
+import { agentSkills, libraryUsageEvents } from "@/api/db/schema";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeIdType } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -83,8 +84,9 @@ const insertSkill = async ({
   name?: string;
   slug: string;
 }) => {
+  const id = testId<"agentSkill">();
   await testDb.insert(agentSkills).values({
-    id: testId<"agentSkill">(),
+    id,
     organizationId: ids.orgA,
     userId: ids.userA1,
     scope: "private",
@@ -98,7 +100,20 @@ const insertSkill = async ({
     body,
     enabled: true,
   });
+  return id;
 };
+
+/** The uses recorded for one skill. */
+const usesOfSkill = async (skillId: string) =>
+  await testDb
+    .select({ operationKey: libraryUsageEvents.operationKey })
+    .from(libraryUsageEvents)
+    .where(
+      and(
+        eq(libraryUsageEvents.itemKind, "skill"),
+        eq(libraryUsageEvents.itemId, skillId),
+      ),
+    );
 
 const createContext = ({
   organizationId = ids.orgA,
@@ -143,14 +158,22 @@ const listSkillTools = async () =>
 
 describe("skill tool output contract", () => {
   let analytics: RecordingAnalytics;
+  let summarizeSkillId: string;
+  let malformedSkillId: string;
 
   beforeAll(async () => {
-    await insertSkill({ slug: SUMMARIZE_SLUG, name: "Summarize" });
+    summarizeSkillId = await insertSkill({
+      slug: SUMMARIZE_SLUG,
+      name: "Summarize",
+    });
     await insertSkill({ slug: DOTTED_SLUG, body: "dotted" });
     await insertSkill({ slug: UNDERSCORED_SLUG, body: "underscored" });
     // jsonb metadata is typed as string values but the store cannot enforce
     // it; a non-string value must never reach a client as structuredContent.
-    await insertSkill({ slug: MALFORMED_SLUG, metadata: { author: 1 } });
+    malformedSkillId = await insertSkill({
+      slug: MALFORMED_SLUG,
+      metadata: { author: 1 },
+    });
   });
 
   beforeEach(() => {
@@ -257,6 +280,35 @@ describe("skill tool output contract", () => {
     expect(parsed).toMatchObject({
       error: { code: "internal_error", message: "Tool execution failed" },
     });
+    expect(analytics.exceptions()).toHaveLength(1);
+  });
+
+  test("a served skill call records one use and a failed delivery records none", async () => {
+    const summarize = (await listSkillTools()).find((tool) =>
+      tool.name.startsWith(`skill__summarize_${RUN}`),
+    );
+    if (summarize === undefined) {
+      throw new Error("expected the summarize skill tool");
+    }
+
+    const served = await handleMcpToolCall({
+      mode: "advanced",
+      args: {},
+      context: createContext(),
+      toolName: summarize.name,
+    });
+    const failed = await handleMcpToolCall({
+      mode: "advanced",
+      args: {},
+      context: createContext(),
+      toolName: `skill__malformed_${RUN}`,
+    });
+
+    expect(served.isError).toBeUndefined();
+    expect(await usesOfSkill(summarizeSkillId)).toHaveLength(1);
+    expect(failed.isError).toBe(true);
+    expect(await usesOfSkill(malformedSkillId)).toEqual([]);
+    // The failed delivery is reported once, for the contract violation.
     expect(analytics.exceptions()).toHaveLength(1);
   });
 });

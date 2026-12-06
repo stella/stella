@@ -17,6 +17,7 @@ import {
 export const PUBLIC_COUNTRY_LEGAL_DAY_TIME_ZONE = {
   AUT: "Europe/Vienna",
   BRA: "America/Sao_Paulo",
+  COE: "Europe/Paris",
   CZE: "Europe/Prague",
   EU: "Europe/Luxembourg",
   GBR: "Europe/London",

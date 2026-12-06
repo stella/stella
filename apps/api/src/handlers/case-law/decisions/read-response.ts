@@ -7,16 +7,18 @@ import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction
 import { DECISION_JUDGE_ROLES } from "@stll/api-contract/case-law-judges";
 import { decisionReviewsSchema } from "@stll/api-contract/case-law-reviews";
 import {
+  DECISION_BODY_UNAVAILABLE_REASON,
   DECISION_TEXT_INCOMPLETE_REASONS,
   DECISION_TEXT_WITHHELD_REASON,
   TEXT_ABSENCE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
   DECISION_IDENTIFIER_MAX_LENGTH,
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
+  decisionIdentifierOmissionCountsSchema,
 } from "@stll/legal-ast/decision-identifier";
 import { DECISION_SECTION_TYPES } from "@stll/legal-ast/document-types";
 
@@ -64,7 +66,7 @@ const DECISION_READER_TEXT_BYTES = {
 } as const satisfies Record<
   Exclude<
     {
-      [Key in keyof ReadableDecision]: ReadableDecision[Key] extends
+      [Key in keyof ReadableDecision]-?: ReadableDecision[Key] extends
         string | null
         ? Key
         : never;
@@ -77,6 +79,7 @@ const DECISION_READER_TEXT_BYTES = {
     | "documentAstSource"
     | "textIncompleteReason"
     | "textWithheldReason"
+    | "bodyUnavailableReason"
   >,
   number
 >;
@@ -182,6 +185,9 @@ export const readDecisionSuccessResponseSchema = v.object({
   hasDocument: v.boolean(),
   documentReadFailed: v.boolean(),
   documentUnavailable: v.boolean(),
+  bodyUnavailableReason: v.optional(
+    v.nullable(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
+  ),
   id: resourceIdSchema("caseLawDecision"),
   resolution: v.union([
     v.object({ type: v.literal(DECISION_READ_RESOLUTION.DIRECT) }),
@@ -203,7 +209,14 @@ export const readDecisionSuccessResponseSchema = v.object({
       }),
     ),
     v.minLength(1),
-    v.maxLength(DECISION_IDENTIFIER_MAX_COUNT),
+    v.maxLength(DECISION_IDENTIFIER_SHOWN_MAX_COUNT),
+  ),
+  /** Identifiers the decision stores beyond those listed. */
+  identifiersOmitted: v.exactOptional(
+    v.pipe(v.number(), v.integer(), v.minValue(1)),
+  ),
+  identifiersOmittedByType: v.exactOptional(
+    decisionIdentifierOmissionCountsSchema,
   ),
   court: boundedString(DECISION_READER_TEXT_BYTES.court),
   courtId: nullableBoundedString(DECISION_READER_TEXT_BYTES.courtId),
@@ -394,9 +407,11 @@ const projectMetadata = (metadata: Record<string, unknown>) => {
   return Object.fromEntries(entries);
 };
 
-export const projectDecisionReader = (decision: ReadableDecision) => {
+export const projectDecisionReader = ({
+  identifiersOmitted = 0,
+  ...decision
+}: ReadableDecision) => {
   const text = DECISION_READER_TEXT_BYTES;
-  const [primaryIdentifier, ...otherIdentifiers] = decision.identifiers;
   const identifier = (value: (typeof decision.identifiers)[number]) => ({
     ...value,
     value: truncateTextBytes(value.value, DECISION_IDENTIFIER_MAX_LENGTH * 4),
@@ -423,12 +438,8 @@ export const projectDecisionReader = (decision: ReadableDecision) => {
     caseNumber: truncateTextBytes(decision.caseNumber, text.caseNumber),
     slug: nullableText(decision.slug, text.slug),
     ecli: nullableText(decision.ecli, text.ecli),
-    identifiers: [
-      identifier(primaryIdentifier),
-      ...otherIdentifiers
-        .slice(0, DECISION_IDENTIFIER_MAX_COUNT - 1)
-        .map(identifier),
-    ],
+    identifiers: decision.identifiers.map(identifier),
+    ...(identifiersOmitted === 0 ? {} : { identifiersOmitted }),
     court: truncateTextBytes(decision.court, text.court),
     courtId: nullableText(decision.courtId, text.courtId),
     courtAbbreviation: nullableText(

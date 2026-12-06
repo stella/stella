@@ -45,6 +45,7 @@ export class CourtListenerRecordRejectedError extends TaggedError(
   "CourtListenerRecordRejectedError",
 )<{
   message: string;
+  cause?: Error;
   reason: CourtListenerRejectionReason;
   /** `cluster:<id>`, or a digest of the input where no cluster ID was readable. */
   sourceRecordKey: string;
@@ -61,6 +62,7 @@ export class CourtListenerRecordRejectedError extends TaggedError(
 
 type RejectCourtListenerRecordOptions = {
   readonly reason: CourtListenerRejectionReason;
+  readonly cause?: Error;
   readonly sourceRecordKey: string;
   readonly clusterId: string | null;
   readonly diagnostics: readonly RejectionDiagnostic[];
@@ -68,6 +70,7 @@ type RejectCourtListenerRecordOptions = {
 };
 
 export const rejectCourtListenerRecord = ({
+  cause,
   clusterId,
   diagnostics,
   opinionIds = [],
@@ -75,6 +78,7 @@ export const rejectCourtListenerRecord = ({
   sourceRecordKey,
 }: RejectCourtListenerRecordOptions): CourtListenerRecordRejectedError =>
   new CourtListenerRecordRejectedError({
+    ...(cause === undefined ? {} : { cause }),
     message: `CourtListener cluster ${clusterId ?? "(unidentified)"} rejected: ${reason}`,
     reason,
     sourceRecordKey,

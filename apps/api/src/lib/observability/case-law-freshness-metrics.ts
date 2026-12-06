@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import {
@@ -10,6 +11,7 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { readIngestionAdapterActivation } from "@/api/env-ingestion";
 import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
@@ -45,7 +47,7 @@ import {
 } from "@/api/lib/observability/request-metrics";
 import { isRecord } from "@/api/lib/type-guards";
 
-const SCHEDULED_SOURCE_KEYS = Object.values(ADAPTER_KEYS);
+const REGISTERED_SOURCE_KEYS = Object.values(ADAPTER_KEYS);
 
 type PendingSinceSource = "desired_at" | "state_created_at_fallback";
 
@@ -606,7 +608,11 @@ const oldestUnpublishedAgeOf = (
 
 export const readCaseLawFreshnessReportTx = async (
   tx: Transaction,
+  activation = readIngestionAdapterActivation(),
 ): Promise<CaseLawFreshnessReport> => {
+  const scheduledSourceKeys = REGISTERED_SOURCE_KEYS.filter(
+    (key) => !isOptInAdapterInactive(key, activation),
+  );
   const [sourceRows, serving, identifierRows, active] = await Promise.all([
     tx
       .select({
@@ -617,7 +623,7 @@ export const readCaseLawFreshnessReportTx = async (
       .where(
         and(
           eq(caseLawSources.enabled, true),
-          inArray(caseLawSources.adapterKey, SCHEDULED_SOURCE_KEYS),
+          inArray(caseLawSources.adapterKey, scheduledSourceKeys),
         ),
       ),
     readServedCorpusIndexGenerationsTx(tx, "case_law"),

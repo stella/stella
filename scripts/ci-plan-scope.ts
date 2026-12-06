@@ -69,6 +69,153 @@ export type ChangedFileScopeDetectors = {
   desktopBrowser: (
     options: Parameters<typeof requiresDesktopBrowser>[0],
   ) => unknown;
+  desktopRustDefinition: (
+    options: Parameters<typeof desktopRustDefinitionChanged>[0],
+  ) => unknown;
+};
+
+const CI_WORKFLOW = ".github/workflows/ci.yml";
+const ROOT_MANIFEST = "package.json";
+const DESKTOP_RUST_SCOPE = "needs.ci-plan.outputs.desktop_rust_checks_required";
+// Workflow-level keys every job inherits.
+const INHERITED_WORKFLOW_KEYS = ["defaults", "env", "permissions"] as const;
+/**
+ * The root package.json fields the gated jobs read: setup-bun's
+ * `bun-version-file` takes Bun's version from `packageManager`, or else
+ * `engines.bun`. check:desktop-rust-inputs holds this list to their steps.
+ */
+export const DESKTOP_RUST_MANIFEST_FIELDS = [
+  "packageManager",
+  "engines.bun",
+] as const;
+const GIT_SHOW_TIMEOUT_MS = 10_000;
+
+class DesktopRustDefinitionError extends Error {
+  override name = "DesktopRustDefinitionError";
+  readonly _tag = "DesktopRustDefinitionError";
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const parsedWorkflow = (workflowText: string) => {
+  const workflow: unknown = Bun.YAML.parse(workflowText);
+  if (!isRecord(workflow) || !isRecord(workflow["jobs"])) {
+    throw new DesktopRustDefinitionError(`${CI_WORKFLOW} has no jobs`);
+  }
+  return { workflow, jobs: workflow["jobs"] };
+};
+
+// `x['key']` and `x["key"]` index an expression object like `x.key`.
+const INDEXED_PROPERTY = /\[\s*(["'])([\w-]+)\1\s*\]/gu;
+
+/** A job's `if`, with indexed properties in dotted form. */
+const jobCondition = (job: Record<string, unknown>) => {
+  const condition = job["if"];
+  return (
+    typeof condition === "string" ? condition : JSON.stringify(condition ?? "")
+  ).replaceAll(INDEXED_PROPERTY, (_index, _quote, key) => `.${String(key)}`);
+};
+
+const gatedJobs = (jobs: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(jobs).filter(
+      ([, job]) =>
+        isRecord(job) && jobCondition(job).includes(DESKTOP_RUST_SCOPE),
+    ),
+  );
+
+/** The ci.yml jobs whose `if` reads the desktop Rust scope, by name. */
+export const desktopRustJobs = (workflowText: string) =>
+  gatedJobs(parsedWorkflow(workflowText).jobs);
+
+// JSON with object keys sorted, so key order alone is no change.
+const stableJson = (value: unknown): string => {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableJson).join(",")}]`;
+  }
+  if (isRecord(value)) {
+    const entries = Object.keys(value)
+      .toSorted()
+      .map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+};
+
+/** The value at a dotted field path, or null where the path ends early. */
+const fieldAt = (record: Record<string, unknown>, field: string) => {
+  let value: unknown = record;
+  for (const key of field.split(".")) {
+    value = isRecord(value) ? value[key] : undefined;
+  }
+  return value ?? null;
+};
+
+/** What the gated jobs run, as far as ci.yml and package.json define it. */
+const desktopRustDefinition = (workflowText: string, manifestText: string) => {
+  const { workflow, jobs } = parsedWorkflow(workflowText);
+  const manifest: unknown = JSON.parse(manifestText);
+  if (!isRecord(manifest)) {
+    throw new DesktopRustDefinitionError(`${ROOT_MANIFEST} is not an object`);
+  }
+  return stableJson({
+    inherited: INHERITED_WORKFLOW_KEYS.map((key) => workflow[key] ?? null),
+    jobs: gatedJobs(jobs),
+    manifest: DESKTOP_RUST_MANIFEST_FIELDS.map((field) =>
+      fieldAt(manifest, field),
+    ),
+  });
+};
+
+type RevisionReader = (revision: string, file: string) => string;
+
+const gitRevisionReader =
+  (root: string): RevisionReader =>
+  (revision, file) => {
+    const result = Bun.spawnSync(["git", "show", `${revision}:${file}`], {
+      cwd: root,
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: GIT_SHOW_TIMEOUT_MS,
+    });
+    if (result.exitCode !== 0 || result.exitedDueToTimeout === true) {
+      throw new DesktopRustDefinitionError(
+        `git show ${revision}:${file} failed: ${result.stderr.toString().trim()}`,
+      );
+    }
+    return result.stdout.toString();
+  };
+
+type DesktopRustDefinitionRange = {
+  base: string;
+  head: string;
+  root?: string | undefined;
+  read?: RevisionReader;
+};
+
+/**
+ * Whether the gated jobs, the workflow settings they inherit, or the
+ * package.json fields they read differ between `base` and `head`. Throws
+ * when either side cannot be read or parsed, so the planner fails closed.
+ */
+export const desktopRustDefinitionChanged = ({
+  base,
+  head,
+  root = REPO_ROOT,
+  read = gitRevisionReader(root),
+}: DesktopRustDefinitionRange) => {
+  if (base === "") {
+    throw new DesktopRustDefinitionError(
+      "no comparison base for the desktop Rust jobs",
+    );
+  }
+  const definition = (revision: string) =>
+    desktopRustDefinition(
+      read(revision, CI_WORKFLOW),
+      read(revision, ROOT_MANIFEST),
+    );
+  return definition(base) !== definition(head);
 };
 
 export const DEFAULT_DETECTORS = {
@@ -77,6 +224,7 @@ export const DEFAULT_DETECTORS = {
   landingDeploy: (range) =>
     deployAffected({ ...range, packageName: LANDING_PACKAGE }),
   desktopBrowser: requiresDesktopBrowser,
+  desktopRustDefinition: desktopRustDefinitionChanged,
 } satisfies ChangedFileScopeDetectors;
 
 const widenScope = (message: string) => {
@@ -335,28 +483,190 @@ const e2eRequired = (scope: "core" | "landing", files: readonly string[]) => {
   ]);
 };
 
-const desktopRustRequired = (files: readonly string[]) =>
-  anyMatches(files, [
-    ".github/actions/cargo-deny/*",
-    "apps/desktop/rust-toolchain.toml",
-    "apps/desktop/src-tauri/*",
-    "apps/desktop/fixtures/*",
-    "apps/desktop/src/i18n/langs/*",
-    "apps/desktop/src/activity/preview-apps.json",
-    "apps/desktop/src/clipboard/clipboard-types.ts",
-    "packages/api-contract/src/desktop-account-link.fixtures.json",
-    "packages/api-contract/src/desktop-account-policy.json",
-    "packages/api-contract/src/desktop-feature-access.json",
-    "packages/api-contract/src/desktop-handoff.ts",
-    "packages/api-contract/src/desktop-presence-policy.json",
-    "packages/api-contract/src/desktop-presence-request.fixture.json",
-    "packages/api-contract/src/desktop-runner.fixtures.json",
-    "packages/agent-engine/src/sidecar/protocol.fixtures.json",
-    "packages/api-contract/src/desktop-edit-file-types.ts",
-    "packages/api-contract/src/desktop-registry.ts",
-    "packages/api-contract/src/desktop-rpc.gen.ts",
-    "packages/api-contract/src/chat-local-run-step-content.fixtures.json",
-  ]);
+/**
+ * Changes that select the desktop Rust jobs: the crate, files it embeds from
+ * outside, and everything those jobs run. check:desktop-rust-inputs holds
+ * every embed, and every file the jobs reach through scripts, local actions
+ * and imports, to this list.
+ */
+const DESKTOP_RUST_INPUTS = [
+  ".github/actions/cargo-deny/*",
+  ".github/actions/ci-install/*",
+  ".github/actions/ci-store-save/*",
+  ".github/actions/setup-vulkan-sdk/*",
+  "apps/desktop/rust-toolchain.toml",
+  "apps/desktop/src-tauri/*",
+  "apps/desktop/fixtures/*",
+  "apps/desktop/docs/activity-data-map.gen.md",
+  "apps/desktop/src/i18n/langs/*",
+  "apps/desktop/src/activity/preview-apps.json",
+  "apps/desktop/src/activity/password-managers.json",
+  "apps/desktop/src/activity/detail-scrub.json",
+  "apps/desktop/src/clipboard/clipboard-types.ts",
+  "apps/desktop/src/mainview/settings-pages.ts",
+  "packages/api-contract/src/desktop-account-link.fixtures.json",
+  "packages/api-contract/src/desktop-account-policy.json",
+  "packages/api-contract/src/desktop-dictation-cleanup.fixture.json",
+  "packages/api-contract/src/desktop-dictation-cleanup.json",
+  "packages/api-contract/src/desktop-dictation-cleanup.plausibility.json",
+  "packages/api-contract/src/desktop-dictation-transcription.json",
+  "packages/api-contract/src/dictation-learned-fixes.json",
+  "packages/api-contract/src/dictation-custom-words.json",
+  "packages/transcript/src/spelling.fixtures.json",
+  "packages/transcript/src/corrections.fixtures.json",
+  "packages/transcript/src/citations.rules.json",
+  "packages/transcript/src/citations.fixtures.json",
+  "packages/transcript/src/join.fixtures.json",
+  "packages/api-contract/src/desktop-feature-access.json",
+  "packages/api-contract/src/desktop-handoff.ts",
+  "packages/api-contract/src/desktop-presence-policy.json",
+  "packages/api-contract/src/desktop-presence-request.fixture.json",
+  "packages/api-contract/src/desktop-presence-answer.fixture.json",
+  "packages/api-contract/src/desktop-update-feed.json",
+  "packages/api-contract/src/desktop-runner.fixtures.json",
+  "packages/agent-engine/src/sidecar/protocol.fixtures.json",
+  "packages/api-contract/src/desktop-edit-file-types.ts",
+  "packages/api-contract/src/desktop-registry.ts",
+  "packages/api-contract/src/desktop-rpc.gen.ts",
+  "packages/api-contract/src/chat-local-run-step-content.fixtures.json",
+  "packages/ui/generated/outcome-page.*.gen.html",
+  "apps/api/scripts/desktop-registry-transport-smoke-server.ts",
+  "apps/api/src/http/app.ts",
+  "apps/api/src/http/context.ts",
+  "apps/api/src/http/errors.ts",
+  "apps/api/src/http/input.ts",
+  "apps/api/src/http/request-body.ts",
+  "apps/api/src/http/respond.ts",
+  "apps/api/src/http/route-effect-probe.ts",
+  "apps/api/src/http/route.ts",
+  "apps/api/src/http/status.ts",
+  "apps/api/src/http/websocket.ts",
+  "apps/api/src/lib/business-registries/desktop/config.ts",
+  "apps/api/src/lib/business-registries/desktop/request-contract.ts",
+  "apps/api/src/lib/custom-schema.ts",
+  "apps/api/src/lib/deployment-feature-route.ts",
+  "apps/api/src/lib/deployment-feature.ts",
+  "apps/api/src/lib/feature-access/deployment-flag-binding.ts",
+  "apps/api/src/lib/json-schema/utf8-byte-length.ts",
+  "apps/api/src/lib/rate-limit/budget-config.ts",
+  "apps/api/src/runtime-mode.ts",
+  "packages/agent-input/src/numeric-token.ts",
+  "packages/api-contract/src/agenda.ts",
+  "packages/api-contract/src/agent-harness.ts",
+  "packages/api-contract/src/agent-skills.ts",
+  "packages/api-contract/src/ai-cell-settlement.ts",
+  "packages/api-contract/src/ai-decision-provider.ts",
+  "packages/api-contract/src/ai-errors.ts",
+  "packages/api-contract/src/api-date.ts",
+  "packages/api-contract/src/api-version.ts",
+  "packages/api-contract/src/billing.ts",
+  "packages/api-contract/src/browser-control.ts",
+  "packages/api-contract/src/browser-site-grants.ts",
+  "packages/api-contract/src/browser-step-gate.ts",
+  "packages/api-contract/src/business-registries.ts",
+  "packages/api-contract/src/case-law-analysis.ts",
+  "packages/api-contract/src/case-law-research.ts",
+  "packages/api-contract/src/chat-cell-citation.ts",
+  "packages/api-contract/src/chat-corpus-scope.ts",
+  "packages/api-contract/src/chat-decision-passage-link.ts",
+  "packages/api-contract/src/chat-edit.ts",
+  "packages/api-contract/src/chat-local-run-step-output.ts",
+  "packages/api-contract/src/chat-local-run-tool.ts",
+  "packages/api-contract/src/chat-references.ts",
+  "packages/api-contract/src/chat-source-citations.ts",
+  "packages/api-contract/src/chat-source-scope.ts",
+  "packages/api-contract/src/chat-tool-policy.ts",
+  "packages/api-contract/src/chat-ui-resources.ts",
+  "packages/api-contract/src/chat.ts",
+  "packages/api-contract/src/contact-import-labeled.ts",
+  "packages/api-contract/src/contact-import.ts",
+  "packages/api-contract/src/currency-code.ts",
+  "packages/api-contract/src/decision-paragraph-range.ts",
+  "packages/api-contract/src/decision-ruling-identity.ts",
+  "packages/api-contract/src/desktop-presence.ts",
+  "packages/api-contract/src/desktop-runner-answers.ts",
+  "packages/api-contract/src/desktop-runner-stored.ts",
+  "packages/api-contract/src/desktop-runner.ts",
+  "packages/api-contract/src/display-name.ts",
+  "packages/api-contract/src/document-properties.ts",
+  "packages/api-contract/src/document-reference.ts",
+  "packages/api-contract/src/document-version-upload.ts",
+  "packages/api-contract/src/email-citations.ts",
+  "packages/api-contract/src/entity-find.ts",
+  "packages/api-contract/src/entity-kinds.ts",
+  "packages/api-contract/src/entity-options.ts",
+  "packages/api-contract/src/error.ts",
+  "packages/api-contract/src/file-comparison.ts",
+  "packages/api-contract/src/flow-status.ts",
+  "packages/api-contract/src/folio-collab.ts",
+  "packages/api-contract/src/generated-visual.ts",
+  "packages/api-contract/src/guide-progress.ts",
+  "packages/api-contract/src/index.ts",
+  "packages/api-contract/src/legal-reader-annotations.ts",
+  "packages/api-contract/src/limits.ts",
+  "packages/api-contract/src/matter-reference.ts",
+  "packages/api-contract/src/matter-visibility.ts",
+  "packages/api-contract/src/mcp-chat-tool-policy.gen.ts",
+  "packages/api-contract/src/mcp.ts",
+  "packages/api-contract/src/ocr-export.ts",
+  "packages/api-contract/src/office-citations.ts",
+  "packages/api-contract/src/party-identifiers.ts",
+  "packages/api-contract/src/property-sort.ts",
+  "packages/api-contract/src/public-country-capability.ts",
+  "packages/api-contract/src/realtime-events.ts",
+  "packages/api-contract/src/resource-link.ts",
+  "packages/api-contract/src/resource-ref.ts",
+  "packages/api-contract/src/review-flags.ts",
+  "packages/api-contract/src/rfc3986.ts",
+  "packages/api-contract/src/safe-id.ts",
+  "packages/api-contract/src/saved-search.ts",
+  "packages/api-contract/src/search.ts",
+  "packages/api-contract/src/seller-profile-fields.ts",
+  "packages/api-contract/src/stella-mcp-app.ts",
+  "packages/api-contract/src/template-fill-headers.ts",
+  "packages/api-contract/src/uuid.ts",
+  "packages/api-contract/src/vat-rate-presets.ts",
+  "packages/api-contract/src/view-layout.ts",
+  "packages/api-contract/src/visual-preview.ts",
+  "packages/api-contract/src/visual-sandbox.ts",
+  "packages/api-contract/src/visual-theme.ts",
+  "packages/api-contract/src/workspace-contacts.ts",
+  "packages/legal-ast/src/analysis.ts",
+  "packages/legal-ast/src/decision-identifier.ts",
+  "packages/legal-ast/src/text-sanitize.ts",
+  "packages/runtime-mode/src/index.ts",
+  "packages/runtime-mode/src/secret-examples.generated.ts",
+  "packages/scripts/src/child-exit-status.ts",
+  "packages/sha256/src/bun.ts",
+  "packages/sha256/src/node.ts",
+  "packages/text-normalize/src/arabic.ts",
+  "packages/text-normalize/src/ascii-fold-table.ts",
+  "packages/text-normalize/src/ascii-fold.ts",
+  "packages/text-normalize/src/diacritics.ts",
+  "packages/text-normalize/src/escape-regexp.ts",
+  "packages/text-normalize/src/index.ts",
+  "packages/text-normalize/src/letter-spacing.ts",
+  "packages/text-normalize/src/normalize.ts",
+  "packages/text-normalize/src/numeric-indices.ts",
+  "packages/text-normalize/src/search-match.ts",
+  "packages/text-normalize/src/slug.ts",
+  "packages/text-normalize/src/unicode.ts",
+  "packages/uuid-codec/src/index.ts",
+  "scripts/ci-install-store.ts",
+  "scripts/ci-install.ts",
+  "scripts/ci-store-save.ts",
+  "scripts/ci/desktop-license-audit.sh",
+  "scripts/ci/install-signing-test-certs.ps1",
+  "scripts/ci/remove-signing-test-certs.ps1",
+  "scripts/ci/smoke-desktop-transport.sh",
+  "scripts/ci/vulkan-sdk.sh",
+  "scripts/env-dependency-readers.ts",
+  "scripts/retry.sh",
+  "scripts/rust-source-mask.ts",
+];
+
+export const desktopRustRequired = (files: readonly string[]) =>
+  anyMatches(files, DESKTOP_RUST_INPUTS);
 
 // Non-packaging desktop files (unit/e2e tests, locale JSONs, i18n baselines)
 // are validated by fast JS/i18n checks and do not need a 23-minute Windows
@@ -465,6 +775,29 @@ const plannerChanged = ({
   return changedFiles.some((file) => planner.has(file));
 };
 
+type DetectedScopeOptions = {
+  input: ChangedFileScopeInput;
+  files: readonly string[];
+  detectors: ChangedFileScopeDetectors;
+};
+
+// The jobs' inputs select them by path; a ci.yml or package.json change
+// selects them only when it changes what those jobs run.
+const desktopRustSelected = ({
+  input,
+  files,
+  detectors,
+}: DetectedScopeOptions) =>
+  desktopRustRequired(files) ||
+  (files.some((file) => file === CI_WORKFLOW || file === ROOT_MANIFEST) &&
+    failClosedDetector("desktop Rust definition", () =>
+      detectors.desktopRustDefinition({
+        base: input.comparisonBase,
+        head: "HEAD",
+        root: input.root,
+      }),
+    ));
+
 const deriveScopeFacts = (
   input: ChangedFileScopeInput,
   detectors: ChangedFileScopeDetectors,
@@ -532,18 +865,19 @@ const deriveScopeFacts = (
       },
     } as const;
   }
-  return deriveNormalScopeFacts(input, files, detectors);
-};
-
-type LandingE2eOptions = {
-  input: ChangedFileScopeInput;
-  files: readonly string[];
-  detectors: ChangedFileScopeDetectors;
+  return {
+    ...deriveNormalScopeFacts(input, files, detectors),
+    desktopRust: desktopRustSelected({ input, files, detectors }),
+  };
 };
 
 // The site also reads every workspace it depends on, transitively, and the
 // external packages they resolve to; the deploy scope owns that graph.
-const landingE2eRequired = ({ input, files, detectors }: LandingE2eOptions) =>
+const landingE2eRequired = ({
+  input,
+  files,
+  detectors,
+}: DetectedScopeOptions) =>
   e2eRequired("landing", files) ||
   failClosedDetector("landing deploy", () =>
     detectors.landingDeploy({ base: input.comparisonBase, head: "HEAD" }),
@@ -899,8 +1233,8 @@ export const OUTPUT_RULES = {
   collab_redis_required: (facts) =>
     scopeRule(facts, "collab_redis_required", ({ collab }) => bool(collab)),
   desktop_rust_checks_required: (facts) =>
-    scopeRule(facts, "desktop_rust_checks_required", ({ files }) =>
-      bool(desktopRustRequired(files)),
+    scopeRule(facts, "desktop_rust_checks_required", ({ desktopRust }) =>
+      bool(desktopRust),
     ),
   desktop_browser_required: (facts) =>
     scopeRule(facts, "desktop_browser_required", ({ desktopBrowser }) =>

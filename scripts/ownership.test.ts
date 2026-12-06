@@ -1403,6 +1403,40 @@ describe("organization opaque slug alphabet ownership", () => {
   });
 });
 
+describe("stored decision read-in-full ownership", () => {
+  test("allows the trimmed-text whitespace in the owner and rejects it elsewhere, in any order", async () => {
+    const door = OWNERSHIP.find(
+      ({ id }) => id === "stored-decision-read-in-full",
+    );
+    if (!door || door.enforcement.kind !== "literal-pattern") {
+      throw new TypeError(
+        "The stored read-in-full predicate requires literal confinement",
+      );
+    }
+    const whitespace = String.fromCodePoint(0x16_80, 0x20_00, 0x20_01, 0x20_02);
+    const reordered = String.fromCodePoint(0x20_02, 0x20_01, 0x20_00, 0x16_80);
+    const source = [
+      `const trimmed = sql\`btrim(\${fulltext}, ' ${whitespace}') <> ''\`;`,
+      `const reorderedTrim = sql\`btrim(\${fulltext}, '${reordered} ') <> ''\`;`,
+    ].join("\n");
+    const ruleOptionsForRoot = () => ({ entries: [door] });
+
+    expect(
+      await lintSingleRule("confine-owner", source, {
+        sourcePath: "apps/api/src/lib/case-law/stored-payload.ts",
+        ruleOptionsForRoot,
+      }),
+    ).toEqual([]);
+    expect(
+      await lintSingleRule("confine-owner", source, {
+        sourcePath:
+          "apps/api/src/handlers/case-law/ingestion/pipeline/document-canary.ts",
+        ruleOptionsForRoot,
+      }),
+    ).toEqual([1, 2]);
+  });
+});
+
 describe("MCP OAuth channel literal ownership", () => {
   test("allows channel literals in the owner and rejects them in unrelated web files", async () => {
     const door = OWNERSHIP.find(({ id }) => id === "mcp-oauth-channel");
@@ -1431,4 +1465,64 @@ describe("MCP OAuth channel literal ownership", () => {
       }),
     ).toEqual([1, 2, 3, 4]);
   });
+});
+
+describe("unusable-answer verdict ownership", () => {
+  const owner = "packages/legal-atlas/src/unusable-answer.ts";
+  const specifier = "@stll/legal-atlas/unusable-answer";
+  const verdictEntry = () => {
+    const found = OWNERSHIP.find(({ id }) => id === "unusable-answer");
+    const enforcement = found?.enforcement;
+    if (!found || enforcement?.kind !== "import") {
+      throw new TypeError("The unusable-answer mint must be import-confined");
+    }
+    return { ...found, enforcement };
+  };
+
+  // timeout: Each of seven checks starts oxlint on a fresh temporary tree.
+  test("the real confinement rule rejects an outside import of the mint", async () => {
+    const confined = verdictEntry();
+    const source = [
+      `import { unusableAnswerVerdict } from "${specifier}";`,
+      `import * as verdicts from "${specifier}";`,
+      `export * from "${specifier}";`,
+      `const verdictModule = await import("${specifier}");`,
+    ].join("\n");
+    // The lint harness writes outside the repository: include the owner's
+    // absolute path so a path import resolves like a repository file.
+    const ruleOptionsForRoot = (root: string) => ({
+      entries: [
+        {
+          ...confined,
+          enforcement: {
+            ...confined.enforcement,
+            specifiers: [
+              ...confined.enforcement.specifiers,
+              `${root}/${owner}`,
+            ],
+          },
+        },
+      ],
+    });
+    for (const { path: sourcePath } of confined.enforcement.allowed) {
+      expect(
+        await lintSingleRule("confine-owner", source, {
+          ruleOptionsForRoot,
+          sourcePath,
+        }),
+      ).toEqual([]);
+    }
+    for (const sourcePath of [
+      "apps/legal-atlas-runner/src/runners/cycle-progress.ts",
+      "apps/api/src/handlers/case-law/ingestion/pipeline.ts",
+      "packages/legal-atlas/src/provision-profile-checked.ts",
+    ]) {
+      expect(
+        await lintSingleRule("confine-owner", source, {
+          ruleOptionsForRoot,
+          sourcePath,
+        }),
+      ).toEqual([1, 2, 3, 4]);
+    }
+  }, 60_000);
 });

@@ -405,12 +405,12 @@ updates:
       - dependency-name: "oxlint-tsgolint"
         versions:
           - ">7.0.2005"
-      # prosemirror-inputrules 1.6.0 imports prosemirror-model without
-      # declaring it, which the isolated linker cannot resolve. Remove this
-      # when a release declares the dependency.
+      # prosemirror-inputrules 1.6.0 and 1.7.0 import prosemirror-model
+      # without declaring it, which the isolated linker cannot resolve. Remove
+      # this when a release declares the dependency.
       - dependency-name: "prosemirror-inputrules"
         versions:
-          - "1.6.0"
+          - ">1.5.1"
       # turbo 2.11.11 re-runs cached API typecheck tasks whose inputs did not
       # change (packages/scripts/src/api-typecheck-cache.test.ts). Remove this
       # when a release keeps those cache hits.

@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { createTestState } from "@stll/test-state";
 
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import type { Role } from "@/lib/auth-client";
@@ -33,6 +34,8 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { SettingsShell } = await import("./settings-shell");
 
+const state = createTestState({ file: import.meta.path, config: env });
+
 const user = {
   activeOrganizationId: "org-a",
   email: "admin@example.test",
@@ -52,7 +55,6 @@ afterEach(() => {
   }
   clients.length = 0;
   globalThis.fetch = originalFetch;
-  Reflect.set(env, "VITE_FEATURE_USAGE", true);
 });
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -203,7 +205,7 @@ test("members without management access see only their account", async () => {
 });
 
 test("usage settings stay hidden when the usage feature is disabled", async () => {
-  Reflect.set(env, "VITE_FEATURE_USAGE", false);
+  state.setConfig("VITE_FEATURE_USAGE", false);
   const { view } = await renderShell("en", "owner");
   await waitFor(() =>
     expect(hrefs(view)).toContain("/settings/organization/general"),

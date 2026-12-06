@@ -59,6 +59,7 @@ type SelectChain = {
 };
 
 type ScopedTx = SelectChain & {
+  update: ReturnType<typeof mock>;
   insert: ReturnType<typeof mock>;
   query: {
     organizationSettings: {
@@ -71,6 +72,7 @@ type ScopedTx = SelectChain & {
 };
 
 type ScopedDbOptions = {
+  update?: ReturnType<typeof mock>;
   insert?: ReturnType<typeof mock>;
   matters?: MattersRow[];
   practiceJurisdictions?: { countryCode: string; isPrimary: boolean }[] | null;
@@ -82,6 +84,7 @@ const createRecordAuditEventMock = () =>
   );
 
 const createScopedDb = ({
+  update = mock(() => ({ set: () => ({ where: async () => undefined }) })),
   insert = mock(() => ({
     values: () => ({
       onConflictDoUpdate: async () => undefined,
@@ -106,6 +109,7 @@ const createScopedDb = ({
       };
       return await callback({
         ...builder,
+        update,
         insert,
         query: {
           organizationSettings: {
@@ -209,10 +213,13 @@ describe("set_practice_jurisdictions MCP tool", () => {
         onConflictDoUpdate: async () => undefined,
       }),
     }));
+    const usageMark = mock(async () => undefined);
+    const updateMock = mock(() => ({ set: () => ({ where: usageMark }) }));
     const recordAuditEvent = createRecordAuditEventMock();
     const context = createContext({
       recordAuditEvent,
       scopedDb: createScopedDb({
+        update: updateMock,
         insert: insertMock,
         practiceJurisdictions: [{ countryCode: "US", isPrimary: true }],
       }),
@@ -237,6 +244,8 @@ describe("set_practice_jurisdictions MCP tool", () => {
       ],
     });
     expect(insertMock).toHaveBeenCalledTimes(1);
+    // The primary jurisdiction decides the zone: usage counts are marked due.
+    expect(usageMark).toHaveBeenCalledTimes(1);
     expect(recordAuditEvent).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({

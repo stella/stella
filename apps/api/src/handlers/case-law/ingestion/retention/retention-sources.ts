@@ -16,6 +16,7 @@ import { atFindokRetention } from "@/api/handlers/case-law/ingestion/retention/s
 import { atRisRetention } from "@/api/handlers/case-law/ingestion/retention/sources/at-ris";
 import { brTjdftRetention } from "@/api/handlers/case-law/ingestion/retention/sources/br-tjdft";
 import { brTstRetention } from "@/api/handlers/case-law/ingestion/retention/sources/br-tst";
+import { coeEchrRetention } from "@/api/handlers/case-law/ingestion/retention/sources/coe-echr";
 import { czIsirRetention } from "@/api/handlers/case-law/ingestion/retention/sources/cz-isir";
 import { czNsRetention } from "@/api/handlers/case-law/ingestion/retention/sources/cz-ns";
 import { czNsSbirkaRetention } from "@/api/handlers/case-law/ingestion/retention/sources/cz-ns-sbirka";
@@ -71,6 +72,7 @@ const RETENTION_POLICIES = {
   [ADAPTER_KEYS.AT_BKS]: atRisRetention,
   [ADAPTER_KEYS.AT_FINDOK]: atFindokRetention,
   [ADAPTER_KEYS.EU_ECJ]: euEcjRetention,
+  [ADAPTER_KEYS.COE_ECHR]: coeEchrRetention,
   [ADAPTER_KEYS.HU_BHGY]: huBhgyRetention,
   [ADAPTER_KEYS.PL_KIS]: plKisRetention,
   [ADAPTER_KEYS.PL_UODO]: plUodoRetention,

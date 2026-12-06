@@ -23,6 +23,8 @@ export type SchemaProperty = {
   /** 0 for a tool's own arguments or its payload's own keys. */
   depth: number;
   schema: unknown;
+  /** Where a `#/…` reference in `schema` is looked up, nearest first. */
+  documents: readonly unknown[];
 };
 
 const SCHEMA_BRANCH_KEYWORDS = ["allOf", "anyOf", "oneOf"] as const;
@@ -39,6 +41,9 @@ export type SchemaInspection = {
   /** `path (why nothing below it can be read)`. */
   blind: string[];
 };
+
+/** How a place that takes undeclared keys ends. */
+export const OPEN_OBJECT = " (open object)";
 
 const listAt = (schema: Record<string, unknown>, keyword: string) => {
   const value: unknown = schema[keyword];
@@ -85,7 +90,7 @@ const inspect = (
     documents: readonly unknown[];
     /** Referenced schemas being read, so a recursive one is read once. */
     open: ReadonlySet<unknown>;
-    found: SchemaInspection;
+    found: Reading;
   },
 ): void => {
   const { path } = at;
@@ -157,7 +162,8 @@ const inspect = (
     isObject &&
     !refusesOtherKeys(schema, context.documents, REFERENCE_HOPS)
   ) {
-    found.blind.push(`${path} (open object)`);
+    found.blind.push(`${path}${OPEN_OBJECT}`);
+    found.openObjects.push({ place: withoutRepeatedLevels(path), schema });
   }
   // Likewise the items past the ones an array spells out.
   const rest: unknown = schema["items"];
@@ -191,6 +197,7 @@ const readProperties = (
       name,
       depth,
       schema: property,
+      documents: context.documents,
     });
     inspect(property, { path: propertyPath, depth: depth + 1 }, context);
   }
@@ -256,7 +263,13 @@ const refusesOtherKeys = (
       hops - 1,
     );
   }
-  if ("patternProperties" in schema) {
+  // A pattern map that names no pattern matches no key.
+  const patterned: unknown = schema["patternProperties"];
+  if (
+    isRecord(patterned)
+      ? Object.keys(patterned).length > 0
+      : patterned !== undefined
+  ) {
     return false;
   }
   if (schema["additionalProperties"] === false) {
@@ -282,18 +295,36 @@ export const inspectSchema = (
   schema: unknown,
   path: string,
   documents: readonly unknown[] = [],
-): SchemaInspection => {
-  const found: SchemaInspection = { properties: [], blind: [] };
+): SchemaInspection => unique(readSchema(schema, path, documents));
+
+/**
+ * A reading as it was made: each place it could not see into once per
+ * sighting, and each object that takes undeclared keys with where it was
+ * met.
+ */
+type Reading = SchemaInspection & {
+  openObjects: { place: string; schema: object }[];
+};
+
+const readSchema = (
+  schema: unknown,
+  path: string,
+  documents: readonly unknown[],
+): Reading => {
+  const found: Reading = { properties: [], blind: [], openObjects: [] };
   inspect(
     schema,
     { path, depth: 0 },
     { documents: [schema, ...documents], open: new Set(), found },
   );
-  return {
-    properties: found.properties,
-    blind: uniqueSorted(found.blind.map(withoutRepeatedLevels)),
-  };
+  return found;
 };
+
+/** A reading with each place it could not see into named once. */
+const unique = ({ properties, blind }: SchemaInspection): SchemaInspection => ({
+  properties,
+  blind: uniqueSorted(blind.map(withoutRepeatedLevels)),
+});
 
 /**
  * A tree written out level by level (`children.children.children`) is one
@@ -431,31 +462,83 @@ export const supersededInputs = (
 
 const DATE_NAME = /^(?:date|as_of)$|^date_(?:from|to|worked|of_birth)$|_date$/u;
 
-const isNullBranch = (schema: unknown): boolean =>
-  isRecord(schema) && schema["type"] === "null";
+/**
+ * The schemas that all hold for a value: the schema and every member of its
+ * `allOf`, each reference followed. What stands beside a reference holds
+ * with what it points at, so both are members.
+ */
+const membersOf = (
+  schema: unknown,
+  documents: readonly unknown[],
+  hops = REFERENCE_HOPS,
+): Record<string, unknown>[] => {
+  if (!isRecord(schema) || hops === 0) {
+    return [];
+  }
+  const reference: unknown = schema["$ref"];
+  if (typeof reference === "string") {
+    const beside = Object.fromEntries(
+      Object.entries(schema).filter(([keyword]) => keyword !== "$ref"),
+    );
+    const target = resolveReference(reference, documents);
+    // A reference that dangles holds nothing this can read.
+    return target === undefined
+      ? []
+      : [
+          ...membersOf(target, documents, hops - 1),
+          ...membersOf(beside, documents, hops - 1),
+        ];
+  }
+  return [
+    schema,
+    ...listAt(schema, "allOf").flatMap((member) =>
+      membersOf(member, documents, hops - 1),
+    ),
+  ];
+};
+
+const isNullBranch = (
+  schema: unknown,
+  documents: readonly unknown[],
+): boolean =>
+  membersOf(schema, documents).some((member) => member["type"] === "null");
 
 /**
  * Whether every value the schema admits, `null` aside, is an ISO calendar
- * date. One alternative that takes any string admits any string, so each
- * alternative of a union has to enforce the format itself; an intersection
- * enforces it when one of its members does.
+ * date. A `format` holds only strings to it, so the schema also admits
+ * nothing but strings. One alternative that takes any string admits any
+ * string, so each alternative of a union has to enforce the format itself;
+ * an intersection enforces it when its members do together.
  */
-const declaresCalendarDate = (schema: unknown): boolean => {
-  if (!isRecord(schema)) {
+const declaresCalendarDate = (
+  schema: unknown,
+  documents: readonly unknown[],
+  hops = REFERENCE_HOPS,
+): boolean => {
+  if (hops === 0) {
     return false;
   }
-  if (schema["format"] === "date") {
-    return true;
-  }
-  if (listAt(schema, "allOf").some(declaresCalendarDate)) {
-    return true;
-  }
-  return (["anyOf", "oneOf"] as const).some((keyword) => {
-    const alternatives = listAt(schema, keyword).filter(
-      (branch) => !isNullBranch(branch),
-    );
-    return alternatives.length > 0 && alternatives.every(declaresCalendarDate);
+  const members = membersOf(schema, documents);
+  const onlyStrings = members.some((member) => {
+    const types = typesOf(member).filter((type) => type !== "null");
+    return types.length > 0 && types.every((type) => type === "string");
   });
+  if (onlyStrings && members.some((member) => member["format"] === "date")) {
+    return true;
+  }
+  return members.some((member) =>
+    (["anyOf", "oneOf"] as const).some((keyword) => {
+      const alternatives = listAt(member, keyword).filter(
+        (branch) => !isNullBranch(branch, documents),
+      );
+      return (
+        alternatives.length > 0 &&
+        alternatives.every((alternative) =>
+          declaresCalendarDate(alternative, documents, hops - 1),
+        )
+      );
+    }),
+  );
 };
 
 /**
@@ -479,13 +562,22 @@ const hasDateName = (name: string, dateNames: Iterable<string>): boolean =>
  * Whether a schema says, in itself or any alternative, that it holds a day
  * or a moment: such an input is a date whatever it is named.
  */
-const shapedLikeADate = (schema: unknown): boolean =>
-  isRecord(schema) &&
-  (schema["format"] === "date" ||
-    schema["format"] === "date-time" ||
-    (["allOf", "anyOf", "oneOf"] as const).some((keyword) =>
-      listAt(schema, keyword).some(shapedLikeADate),
-    ));
+const shapedLikeADate = (
+  schema: unknown,
+  documents: readonly unknown[],
+  hops = REFERENCE_HOPS,
+): boolean =>
+  hops > 0 &&
+  membersOf(schema, documents).some(
+    (member) =>
+      member["format"] === "date" ||
+      member["format"] === "date-time" ||
+      (["anyOf", "oneOf"] as const).some((keyword) =>
+        listAt(member, keyword).some((alternative) =>
+          shapedLikeADate(alternative, documents, hops - 1),
+        ),
+      ),
+  );
 
 /**
  * Inputs that read as a date, by their name, a name the vocabulary states
@@ -499,12 +591,12 @@ export const nonCalendarDateInputs = (
   uniqueSorted(
     inputs
       .filter(
-        ({ path, name, schema }) =>
+        ({ path, name, schema, documents }) =>
           ((!Object.hasOwn(semanticNames, path) &&
             (DATE_NAME.test(name) ||
               hasDateName(name, Object.keys(dateNames)))) ||
-            shapedLikeADate(schema)) &&
-          !declaresCalendarDate(schema),
+            shapedLikeADate(schema, documents)) &&
+          !declaresCalendarDate(schema, documents),
       )
       .map(({ path }) => path),
   );
@@ -665,46 +757,74 @@ export const misnamedOutputIds = ({
  */
 export const inspectCapabilityInputs = (
   catalog: readonly unknown[],
-): SchemaInspection => {
-  const parts = catalog.flatMap((entry, index) => {
+): SchemaInspection => unique(readCapabilityInputs(catalog));
+
+/** The catalogue's inputs as read, before each place is named once. */
+const readCapabilityInputs = (catalog: readonly unknown[]): Reading => {
+  const parts = catalog.flatMap((entry, index): Reading[] => {
     if (!isRecord(entry) || typeof entry["id"] !== "string") {
       return [
-        { properties: [], blind: [`catalog[${String(index)}] (no entry)`] },
+        {
+          properties: [],
+          blind: [`catalog[${String(index)}] (no entry)`],
+          openObjects: [],
+        },
       ];
     }
     const id = entry["id"];
     const input: unknown = entry["inputSchema"];
     if (!isRecord(input)) {
-      return [{ properties: [], blind: [`${id} (no schema)`] }];
+      return [
+        { properties: [], blind: [`${id} (no schema)`], openObjects: [] },
+      ];
     }
     // A request part is read where it is used; a shared definition is read
     // through each reference to it, from the part's own `$defs` or the
     // entry's.
     return Object.entries(input)
       .filter(([part]) => part !== "$defs")
-      .map(([part, schema]) => inspectSchema(schema, `${id}.${part}`, [input]));
+      .map(([part, schema]) => readSchema(schema, `${id}.${part}`, [input]));
   });
   return {
     properties: parts.flatMap(({ properties }) => properties),
-    blind: uniqueSorted(parts.flatMap(({ blind }) => blind)),
+    blind: parts.flatMap(({ blind }) => blind),
+    openObjects: parts.flatMap(({ openObjects }) => openObjects),
   };
 };
 
-/** How a place that takes undeclared keys ends. */
-export const OPEN_OBJECT = " (open object)";
+/**
+ * One open object as it stands at its place. A tree written out level by
+ * level puts a copy of one schema at every depth, each holding the next
+ * under the key that repeats the place's level; what lies under that key is
+ * the same place again, so it does not tell the copies apart.
+ */
+const openObjectAtPlace = (place: string, schema: object): string => {
+  const level = place.slice(place.lastIndexOf(".") + 1);
+  const properties: unknown = Reflect.get(schema, "properties");
+  return JSON.stringify(
+    isRecord(properties) && Object.hasOwn(properties, level)
+      ? { ...schema, properties: { ...properties, [level]: "the same place" } }
+      : schema,
+  );
+};
 
 /**
  * How many objects in each capability's request take keys they do not
- * declare, by capability id; a capability with none is left out.
+ * declare, by capability id; a capability with none is left out. Each open
+ * object counts once at each place it is met, so a second open alternative
+ * at one place is one more, though the place is named once; one schema met
+ * again there, by reference or as the copy of a deeper level, is not.
  */
 export const openCapabilityInputObjects = (
   catalog: readonly unknown[],
 ): Record<string, number> =>
   Object.fromEntries(
     catalog.flatMap((entry): [string, number][] => {
-      const count = inspectCapabilityInputs([entry]).blind.filter((place) =>
-        place.endsWith(OPEN_OBJECT),
-      ).length;
+      const count = new Set(
+        readCapabilityInputs([entry]).openObjects.map(
+          ({ place, schema }) => `${place} ${openObjectAtPlace(place, schema)}`,
+        ),
+      ).size;
       return isRecord(entry) && typeof entry["id"] === "string" && count > 0
         ? [[entry["id"], count]]
         : [];
@@ -781,12 +901,12 @@ export const nonCalendarDateCapabilityInputs = (
   return uniqueSorted(
     inputs
       .filter(
-        ({ path, name, schema }) =>
+        ({ path, name, schema, documents }) =>
           ((!Object.hasOwn(semanticNames, path) &&
             (CAPABILITY_DATE_NAME.test(name) ||
               hasDateName(name, capabilityDateNames))) ||
-            shapedLikeADate(schema)) &&
-          !declaresCalendarDate(schema),
+            shapedLikeADate(schema, documents)) &&
+          !declaresCalendarDate(schema, documents),
       )
       .map(({ path }) => path),
   );
@@ -1062,16 +1182,17 @@ const jsonTypeOf = (value: unknown): string => {
   return typeof value;
 };
 
-/** The JSON types a schema admits; none listed means it does not say. */
+/**
+ * The JSON types a schema admits; none listed means it does not say. Only a
+ * stated type or the values a schema names restrict it: `properties` and
+ * the like hold objects to a shape and let any other value through.
+ */
 const admittedTypes = (schema: SchemaNode): string[] => {
   const stated = typesOf(schema).filter(
     (type): type is string => typeof type === "string",
   );
   if (stated.length > 0) {
     return stated;
-  }
-  if (isRecord(schema["properties"])) {
-    return ["object"];
   }
   const named = namedValues(schema);
   return named === undefined ? [] : uniqueSorted(named.map(jsonTypeOf));
@@ -1092,9 +1213,44 @@ const withoutCombinators = (schema: SchemaNode): SchemaNode =>
     ),
   );
 
+/** Bounds that several schemas meet at the highest of. */
+const LOWER_BOUNDS = [
+  "exclusiveMinimum",
+  "minItems",
+  "minLength",
+  "minimum",
+] as const;
+
+/** Bounds that several schemas meet at the lowest of. */
+const UPPER_BOUNDS = [
+  "exclusiveMaximum",
+  "maxItems",
+  "maxLength",
+  "maximum",
+] as const;
+
+/** The types two lists both admit, a whole number being a number too. */
+const sharedTypes = (
+  left: readonly string[],
+  right: readonly string[],
+): string[] =>
+  uniqueSorted(
+    left.flatMap((type) => {
+      if (takesType(right, type)) {
+        return [type];
+      }
+      return type === "number" && right.includes("integer") ? ["integer"] : [];
+    }),
+  );
+
 /**
- * One schema for a value that meets every one of several: the keys of all,
- * every key any of them requires, and otherwise what the later one says.
+ * One schema for a value that meets every one of several. Where the schemas
+ * say something the comparison decides, it is met as all of them: the
+ * tightest bound, the types and named values all of them admit, every
+ * schema stated for one key or for the items, every key any requires.
+ * Anything else is what the later one says, which admits more than all of
+ * them together and so can only find a gap that is not there, never miss
+ * one.
  */
 const narrowed = (
   schemas: readonly unknown[],
@@ -1104,15 +1260,89 @@ const narrowed = (
     const node = followed(schema, documents);
     return node === undefined ? [] : [node];
   });
-  const properties = nodes.flatMap((node) =>
-    isRecord(node["properties"]) ? Object.entries(node["properties"]) : [],
+  const met = <T>(
+    keyword: string,
+    read: (node: SchemaNode) => T | undefined,
+    meet: (left: T, right: T) => T | undefined,
+  ): Record<string, T> => {
+    const stated = nodes.flatMap((node) => {
+      const value = read(node);
+      return value === undefined ? [] : [value];
+    });
+    const [first, ...rest] = stated;
+    if (first === undefined || rest.length === 0) {
+      return {};
+    }
+    let all: T | undefined = first;
+    for (const value of rest) {
+      all = all === undefined ? undefined : meet(all, value);
+    }
+    return all === undefined ? {} : { [keyword]: all };
+  };
+  const bounds = [
+    ...LOWER_BOUNDS.map((keyword) =>
+      met(keyword, (node) => numberAt(node, keyword), Math.max),
+    ),
+    ...UPPER_BOUNDS.map((keyword) =>
+      met(keyword, (node) => numberAt(node, keyword), Math.min),
+    ),
+  ];
+  const statedTypes = (node: SchemaNode): string[] | undefined => {
+    const types = typesOf(node).filter(
+      (type): type is string => typeof type === "string",
+    );
+    return types.length === 0 ? undefined : types;
+  };
+  // No type at all would read as any type, so a meeting of none is not made.
+  const types = met("type", statedTypes, (left, right) => {
+    const both = sharedTypes(left, right);
+    return both.length === 0 ? undefined : both;
+  });
+  const named = met(
+    "enum",
+    (node) => {
+      const value: unknown = node["enum"];
+      return isUnknownArray(value) ? value : undefined;
+    },
+    (left: readonly unknown[], right: readonly unknown[]) => {
+      const known = new Set(right.map((value) => JSON.stringify(value)));
+      return left.filter((value) => known.has(JSON.stringify(value)));
+    },
+  );
+  const declaredBy = (node: SchemaNode): Record<string, unknown> => {
+    const declared: unknown = node["properties"];
+    return isRecord(declared) ? declared : {};
+  };
+  const keys = new Set(nodes.flatMap((node) => Object.keys(declaredBy(node))));
+  const allOf = (list: readonly unknown[]): unknown =>
+    list.length === 1 ? list[0] : { allOf: list };
+  const items = nodes.flatMap((node) =>
+    isRecord(node["items"]) ? [node["items"]] : [],
   );
   const required = nodes.flatMap(requiredOf);
   return {
     ...Object.fromEntries(nodes.flatMap((node) => Object.entries(node))),
-    ...(properties.length === 0
+    ...Object.fromEntries(
+      [...bounds, types, named].flatMap((part) => Object.entries(part)),
+    ),
+    ...(keys.size === 0
       ? {}
-      : { properties: Object.fromEntries(properties) }),
+      : {
+          properties: Object.fromEntries(
+            [...keys].map((key) => [
+              key,
+              allOf(
+                nodes.flatMap((node) => {
+                  const declared = declaredBy(node);
+                  return Object.hasOwn(declared, key) ? [declared[key]] : [];
+                }),
+              ),
+            ]),
+          ),
+        }),
+    ...(items.length > 1 && nodes.every((node) => node["items"] !== false)
+      ? { items: allOf(items) }
+      : {}),
     ...(required.length === 0 ? {} : { required: [...new Set(required)] }),
   };
 };
@@ -1435,11 +1665,15 @@ const numberAt = (schema: SchemaNode, keyword: string): number | undefined => {
   return typeof value === "number" ? value : undefined;
 };
 
-/** Whether `value` is a whole number of `step`s, within float error. */
-const isMultipleOf = (value: number, step: number): boolean => {
-  const ratio = value / step;
-  return step > 0 && Math.abs(ratio - Math.round(ratio)) < 1e-9;
-};
+/**
+ * Whether `value` is a whole number of `step`s, where that is exact: both
+ * whole numbers. A fraction is divided in floating point, which can call a
+ * value a multiple that the input refuses, so it is not told.
+ */
+const isMultipleOf = (value: number, step: number): boolean | undefined =>
+  Number.isSafeInteger(value) && Number.isSafeInteger(step) && step > 0
+    ? value % step === 0
+    : undefined;
 
 /** Whether `left` is stated and stands in `holds` to the bound. */
 const stands = (
@@ -1452,8 +1686,11 @@ type Bound = {
   types: readonly string[];
   /** Whether one value keeps to the bound; nothing where that cannot be told. */
   meets: (value: unknown, bound: number) => boolean | undefined;
-  /** Whether everything the echo admits keeps to the bound. */
-  implied: (echo: SchemaNode, bound: number) => boolean;
+  /**
+   * Whether everything the echo admits keeps to the bound; nothing where
+   * that cannot be told.
+   */
+  implied: (echo: SchemaNode, bound: number) => boolean | undefined;
 };
 
 const NUMBERS = ["integer", "number"] as const;
@@ -1513,10 +1750,15 @@ const BOUNDS: Readonly<Record<string, Bound>> = {
   },
   multipleOf: {
     types: NUMBERS,
-    meets: ofNumber(isMultipleOf),
-    implied: (echo, bound) =>
-      stands(numberAt(echo, "multipleOf"), (own) => isMultipleOf(own, bound)) ||
-      (echo["type"] === "integer" && isMultipleOf(1, bound)),
+    meets: (value, bound) =>
+      typeof value === "number" ? isMultipleOf(value, bound) : undefined,
+    implied: (echo, bound) => {
+      const own = numberAt(echo, "multipleOf");
+      if (own !== undefined) {
+        return isMultipleOf(own, bound);
+      }
+      return echo["type"] === "integer" ? isMultipleOf(1, bound) : false;
+    },
   },
   minLength: {
     types: ["string"],
@@ -1577,7 +1819,11 @@ const boundRefusals = (
     }
     const stated = `the input takes ${keyword} ${String(limit)}`;
     if (sent === undefined) {
-      return bound.implied(echo, limit)
+      const held = bound.implied(echo, limit);
+      if (held === undefined) {
+        return undecided(keyword);
+      }
+      return held
         ? []
         : gap(at, keyword, `${stated}; the echo is not held to it`);
     }
@@ -1705,14 +1951,20 @@ const objectRefusals = (
   return [...missing, ...perKey, ...undeclared, ...others()];
 };
 
-/** The schemas a path of property names reaches, through unions and items. */
+/**
+ * The schemas a path of property names reaches, through unions and items.
+ * `passed` holds the schemas met since the last name was taken: a schema
+ * met again before one is took a way round to itself, which reaches
+ * nothing new.
+ */
 const schemasAt = (
   schema: unknown,
   path: readonly string[],
   documents: readonly unknown[],
+  passed: ReadonlySet<SchemaNode> = new Set(),
 ): SchemaNode[] => {
   const node = followed(schema, documents);
-  if (node === undefined) {
+  if (node === undefined || passed.has(node)) {
     return [];
   }
   const [name, ...rest] = path;
@@ -1724,11 +1976,48 @@ const schemasAt = (
     isRecord(properties) && Object.hasOwn(properties, name)
       ? schemasAt(properties[name], rest, documents)
       : [];
+  const onTheWay = new Set([...passed, node]);
   const through = [
     ...SCHEMA_BRANCH_KEYWORDS.flatMap((keyword) => listAt(node, keyword)),
     ...(isRecord(node["items"]) ? [node["items"]] : []),
-  ].flatMap((nested) => schemasAt(nested, path, documents));
+  ].flatMap((nested) => schemasAt(nested, path, documents, onTheWay));
   return [...own, ...through];
+};
+
+/**
+ * Whether every value of a schema holds the path of property names: each
+ * key on it required where it is declared, by the schema itself, a member
+ * of its `allOf`, or every alternative of its union, and no object on the
+ * way admitted as `null`.
+ */
+const alwaysHolds = (
+  schema: unknown,
+  path: readonly string[],
+  documents: readonly unknown[],
+  hops = REFERENCE_HOPS,
+): boolean => {
+  const node = followed(schema, documents);
+  if (node === undefined || hops < 0) {
+    return false;
+  }
+  const [name, ...rest] = path;
+  if (name === undefined) {
+    return true;
+  }
+  const holds = (nested: unknown, along: readonly string[]): boolean =>
+    alwaysHolds(nested, along, documents, hops - 1);
+  const properties: unknown = node["properties"];
+  const alternatives = alternativesOf(node);
+  return (
+    (isRecord(properties) &&
+      !typesOf(node).includes("null") &&
+      Object.hasOwn(properties, name) &&
+      requiredOf(node).includes(name) &&
+      holds(properties[name], rest)) ||
+    listAt(node, "allOf").some((member) => holds(member, path)) ||
+    (alternatives.length > 0 &&
+      alternatives.every((alternative) => holds(alternative, path)))
+  );
 };
 
 /**
@@ -1770,7 +2059,8 @@ export const echoedSubtreeGaps = ({
       return [`${subtree} (no output declares it)`];
     }
     // Arguments may be put together from several echoes of one result: what
-    // another of them is passed as is not this one's to carry.
+    // another of them is passed as is not this one's to carry, where the
+    // result always holds that other one.
     const suppliedBeside = new Set(
       Object.entries(echoes)
         .filter(
@@ -1778,7 +2068,8 @@ export const echoedSubtreeGaps = ({
             other !== subtree &&
             other.startsWith(`${sender}.`) &&
             tool === echo.tool &&
-            at !== undefined,
+            at !== undefined &&
+            alwaysHolds(output, other.split(".").slice(1), [output]),
         )
         .map(([, { at }]) => at),
     );

@@ -16,10 +16,10 @@
     {
       "name": "case_law_coverage",
       "nameChars": 17,
-      "descriptionChars": 295,
-      "inputSchemaChars": 457,
-      "totalChars": 769,
-      "estimatedTokens": 295
+      "descriptionChars": 284,
+      "inputSchemaChars": 463,
+      "totalChars": 764,
+      "estimatedTokens": 294
     },
     {
       "name": "check_counterparty",
@@ -49,9 +49,9 @@
       "name": "configure_template_fields",
       "nameChars": 25,
       "descriptionChars": 320,
-      "inputSchemaChars": 5270,
-      "totalChars": 5615,
-      "estimatedTokens": 2311
+      "inputSchemaChars": 5276,
+      "totalChars": 5621,
+      "estimatedTokens": 2314
     },
     {
       "name": "create_organization",
@@ -289,9 +289,9 @@
       "name": "lookup_business_registry",
       "nameChars": 24,
       "descriptionChars": 117,
-      "inputSchemaChars": 1158,
-      "totalChars": 1299,
-      "estimatedTokens": 530
+      "inputSchemaChars": 2503,
+      "totalChars": 2644,
+      "estimatedTokens": 1090
     },
     {
       "name": "lookup_court_proceeding",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 156195,
-    "estimatedTokens": 62142
+    "characters": 157541,
+    "estimatedTokens": 62704
   }
 }

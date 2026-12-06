@@ -2035,6 +2035,7 @@ const CONTRACT_CORPUS = {
               decisionType: "judgment",
               decisionTypeKind: "judgment",
               ecli: "ECLI:CZ:NS:2020:22.CDO.1000.2020.1",
+              identifiersOmitted: 0,
               identifiers: [
                 {
                   type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
@@ -2120,6 +2121,7 @@ const CONTRACT_CORPUS = {
               decisionType: "judgment",
               decisionTypeKind: "judgment",
               ecli: "ECLI:CZ:NS:2020:22.CDO.1000.2020.1",
+              identifiersOmitted: 0,
               identifiers: [
                 {
                   type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,

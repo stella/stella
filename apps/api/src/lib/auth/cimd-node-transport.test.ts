@@ -32,6 +32,7 @@ type ProbeResult = {
   body?: string;
   error?: string;
   name?: string;
+  cause?: string;
   attempts: { address: string; family: number }[];
   authorities: { host: string; servername: string; agent: unknown }[];
   resolutions: number;
@@ -124,7 +125,7 @@ const probe = async (options: ProbeOptions): Promise<ProbeResult> => {
       });
       result = { status: response.status, body: await response.text() };
     } catch (error) {
-      result = { error: error.message, name: error.name };
+      result = { error: error.message, name: error.name, cause: error.cause?.message };
     } finally {
       clearTimeout(timer);
     }
@@ -236,8 +237,9 @@ describe("CIMD connections use only vetted addresses within one fetch budget", (
       timeoutMs: 1300, // timeout under test
     });
     expect(result).toMatchObject({
-      error: "overall deadline",
-      name: "TimeoutError",
+      error: "metadata request aborted",
+      name: "AbortError",
+      cause: "overall deadline",
       attempts: addresses,
       resolutions: 1,
     });
@@ -252,7 +254,8 @@ describe("CIMD connections use only vetted addresses within one fetch budget", (
       timeoutMs: 30, // timeout under test
     });
     expect(result).toMatchObject({
-      error: "overall deadline",
+      error: "metadata DNS lookup aborted",
+      cause: "overall deadline",
       attempts: [],
       resolutions: 1,
     });

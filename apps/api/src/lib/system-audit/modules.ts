@@ -42,10 +42,18 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:case-law-source-arrivals-refresh",
   "apps/api/src/lib/scheduler/tasks/case-law-raw-storage.ts":
     "system:case-law-raw-storage",
+  "apps/api/src/lib/legal-search/cz-isir-attachment-raw-store.ts":
+    "system:case-law-isir-attachment-raw",
+  "apps/api/src/lib/legal-search/cz-isir-attachment-raw-sweep.ts":
+    "system:case-law-isir-attachment-raw",
+  "apps/api/src/handlers/case-law/ingestion/cz-isir-attachment-raw-scan.ts":
+    "system:case-law-isir-attachment-raw",
   "apps/api/src/lib/scheduler/tasks/registration-retention.ts":
     "system:registration-retention",
   "apps/api/src/lib/hosted-usage-provider/webhook-retention.ts":
     "system:usage-webhook-retention",
+  "apps/api/src/lib/templates/library-usage/recount.ts":
+    "system:library-usage-recount",
   "apps/api/src/lib/scheduler/tasks/hosted-customer-erasure.ts":
     "system:hosted-customer-erasure",
   "apps/api/src/lib/uploads/file-comparison/sweep.ts":

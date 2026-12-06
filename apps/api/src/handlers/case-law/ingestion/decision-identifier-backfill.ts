@@ -1,10 +1,8 @@
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
-import {
-  DECISION_IDENTIFIER_MAX_COUNT,
-  DECISION_IDENTIFIER_TYPES,
-} from "@stll/legal-ast/decision-identifier";
+import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type {
   DecisionIdentifiers,
   DecisionPrimaryReferenceType,
@@ -29,21 +27,32 @@ import {
   settledCitationSql,
 } from "@/api/handlers/case-law/citation-resolution-status";
 import {
+  type CitationKey,
+  citationReferenceIdentity,
+} from "@/api/handlers/case-law/citations/decision-references";
+import {
   activeAttachmentIdentifierClaimSql,
   reconcileHostIdentifierClaimsTx,
 } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
   decisionIdentifiersFromStoredMetadata,
-  decisionIdentifierTypeOfCitation,
+  extractContextualCitationIdentities,
   normalizeDecisionIdentifierIn,
-  normalizeDecisionIdentifierValue,
+  retainedCitationIdentity,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import {
+  CITATION_CONTEXT_HEAP_COST,
+  citationContextHeapBytesSql,
+  readCitationContext,
+} from "@/api/handlers/case-law/ingestion/decision-identifier-citation-context";
+import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   caseNumberKeysMatchSql,
   sameStoredCaseNumberKeySql,
 } from "@/api/lib/case-law/case-number-match-key";
 import { assertCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
+import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
@@ -56,21 +65,20 @@ import {
   primaryDecisionIdentifier,
   primaryReferenceTypeFromStored,
 } from "@/api/lib/legal-search/decision-primary-reference";
+import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
-export const DECISION_IDENTIFIER_BACKFILL_VERSION = "typed-identifiers-v1";
-const POSTGRESQL_MAX_BIND_PARAMETERS = 65_535;
-// Leave more than one thousand bind slots for statuses, checkpoint values,
-// and future fixed query parameters beyond the page-expanded VALUES lists.
-const POSTGRESQL_BIND_PARAMETER_RESERVE = 1024;
-const DECISION_IDENTIFIER_BIND_PARAMETERS = 4;
-const DECISION_PAGE_BIND_PARAMETERS = 1;
-export const MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE = Math.floor(
-  (POSTGRESQL_MAX_BIND_PARAMETERS - POSTGRESQL_BIND_PARAMETER_RESERVE) /
-    (DECISION_IDENTIFIER_MAX_COUNT * DECISION_IDENTIFIER_BIND_PARAMETERS +
-      DECISION_PAGE_BIND_PARAMETERS),
-);
+export const DECISION_IDENTIFIER_RECONCILIATION_VERSION =
+  "typed-identifiers-v1";
+export { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
+
+type BackfillVersion =
+  | typeof DECISION_IDENTIFIER_RECONCILIATION_VERSION
+  | typeof DECISION_IDENTIFIER_BACKFILL_VERSION;
+// Identifier projections bind JSON recordsets. Verification binds at most
+// one decision ID per page row, independent of how many identifiers it holds.
+const MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE = 500;
 const DEFAULT_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE =
   MAX_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE;
 const MAX_DECISION_IDENTIFIER_BACKFILL_RESTARTS = 3;
@@ -85,10 +93,14 @@ type RunningBackfillPhase = Exclude<
 >;
 
 type BackfillCheckpointBase = {
-  version: string;
+  version: BackfillVersion;
   cursorId: string | null;
+  citationCursorDecisionId: string | null;
   decisionsScanned: number;
   citationsScanned: number;
+  repairedCount: number;
+  firstTypedCitationCount: number;
+  lastCompletedFirstTypedCitationCount: number;
   verificationRetryCount: number;
   verificationRetryAfter: string | null;
 };
@@ -118,7 +130,14 @@ type VerifiedCheckpoint = {
   gaps: DecisionIdentifierBackfillGaps;
 };
 
-export type DecisionIdentifierBackfillVerification =
+type UsSourceCompletion = {
+  source: typeof IMPORT_SOURCE_KEYS.COURTLISTENER;
+  status: "pending" | "done";
+  decisionsScanned: number;
+  citationsScanned: number;
+};
+
+export type DecisionIdentifierBackfillVerification = (
   | ({ status: "ready-for-cutover" } & VerifiedCheckpoint)
   | ({ status: "awaiting-resolution-drain" } & VerifiedCheckpoint)
   | {
@@ -130,7 +149,8 @@ export type DecisionIdentifierBackfillVerification =
       status: "backfill-required";
       checkpoint: CompleteBackfillCheckpoint | null;
       gaps: DecisionIdentifierBackfillGaps;
-    };
+    }
+) & { usSourceCompletion?: UsSourceCompletion };
 
 type DecisionIdentifierBackfillPageProgress = {
   phase: RunningBackfillPhase;
@@ -165,6 +185,7 @@ export type DecisionIdentifierBackfillResult = {
 };
 
 type DecisionIdentifierBackfillOptions = {
+  version?: BackfillVersion;
   batchSize?: number;
   onProgress?: (progress: DecisionIdentifierBackfillProgress) => void;
 };
@@ -189,9 +210,12 @@ const readCheckpoint = (result: unknown): BackfillCheckpoint | null => {
   }
   if (
     !isRecord(row) ||
-    typeof row["version"] !== "string" ||
+    (row["version"] !== DECISION_IDENTIFIER_RECONCILIATION_VERSION &&
+      row["version"] !== DECISION_IDENTIFIER_BACKFILL_VERSION) ||
     !isBackfillPhase(row["phase"]) ||
     (row["cursorId"] !== null && typeof row["cursorId"] !== "string") ||
+    (row["citationCursorDecisionId"] !== null &&
+      typeof row["citationCursorDecisionId"] !== "string") ||
     row["verificationRetryCount"] === undefined ||
     row["verificationRetryCount"] === null ||
     (row["verificationRetryAfter"] !== null &&
@@ -206,14 +230,20 @@ const readCheckpoint = (result: unknown): BackfillCheckpoint | null => {
   const checkpointBase = {
     version: row["version"],
     cursorId: row["cursorId"],
+    citationCursorDecisionId: row["citationCursorDecisionId"],
     decisionsScanned: numberOf(row["decisionsScanned"]),
     citationsScanned: numberOf(row["citationsScanned"]),
+    repairedCount: numberOf(row["repairedCount"]),
+    firstTypedCitationCount: numberOf(row["firstTypedCitationCount"]),
+    lastCompletedFirstTypedCitationCount: numberOf(
+      row["lastCompletedFirstTypedCitationCount"],
+    ),
     verificationRetryCount: numberOf(row["verificationRetryCount"]),
     verificationRetryAfter:
       row["verificationRetryAfter"] instanceof Date
         ? row["verificationRetryAfter"].toISOString()
         : row["verificationRetryAfter"],
-  };
+  } satisfies BackfillCheckpointBase;
   const retryAfter = checkpointBase.verificationRetryAfter;
   const invalidRetryAfter =
     retryAfter !== null &&
@@ -258,26 +288,34 @@ const readCheckpoint = (result: unknown): BackfillCheckpoint | null => {
 const loadCheckpoint = async (
   tx: Transaction,
   lock: "for-update" | "none",
+  version: BackfillVersion,
 ): Promise<BackfillCheckpoint | null> =>
   readCheckpoint(
     await tx.execute(sql`
       SELECT version, phase, cursor_id AS "cursorId",
+             citation_cursor_decision_id AS "citationCursorDecisionId",
              decisions_scanned AS "decisionsScanned",
              citations_scanned AS "citationsScanned",
+             repaired_count AS "repairedCount",
+             first_typed_citation_count AS "firstTypedCitationCount",
+             last_completed_first_typed_citation_count AS "lastCompletedFirstTypedCitationCount",
              verification_retry_count AS "verificationRetryCount",
              verification_retry_after AS "verificationRetryAfter",
              completed_at AS "completedAt"
       FROM case_law_decision_identifier_backfills
-      WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
+      WHERE version = ${version}
       ${lock === "for-update" ? sql`FOR UPDATE` : sql``}
     `),
   );
 
-const ensureCheckpoint = async (rootDb: CaseLawRootHandle): Promise<void> => {
+const ensureCheckpoint = async (
+  rootDb: CaseLawRootHandle,
+  version: BackfillVersion,
+): Promise<void> => {
   // audit: skip — public case-law corpus backfill checkpoint; no workspace data
   await rootDb.execute(sql`
     INSERT INTO case_law_decision_identifier_backfills (version)
-    VALUES (${DECISION_IDENTIFIER_BACKFILL_VERSION})
+    VALUES (${version})
     ON CONFLICT (version) DO NOTHING
   `);
 };
@@ -287,6 +325,8 @@ type DecisionRow = {
   caseNumber: string;
   country: string;
   caseNumberType: DecisionPrimaryReferenceType;
+  storedCitationKey: string | null;
+  storedDocketFamilyKey: string | null;
   ecli: string | null;
   metadata: Record<string, unknown>;
   court: string;
@@ -342,6 +382,14 @@ const readDecisionRows = (result: unknown): DecisionRow[] =>
             caseNumberType: primaryReferenceTypeFromStored(
               row["caseNumberType"],
             ),
+            storedCitationKey:
+              typeof row["storedCitationKey"] === "string"
+                ? row["storedCitationKey"]
+                : null,
+            storedDocketFamilyKey:
+              typeof row["storedDocketFamilyKey"] === "string"
+                ? row["storedDocketFamilyKey"]
+                : null,
             ecli: typeof row["ecli"] === "string" ? row["ecli"] : null,
             metadata: isRecord(row["metadata"]) ? row["metadata"] : {},
             court: row["court"],
@@ -357,6 +405,13 @@ const readDecisionRows = (result: unknown): DecisionRow[] =>
 type CitationRow = {
   id: string;
   citationText: string;
+  citingDecisionId: string;
+  citingJurisdiction: string;
+  language: string;
+  sectionIndex: number | null;
+  sections: ReturnType<typeof readCitationContext>;
+  citedCourtCountry: string | null;
+  citationKey: string | null;
   identifierType: string | null;
   normalizedIdentifierValue: string | null;
 };
@@ -366,6 +421,13 @@ const readCitationRows = (result: unknown): CitationRow[] =>
     isRecord(row) &&
     typeof row["id"] === "string" &&
     typeof row["citationText"] === "string" &&
+    typeof row["citingDecisionId"] === "string" &&
+    typeof row["citingJurisdiction"] === "string" &&
+    typeof row["language"] === "string" &&
+    (row["sectionIndex"] === null || typeof row["sectionIndex"] === "number") &&
+    (row["citedCourtCountry"] === null ||
+      typeof row["citedCourtCountry"] === "string") &&
+    (row["citationKey"] === null || typeof row["citationKey"] === "string") &&
     (row["identifierType"] === null ||
       typeof row["identifierType"] === "string") &&
     (row["normalizedIdentifierValue"] === null ||
@@ -374,6 +436,13 @@ const readCitationRows = (result: unknown): CitationRow[] =>
           {
             id: row["id"],
             citationText: row["citationText"],
+            citingDecisionId: row["citingDecisionId"],
+            citingJurisdiction: row["citingJurisdiction"],
+            language: row["language"],
+            sectionIndex: row["sectionIndex"],
+            sections: readCitationContext(row["sections"], row["fulltext"]),
+            citedCourtCountry: row["citedCourtCountry"],
+            citationKey: row["citationKey"],
             identifierType: row["identifierType"],
             normalizedIdentifierValue: row["normalizedIdentifierValue"],
           },
@@ -409,38 +478,129 @@ const readStoredIdentifierRows = (result: unknown): StoredIdentifierRow[] =>
       : [],
   );
 
-const decisionRowsSql = (
-  cursorId: string | null,
-  batchSize: number,
-  lock: boolean,
-) => sql`
+type DecisionRowsSqlOptions = {
+  cursorId: string | null;
+  batchSize: number;
+  lock: boolean;
+  version: BackfillVersion;
+};
+
+const courtListenerUsDecisionSql = sql`decision.source_id = (
+  SELECT id FROM case_law_sources WHERE adapter_key = ${IMPORT_SOURCE_KEYS.COURTLISTENER}
+) AND decision.country = 'USA'`;
+
+const decisionRowsSql = ({
+  cursorId,
+  batchSize,
+  lock,
+  version,
+}: DecisionRowsSqlOptions) => sql`
   SELECT decision.id::text AS id, decision.case_number AS "caseNumber",
          decision.case_number_type AS "caseNumberType",
+         decision.citation_key AS "storedCitationKey",
+         decision.docket_family_key AS "storedDocketFamilyKey",
          decision.country, decision.ecli, decision.metadata, decision.court,
          decision.created_at AS "createdAt"
   FROM case_law_decisions decision
-  ${cursorId === null ? sql`` : sql`WHERE decision.id > ${cursorId}::uuid`}
+  WHERE ${
+    version === DECISION_IDENTIFIER_BACKFILL_VERSION
+      ? courtListenerUsDecisionSql
+      : sql`TRUE`
+  }
+  ${cursorId === null ? sql`` : sql`AND decision.id > ${cursorId}::uuid`}
   ORDER BY decision.id
   LIMIT ${batchSize}
   ${lock ? sql`FOR NO KEY UPDATE OF decision` : sql``}
 `;
 
-const citationRowsSql = (
-  cursorId: string | null,
-  batchSize: number,
-  lock: boolean,
-) => sql`
-  SELECT citation.id::text AS id, citation.citation_text AS "citationText",
-         citation.identifier_type AS "identifierType",
-         citation.normalized_identifier_value AS "normalizedIdentifierValue"
-  FROM case_law_citations citation
-  ${cursorId === null ? sql`` : sql`WHERE citation.id > ${cursorId}::uuid`}
-  ORDER BY citation.id
-  LIMIT ${batchSize}
-  ${lock ? sql`FOR UPDATE OF citation` : sql``}
-`;
+type CitationCursor = Pick<
+  BackfillCheckpointBase,
+  "cursorId" | "citationCursorDecisionId"
+>;
+
+type CitationRowsSqlOptions = CitationCursor & {
+  batchSize: number;
+  lock: boolean;
+  version: BackfillVersion;
+};
+
+export const citationRowsSql = ({
+  cursorId,
+  citationCursorDecisionId,
+  batchSize,
+  lock,
+  version,
+}: CitationRowsSqlOptions) => {
+  const usRekey = version === DECISION_IDENTIFIER_BACKFILL_VERSION;
+  const sourceScope = usRekey ? courtListenerUsDecisionSql : sql`TRUE`;
+  let cursorPredicate = sql``;
+  if (cursorId !== null) {
+    cursorPredicate = usRekey
+      ? sql`AND decision.id >= ${citationCursorDecisionId}::uuid
+            AND (decision.id, citation.id) > (${citationCursorDecisionId}::uuid, ${cursorId}::uuid)`
+      : sql`AND citation.id > ${cursorId}::uuid`;
+  }
+  const candidateOrder = usRekey
+    ? sql`decision.id, citation.id`
+    : sql`citation.id`;
+  const pageOrder = usRekey ? sql`citing_decision_id, id` : sql`id`;
+  const capacity = LIMITS.caseLawDecisionSectionCacheMaxHeapBytes;
+  const contextCost = citationContextHeapBytesSql({
+    sections: sql`decision.sections`,
+    fulltext: sql`decision.fulltext`,
+  });
+  // Rank only the bounded keys up front. The recursive step prices the next
+  // body only while the prior prefix fits; the first overflow stops the walk.
+  return sql`
+    WITH RECURSIVE candidate_ids AS MATERIALIZED (
+      SELECT citation.id, decision.id AS citing_decision_id
+      FROM case_law_citations citation
+      JOIN case_law_decisions decision ON decision.id = citation.citing_decision_id
+      WHERE ${sourceScope} ${cursorPredicate}
+      ORDER BY ${candidateOrder}
+      LIMIT ${batchSize}
+    ), candidates AS MATERIALIZED (
+      SELECT id, citing_decision_id,
+             row_number() OVER (ORDER BY ${pageOrder}) AS page_position,
+             row_number() OVER (PARTITION BY citing_decision_id ORDER BY id) = 1 AS first_citation
+      FROM candidate_ids
+    ), packed AS (
+      SELECT NULL::uuid AS id, NULL::uuid AS citing_decision_id,
+             0::bigint AS page_position, false AS first_citation, 0::bigint AS used_bytes
+      UNION ALL
+      SELECT candidates.id, candidates.citing_decision_id, candidates.page_position,
+             candidates.first_citation,
+             packed.used_bytes + ${CITATION_CONTEXT_HEAP_COST.citationRow}::bigint
+             + CASE WHEN candidates.first_citation THEN (
+                 SELECT ${contextCost}
+                 FROM case_law_decisions decision
+                 WHERE decision.id = candidates.citing_decision_id
+               ) ELSE 0 END
+      FROM packed
+      JOIN candidates ON candidates.page_position = packed.page_position + 1
+      WHERE packed.used_bytes <= ${capacity}
+    )
+    SELECT citation.id::text AS id, citation.citation_text AS "citationText",
+           decision.id::text AS "citingDecisionId", decision.country AS "citingJurisdiction",
+           decision.language, citation.section_index AS "sectionIndex",
+           CASE WHEN packed.first_citation THEN decision.sections END AS sections,
+           CASE WHEN packed.first_citation AND decision.sections IS NULL
+                THEN decision.fulltext END AS fulltext,
+           citation.cited_court_country AS "citedCourtCountry",
+           citation.citation_key AS "citationKey",
+           citation.identifier_type AS "identifierType",
+           citation.normalized_identifier_value AS "normalizedIdentifierValue"
+    FROM packed
+    JOIN case_law_citations citation ON citation.id = packed.id
+    JOIN case_law_decisions decision ON decision.id = packed.citing_decision_id
+    WHERE packed.page_position = 1 OR packed.used_bytes <= ${capacity}
+    ORDER BY packed.page_position
+    ${lock ? sql`FOR UPDATE OF citation` : sql``}
+  `;
+};
 
 type ResetCheckpointOptions = {
+  version: BackfillVersion;
   phase:
     | typeof CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS
     | typeof CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS;
@@ -449,18 +609,27 @@ type ResetCheckpointOptions = {
 
 const resetCheckpoint = async (
   tx: Transaction,
-  { phase, kind }: ResetCheckpointOptions,
+  { version, phase, kind }: ResetCheckpointOptions,
 ) => {
   // audit: skip — public case-law corpus backfill checkpoint; no workspace data
+  if (version === DECISION_IDENTIFIER_BACKFILL_VERSION) {
+    await tx.execute(sql`
+      UPDATE case_law_sources
+      SET decision_identifier_backfill_version = NULL
+      WHERE adapter_key = ${IMPORT_SOURCE_KEYS.COURTLISTENER}
+        AND decision_identifier_backfill_version = ${version}
+    `);
+  }
   const row = executedRows(
     await tx.execute(sql`
     UPDATE case_law_decision_identifier_backfills
-    SET phase = ${phase}, cursor_id = NULL,
+    SET phase = ${phase}, cursor_id = NULL, citation_cursor_decision_id = NULL,
         decisions_scanned = CASE
           WHEN ${phase} = ${CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS}
             THEN 0 ELSE decisions_scanned END,
         citations_scanned = 0, completed_at = NULL,
         repaired_count = CASE WHEN ${kind} = 'new-pass' THEN 0 ELSE repaired_count END,
+        first_typed_citation_count = CASE WHEN ${kind} = 'new-pass' THEN 0 ELSE first_typed_citation_count END,
         verification_retry_count = CASE WHEN ${kind} <> 'verification-retry' THEN 0
           ELSE LEAST(verification_retry_count + 1, ${MAX_DECISION_IDENTIFIER_BACKFILL_RESTARTS}) END,
         verification_retry_after = CASE
@@ -469,7 +638,7 @@ const resetCheckpoint = async (
           THEN clock_timestamp() + ${DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS} * interval '1 millisecond'
           ELSE NULL END,
         updated_at = clock_timestamp()
-    WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
+    WHERE version = ${version}
     RETURNING verification_retry_count AS "attempt",
       verification_retry_after AS "retryAfter"
   `),
@@ -500,6 +669,7 @@ type BackfillPageOptions = {
 };
 
 type RunBackfillPageOptions = BackfillPageOptions & {
+  version: BackfillVersion;
   mode: "scheduled" | "operator";
 };
 
@@ -517,161 +687,247 @@ const boundedCourtLabel = (court: string): string => {
   return label;
 };
 
+type DecisionIdentifierProjection = {
+  row: DecisionRow;
+  identifiers: DecisionIdentifiers;
+};
+
+const writeDecisionIdentifierPage = async (
+  tx: CitationGraphTransaction<Transaction>,
+  projections: readonly DecisionIdentifierProjection[],
+  version: BackfillVersion,
+): Promise<SafeId<"caseLawDecision">[]> => {
+  const usRekey = version === DECISION_IDENTIFIER_BACKFILL_VERSION;
+  // One jsonb parameter each rather than VALUES lists. The pool keeps every
+  // prepared statement for the life of its connection, and a page's identifier
+  // count varies, so VALUES would leave a large plan on the connection for each
+  // count it ever saw. These statements keep one text whatever the page holds.
+  const expectedRows = projections.flatMap(({ row, identifiers }) =>
+    identifiers.map((identifier) => ({
+      decision_id: row.id,
+      type: identifier.type,
+      value: identifier.value,
+      normalized_value: normalizeDecisionIdentifierIn(row.country, identifier),
+    })),
+  );
+  const expected = JSON.stringify(expectedRows);
+  await reconcileHostIdentifierClaimsTx(tx, {
+    decisionIds: projections.map(({ row }) => row.id),
+    identifiers: expectedRows.map(
+      ({ decision_id, normalized_value, type, value }) => ({
+        decisionId: decision_id,
+        normalizedValue: normalized_value,
+        type,
+        value,
+      }),
+    ),
+  });
+  const attachedClaim = activeAttachmentIdentifierClaimSql({
+    decisionId: sql`stored.decision_id`,
+    type: sql`stored.type`,
+    normalizedValue: sql`stored.normalized_value`,
+  });
+  const page = JSON.stringify(
+    projections.map(({ row }) => {
+      if (!usRekey) {
+        return { decision_id: row.id };
+      }
+      const { citationKey, docketFamilyKey } = decisionDocketColumns(row);
+      return {
+        decision_id: row.id,
+        next_citation_key: citationKey,
+        next_docket_family_key: docketFamilyKey,
+      };
+    }),
+  );
+  const changedPrimaryKeys = usRekey
+    ? sql`holder.citation_key IS DISTINCT FROM page.next_citation_key
+      OR holder.docket_family_key IS DISTINCT FROM page.next_docket_family_key`
+    : sql`FALSE`;
+
+  const updateDecisionKeys = usRekey
+    ? sql`SET updated_at = clock_timestamp(),
+        citation_key = page.next_citation_key,
+        docket_family_key = page.next_docket_family_key`
+    : sql`SET updated_at = clock_timestamp()`;
+  // Graph acquisition precedes the decision page at the transaction owner.
+  // NO KEY UPDATE remains compatible with resolver KEY SHARE checks.
+  // audit: skip — rewrites derived public case-law identifiers; no workspace data
+  const rewritten = await tx.execute(sql`
+  WITH expected AS (
+    SELECT * FROM jsonb_to_recordset(${expected}::text::jsonb) AS row(
+      decision_id uuid, type varchar, value varchar, normalized_value varchar
+    )
+  ), page AS (
+    SELECT * FROM jsonb_to_recordset(${page}::text::jsonb) AS row(
+      decision_id uuid, next_citation_key varchar, next_docket_family_key varchar
+    )
+  ), changed_primary AS (
+    SELECT page.decision_id, holder.citation_key AS old_key, page.next_citation_key AS new_key
+    FROM page JOIN case_law_decisions holder ON holder.id = page.decision_id
+    WHERE ${changedPrimaryKeys}
+  ), deleted AS (
+    DELETE FROM case_law_decision_identifiers stored USING page
+    WHERE stored.decision_id = page.decision_id
+      AND cardinality(stored.independent_claims) = 0
+      AND NOT ${attachedClaim}
+      AND NOT EXISTS (
+        SELECT 1 FROM expected
+        WHERE expected.decision_id = stored.decision_id
+          AND expected.type = stored.type
+          AND ${sameStoredCaseNumberKeySql(
+            sql.raw("expected.normalized_value"),
+            sql.raw("stored.normalized_value"),
+          )}
+      )
+    RETURNING stored.decision_id, stored.type, stored.normalized_value
+  ), inserted AS (
+    INSERT INTO case_law_decision_identifiers (
+      decision_id, type, value, normalized_value, independent_claims
+    ) SELECT decision_id, type, value, normalized_value,
+        ARRAY[${DECISION_IDENTIFIER_CLAIM.HOST}]::varchar[] FROM expected
+    ON CONFLICT ON CONSTRAINT case_law_decision_identifiers_pk DO UPDATE
+    SET value = EXCLUDED.value
+    WHERE case_law_decision_identifiers.value IS DISTINCT FROM EXCLUDED.value
+    RETURNING decision_id, type, normalized_value, (xmax = 0) AS added
+  ), changed_identifiers AS (
+    SELECT decision_id, type, normalized_value FROM deleted
+    UNION
+    SELECT decision_id, type, normalized_value FROM inserted
+  ), moved_identities AS (
+    -- Who answers a citation changes only with an identity. A new spelling
+    -- of a stored identity changes nobody's answer, and neither does
+    -- recording the docket the decision already answers under through its
+    -- citation key, in either year form. Reopening for those would discard
+    -- links that still hold.
+    SELECT moved.type, moved.normalized_value
+    FROM (
+      SELECT decision_id, type, normalized_value FROM deleted
+      UNION
+      SELECT decision_id, type, normalized_value FROM inserted WHERE added
+    ) moved
+    JOIN case_law_decisions holder ON holder.id = moved.decision_id
+    WHERE NOT (
+      moved.type = ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}
+      AND holder.citation_key IS NOT NULL
+      AND ${caseNumberKeysMatchSql(
+        sql.raw("holder.citation_key"),
+        sql.raw("moved.normalized_value"),
+      )}
+    )
+    UNION
+    SELECT ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}::varchar, keys.key
+    FROM changed_primary, LATERAL unnest(ARRAY[old_key, new_key]) AS keys(key)
+    WHERE keys.key IS NOT NULL
+  ), reopened AS (
+    UPDATE case_law_citations citation
+    -- The link stays until the resolver answers again: this pass reaches many
+    -- citations at once, and most of them resolve to the same decision.
+    SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
+        resolution_rule_id = NULL,
+        resolution_attempted_at = NULL
+    WHERE ${settledCitationSql(sql.raw("citation.resolution_status"))}
+      AND EXISTS (
+        SELECT 1 FROM moved_identities changed
+        WHERE changed.type = ${effectiveCitationIdentifierTypeSql(
+          sql.raw("citation.identifier_type"),
+        )}
+          AND ${caseNumberKeysMatchSql(
+            sql.raw("changed.normalized_value"),
+            effectiveCitationIdentifierValueSql(
+              sql.raw("citation.normalized_identifier_value"),
+              sql.raw("citation.citation_key"),
+            ),
+          )}
+      )
+    RETURNING citation.id
+  ), changed_decisions AS (
+    SELECT decision_id FROM changed_identifiers
+    UNION
+    SELECT decision_id FROM changed_primary
+  )
+  UPDATE case_law_decisions decision
+  ${updateDecisionKeys}
+  FROM page
+  WHERE decision.id = page.decision_id
+    AND decision.id IN (SELECT decision_id FROM changed_decisions)
+  RETURNING decision.id
+`);
+  return rewrittenDecisionIds(rewritten);
+};
+
+type AdvanceDecisionIdentifierCheckpointOptions = {
+  version: BackfillVersion;
+  cursorId: string | null;
+  phase?: RunningBackfillPhase;
+  citationCursorDecisionId?: string;
+  decisionsScanned?: number;
+  repairs?: number;
+};
+
+const advanceDecisionIdentifierCheckpoint = async (
+  tx: Transaction,
+  {
+    version,
+    cursorId,
+    phase,
+    citationCursorDecisionId,
+    decisionsScanned,
+    repairs,
+  }: AdvanceDecisionIdentifierCheckpointOptions,
+): Promise<void> => {
+  // audit: skip — public case-law corpus backfill checkpoint; no workspace data
+  await tx.execute(sql`
+    UPDATE case_law_decision_identifier_backfills
+    SET cursor_id = ${cursorId}::uuid,
+        citation_cursor_decision_id = ${citationCursorDecisionId ?? null}::uuid,
+        phase = COALESCE(${phase ?? null}::text, phase),
+        decisions_scanned = COALESCE(${decisionsScanned ?? null}::bigint, decisions_scanned),
+        repaired_count = repaired_count + ${repairs ?? 0},
+        updated_at = clock_timestamp()
+    WHERE version = ${version}
+  `);
+};
+
 const projectDecisionPage = async (
   tx: CitationGraphTransaction<Transaction>,
   checkpoint: RunningBackfillCheckpoint,
   { batchSize, now }: BackfillPageOptions,
 ): Promise<DecisionIdentifierBackfillPageProgress> => {
-  // audit: skip — rewrites derived public case-law identifiers; no workspace data
+  const { version } = checkpoint;
   const rows = readDecisionRows(
-    await tx.execute(decisionRowsSql(checkpoint.cursorId, batchSize, true)),
+    await tx.execute(
+      decisionRowsSql({
+        cursorId: checkpoint.cursorId,
+        batchSize,
+        lock: true,
+        version,
+      }),
+    ),
   );
   const last = rows.at(-1);
   if (last === undefined) {
-    await tx.execute(sql`
-      UPDATE case_law_decision_identifier_backfills
-      SET phase = ${CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS},
-          cursor_id = NULL, updated_at = clock_timestamp()
-      WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
-    `);
+    const nextPhase = CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS;
+    await advanceDecisionIdentifierCheckpoint(tx, {
+      version,
+      cursorId: null,
+      phase: nextPhase,
+    });
     return {
-      phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS,
+      phase: nextPhase,
       decisionsScanned: checkpoint.decisionsScanned,
       citationsScanned: checkpoint.citationsScanned,
     };
   }
   const projections = rows.flatMap((row) => {
     const identifiers = identifiersForStoredDecision(row);
-    return identifiers === null
-      ? []
-      : [{ country: row.country, decisionId: row.id, identifiers }];
+    return identifiers === null ? [] : [{ row, identifiers }];
   });
   let repairs: DecisionIdentifierRepairDiagnostic | undefined;
   if (projections.length > 0) {
-    // One jsonb parameter each rather than VALUES lists. The pool keeps every
-    // prepared statement for the life of its connection, and a page's identifier
-    // count varies, so VALUES would leave a large plan on the connection for each
-    // count it ever saw. These statements keep one text whatever the page holds.
-    const expectedRows = projections.flatMap(
-      ({ country, decisionId, identifiers }) =>
-        identifiers.map((identifier) => ({
-          decision_id: decisionId,
-          type: identifier.type,
-          value: identifier.value,
-          normalized_value: normalizeDecisionIdentifierIn(country, identifier),
-        })),
+    const rewrittenIds = new Set(
+      await writeDecisionIdentifierPage(tx, projections, version),
     );
-    const expected = JSON.stringify(expectedRows);
-    await reconcileHostIdentifierClaimsTx(tx, {
-      decisionIds: projections.map(({ decisionId }) => decisionId),
-      identifiers: expectedRows.map(
-        ({ decision_id, normalized_value, type, value }) => ({
-          decisionId: decision_id,
-          normalizedValue: normalized_value,
-          type,
-          value,
-        }),
-      ),
-    });
-    const attachedClaim = activeAttachmentIdentifierClaimSql({
-      decisionId: sql`stored.decision_id`,
-      type: sql`stored.type`,
-      normalizedValue: sql`stored.normalized_value`,
-    });
-    const page = JSON.stringify(
-      projections.map(({ decisionId }) => ({ decision_id: decisionId })),
-    );
-
-    // Graph acquisition precedes the decision page at the transaction owner.
-    // NO KEY UPDATE remains compatible with resolver KEY SHARE checks.
-    const rewritten = await tx.execute(sql`
-    WITH expected AS (
-      SELECT * FROM jsonb_to_recordset(${expected}::text::jsonb) AS row(
-        decision_id uuid, type varchar, value varchar, normalized_value varchar
-      )
-    ), page AS (
-      SELECT * FROM jsonb_to_recordset(${page}::text::jsonb) AS row(decision_id uuid)
-    ),
-    deleted AS (
-      DELETE FROM case_law_decision_identifiers stored USING page
-      WHERE stored.decision_id = page.decision_id
-        AND cardinality(stored.independent_claims) = 0
-        AND NOT ${attachedClaim}
-        AND NOT EXISTS (
-          SELECT 1 FROM expected
-          WHERE expected.decision_id = stored.decision_id
-            AND expected.type = stored.type
-            AND ${sameStoredCaseNumberKeySql(
-              sql.raw("expected.normalized_value"),
-              sql.raw("stored.normalized_value"),
-            )}
-        )
-      RETURNING stored.decision_id, stored.type, stored.normalized_value
-    ), inserted AS (
-      INSERT INTO case_law_decision_identifiers (
-        decision_id, type, value, normalized_value, independent_claims
-      ) SELECT decision_id, type, value, normalized_value,
-          ARRAY[${DECISION_IDENTIFIER_CLAIM.HOST}]::varchar[] FROM expected
-      ON CONFLICT ON CONSTRAINT case_law_decision_identifiers_pk DO UPDATE
-      SET value = EXCLUDED.value
-      WHERE case_law_decision_identifiers.value IS DISTINCT FROM EXCLUDED.value
-      RETURNING decision_id, type, normalized_value, (xmax = 0) AS added
-    ), changed_identifiers AS (
-      SELECT decision_id, type, normalized_value FROM deleted
-      UNION
-      SELECT decision_id, type, normalized_value FROM inserted
-    ), moved_identities AS (
-      -- Who answers a citation changes only with an identity. A new spelling
-      -- of a stored identity changes nobody's answer, and neither does
-      -- recording the docket the decision already answers under through its
-      -- citation key, in either year form. Reopening for those would discard
-      -- links that still hold.
-      SELECT moved.type, moved.normalized_value
-      FROM (
-        SELECT decision_id, type, normalized_value FROM deleted
-        UNION
-        SELECT decision_id, type, normalized_value FROM inserted WHERE added
-      ) moved
-      JOIN case_law_decisions holder ON holder.id = moved.decision_id
-      WHERE NOT (
-        moved.type = ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}
-        AND holder.citation_key IS NOT NULL
-        AND ${caseNumberKeysMatchSql(
-          sql.raw("holder.citation_key"),
-          sql.raw("moved.normalized_value"),
-        )}
-      )
-    ), reopened AS (
-      UPDATE case_law_citations citation
-      -- The link stays until the resolver answers again: this pass reaches many
-      -- citations at once, and most of them resolve to the same decision.
-      SET resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING},
-          resolution_rule_id = NULL,
-          resolution_attempted_at = NULL
-      WHERE ${settledCitationSql(sql.raw("citation.resolution_status"))}
-        AND EXISTS (
-          SELECT 1 FROM moved_identities changed
-          WHERE changed.type = ${effectiveCitationIdentifierTypeSql(
-            sql.raw("citation.identifier_type"),
-          )}
-            AND ${caseNumberKeysMatchSql(
-              sql.raw("changed.normalized_value"),
-              effectiveCitationIdentifierValueSql(
-                sql.raw("citation.normalized_identifier_value"),
-                sql.raw("citation.citation_key"),
-              ),
-            )}
-        )
-      RETURNING citation.id
-    ), changed_decisions AS (
-      SELECT DISTINCT decision_id FROM changed_identifiers
-    )
-    UPDATE case_law_decisions decision
-    SET updated_at = clock_timestamp()
-    WHERE decision.id IN (SELECT decision_id FROM changed_decisions)
-    RETURNING decision.id
-  `);
-    const rewrittenIds = new Set(rewrittenDecisionIds(rewritten));
     const graceBoundary =
       now.getTime() - DECISION_IDENTIFIER_RECONCILIATION_GRACE_MS;
     const repairedRows = rows.filter(
@@ -694,12 +950,6 @@ const projectDecisionPage = async (
           byCourt.size - REPAIR_DIAGNOSTIC_COURT_LIMIT,
         ),
       };
-      await tx.execute(sql`
-        UPDATE case_law_decision_identifier_backfills
-        SET repaired_count = repaired_count + ${repairedRows.length},
-            updated_at = clock_timestamp()
-        WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
-      `);
     }
     // Identifiers are projection fingerprint data, and `content_hash` covers
     // only the text payload, so an identifier-only rewrite is invisible to
@@ -708,12 +958,12 @@ const projectDecisionPage = async (
     await reconcileRewrittenAt(tx, [...rewrittenIds]);
   }
   const decisionsScanned = checkpoint.decisionsScanned + rows.length;
-  await tx.execute(sql`
-    UPDATE case_law_decision_identifier_backfills
-    SET cursor_id = ${last.id}::uuid, decisions_scanned = ${decisionsScanned},
-        updated_at = clock_timestamp()
-    WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
-  `);
+  await advanceDecisionIdentifierCheckpoint(tx, {
+    version,
+    cursorId: last.id,
+    decisionsScanned,
+    repairs: repairs?.count ?? 0,
+  });
   return {
     phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS,
     decisionsScanned,
@@ -722,12 +972,58 @@ const projectDecisionPage = async (
   };
 };
 
-const citationProjection = ({ citationText }: CitationRow) => {
-  const type = decisionIdentifierTypeOfCitation(citationText);
-  return {
-    type,
-    normalizedValue: normalizeDecisionIdentifierValue(type, citationText),
+const citationProjectionOfPage = () => {
+  const contextualCitations = new Map<
+    string,
+    ReturnType<typeof extractContextualCitationIdentities>
+  >();
+  return (row: CitationRow) => {
+    const { citationText, citedCourtCountry, citingJurisdiction } = row;
+    const jurisdiction = citedCourtCountry ?? citingJurisdiction;
+    const storedType = Object.values(DECISION_IDENTIFIER_TYPES).find(
+      (type) => type === row.identifierType,
+    );
+    let citations = contextualCitations.get(row.citingDecisionId);
+    if (citations === undefined) {
+      citations = extractContextualCitationIdentities(row.sections, {
+        country: citingJurisdiction,
+        language: row.language,
+      });
+      contextualCitations.set(row.citingDecisionId, citations);
+    }
+    const actual = retainedCitationIdentity({
+      contextual: citations,
+      citationText,
+      sectionIndex: row.sectionIndex,
+      jurisdiction,
+      storedType,
+    });
+    if (actual === undefined) {
+      return {
+        type: row.identifierType,
+        normalizedValue: row.normalizedIdentifierValue,
+        citationKey: undefined,
+      };
+    }
+    return {
+      type: actual.identifierType,
+      ...citationReferenceIdentity({
+        ...actual,
+        citationText,
+        citedCourtCountry,
+        citingJurisdiction,
+      }),
+    };
   };
+};
+
+type CitationPageWriteRow = {
+  id: string;
+  type: string | null;
+  normalized_value: string | null;
+  citation_key: CitationKey | null;
+  write_citation_key: boolean;
+  first_typing: boolean;
 };
 
 const projectCitationPage = async (
@@ -735,18 +1031,19 @@ const projectCitationPage = async (
   checkpoint: RunningBackfillCheckpoint,
   batchSize: number,
 ): Promise<DecisionIdentifierBackfillPageProgress> => {
+  const { version } = checkpoint;
   // audit: skip — rewrites derived public case-law identifiers; no workspace data
   // The page transaction owns the graph before any row locks.
   const rows = readCitationRows(
-    await tx.execute(citationRowsSql(checkpoint.cursorId, batchSize, true)),
+    await tx.execute(citationRowsSql({ ...checkpoint, batchSize, lock: true })),
   );
   const last = rows.at(-1);
   if (last === undefined) {
     await tx.execute(sql`
       UPDATE case_law_decision_identifier_backfills
       SET phase = ${CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS},
-          cursor_id = NULL, updated_at = clock_timestamp()
-      WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
+          cursor_id = NULL, citation_cursor_decision_id = NULL, updated_at = clock_timestamp()
+      WHERE version = ${version}
     `);
     return {
       phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_DECISIONS,
@@ -754,9 +1051,10 @@ const projectCitationPage = async (
       citationsScanned: checkpoint.citationsScanned,
     };
   }
+  const citationProjection = citationProjectionOfPage();
   const projected = JSON.stringify(
     rows.map((row) => {
-      const { type, normalizedValue } = citationProjection(row);
+      const { type, normalizedValue, citationKey } = citationProjection(row);
       const checked = assertCitationStorageField(
         "normalizedIdentifier",
         normalizedValue,
@@ -764,7 +1062,14 @@ const projectCitationPage = async (
       if (checked.isErr()) {
         abortTransaction(checked.error);
       }
-      return { id: row.id, type, normalized_value: checked.value };
+      return {
+        id: row.id,
+        type,
+        normalized_value: checked.value,
+        citation_key: citationKey ?? null,
+        write_citation_key: citationKey !== undefined,
+        first_typing: row.identifierType === null && type !== null,
+      } satisfies CitationPageWriteRow;
     }),
   );
   // The citation's own stored value against its projection: a rewrite of the
@@ -773,50 +1078,83 @@ const projectCitationPage = async (
     sql.raw("citation.normalized_identifier_value"),
     sql.raw("projected.normalized_value"),
   );
-  await tx.execute(sql`
+  const storedCitationKeyUnchanged = sql`(NOT projected.write_citation_key OR COALESCE(
+    ${sameStoredCaseNumberKeySql(
+      sql.raw("citation.citation_key"),
+      sql.raw("projected.citation_key"),
+    )},
+    citation.citation_key IS NULL AND projected.citation_key IS NULL
+  ))`;
+  const writtenCitationKey = sql`CASE WHEN projected.write_citation_key
+    THEN projected.citation_key ELSE citation.citation_key END`;
+  const changes = executedRows(
+    await tx.execute(sql`
     WITH projected AS (
       SELECT * FROM jsonb_to_recordset(${projected}::text::jsonb) AS row(
-        id uuid, type varchar, normalized_value varchar
+        id uuid, type varchar, normalized_value varchar, citation_key varchar,
+          write_citation_key boolean, first_typing boolean
       )
     )
     UPDATE case_law_citations citation
     SET identifier_type = projected.type,
+        citation_key = ${writtenCitationKey},
         normalized_identifier_value = projected.normalized_value,
         resolution_status = CASE
           WHEN citation.identifier_type IS NULL
             AND projected.type = ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}
+            AND ${storedCitationKeyUnchanged}
             THEN citation.resolution_status
           WHEN citation.identifier_type = projected.type
             AND ${storedIdentityUnchanged}
+            AND ${storedCitationKeyUnchanged}
             THEN citation.resolution_status
           ELSE ${CITATION_RESOLUTION_STATUS.PENDING} END,
         resolution_rule_id = CASE
           WHEN citation.identifier_type IS NULL
             AND projected.type = ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}
+            AND ${storedCitationKeyUnchanged}
             THEN citation.resolution_rule_id
           WHEN citation.identifier_type = projected.type
             AND ${storedIdentityUnchanged}
+            AND ${storedCitationKeyUnchanged}
             THEN citation.resolution_rule_id
           ELSE NULL END,
         resolution_attempted_at = CASE
           WHEN citation.identifier_type IS NULL
             AND projected.type = ${DECISION_IDENTIFIER_TYPES.CASE_NUMBER}
+            AND ${storedCitationKeyUnchanged}
             THEN citation.resolution_attempted_at
           WHEN citation.identifier_type = projected.type
             AND ${storedIdentityUnchanged}
+            AND ${storedCitationKeyUnchanged}
             THEN citation.resolution_attempted_at
           ELSE NULL END
     FROM projected
     WHERE citation.id = projected.id
       AND (citation.identifier_type IS DISTINCT FROM projected.type
-        OR citation.normalized_identifier_value IS DISTINCT FROM projected.normalized_value)
-  `);
+        OR citation.normalized_identifier_value IS DISTINCT FROM projected.normalized_value
+        OR NOT ${storedCitationKeyUnchanged})
+    RETURNING projected.first_typing AS "firstTyping"
+  `),
+  );
+  let firstTyped = 0;
+  for (const change of changes) {
+    if (!isRecord(change) || typeof change["firstTyping"] !== "boolean") {
+      return panic("Citation typing update returned no classification");
+    }
+    firstTyped += change["firstTyping"] ? 1 : 0;
+  }
+  const repaired = changes.length - firstTyped;
   const citationsScanned = checkpoint.citationsScanned + rows.length;
   await tx.execute(sql`
     UPDATE case_law_decision_identifier_backfills
-    SET cursor_id = ${last.id}::uuid, citations_scanned = ${citationsScanned},
+    SET cursor_id = ${last.id}::uuid,
+        citation_cursor_decision_id = ${last.citingDecisionId}::uuid,
+        citations_scanned = ${citationsScanned},
+        repaired_count = repaired_count + ${repaired},
+        first_typed_citation_count = first_typed_citation_count + ${firstTyped},
         updated_at = clock_timestamp()
-    WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
+    WHERE version = ${version}
   `);
   return {
     phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS,
@@ -845,6 +1183,7 @@ const identifiersForStoredDecision = (
 const decisionMismatchCount = async (
   tx: Transaction,
   rows: readonly DecisionRow[],
+  version: BackfillVersion,
 ): Promise<number> => {
   if (rows.length === 0) {
     return 0;
@@ -865,6 +1204,15 @@ const decisionMismatchCount = async (
   );
   const storedByDecision = Map.groupBy(stored, ({ decisionId }) => decisionId);
   return rows.filter((row) => {
+    if (version === DECISION_IDENTIFIER_BACKFILL_VERSION) {
+      const { citationKey, docketFamilyKey } = decisionDocketColumns(row);
+      if (
+        row.storedCitationKey !== citationKey ||
+        row.storedDocketFamilyKey !== docketFamilyKey
+      ) {
+        return true;
+      }
+    }
     const identifiers = identifiersForStoredDecision(row);
     if (identifiers === null) {
       return true;
@@ -904,14 +1252,18 @@ const decisionMismatchCount = async (
   }).length;
 };
 
-const citationMismatchCount = (rows: readonly CitationRow[]): number =>
-  rows.filter((row) => {
+const citationMismatchCount = (rows: readonly CitationRow[]): number => {
+  const citationProjection = citationProjectionOfPage();
+  return rows.filter((row) => {
     const expected = citationProjection(row);
     return (
       row.identifierType !== expected.type ||
-      row.normalizedIdentifierValue !== expected.normalizedValue
+      row.normalizedIdentifierValue !== expected.normalizedValue ||
+      (expected.citationKey !== undefined &&
+        row.citationKey !== expected.citationKey)
     );
   }).length;
+};
 
 type RetryPageResult = {
   status: "retry";
@@ -923,23 +1275,54 @@ type VerificationPageResult =
   | { status: "progress"; progress: DecisionIdentifierBackfillPageProgress }
   | RetryPageResult;
 
+const completeBackfill = async (tx: Transaction, version: BackfillVersion) => {
+  // audit: skip — public case-law corpus backfill checkpoint; no workspace data
+  await tx.execute(sql`
+    UPDATE case_law_decision_identifier_backfills
+    SET phase = ${CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE},
+        cursor_id = NULL, citation_cursor_decision_id = NULL, completed_at = clock_timestamp(),
+        last_completed_repaired_count = repaired_count,
+        last_completed_first_typed_citation_count = first_typed_citation_count,
+        last_completed_at = clock_timestamp(),
+        verification_retry_count = 0,
+        verification_retry_after = NULL,
+        updated_at = clock_timestamp()
+    WHERE version = ${version}
+  `);
+  if (version === DECISION_IDENTIFIER_BACKFILL_VERSION) {
+    await tx.execute(sql`
+      UPDATE case_law_sources
+      SET decision_identifier_backfill_version = ${version}
+      WHERE adapter_key = ${IMPORT_SOURCE_KEYS.COURTLISTENER}
+        AND decision_identifier_backfill_version IS DISTINCT FROM ${version}
+    `);
+  }
+  return { status: "completed" } as const;
+};
+
 const verifyDecisionPage = async (
   tx: Transaction,
   checkpoint: RunningBackfillCheckpoint,
   batchSize: number,
-): Promise<VerificationPageResult> => {
-  // audit: skip — public case-law corpus backfill checkpoint; no workspace data
+): Promise<VerificationPageResult | { status: "completed" }> => {
+  const { version } = checkpoint;
   const rows = readDecisionRows(
-    await tx.execute(decisionRowsSql(checkpoint.cursorId, batchSize, false)),
+    await tx.execute(
+      decisionRowsSql({
+        cursorId: checkpoint.cursorId,
+        batchSize,
+        lock: false,
+        version,
+      }),
+    ),
   );
   const last = rows.at(-1);
   if (last === undefined) {
-    await tx.execute(sql`
-      UPDATE case_law_decision_identifier_backfills
-      SET phase = ${CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_CITATIONS},
-          cursor_id = NULL, updated_at = clock_timestamp()
-      WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
-    `);
+    await advanceDecisionIdentifierCheckpoint(tx, {
+      version,
+      cursorId: null,
+      phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_CITATIONS,
+    });
     return {
       status: "progress",
       progress: {
@@ -949,18 +1332,15 @@ const verifyDecisionPage = async (
       },
     };
   }
-  if ((await decisionMismatchCount(tx, rows)) > 0) {
+  if ((await decisionMismatchCount(tx, rows, version)) > 0) {
     const retry = await resetCheckpoint(tx, {
+      version,
       phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS,
       kind: "verification-retry",
     });
     return { status: "retry", ...retry };
   }
-  await tx.execute(sql`
-    UPDATE case_law_decision_identifier_backfills
-    SET cursor_id = ${last.id}::uuid, updated_at = clock_timestamp()
-    WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
-  `);
+  await advanceDecisionIdentifierCheckpoint(tx, { version, cursorId: last.id });
   return {
     status: "progress",
     progress: {
@@ -976,37 +1356,29 @@ const verifyCitationPage = async (
   checkpoint: RunningBackfillCheckpoint,
   batchSize: number,
 ): Promise<VerificationPageResult | { status: "completed" }> => {
-  // audit: skip — public case-law corpus backfill checkpoint; no workspace data
+  const { version } = checkpoint;
   const rows = readCitationRows(
-    await tx.execute(citationRowsSql(checkpoint.cursorId, batchSize, false)),
+    await tx.execute(
+      citationRowsSql({ ...checkpoint, batchSize, lock: false }),
+    ),
   );
   const last = rows.at(-1);
   if (last === undefined) {
-    await tx.execute(sql`
-      UPDATE case_law_decision_identifier_backfills
-      SET phase = ${CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE},
-          cursor_id = NULL, completed_at = clock_timestamp(),
-          last_completed_repaired_count = repaired_count,
-          last_completed_at = clock_timestamp(),
-          verification_retry_count = 0,
-          verification_retry_after = NULL,
-          updated_at = clock_timestamp()
-      WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
-    `);
-    return { status: "completed" };
+    return await completeBackfill(tx, version);
   }
   if (citationMismatchCount(rows) > 0) {
     const retry = await resetCheckpoint(tx, {
+      version,
       phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.CITATIONS,
       kind: "verification-retry",
     });
     return { status: "retry", ...retry };
   }
-  await tx.execute(sql`
-    UPDATE case_law_decision_identifier_backfills
-    SET cursor_id = ${last.id}::uuid, updated_at = clock_timestamp()
-    WHERE version = ${DECISION_IDENTIFIER_BACKFILL_VERSION}
-  `);
+  await advanceDecisionIdentifierCheckpoint(tx, {
+    version,
+    cursorId: last.id,
+    citationCursorDecisionId: last.citingDecisionId,
+  });
   return {
     status: "progress",
     progress: {
@@ -1026,10 +1398,11 @@ type BackfillPageResult =
 
 const runBackfillPage = async (
   rootDb: CaseLawRootHandle,
-  { batchSize, now, mode }: RunBackfillPageOptions,
+  { batchSize, now, mode, version }: RunBackfillPageOptions,
 ): Promise<BackfillPageResult> => {
-  const selected = await rootDb.transaction(
-    async (tx) => await loadCheckpoint(tx, "none"),
+  const selected = await withAggregateTransaction(
+    rootDb,
+    async (tx) => await loadCheckpoint(tx, "none", version),
   );
   if (selected === null) {
     return panic("Decision identifier backfill checkpoint is missing");
@@ -1044,7 +1417,7 @@ const runBackfillPage = async (
     | { status: "phase-changed" }
     | { status: "paused"; retryAfter: string }
   > => {
-    const checkpoint = await loadCheckpoint(tx, "for-update");
+    const checkpoint = await loadCheckpoint(tx, "for-update", version);
     if (checkpoint === null) {
       return panic("Decision identifier backfill checkpoint is missing");
     }
@@ -1136,6 +1509,7 @@ export type DecisionIdentifierReconciliationStep =
 
 /** Advance one bounded checkpoint page, or begin the next perpetual pass. */
 type ReconcileDecisionIdentifiersStepOptions = {
+  version?: BackfillVersion;
   now?: Date;
   batchSize?: number;
 };
@@ -1143,14 +1517,15 @@ type ReconcileDecisionIdentifiersStepOptions = {
 export const reconcileDecisionIdentifiersStep = async (
   rootDb: CaseLawRootHandle,
   {
+    version = DECISION_IDENTIFIER_RECONCILIATION_VERSION,
     now = new Date(),
     batchSize = DEFAULT_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE,
   }: ReconcileDecisionIdentifiersStepOptions = {},
 ): Promise<DecisionIdentifierReconciliationStep> => {
-  await ensureCheckpoint(rootDb);
+  await ensureCheckpoint(rootDb, version);
   const checkpoint = await withAggregateTransaction(
     rootDb,
-    async (tx) => await loadCheckpoint(tx, "none"),
+    async (tx) => await loadCheckpoint(tx, "none", version),
   );
   if (checkpoint === null) {
     return panic(
@@ -1160,6 +1535,9 @@ export const reconcileDecisionIdentifiersStep = async (
   if (
     checkpoint.phase === CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE
   ) {
+    if (version === DECISION_IDENTIFIER_BACKFILL_VERSION) {
+      return { status: "completed" };
+    }
     if (
       now.getTime() - new Date(checkpoint.completedAt).getTime() <
       DECISION_IDENTIFIER_RECONCILIATION_COOLDOWN_MS
@@ -1167,13 +1545,14 @@ export const reconcileDecisionIdentifiersStep = async (
       return { status: "cooldown", completedAt: checkpoint.completedAt };
     }
     await withAggregateTransaction(rootDb, async (tx) => {
-      const locked = await loadCheckpoint(tx, "for-update");
+      const locked = await loadCheckpoint(tx, "for-update", version);
       if (
         locked?.phase ===
           CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE &&
         locked.completedAt === checkpoint.completedAt
       ) {
         await resetCheckpoint(tx, {
+          version,
           phase: CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS,
           kind: "new-pass",
         });
@@ -1187,7 +1566,7 @@ export const reconcileDecisionIdentifiersStep = async (
       };
     }
     await withAggregateTransaction(rootDb, async (tx) => {
-      const locked = await loadCheckpoint(tx, "for-update");
+      const locked = await loadCheckpoint(tx, "for-update", version);
       if (locked === null) {
         return;
       }
@@ -1206,6 +1585,7 @@ export const reconcileDecisionIdentifiersStep = async (
         panic("Paused identifier checkpoint has an invalid phase");
       }
       await resetCheckpoint(tx, {
+        version,
         phase: locked.phase,
         kind: "verification-resume",
       });
@@ -1215,6 +1595,7 @@ export const reconcileDecisionIdentifiersStep = async (
     batchSize: normalizeBatchSize(batchSize),
     now,
     mode: "scheduled",
+    version,
   });
   switch (result.status) {
     case "completed":
@@ -1244,6 +1625,34 @@ export const reconcileDecisionIdentifiersStep = async (
   }
 };
 
+/** Spend the existing page budget on the one-shot US rekey before resuming the perpetual pass. */
+export const reconcileNextDecisionIdentifiersStep = async (
+  rootDb: CaseLawRootHandle,
+  {
+    now = new Date(),
+    batchSize,
+  }: Omit<ReconcileDecisionIdentifiersStepOptions, "version"> = {},
+): Promise<DecisionIdentifierReconciliationStep> => {
+  const checkpoint = await withAggregateTransaction(
+    rootDb,
+    async (tx) =>
+      await loadCheckpoint(tx, "none", DECISION_IDENTIFIER_BACKFILL_VERSION),
+  );
+  const retryAfter = checkpoint?.verificationRetryAfter ?? null;
+  const usRekeyDue =
+    checkpoint?.phase !==
+      CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE &&
+    (retryAfter === null ||
+      now.getTime() >= Temporal.Instant.from(retryAfter).epochMilliseconds);
+  return await reconcileDecisionIdentifiersStep(rootDb, {
+    ...(batchSize === undefined ? {} : { batchSize }),
+    now,
+    version: usRekeyDue
+      ? DECISION_IDENTIFIER_BACKFILL_VERSION
+      : DECISION_IDENTIFIER_RECONCILIATION_VERSION,
+  });
+};
+
 const normalizeBatchSize = (batchSize: number | undefined): number => {
   const normalized =
     batchSize ?? DEFAULT_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE;
@@ -1261,13 +1670,24 @@ const normalizeBatchSize = (batchSize: number | undefined): number => {
 
 const countPendingTypedCitations = async (
   rootDb: CaseLawRootHandle,
+  version: BackfillVersion,
 ): Promise<number> =>
-  await rootDb.transaction(async (tx) => {
+  await withAggregateTransaction(rootDb, async (tx) => {
     const row = executedRows(
       await tx.execute(sql`
-      SELECT count(*) AS count FROM case_law_citations
-      WHERE identifier_type IS NOT NULL
-        AND resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING}
+      SELECT count(*) AS count FROM case_law_citations citation
+      ${
+        version === DECISION_IDENTIFIER_BACKFILL_VERSION
+          ? sql`JOIN case_law_decisions decision ON decision.id = citation.citing_decision_id`
+          : sql``
+      }
+      WHERE citation.identifier_type IS NOT NULL
+        AND citation.resolution_status = ${CITATION_RESOLUTION_STATUS.PENDING}
+      ${
+        version === DECISION_IDENTIFIER_BACKFILL_VERSION
+          ? sql`AND ${courtListenerUsDecisionSql}`
+          : sql``
+      }
     `),
     ).at(0);
     return isRecord(row)
@@ -1280,13 +1700,13 @@ type ExactMismatchCounts = Pick<
   "decisionIdentifierMismatches" | "citationIdentifierMismatches"
 >;
 
-type CursorPage<T> = { cursor: string | null; value: T };
+type CursorPage<T, Cursor> = { cursor: Cursor | null; value: T };
 
-const cursorPages = <T>(
-  readPage: (cursor: string | null) => Promise<CursorPage<T>>,
+const cursorPages = <T, Cursor>(
+  readPage: (cursor: Cursor | null) => Promise<CursorPage<T, Cursor>>,
 ): AsyncIterable<T> => ({
   [Symbol.asyncIterator]: () => {
-    let cursor: string | null = null;
+    let cursor: Cursor | null = null;
     let exhausted = false;
     return {
       next: async () => {
@@ -1308,17 +1728,25 @@ const cursorPages = <T>(
 const countExactMismatches = async (
   rootDb: CaseLawRootHandle,
   batchSize: number,
+  version: BackfillVersion,
 ): Promise<ExactMismatchCounts> => {
   let decisionIdentifierMismatches = 0;
   const decisionPages = cursorPages(
-    async (cursor) =>
-      await rootDb.transaction(async (tx) => {
+    async (cursor: string | null) =>
+      await withAggregateTransaction(rootDb, async (tx) => {
         const rows = readDecisionRows(
-          await tx.execute(decisionRowsSql(cursor, batchSize, false)),
+          await tx.execute(
+            decisionRowsSql({
+              cursorId: cursor,
+              batchSize,
+              lock: false,
+              version,
+            }),
+          ),
         );
         return {
           cursor: rows.at(-1)?.id ?? null,
-          value: await decisionMismatchCount(tx, rows),
+          value: await decisionMismatchCount(tx, rows, version),
         };
       }),
   );
@@ -1328,13 +1756,29 @@ const countExactMismatches = async (
 
   let citationIdentifierMismatches = 0;
   const citationPages = cursorPages(
-    async (cursor) =>
-      await rootDb.transaction(async (tx) => {
+    async (cursor: CitationCursor | null) =>
+      await withAggregateTransaction(rootDb, async (tx) => {
         const rows = readCitationRows(
-          await tx.execute(citationRowsSql(cursor, batchSize, false)),
+          await tx.execute(
+            citationRowsSql({
+              cursorId: cursor?.cursorId ?? null,
+              citationCursorDecisionId:
+                cursor?.citationCursorDecisionId ?? null,
+              batchSize,
+              version,
+              lock: false,
+            }),
+          ),
         );
+        const last = rows.at(-1);
         return {
-          cursor: rows.at(-1)?.id ?? null,
+          cursor:
+            last === undefined
+              ? null
+              : {
+                  cursorId: last.id,
+                  citationCursorDecisionId: last.citingDecisionId,
+                },
           value: citationMismatchCount(rows),
         };
       }),
@@ -1348,33 +1792,62 @@ const countExactMismatches = async (
 export const verifyDecisionIdentifierBackfill = async (
   rootDb: CaseLawRootHandle,
   batchSize = DEFAULT_DECISION_IDENTIFIER_BACKFILL_BATCH_SIZE,
+  version: BackfillVersion = DECISION_IDENTIFIER_RECONCILIATION_VERSION,
 ): Promise<DecisionIdentifierBackfillVerification> => {
   const normalizedBatchSize = normalizeBatchSize(batchSize);
-  const checkpoint = await rootDb.transaction(
-    async (tx) => await loadCheckpoint(tx, "none"),
+  const { checkpoint, usSourceCompletion } = await withAggregateTransaction(
+    rootDb,
+    async (tx) => {
+      const current = await loadCheckpoint(tx, "none", version);
+      if (version !== DECISION_IDENTIFIER_BACKFILL_VERSION) {
+        return { checkpoint: current, usSourceCompletion: undefined };
+      }
+      const completed =
+        executedRows(
+          await tx.execute(sql`
+        SELECT 1 FROM case_law_sources
+        WHERE adapter_key = ${IMPORT_SOURCE_KEYS.COURTLISTENER}
+          AND decision_identifier_backfill_version = ${version}
+      `),
+        ).length > 0;
+      return {
+        checkpoint: current,
+        usSourceCompletion: {
+          source: IMPORT_SOURCE_KEYS.COURTLISTENER,
+          status: completed ? "done" : "pending",
+          decisionsScanned: current?.decisionsScanned ?? 0,
+          citationsScanned: current?.citationsScanned ?? 0,
+        } satisfies UsSourceCompletion,
+      };
+    },
   );
-  const exact = await countExactMismatches(rootDb, normalizedBatchSize);
+  const census = usSourceCompletion === undefined ? {} : { usSourceCompletion };
+  const exact = await countExactMismatches(
+    rootDb,
+    normalizedBatchSize,
+    version,
+  );
   const gaps = {
     ...exact,
-    pendingTypedCitations: await countPendingTypedCitations(rootDb),
+    pendingTypedCitations: await countPendingTypedCitations(rootDb, version),
   };
   if (checkpoint === null) {
-    return { status: "backfill-required", checkpoint: null, gaps };
+    return { status: "backfill-required", checkpoint: null, gaps, ...census };
   }
   if (
     checkpoint.phase !== CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE
   ) {
-    return { status: "backfill-running", checkpoint, gaps };
+    return { status: "backfill-running", checkpoint, gaps, ...census };
   }
   if (
     gaps.decisionIdentifierMismatches > 0 ||
     gaps.citationIdentifierMismatches > 0
   ) {
-    return { status: "backfill-required", checkpoint, gaps };
+    return { status: "backfill-required", checkpoint, gaps, ...census };
   }
   return gaps.pendingTypedCitations === 0
-    ? { status: "ready-for-cutover", checkpoint, gaps }
-    : { status: "awaiting-resolution-drain", checkpoint, gaps };
+    ? { status: "ready-for-cutover", checkpoint, gaps, ...census }
+    : { status: "awaiting-resolution-drain", checkpoint, gaps, ...census };
 };
 
 const restartCompletedBackfill = async (
@@ -1388,8 +1861,9 @@ const restartCompletedBackfill = async (
   if (expected === null) {
     return;
   }
+  const { version } = expected;
   await rootDb.transaction(async (tx) => {
-    const checkpoint = await loadCheckpoint(tx, "for-update");
+    const checkpoint = await loadCheckpoint(tx, "for-update", version);
     if (
       checkpoint?.phase !==
         CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.COMPLETE ||
@@ -1398,6 +1872,7 @@ const restartCompletedBackfill = async (
       return;
     }
     await resetCheckpoint(tx, {
+      version,
       phase:
         verification.gaps.decisionIdentifierMismatches > 0
           ? CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.DECISIONS
@@ -1425,11 +1900,13 @@ type BackfillIteration =
 const advanceBackfill = async (
   rootDb: CaseLawRootHandle,
   batchSize: number,
+  version: BackfillVersion,
 ): Promise<BackfillIteration> => {
   const result = await runBackfillPage(rootDb, {
     batchSize,
     now: new Date(),
     mode: "operator",
+    version,
   });
   if (result.status === "progress" || result.status === "phase-changed") {
     return result;
@@ -1442,6 +1919,7 @@ const advanceBackfill = async (
   const verification = await verifyDecisionIdentifierBackfill(
     rootDb,
     batchSize,
+    version,
   );
   if (
     verification.status === "ready-for-cutover" ||
@@ -1455,11 +1933,12 @@ const advanceBackfill = async (
 const backfillIterations = (
   rootDb: CaseLawRootHandle,
   batchSize: number,
+  version: BackfillVersion,
 ): AsyncIterable<BackfillIteration> => ({
   [Symbol.asyncIterator]: () => ({
     next: async () => ({
       done: false,
-      value: await advanceBackfill(rootDb, batchSize),
+      value: await advanceBackfill(rootDb, batchSize, version),
     }),
   }),
 });
@@ -1467,21 +1946,22 @@ const backfillIterations = (
 export const runDecisionIdentifierBackfill = async (
   rootDb: CaseLawRootHandle,
   {
+    version = DECISION_IDENTIFIER_RECONCILIATION_VERSION,
     batchSize: requestedBatchSize,
     onProgress,
   }: DecisionIdentifierBackfillOptions = {},
 ): Promise<DecisionIdentifierBackfillResult> => {
   const batchSize = normalizeBatchSize(requestedBatchSize);
-  await ensureCheckpoint(rootDb);
+  await ensureCheckpoint(rootDb, version);
   const checkpoint = await rootDb.transaction(
-    async (tx) => await loadCheckpoint(tx, "none"),
+    async (tx) => await loadCheckpoint(tx, "none", version),
   );
   if (checkpoint === null) {
     return panic("Decision identifier backfill checkpoint was not created");
   }
   let retryCount = 0;
   let phaseChangeCount = 0;
-  for await (const result of backfillIterations(rootDb, batchSize)) {
+  for await (const result of backfillIterations(rootDb, batchSize, version)) {
     switch (result.status) {
       case "progress":
         phaseChangeCount = 0;

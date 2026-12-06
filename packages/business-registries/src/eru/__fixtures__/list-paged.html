@@ -1,0 +1,80 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="cs" lang="cs">
+<head>
+	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+	<title>Eru - vyhledávač licencí</title>
+</head>
+<body>
+<div id="main">
+	<div id="content">
+		<h1>
+		Přehled údajů o licencích udělených ERÚ
+		</h1>
+		<p>
+			Tento výpis má pouze informativní charakter. <!-- a comment with <a href="./detail.php?lic-id=999999999">markup</a> --><p>
+<p>Poslední aktualizace dat proběhla 30.11.2026 11:35:37</p><form action="/index.php?action=filter&amp;" name="filterFrm" method="post">
+<div><table style="text-align:left; width:100%" border="0" cellpadding="3" cellspacing="0"><tr class="filterHeader"><th  colspan="8">Filtr subjektů</th></tr>
+<tr id="filterRow1" class="filterOddRow"><td id="filterCellHeadingLicId">Číslo licence:</td><td id="filterCellLicId"><input type="text" name="LicId" value="" size="10" /></td><td id="filterCellHeadingGroupId">Předmět podnikání:</td><td id="filterCellGroupId"><select name="GroupId" class="GroupId">
+<option value="__ANY__">&lt;Libovolný&gt;</option>
+<option value="11">výroba elektřiny</option>
+<option value="12">distribuce elektřiny</option>
+<option value="31">výroba tepelné energie</option>
+</select>
+</td><td id="filterCellHeadingSelAdProcStatusId">Stav žádosti:</td><td id="filterCellSelAdProcStatusId"><select name="SelAdProcStatusId" class="SelAdProcStatusId">
+<option value="__ANY__">&lt;Libovolný&gt;</option>
+<option value="Udělená licence">Udělená licence</option>
+<option value="Zaniklá licence">Zaniklá licence</option>
+</select>
+</td><td id="filterCell_apply" style="text-align: right;"><input type="submit" name="_apply" value="Filtrovat" /></td></tr>
+<tr id="filterRow2" class="filterEvenRow"><td id="filterCellHeadingSubjName">Název subjektu:</td><td id="filterCellSubjName"><input type="text" name="SubjName" value="Teplo*" size="10" /></td><td id="filterCellHeadingSubjRegNum">IČO:</td><td id="filterCellSubjRegNum"><input type="text" name="SubjRegNum" value="" size="10" /></td><td id="filterCellHeadingSubjCity">Obec:</td><td id="filterCellSubjCity"><input type="text" name="SubjCity" value="" size="10" /></td><td id="filterCell_clear" style="text-align: right;"><input type="submit" name="_clear" value="Zrušit filtr" /></td></tr>
+</td></tr><tr class="filterHeader"><td  colspan="7">Filtr TEZ</td></tr>
+<tr id="filterRow4" class="filterEvenRow"><td id="filterCellHeadingTezStreet">Ulice:</td><td id="filterCellTezStreet"><input type="text" name="TezStreet" value="" size="10" /></td></tr>
+<tr id="filterRow5" class="filterOddRow"><td id="filterCellHeadingTezCity">Obec:</td><td id="filterCellTezCity"><input type="text" name="TezCity" value="" size="10" /></td><td id="filterCellHeadingTezCadaster">Katastrální území:</td><td id="filterCellTezCadaster"  colspan="5"><input type="text" name="TezCadaster" value="" size="10" /><input type="radio" name="TezCadasterType" class="TezCadasterType" id="TezCadasterType1" value="CadasterId" checked="checked"/><label for="TezCadasterType1">Kód</label><input type="radio" name="TezCadasterType" class="TezCadasterType" id="TezCadasterType2" value="CadasterName"/><label for="TezCadasterType2">Název</label></td></tr>
+<tr id="filterRow6" class="filterEvenRow"><td id="filterCellHeadingTotalOutputElecFrom">Celkový výkon elektrický od:</td><td id="filterCellTotalOutputElecFrom"  colspan="7"><input type="text" name="TotalOutputElecFrom" value="" size="12" /> do: <input type="text" name="TotalOutputElecTo" value="" size="12" /> [MW]</td></tr>
+<tr id="filterRow7" class="filterOddRow"><td id="filterCellHeadingTotalOutputThermFrom">Celkový výkon tepelný od:</td><td id="filterCellTotalOutputThermFrom"  colspan="7"><input type="text" name="TotalOutputThermFrom" value="" size="12" /> do: <input type="text" name="TotalOutputThermTo" value="" size="12" /> [MW]</td></tr>
+<tr id="filterRow13" class="filterOddRow"><td id="filterCellHeadingOutputType">Výkon provozovny:</td><td id="filterCellOutputType"  colspan="7"><select name="OutputType" class="OutputType">
+<option value="IFNULL(OutputSteam,0)+IFNULL(Output115Over,0)+IFNULL(Output115Under,0)+IFNULL(OutputCombined,0)" selected="selected">Celkový instalovaný tepelný výkon</option>
+<option value="OutputSteam">Tepelný výkon parní</option>
+</select>
+</td></tr>
+</table></div>
+</form>
+<div><table style="text-align:left; width:100%" border="0" cellpadding="3" cellspacing="0">
+<tr class="indexHeader"><th class="LicIdLink" ><a href="?action=filter&amp;_order=$LicId">Číslo lic.</a></th><th class="SubjName" ><a href="/index.php?action=filter&amp;_order=$SubjName">Název subjektu</a></th><th class="SubjCity" ><a href="/index.php?action=filter&amp;_order=$SubjCity">Obec</a></th><th class="SubjCountyId" ><a href="/index.php?action=filter&amp;_order=$SubjCountyId">Okres</a></th><th class="SubjStateId" ><a href="/index.php?action=filter&amp;_order=$SubjStateId">Kraj</a></th><th class="AdProcStatusId" ><a href="/index.php?action=filter&amp;_order=$AdProcStatusId">Stav žádosti</a></th></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900001&amp;sequence=1&amp;total=1">319900001</a></td><td>Teplo Podlesí 1 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900002&amp;sequence=1&amp;total=1">319900002</a></td><td>Teplo Podlesí 2 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900003&amp;sequence=1&amp;total=1">319900003</a></td><td>Teplo Podlesí 3 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900004&amp;sequence=1&amp;total=1">319900004</a></td><td>Teplo Podlesí 4 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900005&amp;sequence=1&amp;total=1">319900005</a></td><td>Teplo Podlesí 5 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900006&amp;sequence=1&amp;total=1">319900006</a></td><td>Teplo Podlesí 6 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900007&amp;sequence=1&amp;total=1">319900007</a></td><td>Teplo Podlesí 7 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900008&amp;sequence=1&amp;total=1">319900008</a></td><td>Teplo Podlesí 8 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900009&amp;sequence=1&amp;total=1">319900009</a></td><td>Teplo Podlesí 9 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900010&amp;sequence=1&amp;total=1">319900010</a></td><td>Teplo Podlesí 10 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900011&amp;sequence=1&amp;total=1">319900011</a></td><td>Teplo Podlesí 11 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900012&amp;sequence=1&amp;total=1">319900012</a></td><td>Teplo Podlesí 12 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900013&amp;sequence=1&amp;total=1">319900013</a></td><td>Teplo Podlesí 13 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900014&amp;sequence=1&amp;total=1">319900014</a></td><td>Teplo Podlesí 14 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900015&amp;sequence=1&amp;total=1">319900015</a></td><td>Teplo Podlesí 15 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900016&amp;sequence=1&amp;total=1">319900016</a></td><td>Teplo Podlesí 16 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900017&amp;sequence=1&amp;total=1">319900017</a></td><td>Teplo Podlesí 17 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900018&amp;sequence=1&amp;total=1">319900018</a></td><td>Teplo Podlesí 18 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900019&amp;sequence=1&amp;total=1">319900019</a></td><td>Teplo Podlesí 19 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900020&amp;sequence=1&amp;total=1">319900020</a></td><td>Teplo Podlesí 20 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900021&amp;sequence=1&amp;total=1">319900021</a></td><td>Teplo Podlesí 21 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900022&amp;sequence=1&amp;total=1">319900022</a></td><td>Teplo Podlesí 22 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900023&amp;sequence=1&amp;total=1">319900023</a></td><td>Teplo Podlesí 23 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900024&amp;sequence=1&amp;total=1">319900024</a></td><td>Teplo Podlesí 24 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900025&amp;sequence=1&amp;total=1">319900025</a></td><td>Teplo Podlesí 25 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900026&amp;sequence=1&amp;total=1">319900026</a></td><td>Teplo Podlesí 26 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900027&amp;sequence=1&amp;total=1">319900027</a></td><td>Teplo Podlesí 27 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900028&amp;sequence=1&amp;total=1">319900028</a></td><td>Teplo Podlesí 28 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexOddRow"><td><a href="./detail.php?lic-id=319900029&amp;sequence=1&amp;total=1">319900029</a></td><td>Teplo Podlesí 29 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr  class="indexEvenRow"><td><a href="./detail.php?lic-id=319900030&amp;sequence=1&amp;total=1">319900030</a></td><td>Teplo Podlesí 30 s.r.o.</td><td>Lhotice</td><td>Lhotice-město</td><td>Podlesný</td><td align="right">Udělená licence</td></tr>
+<tr><td colspan="100"><table width="100%" class="autoreferencespager" cellspacing="0" cellpadding="0" ><tr><td width="40%" align="left">Zobrazeno 1 až 30 z celkem 43 záznamů</td><td align="center"></td><td align="right"><b>1</b>&nbsp;<a class="pager-link" href="/index.php?roff=30">2</a>&nbsp;<a class="pager-next" href="/index.php?roff=30">&gt;&gt;</a></td></tr>
+</table></td></tr>
+</table></div>
+<br/><br/>		</div>
+	</div>
+</body>
+</html>

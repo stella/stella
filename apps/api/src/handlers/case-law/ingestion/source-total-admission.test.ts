@@ -25,8 +25,8 @@ test("one cycle admits at most one long-read unit even when three units fit its 
     expect(remainingCycleMs(deadline)).toBe(
       2 * SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS,
     );
-    expect(await admit({ deadline })).toBe("held");
-    expect(await admit({ deadline })).toBe("held");
+    expect(await admit({ deadline })).toBe("out_of_time");
+    expect(await admit({ deadline })).toBe("out_of_time");
     expect(remainingCycleMs(deadline)).toBe(
       2 * SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS,
     );
@@ -77,7 +77,6 @@ test("an absent, exhausted or aborted cycle cannot read load or admit housekeepi
     const aborted = new AbortController();
     aborted.abort();
     for (const deadline of [
-      undefined,
       {
         expiresAt: SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS - 1,
         signal: new AbortController().signal,
@@ -87,7 +86,7 @@ test("an absent, exhausted or aborted cycle cannot read load or admit housekeepi
         signal: aborted.signal,
       },
     ]) {
-      expect(await admit({ deadline })).toBe("held");
+      expect(await admit({ deadline })).toBe("out_of_time");
     }
     expect(reads).toBe(0);
   } finally {
@@ -116,7 +115,7 @@ test.each(["abort", "elapsed"] as const)(
           return { kind: "normal", signals: [] };
         },
       });
-      expect(await admit({ deadline })).toBe("held");
+      expect(await admit({ deadline })).toBe("out_of_time");
       expect(remainingCycleMs(deadline)).toBe(
         condition === "abort"
           ? SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS + 5000
@@ -148,7 +147,10 @@ test("concurrent admissions cannot reserve the same remaining operation budget",
     const second = admit({ deadline });
     expect(reads).toBe(2);
     release.resolve(undefined);
-    expect(await Promise.all([first, second])).toEqual(["granted", "held"]);
+    expect(await Promise.all([first, second])).toEqual([
+      "granted",
+      "out_of_time",
+    ]);
     expect(remainingCycleMs(deadline)).toBe(
       2 * SOURCE_STORED_TOTAL_OPERATION_BUDGET_MS,
     );
@@ -189,7 +191,7 @@ test("start revalidation spends one reservation and rejects a later stop verdict
         return { kind: stopped ? "stop" : "normal", signals: [] };
       },
     });
-    expect(await admit({ deadline, phase: "start" })).toBe("held");
+    expect(await admit({ deadline, phase: "start" })).toBe("out_of_time");
     expect(reads).toBe(0);
     expect(await admit({ deadline })).toBe("granted");
     expect(remainingCycleMs(deadline)).toBe(5000);
@@ -223,8 +225,57 @@ for (const ending of ["elapsed", "aborted"] as const) {
       } else {
         abort.abort();
       }
-      expect(await admit({ deadline, phase: "start" })).toBe("held");
+      expect(await admit({ deadline, phase: "start" })).toBe("out_of_time");
       expect(reads).toBe(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+}
+
+for (const kind of ["stop", "unknown"] as const) {
+  test(`a ${kind} verdict read after the cycle's time ran short is out of time`, async () => {
+    const clock = spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const deadline = {
+        expiresAt: 135_000,
+        signal: new AbortController().signal,
+      };
+      // The read itself spends six seconds: 129 are left, under the 130 a
+      // count needs.
+      const admit = createSourceStoredTotalAdmission({
+        readVerdict: async () => {
+          clock.mockReturnValue(6000);
+          return { kind, signals: [] };
+        },
+      });
+      expect(await admit({ deadline })).toBe("out_of_time");
+      expect(remainingCycleMs(deadline)).toBe(129_000);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test(`a ${kind} verdict read past the end of a granted cycle is out of time at its start`, async () => {
+    const clock = spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const deadline = {
+        expiresAt: 135_000,
+        signal: new AbortController().signal,
+      };
+      let starting = false;
+      const admit = createSourceStoredTotalAdmission({
+        readVerdict: async () => {
+          if (!starting) {
+            return { kind: "normal", signals: [] };
+          }
+          clock.mockReturnValue(5001);
+          return { kind, signals: [] };
+        },
+      });
+      expect(await admit({ deadline })).toBe("granted");
+      starting = true;
+      expect(await admit({ deadline, phase: "start" })).toBe("out_of_time");
     } finally {
       clock.mockRestore();
     }

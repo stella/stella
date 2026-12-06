@@ -7,6 +7,10 @@ import { CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE } from "@stll/api-contract/chat-
 import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
 
 import type { ApiError } from "@/state/api-request";
+import {
+  type SharedChatRefusal,
+  sharedChatRefusalOf,
+} from "@/state/chat-thread-shares";
 
 /** The files one message may carry, as the server and the web composer allow. */
 export const CHAT_FILES_PER_MESSAGE = 5;
@@ -199,7 +203,8 @@ export type SendRefusal =
   | "failed"
   | "file-refused"
   | "file-not-anonymizable"
-  | "local-run-not-anonymizable";
+  | "local-run-not-anonymizable"
+  | SharedChatRefusal;
 
 /**
  * How a draft's text goes: as the thread sends it (anonymized once the thread
@@ -252,6 +257,10 @@ export const sendRefusal = (
   error: ApiError,
   withFiles: boolean,
 ): SendRefusal => {
+  const shared = sharedChatRefusalOf(error);
+  if (shared !== null) {
+    return shared;
+  }
   const status = error._tag === "ApiRequestError" ? error.status : undefined;
   if (
     error._tag === "ApiRequestError" &&

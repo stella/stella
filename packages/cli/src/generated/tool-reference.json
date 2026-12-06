@@ -65,7 +65,7 @@
   {
     "access": "read",
     "command": ["case-law", "coverage"],
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slice memberships may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "name": "case_law_coverage",
     "title": "Read case-law coverage"
   },
@@ -988,6 +988,24 @@
   },
   {
     "access": "read",
+    "command": [
+      "capability",
+      "contacts",
+      "business-registries-filings-deliveries-create"
+    ],
+    "description": "Fetch one Czech Collection of Deeds filing's original attachment as an expiring file delivery. Pass a filing id listed by contacts.business-registries.filings.list; a filing with several attachments answers attachment_required with the choices in attachments. Read more text with read_file_delivery_text; file it into a matter by passing downloadUrl to save_document.",
+    "name": "capability:contacts.business-registries.filings.deliveries.create",
+    "title": "contacts.business-registries.filings.deliveries.create"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "contacts", "business-registries-filings-list"],
+    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in query, optionally filtered by filing type and year; continue with cursor and the same filters. Fetch a listed filing's original file with contacts.business-registries.filings.deliveries.create.",
+    "name": "capability:contacts.business-registries.filings.list",
+    "title": "contacts.business-registries.filings.list"
+  },
+  {
+    "access": "read",
     "command": ["capability", "contacts", "business-registries-lookup"],
     "description": "Look up a company in a public business register. Pass a canonical identifier (company/registration number, VAT number) for an exact match, or a company name to search where the register supports it.",
     "name": "capability:contacts.business-registries.lookup",
@@ -1304,7 +1322,7 @@
   {
     "access": "write",
     "command": ["capability", "entities", "placements-suggest"],
-    "description": "Propose a folder placement and a tidied file name for up to 100 documents of a matter, given the folders that already exist plus an optional locale and free-text instructions. Returns one suggestion per file (folder path, suggested name, detected date, document type) and the empty folders it suggests removing. Suggestions only: nothing is moved, renamed, or deleted, so apply what you want with entities.move and entities.rename. With suggestMatter it also proposes a matter name and the client's name and type, read from the documents, for turning a personal matter into a client matter. Per-document summaries are generated and cached where missing, and the call consumes AI usage.",
+    "description": "Propose a folder placement and a tidied file name for up to 100 documents of a matter, given the folders that already exist plus an optional locale and free-text instructions. Returns one suggestion per file (folder path, suggested name, detected date, document type) and the empty folders it suggests removing. Suggestions only: nothing is moved, renamed, or deleted, so apply what you want with entities.move and entities.rename. With suggestMatter it also proposes a matter name and the client's name and type, read from the documents, for turning a personal matter into a client matter. It requests a description, as the caller, of each eligible file that lacks one (each description one metered AI action) and waits briefly for them; coverage says which files were judged by name alone.",
     "name": "capability:entities.placements.suggest",
     "title": "entities.placements.suggest"
   },

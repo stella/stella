@@ -16,6 +16,8 @@ import type { McpCredentialType } from "@/api/mcp/session";
 
 export const SERVER_ANALYTICS_EVENTS = {
   aiGeneration: "$ai_generation",
+  aiGenerationAttemptFailed: "ai_generation_attempt_failed",
+  aiGenerationCancelled: "ai_generation_cancelled",
   aiGenerationCompleted: "ai_generation_completed",
   aiGenerationFailed: "ai_generation_failed",
   exception: "$exception",
@@ -65,16 +67,21 @@ type AIModelTelemetryProperties = {
   region?: string;
 };
 
-type AIGenerationCompletedProperties = AIModelTelemetryProperties &
+type AIGenerationCompletedProperties = Partial<AIModelTelemetryProperties> &
   SafeAIAnalyticsMetadata & {
-    input_tokens_bucket: TokenBucket;
+    /** The sends the request took, the answering one included. */
+    attempts: number;
+    feature: string;
     latency_bucket: LatencyBucket;
-    output_tokens_bucket: TokenBucket;
     tool_count_bucket: CountBucket;
-    total_tokens_bucket: TokenBucket;
+    // The token buckets are absent when the provider reported no usage.
+    input_tokens_bucket?: TokenBucket;
+    output_tokens_bucket?: TokenBucket;
+    total_tokens_bucket?: TokenBucket;
   };
 
-type AIGenerationFailedProperties = SafeAIAnalyticsMetadata & {
+/** One failure of a model request or of one of its sends. */
+export type AIGenerationFailureProperties = SafeAIAnalyticsMetadata & {
   error_message?: string;
   error_message_kind?: "non_standard";
   error_type: string;
@@ -93,6 +100,41 @@ type AIGenerationFailedProperties = SafeAIAnalyticsMetadata & {
   model_key_source?: ModelKeySource;
   provider?: string;
   region?: string;
+};
+
+/**
+ * Where a request's failure was recorded: by the model run whose send ended
+ * the request, which knows how many sends it took, or outside any run (a
+ * refusal before the first send, a caller's own catch).
+ */
+export type AIGenerationFailureOrigin =
+  | { failure_origin: "model_run"; attempts: number }
+  | { failure_origin: "outside_run" };
+
+/** A request that failed: one event per request, never per send. */
+type AIGenerationFailedProperties = AIGenerationFailureProperties &
+  AIGenerationFailureOrigin;
+
+/**
+ * A request its caller cancelled (the run's abort signal fired) before it
+ * answered or failed: not a failure, but still the request's one terminal
+ * record.
+ */
+type AIGenerationCancelledProperties = SafeAIAnalyticsMetadata & {
+  /** The sends the request took, the cancelled one included. */
+  attempts: number;
+  feature: string;
+  latency_bucket: LatencyBucket;
+  model?: string;
+  model_key_source?: ModelKeySource;
+  provider?: string;
+  region?: string;
+};
+
+/** A send that failed and was sent again; its request goes on. */
+type AIGenerationAttemptFailedProperties = AIGenerationFailureProperties & {
+  /** The failed send's position in its request, from 1. */
+  attempt: number;
 };
 
 /**
@@ -187,6 +229,14 @@ export type ServerAnalyticsCaptureParams = ServerAnalyticsCaptureBase &
     | {
         event: typeof SERVER_ANALYTICS_EVENTS.aiGeneration;
         properties: DebugAIProperties;
+      }
+    | {
+        event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationAttemptFailed;
+        properties: AIGenerationAttemptFailedProperties;
+      }
+    | {
+        event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationCancelled;
+        properties: AIGenerationCancelledProperties;
       }
     | {
         event: typeof SERVER_ANALYTICS_EVENTS.aiGenerationCompleted;

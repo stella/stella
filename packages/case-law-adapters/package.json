@@ -71,9 +71,33 @@
       "types": "./src/calendar-day-slice-walk.ts",
       "import": "./src/calendar-day-slice-walk.ts"
     },
+    "./cz-nss-document-identity": {
+      "types": "./src/cz-nss-document-identity.ts",
+      "import": "./src/cz-nss-document-identity.ts"
+    },
+    "./cz-nss-documents": {
+      "types": "./src/cz-nss-documents.ts",
+      "import": "./src/cz-nss-documents.ts"
+    },
+    "./cz-nss-publisher-metadata": {
+      "types": "./src/cz-nss-publisher-metadata.ts",
+      "import": "./src/cz-nss-publisher-metadata.ts"
+    },
+    "./cz-nss.metadata-urls": {
+      "types": "./src/cz-nss.metadata-urls.ts",
+      "import": "./src/cz-nss.metadata-urls.ts"
+    },
+    "./cz-uohs.metadata-urls": {
+      "types": "./src/cz-uohs.metadata-urls.ts",
+      "import": "./src/cz-uohs.metadata-urls.ts"
+    },
     "./document-parse-failure": {
       "types": "./src/document-parse-failure.ts",
       "import": "./src/document-parse-failure.ts"
+    },
+    "./eu-ecj.metadata-urls": {
+      "types": "./src/eu-ecj.metadata-urls.ts",
+      "import": "./src/eu-ecj.metadata-urls.ts"
     },
     "./item-build": {
       "types": "./src/item-build.ts",
@@ -98,6 +122,14 @@
     "./pl-courts.metadata-urls": {
       "types": "./src/pl-courts.metadata-urls.ts",
       "import": "./src/pl-courts.metadata-urls.ts"
+    },
+    "./pl-kio-attribute-budget": {
+      "types": "./src/pl-kio-attribute-budget.ts",
+      "import": "./src/pl-kio-attribute-budget.ts"
+    },
+    "./pl-kio-response-budget": {
+      "types": "./src/pl-kio-response-budget.ts",
+      "import": "./src/pl-kio-response-budget.ts"
     },
     "./pl-kis": {
       "types": "./src/pl-kis.ts",
@@ -151,6 +183,10 @@
       "types": "./src/pl-uodo.ts",
       "import": "./src/pl-uodo.ts"
     },
+    "./pl-uokik.metadata-urls": {
+      "types": "./src/pl-uokik.metadata-urls.ts",
+      "import": "./src/pl-uokik.metadata-urls.ts"
+    },
     "./publisher-gate-fixture-state": {
       "types": "./src/publisher-gate-fixture-state.ts",
       "import": "./src/publisher-gate-fixture-state.ts"
@@ -183,6 +219,10 @@
       "types": "./src/retry.ts",
       "import": "./src/retry.ts"
     },
+    "./sk-courts.metadata-urls": {
+      "types": "./src/sk-courts.metadata-urls.ts",
+      "import": "./src/sk-courts.metadata-urls.ts"
+    },
     "./utils": {
       "types": "./src/utils.ts",
       "import": "./src/utils.ts"
@@ -211,7 +251,7 @@
     "@stll/text-normalize": "workspace:*",
     "@stll/time": "0.4.3",
     "better-result": "catalog:",
-    "hyparquet": "^1.33.1",
+    "hyparquet": "^1.33.2",
     "valibot": "catalog:"
   },
   "devDependencies": {

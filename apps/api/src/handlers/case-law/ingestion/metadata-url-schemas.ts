@@ -4,10 +4,15 @@
 // parser-output-unchanged: Registers the NSS publisher-reference URL schema; other adapters retain their own schemas.
 // parser-output-unchanged: the ÚOHS adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 import { AT_RIS_HEADNOTE_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/at-courts.metadata-urls";
+import { CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-nss.metadata-urls";
+import { CZ_UOHS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-uohs.metadata-urls";
+import { EU_ECJ_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/eu-ecj.metadata-urls";
 import { PL_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-courts.metadata-urls";
 import { PL_KIS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-kis.metadata-urls";
 import { PL_NSA_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-nsa.metadata-urls";
 import { PL_TK_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-tk.metadata-urls";
+import { PL_UOKIK_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-uokik.metadata-urls";
+import { SK_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/sk-courts.metadata-urls";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
@@ -15,11 +20,6 @@ import {
   type ImportSourceKey,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
-import { CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/cz-nss.metadata-urls";
-import { CZ_UOHS_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs.metadata-urls";
-import { EU_ECJ_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj.metadata-urls";
-import { PL_UOKIK_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik.metadata-urls";
-import { SK_COURTS_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/sk-courts.metadata-urls";
 import { CZ_NS_COLLECTION_METADATA_URL_SCHEMA } from "@/api/lib/legal-search/cz-ns-collection-entry";
 
 const DOCUMENT_SUPPLEMENTS_METADATA_URL_SCHEMA = {
@@ -56,6 +56,7 @@ export const METADATA_URL_SCHEMAS = {
   [ADAPTER_KEYS.AT_BKS]: AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,
   [ADAPTER_KEYS.AT_FINDOK]: undefined,
   [ADAPTER_KEYS.EU_ECJ]: EU_ECJ_METADATA_URL_SCHEMA,
+  [ADAPTER_KEYS.COE_ECHR]: undefined,
   [ADAPTER_KEYS.HU_BHGY]: undefined,
   [ADAPTER_KEYS.UK_FCL]: undefined,
   [ADAPTER_KEYS.PL_KIS]: PL_KIS_METADATA_URL_SCHEMA,

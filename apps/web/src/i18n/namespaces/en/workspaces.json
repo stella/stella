@@ -855,6 +855,7 @@
       "instructionsEmpty": "No custom instructions",
       "instructionsPlaceholder": "e.g. Use English folder names, group by counterparty, prefix dates with year.",
       "instructionsTitle": "AI instructions",
+      "nameOnly": "{count, plural, one {# file judged by name only} other {# files judged by name only}}",
       "newClientHint": "A new contact is created when you apply.",
       "newMatterFromDocuments": "New matter from documents",
       "noChangesToApply": "There are no files or folders to organize.",

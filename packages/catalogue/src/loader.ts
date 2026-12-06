@@ -57,6 +57,7 @@ export const TOGGLEABLE_NATIVE_TOOL_BACKEND_SLUGS = [
   "companies-house",
   "denue",
   "edgar",
+  "eru",
   "gcis",
   "infosoud",
   "krs",

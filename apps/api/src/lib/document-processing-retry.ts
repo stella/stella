@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 
@@ -32,6 +32,8 @@ type ClaimDocumentProcessingAttemptOptions = {
   runId: SafeId<"documentProcessingRun">;
   claimToken: string;
   now: Date;
+  /** The kinds the claiming worker takes; a run of any other kind stays queued. */
+  kinds: readonly (typeof documentProcessingRuns.$inferSelect)["kind"][];
 };
 
 export const DOCUMENT_PROCESSING_RETRY_TRANSITIONS = defineTransitions(
@@ -122,6 +124,7 @@ export const claimDocumentProcessingAttempt = async ({
   runId,
   claimToken,
   now,
+  kinds,
 }: ClaimDocumentProcessingAttemptOptions) => {
   const tx = database;
   const contexts = await tx
@@ -142,6 +145,7 @@ export const claimDocumentProcessingAttempt = async ({
     where:
       and(
         eq(documentProcessingRuns.status, "queued"),
+        inArray(documentProcessingRuns.kind, kinds),
         lt(
           documentProcessingRuns.attemptCount,
           DOCUMENT_PROCESSING_MAX_ATTEMPTS,
@@ -287,6 +291,84 @@ export const failDocumentProcessingAttempt = async ({
         return panic("Unknown document processing transition outcome");
     }
     return { attemptCount: owned.attemptCount, retryScheduled };
+  });
+
+/**
+ * Return a claimed run to `queued` until `until`, without using the attempt
+ * its claim counted: a run its action allowance refused for an exhausted
+ * period has not tried yet, and retries once the period resets.
+ */
+export const deferDocumentProcessingAttempt = async ({
+  database,
+  runId,
+  claimToken,
+  errorCode,
+  now,
+  until,
+}: {
+  database: { transaction: ScopedDb };
+  runId: SafeId<"documentProcessingRun">;
+  claimToken: string;
+  errorCode: string;
+  now: Date;
+  until: Date;
+}): Promise<boolean> =>
+  await withAggregateTransaction(database, async (tx) => {
+    const contexts = await tx
+      .select({ workspaceId: documentProcessingRuns.workspaceId })
+      .from(documentProcessingRuns)
+      .where(eq(documentProcessingRuns.id, runId))
+      .limit(1);
+    const context = contexts.at(0);
+    if (!context) {
+      return false;
+    }
+    const locked = await withAggregateRowQuery({
+      tx,
+      aggregate: "processingClaim",
+      id: { id: runId, workspaceId: context.workspaceId },
+      mode: "update",
+      select: (queryTx) => queryTx.select().from(documentProcessingRuns),
+      where:
+        and(
+          eq(documentProcessingRuns.status, "running"),
+          eq(documentProcessingRuns.claimedBy, claimToken),
+        ) ?? panic("Missing document processing deferral predicate"),
+    });
+    const owned = locked.rows.at(0);
+    if (!owned) {
+      return false;
+    }
+    const changed = await transition({
+      tx,
+      spec: DOCUMENT_PROCESSING_RETRY_TRANSITIONS,
+      id: runId,
+      options: {
+        from: ["running"],
+        to: "queued",
+        set: {
+          attemptCount: Math.max(0, owned.attemptCount - 1),
+          claimedAt: null,
+          claimedBy: null,
+          errorAt: now,
+          errorCode,
+          errorMessage: null,
+          nextAttemptAt: until,
+          nextDeliveryAt: null,
+          updatedAt: now,
+        },
+      },
+      recordTransitionAuditEvent: async () => await Promise.resolve(),
+    });
+    switch (changed.type) {
+      case "stale":
+        return false;
+      case "transitioned":
+        return true;
+      default:
+        changed satisfies never;
+        return panic("Unknown document processing transition outcome");
+    }
   });
 
 /** Periodic reconciliation remains bounded while sleeping through future retries. */

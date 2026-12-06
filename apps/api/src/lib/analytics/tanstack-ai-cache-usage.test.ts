@@ -1,5 +1,5 @@
 import type { ConverseStreamOutput } from "@aws-sdk/client-bedrock-runtime";
-import { type AnyTextAdapter, EventType, type StreamChunk } from "@tanstack/ai";
+import { EventType } from "@tanstack/ai";
 import { createAnthropicChat } from "@tanstack/ai-anthropic";
 import { BedrockConverseTextAdapter } from "@tanstack/ai-bedrock";
 import { afterEach, expect, test } from "bun:test";
@@ -12,12 +12,9 @@ import {
 } from "@/api/lib/observability/request-metrics";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { computeRawUsageMicroUnits } from "@/api/lib/usage/unit-model";
+import { openTestSend } from "@/api/tests/helpers/provider-send";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
-import {
-  SERVER_ANALYTICS_EVENTS,
-  type ServerAnalytics,
-} from "./server-analytics";
 import { createTanStackAIAnalyticsCallbacks } from "./tanstack-ai";
 
 const ANTHROPIC_MODEL = "claude-sonnet-4-6";
@@ -118,7 +115,6 @@ const recordedMetering = (
   const insertedRows: unknown[] = [];
   const ledgerKeys = new Set<string>();
   const metricLines: string[] = [];
-  const events: Parameters<ServerAnalytics["capture"]>[0][] = [];
   setMetricLineSinkForTesting((line) => {
     metricLines.push(line);
   });
@@ -165,9 +161,7 @@ const recordedMetering = (
     modelTier: MANAGED_MODEL_TIER.standard,
     dataClass: "public_corpus",
     analytics: {
-      capture: (event) => {
-        events.push(event);
-      },
+      capture: () => undefined,
       flush: async () => undefined,
       identifyOrganizationGroup: () => undefined,
     },
@@ -183,7 +177,7 @@ const recordedMetering = (
       workspaceId,
     },
   }).forModel({ provider, modelId, keySource: "byok" });
-  return { callbacks, insertedRows, metricLines, ledgerKeys, events };
+  return { callbacks, insertedRows, metricLines };
 };
 
 test.each(["anthropic", "bedrock"] as const)(
@@ -204,7 +198,7 @@ test.each(["anthropic", "bedrock"] as const)(
       threadId: `cache-usage-${provider}`,
       adapter,
       messages: [{ role: "user", content: "Reply." }],
-      middleware: [callbacks.middleware],
+      middleware: [callbacks.middlewareFor(openTestSend().attempt)],
     })) {
       if (chunk.type === EventType.RUN_ERROR) {
         errors.push(chunk);
@@ -233,106 +227,3 @@ test.each(["anthropic", "bedrock"] as const)(
     ]);
   },
 );
-
-test("SDK retries meter each reported provider call even when the iteration stays the same", async () => {
-  const { callbacks, insertedRows, metricLines, ledgerKeys, events } =
-    recordedMetering("openai", "gpt-5.4-mini");
-  const reported = { promptTokens: 24, completionTokens: 2, totalTokens: 26 };
-  const iterations: number[] = [];
-  const terminals: string[] = [];
-  let calls = 0;
-  const adapter = {
-    kind: "text",
-    name: "retried-usage",
-    model: "gpt-5.4-mini",
-    "~types": {
-      providerOptions: {},
-      inputModalities: ["text"],
-      messageMetadataByModality: {},
-      toolCapabilities: [],
-      toolCallMetadata: {},
-      systemPromptMetadata: undefined,
-    },
-    async *chatStream({ runId, threadId }) {
-      calls += 1;
-      const identity = {
-        runId: runId ?? "retry-run",
-        threadId,
-      };
-      yield { type: EventType.RUN_STARTED, ...identity } satisfies StreamChunk;
-      if (calls === 1) {
-        yield {
-          type: EventType.RUN_ERROR,
-          message: "Rate limited after reporting usage.",
-          code: "rate_limit",
-          retryAfterMs: 0,
-          usage: reported,
-        } satisfies StreamChunk;
-        return;
-      }
-      yield {
-        type: EventType.RUN_FINISHED,
-        ...identity,
-        finishReason: "stop",
-        usage: reported,
-      } satisfies StreamChunk;
-    },
-    structuredOutput: () => {
-      throw new Error("This run streams");
-    },
-  } satisfies AnyTextAdapter;
-  const errors: unknown[] = [];
-  for await (const chunk of streamChatChunks({
-    threadId: "retry-usage-thread",
-    adapter,
-    retry: { maxRetries: 1 },
-    messages: [{ role: "user", content: "Reply." }],
-    middleware: [
-      callbacks.middleware,
-      {
-        onUsage: (ctx) => {
-          iterations.push(ctx.iteration);
-        },
-        onChunk: (_ctx, observedChunk) => {
-          if (
-            observedChunk.type === EventType.RUN_ERROR ||
-            observedChunk.type === EventType.RUN_FINISHED
-          ) {
-            terminals.push(observedChunk.type);
-          }
-        },
-      },
-    ],
-  })) {
-    if (chunk.type === EventType.RUN_ERROR) {
-      errors.push(chunk);
-    }
-  }
-  expect(errors).toEqual([]);
-  expect(calls).toBe(2);
-  expect(ledgerKeys.size).toBe(2);
-  expect(iterations).toEqual([0, 0]);
-  // The SDK consumes the retryable error before onChunk; only its usage and
-  // the eventual successful terminal reach these middleware callbacks.
-  expect(terminals).toEqual([EventType.RUN_FINISHED]);
-  const generations = events.filter(
-    (event) => event.event === SERVER_ANALYTICS_EVENTS.aiGeneration,
-  );
-  expect(generations).toHaveLength(2);
-  expect(generations.at(-1)?.properties).toMatchObject({
-    $ai_input_tokens: reported.promptTokens,
-    $ai_output_tokens: reported.completionTokens,
-  });
-  expect(generations.at(-1)?.properties).not.toHaveProperty("$ai_is_error");
-  expect(insertedRows).toHaveLength(2);
-  for (const row of insertedRows) {
-    expect(row).toMatchObject({
-      rawUsageMicroUnits: computeRawUsageMicroUnits({
-        modelId: adapter.model,
-        uncachedInputTokens: reported.promptTokens,
-        outputTokens: reported.completionTokens,
-      }),
-    });
-  }
-  expect(metricLines).toHaveLength(2);
-});

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
@@ -365,6 +365,123 @@ test("twenty hanging Bun commands become recorded timeout failures", async () =>
   expect(result.attempts).toBe(20);
   expect(result.passed).toBe(0);
   expect(result.output.match(/Probe attempt timed out\./gu)).toHaveLength(20);
+});
+
+// A launcher whose work runs in a child, as `bun <package-bin>` runs a
+// linter. The child keeps a FIFO open for writing, and `cat` on its read end
+// exits only once every writer has exited.
+const withDescendant = async (
+  launcher: string,
+  probe: (command: string[], cwd: string) => Promise<void>,
+) => {
+  const directory = mkdtempSync(path.join(tmpdir(), "dated-waiver-group-"));
+  const fifo = path.join(directory, "descendant");
+  expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
+  const descendantGone = Bun.spawn(["cat", fifo], { stdout: "ignore" });
+  try {
+    await probe(
+      ["sh", "-c", `exec 3>"$0"; sleep 600 & ${launcher}`, fifo],
+      directory,
+    );
+    expect(await descendantGone.exited).toBe(0);
+  } finally {
+    descendantGone.kill();
+    rmSync(directory, { recursive: true, force: true });
+  }
+};
+
+test("a timed-out probe ends every process it started, not only its launcher", async () => {
+  await withDescendant("wait", async (command, cwd) => {
+    const result = await executeProbeCommand({
+      command,
+      timeoutMs: 1000,
+      cwd,
+      env: { PATH: process.env["PATH"] },
+      secrets: [],
+    });
+    expect(result.passed).toBe(false);
+    expect(result.output).toContain("Probe attempt timed out.");
+  });
+});
+
+test("a finished probe leaves no descendant holding its output open", async () => {
+  await withDescendant("exit 0", async (command, cwd) => {
+    const result = await executeProbeCommand({
+      command,
+      timeoutMs: PROBE_PHASE_BUDGET_MS,
+      cwd,
+      env: { PATH: process.env["PATH"] },
+      secrets: [],
+    });
+    expect(result).toEqual({ passed: true, output: "\n" });
+  });
+});
+
+// Runs the signal fixture and stops it while its "stopped" probe is active.
+// With `escape`, that probe first leaves a descendant outside its process
+// group holding the probe's output open; the helper ends it afterwards. The
+// fixture's probe timeout outlasts any test timeout, so a run that waits for
+// that descendant's output instead of ending on the signal fails the test.
+const stopHealingDuringProbe = async ({ escape }: { escape: boolean }) => {
+  const directory = mkdtempSync(path.join(tmpdir(), "dated-waiver-signal-"));
+  const log = path.join(directory, "probes");
+  const ready = path.join(directory, "ready");
+  const escapedPid = path.join(directory, "escaped-pid");
+  expect(Bun.spawnSync(["mkfifo", ready]).exitCode).toBe(0);
+  // `cat` exits once the active probe has written to the FIFO.
+  const running = Bun.spawn(["cat", ready], { stdout: "pipe" });
+  const run = Bun.spawn(
+    [
+      process.execPath,
+      path.join(import.meta.dir, "dated-waiver-healing-signal.fixture.ts"),
+      log,
+      ready,
+      ...(escape ? [escapedPid] : []),
+    ],
+    { stdout: "ignore", stderr: "pipe" },
+  );
+  try {
+    expect(await new Response(running.stdout).text()).toBe("running\n");
+    run.kill("SIGTERM");
+    expect(await run.exited).toBe(128 + 15);
+    expect(await new Response(run.stderr).text()).toContain(
+      "Dated waiver healing stopped on a signal; no report was written.",
+    );
+    // The failed probe before the signal was recorded and probed past; the
+    // waiver after it never ran.
+    expect(readFileSync(log, "utf-8")).toBe("failing\nstopped\n");
+  } finally {
+    run.kill("SIGKILL");
+    running.kill();
+    const escaped = Bun.file(escapedPid);
+    if (await escaped.exists()) {
+      process.kill(Number(await escaped.text()), "SIGKILL");
+    }
+    rmSync(directory, { recursive: true, force: true });
+  }
+};
+
+test("a stop signal during a probe ends the healing run once the probe settles, while a plain failure does not", async () => {
+  await stopHealingDuringProbe({ escape: false });
+});
+
+test("a stop signal ends the healing run when its probe exits, even if an escaped descendant holds the probe's output", async () => {
+  await stopHealingDuringProbe({ escape: true });
+});
+
+test("after a normal exit, output an escaped descendant writes later is still collected", async () => {
+  const result = await executeProbeCommand({
+    command: [
+      process.execPath,
+      "-e",
+      'Bun.spawn(["sh", "-c", "sleep 0.5; echo late"], { detached: true, stdout: "inherit", stderr: "inherit" }).unref();',
+    ],
+    timeoutMs: PROBE_PHASE_BUDGET_MS,
+    cwd: import.meta.dir,
+    env: { PATH: process.env["PATH"] },
+    secrets: [],
+  });
+  expect(result).toEqual({ passed: true, output: "late\n\n" });
 });
 
 test("expiry lapses without probing, removal, renewal or duplicate fix creation", async () => {
@@ -2103,6 +2220,7 @@ test("the job boundary emits every aggregate failure without private causes", as
   expect(completed.status).toBe("failed");
   switch (completed.status) {
     case "complete":
+    case "interrupted":
       throw new TypeError("Expected failed boundary");
     case "failed":
       break;

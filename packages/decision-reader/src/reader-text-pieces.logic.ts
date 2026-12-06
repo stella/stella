@@ -14,6 +14,8 @@ import {
   type TextField,
 } from "@stll/api-contract/case-law-text-field";
 import {
+  buildFulltextParagraphBlocks,
+  isFulltextParagraphIdentity,
   readerAnchorPiecesOf,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
@@ -25,9 +27,11 @@ import {
 } from "@stll/legal-ast/document-ast";
 import type {
   Block,
+  DocumentAst,
   ParagraphBlock,
   PublisherSummaryRole,
 } from "@stll/legal-ast/document-ast";
+import { buildDocumentAstSearchPieces } from "@stll/legal-ast/document-search-pieces";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 /** What the projection reads of a decision, as the read route serves it. */
@@ -43,6 +47,70 @@ export type EditorialSupplementBlock = {
   start: number;
   text: string;
   type: "heading" | "paragraph";
+};
+
+export type AnchoredEditorialSupplementBlock = EditorialSupplementBlock & {
+  id: string;
+  anchorId: string;
+};
+
+const SUPPLEMENT_PIECE_IDS = {
+  legalSentence: "supplement-legal-sentence",
+  abstract: "supplement-abstract",
+  summary: "supplement-summary",
+} as const;
+/** An internal decision to retain the established reader output. */
+export type SupplementDiagnostic = {
+  type: "withheld";
+  reason: "reservedHostIdentity" | "identityCollision";
+} | null;
+
+export const isReservedDecisionIdentity = (value: string): boolean =>
+  isFulltextParagraphIdentity(value) ||
+  Object.values(SUPPLEMENT_PIECE_IDS).some((pieceId) => {
+    const prefix = `${pieceId}:`;
+    return (
+      value.startsWith(prefix) &&
+      /^(?:0|[1-9]\d*)$/u.test(value.slice(prefix.length))
+    );
+  });
+
+/** Container and selectable derived anchors share the actual render generator. */
+export const renderedDecisionIdentities = (blocks: readonly Block[]) => ({
+  ids: blocks.map(({ id }) => id),
+  searchIds: buildDocumentAstSearchPieces(blocks).map(({ id }) => id),
+  anchors: blocks.flatMap((block) => {
+    const pieces = readerAnchorPiecesOf(block).map(({ anchorId }) => anchorId);
+    // Inline pieces describe the container itself. Table cells are separate
+    // rendered owners, including when a container has that same anchor.
+    return block.type === "table"
+      ? [block.anchorId, ...pieces]
+      : [block.anchorId];
+  }),
+});
+
+/** This guard can only withhold an addition; it never changes an existing identity. */
+export const decisionSupplementDiagnostic = (
+  host: readonly Block[],
+  merged: readonly Block[],
+): SupplementDiagnostic => {
+  const original = renderedDecisionIdentities(host);
+  if (
+    [...original.ids, ...original.anchors, ...original.searchIds].some(
+      isReservedDecisionIdentity,
+    )
+  ) {
+    return { type: "withheld", reason: "reservedHostIdentity" };
+  }
+  const completed = renderedDecisionIdentities(merged);
+  if (
+    new Set(completed.ids).size !== completed.ids.length ||
+    new Set(completed.anchors).size !== completed.anchors.length ||
+    new Set(completed.searchIds).size !== completed.searchIds.length
+  ) {
+    return { type: "withheld", reason: "identityCollision" };
+  }
+  return null;
 };
 
 const EDITORIAL_BLOCK_BOUNDARY_RE =
@@ -136,9 +204,14 @@ export const editorialSupplementBlocks = (
 };
 
 /** Search-piece ids for publisher text the reader renders from a field. */
-const SUPPLEMENT_LEGAL_SENTENCE_ID = "supplement-legal-sentence";
-const SUPPLEMENT_ABSTRACT_ID = "supplement-abstract";
-const SUPPLEMENT_SUMMARY_ID = "supplement-summary";
+const anchoredEditorialSupplementBlocks = (
+  pieceId: string,
+  text: string,
+): AnchoredEditorialSupplementBlock[] =>
+  editorialSupplementBlocks(text).map((block) => {
+    const anchorId = supplementBlockAnchorId(pieceId, block.start);
+    return { ...block, id: anchorId, anchorId };
+  });
 
 /** The two named sections the reader opens a decision with. */
 type TopMatterSection = "abstract" | "legalSentence";
@@ -170,7 +243,12 @@ const rolesForSection = (
 /** Where a section's text comes from: the document itself, or a field. */
 export type TopMatterSource =
   | { type: "blocks"; blocks: ParagraphBlock[] }
-  | { type: "text"; pieceId: string; text: string };
+  | {
+      type: "text";
+      pieceId: string;
+      text: string;
+      blocks: AnchoredEditorialSupplementBlock[];
+    };
 
 export type DecisionTopMatter = {
   abstract: TopMatterSource | null;
@@ -220,7 +298,14 @@ const textSource = (
   field: TextField,
 ): TopMatterSource | null => {
   const text = decisionTextFieldText(field);
-  return text === null ? null : { pieceId, text, type: "text" };
+  return text === null
+    ? null
+    : {
+        pieceId,
+        text,
+        type: "text",
+        blocks: anchoredEditorialSupplementBlocks(pieceId, text),
+      };
 };
 
 const firstAvailable = (
@@ -248,15 +333,18 @@ export const decisionTopMatter = ({
   const legalSentence = firstAvailable([
     blockSource(paragraphsWithRole(blocks, rolesForSection("legalSentence"))),
     textSource(
-      SUPPLEMENT_LEGAL_SENTENCE_ID,
+      SUPPLEMENT_PIECE_IDS.legalSentence,
       textFields[DECISION_TEXT_FIELD.LEGAL_SENTENCE],
     ),
-    textSource(SUPPLEMENT_SUMMARY_ID, textFields[DECISION_TEXT_FIELD.SUMMARY]),
+    textSource(
+      SUPPLEMENT_PIECE_IDS.summary,
+      textFields[DECISION_TEXT_FIELD.SUMMARY],
+    ),
   ]);
   const abstract = firstAvailable([
     blockSource(paragraphsWithRole(blocks, rolesForSection("abstract"))),
     textSource(
-      SUPPLEMENT_ABSTRACT_ID,
+      SUPPLEMENT_PIECE_IDS.abstract,
       textFields[DECISION_TEXT_FIELD.ABSTRACT],
     ),
   ]);
@@ -272,6 +360,147 @@ export const decisionTopMatter = ({
   }
 
   return { abstract, legalSentence, liftedBlockIds };
+};
+
+/** One body projection for the detail response and the rendered reader. */
+export const decisionBodyContent = ({
+  ast,
+  caseNumberType,
+  fulltext,
+  textFields,
+}: {
+  ast: DocumentAst | null;
+  caseNumberType: DecisionPrimaryReferenceType;
+  fulltext: string | null;
+  textFields: ReadDecisionTextFields;
+}) => {
+  const visibleBlocks = visibleDecisionBlocks(ast, caseNumberType);
+  const topMatter = decisionTopMatter({ blocks: visibleBlocks, textFields });
+  const bodyBlocks = visibleBlocks.filter(
+    (block) => !topMatter.liftedBlockIds.has(block.id),
+  );
+  return decisionBodyWithFulltext(
+    {
+      ast,
+      visibleBlocks,
+      topMatter,
+      bodyBlocks,
+      reservedBlocks: ast?.blocks ?? [],
+    },
+    fulltext,
+  );
+};
+
+const generatedFieldBlocks = (topMatter: DecisionTopMatter): ParagraphBlock[] =>
+  [topMatter.legalSentence, topMatter.abstract].flatMap((source) =>
+    source?.type === "text"
+      ? source.blocks.map((block) => ({
+          id: block.id,
+          anchorId: block.anchorId,
+          type: "paragraph" as const,
+          plainText: block.text,
+          inlines: [{ type: "text" as const, text: block.text }],
+        }))
+      : [],
+  );
+
+const paragraphTextOf = (block: Block): string[] =>
+  block.type === "paragraph"
+    ? [block.plainText.replace(/\s+/gu, " ").trim()]
+    : [];
+
+/** Add plaintext only when its complete rendered identity set is disjoint. */
+export const decisionBodyWithFulltext = (
+  projection: {
+    ast: DocumentAst | null;
+    visibleBlocks: Block[];
+    topMatter: DecisionTopMatter;
+    bodyBlocks: Block[];
+    reservedBlocks: Block[];
+  },
+  fulltext: string | null,
+  additionalRead = false,
+) => {
+  const fulltextBlocks = fulltext ? buildFulltextParagraphBlocks(fulltext) : [];
+  const baselineContent = (() => {
+    if (projection.bodyBlocks.length > 0) {
+      return { type: "ast" as const };
+    }
+    if (!additionalRead && projection.visibleBlocks.length === 0 && fulltext) {
+      return { type: "fulltext" as const, text: fulltext };
+    }
+    return { type: "absent" as const };
+  })();
+  const baseline = {
+    ...projection,
+    content: baselineContent,
+    fulltextBlocks: baselineContent.type === "fulltext" ? fulltextBlocks : [],
+    supplementDiagnostic: null,
+  };
+  // MAIN already draws plaintext when no structured block is visible.
+  if (baselineContent.type !== "absent" || !fulltext) {
+    return baseline;
+  }
+  const fields = generatedFieldBlocks(projection.topMatter);
+  // Plaintext that only repeats text the top matter or a host block already
+  // shows adds no judgment text, so it must not become the body.
+  const shownText = new Set(
+    [...fields, ...projection.reservedBlocks].flatMap(paragraphTextOf),
+  );
+  if (
+    fulltextBlocks.length > 0 &&
+    fulltextBlocks.every((block) =>
+      paragraphTextOf(block).every((text) => shownText.has(text)),
+    )
+  ) {
+    return baseline;
+  }
+  const diagnostic = decisionSupplementDiagnostic(projection.reservedBlocks, [
+    ...fields,
+    ...projection.reservedBlocks,
+    ...fulltextBlocks,
+  ]);
+  if (diagnostic !== null) {
+    return { ...baseline, supplementDiagnostic: diagnostic };
+  }
+  return {
+    ...projection,
+    content: { type: "fulltext" as const, text: fulltext },
+    fulltextBlocks,
+    supplementDiagnostic: null,
+  };
+};
+
+/** Actual field and block output for a proposed merged body. */
+export const decisionRenderedBlocks = (
+  projection: ReturnType<typeof decisionBodyContent>,
+): Block[] => [
+  ...generatedFieldBlocks(projection.topMatter),
+  ...projection.reservedBlocks,
+  ...projection.fulltextBlocks,
+];
+
+/** Every AST or plaintext block drawn below the reader's field supplements. */
+export const decisionDrawnBlocks = ({
+  topMatter,
+  bodyBlocks,
+  content,
+  fulltextBlocks,
+}: ReturnType<typeof decisionBodyContent>): Block[] => {
+  const body = (() => {
+    switch (content.type) {
+      case "ast":
+        return bodyBlocks;
+      case "fulltext":
+        return fulltextBlocks;
+      case "absent":
+        return [];
+      default:
+        content satisfies never;
+        return panic(`Unhandled decision body: ${String(content)}`);
+    }
+  })();
+  return [...topMatterBlocks(topMatter), ...body];
 };
 
 /** The anchor a block of publisher field text is drawn and marked under. */
@@ -292,26 +521,27 @@ export const decisionReaderTextPieces = (
   decision: ReaderTextDecision,
 ): ReaderTextPiece[] => {
   const ast = parseDocumentAst(decision.documentAst);
-  const topMatter = decisionTopMatter({
-    blocks: visibleDecisionBlocks(ast, decision.caseNumberType),
+  const projection = decisionBodyContent({
+    ast,
+    caseNumberType: decision.caseNumberType,
+    fulltext: decision.fulltext,
     textFields: decision.textFields,
   });
+  const { topMatter } = projection;
   const supplements = [topMatter.legalSentence, topMatter.abstract].flatMap(
     (source) =>
       source?.type === "text"
-        ? editorialSupplementBlocks(source.text).map((block) => ({
-            anchorId: supplementBlockAnchorId(source.pieceId, block.start),
+        ? source.blocks.map((block) => ({
+            anchorId: block.anchorId,
             text: block.text,
           }))
         : [],
   );
   return [
     ...supplements,
-    ...visibleDecisionBlocks(
-      ast,
-      decision.caseNumberType,
-      decision.fulltext,
-    ).flatMap(readerAnchorPiecesOf),
+    // Existing saved selections use the publisher's original block order.
+    ...projection.visibleBlocks.flatMap(readerAnchorPiecesOf),
+    ...projection.fulltextBlocks.flatMap(readerAnchorPiecesOf),
   ];
 };
 

@@ -644,10 +644,10 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["global:WebSocket", "global:fetch"],
   },
   {
-    path: "apps/web/src/boot-prefetch.ts",
+    path: "apps/web/src/boot/session-read-init.js",
     class: "operator-configured-infrastructure",
     reason:
-      "Prefetches authentication state from the configured API with the boot cancellation policy.",
+      "Sends the session read from an inline document script to the configured API, bounded by the auth request budget.",
     transports: ["global:fetch"],
   },
   {
@@ -1178,6 +1178,14 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
   {
     path: "apps/api/src/handlers/contacts/business-registries/check.ts",
     reason: "Direct route boundary for registry checks.",
+  },
+  {
+    path: "apps/api/src/handlers/contacts/business-registries/filings/deliveries/create.ts",
+    reason: "Direct route boundary for Czech register filing downloads.",
+  },
+  {
+    path: "apps/api/src/handlers/contacts/business-registries/filings/list.ts",
+    reason: "Direct route boundary for Czech register filings.",
   },
   {
     path: "apps/api/src/handlers/contacts/business-registries/lookup.ts",

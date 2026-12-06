@@ -1,0 +1,6 @@
+{
+  "add-column": "authority_term is an integer column with the constant default 0 and NOT NULL; PostgreSQL stores a constant default in the catalog, so no folio_collab_rooms row is rewritten or scanned. The ACCESS EXCLUSIVE lock is held only for the catalog change, under 1s lock_timeout and 5s statement_timeout.",
+  "create-table-references": "The room foreign key is installed with the new empty folio_collab_room_records table, so no existing row is validated; the SHARE ROW EXCLUSIVE lock on folio_collab_rooms is bounded by 1s lock_timeout and 5s statement_timeout.",
+  "row-level-security": "ENABLE and FORCE RLS change only metadata on the new empty folio_collab_room_records table before application traffic uses it, under 1s lock_timeout and 5s statement_timeout.",
+  "create-policy": "The owner and workspace select policies are catalog-only additions to the new empty folio_collab_room_records table, under 1s lock_timeout and 5s statement_timeout."
+}

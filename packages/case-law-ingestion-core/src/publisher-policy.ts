@@ -1,3 +1,5 @@
+// parser-output-unchanged: Publisher reservations honor the stored cooldown without changing accepted payloads.
+// parser-output-unchanged: The HUDOC adapter alone uses the new publisher gate.
 // parser-output-unchanged: Gate error classification moves to the ingestion core without changing response bytes.
 // parser-output-unchanged: Gate operation failures keep their existing disposition without changing read payloads.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -85,6 +87,7 @@ export const ADAPTER_PUBLISHER_GATES = {
   [ADAPTER_KEYS.AT_BKS]: "ris-bka",
   [ADAPTER_KEYS.AT_FINDOK]: "findok-bmf",
   [ADAPTER_KEYS.EU_ECJ]: "cellar-eu",
+  [ADAPTER_KEYS.COE_ECHR]: "hudoc-echr",
   [ADAPTER_KEYS.HU_BHGY]: "birosag-hu",
   [ADAPTER_KEYS.UK_FCL]: "fcl-uk",
   [ADAPTER_KEYS.PL_KIS]: "eureka-mf",
@@ -94,6 +97,14 @@ export const ADAPTER_PUBLISHER_GATES = {
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: "nsoud-sbirka-cz",
   [ADAPTER_KEYS.CZ_ISIR]: "isir-justice-cz",
 } as const satisfies Record<AdapterKey, PublisherGateId>;
+
+const CHECKED_CASE_LAW_GATES = new Set<PublisherGateId>([
+  "nsud-sk",
+  "nssud-sk",
+  ...Object.values(ADAPTER_PUBLISHER_GATES).filter(
+    (gateId) => gateId !== ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.CZ_US],
+  ),
+]);
 
 /** The hosts an adapter's publisher serves from. */
 export const publisherHosts = (adapterKey: AdapterKey): readonly string[] =>
@@ -151,9 +162,7 @@ const createPublisherGateSlotAtInterval = ({
       key: gateId,
       publisherCode: gateId,
       publisher,
-      ...(gateId === "cellar-eu" || gateId === "uzp-pl"
-        ? { cooldown: "shared" as const }
-        : {}),
+      ...(CHECKED_CASE_LAW_GATES.has(gateId) ? { cooldown: "shared" } : {}),
     },
     dependencies,
   );

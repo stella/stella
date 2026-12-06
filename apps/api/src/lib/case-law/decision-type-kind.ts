@@ -8,6 +8,8 @@ import {
   type DecisionTypeKind,
   isDecisionTypeKind,
 } from "@stll/api-contract/case-law-decision-types";
+import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import inventory from "@/api/lib/case-law/decision-type-inventory.json" with { type: "json" };
 import {
@@ -191,9 +193,27 @@ export const STATED_DECISION_TYPE_KINDS = {
   unknown: DECISION_TYPE_KIND_OTHER,
 } as const;
 
+export const HUDOC_DECISION_TYPE_JURISDICTION =
+  ADAPTER_MANIFESTS[ADAPTER_KEYS.COE_ECHR].country;
+
+// These spellings classify stored HUDOC rows. Requests for them stay literal.
+export const HUDOC_STATED_DECISION_TYPE_KINDS = {
+  arrêt: "judgment",
+  décision: "decision",
+} as const;
+
 const KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> = new Map(
   Object.entries(STATED_DECISION_TYPE_KINDS),
 );
+const HUDOC_KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> = new Map([
+  ...KIND_BY_KEY,
+  ...Object.entries(HUDOC_STATED_DECISION_TYPE_KINDS),
+]);
+
+const kindByKeyFor = (country: string | undefined) =>
+  country === HUDOC_DECISION_TYPE_JURISDICTION
+    ? HUDOC_KIND_BY_KEY
+    : KIND_BY_KEY;
 
 /** The separator a publisher joins several forms of one decision with. */
 const JOINED_TYPES_SEPARATOR = ",";
@@ -217,12 +237,16 @@ export type DecisionTypeReading =
  * facet bucket's count stays the number of rows its filter returns, and a
  * decision stating two forms does not say which one it is.
  */
-export const readDecisionType = (stated: string): DecisionTypeReading => {
+export const readDecisionType = (
+  stated: string,
+  country?: string,
+): DecisionTypeReading => {
+  const kindByKey = kindByKeyFor(country);
   const key = decisionTypeKey(stated);
   if (key === undefined) {
     return { type: "unmapped" };
   }
-  const whole = KIND_BY_KEY.get(key);
+  const whole = kindByKey.get(key);
   if (whole !== undefined) {
     return { type: "mapped", kind: whole };
   }
@@ -239,7 +263,7 @@ export const readDecisionType = (stated: string): DecisionTypeReading => {
         const partKey = decisionTypeKey(part);
         return partKey === undefined ? [] : [partKey];
       })
-      .map((partKey) => KIND_BY_KEY.get(partKey) ?? DECISION_TYPE_KIND_OTHER),
+      .map((partKey) => kindByKey.get(partKey) ?? DECISION_TYPE_KIND_OTHER),
   );
   const [only] = kinds;
   return {
@@ -253,8 +277,11 @@ export const readDecisionType = (stated: string): DecisionTypeReading => {
  * Whether a stored type names a form the table does not know, including one
  * part of a joined list (`new-form,usn.`), so an audit lists it for mapping.
  */
-export const hasUnmappedDecisionType = (stated: string): boolean => {
-  const reading = readDecisionType(stated);
+export const hasUnmappedDecisionType = (
+  stated: string,
+  country?: string,
+): boolean => {
+  const reading = readDecisionType(stated, country);
   if (reading.type !== "joined") {
     return reading.type === "unmapped";
   }
@@ -262,18 +289,19 @@ export const hasUnmappedDecisionType = (stated: string): boolean => {
     .split(JOINED_TYPES_SEPARATOR)
     .some((part) => {
       const partKey = decisionTypeKey(part);
-      return partKey !== undefined && !KIND_BY_KEY.has(partKey);
+      return partKey !== undefined && !kindByKeyFor(country).has(partKey);
     });
 };
 
 /** The canonical kind a stored decision type states; `other` when none. */
 export const decisionTypeKind = (
   stated: string | null | undefined,
+  country?: string,
 ): DecisionTypeKind => {
   if (stated === null || stated === undefined) {
     return DECISION_TYPE_KIND_OTHER;
   }
-  const reading = readDecisionType(stated);
+  const reading = readDecisionType(stated, country);
   switch (reading.type) {
     case "mapped":
     case "joined":
@@ -290,33 +318,37 @@ export const decisionTypeKind = (
 /** The normalized kind exposed beside a publisher's spelling on decision rows. */
 export const classifiedDecisionTypeKind = (
   stated: string | null,
+  country?: string,
 ): DecisionTypeKind | null => {
   if (stated === null) {
     return null;
   }
-  const kind = decisionTypeKind(stated);
+  const kind = decisionTypeKind(stated, country);
   return kind === DECISION_TYPE_KIND_OTHER ? null : kind;
 };
 
 /**
- * Every spelling a stored type is known in: the table's keys and the exact
- * values the inventory recorded (`Uznesenie` beside `uznesenie`, joined
- * lists). The corpus index matches its raw field exactly, so its filter can
- * name only spellings it is given; the census keeps this list current.
+ * The shared spellings and exact inventory values (`Uznesenie` beside
+ * `uznesenie`, joined lists). Corpus filters add HUDOC's French spellings
+ * under its jurisdiction scope.
  */
 const KNOWN_SPELLINGS: readonly string[] = [
   ...new Set([
     ...KIND_BY_KEY.keys(),
-    ...Object.values(inventory.jurisdictions).flat(),
-    ...Object.values(inventory.adapterVocabulary).flat(),
+    ...[inventory.jurisdictions, inventory.adapterVocabulary].flatMap(
+      (values) =>
+        Object.entries(values).flatMap(([country, spellings]) =>
+          country === HUDOC_DECISION_TYPE_JURISDICTION ? [] : spellings,
+        ),
+    ),
   ]),
 ];
 
-/** Every known spelling of one kind, exactly as stored. */
+/** Every shared spelling of one kind, exactly as stored. */
 export const statedDecisionTypesOf = (kind: DecisionTypeKind): string[] =>
   KNOWN_SPELLINGS.filter((spelling) => decisionTypeKind(spelling) === kind);
 
-/** Every known spelling of a kind other than the catch-all. */
+/** Every shared spelling of a kind other than the catch-all. */
 export const KINDED_DECISION_TYPES: readonly string[] = KNOWN_SPELLINGS.filter(
   (spelling) => decisionTypeKind(spelling) !== DECISION_TYPE_KIND_OTHER,
 );
@@ -326,7 +358,7 @@ export const KINDED_DECISION_TYPES: readonly string[] = KNOWN_SPELLINGS.filter(
  * of the stored value), leaving out those whose kind is the catch-all: the
  * SQL `CASE` falls through to it anyway.
  */
-export const DECISION_TYPE_KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> =
+const DECISION_TYPE_KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> =
   new Map(
     KNOWN_SPELLINGS.flatMap((spelling) => {
       const key = decisionTypeKey(spelling);
@@ -344,18 +376,32 @@ export const DECISION_TYPE_KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> =
  */
 export const DECISION_TYPE_KIND_KEY_BUDGET = 24;
 
+const HUDOC_DECISION_TYPE_KIND_BY_KEY: ReadonlyMap<string, DecisionTypeKind> =
+  new Map([
+    ...DECISION_TYPE_KIND_BY_KEY,
+    ...Object.entries(HUDOC_STATED_DECISION_TYPE_KINDS),
+  ]);
+
+export const decisionTypeKindsByKey = (country?: string) =>
+  country === HUDOC_DECISION_TYPE_JURISDICTION
+    ? HUDOC_DECISION_TYPE_KIND_BY_KEY
+    : DECISION_TYPE_KIND_BY_KEY;
+
 /**
  * The keys a kind's rows store under `lower()`, the rows its SQL filter admits.
  * The catch-all has none to name: it is every value no kind claims.
  */
-export const decisionTypeKeysOf = (kind: DecisionTypeKind): string[] =>
-  [...DECISION_TYPE_KIND_BY_KEY]
+export const decisionTypeKeysOf = (
+  kind: DecisionTypeKind,
+  country?: string,
+): string[] =>
+  [...decisionTypeKindsByKey(country)]
     .filter(([, keyKind]) => keyKind === kind)
     .map(([key]) => key);
 
 /**
  * What a request's `decisionType` selects. A kind selects every spelling of
- * it; a stated spelling the table knows selects its whole kind, so a caller
+ * it; a stated filter alias selects its whole kind, so a caller
  * passing the publisher's word (`usnesení`) and one passing the facet's value
  * (`order`) get the same rows. Anything else is matched as stated.
  */
@@ -367,7 +413,16 @@ export const decisionTypeFilter = (requested: string): DecisionTypeFilter => {
     return { type: "kind", kind: requested };
   }
   const reading = readDecisionType(requested);
-  return reading.type === "unmapped"
-    ? { type: "stated", stated: requested }
-    : { type: "kind", kind: decisionTypeKind(requested) };
+  switch (reading.type) {
+    case "mapped":
+    case "joined":
+      return { type: "kind", kind: reading.kind };
+    case "docket":
+      return { type: "kind", kind: DECISION_TYPE_KIND_OTHER };
+    case "unmapped":
+      return { type: "stated", stated: requested };
+    default:
+      reading satisfies never;
+      return panic(`Unhandled decision type reading: ${String(reading)}`);
+  }
 };

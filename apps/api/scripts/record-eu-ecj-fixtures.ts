@@ -18,7 +18,7 @@
  * 3. The seed fixture (`scripts/__fixtures__/case-law/eu-ecj.json.gz`) in
  *    the shape `seed-case-law.ts` loads.
  *
- * Both come from `fetchDecisionsByCelex`, the adapter's own query and
+ * Both come from `readDecisionsByCelex`, the adapter's own query and
  * parse path, so a fixture cannot drift from what ingestion produces.
  * Do not hand-edit the outputs; re-run this instead.
  *
@@ -37,6 +37,7 @@ import { panic } from "better-result";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { parseFormex } from "@stll/case-law-parsers/eu-ecj-formex";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -44,7 +45,9 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import {
   ecjEnvelopeDocument,
-  fetchDecisionsByCelex,
+  readDecisionsByCelex,
+  readEcjFormexCapture,
+  readEcjNoticeCapture,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import {
   manifestationStem,
@@ -53,7 +56,9 @@ import {
   type PortalPair,
   portalStem,
 } from "@/api/handlers/case-law/ingestion/parsers/__fixtures__/eu-ecj/corpus";
+import { withPublisherPartSourceKey } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { encodeGzipJson } from "@/api/lib/gzip-json";
 
 import {
@@ -213,30 +218,28 @@ SELECT DISTINCT ?manifestation WHERE {
     return undefined;
   }
 
-  const contentUrl = `${uri.replace("http://", "https://")}/DOC_1`;
-  const typed = await fetch(contentUrl, {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    headers: {
-      Accept: "application/xml;type=fmx4",
-      "User-Agent": INGESTION_USER_AGENT,
-    },
-  });
-  if (typed.ok) {
+  const read = await readEcjFormexCapture(
+    uri,
+    AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  );
+  if (read.isErr()) {
+    throw read.error;
+  }
+  const captured = read.value;
+  if (captured === undefined) {
+    return undefined;
+  }
+  const { sourceUrl: contentUrl } = captured;
+  if (captured.formexOriginalZip === undefined) {
     return {
-      bytes: new Uint8Array(await typed.arrayBuffer()),
+      bytes:
+        captured.sourceXmlBytes ??
+        panic("Checked Formex capture omitted its XML bytes"),
       sourceUrl: contentUrl,
     };
   }
-
-  const zipped = await fetch(contentUrl, {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    headers: { Accept: "application/zip", "User-Agent": INGESTION_USER_AGENT },
-  });
-  if (!zipped.ok) {
-    return undefined;
-  }
   const entry = await unzipSingleEntry(
-    new Uint8Array(await zipped.arrayBuffer()),
+    Buffer.from(captured.formexOriginalZip, "base64"),
   );
   return entry === undefined
     ? undefined
@@ -375,7 +378,7 @@ const recordParserFixtures = async (
     if (only !== undefined && !only.includes(celex)) {
       continue;
     }
-    const decisions = await fetchDecisionsByCelex({
+    const decisions = await readDecisionsByCelex({
       celexNumbers: [celex],
       languages,
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS * languages.length),
@@ -503,22 +506,22 @@ const recordNotice = async ({
   cellarLanguage,
   stem,
 }: NoticeCapture): Promise<void> => {
-  const sourceUrl = `https://publications.europa.eu/resource/celex/${celex}`;
-  const response = await fetch(sourceUrl, {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    headers: {
-      Accept: "application/xml; notice=branch",
-      "Accept-Language": cellarLanguage,
-      "User-Agent": INGESTION_USER_AGENT,
-    },
-  });
-  if (!response.ok) {
-    log(`  ${stem}: no notice served (${response.status})`);
+  const captured = await readEcjNoticeCapture(
+    celex,
+    cellarLanguage,
+    AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  );
+  if (captured.isErr()) {
+    throw captured.error;
+  }
+  const { read, sourceUrl } = captured.value;
+  if (read.type !== "present") {
+    log(`  ${stem}: no notice served (${read.status})`);
     return;
   }
 
   const name = `${stem}.xml.gz`;
-  const bytes = Bun.gzipSync(Buffer.from(await response.text()));
+  const bytes = Bun.gzipSync(Buffer.from(read.xml));
   await Promise.all([
     Bun.write(new URL(name, ADAPTER_FIXTURES_DIR), bytes),
     Bun.write(
@@ -585,7 +588,7 @@ const recordSeedFixture = async (): Promise<void> => {
   const rows: ReturnType<typeof toSeedRow>[] = [];
 
   for (const { celex, languages } of SEED_CORPUS) {
-    const decisions = await fetchDecisionsByCelex({
+    const decisions = await readDecisionsByCelex({
       celexNumbers: [celex],
       languages,
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS * languages.length),
@@ -611,7 +614,7 @@ const recordSeedFixture = async (): Promise<void> => {
   );
 };
 
-if (import.meta.main) {
+const recordFixtures = async () => {
   const parserOnly = process.argv.includes("--parser-only");
   const seedOnly = process.argv.includes("--seed-only");
   const noticeOnly = process.argv.includes("--notice-only");
@@ -643,4 +646,13 @@ if (import.meta.main) {
     await recordSeedFixture();
   }
   log("done");
+};
+
+if (import.meta.main) {
+  const { ingestionDb } = await openCaseLawReadOnlySession();
+  await withPublisherPartSourceKey(
+    ingestionDb,
+    ADAPTER_KEYS.EU_ECJ,
+    recordFixtures,
+  );
 }

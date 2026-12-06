@@ -23,6 +23,8 @@ import {
   CASE_LAW_HEALTH_LABEL_KEYS,
   CASE_LAW_HEALTH_TONES,
   CaseLawHealthSignal,
+  CaseLawSourceHealthLabel,
+  caseLawStateDay,
 } from "@/features/case-law/components/case-law-health-signal";
 import { caseLawCorpusStatusOptions } from "@/features/case-law/queries/decisions";
 import { useElapsedTime, useFormatter } from "@/i18n/formatting-context";
@@ -112,6 +114,18 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
           </PopoverTitle>
           <CaseLawHealthSignal className="text-xs" health={status.health} />
         </div>
+        {status.ingestionRun?.state === "not-running" && (
+          <p className="text-muted-foreground text-xs">
+            {status.ingestionRun.lastEventAt === null
+              ? t("caseLaw.coverage.ingestionNotRunning")
+              : t("caseLaw.coverage.ingestionNotRunningSince", {
+                  date: caseLawStateDay(
+                    format,
+                    status.ingestionRun.lastEventAt,
+                  ),
+                })}
+          </p>
+        )}
         <DetailsGrid>
           <DetailsItem label={t("caseLaw.coverage.searchable")}>
             <span className="tabular-nums">
@@ -156,7 +170,9 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
                     key={adapterKey}
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
-                      <ReviewStatusDot tone={CASE_LAW_HEALTH_TONES[health]} />
+                      <ReviewStatusDot
+                        tone={CASE_LAW_HEALTH_TONES[health.state]}
+                      />
                       <TruncatedText>
                         <bdi>{name}</bdi>
                         {qualifier !== null && (
@@ -168,9 +184,16 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
                       </TruncatedText>
                     </span>
                     <span className="text-muted-foreground shrink-0 tabular-nums">
-                      {lastSyncAt === null
-                        ? t(CASE_LAW_HEALTH_LABEL_KEYS[health])
-                        : elapsed(lastSyncAt)}
+                      {/* A failing or unscheduled source says so
+                          and since when; the others say how long ago they
+                          synced. */}
+                      {lastSyncAt === null ||
+                      health.state === "failing" ||
+                      health.state === "not-run" ? (
+                        <CaseLawSourceHealthLabel health={health} />
+                      ) : (
+                        elapsed(lastSyncAt)
+                      )}
                     </span>
                   </li>
                 );

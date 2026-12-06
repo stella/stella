@@ -216,6 +216,36 @@ describe("the revision the surface file is compared with", () => {
     ).toEqual({ ok: true, revision: MAIN_TIP });
   });
 
+  test("only a push names no commit before it; a zero base anywhere else fails", () => {
+    const git = checkout({ head: BRANCH_TIP, history: HISTORY });
+    expect(
+      surfaceBaseRevision({
+        env: { GITHUB_EVENT_NAME: "push" },
+        git,
+        readEvent: () => ({ before: "0" }),
+      }),
+    ).toEqual({ ok: false, problem: "the push event names no base commit" });
+    for (const exported of ["0", "0".repeat(40)]) {
+      expect(
+        surfaceBaseRevision({
+          env: {
+            GITHUB_EVENT_NAME: "merge_group",
+            MERGE_GROUP_BASE_SHA: exported,
+          },
+          git,
+          readEvent: () => ({ merge_group: { base_sha: MAIN_TIP } }),
+        }).ok,
+      ).toBe(false);
+    }
+    expect(
+      surfaceBaseRevision({
+        env: { GITHUB_EVENT_NAME: "pull_request" },
+        git,
+        readEvent: () => ({ pull_request: { base: { sha: "0".repeat(40) } } }),
+      }).ok,
+    ).toBe(false);
+  });
+
   test("an event's base stands whatever base is handed down beside it", () => {
     const git = checkout({ head: BRANCH_TIP, history: HISTORY });
     // An older ancestor is a commit before HEAD too, and may predate the
@@ -297,8 +327,8 @@ describe("the revision the surface file is compared with", () => {
       head?: string;
       /** `null` where the checkout has no `origin/main`. */
       main?: string | null;
-      /** Where HEAD left main. */
-      fork?: string;
+      /** Where HEAD left main; `null` where the lookup fails. */
+      fork?: string | null;
       files: Readonly<Record<string, string>>;
     }): GitRead => {
       const names = new Map([
@@ -311,7 +341,7 @@ describe("the revision the surface file is compared with", () => {
           return { ok: commit !== undefined, out: commit ?? "" };
         }
         if (command === "merge-base") {
-          return { ok: true, out: fork };
+          return { ok: fork !== null, out: fork ?? "" };
         }
         const [, revision = ""] = rest;
         if (command === "ls-tree") {
@@ -370,6 +400,18 @@ describe("the revision the surface file is compared with", () => {
       expect(at(holding({ files: {} }), ABSENT).ok).toBe(false);
       expect(at(holding({ main: null, files: {} })).ok).toBe(false);
       expect(at(holding({ main: ABSENT, files: {} })).ok).toBe(false);
+    });
+
+    test("a fork that cannot be looked up or read fails, though main has no file", () => {
+      const STACKED_ON = sha("d");
+      expect(at(holding({ fork: null, files: {} }), STACKED_ON)).toEqual({
+        ok: false,
+        problem: "no merge base with origin/main",
+      });
+      expect(at(holding({ fork: ABSENT, files: {} }), STACKED_ON)).toEqual({
+        ok: false,
+        problem: `${ABSENT} cannot be read`,
+      });
     });
   });
 

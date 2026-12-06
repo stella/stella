@@ -74,7 +74,10 @@ import type {
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "./error";
 import type { FEATURE_ENROLMENT_REFUSAL_CODE } from "./feature-enrolments";
-import type { FOLIO_COLLAB_SEED_PREPARING_CODE } from "./folio-collab";
+import type {
+  FOLIO_COLLAB_RECORD_REFUSAL,
+  FOLIO_COLLAB_SEED_PREPARING_CODE,
+} from "./folio-collab";
 import type { HOSTED_CHECKOUT_REFUSAL_CODE } from "./hosted-checkout";
 import type {
   LEGAL_HOLD_ACTIVE,
@@ -126,6 +129,7 @@ type AssertStringUnion<T extends string> = T;
  */
 export type DomainApiRefusalCode =
   | ActionAdmissionCode
+  | ValueOf<typeof FOLIO_COLLAB_RECORD_REFUSAL>
   | AIFailureCode
   | BrowserControlErrorCode
   | BrowserSiteNoteRefusalCode
@@ -262,6 +266,7 @@ export type StructuralApiRefusalCode =
   | "ai_config_stored_unreadable"
   | "ai_member_assignment_required"
   | "already_reviewed"
+  | "attachment_required"
   | "audio_too_large"
   | "audio_too_long"
   | "audio_unreadable"
@@ -275,12 +280,14 @@ export type StructuralApiRefusalCode =
   | "billing_code_referenced"
   | "billing_currency_mismatch"
   | "chat_limit_reminder_unavailable"
+  | "chat_prompt_required"
   | "chronology_too_large"
   | "claim_changed_during_recheck"
   | "claim_not_found"
   | "client_not_found"
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
+  | "company_not_found"
   | "conflict"
   | "corpus_maintenance"
   | "credit_note_released_work"
@@ -330,6 +337,7 @@ export type StructuralApiRefusalCode =
   | "file_rejected"
   | "file_scan_failed"
   | "file_unreadable"
+  | "filing_too_large"
   | "flat_fee_expenses"
   | "flat_fee_invoice_locked"
   | "folder_not_found"
@@ -404,6 +412,8 @@ export type StructuralApiRefusalCode =
   | "missing_scope"
   | "model_output_invalid"
   | "name_search_unsupported"
+  | "no_digital_copy"
+  | "no_filings"
   | "not_found"
   | "organization_access_state_required"
   | "organization_audit_export_forbidden"
@@ -494,6 +504,8 @@ export type StructuralApiRefusalCode =
   | "service_unavailable"
   | "skill_install_failed"
   | "skill_name_conflict"
+  | "skill_proposal_comments_required"
+  | "skill_proposal_comments_too_many"
   | "skill_team_limit_reached"
   | "skill_user_limit_reached"
   | "source_changed"
@@ -536,6 +548,7 @@ export type StructuralApiRefusalCode =
   | "transcription_model_unavailable"
   | "transcription_vocabulary_unsupported"
   | "tree_parent_cycle"
+  | "unsupported_format"
   | "upload_matter_entity_limit_reached"
   | "upload_not_found"
   | "upload_target_invalid"

@@ -6,7 +6,15 @@ import {
   BUSINESS_REGISTRY_LOOKUP_DETAILS,
   type BusinessRegistrySlug,
 } from "@stll/api-contract";
+import { businessRegistryQuerySchema } from "@stll/api-contract/domain-schemas";
+import {
+  isSbirkaAttachmentId,
+  isSbirkaFilingId,
+  normalizeIco,
+  validateIco,
+} from "@stll/business-registries/sbirka";
 
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import { toRegistryChatToolError } from "@/api/handlers/chat/tools/registry-adapter/registry-tool-error";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
@@ -21,9 +29,28 @@ import {
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
-  type ChatToolError,
+  deliverSbirkaFiling,
+  listSbirkaFilingPage,
+  SBIRKA_FILINGS_PAGE_SIZE,
+  type SbirkaFilingDependencies,
+} from "@/api/lib/business-registries/sbirka-filings";
+import {
+  LIST_SBIRKA_FILINGS_PROJECTION,
+  SBIRKA_FILE_DELIVERY_CHAT_PROJECTION,
+} from "@/api/lib/business-registries/sbirka-tool-contract";
+import {
+  type ChatProjectionSchema,
+  projectForChat,
+} from "@/api/lib/chat/projection-schema";
+import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { paginationCursorSchema } from "@/api/lib/custom-schema";
+import {
+  ChatToolError,
+  type ChatToolErrorKind,
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
+import type { SignedDownloadSource } from "@/api/lib/s3-presign";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -80,6 +107,57 @@ type CreateBusinessRegistryToolsArgs = {
   /** The turn's registry chips; absent on an unscoped turn. */
   scopeCall?: BusinessRegistryCallScope | undefined;
 };
+
+type LookupInputSchemaOptions = {
+  enabledHandlers: readonly RegistryHandler[];
+  jurisdictions: [RegistryJurisdictionCode, ...RegistryJurisdictionCode[]];
+  queryDescription: string;
+  registries: [BusinessRegistrySlug, ...BusinessRegistrySlug[]];
+};
+
+/**
+ * The chat input. A strict object with no `facility` key: chat looks a
+ * licence holder up by identifier or name, and a facility filter is
+ * refused at validation rather than dropped. Facility search stays on MCP
+ * and REST.
+ */
+const lookupInputSchema = ({
+  enabledHandlers,
+  jurisdictions,
+  queryDescription,
+  registries,
+}: LookupInputSchemaOptions) =>
+  v.strictObject({
+    jurisdiction: v.pipe(
+      v.picklist(jurisdictions),
+      v.description(
+        "ISO 3166-1 alpha-2 country code for the registry to query, or " +
+          "'EU' for VIES VAT validation or '001' for the worldwide GLEIF register.",
+      ),
+    ),
+    query: v.pipe(v.string(), v.description(queryDescription)),
+    registry: v.optional(
+      v.pipe(
+        v.picklist(registries),
+        v.description(registryDescription(enabledHandlers)),
+      ),
+    ),
+    detail: v.optional(
+      v.pipe(
+        v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
+        v.description(LOOKUP_DETAIL_DESCRIPTION),
+      ),
+    ),
+    limit: v.optional(
+      v.pipe(
+        v.number(),
+        v.integer(),
+        v.minValue(1),
+        v.maxValue(50),
+        v.description("Maximum number of search results to return."),
+      ),
+    ),
+  });
 
 /**
  * Register the unified `business_registry_lookup` chat tool.
@@ -146,41 +224,12 @@ export const createBusinessRegistryTools = ({
     ...otherHandlers.map(({ slug }) => slug),
   ];
 
-  const inputSchema = v.strictObject({
-    jurisdiction: v.pipe(
-      v.picklist(picklistOptions),
-      v.description(
-        "ISO 3166-1 alpha-2 country code for the registry to query, or " +
-          "'EU' for VIES VAT validation or '001' for the worldwide GLEIF register.",
-      ),
-    ),
-    query: v.pipe(
-      v.string(),
-      v.description(
-        QUERY_DESCRIPTION_BASE + nameSearchGuidance + canonicalOnlySuffix,
-      ),
-    ),
-    registry: v.optional(
-      v.pipe(
-        v.picklist(registryOptions),
-        v.description(registryDescription(enabledHandlers)),
-      ),
-    ),
-    detail: v.optional(
-      v.pipe(
-        v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
-        v.description(LOOKUP_DETAIL_DESCRIPTION),
-      ),
-    ),
-    limit: v.optional(
-      v.pipe(
-        v.number(),
-        v.integer(),
-        v.minValue(1),
-        v.maxValue(50),
-        v.description("Maximum number of search results to return."),
-      ),
-    ),
+  const inputSchema = lookupInputSchema({
+    enabledHandlers,
+    jurisdictions: picklistOptions,
+    queryDescription:
+      QUERY_DESCRIPTION_BASE + nameSearchGuidance + canonicalOnlySuffix,
+    registries: registryOptions,
   });
 
   return {
@@ -247,6 +296,7 @@ export const createBusinessRegistryTools = ({
       }
       const result = await executeRegistryLookup({
         observer,
+        organizationId,
         permit: grantThirdPartyOutboundPermit(),
         handler,
         query,
@@ -361,3 +411,253 @@ const canonicalOnlyQueryGuidanceFor = (
 };
 
 export { BUSINESS_REGISTRY_LOOKUP_TOOL_NAME };
+
+export const LIST_BUSINESS_REGISTRY_FILINGS_CHAT_TOOL =
+  "list_business_registry_filings";
+export const READ_BUSINESS_REGISTRY_FILING_CHAT_TOOL =
+  "read_business_registry_filing";
+
+/** The Czech company register whose presence offers the filing tools. */
+const CZECH_COMPANY_REGISTER = "ares";
+
+const listInput = v.strictObject({
+  ico: v.pipe(
+    businessRegistryQuerySchema,
+    v.description("Czech company number (IČO), including any leading zero."),
+    v.transform(normalizeIco),
+    v.check(validateIco, "Enter a valid Czech IČO."),
+  ),
+  type: v.optional(
+    v.pipe(
+      v.string(),
+      v.maxLength(LIMITS.mcpRegistryFilingTypeMaxChars),
+      v.description(
+        "Filter by a Czech filing type label or part of one, for example účetní závěrka.",
+      ),
+    ),
+  ),
+  year: v.optional(
+    v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(LIMITS.mcpRegistryFilingYearMin),
+      v.maxValue(LIMITS.mcpRegistryFilingYearMax),
+      v.description("Calendar year of the filing date."),
+    ),
+  ),
+  limit: v.optional(
+    v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(1),
+      v.maxValue(LIMITS.mcpListPageSizeMax),
+      v.description(
+        `Max filings to return (default ${String(SBIRKA_FILINGS_PAGE_SIZE)}).`,
+      ),
+    ),
+  ),
+  cursor: v.optional(
+    paginationCursorSchema({
+      description:
+        "nextCursor from the previous page. Keep the same IČO and filters.",
+    }),
+  ),
+});
+
+const readInput = v.strictObject({
+  filingId: v.pipe(
+    v.string(),
+    v.maxLength(LIMITS.mcpRegistryFilingIdMaxChars),
+    v.check(isSbirkaFilingId, "Use a filing id from the company's filings."),
+    v.description(
+      `A filing id from ${LIST_BUSINESS_REGISTRY_FILINGS_CHAT_TOOL}.`,
+    ),
+  ),
+  attachmentId: v.optional(
+    v.pipe(
+      v.string(),
+      v.maxLength(LIMITS.mcpRegistryAttachmentIdMaxChars),
+      v.check(
+        isSbirkaAttachmentId,
+        "Use an attachment id from the attachment_required answer.",
+      ),
+      v.description(
+        "Attachment id from an attachment_required answer. Omit for a filing with one attachment.",
+      ),
+    ),
+  ),
+  includeText: v.optional(
+    v.pipe(
+      v.boolean(),
+      v.description(
+        "Include the first window of the file's text layer (default true).",
+      ),
+    ),
+  ),
+});
+
+const KIND_BY_STATUS: Partial<Record<number, ChatToolErrorKind>> = {
+  400: "invalid-input",
+  404: "not-found",
+  409: "invalid-input",
+  413: "invalid-input",
+  422: "invalid-input",
+  429: "transient",
+};
+
+/** A 5xx answer: retry later, the register is down, or the failure is ours. */
+const serverSideKind = (error: HandlerError): ChatToolErrorKind => {
+  if (error.retryable === true) {
+    return "transient";
+  }
+  return error.code === undefined ? "server-defect" : "unavailable";
+};
+
+/** The register's answer in the envelope the model reads from every read. */
+const toChatError = (error: HandlerError): ChatToolError => {
+  const kind = KIND_BY_STATUS[error.status] ?? serverSideKind(error);
+  return new ChatToolError({
+    kind,
+    message: JSON.stringify({
+      error: {
+        code: error.code,
+        message: error.message,
+        hint: error.hint,
+        retryable: error.retryable,
+        retryAfterMs: error.retryAfterMs,
+        issues: error.issues,
+        attachments: error.attachments,
+      },
+    }),
+    ...(kind === "server-defect" ? { cause: error } : {}),
+  });
+};
+
+const projected = ({
+  payload,
+  refRegistry,
+  schema,
+  toolName,
+  args,
+}: {
+  payload: unknown;
+  refRegistry: ChatRefRegistry;
+  schema: ChatProjectionSchema;
+  toolName: string;
+  args: Record<string, unknown>;
+}) => {
+  const result = projectForChat({
+    schema,
+    payload,
+    refRegistry,
+    dehydration: {
+      args,
+      resolvedMatterParams: {},
+      resolvedEntityParams: {},
+      dehydratedEntityRefs: new Map(),
+    },
+    source: "native-chat-tool",
+    toolName,
+  });
+  return Result.isError(result)
+    ? raiseChatToolError(result.error)
+    : result.value;
+};
+
+type CreateBusinessRegistryFilingToolsArgs = {
+  /** The turn's permitted registry handlers; the Czech register offers the tools. */
+  enabledHandlers: readonly RegistryHandler[];
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  scopedDb: ScopedDb;
+  refRegistry: ChatRefRegistry;
+  /** Binds a fetched filing's download link to the member's session. */
+  downloadSource: SignedDownloadSource;
+  dependencies?: SbirkaFilingDependencies | undefined;
+};
+
+/**
+ * The Czech Collection of Deeds for chat: list a company's filings and fetch
+ * one as an expiring file delivery. Offered only where the organization's
+ * registry options include the Czech company register, so an organization
+ * that does not practise in Czechia never pays for them.
+ */
+export const createBusinessRegistryFilingTools = ({
+  enabledHandlers,
+  organizationId,
+  userId,
+  scopedDb,
+  refRegistry,
+  downloadSource,
+  dependencies,
+}: CreateBusinessRegistryFilingToolsArgs) => {
+  if (!enabledHandlers.some(({ slug }) => slug === CZECH_COMPANY_REGISTER)) {
+    return {};
+  }
+  const caller = { organizationId, userId, dependencies };
+  return {
+    [LIST_BUSINESS_REGISTRY_FILINGS_CHAT_TOOL]: toolDefinition({
+      name: LIST_BUSINESS_REGISTRY_FILINGS_CHAT_TOOL,
+      description:
+        "List a Czech company's Collection of Deeds (Sbírka listin) by IČO, optionally by filing type and year. " +
+        `Returns references, types, dates, pages and digital-copy availability; pass an id to ${READ_BUSINESS_REGISTRY_FILING_CHAT_TOOL}.`,
+      // The IČO checksum and the register's id formats run at execution.
+      inputSchema: toTanStackToolSchema(listInput, {
+        nullUnionStrategy: "json-schema",
+        omitValidationActions: ["check"],
+      }),
+    }).server(async (args) => {
+      const page = await listSbirkaFilingPage({
+        ...caller,
+        permit: grantThirdPartyOutboundPermit(),
+        ico: args.ico,
+        type: args.type,
+        year: args.year,
+        limit: args.limit,
+        cursor: args.cursor,
+      });
+      return Result.isError(page)
+        ? raiseChatToolError(toChatError(page.error))
+        : projected({
+            payload: page.value,
+            refRegistry,
+            schema: LIST_SBIRKA_FILINGS_PROJECTION,
+            toolName: LIST_BUSINESS_REGISTRY_FILINGS_CHAT_TOOL,
+            args,
+          });
+    }),
+    [READ_BUSINESS_REGISTRY_FILING_CHAT_TOOL]: toolDefinition({
+      name: READ_BUSINESS_REGISTRY_FILING_CHAT_TOOL,
+      description:
+        "Fetch an original Collection of Deeds attachment as an expiring download with its text layer when available. " +
+        "When several attachments exist, choose an attachmentId from the answer and call again.",
+      // The IČO checksum and the register's id formats run at execution.
+      inputSchema: toTanStackToolSchema(readInput, {
+        nullUnionStrategy: "json-schema",
+        omitValidationActions: ["check"],
+      }),
+    }).server(async (args, context) => {
+      const delivered = await deliverSbirkaFiling({
+        ...caller,
+        permit: grantThirdPartyOutboundPermit(),
+        filingId: args.filingId,
+        attachmentId: args.attachmentId,
+        includeText: args.includeText,
+        scopedDb,
+        // A stopped turn downloads, scans and stores nothing. Without a turn
+        // signal each register request still carries its own deadline.
+        signal: context?.abortSignal ?? AbortSignal.any([]),
+        source: downloadSource,
+      });
+      return Result.isError(delivered)
+        ? raiseChatToolError(toChatError(delivered.error))
+        : projected({
+            payload: delivered.value,
+            refRegistry,
+            schema: SBIRKA_FILE_DELIVERY_CHAT_PROJECTION,
+            toolName: READ_BUSINESS_REGISTRY_FILING_CHAT_TOOL,
+            args,
+          });
+    }),
+  };
+};

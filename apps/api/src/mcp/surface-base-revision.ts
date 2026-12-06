@@ -16,7 +16,8 @@ type BaseRevision =
   { ok: true; revision: string } | { ok: false; problem: string };
 
 const COMMIT_SHA = /^[0-9a-f]{40}$/u;
-const NO_COMMIT = /^0+$/u;
+/** What a push names as the commit before a branch that had none. */
+const NO_COMMIT = "0".repeat(40);
 
 /** Where each event that has a base records it in its payload. */
 const EVENT_BASE_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
@@ -94,9 +95,12 @@ export const surfaceBaseRevision = ({
     exported ||
     (fields === undefined ? undefined : fieldAt(readEvent(), fields));
   // A branch's first push has no commit before it, so it is compared as any
-  // change without an event is.
+  // change without an event is. Only a push names that; anything else that
+  // is not a commit is a base that cannot be checked.
   const eventBase =
-    typeof named === "string" && !NO_COMMIT.test(named) ? named : undefined;
+    typeof named === "string" && !(eventName === "push" && named === NO_COMMIT)
+      ? named
+      : undefined;
   if (eventBase !== undefined) {
     if (!COMMIT_SHA.test(eventBase)) {
       return {
@@ -182,10 +186,18 @@ export const surfaceFileAtBase = ({
   if (main.out === head.out) {
     return { ok: true, file: null };
   }
+  // Where the change left main is looked at, so a lookup that fails is a
+  // base that cannot be read, not a fork without the file.
   const fork = git(["merge-base", main.out, "HEAD"]);
-  if (fork.ok && fork.out !== head.out && fork.out !== revision) {
+  if (!fork.ok) {
+    return { ok: false, problem: "no merge base with origin/main" };
+  }
+  if (fork.out !== head.out && fork.out !== revision) {
     const atFork = git(["ls-tree", "--name-only", fork.out, "--", path]);
-    if (atFork.ok && atFork.out !== "") {
+    if (!atFork.ok) {
+      return { ok: false, problem: `${fork.out} cannot be read` };
+    }
+    if (atFork.out !== "") {
       const shown = git(["show", `${fork.out}:${path}`]);
       return shown.ok
         ? { ok: true, file: parsed(shown.out) }

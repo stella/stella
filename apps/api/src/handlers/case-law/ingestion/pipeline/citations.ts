@@ -39,6 +39,7 @@ import { brandPersistedCaseLawCitationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
 type PlanDecisionCitationsOptions = {
+  citingJurisdiction?: string | undefined;
   citations: readonly ReturnType<typeof extractCitations>[number][];
   citingDecisionId: SafeId<"caseLawDecision">;
   /** The citing decision's language; it chooses the polarity rule set. */
@@ -149,6 +150,7 @@ export const citationRowsOf = ({
 export const planDecisionCitations = async ({
   citations,
   citingDecisionId,
+  citingJurisdiction,
   language,
   polarityRules,
   proceduralKeys,
@@ -157,6 +159,7 @@ export const planDecisionCitations = async ({
 }: PlanDecisionCitationsOptions) => {
   const { references } = deriveDecisionReferences({
     citingDecisionId,
+    citingJurisdiction,
     citations,
     proceduralKeys,
     sections,

@@ -47,6 +47,7 @@ import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 const testState = createTestState({ file: import.meta.path, config: env });
+const workerState = testState.forConfig(envDocumentProcessingWorker);
 
 class UploadTransactionRefused extends TaggedError("UploadTransactionRefused")<{
   message: string;
@@ -54,8 +55,6 @@ class UploadTransactionRefused extends TaggedError("UploadTransactionRefused")<{
 
 let testDb: TestDatabase;
 let ids: TestIds;
-const originalWorkerFlag =
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
 const policyId = createSafeId<"usagePolicy">();
 const entitlementId = createSafeId<"usageEntitlement">();
 const assignmentId = createSafeId<"usageSeatAssignment">();
@@ -97,7 +96,6 @@ testState.beforeAll(async () => {
 });
 
 afterAll(async () => {
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = originalWorkerFlag;
   await releaseTestDb();
 });
 
@@ -176,7 +174,7 @@ const putRequests = (store: FakeS3) =>
 
 const configureStore = (flag: boolean, writeTimeoutMs?: number) => {
   testState.setConfig("FEATURE_FILE_USAGE_LIMITS", flag);
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = flag;
+  workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", flag);
   const store = startFakeS3();
   configureS3ForTesting({
     endpoint: store.endpoint,
