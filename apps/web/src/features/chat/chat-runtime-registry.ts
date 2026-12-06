@@ -287,6 +287,34 @@ const chatRuntimeRegistry = new LifecycleRegistry<
   ChatRuntimeRegistryEntry
 >();
 
+/** The registry key each runtime was built under: the surface whose later
+ *  runtime takes over once this one is replaced (`currentChatRuntime`). */
+const builtUnderKeys = new WeakMap<ChatRuntime, string>();
+
+/**
+ * The runtime that now stands for `runtime` on the surface it was built
+ * for. A member's action can outlive the render it began in: the page
+ * waits on the AI's availability, a model being picked or the draft before
+ * it sends, and a thread read landing meanwhile rebuilds the idle runtime
+ * (priority 4 in `acquireChatRuntime`). The page then shows the rebuilt
+ * runtime, so a turn started on the one it replaced would run where no one
+ * sees it, and the registry, which no longer holds that runtime, could
+ * never reattach it. A runtime the registry still holds stands for itself.
+ */
+export const currentChatRuntime = (runtime: ChatRuntime): ChatRuntime => {
+  for (const entry of chatRuntimeRegistry.values()) {
+    if (entry.runtime === runtime) {
+      return runtime;
+    }
+  }
+  const builtUnder = builtUnderKeys.get(runtime);
+  return (
+    (builtUnder === undefined
+      ? undefined
+      : chatRuntimeRegistry.get(builtUnder)?.runtime) ?? runtime
+  );
+};
+
 /** How each registered runtime reads its thread as the server stores it:
  *  the thread query it was built from, read again. */
 const storedThreadReaders = new WeakMap<
@@ -734,6 +762,7 @@ export const acquireChatRuntime = ({
         }),
     );
   }
+  builtUnderKeys.set(runtime, registryKey);
   chatRuntimeRegistry.set(registryKey, {
     runtime,
     seed,

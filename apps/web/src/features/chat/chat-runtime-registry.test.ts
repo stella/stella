@@ -15,10 +15,12 @@ import type { chatResumeSnapshotSchema } from "@stll/chat/resume-contract";
 
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
 import { createChatRuntime } from "@/features/chat/chat-runtime";
 import {
   __resetChatRequestStateForTests,
   acquireChatRuntime,
+  currentChatRuntime,
 } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 import { toChatThreadId } from "@/lib/chat-thread-ref";
@@ -325,6 +327,59 @@ const pauseOn = async (wait: MemberWait) => {
     });
   return { acquire, requests, runtime };
 };
+
+describe("the runtime a surface shows now", () => {
+  // A second surface on the same thread, with a context of its own.
+  const otherSurface = {
+    allowMissingThread: true,
+    getContextMatterIds: () => [],
+  };
+  const acquireFor = (
+    queryClient: QueryClient,
+    data: ChatThreadFetched,
+    surface: ChatThreadOptionsContext = context,
+  ) =>
+    acquireChatRuntime({
+      activeOrganizationId,
+      context: surface,
+      data,
+      key: threadRef,
+      queryClient,
+    });
+
+  test("is the runtime a newer thread read rebuilt it into, on its surface only", () => {
+    const queryClient = new QueryClient();
+    const shown = acquireFor(queryClient, buildThreadData());
+    const other = acquireFor(queryClient, buildThreadData(), otherSurface);
+    expect(other).not.toBe(shown);
+    expect(currentChatRuntime(shown)).toBe(shown);
+
+    const refreshed = buildThreadData({
+      lastActivityAt: "2026-07-08T10:00:05.000Z",
+      threadRevision: "revision-refreshed",
+    });
+    const rebuilt = acquireFor(queryClient, refreshed);
+    expect(rebuilt).not.toBe(shown);
+    expect(currentChatRuntime(shown)).toBe(rebuilt);
+    expect(currentChatRuntime(rebuilt)).toBe(rebuilt);
+    // The other surface's runtime went with the stale read, and nothing
+    // stands for it until that surface reads the thread again.
+    expect(currentChatRuntime(other)).toBe(other);
+    const otherRebuilt = acquireFor(queryClient, refreshed, otherSurface);
+    expect(currentChatRuntime(other)).toBe(otherRebuilt);
+    expect(currentChatRuntime(shown)).toBe(rebuilt);
+
+    const again = acquireFor(
+      queryClient,
+      buildThreadData({
+        lastActivityAt: "2026-07-08T10:00:09.000Z",
+        threadRevision: "revision-again",
+      }),
+    );
+    expect(currentChatRuntime(shown)).toBe(again);
+    expect(currentChatRuntime(rebuilt)).toBe(again);
+  });
+});
 
 describe.each(MEMBER_WAITS)("a runtime waiting on $kind", (wait) => {
   test("is kept when the thread read after the pause still holds the wait", async () => {

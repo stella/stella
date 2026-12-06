@@ -163,6 +163,7 @@ import {
   sendThreadChatMessageUntilAccepted,
 } from "@/features/chat/chat-runtime";
 import {
+  currentChatRuntime,
   settleRouteHandoff,
   showStoredChatThread,
 } from "@/features/chat/chat-runtime-registry";
@@ -671,6 +672,12 @@ export const useChatSession = ({
   const stop = chat.stop;
   const leave = chat.leave;
   const resolveToolApproval = chat.resolveToolApproval;
+  // A member's send, queue, steer, edit or retry can run after the render it
+  // began in: the page awaits (the AI's availability, a model being picked,
+  // the draft) before it acts, and a thread read landing meanwhile may
+  // rebuild this idle runtime. Each acts on the runtime the page shows when
+  // it runs, never on the one that render held.
+  const liveChat = useCallback(() => currentChatRuntime(chat), [chat]);
 
   // Load-older paging. `olderCursor` seeds from the thread fetch and advances
   // with each older page. Re-seed whenever a fresh runtime is hydrated — both
@@ -909,7 +916,7 @@ export const useChatSession = ({
 
   /** Whether a turn of the thread runs on this page now. */
   const turnRuns = useCallback((): boolean => {
-    const runtime = chat.getSnapshot();
+    const runtime = liveChat().getSnapshot();
     const shown = projectCanonicalChatUIMessages(runtime.messages);
     return (
       runtime.isLoading ||
@@ -924,7 +931,7 @@ export const useChatSession = ({
         stopStatus: runtime.stop.status,
       })
     );
-  }, [chat]);
+  }, [liveChat]);
 
   /** What the thread is doing now, as the send routing reads it. */
   const threadSendState = useCallback((): ChatThreadSendState => {
@@ -934,7 +941,7 @@ export const useChatSession = ({
       localRunQuestion,
       messages: shown,
       turnSteering: steering,
-    } = chat.getSnapshot();
+    } = liveChat().getSnapshot();
     if (
       openMemberWaitKeys({
         localRunQuestion,
@@ -952,7 +959,7 @@ export const useChatSession = ({
     return current.items.length > 0 && current.hold === null
       ? { type: "working", steering: CHAT_TURN_STEERING.notSteerable }
       : { type: "idle" };
-  }, [chat, readQueue, turnRuns]);
+  }, [liveChat, readQueue, turnRuns]);
 
   /**
    * Where a message the member sends now goes (`chatSendIntent`), read
@@ -1043,7 +1050,7 @@ export const useChatSession = ({
       typeof CHAT_SEND_KEPT | (typeof CHAT_SEND_SENT & { item: ChatQueueItem })
     > => {
       const send = queuedChatSendOf(
-        chat,
+        liveChat(),
         message,
         withRequestSnapshots(options),
       );
@@ -1063,7 +1070,7 @@ export const useChatSession = ({
       return { ...CHAT_SEND_SENT, item: queued.value };
     },
     [
-      chat,
+      liveChat,
       queryClient,
       queueThread,
       t,
@@ -1117,7 +1124,7 @@ export const useChatSession = ({
       text: string;
     }): Promise<ChatSteerOutcome> => {
       removedHereRef.current.add(id);
-      const outcome = await chat.steerLocalTurn({
+      const outcome = await liveChat().steerLocalTurn({
         inputId: id,
         text,
         revision,
@@ -1129,7 +1136,7 @@ export const useChatSession = ({
       }
       return outcome;
     },
-    [chat, settleSteeredHandOff],
+    [liveChat, settleSteeredHandOff],
   );
 
   /**
@@ -1183,7 +1190,7 @@ export const useChatSession = ({
           // beside its running turn takes the message now: what they ask is
           // declined below, and the turn never pauses to resume.
           const localApprovalIds = pendingLocalRunApprovalIds(
-            chat.getSnapshot().messages,
+            liveChat().getSnapshot().messages,
           );
           if (
             state.type === "waiting_on_member" &&
@@ -1196,7 +1203,7 @@ export const useChatSession = ({
             // waits queued until then.
             const queued = await enqueueMessage(message, options);
             const approvalIds = openHarnessApprovalRequestIds(
-              projectCanonicalChatUIMessages(chat.getSnapshot().messages),
+              projectCanonicalChatUIMessages(liveChat().getSnapshot().messages),
             );
             // As queued just now: an edit before the turn resumes keeps it
             // queued rather than remove what the turn was not handed.
@@ -1260,9 +1267,10 @@ export const useChatSession = ({
           return panic(`Unhandled send intent: ${String(intent)}`);
       }
 
-      const shownBefore = chat.getSnapshot().messages;
+      const sender = liveChat();
+      const shownBefore = sender.getSnapshot().messages;
       const acceptance = await sendThreadChatMessageUntilAccepted(
-        chat,
+        sender,
         message,
         { ...withRequestSnapshots(options), timingSurface },
       );
@@ -1273,9 +1281,9 @@ export const useChatSession = ({
       // the server stored (it took the turn before the request failed) stays
       // there with its turn; any other goes into the queue when a turn or the
       // queue was ahead of it, or back into the composer.
-      await showStoredChatThread(chat, shownBefore);
+      await showStoredChatThread(sender, shownBefore);
       if (
-        chat.getSnapshot().messages.some((shown) => shown.id === message.id)
+        sender.getSnapshot().messages.some((shown) => shown.id === message.id)
       ) {
         return CHAT_SEND_SENT;
       }
@@ -1286,8 +1294,8 @@ export const useChatSession = ({
       return CHAT_SEND_KEPT;
     },
     [
-      chat,
       enqueueMessage,
+      liveChat,
       notifySendRefused,
       notifySteerRefused,
       resolveToolApproval,
@@ -1570,11 +1578,11 @@ export const useChatSession = ({
         return;
       }
 
-      await chat.reload(
+      await liveChat().reload(
         sendMode === undefined ? undefined : { body: { sendMode } },
       );
     },
-    [chat, messages],
+    [liveChat, messages],
   );
 
   const handleApprove = useCallback(
@@ -1777,14 +1785,15 @@ export const useChatSession = ({
         rewoundFrom: PersistedChatMessage[],
       ) => Promise<TReplayed>,
     ): Promise<TReplayed | null> => {
+      const live = liveChat();
       const rewoundFrom = projectCanonicalChatUIMessages(
-        chat.getSnapshot().messages,
+        live.getSnapshot().messages,
       );
       const plan = planTruncatedReplay(rewoundFrom, target);
       if (plan === null) {
         return null;
       }
-      setMessages(plan.messages);
+      live.setMessages(plan.messages);
       return await replay(
         snapshotChatRequestOptions({
           docxEditRepresentation: undefined,
@@ -1795,7 +1804,7 @@ export const useChatSession = ({
         rewoundFrom,
       );
     },
-    [chat, getSendMode, setMessages],
+    [getSendMode, liveChat],
   );
 
   /**
@@ -1808,7 +1817,8 @@ export const useChatSession = ({
       await replayFromTruncation(
         { type: "ask-user-answer", toolCallId },
         async (options) => {
-          await addToolResult(
+          // The runtime the replay just rewound: nothing awaited since.
+          await liveChat().addToolResult(
             {
               tool: "ask-user",
               toolCallId,
@@ -1819,7 +1829,7 @@ export const useChatSession = ({
         },
       );
     },
-    [addToolResult, replayFromTruncation],
+    [liveChat, replayFromTruncation],
   );
 
   /**
@@ -1937,8 +1947,10 @@ export const useChatSession = ({
       const replayed = await replayFromTruncation(
         { type: "user-message", messageId },
         async (options, rewoundFrom): Promise<UserMessageEditOutcome> => {
+          // The runtime the replay just rewound: nothing awaited since.
+          const sender = liveChat();
           const acceptance = await sendThreadChatMessageUntilAccepted(
-            chat,
+            sender,
             buildEditedUserMessage({ edit, messageId }),
             { ...options, timingSurface },
           );
@@ -1947,7 +1959,7 @@ export const useChatSession = ({
             editPauseRef.current.paused = false;
             return { type: "accepted" };
           }
-          await showStoredChatThread(chat, rewoundFrom);
+          await showStoredChatThread(sender, rewoundFrom);
           return userMessageEditFailure(acceptance.error);
         },
       );
@@ -1959,7 +1971,7 @@ export const useChatSession = ({
         }
       );
     },
-    [chat, replayFromTruncation, timingSurface],
+    [liveChat, replayFromTruncation, timingSurface],
   );
 
   const createDocumentMattersView = queryView(

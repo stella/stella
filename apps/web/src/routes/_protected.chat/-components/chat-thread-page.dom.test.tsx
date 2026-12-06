@@ -1180,3 +1180,129 @@ test("a reader whose share ends is told so in place of the chat", async () => {
   expect(ui.queryByText(ANSWER)).toBeNull();
   expect(unexpected).toEqual([]);
 });
+
+// The page waits on the AI's availability (and a model being picked, and the
+// draft) before it sends. A thread read landing in that wait rebuilds the
+// idle runtime the send began on; the turn must still run in the chat the
+// page shows, not in the runtime the read replaced.
+test("a send a thread refresh overtakes runs its turn in the chat the page shows", async () => {
+  serveSavedBuilder();
+  const served = globalThis.fetch;
+  let stored: ThreadResponse = savedThread;
+  let holdAvailability = false;
+  const availability = Promise.withResolvers<undefined>();
+  const encoder = new TextEncoder();
+  const answers: {
+    controller: ReadableStreamDefaultController<Uint8Array>;
+    runId: string;
+  }[] = [];
+  const event = (payload: Record<string, unknown>) =>
+    encoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith(`/chat/threads/${threadRef.threadId}/messages`)) {
+        requests.push(request);
+        return Response.json(stored);
+      }
+      if (
+        holdAvailability &&
+        pathname.endsWith("/organization-settings/ai-availability")
+      ) {
+        await availability.promise;
+      }
+      if (pathname.endsWith("/chat") && request.method === "POST") {
+        const body: unknown = await request.json();
+        sends.push(body);
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("runId" in body) ||
+          typeof body.runId !== "string"
+        ) {
+          throw new TypeError("Expected the page to send a chat runId");
+        }
+        const { runId } = body;
+        // The answer starts and runs on until the test ends it.
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              answers.push({ controller, runId });
+              controller.enqueue(
+                event({
+                  type: EventType.RUN_STARTED,
+                  runId,
+                  threadId: threadRef.threadId,
+                  timestamp: 1_791_633_600_000,
+                }),
+              );
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } },
+        );
+      }
+      return await served(request);
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+  const client = createClient();
+  const prompt = "Keep answering until I stop you";
+  draftPrompt(prompt);
+  const ui = await openThreadPage(client);
+  const sendButton = ui.getByRole("button", { name: messages.chat.sendPrompt });
+  await testing.waitFor(() =>
+    expect(isDisabledControl(sendButton)).toBe(false),
+  );
+
+  // The availability the send checks is due for a read, which the server
+  // has yet to answer when the thread's refresh lands.
+  await client.invalidateQueries({
+    queryKey: aiAvailabilityOptions({
+      organizationId: user.activeOrganizationId,
+    }).queryKey,
+    refetchType: "none",
+  });
+  holdAvailability = true;
+  await testing.act(async () => {
+    testing.fireEvent.click(sendButton);
+  });
+  expect(sends).toEqual([]);
+  stored = {
+    ...savedThread,
+    lastActivityAt: "2026-10-10T12:00:05.000Z",
+    threadRevision: "2026-10-10T12:00:05.000Z",
+  };
+  await testing.act(async () => {
+    await client.refetchQueries({ queryKey: pageThreadKey, exact: true });
+  });
+  await testing.act(async () => {
+    availability.resolve(undefined);
+  });
+
+  await testing.waitFor(() => expect(sends).toHaveLength(1));
+  await ui.findByRole("button", { name: messages.chat.stopResponse });
+  expect(ui.getByRole("log").textContent).toContain(prompt);
+
+  // The answer ends, and the chat that showed the turn settles it.
+  await testing.act(async () => {
+    for (const { controller, runId } of answers) {
+      controller.enqueue(
+        event({
+          type: EventType.RUN_FINISHED,
+          runId,
+          threadId: threadRef.threadId,
+          timestamp: 1_791_633_600_000,
+          finishReason: "stop",
+        }),
+      );
+      controller.close();
+    }
+  });
+  await testing.waitFor(() =>
+    expect(
+      ui.queryByRole("button", { name: messages.chat.stopResponse }) === null,
+    ).toBe(true),
+  );
+  expect(unexpected).toEqual([]);
+});
