@@ -153,8 +153,8 @@ describe("a copy preview trims a long quotation after a whole word", () => {
 describe("a passage selected with its own quotation marks is quoted once", () => {
   const PASSAGE = "Zadavatel u posuzované nabídky posoudil cenu";
   // Every way a source in any language opens and closes a quotation; a
-  // double mark alone on one edge is the passage's own too, a single mark
-  // alone may be an apostrophe.
+  // typographic double mark alone on one edge is the passage's own too, a
+  // single mark alone may be an apostrophe and a straight one an inch sign.
   const SOURCE_QUOTATIONS = [
     { open: "„", close: "“", lone: true },
     { open: "„", close: "”", lone: true },
@@ -162,7 +162,7 @@ describe("a passage selected with its own quotation marks is quoted once", () =>
     { open: "«", close: "»", lone: true },
     { open: "« ", close: " »", lone: true },
     { open: "»", close: "«", lone: true },
-    { open: '"', close: '"', lone: true },
+    { open: '"', close: '"', lone: false },
     { open: "‚", close: "‘", lone: false },
     { open: "‚", close: "’", lone: false },
     { open: "‘", close: "’", lone: false },
@@ -196,9 +196,29 @@ describe("a passage selected with its own quotation marks is quoted once", () =>
       "podle § 113 „nabídková cena“",
       "the parties’",
       "'tis the season",
+      // A mark with no words inside it, and an inch sign, quote nothing.
+      "„",
+      "“",
+      'a 12" display',
+      'a display of 12"',
+      "a display of 5.5”",
     ]) {
       expect(quoteIn(marks, passage)).toBe(`„${passage}“`);
     }
+  });
+
+  test("a mixed outer pair goes together, and an apostrophe inside stays", () => {
+    const marks = quotationMarksFor({ country: null, language: "cs" });
+    for (const passage of [
+      '„nabídková cena"',
+      '"nabídková cena“',
+      "«nabídková cena”",
+    ]) {
+      expect(quoteIn(marks, passage)).toBe("„nabídková cena“");
+    }
+    expect(quoteIn(marks, "‘don’t’")).toBe("„don’t“");
+    expect(quoteIn(marks, "'don't'")).toBe("„don't“");
+    expect(quoteIn(marks, "„the parties’ offer“")).toBe("„the parties’ offer“");
   });
 });
 

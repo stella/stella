@@ -106,53 +106,79 @@ export const quotationMarksFor = ({
 };
 
 /**
- * A quotation a source text may open with one mark and close with any of
- * `closes`. A single mark doubles as an apostrophe (`dogs’`, `'tis`), so a
- * single-mark quotation is taken for the passage's own only when it stands
- * on both edges.
+ * Each opening quotation mark a source may use, whatever its language, with
+ * the marks that close it: low-high and low-right (`„…“`, `„…”`, `‚…‘`,
+ * `‚…’`), English (`“…”`, `‘…’`), both guillemet directions and straight
+ * marks.
  */
-type SourceQuotation = {
-  open: string;
-  closes: readonly string[];
-  edges: "both" | "either";
+const CLOSES_BY_OPEN = {
+  "„": "“”",
+  "“": "”",
+  "«": "»",
+  "»": "«",
+  '"': '"',
+  "‚": "‘’",
+  "‘": "’",
+  "‹": "›",
+  "›": "‹",
+  "'": "'",
+} as const;
+
+/** The marks that close a quotation `open` begins; none for any other mark. */
+const closesOf = (open: string): string =>
+  Object.hasOwn(CLOSES_BY_OPEN, open)
+    ? CLOSES_BY_OPEN[open as keyof typeof CLOSES_BY_OPEN]
+    : "";
+
+/**
+ * The two kinds of quotation marks. A double mark at a selection's edge is
+ * the source's quotation by position; a single mark doubles as an apostrophe
+ * (`dogs’`, `'tis`) and a straight mark as an inch sign (`12"`), so those
+ * count only as a pair standing on both edges.
+ */
+const QUOTATION_KINDS = [
+  { marks: '„“”«»"', loneOpens: "„“«»", loneCloses: "“”»«" },
+  { marks: "‚‘’‹›'", loneOpens: "", loneCloses: "" },
+] as const;
+
+const LETTER = /\p{L}/u;
+const DIGIT = /\p{N}/u;
+
+/** The quotation marks of a kind in `text`, an apostrophe inside a word not. */
+const marksIn = (text: string, marks: string): string[] => {
+  const characters = [...text];
+  return characters.filter(
+    (character, index) =>
+      marks.includes(character) &&
+      !(
+        LETTER.test(characters[index - 1] ?? "") &&
+        LETTER.test(characters[index + 1] ?? "")
+      ),
+  );
 };
 
 /**
- * Every way a source may quote, whatever its language: low-high and
- * low-right (`„…“`, `„…”`, `‚…‘`, `‚…’`), English (`“…”`, `‘…’`), both
- * guillemet directions and straight marks.
+ * Whether `text` closes every quotation `open` begins in it and closes none
+ * it did not begin. Where the two marks cannot be told apart (straight marks,
+ * or one mark closing another kind's opening), it counts as balanced only
+ * where it carries no mark of the kind at all.
  */
-const SOURCE_QUOTATIONS: readonly SourceQuotation[] = [
-  { open: "„", closes: ["“", "”"], edges: "either" },
-  { open: "“", closes: ["”"], edges: "either" },
-  { open: "«", closes: ["»"], edges: "either" },
-  { open: "»", closes: ["«"], edges: "either" },
-  { open: '"', closes: ['"'], edges: "either" },
-  { open: "‚", closes: ["‘", "’"], edges: "both" },
-  { open: "‘", closes: ["’"], edges: "both" },
-  { open: "‹", closes: ["›"], edges: "both" },
-  { open: "›", closes: ["‹"], edges: "both" },
-  { open: "'", closes: ["'"], edges: "both" },
-];
-
-/**
- * Whether `text` closes every quotation of this kind it opens and closes
- * none it did not open, read left to right. Where the opening and closing
- * mark are one character they cannot be told apart, so the text counts as
- * balanced only where the mark does not occur at all.
- */
-const closesWhatItOpens = (
+const balanced = (
   text: string,
-  { open, closes }: SourceQuotation,
+  kind: string,
+  open: string,
+  close: string,
 ): boolean => {
-  if (closes.includes(open)) {
-    return !text.includes(open);
+  const found = marksIn(text, kind);
+  const closes = closesOf(open);
+  if (open === close || !closes.includes(close)) {
+    return found.length === 0;
   }
   let depth = 0;
-  for (const character of text) {
-    if (character === open) {
+  for (const mark of found) {
+    if (mark === open) {
       depth += 1;
-    } else if (closes.includes(character)) {
+    } else if (closes.includes(mark)) {
       depth -= 1;
       if (depth < 0) {
         return false;
@@ -162,68 +188,69 @@ const closesWhatItOpens = (
   return depth === 0;
 };
 
-/**
- * The text inside this kind of quotation's marks on the edges named, where
- * they are the text's outer marks; null where they are not.
- */
-const insideOuterMarks = (
-  text: string,
-  quotation: SourceQuotation,
-  edges: { open: boolean; close: boolean },
-): string | null => {
-  const opening = edges.open ? quotation.open : "";
-  const closing = edges.close
-    ? quotation.closes.find((close) => text.endsWith(close))
-    : "";
-  if (
-    closing === undefined ||
-    !text.startsWith(opening) ||
-    text.length < opening.length + closing.length
-  ) {
-    return null;
-  }
-  const inner = text.slice(opening.length, text.length - closing.length);
-  return closesWhatItOpens(inner, quotation) ? inner.trim() : null;
-};
-
 /** Punctuation a sentence closes on, after a quotation it carries. */
 const TRAILING_SENTENCE_PUNCTUATION = /[\s.,;:!?…)\]]+$/u;
 
 /**
  * The passage without the source's own outer quotation marks: a selection
  * that starts on the document's opening mark, ends on its closing mark, or
- * both, would otherwise be quoted twice (`„„…“`). A mark is dropped only where
- * it is the passage's outer one: an inner quotation (`„A“ a „B“`) and a mark
- * the passage still closes or opens inside stay. Both edges are tried before
- * either one.
+ * both, would otherwise be quoted twice (`„„…“`). A mark goes only where it
+ * is the passage's outer one and words remain inside it: an inner quotation
+ * (`„A“ a „B“`) and a mark the passage still closes or opens inside stay.
+ * A pair on both edges goes together, mixed (`„…"`) or not; a lone double
+ * mark goes by position, unless a digit before it makes it an inch sign.
  */
 const withoutOuterQuotationMarks = (passage: string): string => {
   const text = passage.trim();
   // `„X“.`: a selection that runs past the closing mark into the sentence's
   // own punctuation. Czech practice sets that punctuation outside the quote,
   // so it belongs to the sentence the copy no longer sits in, and goes.
-  const beforeSentencePunctuation = text.replace(
-    TRAILING_SENTENCE_PUNCTUATION,
-    "",
-  );
-  const tries = [
-    { open: true, close: true },
-    { open: true, close: false },
-    { open: false, close: true },
-  ] as const;
-  for (const edges of tries) {
-    for (const quotation of SOURCE_QUOTATIONS) {
-      if (quotation.edges === "both" && !(edges.open && edges.close)) {
-        continue;
-      }
-      const inner =
-        insideOuterMarks(text, quotation, edges) ??
-        (edges.close && beforeSentencePunctuation !== text
-          ? insideOuterMarks(beforeSentencePunctuation, quotation, edges)
-          : null);
-      if (inner !== null) {
-        return inner;
-      }
+  const unpunctuated = text.replace(TRAILING_SENTENCE_PUNCTUATION, "");
+  const closed = QUOTATION_KINDS.some(({ marks }) =>
+    marks.includes(unpunctuated.at(-1) ?? ""),
+  )
+    ? unpunctuated
+    : text;
+  const characters = [...closed];
+  const first = characters.at(0) ?? "";
+  const last = characters.at(-1) ?? "";
+  const inside = (from: number, to: number) =>
+    characters
+      .slice(from, characters.length - to)
+      .join("")
+      .trim();
+  for (const { marks } of QUOTATION_KINDS) {
+    const inner = inside(1, 1);
+    if (
+      characters.length > 2 &&
+      marks.includes(first) &&
+      marks.includes(last) &&
+      inner !== "" &&
+      balanced(inner, marks, first, last)
+    ) {
+      return inner;
+    }
+  }
+  for (const { marks, loneOpens, loneCloses } of QUOTATION_KINDS) {
+    const afterOpen = inside(1, 0);
+    if (
+      loneOpens.includes(first) &&
+      afterOpen !== "" &&
+      balanced(afterOpen, marks, first, closesOf(first).at(0) ?? first)
+    ) {
+      return afterOpen;
+    }
+    const beforeClose = inside(0, 1);
+    const opens = Object.keys(CLOSES_BY_OPEN).filter(
+      (open) => open !== last && closesOf(open).includes(last),
+    );
+    if (
+      loneCloses.includes(last) &&
+      beforeClose !== "" &&
+      !DIGIT.test(characters.at(-2) ?? "") &&
+      opens.every((open) => balanced(beforeClose, marks, open, last))
+    ) {
+      return beforeClose;
     }
   }
   return text;
