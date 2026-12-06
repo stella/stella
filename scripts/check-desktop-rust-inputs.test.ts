@@ -1,5 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -492,6 +498,156 @@ describe("checkDesktopRustInputs", () => {
     });
 
     expect(checkDesktopRustWorkflow(root)).toEqual([]);
+  });
+
+  test.each([
+    [
+      "a step",
+      ["- run: bash ./unlisted.sh", "  working-directory: scripts/ci"],
+      {},
+    ],
+    [
+      "an action step",
+      ["- uses: ./.github/actions/cargo-deny"],
+      {
+        ".github/actions/cargo-deny/action.yml": [
+          "runs:",
+          "  using: composite",
+          "  steps:",
+          "    - run: bash ./install.sh",
+          "      shell: bash",
+          "      working-directory: scripts/ci",
+          "",
+        ].join("\n"),
+      },
+    ],
+  ])(
+    "reports %s that runs outside the checkout root",
+    (_label, rustSteps, extraFiles: Record<string, string>) => {
+      const root = createRoot({
+        extraFiles,
+        nativeTestInputs: ["src-tauri/**"],
+        rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+        rustSteps,
+      });
+      const errors = checkDesktopRustWorkflow(root);
+
+      expect(errors).toHaveLength(1);
+      expect(errors.at(0)).toContain("run from the checkout root");
+    },
+  );
+
+  test.each([
+    ["the workflow", "defaults:\n  run:\n    working-directory: apps\n", ""],
+    [
+      "the job",
+      "",
+      "    defaults:\n      run:\n        working-directory: apps\n",
+    ],
+  ])(
+    "reports a working directory %s defaults the gated jobs to",
+    (_label, workflowDefaults, jobDefaults) => {
+      const root = createRoot({
+        nativeTestInputs: ["src-tauri/**"],
+        rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      });
+      write(
+        root,
+        ".github/workflows/ci.yml",
+        `${workflowDefaults}${gatedWorkflow(["- run: cargo test"]).replace(
+          "    steps:\n",
+          () => `${jobDefaults}    steps:\n`,
+        )}`,
+      );
+      const errors = checkDesktopRustWorkflow(root);
+
+      expect(errors).toHaveLength(1);
+      expect(errors.at(0)).toContain("run from the checkout root");
+    },
+  );
+
+  test("accepts a step that names the checkout root as its working directory", () => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: cargo test", "  working-directory: ."],
+    });
+
+    expect(checkDesktopRustWorkflow(root)).toEqual([]);
+  });
+
+  test.each([
+    ["a step", ['- run: test "$(jq -r .name package.json)" = stella'], {}],
+    [
+      "a reached script",
+      ["- run: bash scripts/ci/vulkan-sdk.sh"],
+      { "scripts/ci/vulkan-sdk.sh": "jq -r .version package.json\n" },
+    ],
+  ])("reports package.json read by %s", (_label, rustSteps, extraFiles) => {
+    const root = createRoot({
+      extraFiles,
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps,
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain("reads package.json");
+  });
+
+  test("follows imports into workspace packages and through the importer's path aliases", () => {
+    const root = createRoot({
+      extraFiles: {
+        "tsconfig.json": JSON.stringify({
+          compilerOptions: { paths: { "@/api/*": ["./apps/api/src/*"] } },
+        }),
+        "scripts/rust-source-mask.ts": [
+          'import { probe } from "@fixture/probe";',
+          'import { thing } from "@/api/thing";',
+          "export const mask = [probe, thing];",
+          "",
+        ].join("\n"),
+        "packages/probe/package.json": JSON.stringify({
+          name: "@fixture/probe",
+          exports: { ".": "./src/index.ts" },
+        }),
+        "packages/probe/src/index.ts": "export const probe = 1;\n",
+        "apps/api/src/thing.ts": "export const thing = 1;\n",
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bun scripts/rust-source-mask.ts"],
+    });
+    mkdirSync(path.join(root, "node_modules/@fixture"), { recursive: true });
+    symlinkSync(
+      "../../packages/probe",
+      path.join(root, "node_modules/@fixture/probe"),
+    );
+    const reached = checkDesktopRustWorkflow(root)
+      .map((error) => /reaches "([^"]+)"/u.exec(error)?.[1] ?? error)
+      .toSorted();
+
+    expect(reached).toEqual([
+      "apps/api/src/thing.ts",
+      "packages/probe/src/index.ts",
+    ]);
+  });
+
+  test("reports an import that does not resolve", () => {
+    const root = createRoot({
+      extraFiles: {
+        "scripts/rust-source-mask.ts":
+          'import { missing } from "@fixture/missing";\nexport const mask = missing;\n',
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bun scripts/rust-source-mask.ts"],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain('imports "@fixture/missing"');
   });
 
   test("reports a package script in a file a gated job reaches", () => {

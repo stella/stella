@@ -27,13 +27,24 @@
 // paths; and the package.json fields their steps read must be the ones the
 // planner compares. A repository path behind a variable or expression other
 // than the checkout root or the running action's directory fails, since the
-// check cannot tell which file it names.
+// check cannot tell which file it names; so do a step that runs outside the
+// checkout root, a package.json read the planner does not compare, and an
+// import that does not resolve. Imports resolve as Bun resolves them at run
+// time, through the importer's tsconfig paths and workspace package exports.
 //
 //   bun scripts/check-desktop-rust-inputs.ts
 
-import { panic } from "better-result";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { panic, Result } from "better-result";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import path from "node:path";
+
+import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
 import { matchesRootInput } from "./check-test-input-coverage.ts";
 import {
@@ -41,7 +52,10 @@ import {
   desktopRustJobs,
   desktopRustRequired,
 } from "./ci-plan-scope.ts";
-import { sourceImportClosure } from "./detect-route-smoke-changes.ts";
+import {
+  type ImportResolver,
+  sourceImportClosure,
+} from "./detect-route-smoke-changes.ts";
 
 // The gated jobs' local actions are listed from disk, so a Markdown file in
 // one is an input of this check.
@@ -428,6 +442,10 @@ const ACTION_FILE = /(?:^|\/)action\.ya?ml$/u;
 
 type Reach = { readonly target: string; readonly from: string };
 
+// Working directories that are the checkout root.
+const ROOT_WORKING_DIRECTORIES = new Set([".", "./"]);
+const MANIFEST = "package.json";
+
 /** What the gated jobs reach: errors so far, files to follow, fields read. */
 type WorkflowScan = {
   readonly root: string;
@@ -441,6 +459,8 @@ type WorkflowScan = {
    * any variable, expression or command substitution climbing out with `..`.
    */
   readonly prefixedPath: RegExp;
+  /** Scripts whose import closure is already queued. */
+  readonly importsFollowed: Set<string>;
 };
 
 /** Where a step or script text comes from, and the action it runs in. */
@@ -493,6 +513,12 @@ const scanText = (
         `    Fix: write the path repo-relative.`,
     );
   }
+  if (text.includes(MANIFEST)) {
+    scan.errors.push(
+      `${from} reads package.json; the planner compares only the fields setup-bun's bun-version-file reads, so a change to anything else would not select the desktop Rust jobs.\n` +
+        `    Fix: take the value from a step the planner models, or add the fields to DESKTOP_RUST_MANIFEST_FIELDS in ${PLANNER_SCRIPT} and teach this check the read.`,
+    );
+  }
   const call = packageScriptCall(text);
   if (call !== undefined) {
     scan.errors.push(
@@ -510,6 +536,35 @@ const scanText = (
   }
 };
 
+/**
+ * Paths in a step are matched from the checkout root, so a step that runs
+ * elsewhere would name files this check cannot place.
+ */
+const requireRootWorkingDirectory = (
+  scan: WorkflowScan,
+  directory: unknown,
+  from: string,
+) => {
+  if (
+    directory === undefined ||
+    (typeof directory === "string" &&
+      ROOT_WORKING_DIRECTORIES.has(directory.trim()))
+  ) {
+    return;
+  }
+  scan.errors.push(
+    `${from} sets working-directory ${JSON.stringify(directory)}, so the paths it runs are not repo-relative.\n` +
+      `    Fix: run from the checkout root and name each file repo-relative.`,
+  );
+};
+
+/** The `defaults.run.working-directory` a workflow or job sets. */
+const defaultWorkingDirectory = (owner: unknown) => {
+  const defaults = isRecord(owner) ? owner["defaults"] : undefined;
+  const run = isRecord(defaults) ? defaults["run"] : undefined;
+  return isRecord(run) ? run["working-directory"] : undefined;
+};
+
 /** Records what one workflow or composite action step runs and reads. */
 const scanStep = (scan: WorkflowScan, step: unknown, source: TextSource) => {
   const { from } = source;
@@ -517,6 +572,7 @@ const scanStep = (scan: WorkflowScan, step: unknown, source: TextSource) => {
     return;
   }
   const { run, uses } = step;
+  requireRootWorkingDirectory(scan, step["working-directory"], from);
   const inputs = step["with"];
   if (JSON.stringify(inputs ?? {}).includes("package.json")) {
     const setupBun =
@@ -548,6 +604,41 @@ const scanStep = (scan: WorkflowScan, step: unknown, source: TextSource) => {
   }
 };
 
+/**
+ * Resolves an import as Bun does at run time: through the importer's
+ * tsconfig paths and each workspace package's exports. A failure is an
+ * error, so an import this check cannot place never goes unchecked.
+ */
+const installedImports =
+  (scan: WorkflowScan): ImportResolver =>
+  (importer, specifier) => {
+    const directory = path.join(scan.root, path.posix.dirname(importer));
+    return Result.try(() => Bun.resolveSync(specifier, directory)).match({
+      ok: (resolved) => {
+        // A builtin such as `node:fs` resolves to itself.
+        if (!path.isAbsolute(resolved)) {
+          return [];
+        }
+        // Bun returns a real path only where it followed a symlink.
+        const root = realpathSync(scan.root);
+        const file = realpathSync(resolved);
+        // Installed third-party code changes only with bun.lock.
+        if (!isPathInside(root, file)) {
+          return [];
+        }
+        const relative = repoRelativePath(root, file);
+        return relative.split("/").includes("node_modules") ? [] : [relative];
+      },
+      err: () => {
+        scan.errors.push(
+          `${importer} imports "${specifier}", which does not resolve, so this check cannot tell which file it loads.\n` +
+            `    Fix: install dependencies, or import a file or workspace package that exists.`,
+        );
+        return [];
+      },
+    });
+  };
+
 /** Queues what a reached file runs in turn. */
 const followFile = (scan: WorkflowScan, target: string) => {
   const absolute = path.join(scan.root, target);
@@ -555,11 +646,17 @@ const followFile = (scan: WorkflowScan, target: string) => {
     return;
   }
   if (SCRIPT_FILE.test(target)) {
-    for (const file of sourceImportClosure([target], scan.root)) {
-      const resolved = path.join(scan.root, file);
-      if (existsSync(resolved) && statSync(resolved).isFile()) {
-        scan.pending.push({ target: file, from: target });
-      }
+    if (scan.importsFollowed.has(target)) {
+      return;
+    }
+    const closure = sourceImportClosure(
+      [target],
+      scan.root,
+      installedImports(scan),
+    );
+    for (const file of closure) {
+      scan.importsFollowed.add(file);
+      scan.pending.push({ target: file, from: target });
     }
   } else if (ACTION_FILE.test(target)) {
     const action: unknown = Bun.YAML.parse(readFileSync(absolute, "utf-8"));
@@ -622,9 +719,14 @@ export const checkDesktopRustWorkflow = (
     pending: [],
     manifestFields: new Set(),
     ...repoPathPatterns(root),
+    importsFollowed: new Set(),
   };
-  const jobs = desktopRustJobs(
-    readFileSync(path.join(root, WORKFLOW), "utf-8"),
+  const workflowText = readFileSync(path.join(root, WORKFLOW), "utf-8");
+  const jobs = desktopRustJobs(workflowText);
+  requireRootWorkingDirectory(
+    scan,
+    defaultWorkingDirectory(Bun.YAML.parse(workflowText)),
+    `${WORKFLOW} defaults`,
   );
   if (Object.keys(jobs).length === 0) {
     scan.errors.push(
@@ -633,6 +735,11 @@ export const checkDesktopRustWorkflow = (
     );
   }
   for (const [name, job] of Object.entries(jobs)) {
+    requireRootWorkingDirectory(
+      scan,
+      defaultWorkingDirectory(job),
+      `${WORKFLOW} job ${name} defaults`,
+    );
     const steps = isRecord(job) ? job["steps"] : undefined;
     for (const step of Array.isArray(steps) ? steps : []) {
       scanStep(scan, step, {
