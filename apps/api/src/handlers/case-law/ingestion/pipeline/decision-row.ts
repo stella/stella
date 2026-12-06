@@ -23,6 +23,7 @@ import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
+import { lockRetainedFailureEvidenceForDecisionWrite } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   findFallbackDecisionTx,
@@ -430,6 +431,14 @@ const writeDecisionRow = async (
       if (!sameSupplementVersions(current, composedSupplements)) {
         return DECISION_ROW_WRITE_STATUS.SUPPLEMENTS_MOVED;
       }
+    }
+    if (
+      !(await lockRetainedFailureEvidenceForDecisionWrite(tx, {
+        claim: write.retainedEvidenceClaim,
+        existing,
+      }))
+    ) {
+      return DECISION_ROW_WRITE_STATUS.WINNER_SETTLED;
     }
     if (existing) {
       const {

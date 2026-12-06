@@ -32,6 +32,7 @@ import {
   BACKGROUND_REPLAY_LIMITS,
   REPLAY_ENROLMENT,
   type ReplayEnrolment,
+  type ReplayEnrolmentBySource,
   replayHealthConfig,
   replayKillRequested,
 } from "@/api/handlers/case-law/ingestion/replay-enrolment";
@@ -343,7 +344,7 @@ const createReplayLeaseOwner = ({
 };
 
 type ReplayTickRuntimeOptions = {
-  enrolment?: Readonly<Record<AdapterKey, ReplayEnrolment>>;
+  enrolment?: ReplayEnrolmentBySource;
   adapterFor?: (key: string) => SourceAdapter | undefined;
   readStoredRaw?: StoredRawReader;
   gate?: () => Promise<Verdict>;
@@ -640,7 +641,7 @@ const runReplayTickWithOptions = async (
 
 export const runEnabledReplayTick = async (
   signal: AbortSignal,
-  enrolment: Readonly<Record<AdapterKey, ReplayEnrolment>> = REPLAY_ENROLMENT,
+  enrolment: ReplayEnrolmentBySource = REPLAY_ENROLMENT,
 ) => await runReplayTickWithOptions(signal, { enrolment });
 
 /** Refuse fixture access before loading any database or storage runtime. */
@@ -747,11 +748,11 @@ const parseReplayTickCommand = (args: readonly string[]) => {
 type RunReplayTickScriptOptions = {
   args?: readonly string[];
   environment?: ReturnType<typeof readReplayTickEnvironment>;
-  enrolment?: Readonly<Record<AdapterKey, ReplayEnrolment>>;
+  enrolment?: ReplayEnrolmentBySource;
   resetDryRun?: (options: ResetReplayDryRunOptions) => Promise<boolean>;
   runEnabled?: (
     signal: AbortSignal,
-    enrolment: Readonly<Record<AdapterKey, ReplayEnrolment>>,
+    enrolment: ReplayEnrolmentBySource,
   ) => Promise<BackgroundReplayTickReport | null>;
   log?: (record: unknown) => void;
   timeoutSignal?: (timeoutMs: number) => AbortSignal;
