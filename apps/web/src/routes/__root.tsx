@@ -21,7 +21,7 @@ import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
 import { AppProviders } from "@/app-providers";
-import { documentBootSessionScript } from "@/boot-prefetch";
+import { documentBootSessionScript } from "@/boot/session-read-script";
 import { ApiVersionMismatchProvider } from "@/components/api-version-mismatch-refresh";
 import {
   DefaultErrorComponent,

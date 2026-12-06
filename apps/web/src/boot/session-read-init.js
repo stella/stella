@@ -21,19 +21,20 @@
   const timeout = setTimeout(() => {
     controller.abort(new DOMException("Fetch timed out", "TimeoutError"));
   }, timeoutMs);
+  // The script runs before any module and cannot import fetchWithTimeout;
+  // it arms its own timer on this controller above.
+  const request = fetch(url, {
+    method: "GET",
+    credentials: "include",
+    headers: { "Accept-Language": acceptLanguage },
+    signal: controller.signal,
+  });
   globalThis.stellaBootSession = {
     status: "pending",
     url,
     controller,
-    // SAFETY: the script runs before any module and cannot import
-    // fetchWithTimeout; it arms its own timer on this controller above.
-    // oxlint-disable-next-line require-fetch-timeout/require-fetch-timeout
-    outcome: fetch(url, {
-      method: "GET",
-      credentials: "include",
-      headers: { "Accept-Language": acceptLanguage },
-      signal: controller.signal,
-    })
+    request,
+    outcome: request
       .then(
         (response) => /** @type {const} */ ({ type: "response", response }),
         (/** @type {unknown} */ error) =>

@@ -32,12 +32,6 @@
 import { panic } from "better-result";
 
 import { getAnalytics } from "@/lib/analytics/provider";
-import { sameOriginAuthBaseUrl } from "@/lib/api-origins";
-import { isPublicSsrPath } from "@/lib/public-ssr-paths";
-
-// Raw bytes, so the server and client bundles render the same script text
-// and hydration compares equal strings; the file is type-checked as a script.
-import bootSessionScriptSource from "./boot/session-read-init.js?raw";
 
 /**
  * Stall budget for every auth request, and for the early session read.
@@ -78,6 +72,8 @@ type BootSessionState =
       status: "pending";
       url: string;
       controller: AbortController;
+      /** The fetch itself: it rejects, as fetch does, once aborted. */
+      request: Promise<Response>;
       outcome: Promise<BootSessionOutcome>;
     }
   | { status: "closed" };
@@ -91,47 +87,6 @@ declare global {
 /** The auth client's session read for an auth base URL. */
 export const sessionReadUrl = (authBaseUrl: string) =>
   `${authBaseUrl}${AUTH_BASE_PATH}${SESSION_READ_PATH}`;
-
-type BootSessionScriptOptions = {
-  sessionUrl: string;
-  acceptLanguage: string;
-};
-
-/** The script element that starts the read, with the request it sends. */
-export const bootSessionScriptProps = ({
-  sessionUrl,
-  acceptLanguage,
-}: BootSessionScriptOptions) => ({
-  // Request values travel in data attributes, which React escapes.
-  // safe-html: a source file's own bytes, imported raw at build time.
-  dangerouslySetInnerHTML: { __html: bootSessionScriptSource },
-  "data-session-url": sessionUrl,
-  "data-accept-language": acceptLanguage,
-  "data-timeout-ms": AUTH_REQUEST_TIMEOUT_MS,
-});
-
-type DocumentBootSessionOptions = {
-  pathname: string;
-  acceptLanguage: string;
-};
-
-/**
- * The script a document runs to start its session read, if any: only a
- * client-rendered document, and only when the browser calls auth on the web
- * app's own origin (`VITE_BROWSER_API_URL` is its `/api` mount).
- */
-export const documentBootSessionScript = ({
-  pathname,
-  acceptLanguage,
-}: DocumentBootSessionOptions) => {
-  const authBaseUrl = sameOriginAuthBaseUrl();
-  return isPublicSsrPath(pathname) || authBaseUrl === undefined
-    ? undefined
-    : bootSessionScriptProps({
-        sessionUrl: sessionReadUrl(authBaseUrl),
-        acceptLanguage,
-      });
-};
 
 let generation = 0;
 // The early read a session read is waiting on, so an auth mutation can end
@@ -151,10 +106,9 @@ const isTimeout = (error: unknown) =>
 
 /** What a session read does with the early read. */
 type BootPrefetchResult =
-  | { type: "response"; response: Response }
-  // The early read ran out of its budget or the caller gave up: the read
-  // fails as its own request would have.
-  | { type: "rejected"; error: unknown }
+  // The early request settles the read as its own request would: with the
+  // response, or rejected once it ran out of its budget or the caller gave up.
+  | { type: "early"; request: Promise<Response> }
   // Nothing usable: the request goes out itself.
   | { type: "send" };
 
@@ -239,20 +193,22 @@ export const takeBootPrefetch = async (
   if (taken !== generation) {
     return SEND;
   }
+  const settled = {
+    type: "early",
+    request: early.request,
+  } as const satisfies BootPrefetchResult;
   switch (waited.type) {
     case "response":
-      return { type: "response", response: waited.response };
-    case "budget-spent": {
-      const error = fetchTimedOut();
-      early.controller.abort(error);
-      return { type: "rejected", error };
-    }
+      return settled;
+    case "budget-spent":
+      early.controller.abort(fetchTimedOut());
+      return settled;
     case "caller-aborted":
       early.controller.abort(waited.reason);
-      return { type: "rejected", error: waited.reason };
+      return settled;
     case "failed":
       if (isTimeout(waited.error)) {
-        return { type: "rejected", error: waited.error };
+        return settled;
       }
       getAnalytics().captureError(waited.error, {
         fingerprintKey: "bootSessionRead:failure",

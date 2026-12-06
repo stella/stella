@@ -188,11 +188,8 @@ const customFetchImpl = async (
     // fence below keep a stale response from satisfying a later read.
     const early = await takeBootPrefetch(input, { signal: init?.signal });
     switch (early.type) {
-      case "response":
-        return early.response;
-      case "rejected":
-        // As fetchWithTimeout rejects a timed-out or aborted request.
-        throw early.error;
+      case "early":
+        return await early.request;
       case "send":
         break;
       default:

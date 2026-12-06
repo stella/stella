@@ -3,12 +3,14 @@ import { createRoot } from "react-dom/client";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient } from "@tanstack/react-query";
+import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/chat",
@@ -21,12 +23,12 @@ GlobalRegistrator.register({
 
 const {
   AUTH_REQUEST_TIMEOUT_MS,
-  bootSessionScriptProps,
   discardBootPrefetch,
-  documentBootSessionScript,
   sessionReadUrl,
   takeBootPrefetch,
 } = await import("@/boot-prefetch");
+const { bootSessionScriptProps, documentBootSessionScript } =
+  await import("@/boot/session-read-script");
 const { fetchSession } = await import("@/lib/auth-queries");
 const { browserAuthBaseUrl } = await import("@/lib/api-origins");
 const { installSessionChangeListener } =
@@ -192,10 +194,13 @@ const pendingRead = () => {
   return state?.status === "pending" ? state : undefined;
 };
 
-const errorName = (error: unknown) =>
-  error instanceof Error || error instanceof DOMException
-    ? error.name
-    : undefined;
+/** The early request a session read is handed; it settles as the read does. */
+const earlyRequest = async (reading: ReturnType<typeof takeBootPrefetch>) => {
+  const result = await reading;
+  return result.type === "early"
+    ? await result.request
+    : panic(`The session read was told to ${result.type}`);
+};
 
 /** The parts of a request the network sees. */
 const onTheWire = ({ url, init }: SentRequest) => ({
@@ -328,12 +333,10 @@ describe("boot session read", () => {
       AUTH_REQUEST_TIMEOUT_MS,
     ]);
     readClock.armed.at(0)?.fire();
-    const result = await reading;
 
-    expect(result.type).toBe("rejected");
-    expect(result.type === "rejected" && errorName(result.error)).toBe(
-      "TimeoutError",
-    );
+    expect(await rejectionOf(earlyRequest(reading))).toMatchObject({
+      name: "TimeoutError",
+    });
     expect(early?.controller.signal.aborted).toBe(true);
     expect(sent).toHaveLength(1);
   });
@@ -347,11 +350,10 @@ describe("boot session read", () => {
       startTimer: readClock.startTimer,
     });
     scriptClock.armed.at(0)?.fire();
-    const result = await reading;
 
-    expect(result.type === "rejected" && errorName(result.error)).toBe(
-      "TimeoutError",
-    );
+    expect(await rejectionOf(earlyRequest(reading))).toMatchObject({
+      name: "TimeoutError",
+    });
     expect(readClock.armed.at(0)?.cleared).toBe(true);
     expect(sent).toHaveLength(1);
   });
@@ -368,7 +370,7 @@ describe("boot session read", () => {
     });
     caller.abort(reason);
 
-    expect(await reading).toEqual({ type: "rejected", error: reason });
+    expect(await rejectionOf(earlyRequest(reading))).toBe(reason);
     expect(sent).toHaveLength(1);
   });
 
