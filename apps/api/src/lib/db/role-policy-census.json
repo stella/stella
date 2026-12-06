@@ -1941,6 +1941,16 @@
   },
   {
     "schema": "public",
+    "table": "case_law_failure_evidence_retry_records",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
     "table": "case_law_fts_configs",
     "policy": "case_law_global_access",
     "command": "SELECT",
@@ -2588,6 +2598,16 @@
     "permissive": "PERMISSIVE",
     "using": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_daily_rows'::regclass)::oid))",
     "withCheck": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_daily_rows'::regclass)::oid))"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_replay_evidence_daily_rows",
+    "policy": "case_law_replay_evidence_daily_rows_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_evidence_daily_rows'::regclass)::oid))",
+    "withCheck": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_evidence_daily_rows'::regclass)::oid))"
   },
   {
     "schema": "public",

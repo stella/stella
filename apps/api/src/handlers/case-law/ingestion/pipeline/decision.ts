@@ -178,6 +178,12 @@ const settleRowWriteStatus = async ({
       return COMPLETE_WITHOUT_DECISION_WRITE;
     case DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD:
       return RECONCILE_CONTENTION;
+    case DECISION_ROW_WRITE_STATUS.NEWER_RULE_EPOCH:
+      return {
+        status: PROCESS_DECISION_STATUS.RETRYABLE,
+        inserted: false,
+        reason: PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH,
+      };
     case DECISION_ROW_WRITE_STATUS.FOREIGN_OWNER:
       // Only an update of a stored row reports this, and a row's owner
       // never changes, so the row identity resolution read names it.
@@ -552,8 +558,8 @@ const prepareAttemptObservation = (
     result,
     shape,
     refreshPolicy: sourceDatePolicyNeedsWrite({
-      policy: datePolicy,
-      effective: observation,
+      metadataKeys: datePolicy?.metadataKeys,
+      incomingMetadata: observation.observed.metadata,
       storedMetadata: existing?.metadata ?? null,
     })
       ? DECISION_REFRESH.ALWAYS
@@ -561,7 +567,12 @@ const prepareAttemptObservation = (
     datePolicyWrite:
       datePolicy === undefined || shape.preservesExistingDetail
         ? {}
-        : { datePolicyBasis: { storedDate: existing?.decisionDate ?? null } },
+        : {
+            datePolicyBasis: {
+              storedDate: existing?.decisionDate ?? null,
+              metadataKeys: datePolicy.metadataKeys,
+            },
+          },
   };
 };
 
@@ -633,6 +644,7 @@ const runDecisionAttempt = async (
     signal,
     s3Policy,
     rawUploadAdmission,
+    retainedEvidenceClaim,
   }: ProcessDecisionAttemptOptions,
   incomingObservation: ObservedDecision,
 ): Promise<Result<AttemptStep, unknown>> => {
@@ -684,6 +696,7 @@ const runDecisionAttempt = async (
     shape: prepared.shape,
     observedAt,
     observationOrder,
+    retainedEvidenceClaim,
     refresh: prepared.refreshPolicy,
     sourceFingerprintVersion,
     sourceFingerprintFromStoredRaw,
@@ -748,6 +761,7 @@ const runDecisionAttempt = async (
         } as const);
       }
       const write: DecisionRowWrite = {
+        retainedEvidenceClaim,
         ownCollectionPart:
           ownPart.value.type === "stored" ? ownPart.value.part : undefined,
         heldDecisionCheck:
@@ -782,10 +796,7 @@ const runDecisionAttempt = async (
         judges,
       };
       const rowWrite = await writeRowInTurn(graphTurn, scopedDb, write);
-      if (Result.isError(rowWrite)) {
-        return Result.err(rowWrite.error);
-      }
-      return Result.ok({ write, writeStatus: rowWrite.value });
+      return rowWrite.map((writeStatus) => ({ write, writeStatus }));
     },
     catch: (cause) => cause,
   });
@@ -943,6 +954,7 @@ const processDecisionAttempt = async (
   if (observed.isErr()) {
     const error = observed.error;
     if (
+      options.retainedEvidenceClaim === undefined &&
       options.inputProvenance.type === "observation" &&
       error instanceof DecisionCourtUnrecognizedError
     ) {
@@ -973,8 +985,9 @@ const processDecisionAttempt = async (
       return Result.ok(step);
     case FOREIGN_OWNER:
       if (
+        options.retainedEvidenceClaim === undefined &&
         foreignOwnerSettlement(options.inputProvenance) ===
-        FOREIGN_OWNER_SETTLEMENT.PARK
+          FOREIGN_OWNER_SETTLEMENT.PARK
       ) {
         return await parkForeignOwnedObservation(options, step);
       }

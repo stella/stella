@@ -3,6 +3,7 @@
 // parser-output-unchanged: registers typed failure fingerprint fields without changing parsed values or rejection outcomes.
 // parser-output-unchanged: typed URL values pass through; plain strings are projected as before
 // parser-output-unchanged: Rejecting non-finite runtime numbers leaves publisher JSON metadata unchanged.
+// parser-output-unchanged: Extracts the unchanged normalization for the differential rule proof.
 import { Result, TaggedError } from "better-result";
 import { decodeHTMLStrict } from "entities";
 import * as v from "valibot";
@@ -58,8 +59,9 @@ const RTF_SYNTAX = /\\(?:[A-Za-z]+-?\d*\b|'[0-9a-fA-F]{2})/u;
 const MARKUP_SECTION =
   /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)|<\?[A-Za-z][\s\S]*?(?:\?>|$)/gu;
 
-/** Presentation structure is removed; undecodable RTF is rejected, never guessed. */
-export const toPlainText = (raw: string): Result<PlainText, PlainTextError> => {
+export const normalizePlainTextInput = (
+  raw: string,
+): Result<string, PlainTextError> => {
   let text = raw;
   // Every changed pass consumes an encoding or markup layer, so this terminates.
   for (;;) {
@@ -96,6 +98,16 @@ export const toPlainText = (raw: string): Result<PlainText, PlainTextError> => {
     }
     text = stripped;
   }
+  return Result.ok(text);
+};
+
+/** Presentation structure is removed; undecodable RTF is rejected, never guessed. */
+export const toPlainText = (raw: string): Result<PlainText, PlainTextError> => {
+  const normalized = normalizePlainTextInput(raw);
+  if (normalized.isErr()) {
+    return normalized;
+  }
+  const text = normalized.value;
   if (RTF_SYNTAX.test(text)) {
     return Result.err(
       new PlainTextError({

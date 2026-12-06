@@ -492,6 +492,7 @@ export const ROLE_GRANT_STATEMENTS = [
   `GRANT INSERT ON TABLE "system_audit_runs" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_decision_aliases" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_completeness_census" TO stella_ingestion`,
+  `GRANT SELECT, INSERT, UPDATE ON TABLE "case_law_failure_evidence_retry_records" TO stella_ingestion`,
   `GRANT SELECT (source_id, slice, phase, pages_done, total_pages, expires_at) ON TABLE "case_law_reconciliation_walks" TO stella`,
   `GRANT SELECT, INSERT ON TABLE "case_law_reconciliation_walk_pages" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_decision_alias_moved_identities" TO stella_ingestion`,

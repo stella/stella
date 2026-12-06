@@ -234,6 +234,8 @@ const RETRY_HALT_REASON = {
     "1 source raw write failure(s); cursor held for retry",
   [PROCESS_DECISION_RETRY_REASON.CONTENTION]:
     "Concurrent decision reconciliation; cursor held for retry",
+  [PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH]:
+    "Decision requires a newer text rule; cursor held for a compatible worker",
 } as const satisfies Record<
   (typeof PROCESS_DECISION_RETRY_REASON)[keyof typeof PROCESS_DECISION_RETRY_REASON],
   string

@@ -49,6 +49,7 @@ import type {
   WRITABLE_STATUS_COLUMNS,
 } from "@/api/lib/db/status-tables.gen";
 import {
+  CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS,
   defineFixedLifecycle,
   defineKeyedTransitions,
   defineLifecycle,
@@ -285,9 +286,10 @@ const CASE_LAW_REPLAY_BATCH_TRANSITIONS = defineLifecycle({
         completed: ["reserved", "retry-terminal"],
         superseded: ["reserved", "retry-terminal"],
         failed: [],
-        blocked: [],
+        // Only a rejection under an older shared rule can be readmitted.
+        blocked: ["reserved", "retry-terminal"],
       },
-      terminal: ["retry-terminal", "failed", "blocked"],
+      terminal: ["retry-terminal", "failed"],
     },
     attemptState: {
       edges: { idle: ["picked-up"], "picked-up": ["idle"] },
@@ -585,6 +587,7 @@ export const TRANSITIONS = {
   caseLawDecisions: { unmanaged: UNMANAGED_REASONS.projection },
   caseLawIndexJobs: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawIngestionEvents: { unmanaged: UNMANAGED_REASONS.workerRun },
+  caseLawIngestionFailureEvidence: CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS,
   caseLawCalendarSeedState: CASE_LAW_CALENDAR_SEED_TRANSITIONS,
   caseLawPopulationSeedState: CASE_LAW_POPULATION_SEED_TRANSITIONS,
   caseLawProvisionCitations: { unmanaged: UNMANAGED_REASONS.projection },
