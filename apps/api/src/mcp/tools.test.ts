@@ -7236,7 +7236,9 @@ describe("OpenAI-compatible MCP tools", () => {
         : [];
     const second = items.at(1);
     const cursor = isRecord(second) ? second["nextTextCursor"] : undefined;
-    expect(typeof cursor).toBe("string");
+    if (typeof cursor !== "string") {
+      return panic("Expected a continuation cursor on the second item");
+    }
     const next = parseToolPayload(
       await handleMcpToolCall({
         args: {

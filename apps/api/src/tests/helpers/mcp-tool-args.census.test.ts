@@ -170,7 +170,7 @@ const ALLOWED: readonly Allowance[] = [
   {
     file: "src/mcp/gateway/skill-tool-contract.integration.test.ts",
     rule: "unchecked-tool-name",
-    count: 3,
+    count: 5,
     reason:
       "Calls skill tools, which only the gateway registers at run time, including a collision-suffixed one and a built-in skill's tool it does not expose.",
   },

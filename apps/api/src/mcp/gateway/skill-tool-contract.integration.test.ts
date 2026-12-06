@@ -295,13 +295,19 @@ describe("skill tool output contract", () => {
       mode: "advanced",
       args: {},
       context: createContext(),
-      toolName: summarize.name,
+      toolName: uncheckedMcpToolName(
+        summarize.name,
+        "names a skill tool the gateway listed at run time",
+      ),
     });
     const failed = await handleMcpToolCall({
       mode: "advanced",
       args: {},
       context: createContext(),
-      toolName: `skill__malformed_${RUN}`,
+      toolName: uncheckedMcpToolName(
+        `skill__malformed_${RUN}`,
+        "a skill tool only the gateway dispatches",
+      ),
     });
 
     expect(served.isError).toBeUndefined();
