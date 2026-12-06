@@ -139,6 +139,10 @@ describe("Rust lookups outside test-only items", () => {
       "a cfg(test) macro",
       '#[cfg(test)]\nmacro_rules! key { () => { env!("READ_KEY") }; }',
     ],
+    [
+      "a cfg(test) brace-delimited macro invocation",
+      '#[cfg(test)]\nthread_local! {\n  static KEY: Option<String> = std::env::var("READ_KEY").ok();\n}',
+    ],
   ])("ignores %s", (_label, text) => {
     expect(findRustEnvLookups(text)).toEqual({ type: "names", names: [] });
   });
@@ -155,6 +159,18 @@ describe("Rust lookups outside test-only items", () => {
     [
       "a lookup after a test-only const",
       '#[cfg(test)]\nconst KEY: &str = "x";\nconst VALUE: Option<&str> = option_env!("READ_KEY");',
+    ],
+    [
+      "a lookup after a test-only brace-delimited macro invocation",
+      '#[cfg(test)]\nthread_local! {\n  static HELD: u8 = 0;\n}\n\nfn read() -> Option<String> { std::env::var("READ_KEY").ok() }',
+    ],
+    [
+      "a lookup after a test-only macro invocation by path",
+      '#[cfg(test)]\nstd::thread_local! { static HELD: u8 = 0; }\nfn read() -> Option<String> { std::env::var("READ_KEY").ok() }',
+    ],
+    [
+      "a lookup after a test-only parenthesised macro invocation",
+      '#[cfg(test)]\nmake_tests!(a, b);\nfn read() -> Option<String> { std::env::var("READ_KEY").ok() }',
     ],
   ])("counts %s", (_label, text) => {
     expect(findRustEnvLookups(text)).toEqual({

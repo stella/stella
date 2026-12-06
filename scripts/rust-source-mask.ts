@@ -342,6 +342,9 @@ const BRACED_ITEMS = new Set([
   "union",
 ]);
 const QUALIFIERS = new Set(["async", "default", "pub", "unsafe"]);
+// The rest of a brace-delimited macro invocation, `name! {` or `a::b! {`,
+// after its first path segment.
+const BRACED_MACRO_CALL = /^(?:\s*::\s*[A-Za-z_]\w*)*\s*!\s*\{/u;
 
 type TestItemKind =
   "body" | "braced" | "declaration" | "member" | "unparseable";
@@ -397,8 +400,9 @@ const testItemKind = (
       continue;
     }
     if (!QUALIFIERS.has(token)) {
-      // A field, variant, argument or expression statement.
-      return "member";
+      // A brace-delimited invocation has no `;`, so it ends at its brace;
+      // other members end at `;` or `,`.
+      return BRACED_MACRO_CALL.test(code.slice(cursor)) ? "braced" : "member";
     }
     const visibility =
       token === "pub" ? /^\s*\([^)]*\)/u.exec(code.slice(cursor)) : null;
