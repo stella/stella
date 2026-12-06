@@ -21,6 +21,7 @@ import {
 } from "@/lib/api-origins";
 import { frameSandboxUrls } from "@/lib/api-url";
 import { isSearchUnavailableError } from "@/lib/public-law-api";
+import { compressResponse } from "@/response-compression";
 import { rootRedirect, rootRedirectPolicyFor } from "@/root-redirect";
 import type { RootRedirectPolicy } from "@/root-redirect";
 import {
@@ -107,19 +108,21 @@ export const createServerFetch =
         response: redirect,
       });
     }
-    if (!isServerRenderRequest(request)) {
-      return await serveRequest(request, { type: "render", hold: holdNothing });
-    }
-    // Identical anonymous public documents share one admitted render.
-    return await flights.serve(
-      request,
-      async (admitted) =>
-        await admission.admit(
-          admitted,
-          async (hold) =>
-            await serveRequest(admitted, { type: "render", hold }),
-        ),
-    );
+    const response = isServerRenderRequest(request)
+      ? // Identical anonymous public documents share one admitted render.
+        await flights.serve(
+          request,
+          async (admitted) =>
+            await admission.admit(
+              admitted,
+              async (hold) =>
+                await serveRequest(admitted, { type: "render", hold }),
+            ),
+        )
+      : await serveRequest(request, { type: "render", hold: holdNothing });
+    // Encoded per viewer after the flight: a shared render keeps one copy of
+    // its bytes, and its key leaves `Accept-Encoding` out.
+    return compressResponse(request, response);
   };
 
 export default createServerEntry({

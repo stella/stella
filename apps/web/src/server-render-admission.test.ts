@@ -13,6 +13,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import * as v from "valibot";
 
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
@@ -732,6 +733,54 @@ describe("one render for a burst of identical anonymous documents", () => {
     await flush();
     expect(pages).toHaveLength(2);
     await settleEverything([after]);
+  });
+
+  test("viewers that accept different encodings share one render, each encoded as it asked", async () => {
+    const { serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    const codings = ["gzip", "br", null, "gzip;q=0"] as const;
+    const burst = codings.map(
+      async (coding) =>
+        await serverFetch(
+          anonymousDocument(STATUTE, {
+            headers: coding === null ? {} : { "Accept-Encoding": coding },
+          }),
+        ),
+    );
+    await flush();
+    expect(pages).toHaveLength(1);
+    expect(singleFlight.state()).toMatchObject({ flights: 1, waiters: 3 });
+
+    pages[0]?.finish();
+    const answered = await Promise.all(burst);
+    expect(
+      answered.map((response) => response.headers.get("Content-Encoding")),
+    ).toEqual(["gzip", "br", null, null]);
+    const documents = await Promise.all(
+      answered.map(async (response) => {
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        switch (response.headers.get("Content-Encoding")) {
+          case "gzip":
+            return new TextDecoder().decode(gunzipSync(bytes));
+          case "br":
+            return new TextDecoder().decode(brotliDecompressSync(bytes));
+          case null:
+            return new TextDecoder().decode(bytes);
+          default:
+            throw new Error("unexpected Content-Encoding");
+        }
+      }),
+    );
+    expect(documents).toEqual(codings.map(() => PAGE_HTML));
+    for (const response of answered) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Vary")).toBe(
+        "Accept-Language, Cookie, Accept-Encoding",
+      );
+    }
+    await settleEverything(burst);
   });
 
   test("requests with a cookie, an authorization, another language or another host never share", async () => {
