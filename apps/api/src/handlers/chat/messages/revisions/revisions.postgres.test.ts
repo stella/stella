@@ -15,6 +15,7 @@ import {
   chatMessages,
   chatThreadCompactions,
   chatThreads,
+  chatThreadShares,
   chatTurns,
   workspaceMembers,
   workspaces,
@@ -160,12 +161,13 @@ const seedFixture = async (db: GatedTestDb) => {
     request: new Request("https://example.test/chat-revisions"),
     server: null,
   });
-  const scoped = (database: GatedTestDb) =>
+  /** A request session on the fixture's matter, as its member or as `as`. */
+  const scoped = (database: GatedTestDb, as: typeof userId = userId) =>
     createScopedDb(
       markRlsDatabase(database),
       [workspaceId],
       organizationId,
-      userId,
+      as,
     );
   const write = async (
     database: GatedTestDb,
@@ -614,6 +616,27 @@ if (!databaseUrl || !runPostgres) {
               .update(chatMessages)
               .set({ content: edited, revision: 1 })
               .where(eq(chatMessages.id, fixture.messageId));
+          });
+          // A revision names its writer, who may edit the answer: the author
+          // asked for it while the thread was shared with them to co-work.
+          await db.insert(chatThreadShares).values({
+            threadId: fixture.threadId,
+            organizationId: fixture.organizationId,
+            targetKind: "member",
+            userId: historicalAuthorId,
+            role: "cowork",
+            invitedByUserId: fixture.userId,
+          });
+          const setAnswerSender = async (senderId: typeof fixture.userId) =>
+            await db
+              .update(chatMessages)
+              .set({ userId: senderId })
+              .where(eq(chatMessages.id, fixture.messageId));
+          await setAnswerSender(historicalAuthorId);
+          await fixture.scoped(
+            db,
+            historicalAuthorId,
+          )(async (tx) => {
             await tx.insert(chatMessageRevisions).values({
               id: createSafeId<"chatMessageRevision">(),
               messageId: fixture.messageId,
@@ -625,6 +648,11 @@ if (!databaseUrl || !runPostgres) {
               createdBy: historicalAuthorId,
             });
           });
+          // The thread is the fixture member's alone again.
+          await db
+            .delete(chatThreadShares)
+            .where(eq(chatThreadShares.threadId, fixture.threadId));
+          await setAnswerSender(fixture.userId);
           expect((await fixture.observe()).revisions.at(0)?.createdBy).toBe(
             historicalAuthorId,
           );

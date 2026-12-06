@@ -250,6 +250,7 @@ const TABLE_CLASSIFICATIONS = {
   chatLimitReminders: FORMAT_SCOPE_EXCLUSION,
   chatLocalRunStepContents: FORMAT_SCOPE_EXCLUSION,
   chatMessageRevisions: FORMAT_SCOPE_EXCLUSION,
+  chatMessageRewrites: FORMAT_SCOPE_EXCLUSION,
   chatMessageSearchDocuments: FORMAT_SCOPE_EXCLUSION,
   chatMessages: FORMAT_SCOPE_EXCLUSION,
   chatQueueHolds: FORMAT_SCOPE_EXCLUSION,
