@@ -25,7 +25,6 @@ import {
 } from "./env-catalog";
 import {
   doctorEnvFileNames,
-  findEnvNameMentions,
   findEnvNameReads,
   findEnvUsages,
   findWebBuildArgGaps,
@@ -1335,55 +1334,6 @@ describe("catalog keys without a reader", () => {
     ).toEqual(["READ_KEY"]);
   });
 
-  test("counts mentions by name and ignores declarations", () => {
-    const mentions = findEnvNameMentions(
-      "apps/api/src/example.ts",
-      [
-        "// PLANTED_UNREAD_KEY is only mentioned here.",
-        "const schema = { PLANTED_UNREAD_KEY: v.string(), 'SDK_READ_KEY': v.string() };",
-        "type Config = { PLANTED_UNREAD_KEY?: string };",
-        'type Flag = "PLANTED_UNREAD_KEY";',
-        "export const read = () => config.READ_KEY;",
-        'limit("READ_KEY");',
-      ].join("\n"),
-      names,
-    );
-
-    expect([...mentions]).toEqual(["READ_KEY"]);
-  });
-
-  test.each([
-    ["a comment", '// "READ_KEY" was read here once.'],
-    ["a block comment", '/* const KEY: &str = "READ_KEY"; */'],
-    [
-      "a test module",
-      '#[cfg(test)]\nmod tests {\n  const KEY: &str = "READ_KEY";\n}',
-    ],
-    ["a test function", '#[test]\nfn reads() { let _ = "READ_KEY"; }'],
-  ])("counts no Rust mention in %s", (_label, text) => {
-    expect([
-      ...findEnvNameMentions(
-        "apps/desktop/src-tauri/src/clipboard.rs",
-        text,
-        names,
-      ),
-    ]).toEqual([]);
-  });
-
-  test("counts a Rust string naming the key outside tests", () => {
-    expect([
-      ...findEnvNameMentions(
-        "apps/desktop/src-tauri/src/clipboard.rs",
-        [
-          'const DEBUG_ENV: &str = "READ_KEY";',
-          "#[cfg(test)]",
-          'mod tests { const KEY: &str = "SDK_READ_KEY"; }',
-        ].join("\n"),
-        names,
-      ),
-    ]).toEqual(["READ_KEY"]);
-  });
-
   const npmReader = {
     type: "npm",
     package: "example-sdk",
@@ -1463,7 +1413,7 @@ describe("catalog keys without a reader", () => {
           new Set(["READ_KEY"]),
         ),
       ).toEqual([
-        "PLANTED_UNREAD_KEY: nothing reads it. Remove it from its schema and scripts/env-catalog.ts, or, when an installed dependency reads it by name, cite that package or crate, its version and file in DEPENDENCY_ENV_READERS (scripts/env-dependency-readers.ts).",
+        "PLANTED_UNREAD_KEY: nothing reads it. Remove it from its schema and scripts/env-catalog.ts; when stella reads it through a separate parser or a name held as a value, cite that reader in SOURCE_ENV_READERS (scripts/env-source-readers.ts); when an installed dependency reads it by name, cite that package or crate, its version and file in DEPENDENCY_ENV_READERS (scripts/env-dependency-readers.ts).",
       ]);
     });
   });
