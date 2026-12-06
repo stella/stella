@@ -411,6 +411,7 @@ type FileChatThreadFetchResult = {
   olderCursor: string | null;
   contextMatterIds: string[];
   lastActivityAt: string | null;
+  readAt: ChatThreadTick;
   threadRevision: string | null;
   threadExists: boolean;
   usedAnonymization: boolean;
@@ -429,6 +430,7 @@ const fetchFileChatThread = async ({
   fieldId,
   workspaceId,
 }: FileChatThreadKey): Promise<FileChatThreadFetchResult> => {
+  const readAt = nextChatThreadTick();
   const workspaceApi = api.chat.workspaces({
     workspaceId: toSafeId<"workspace">(workspaceId),
   });
@@ -450,6 +452,7 @@ const fetchFileChatThread = async ({
     olderCursor: data.olderCursor,
     contextMatterIds: data.contextMatterIds,
     lastActivityAt: data.lastActivityAt,
+    readAt,
     threadRevision: null,
     threadExists: data.threadId !== null,
     usedAnonymization: data.usedAnonymization,
@@ -561,9 +564,40 @@ export const listChatHistoryItems = (
   });
 };
 
+declare const chatThreadTickBrand: unique symbol;
+
+/**
+ * A point in the order the page learns about its threads: each thread read
+ * takes one as it sets out, and each stored write the page shows on a chat
+ * without reading the thread again takes one as it shows it
+ * (`showSavedChatMessages`). A read whose tick is lower set out before that
+ * write was shown, so it cannot be known to hold it.
+ */
+export type ChatThreadTick = number & { readonly [chatThreadTickBrand]: true };
+
+const isChatThreadTick = (value: number): value is ChatThreadTick =>
+  Number.isSafeInteger(value) && value > 0;
+
+let lastChatThreadTick = 0;
+
+/** The next point in that order, later than every one taken before. */
+export const nextChatThreadTick = (): ChatThreadTick => {
+  const next = lastChatThreadTick + 1;
+  if (!isChatThreadTick(next)) {
+    return panic("The chat thread clock has no later point");
+  }
+  lastChatThreadTick = next;
+  return next;
+};
+
 export type ChatThreadFetched = {
   /** How the reader reaches the thread: as its owner, or through a share. */
   access: ChatThreadAccess;
+  /**
+   * When this read of the thread set out (`ChatThreadTick`): a chat that
+   * showed a stored write later holds what this read may not.
+   */
+  readAt: ChatThreadTick;
   /**
    * Who wrote the page of a shared thread (its owner and each message's
    * author); `private` for a thread shared with no one, which names no one.
@@ -741,6 +775,7 @@ const seedFileThreadMessageCache = ({
       activeSkill: null,
       contextMatterIds: fetched.contextMatterIds,
       lastActivityAt: fetched.lastActivityAt,
+      readAt: fetched.readAt,
       threadRevision: fetched.threadRevision,
       threadExists: fetched.threadExists,
       usedAnonymization: fetched.usedAnonymization,
@@ -838,6 +873,7 @@ export const materializeFileChatThread = async ({
   hasDocxEditSurface,
   key,
 }: MaterializeFileChatThreadArgs): Promise<FileChatThreadBinding> => {
+  const readAt = nextChatThreadTick();
   const workspaceApi = api.chat.workspaces({
     workspaceId: toSafeId<"workspace">(key.workspaceId),
   });
@@ -870,6 +906,7 @@ export const materializeFileChatThread = async ({
         olderCursor: data.olderCursor,
         contextMatterIds: data.contextMatterIds,
         lastActivityAt: data.lastActivityAt,
+        readAt,
         threadRevision: null,
         threadExists: true,
         usedAnonymization: data.usedAnonymization,
@@ -1061,6 +1098,7 @@ export const chatThreadOptions = ({
     structuralSharing: false,
     queryKey: chatThreadCacheKey({ activeOrganizationId, context, key }),
     queryFn: async ({ client }): Promise<ChatThreadFetched> => {
+      const readAt = nextChatThreadTick();
       const fetched = await fetchThreadMessages(key, {
         allowMissingThread: context.allowMissingThread,
       });
@@ -1081,6 +1119,7 @@ export const chatThreadOptions = ({
       return {
         ...fetched,
         ...sharedAccess,
+        readAt,
         // Thread hydration is the one place persisted messages enter a
         // fresh runtime with no live turn; drop any tool-call part left
         // running by a stream that died mid call so the session does not

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import "@/api/tests/setup-env";
@@ -1436,6 +1436,66 @@ describe("where a stored result ran lives as long as the result", () => {
     expect(unlinked).toEqual({ chatThreadId: null });
     expect(await prune()).toBe(1);
     expect(await storedRanOn(threadId, "chat.thread-recap")).toBeNull();
+  });
+
+  test("a record a newer one replaced is swept after its window; the newest, and another kind's, stay", async () => {
+    const { threadId } = await seedChatThread();
+    const record = (actionKind: (typeof OWNED_COMPLETION_KINDS)[number]) =>
+      ({
+        target: "cloud",
+        actionKind,
+        model: "fixture-model",
+        fallbackReason: "desktop_not_connected",
+      }) as const;
+    const write = async (actionKind: (typeof OWNED_COMPLETION_KINDS)[number]) =>
+      await recordAIExecution(asTestRaw<Transaction>(testDb), {
+        organizationId: ids.orgA,
+        subject: { type: "chat_thread", id: threadId, workspaceId: null },
+        record: record(actionKind),
+      });
+    // Written in turn, each before the window: only the subject's newest
+    // record of a kind still describes its stored result.
+    const backdateNewest = async (days: number) => {
+      const [newest] = await testDb
+        .select({ id: aiExecutionRecords.id })
+        .from(aiExecutionRecords)
+        .where(eq(aiExecutionRecords.subjectId, threadId))
+        .orderBy(desc(aiExecutionRecords.createdAt))
+        .limit(1);
+      if (newest === undefined) {
+        throw new Error(`no record of ${threadId} to backdate`);
+      }
+      await testDb
+        .update(aiExecutionRecords)
+        .set({
+          createdAt: new Date(
+            clock.now() - AI_EXECUTION_RECORD_RETENTION_MS - days * DAY_MS,
+          ),
+        })
+        .where(eq(aiExecutionRecords.id, newest.id));
+    };
+    await write("chat.generate-thread-title");
+    await backdateNewest(4);
+    await write("chat.thread-recap");
+    await backdateNewest(3);
+    await write("chat.thread-recap");
+    await backdateNewest(2);
+    const prune = async () =>
+      await pruneAIExecutionRecords(
+        asTestRaw<Parameters<typeof pruneAIExecutionRecords>[0]>(testDb),
+        { now: new Date(clock.now()), limit: 100 },
+      );
+
+    expect(await prune()).toBe(1);
+    expect(await prune()).toBe(0);
+    const kept = await testDb
+      .select({ actionKind: aiExecutionRecords.actionKind })
+      .from(aiExecutionRecords)
+      .where(eq(aiExecutionRecords.subjectId, threadId));
+    expect(kept.map(({ actionKind }) => actionKind).toSorted()).toEqual([
+      "chat.generate-thread-title",
+      "chat.thread-recap",
+    ]);
   });
 
   test("a stored recap without its record answers from the cache, not a new run", async () => {

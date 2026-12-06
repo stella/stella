@@ -14,15 +14,16 @@ import {
 import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { createTestState } from "@stll/test-state";
 
+import { envBase } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { mobilePageOf } from "@/api/tests/helpers/decision-mobile-response";
 
-// The shared preload disables corpus reads. Set the isolated file's mode
-// before loading any env-bound owner; no response or storage helper is mocked.
-const testState = createTestState({ file: import.meta.path, config: {} });
-testState.setEnv("CORPUS_STORAGE_MODE", "dual-write");
+// The shared preload disables corpus reads; this file reads through the
+// corpus. No response or storage helper is mocked.
+const testState = createTestState({ file: import.meta.path, config: envBase });
+testState.setConfig("CORPUS_STORAGE_MODE", "dual-write");
 const { databaseRelations } = await import("@/api/db/database-relations");
 const { caseLawDecisions, caseLawSources } = await import("@/api/db/schema");
 const { resolvedDecisionBodyOf } =

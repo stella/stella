@@ -64,6 +64,7 @@ const decision = {
   fulltext: "Fixture decision text.",
   headnote: absentText,
   id: toSafeId<"caseLawDecision">("00000000-0000-4000-8000-000000000011"),
+  identifiersOmitted: 0,
   identifiers: [
     { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "SYN 1/2026" },
   ],

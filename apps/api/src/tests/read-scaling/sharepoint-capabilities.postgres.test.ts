@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 
+import { createTestState } from "@stll/test-state";
+
+import { env } from "@/api/env";
 import { apiApp } from "@/api/server";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { withIsolatedPostgresCluster } from "@/api/tests/isolated-postgres-cluster";
@@ -7,7 +10,10 @@ import { withIsolatedPostgresCluster } from "@/api/tests/isolated-postgres-clust
 import { writeScalingViolations } from "./measurement";
 import { sharepointCapabilitiesScalingScenario as scenario } from "./sharepoint-capabilities";
 
+const testState = createTestState({ file: import.meta.path, config: env });
+
 test("delegated capability writes stay bounded as stored connections grow", async () => {
+  testState.setConfig("FEATURE_SHAREPOINT", true);
   expect(
     apiApp.routes.some(({ definition }) => definition === scenario.definition),
   ).toBe(true);

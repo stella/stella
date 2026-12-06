@@ -74,7 +74,10 @@ import type {
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "./error";
 import type { FEATURE_ENROLMENT_REFUSAL_CODE } from "./feature-enrolments";
-import type { FOLIO_COLLAB_SEED_PREPARING_CODE } from "./folio-collab";
+import type {
+  FOLIO_COLLAB_RECORD_REFUSAL,
+  FOLIO_COLLAB_SEED_PREPARING_CODE,
+} from "./folio-collab";
 import type { HOSTED_CHECKOUT_REFUSAL_CODE } from "./hosted-checkout";
 import type {
   LEGAL_HOLD_ACTIVE,
@@ -126,6 +129,7 @@ type AssertStringUnion<T extends string> = T;
  */
 export type DomainApiRefusalCode =
   | ActionAdmissionCode
+  | ValueOf<typeof FOLIO_COLLAB_RECORD_REFUSAL>
   | AIFailureCode
   | BrowserControlErrorCode
   | BrowserSiteNoteRefusalCode

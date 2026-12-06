@@ -67,7 +67,7 @@ included and whether alone or in a sweep, follows these rules:
    bun run test src/mcp/name-matching-corpus.test.ts \
      src/mcp/anonymization.test.ts \
      src/handlers/chat/stored-parts-send-mode.integration.test.ts \
-     src/handlers/chat/provider-request-schemas.integration.test.ts \
+     src/handlers/chat/provider-request-schemas- \
      src/handlers/chat/provider-request-roles.integration.test.ts
    bun run test:property src/mcp/anonymization.property.test.ts
    ```

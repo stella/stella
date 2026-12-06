@@ -804,7 +804,7 @@
       "fullRangeSeconds": 2,
       "peakRssMiB": 48
     },
-    "Test desktop bridge CI guards": {
+    "Test desktop bridge version guard": {
       "minutes": 5,
       "samples": 5,
       "p95Seconds": 2,

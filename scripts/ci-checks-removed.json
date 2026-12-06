@@ -150,5 +150,9 @@
   {
     "name": "Knip dead-export check (packages/cli)",
     "reason": "Covered at zero by Knip dead-export budget (all workspaces), which runs knip-exports-ratchet.ts --check across every workspace including packages/cli."
+  },
+  {
+    "name": "Test desktop bridge CI guards",
+    "reason": "Replaced by Test desktop bridge version guard: the desktop Rust change selection it also tested moved into the CI planner, whose tests cover it."
   }
 ]

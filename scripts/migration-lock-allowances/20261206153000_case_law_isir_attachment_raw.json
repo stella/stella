@@ -1,0 +1,4 @@
+{
+  "row-level-security": "Enables and forces row-level security on the new, empty ownership and scan checkpoint tables before ingestion can write them.",
+  "create-policy": "Installs the ingestion role policies on the new, empty tables in the transaction that creates them."
+}

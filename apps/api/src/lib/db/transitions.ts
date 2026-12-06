@@ -27,6 +27,7 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
   BILLING_STATUS,
+  caseLawIngestionFailureEvidence,
   expenses,
   INVOICE_ATTACHMENT,
   timeEntries,
@@ -40,6 +41,11 @@ import {
 import { revokeInvoiceLinksAfterTransition } from "@/api/lib/billing/invoice-send-revocation";
 import type { InvoiceTransitionEffectContext } from "@/api/lib/billing/invoice-send-revocation";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  EVIDENCE_RETRY_HOLD_REASON,
+  EVIDENCE_RETRY_STATE,
+} from "@/api/lib/case-law/failure-evidence-retry-values";
+import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import type { AcquiredInvoiceMatterLocks } from "@/api/lib/db/aggregate-lock";
 import { lockedInvoiceTransitionSource } from "@/api/lib/db/aggregate-lock/invoice-transition-source";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -1072,6 +1078,163 @@ export type TransitionResult<TId, TStatus> =
 export type TransitionTransaction = {
   execute: (query: SQLWrapper | string) => PromiseLike<unknown>;
 } & Pick<Transaction, "rollback">;
+
+const evidenceRetryTargets = [
+  EVIDENCE_RETRY_STATE.RESERVED,
+  EVIDENCE_RETRY_STATE.WAITING,
+  EVIDENCE_RETRY_STATE.HELD,
+] as const;
+
+export const CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS = defineScopedTransitions({
+  table: caseLawIngestionFailureEvidence,
+  key: "sourceId",
+  scope: ["recordIdentity", "payloadHash", "errorType"],
+  stateColumn: "retryState",
+  edges: {
+    pending: evidenceRetryTargets,
+    reserved: evidenceRetryTargets,
+    waiting: evidenceRetryTargets,
+    held: evidenceRetryTargets,
+  },
+  initial: [
+    EVIDENCE_RETRY_STATE.PENDING,
+    EVIDENCE_RETRY_STATE.WAITING,
+    EVIDENCE_RETRY_STATE.HELD,
+  ],
+});
+
+type EvidenceRetryState =
+  typeof caseLawIngestionFailureEvidence.$inferSelect.retryState;
+type EvidenceRetryMetadata = Omit<
+  PgUpdateSetSource<typeof caseLawIngestionFailureEvidence>,
+  "retryState"
+>;
+
+type RetainedEvidenceObservation = Pick<
+  typeof caseLawIngestionFailureEvidence.$inferInsert,
+  | "sourceId"
+  | "recordIdentity"
+  | "payloadHash"
+  | "errorType"
+  | "observationOrder"
+>;
+
+type RetainedEvidenceTransitionOptions = {
+  tx: TransitionTransaction;
+  evidence: typeof caseLawIngestionFailureEvidence;
+  observation: RetainedEvidenceObservation;
+  values: EvidenceRetryMetadata & {
+    retryState: Exclude<EvidenceRetryState, "reserved">;
+  };
+};
+
+/** The locked record may advance only older observations and their claim fences. */
+export const transitionRetainedEvidenceObservation = async ({
+  tx,
+  evidence,
+  observation,
+  values,
+}: RetainedEvidenceTransitionOptions): Promise<void> => {
+  // A new observation starts a generation. It may inherit a scheduled retry,
+  // but it never inherits the preceding generation's reserved claim.
+  if (
+    !CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS.initial.includes(values.retryState)
+  ) {
+    panic("Illegal initial retained evidence state");
+  }
+  const priorObservations = sql`${evidence.sourceId} = ${observation.sourceId}
+    AND ${evidence.recordIdentity} = ${observation.recordIdentity}
+    AND ${evidence.observationOrder} < ${observation.observationOrder}`;
+  // The writer holds the record lock across admission and both transitions.
+  await replayRawWrite({
+    table: evidence,
+    values,
+    predicate: sql`${priorObservations}
+      AND ${evidence.payloadHash} = ${observation.payloadHash}
+      AND ${evidence.errorType} = ${observation.errorType}`,
+    operation: { kind: "update" },
+  }).execute({ kind: "drizzle", connection: tx });
+
+  // Preserve typed exhaustion for history while invalidating older claims.
+  await replayRawWrite({
+    table: evidence,
+    values: {
+      retryState: EVIDENCE_RETRY_STATE.HELD,
+      retryAt: null,
+      retryClaimOrder: null,
+      retryHoldReason: sql`CASE WHEN ${evidence.retryHoldReason} = ${EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED}
+        THEN ${evidence.retryHoldReason} ELSE ${EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED} END`,
+    },
+    predicate: priorObservations,
+    operation: { kind: "update" },
+  }).execute({ kind: "drizzle", connection: tx });
+};
+
+type RetainedEvidenceFencedWrite = Omit<
+  RetainedEvidenceTransitionOptions,
+  "observation" | "values"
+> & {
+  predicate: SQL;
+  values: PgUpdateSetSource<typeof caseLawIngestionFailureEvidence>;
+};
+
+const writeRetainedEvidenceWithFence = async ({
+  tx,
+  evidence,
+  predicate,
+  values,
+}: RetainedEvidenceFencedWrite): Promise<boolean> => {
+  const changed = executedRows(
+    await replayRawWrite({
+      table: evidence,
+      values,
+      predicate,
+      operation: { kind: "update" },
+      result: { kind: "rows", columns: sql`1` },
+    }).execute({ kind: "drizzle", connection: tx }),
+  );
+  if (changed.length > 1) {
+    return panic("A retained evidence transition changed several observations");
+  }
+  return changed.length === 1;
+};
+
+type RetainedEvidenceRetryMove = Omit<RetainedEvidenceFencedWrite, "values"> & {
+  from: EvidenceRetryState;
+  values: EvidenceRetryMetadata & {
+    retryState: (typeof evidenceRetryTargets)[number];
+  };
+};
+
+/** Apply one exact claim fence within the current observation generation. */
+export const transitionRetainedEvidenceRetry = async ({
+  tx,
+  evidence,
+  predicate,
+  from,
+  values,
+}: RetainedEvidenceRetryMove): Promise<boolean> => {
+  if (
+    !CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS.edges[from].includes(
+      values.retryState,
+    )
+  ) {
+    return panic("Illegal retained evidence retry transition");
+  }
+  return await writeRetainedEvidenceWithFence({
+    tx,
+    evidence,
+    predicate: sql`${predicate} AND ${evidence.retryState} = ${from}`,
+    values,
+  });
+};
+
+/** Classifying an older refusal leaves its retry state and claim untouched. */
+export const classifyRetainedEvidence = async (
+  options: Omit<RetainedEvidenceFencedWrite, "values"> & {
+    values: EvidenceRetryMetadata & { retryState?: never };
+  },
+): Promise<boolean> => await writeRetainedEvidenceWithFence(options);
 
 type InvoiceEffectArgs<
   TTx extends TransitionTransaction,

@@ -98,6 +98,7 @@ test("a later set replaces every member, origin included", async () => {
     total: 11,
     asOf,
     origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+    readAt: asOf,
   });
 
   expect(await readTrio(adapterKey)).toEqual({
@@ -127,6 +128,7 @@ test.each([
     total,
     asOf: new Date("2026-08-11T09:00:00.000Z"),
     origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+    readAt: new Date("2026-08-11T09:00:00.000Z"),
   }).catch((error: unknown) => error);
 
   expect(rejection).toBeInstanceOf(SourceReportedTotalError);
@@ -149,6 +151,7 @@ test("the column's largest value is accepted", async () => {
     total: 2_147_483_647,
     asOf: new Date("2026-08-11T09:00:00.000Z"),
     origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+    readAt: new Date("2026-08-11T09:00:00.000Z"),
   });
 
   expect(applied).toBe(true);
@@ -183,13 +186,13 @@ test.each(Object.values(SOURCE_TOTAL_ORIGIN))(
   async (origin) => {
     const adapterKey = await seedSource();
 
-    const applied = await setSourceReportedTotal({
-      scopedDb,
-      adapterKey,
-      total: 3,
-      asOf: new Date("2026-08-11T09:00:00.000Z"),
-      origin,
-    });
+    const asOf = new Date("2026-08-11T09:00:00.000Z");
+    // A figure recorded by hand is no read, so it carries no read time.
+    const applied = await setSourceReportedTotal(
+      origin === SOURCE_TOTAL_ORIGIN.OPERATOR
+        ? { scopedDb, adapterKey, total: 3, asOf, origin }
+        : { scopedDb, adapterKey, total: 3, asOf, origin, readAt: asOf },
+    );
 
     expect(applied).toBe(true);
     expect((await readTrio(adapterKey))?.reportedTotalOrigin).toBe(origin);

@@ -10,6 +10,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import { buildPlDecision } from "@stll/case-law-adapters/pl-courts";
+import {
+  PL_KIO_DOCUMENT_REJECTION,
+  PL_KIO_HTML_BUDGET,
+  PL_KIO_RESPONSE_BYTE_CAP,
+} from "@stll/case-law-adapters/pl-kio-response-budget";
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
 import {
   decodeSourceRawEnvelope,
@@ -46,11 +51,6 @@ import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
-import {
-  PL_KIO_DOCUMENT_REJECTION,
-  PL_KIO_HTML_BUDGET,
-  PL_KIO_RESPONSE_BYTE_CAP,
-} from "./pl-kio-response-budget";
 import { resetPublisherGateFixtures } from "./publisher-request-gate";
 
 const assemblePlKioDecision = guardParser(uncheckedAssemblePlKioDecision);

@@ -160,6 +160,8 @@ const EXCLUDED_AUTOFIX = {
     "Migration SQL requires review rather than automatic rewriting",
   "package-api-reports":
     "API changes require explicit review and release intent",
+  "ui-api-snapshot":
+    "Public UI exports and closed prop unions require explicit review and DESIGN.md intent",
 } as const;
 
 test("every committed generator has an explicit autofix purity decision", () => {

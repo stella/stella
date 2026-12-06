@@ -198,12 +198,14 @@ describe("the coverage page states what it counts", () => {
                 {
                   ...NEARLY_COMPLETE,
                   completeness: {
-                    state: "measured",
+                    state: "unverified",
+                    reasons: [{ type: "held-exceeds-published" }],
                     stored: 1040,
                     reported: 1000,
                     storedAsOf: "2026-09-17T00:00:00.000Z",
                     reportedAsOf: "2026-09-01T00:00:00.000Z",
                     reportedBy: "publisher",
+                    publisherStatement: { type: "stated-total" },
                   },
                   knownGaps: {
                     type: "reconciled",
@@ -222,6 +224,207 @@ describe("the coverage page states what it counts", () => {
 
     expect(markup).toContain('aria-valuetext="97%"');
     expect(markup).not.toContain('aria-valuetext="100%"');
+    // The verdict names why it is not stated complete.
+    expect(markup).toContain(messages.caseLaw.coverage.notVerified);
+    expect(markup).toContain(
+      messages.caseLaw.coverage.reasonHeldExceedsPublished,
+    );
+  });
+
+  test("a measured source short of the total states how many are missing", () => {
+    const markup = render(<CaseLawCoveragePage coverage={COVERAGE} />);
+
+    expect(markup).toContain("4 decisions missing");
+  });
+
+  test("a match states both observation dates, and a dated reason states its day", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              sources: [
+                {
+                  ...NEARLY_COMPLETE,
+                  completeness: {
+                    state: "complete",
+                    stored: 1000,
+                    reported: 1000,
+                    storedAsOf: "2026-09-17T00:00:00.000Z",
+                    reportedAsOf: "2026-09-15T00:00:00.000Z",
+                    reportedBy: "publisher",
+                    publisherStatement: { type: "stated-total" },
+                  },
+                },
+                {
+                  ...NEARLY_COMPLETE,
+                  adapterKey: "cz-us",
+                  completeness: {
+                    state: "unverified",
+                    reasons: [
+                      {
+                        type: "published-count-unreadable",
+                        since: "2026-09-10T00:00:00.000Z",
+                      },
+                    ],
+                    stored: 990,
+                    reported: 1000,
+                    storedAsOf: "2026-09-17T00:00:00.000Z",
+                    reportedAsOf: "2026-09-01T00:00:00.000Z",
+                    reportedBy: "publisher",
+                    publisherStatement: { type: "stated-total" },
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(markup).toContain(
+      "Our count from Sep 17, 2026 matches the publisher’s total from Sep 15, 2026",
+    );
+    expect(markup).not.toContain(
+      `>${messages.caseLaw.coverage.censusComplete}<`,
+    );
+    expect(markup).toContain(
+      "The publisher’s total has not been readable since Sep 10, 2026",
+    );
+  });
+
+  test("a source that is not up to date says so among its reasons", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              sources: [
+                {
+                  ...NEARLY_COMPLETE,
+                  health: {
+                    state: "failing",
+                    since: "2026-09-15T00:00:00.000Z",
+                    failedAttempts: 3,
+                    lastSyncAt: "2026-09-18T00:00:00.000Z",
+                  },
+                  completeness: {
+                    state: "unverified",
+                    reasons: [{ type: "updates-not-current" }],
+                    stored: 1000,
+                    reported: 1000,
+                    storedAsOf: "2026-09-17T00:00:00.000Z",
+                    reportedAsOf: "2026-09-17T00:00:00.000Z",
+                    reportedBy: "publisher",
+                    publisherStatement: { type: "stated-total" },
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(markup).toContain(messages.caseLaw.coverage.reasonUpdatesNotCurrent);
+    expect(markup).not.toContain(
+      `>${messages.caseLaw.coverage.censusComplete}<`,
+    );
+  });
+
+  test("a switched-off source is listed with its state, never as an exception in the country line", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              sources: [
+                NEARLY_COMPLETE,
+                {
+                  ...NEARLY_COMPLETE,
+                  adapterKey: "cz-us",
+                  health: { state: "disabled" },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    expect(markup.match(/All sources up to date/gu)).toHaveLength(1);
+    expect(markup).toContain(messages.caseLaw.coverage.healthDisabled);
+  });
+
+  test("a source with no total yet still says since when its publisher cannot be read", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          countries: [
+            {
+              ...CZECHIA,
+              sources: [
+                {
+                  ...NEARLY_COMPLETE,
+                  completeness: {
+                    state: "not-measured-yet",
+                    reasons: [
+                      {
+                        type: "published-count-unreadable",
+                        since: "2026-09-12T00:00:00.000Z",
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(markup).toContain(messages.caseLaw.coverage.notMeasuredYet);
+    expect(markup).toContain(
+      "The publisher’s total has not been readable since Sep 12, 2026",
+    );
+  });
+
+  test("a failing source and stopped ingestion are stated with their days", () => {
+    const markup = render(
+      <CaseLawCoveragePage
+        coverage={{
+          ...COVERAGE,
+          ingestionRun: {
+            state: "not-running",
+            lastEventAt: "2026-09-15T06:00:00.000Z",
+          },
+          countries: [
+            {
+              ...CZECHIA,
+              sources: [
+                {
+                  ...NEARLY_COMPLETE,
+                  health: {
+                    state: "failing",
+                    since: "2026-09-12T06:00:00.000Z",
+                    failedAttempts: 4,
+                    lastSyncAt: "2026-09-11T06:00:00.000Z",
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(markup).toContain("Updates failing since Sep 12, 2026");
+    expect(markup).toContain("Updates have not run since Sep 15, 2026.");
   });
 
   test("a source nobody has measured is stated, not folded into the ratio", () => {
@@ -293,7 +496,7 @@ describe("the coverage page states what it counts", () => {
     const snapshot: CaseLawCoverageSource = {
       ...NEARLY_COMPLETE,
       adapterKey: "pl-nsa",
-      health: "snapshot",
+      health: { state: "snapshot" },
       edition: { type: "snapshot", snapshotDate: "2025-03-06" },
     };
     const markup = render(

@@ -2249,6 +2249,7 @@ test("the CLI stops after failure, reports it, and propagates its exit code", ()
     "ratchet.ts",
     "result-boundary-globs.ts",
     "root-script-lint.ts",
+    "rust-source-mask.ts",
     "rust-test-determinism-scan.ts",
   ]) {
     symlinkSync(
