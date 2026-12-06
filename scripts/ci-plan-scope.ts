@@ -106,12 +106,22 @@ const parsedWorkflow = (workflowText: string) => {
   return { workflow, jobs: workflow["jobs"] };
 };
 
+// `x['key']` and `x["key"]` index an expression object like `x.key`.
+const INDEXED_PROPERTY = /\[\s*(["'])([\w-]+)\1\s*\]/gu;
+
+/** A job's `if`, with indexed properties in dotted form. */
+const jobCondition = (job: Record<string, unknown>) => {
+  const condition = job["if"];
+  return (
+    typeof condition === "string" ? condition : JSON.stringify(condition ?? "")
+  ).replaceAll(INDEXED_PROPERTY, (_index, _quote, key) => `.${String(key)}`);
+};
+
 const gatedJobs = (jobs: Record<string, unknown>) =>
   Object.fromEntries(
     Object.entries(jobs).filter(
       ([, job]) =>
-        isRecord(job) &&
-        JSON.stringify(job["if"] ?? "").includes(DESKTOP_RUST_SCOPE),
+        isRecord(job) && jobCondition(job).includes(DESKTOP_RUST_SCOPE),
     ),
   );
 

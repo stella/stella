@@ -216,6 +216,35 @@ const rustScopeForManifest = (head: Record<string, unknown>) =>
     { manifest: JSON.stringify({ ...JSON.parse(MANIFEST), ...head }) },
   );
 
+test.each([
+  ["single-quoted", "needs['ci-plan'].outputs['desktop_rust_checks_required']"],
+  ["double-quoted", 'needs["ci-plan"].outputs["desktop_rust_checks_required"]'],
+  ["mixed", "needs[ 'ci-plan' ].outputs.desktop_rust_checks_required"],
+])(
+  "a job gated through the %s index form counts as a desktop Rust job",
+  (_label, reference) => {
+    const workflow = (run: string) =>
+      [
+        "jobs:",
+        "  desktop-rust-indexed:",
+        `    if: \${{ ${reference} == 'true' }}`,
+        "    steps:",
+        `      - run: ${run}`,
+        "",
+      ].join("\n");
+
+    expect(Object.keys(desktopRustJobs(workflow("cargo test")))).toEqual([
+      "desktop-rust-indexed",
+    ]);
+    expect(
+      rustScopeForWorkflow(
+        workflow("cargo test"),
+        workflow("cargo test --locked"),
+      ),
+    ).toBe("true");
+  },
+);
+
 test("the desktop Rust jobs run when a gated job changes, appears or disappears", () => {
   const base = gatedWorkflow();
   expect(rustScopeForWorkflow(base, base)).toBe("false");
