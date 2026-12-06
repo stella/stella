@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { deepEquals } from "bun";
 import { and, eq, inArray } from "drizzle-orm";
 
@@ -22,6 +23,7 @@ import { findAnchoredSpan } from "@/api/handlers/chat/messages/revisions/span-pr
 import { reconcileChatCompactionChainOnTx } from "@/api/handlers/chat/persistent-compaction";
 import {
   chatThreadWriterColumns,
+  chatThreadWriterOf,
   readableChatThreadPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
 import { chatAnswerEditStandingOf } from "@/api/handlers/chat/thread-shares/actor";
@@ -57,10 +59,12 @@ type WriteChatMessageRevisionOptions = {
 type ChatThreadReader = Parameters<typeof chatThreadWriterColumns>[0];
 
 /**
- * The owner of the thread the caller reads; undefined when they cannot read
- * it. Whoever edits locks the thread as its owner's.
+ * The owner of the thread the caller may write, whose thread whoever edits
+ * locks; `view-only` when they only read it, since row security hides the row
+ * from a lock by whoever may not change it, and `not-found` when they cannot
+ * read it.
  */
-const readableThreadOwnerOnTx = async ({
+const writableThreadOwnerOnTx = async ({
   reader,
   threadId,
   tx,
@@ -71,7 +75,7 @@ const readableThreadOwnerOnTx = async ({
 }) => {
   const readable = (
     await tx
-      .select({ ownerUserId: chatThreads.userId })
+      .select(chatThreadWriterColumns(reader))
       .from(chatThreads)
       .where(
         and(
@@ -82,7 +86,16 @@ const readableThreadOwnerOnTx = async ({
       )
       .limit(1)
   ).at(0);
-  return readable && brandPersistedUserId(readable.ownerUserId);
+  if (!readable) {
+    return { type: "not-found" } as const;
+  }
+  if (Result.isError(chatThreadWriterOf(readable, reader.userId))) {
+    return { type: "view-only" } as const;
+  }
+  return {
+    type: "writable",
+    ownerUserId: brandPersistedUserId(readable.ownerUserId),
+  } as const;
 };
 
 /** The locked thread's registered key, its matter and where the caller stands. */
@@ -108,14 +121,14 @@ export const writeChatMessageRevisionOnTx = async ({
   getWorkspaceAccess,
 }: WriteChatMessageRevisionOptions) => {
   const reader = { organizationId, userId };
-  const ownerUserId = await readableThreadOwnerOnTx({ reader, threadId, tx });
-  if (ownerUserId === undefined) {
-    return { type: "not-found" } as const;
+  const writable = await writableThreadOwnerOnTx({ reader, threadId, tx });
+  if (writable.type !== "writable") {
+    return writable;
   }
   const threadLock = await withAggregateRowQuery({
     tx,
     aggregate: "chatThread",
-    id: { id: threadId, organizationId, userId: ownerUserId },
+    id: { id: threadId, organizationId, userId: writable.ownerUserId },
     mode: "update",
     select: (handle) =>
       handle.select(lockedThreadColumns(reader)).from(chatThreads),
