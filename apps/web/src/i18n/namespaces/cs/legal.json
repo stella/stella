@@ -118,6 +118,7 @@
       "censusSliceMemberships": "Součty za jednotlivé části; jedno rozhodnutí může být započteno vícekrát.",
       "completeness": "Úplnost",
       "completenessHelp": "Počet uložených rozhodnutí vůči počtu uvedenému vydavatelem, jeho seznamu nebo ručně zaznamenanému údaji. Rozhodnutí ze seznamu vydavatele, jejichž chybění zjistilo porovnání, se nezapočítávají.",
+      "councilOfEurope": "Rada Evropy",
       "countryNavigation": "Přejít na zemi",
       "courtsHeading": "Podle soudu",
       "decisionYears": "Roky rozhodnutí",

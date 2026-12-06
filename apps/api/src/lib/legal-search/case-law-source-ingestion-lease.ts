@@ -236,7 +236,7 @@ type RenewingSourceLeaseOptions = AcquireCaseLawSourceIngestionLeaseOptions & {
 
 export type RenewingCaseLawSourceIngestionLease = Pick<
   CaseLawSourceIngestionLease,
-  "beforeDatabaseMark" | "leaseToken"
+  "beforeDatabaseMark" | "leaseToken" | "source"
 > & {
   beforePublisherRequest: () => Promise<void>;
   fencedDb: ScopedDb;
@@ -412,6 +412,7 @@ export const withRenewingCaseLawSourceIngestionLease = async <T>(
           sourceId: options.sourceId,
         }),
       leaseToken: claimed.leaseToken,
+      source: claimed.source,
     };
 
     const heartbeat = async (): Promise<void> => {

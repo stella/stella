@@ -67,6 +67,7 @@ import {
 } from "@stll/case-law-adapters/pl-tk";
 import type { PlTkListingRow } from "@stll/case-law-adapters/pl-tk";
 import { plUodoAdapter } from "@stll/case-law-adapters/pl-uodo";
+import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import {
   unreadPublisherError,
   type UnreadPublisherOutcome,
@@ -97,6 +98,11 @@ import {
   buildBrTstDecision,
   encodeBrTstCursor,
 } from "@/api/handlers/case-law/ingestion/adapters/br-tst";
+import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
+import {
+  HUDOC_DOCX_MEDIA_TYPE,
+  HUDOC_SELECT,
+} from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
 import { courtListenerConformanceFixture } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/conformance-fixture";
 import { COURTLISTENER_IMPORT_KEY } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/map";
 import { buildCzNsDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
@@ -505,6 +511,12 @@ export const czNssFixture = (
           session: { cookies: "", token: "", formFields: new Map() },
           signal: AbortSignal.timeout(30_000),
         });
+        if (
+          built.type === "detail-unavailable" &&
+          built.checkedError !== undefined
+        ) {
+          throw built.checkedError;
+        }
         // A row held listing-only states its typed read outcome.
         return built.decision;
       },
@@ -1453,7 +1465,7 @@ const CELLAR_RESOURCE = "http://publications.europa.eu/resource/cellar/";
  * Every value is the one Cellar answers with for this decision, so the
  * envelope the guards read is the envelope a crawl of it would store.
  */
-const EU_ECJ_BINDING = {
+export const EU_ECJ_BINDING = {
   ecli: { type: "literal", value: "ECLI:EU:C:2023:951" },
   date: { type: "literal", value: "2023-12-05" },
   celex: { type: "literal", value: EU_ECJ_CELEX },
@@ -1495,9 +1507,13 @@ const readGzipText = async (url: URL): Promise<string> =>
  * transport would answer for the fetch instead. It also keeps the
  * publisher's five-hundred-millisecond gate out of every run.
  */
-export const euEcjFixture = (
+export const euEcjFixture = ({
   documentUrl = new URL(`${EU_ECJ_CELEX}.en.html.gz`, EU_ECJ_PARSER_FIXTURES),
-): EnrolledAdapterFixture => {
+  allowPendingPart = false,
+}: {
+  documentUrl?: URL;
+  allowPendingPart?: boolean;
+} = {}): EnrolledAdapterFixture => {
   const rawFieldValues: Record<string, unknown> = {};
   return {
     rawFieldValues,
@@ -1562,6 +1578,15 @@ export const euEcjFixture = (
             language: "EN",
           }),
       );
+      if (
+        !allowPendingPart &&
+        (built.type === "built" || built.type === "detail-unavailable") &&
+        built.pendingPart !== undefined
+      ) {
+        // This driver promises a complete decision. Preserve the adapter's
+        // typed failure when it returns a usable primary with a pending part.
+        return await Promise.reject(built.pendingPart.failure);
+      }
       if (built.type !== "built") {
         return panic(`eu-ecj fixture did not build: ${built.type}`);
       }
@@ -1686,6 +1711,13 @@ export const skCourtsFixture = (): EnrolledAdapterFixture => ({
           // listing-only row with the typed outcome.
           case "unread": {
             const { item } = built;
+            if (
+              item.outcome.type === "unavailable" &&
+              item.outcome.cause.kind === "thrown" &&
+              item.outcome.cause.error instanceof PublisherPageError
+            ) {
+              throw item.outcome.cause.error;
+            }
             return (
               planUnreadItems([item], {
                 [item.listing.sourceDocumentId]:
@@ -1979,6 +2011,13 @@ export const skUsFixture = (
           // What the pipeline stores for the item once its bound is spent: the
           // listing-only row with the typed outcome.
           const { item } = built;
+          if (
+            item.outcome.type === "unavailable" &&
+            item.outcome.cause.kind === "thrown" &&
+            item.outcome.cause.error instanceof PublisherPageError
+          ) {
+            throw item.outcome.cause.error;
+          }
           return (
             planUnreadItems([item], {
               [item.listing.sourceDocumentId]:
@@ -2185,11 +2224,11 @@ const atRisDocumentUrl = (
   `https://ogd.ris.bka.gv.at/Dokumente/${application}/${documentId}/${documentId}.${extension}`;
 
 /** The listing item, carrying a value at every field path the profile names. */
-const atRisListingItem = (
+export const atRisListingItem = (
   adapter: AtRisFixtureAdapter,
+  documentId: string = AT_RIS_DOCUMENT_ID[adapter],
 ): Record<string, unknown> => {
   const { application, branch } = AT_RIS_APPLICATIONS[adapter];
-  const documentId = AT_RIS_DOCUMENT_ID[adapter];
   const metadata: Record<string, unknown> = {};
   atPath(metadata, ["Technisch", "ID"], documentId);
   atPath(metadata, ["Technisch", "Applikation"], application);
@@ -2511,15 +2550,18 @@ export const atFindokFixture = (): EnrolledAdapterFixture => ({
             await Promise.resolve();
           },
         });
-        const page = await adapter.fetchPage(null, {});
-        if (page.isErr()) {
-          return await Promise.reject(page.error);
+        const page = await adapter.reconciliation.listSlicePage({
+          slice: "2026-bfg",
+          page: 0,
+        });
+        const item = page.items.at(0);
+        if (item === undefined) {
+          panic("the at-findok fixture manifest states no row");
         }
-        const decision = page.value.decisions.at(0);
-        if (decision === undefined) {
-          return panic("the at-findok fixture manifest states no row");
-        }
-        return decision;
+        const read = await adapter.reconciliation.buildDecision(item.payload);
+        return read.type === "built"
+          ? read.decision
+          : panic("the at-findok fixture has no readable detail");
       },
     );
   },
@@ -3550,6 +3592,10 @@ export const CZ_NS_SBIRKA_RECORDINGS = [
 
 export type CzNsSbirkaRecording = (typeof CZ_NS_SBIRKA_RECORDINGS)[number];
 
+/** Synthetic heading-only entry using the detail wrapper recorded at post 9586. */
+export const CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE =
+  '<section class="detail-section"><h1>Rozhodnutí Nejvyššího soudu ze dne 01.01.2004, sp. zn. Ts 1/2003</h1></section>';
+
 /** One recorded detail page, as the publisher served it. */
 export const czNsSbirkaRecordedPage = (postId: CzNsSbirkaRecording): string =>
   new TextDecoder().decode(
@@ -3628,8 +3674,6 @@ export const czNsSbirkaFixture = (): EnrolledAdapterFixture => ({
             return read.decision;
           case "unread":
             return await unreadBuild(ADAPTER_KEYS.CZ_NS_SBIRKA, read.read);
-          case "unkeyable":
-            return panic("the cz-ns-sbirka fixture built nothing");
           default:
             read satisfies never;
             return panic("Unhandled cz-ns-sbirka fixture build");
@@ -3805,6 +3849,69 @@ export const brTstCrawlFixture = (): EnrolledAdapterFixture => ({
   },
 });
 
+const hudocFixture = (
+  rendition: "docx" | "placeholder",
+): EnrolledAdapterFixture => {
+  const root = new URL(
+    "../../handlers/case-law/ingestion/adapters/__fixtures__/coe-echr/",
+    import.meta.url,
+  );
+  const listing: unknown = JSON.parse(
+    readFileSync(new URL("widefields.json", root), "utf-8"),
+  );
+  const rows = isRecord(listing) ? listing["results"] : undefined;
+  const itemId = rendition === "docx" ? "001-229896" : "001-230321";
+  const listed = isUnknownArray(rows)
+    ? rows.find(
+        (row) =>
+          isRecord(row) &&
+          isRecord(row["columns"]) &&
+          row["columns"]["itemid"] === itemId,
+      )
+    : undefined;
+  const columns = isRecord(listed) ? listed["columns"] : undefined;
+  if (!isRecord(columns)) {
+    return panic(
+      "The HUDOC listing did not include the recorded Suty decision",
+    );
+  }
+  const select = new Set([...HUDOC_SELECT.split(","), "rank"]);
+  const rawFieldValues = Object.fromEntries(
+    Object.entries(columns).filter(([field]) => select.has(field)),
+  );
+  return {
+    rawFieldValues,
+    buildDecision: async () => {
+      const docx =
+        rendition === "docx"
+          ? await Bun.file(new URL("french-only.docx", root)).arrayBuffer()
+          : null;
+      const built = await withTestFetch(
+        asFetchMock(async () => {
+          if (docx === null) {
+            return panic("HUDOC placeholder attempted a document request");
+          }
+          return await Promise.resolve(
+            new Response(docx, {
+              headers: { "Content-Type": HUDOC_DOCX_MEDIA_TYPE },
+            }),
+          );
+        }),
+        async () =>
+          await coeEchrAdapter.reconciliation.buildDecision({
+            columns: rawFieldValues,
+          }),
+      );
+      return built.type === "built"
+        ? built.decision
+        : panic(`HUDOC fixture did not build: ${built.type}`);
+    },
+  };
+};
+
+export const coeEchrFixture = () => hudocFixture("docx");
+export const coeEchrPlaceholderFixture = () => hudocFixture("placeholder");
+
 /** Total fixture coverage shared by field inventory and publication invariants. */
 export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [COURTLISTENER_IMPORT_KEY]: courtListenerConformanceFixture,
@@ -3837,6 +3944,7 @@ export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [ADAPTER_KEYS.AT_BKS]: () => atRisFixture(ADAPTER_KEYS.AT_BKS),
   [ADAPTER_KEYS.AT_FINDOK]: atFindokFixture,
   [ADAPTER_KEYS.EU_ECJ]: euEcjFixture,
+  [ADAPTER_KEYS.COE_ECHR]: coeEchrFixture,
   [ADAPTER_KEYS.HU_BHGY]: huBhgyFixture,
   [ADAPTER_KEYS.UK_FCL]: ukFclFixture,
   [ADAPTER_KEYS.PL_KIS]: plKisFixture,

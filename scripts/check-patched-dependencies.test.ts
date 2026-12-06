@@ -1,38 +1,23 @@
+// Built-ins only: the install-free "Patched dependencies apply" CI step runs
+// this file. The property tests live in check-patched-dependencies.property.test.ts.
 import { describe, expect, test } from "bun:test";
 
 import {
   checkPatchedDependencies,
+  inspectPatchRekeys,
   type PatchedDependencyInputs,
+  patchFileFor,
+  planStalePatches,
+  type StalePatch,
+  stalePatchMessage,
   UNPATCHED_COPIES_FILE,
 } from "./check-patched-dependencies";
+import { copies, lockfile } from "./check-patched-dependencies.test-support";
 
 const PATCH_FILE = "patches/@scope%2Fpatched@1.0.3.patch";
 
 const manifest = (patches: Record<string, string>) =>
   JSON.stringify({ name: "root", patchedDependencies: patches }, null, 2);
-
-// Bun writes bun.lock with trailing commas; the fixtures keep them so the
-// parser sees the real shape.
-const lockfile = ({
-  packages,
-  patches,
-}: {
-  packages: Record<string, string>;
-  patches: Record<string, string>;
-}) => {
-  const packageLines = Object.entries(packages)
-    .map(
-      ([key, ident]) =>
-        `    "${key}": ["${ident}", "", {}, "sha512-AAAA=="],\n`,
-    )
-    .join("");
-  const patchLines = Object.entries(patches)
-    .map(([key, file]) => `    "${key}": "${file}",\n`)
-    .join("");
-  return `{\n  "lockfileVersion": 1,\n  "workspaces": {\n    "": {\n      "name": "root",\n    },\n  },\n  "patchedDependencies": {\n${patchLines}  },\n  "packages": {\n${packageLines}  },\n}\n`;
-};
-
-const copies = (entries: unknown[] = []) => JSON.stringify({ copies: entries });
 
 const matching = (): PatchedDependencyInputs => ({
   manifestText: manifest({ "@scope/patched@1.0.3": PATCH_FILE }),
@@ -62,7 +47,13 @@ describe("checkPatchedDependencies", () => {
       }),
     });
     expect(errors).toEqual([
-      "@scope/patched: package.json patches @scope/patched@1.0.3, but bun.lock resolves @scope/patched only at 1.0.4; the patch no longer applies to the installed version: re-key it to the new version (bun patch) or hold the package.",
+      [
+        "@scope/patched: package.json patches @scope/patched@1.0.3, but bun.lock no longer resolves that version; its unpatched copy is at 1.0.4. Run `bun scripts/fix-patched-dependencies.ts` to carry patches/@scope%2Fpatched@1.0.3.patch to 1.0.4; if it reports that the patch no longer applies, port it by hand or hold @scope/patched at 1.0.3:",
+        "  bun patch @scope/patched@1.0.4",
+        "  # re-apply the changes in patches/@scope%2Fpatched@1.0.3.patch to the folder bun prepared, then:",
+        "  bun patch --commit 'node_modules/@scope/patched'",
+        '  # and delete patches/@scope%2Fpatched@1.0.3.patch and the "@scope/patched@1.0.3" entry in package.json patchedDependencies',
+      ].join("\n"),
       '@scope/patched: bun.lock resolves "@scope/patched" at 1.0.4, which no patch covers (patched: 1.0.3); the patch no longer applies to the installed version: re-key it to the new version (bun patch) or hold the package.',
     ]);
   });
@@ -241,5 +232,104 @@ describe("checkPatchedDependencies", () => {
     ).toEqual([
       `${UNPATCHED_COPIES_FILE} copies[0] needs "package" (name@version), a non-empty "parents" list and a "reason"`,
     ]);
+  });
+});
+
+describe("planStalePatches", () => {
+  test("leaves a key whose version is still resolved alone", () => {
+    expect(planStalePatches(matching())).toEqual({
+      status: "planned",
+      stale: [],
+    });
+  });
+
+  test("does not target a copy declared unpatched", () => {
+    const plan = planStalePatches({
+      manifestText: manifest({ "@scope/patched@1.0.3": PATCH_FILE }),
+      lockText: lockfile({
+        packages: {
+          "@build/tool/@scope/patched": "@scope/patched@1.0.1",
+        },
+        patches: {},
+      }),
+      unpatchedCopiesText: copies([
+        {
+          package: "@scope/patched@1.0.1",
+          parents: ["@build/tool"],
+          reason: "Build tool only.",
+        },
+      ]),
+    });
+    const stale: StalePatch = {
+      status: "no-target",
+      name: "@scope/patched",
+      from: "1.0.3",
+      fromFile: PATCH_FILE,
+      resolvedVersions: ["1.0.1"],
+    };
+    expect(plan).toEqual({ status: "planned", stale: [stale] });
+    expect(stalePatchMessage(stale)).toBe(
+      `@scope/patched: package.json patches @scope/patched@1.0.3, but bun.lock resolves @scope/patched only at 1.0.1, and no unpatched copy is left to carry the patch to; delete ${PATCH_FILE} and the "@scope/patched@1.0.3" entry in package.json patchedDependencies, or hold @scope/patched at 1.0.3.`,
+    );
+  });
+
+  test("reports several possible targets as a decision", () => {
+    const plan = planStalePatches({
+      manifestText: manifest({ "@scope/patched@1.0.3": PATCH_FILE }),
+      lockText: lockfile({
+        packages: {
+          "@scope/patched": "@scope/patched@1.0.4",
+          "web/@scope/patched": "@scope/patched@2.0.0",
+        },
+        patches: {},
+      }),
+      unpatchedCopiesText: copies(),
+    });
+    expect(plan).toEqual({
+      status: "planned",
+      stale: [
+        {
+          status: "ambiguous",
+          name: "@scope/patched",
+          from: "1.0.3",
+          fromFile: PATCH_FILE,
+          resolvedVersions: ["1.0.4", "2.0.0"],
+          candidates: ["1.0.4", "2.0.0"],
+        },
+      ],
+    });
+  });
+
+  test("fails closed on input it cannot read", () => {
+    expect(planStalePatches({ ...matching(), manifestText: "{" }).status).toBe(
+      "invalid",
+    );
+  });
+});
+
+describe("inspectPatchRekeys", () => {
+  test("rejects any other patchedDependencies change", () => {
+    const before = manifest({ "@scope/patched@1.0.3": PATCH_FILE });
+    for (const after of [
+      manifest({}),
+      manifest({
+        "@scope/patched@1.0.3": PATCH_FILE,
+        "other@1.0.0": patchFileFor("other", "1.0.0"),
+      }),
+      manifest({ "@scope/patched@1.0.3": "patches/other.patch" }),
+      manifest({ "@scope/patched@1.0.4": "patches/other.patch" }),
+      manifest({
+        "@scope/other@1.0.4": patchFileFor("@scope/other", "1.0.4"),
+      }),
+      manifest({
+        "@scope/patched@1.0.4/../x": patchFileFor(
+          "@scope/patched",
+          "1.0.4/../x",
+        ),
+      }),
+      "[]",
+    ]) {
+      expect(inspectPatchRekeys(before, after).status).toBe("rejected");
+    }
   });
 });

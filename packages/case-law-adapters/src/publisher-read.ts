@@ -1,4 +1,5 @@
 // parser-output-unchanged: Count bytes consumed by the existing bounded reader without changing its returned bodies.
+// parser-output-unchanged: Checked body reads preserve successful response bytes and add HTTP evidence for the page owner.
 // parser-output-unchanged: Live transport evidence changes only failed reads and preserves every accepted body.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: acceptRedirect is opt-in for manual redirect callers; existing readPublisher callers and decision parsing are unchanged.
@@ -17,7 +18,8 @@
  *
  * Bodies are read through {@link readPublisherText} or
  * {@link readPublisherBytes}, which stop at a byte ceiling; a caller that
- * inspects the headers first hands the outcome to {@link readBodyText}.
+ * inspects the headers first hands the outcome to {@link readBodyText} or
+ * {@link readBodyBytes}.
  * `no-unbounded-response-body` reports a whole-body read of the `Response`
  * that {@link readPublisher} returns.
  *
@@ -42,6 +44,15 @@
 
 import { Result, TaggedError } from "better-result";
 
+import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  checkPublisherPageRefusalHeader,
+  type PublisherPageError,
+  type PublisherPageEvidence,
+  readPublisherBytesPage,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-ingestion-core/publisher-page";
 import {
   type GatedReadOptions,
   publisherReadFailure,
@@ -171,7 +182,8 @@ export const readPublisherBodyWithin = async (
  * All are failures to read, never a document: a body cut short must not reach
  * a parser as if it were whole. Any other outcome passes through unread.
  */
-const readBodyBytes = async (
+// parser-output-unchanged: Export the existing byte decoder for callers that inspect response headers. Existing reads and parser output are unchanged.
+export const readBodyBytes = async (
   outcome: ReadOutcome<Response>,
   signal: AbortSignal | undefined,
 ): Promise<ReadOutcome<Uint8Array>> => {
@@ -233,6 +245,10 @@ const readBodyBytes = async (
   return readPresent(bytes.value);
 };
 
+/** Decode publisher text with the same replacement behavior as Response.text(). */
+export const decodePublisherUtf8 = (bytes: Uint8Array): string =>
+  new TextDecoder().decode(bytes);
+
 /**
  * The body of a present read as UTF-8 text, with the bounds and failures of
  * {@link readBodyBytes}. Decoding matches `Response.text()`.
@@ -243,9 +259,54 @@ export const readBodyText = async (
 ): Promise<ReadOutcome<string>> => {
   const bytes = await readBodyBytes(outcome, signal);
   return bytes.type === "present"
-    ? readPresent(new TextDecoder().decode(bytes.value))
+    ? readPresent(decodePublisherUtf8(bytes.value))
     : bytes;
 };
+
+type PublisherPageBody<T> = {
+  body: T;
+  headers: Headers;
+  httpStatus: number;
+  /** Bytes read off the wire, kept for a rejected page's failure evidence. */
+  bytesRead: number;
+};
+
+const readPageResponse = async <T>(
+  response: Response,
+  signal: AbortSignal | undefined,
+  decode: (bytes: Uint8Array) => T,
+): Promise<ReadOutcome<PublisherPageBody<T>>> => {
+  const read = await readBodyBytes(readPresent(response), signal);
+  const { headers, status: httpStatus } = response;
+  const page = (bytes: Uint8Array) =>
+    readPresent({
+      body: decode(bytes),
+      headers,
+      httpStatus,
+      bytesRead: bytes.byteLength,
+    });
+  if (read.type === "present") {
+    return page(read.value);
+  }
+  if (read.type === "unavailable" && read.cause.kind === "empty-body") {
+    return page(new Uint8Array());
+  }
+  return read;
+};
+
+/** Preserve HTTP evidence, including on an empty body, for the checked page owner. */
+export const readPageResponseText = async (
+  response: Response,
+  signal: AbortSignal | undefined,
+): Promise<ReadOutcome<PublisherPageBody<string>>> =>
+  await readPageResponse(response, signal, decodePublisherUtf8);
+
+/** Preserve HTTP evidence, including on an empty body, for a checked byte reader. */
+export const readPageResponseBytes = async (
+  response: Response,
+  signal: AbortSignal | undefined,
+): Promise<ReadOutcome<PublisherPageBody<Uint8Array>>> =>
+  await readPageResponse(response, signal, (bytes) => bytes);
 
 const sharedGateRead = (
   url: string | URL,
@@ -293,3 +354,114 @@ export const readPublisherText = async (
   init: PublisherReadInit,
 ): Promise<ReadOutcome<string>> =>
   await readBodyText(await readPublisher(url, init), init.signal ?? undefined);
+
+type CheckedDocumentRead<T> = {
+  adapterKey: AdapterKey;
+  cursor?: string | null;
+  refusalScope?: ReadRefusalScope | undefined;
+  signal?: AbortSignal | null | undefined;
+  inspect: (body: T) => Result<T, PublisherPageEvidence>;
+};
+
+/** Releasing a rejected body has no bearing on the response evidence. */
+export const releaseRejectedPublisherBody = async (response: Response) => {
+  const { body } = response;
+  if (body !== null) {
+    const released = await Result.tryPromise({
+      try: async () => await body.cancel(),
+      catch: (cause) => cause,
+    });
+    if (released.isErr()) {
+      // The response can already have been released by the transport.
+      return;
+    }
+  }
+};
+
+const checkDocumentBody = async <T>(
+  outcome: ReadOutcome<Response>,
+  {
+    adapterKey,
+    cursor = null,
+    refusalScope,
+    signal,
+    inspect,
+  }: CheckedDocumentRead<T>,
+  readBody: (
+    response: Response,
+    signal?: AbortSignal,
+  ) => Promise<ReadOutcome<PublisherPageBody<T>>>,
+  check: (
+    input: PublisherPageBody<T> & {
+      adapterKey: AdapterKey;
+      cursor: string | null;
+      refusalScope: ReadRefusalScope | undefined;
+      inspect: CheckedDocumentRead<T>["inspect"];
+      isEmpty: () => false;
+    },
+  ) => Result<T, PublisherPageError>,
+): Promise<ReadOutcome<T>> => {
+  if (outcome.type !== "present") {
+    return outcome;
+  }
+  const context = { adapterKey, cursor };
+  const header = checkPublisherPageRefusalHeader({
+    ...context,
+    refusalScope,
+    headers: outcome.value.headers,
+    httpStatus: outcome.value.status,
+  });
+  if (header.isErr()) {
+    await releaseRejectedPublisherBody(outcome.value);
+    const settled = await settleCheckedPublisherPage(
+      header,
+      context,
+      signal ?? undefined,
+    );
+    if (settled.isErr()) {
+      return readUnavailable({ kind: "thrown", error: settled.error });
+    }
+  }
+  const body = await readBody(outcome.value, signal ?? undefined);
+  if (body.type !== "present") {
+    return body;
+  }
+  const checked = await settleCheckedPublisherPage(
+    check({
+      ...context,
+      ...body.value,
+      refusalScope,
+      inspect,
+      isEmpty: () => false,
+    }),
+    context,
+    signal ?? undefined,
+  );
+  return checked.isOk()
+    ? readPresent(checked.value)
+    : readUnavailable({ kind: "thrown", error: checked.error });
+};
+
+/** Classify a document's captured text before passing any payload to its parser. */
+export const readCheckedDocumentText = async (
+  outcome: ReadOutcome<Response>,
+  options: CheckedDocumentRead<string>,
+): Promise<ReadOutcome<string>> =>
+  await checkDocumentBody(
+    outcome,
+    options,
+    readPageResponseText,
+    readPublisherTextPage,
+  );
+
+/** Classify a document's captured bytes before passing any payload to its parser. */
+export const readCheckedDocumentBytes = async (
+  outcome: ReadOutcome<Response>,
+  options: CheckedDocumentRead<Uint8Array>,
+): Promise<ReadOutcome<Uint8Array>> =>
+  await checkDocumentBody(
+    outcome,
+    options,
+    readPageResponseBytes,
+    readPublisherBytesPage,
+  );

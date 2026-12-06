@@ -182,6 +182,7 @@ const stubAdapter = (reparse: Reparse): SourceAdapter => ({
     throw new Error("a replay must never fetch from the publisher");
   },
   reconciliation: {
+    heldRequiresDetail: false,
     revisionOf: (payload) => payload,
     firstSlice: "1970-01-01",
     sliceOf: () => "1970-01-01",
@@ -416,6 +417,7 @@ const NOT_DESCRIBED_COLUMNS = {
   sourceRaw: true,
   sourceRawS3Key: true,
   sourceRawContentType: true,
+  sourceRawPartPresence: false,
   sourceUrl: false,
   documentUrl: false,
   sourceDocumentId: false,

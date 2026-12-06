@@ -13,6 +13,13 @@ import type { ChatMessage } from "@/api/handlers/chat/types";
 import { type OrgAIConfig, resolveCaching } from "@/api/lib/ai-config";
 import { isUnanticipatedAIFailure } from "@/api/lib/ai-error";
 import {
+  type CustomerCompletionDeps,
+  customerCompletionDeps,
+  type CustomerTextDeps,
+  generateCustomerText,
+} from "@/api/lib/ai-execution/customer-completion";
+import { recordAIExecution } from "@/api/lib/ai-execution/execution-records";
+import {
   generateArtefact,
   projectArtefactText,
   writeThreadArtefactTitle,
@@ -25,6 +32,7 @@ import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import { startExecutionAdmission } from "@/api/lib/rate-limit/execution-admission";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
@@ -69,10 +77,18 @@ type GenerateThreadTitleProps = {
   threadId: SafeId<"chatThread">;
   threadWorkspaceId: SafeId<"workspace"> | null;
   userId: SafeId<"user">;
+  /** Where the title is generated; the running service's own by default. */
+  completionDeps?:
+    | ((
+        safeDb: SafeDb,
+      ) => CustomerCompletionDeps &
+        Partial<Pick<CustomerTextDeps, "generateText">>)
+    | undefined;
 };
 
 export const generateAdmittedThreadTitle = async ({
   generateTextForTask = generateTanStackTextForTask,
+  completionDeps = customerCompletionDeps,
   admissionSignal,
   modelAdmission,
   indexThread,
@@ -134,14 +150,16 @@ export const generateAdmittedThreadTitle = async ({
       return panic("Unhandled title input status");
   }
 
+  // Where the title was produced, kept with it once it is stored.
+  const ran: { execution: AIExecutionRecord | null } = { execution: null };
   const generated = await Result.tryPromise({
     try: async () =>
       await generateArtefact({
         generator: "apps/api/src/handlers/chat/generate-thread-title.ts",
         sources: titleInput.sources,
-        generate: async () =>
-          cleanGeneratedTitle(
-            await generateTextForTask({
+        generate: async () => {
+          const answered = await generateCustomerText(
+            {
               userId,
               dataClass: "customer",
               abortSignal: admissionSignal,
@@ -162,8 +180,16 @@ export const generateAdmittedThreadTitle = async ({
               }),
               tenantWorkspaceIds: threadWorkspaceId ? [threadWorkspaceId] : [],
               prompt: buildThreadTitlePrompt(titleInput.messages),
-            }),
-          ),
+            },
+            {
+              // The focused tests' model stands in for the cloud.
+              generateText: async (cloud) => await generateTextForTask(cloud),
+              ...completionDeps(safeDb),
+            },
+          );
+          ran.execution = answered.execution;
+          return cleanGeneratedTitle(answered.text);
+        },
       }),
     catch: (cause) => cause,
   });
@@ -193,16 +219,29 @@ export const generateAdmittedThreadTitle = async ({
     return;
   }
 
-  const updateResult = await safeDb(
-    async (tx) =>
-      await writeThreadArtefactTitle({
-        tx,
-        threadId,
-        artefact,
-        recordAuditEvent,
-        expected: { title: initialTitle, source: CHAT_TITLE_SOURCE.DEFAULT },
-      }),
-  );
+  const ranOn = ran.execution;
+  const updateResult = await safeDb(async (tx) => {
+    const written = await writeThreadArtefactTitle({
+      tx,
+      threadId,
+      artefact,
+      recordAuditEvent,
+      expected: { title: initialTitle, source: CHAT_TITLE_SOURCE.DEFAULT },
+    });
+    // The stored title keeps where it was produced.
+    if (written && ranOn !== null) {
+      await recordAIExecution(tx, {
+        organizationId,
+        subject: {
+          type: "chat_thread",
+          id: threadId,
+          workspaceId: threadWorkspaceId,
+        },
+        record: ranOn,
+      });
+    }
+    return written;
+  });
 
   if (Result.isError(updateResult)) {
     captureError(

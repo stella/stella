@@ -1,20 +1,26 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, expect, test } from "bun:test";
+import { parseXmlDocument, serializeToWellFormedString } from "slimdom";
 
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
+  type SourceAdapter,
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { isExcludedHtmlTag } from "@stll/case-law-parsers/visible-html-text";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { load } from "@stll/html";
 import { isTag } from "@stll/html/nodes";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { HUDOC_RAW_PART } from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   brTjdftFixture,
   brTstFixture,
+  coeEchrFixture,
   czNsFixture,
   czNsSbirkaFixture,
   czNssFixture,
@@ -44,7 +50,10 @@ type SupportedDriver = {
   textRoot?: string;
   jsonKeys?: readonly string[];
 };
-type Driver = SupportedDriver | { driver: "unsupported"; reason: string };
+type Driver =
+  | SupportedDriver
+  | { driver: "docx"; fixture: () => EnrolledAdapterFixture; part: string }
+  | { driver: "unsupported"; reason: string };
 const DRIVERS = {
   "cz-ns": {
     driver: "html",
@@ -149,6 +158,11 @@ rozhodnutí a dospěl k závěru, že řízení bylo vedeno v souladu se zákone
     file: "eu-ecj-fulltext-en.html",
     // Document <head> holds only CELEX <title>/meta; ecjDocumentRoot reads <body>.
     textRoot: "body",
+  },
+  "coe-echr": {
+    driver: "docx",
+    fixture: coeEchrFixture,
+    part: HUDOC_RAW_PART.DOCUMENT,
   },
   "uk-fcl": {
     driver: "xml",
@@ -325,6 +339,85 @@ const inputOf = (
   documentUrl: decision.documentUrl ?? null,
   metadata: decision.metadata,
 });
+const WORD_NAMESPACE =
+  "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const WORD_MAIN_PART = "word/document.xml";
+const DOCX_TOKENS = {
+  first: "TOKEN_DOCX_FIRST",
+  wrapped: "TOKEN_DOCX_WRAPPED",
+  last: "TOKEN_DOCX_LAST",
+};
+
+const probeDocx = async (
+  driver: Extract<Driver, { driver: "docx" }>,
+  replay: NonNullable<SourceAdapter["reparseStoredRaw"]>,
+) => {
+  const decision = await driver.fixture().buildDecision();
+  const input = inputOf(decision);
+  const parts =
+    decodeSourceRawEnvelope(new TextDecoder().decode(input.raw)) ??
+    panic("DOCX fixture has no envelope");
+  const original =
+    decision.sourceRawObjects?.[driver.part] ??
+    panic("DOCX fixture has no document object");
+  const location = "retained-docx-probe";
+  const replayDocx = async (bytes: Uint8Array) =>
+    await replay({
+      ...input,
+      raw: new TextEncoder().encode(
+        encodeSourceRawEnvelope(parts, {
+          [driver.part]: {
+            location,
+            contentType: original.contentType,
+            byteLength: bytes.byteLength,
+            sha256: sha256Hex(bytes),
+          },
+        }),
+      ),
+      readObject: async (key) => Result.ok(key === location ? bytes : null),
+    });
+
+  const control = await replayDocx(original.bytes);
+  expect(control.type, "The original DOCX must replay").toBe("parsed");
+  const archive = await ZipArchive.read(original.bytes);
+  const xml =
+    (await archive.entry(WORD_MAIN_PART)?.text()) ??
+    panic("DOCX fixture has no Word document part");
+  const tokens = Object.values(DOCX_TOKENS);
+  const document = parseXmlDocument(xml);
+  const body =
+    document.getElementsByTagNameNS(WORD_NAMESPACE, "body").at(0) ??
+    panic("DOCX fixture has no Word body");
+  const probe =
+    parseXmlDocument(`<w:sdt xmlns:w="${WORD_NAMESPACE}">
+    <w:sdtContent><w:p>
+      <w:r><w:t>${DOCX_TOKENS.first}</w:t></w:r>
+      <w:smartTag w:uri="urn:stella:probe" w:element="probe">
+        <w:r><w:t>${DOCX_TOKENS.wrapped}</w:t></w:r>
+      </w:smartTag>
+      <w:r><w:t>${DOCX_TOKENS.last}</w:t></w:r>
+    </w:p></w:sdtContent>
+  </w:sdt>`).documentElement ?? panic("DOCX probe has no content control");
+  body.prepend(document.importNode(probe, true));
+  const mutated = serializeToWellFormedString(document);
+  for (const token of tokens) {
+    expect(xml).not.toContain(token);
+    expect(mutated).toContain(token);
+  }
+  archive.set(WORD_MAIN_PART, mutated);
+  const outcome = await replayDocx(
+    await archive.generate({ compression: "store" }),
+  );
+  const result = outcome.type === "parsed" ? outcome.result : null;
+  expect(
+    missingFrom({
+      tokens,
+      fulltext: `${result?.fulltext ?? ""}\n${astPlainText(result?.documentAst).join("\n")}`,
+      unmapped: result?.metadata["unmappedMarkup"],
+    }),
+    "Word child probes must survive as text or be reported in unmapped.",
+  ).toEqual([]);
+};
 const fixturePayload = async (
   driver: SupportedDriver,
   original: string,
@@ -436,6 +529,10 @@ for (const adapter of replayAdapters) {
       return;
     }
     const replay = adapter.reparseStoredRaw ?? panic("Replay disappeared");
+    if (driver.driver === "docx") {
+      await probeDocx(driver, replay);
+      return;
+    }
     const input = inputOf(await driver.fixture().buildDecision());
     const parts =
       decodeSourceRawEnvelope(new TextDecoder().decode(input.raw)) ??

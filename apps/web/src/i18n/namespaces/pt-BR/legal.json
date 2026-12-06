@@ -118,6 +118,7 @@
       "censusSliceMemberships": "Contagens por segmento; uma decisão pode ser contada mais de uma vez.",
       "completeness": "Completude",
       "completenessHelp": "Decisões armazenadas em relação ao total informado pelo publicador, à sua listagem ou a uma contagem registrada. Decisões listadas pelo publicador que a conciliação apontou como ausentes não são contadas.",
+      "councilOfEurope": "Conselho da Europa",
       "countryNavigation": "Ir para um país",
       "courtsHeading": "Por tribunal",
       "decisionYears": "Anos das decisões",

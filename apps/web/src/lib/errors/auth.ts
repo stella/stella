@@ -32,6 +32,7 @@ const ORGANIZATION_ERROR_KEYS = {
     "errors.apiCodes.invitationEmailUnverified",
   FAILED_TO_RETRIEVE_INVITATION: NOT_FOUND,
   INVALID_RESOURCE: "errors.api.badRequest",
+  INVALID_ROLE_NAME: "errors.api.badRequest",
   INVALID_TEAM_ID: "errors.api.badRequest",
   INVITATION_LIMIT_REACHED: "errors.apiCodes.invitationLimitReached",
   INVITATION_NOT_FOUND: NOT_FOUND,

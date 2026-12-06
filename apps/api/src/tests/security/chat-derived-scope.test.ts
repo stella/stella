@@ -20,6 +20,10 @@ const SOURCE_SCOPE_COLUMN = "source_data_workspace_ids";
  * the pointer reads the thread under the thread's own scope.
  */
 const POINTER_ONLY_TABLES: ReadonlyMap<string, string> = new Map([
+  [
+    "ai_execution_records",
+    "names the chat whose stored result an AI action produced and where that ran; metadata only (computer, harness, run or the cloud's reason), never a prompt, answer or thread content",
+  ],
   ["file_chat_threads", "maps a file to its latest thread id"],
   ["template_chat_threads", "maps a template to its latest thread id"],
   [

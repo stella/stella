@@ -15,3 +15,17 @@ export const INGESTION_FAILURE_IDENTITY_KINDS = [
     (kind) => kind !== INGESTION_FAILURE_IDENTITY_KIND.SOURCE_DOCUMENT,
   ),
 ] as const;
+
+/** Park kinds the pipeline records for review. */
+export const INGESTION_PARK_KIND = {
+  /** A declared record's publisher identity names no consistent host. */
+  HELD_IDENTITY_CONFLICT: "held-identity-conflict",
+  /** The listing identifies the record, but its unread detail names the court. */
+  UNREAD_DETAIL: "unread-detail",
+  /**
+   * An observation whose identity a republication link points at another
+   * source's decision. No automatic consumer: an operator resolves it, for
+   * example by linking the pair again with this source's row canonical.
+   */
+  FOREIGN_OWNER: "foreign-owner",
+} as const;

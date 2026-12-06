@@ -4,6 +4,7 @@ import {
   CYCLE_OUTCOME,
   type IngestionPipelineResult,
   type IngestionStopKind,
+  PUBLISHER_HELD_OUTCOME,
 } from "@stll/legal-atlas/ingestion-cycle";
 
 import type { CycleResult } from "./cycle-progress";
@@ -51,7 +52,9 @@ export const executeIngestionCycle = async ({
     };
   }
   const result = execution.value;
-  recordPages(result.pagesProcessed);
+  if (result.outcome !== PUBLISHER_HELD_OUTCOME) {
+    recordPages(result.pagesProcessed);
+  }
   const holdCheckpoint =
     result.outcome === CYCLE_OUTCOME.COMPLETED
       ? result.holdCheckpoint
@@ -70,6 +73,16 @@ export const executeIngestionCycle = async ({
     cursorAdvanced: progressCursor !== cursorBefore,
   };
   switch (result.outcome) {
+    case PUBLISHER_HELD_OUTCOME:
+      return {
+        result,
+        errorMessage: null,
+        cycle: {
+          ...counts,
+          outcome: result.outcome,
+          heldUntilMs: result.heldUntilMs,
+        },
+      };
     case CYCLE_OUTCOME.COMPLETED:
       return {
         result,

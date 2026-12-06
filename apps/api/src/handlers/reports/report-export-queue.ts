@@ -89,6 +89,10 @@ import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { brandPersistedReportExportId } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/templates/library-usage/record";
 import { recordTemplateUse } from "@/api/lib/templates/record-use";
 import type { FillDiagnosticSources } from "@/api/lib/templates/template-fill-completion";
 import {
@@ -1102,6 +1106,19 @@ const recordCompletedExport = async (
   // transaction, so a failed or rejected export never counts as a use.
   if (usedTemplateId !== undefined) {
     await recordTemplateUse({ tx, templateId: usedTemplateId });
+    // Only the run that completes the export gets here, so the export names
+    // the use once however often its job is delivered.
+    await recordLibraryUses({
+      tx,
+      organizationId: actor.organizationId,
+      userId: actor.userId,
+      uses: [
+        {
+          item: { kind: "template", id: usedTemplateId },
+          operationKey: libraryUseOperationKey("report-export", actor.exportId),
+        },
+      ],
+    });
   }
   if (cleanupIntentId !== undefined) {
     await retirePublishedObjectCleanupIntentsInTransaction({

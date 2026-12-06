@@ -8,7 +8,7 @@ import {
 } from "@stll/api-contract/citation-check";
 import type { CitationRelation } from "@stll/api-contract/citation-check";
 import {
-  DECISION_DOCKET_GRAMMARS,
+  decisionDocketGrammarForJurisdiction,
   parseDecisionDocket,
 } from "@stll/api-contract/decision-docket-grammar";
 
@@ -125,7 +125,7 @@ describe("reading a decision reference out of prose", () => {
     const claiming = CASE_LAW_JURISDICTIONS.filter(
       (jurisdiction) =>
         parseDecisionDocket("30 Cdo 3130/2021", {
-          grammar: DECISION_DOCKET_GRAMMARS[jurisdiction],
+          grammar: decisionDocketGrammarForJurisdiction(jurisdiction),
         }) !== null,
     );
     expect(claiming.length).toBeGreaterThan(1);

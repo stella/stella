@@ -38,6 +38,9 @@ export const ENUM_COLUMN_ROLES = {
     origin: ATTRIBUTE,
     scope: ATTRIBUTE,
   },
+  ai_execution_records: {
+    target: ATTRIBUTE,
+  },
   ai_memories: {
     kind: ATTRIBUTE,
     scope: ATTRIBUTE,
@@ -454,6 +457,9 @@ export const ENUM_COLUMN_ROLES = {
   folio_collab_publications: {
     entity_feature_gate: ATTRIBUTE,
   },
+  folio_collab_room_records: {
+    entity_feature_gate: ATTRIBUTE,
+  },
   folio_collab_room_tokens: {
     entity_feature_gate: ATTRIBUTE,
   },
@@ -600,6 +606,12 @@ export const ENUM_COLUMN_ROLES = {
   },
   legislation_work_names: {
     derivation: ATTRIBUTE,
+  },
+  library_usage_events: {
+    item_kind: ATTRIBUTE,
+  },
+  library_usage_items: {
+    item_kind: ATTRIBUTE,
   },
   mcp_connectors: {
     auth_type: ATTRIBUTE,

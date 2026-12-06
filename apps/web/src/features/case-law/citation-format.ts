@@ -249,8 +249,9 @@ const hungarianCitation = (input: CitationInput): string => {
 };
 
 const JURISDICTION_BY_REGION: ReadonlyMap<string, string> = new Map(
-  Object.entries(CASE_LAW_REGION_BY_JURISDICTION).map(
-    ([jurisdiction, region]) => [region, jurisdiction],
+  Object.entries(CASE_LAW_REGION_BY_JURISDICTION).flatMap(
+    ([jurisdiction, region]) =>
+      region === null ? [] : [[region, jurisdiction]],
   ),
 );
 
