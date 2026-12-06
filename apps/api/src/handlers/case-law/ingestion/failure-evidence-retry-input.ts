@@ -13,7 +13,7 @@ import {
 import { PlainTextError } from "@stll/case-law-ingestion-core/plain-text";
 import { isPlainTextQuarantineSourceDocumentId } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
-  RTF_RESIDUE_RULE_ID,
+  sharedTextRuleForPlainTextRefusal,
   type SharedTextRuleId,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import {
@@ -492,13 +492,14 @@ export type FailureEvidenceRederivation =
 
 const refusedPlainText = (
   error: PlainTextError,
-): FailureEvidenceRederivation => ({
-  type: "refused",
-  reason: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
-  ...(error.reason === "rtf-syntax"
-    ? { refusedTextRule: RTF_RESIDUE_RULE_ID }
-    : {}),
-});
+): FailureEvidenceRederivation => {
+  const refusedTextRule = sharedTextRuleForPlainTextRefusal(error.reason);
+  return {
+    type: "refused",
+    reason: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+    ...(refusedTextRule === undefined ? {} : { refusedTextRule }),
+  };
+};
 
 /** Only the registration's stored-input parser receives the retained capture. */
 export const rederiveFailureEvidenceFromStoredRaw = async ({
@@ -529,7 +530,13 @@ export const rederiveFailureEvidenceFromStoredRaw = async ({
   }
   const outcome = parsed.value;
   if (outcome.type === "rejected") {
-    return { type: "refused", reason: outcome.rejection };
+    const refusedTextRule =
+      outcome.status === undefined ? outcome.refusedTextRule : undefined;
+    return {
+      type: "refused",
+      reason: outcome.rejection,
+      ...(refusedTextRule === undefined ? {} : { refusedTextRule }),
+    };
   }
   const decision =
     outcome.type === "parsed" ? outcome.result : outcome.supplement.document;

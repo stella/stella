@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { STORED_RAW_REPARSE_REJECTION } from "@stll/case-law-ingestion-core/ingestion-types";
+import { SHARED_TEXT_RULE_BASELINE_VERSIONS } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import { caseLawDecisions, caseLawReplayBlocked } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -97,6 +98,8 @@ const eligibleIds = async (db: ReturnType<typeof drizzle>): Promise<string[]> =>
             {
               type: "background",
               currentParserVersion: 2,
+              // Isolate native parser generations in this minimal schema.
+              targetSharedTextRuleVersions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
               mode: "enrolled",
             },
             tx,
@@ -208,8 +211,13 @@ test("completion cannot credit a different current input", async () => {
             sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
             redactedAt: caseLawDecisions.redactedAt,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
-            parsedInputCurrent: parsedReplayInputPredicate(2),
-            readmissionEligible: replayReadmissionInputPredicate(2),
+            parsedInputCurrent: parsedReplayInputPredicate(
+              2,
+              SHARED_TEXT_RULE_BASELINE_VERSIONS,
+            ),
+            readmissionEligible: replayReadmissionInputPredicate(2, {
+              versions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
+            }),
           })
           .from(caseLawDecisions)
           .where(eq(caseLawDecisions.id, batch.decisionId))

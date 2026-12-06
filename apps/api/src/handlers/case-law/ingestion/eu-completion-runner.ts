@@ -2,6 +2,7 @@ import { type InferOk, panic, Result, TaggedError } from "better-result";
 import { asc, eq } from "drizzle-orm";
 import { TransformStream } from "node:stream/web";
 
+import { EU_ECJ_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/eu-ecj.metadata-urls";
 import { withPublisherRequestRateLimit } from "@stll/case-law-adapters/publisher-policy";
 import {
   decodeSourceRawEnvelope,
@@ -30,7 +31,6 @@ import {
   readDecisionsByCelex,
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import { EU_ECJ_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj.metadata-urls";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
   isHeldPublisherPartDeferral,

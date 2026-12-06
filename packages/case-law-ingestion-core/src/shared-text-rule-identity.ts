@@ -1,12 +1,28 @@
-// parser-output-unchanged: Replay audience history changes scheduling only; the installed baseline's admitted text and refusals are unchanged.
+// parser-output-unchanged: Replay audience history changes scheduling only.
+// parser-output-unchanged: Stored evidence selects candidates without altering parsed text.
 import { panic } from "better-result";
 import { decodeHTMLStrict } from "entities";
 import { isStringObject } from "node:util/types";
 
+import {
+  containsPlainTextControlCharacter,
+  DISALLOWED_PLAIN_TEXT_CONTROL_CHARACTERS,
+  PLAIN_TEXT_CONTROL_CHARACTER_REASON,
+} from "./plain-text-controls";
 import manifest from "./shared-text-rule-versions.json";
 
 export type SharedTextRuleId = keyof typeof manifest;
 export const RTF_RESIDUE_RULE_ID = "rtf-residue" satisfies SharedTextRuleId;
+export const PLAIN_TEXT_CONTROL_CHARACTER_RULE_VERSION = 2;
+/** PostgreSQL text and JSONB cannot contain NUL. The other C0 controls can be stored. */
+export const STORED_PLAIN_TEXT_CONTROL_CHARACTERS =
+  DISALLOWED_PLAIN_TEXT_CONTROL_CHARACTERS.slice(1);
+
+export const sharedTextRuleForPlainTextRefusal = (reason: string) =>
+  reason === "rtf-syntax" || reason === PLAIN_TEXT_CONTROL_CHARACTER_REASON
+    ? RTF_RESIDUE_RULE_ID
+    : undefined;
+
 export type SharedTextRuleVersionVector = Readonly<
   Partial<Record<SharedTextRuleId, number>>
 >;
@@ -103,39 +119,6 @@ export const SHARED_TEXT_RULE_CURRENT_EPOCH = sharedTextRuleEpoch(
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
 );
 
-export type SharedTextRuleWork = "current" | "replay" | "metadata-only";
-
-export const classifySharedTextRuleIdentity = (
-  storedVersions: SharedTextRuleVersionVector | null,
-  evidence: SharedTextRuleEvidenceVector,
-  targetVersions = SHARED_TEXT_RULE_CURRENT_VERSIONS,
-): SharedTextRuleWork => {
-  // A worker on an older deployment cannot safely supersede a newer vector.
-  if (
-    Object.keys(storedVersions ?? {}).some(
-      (rule) => !Object.hasOwn(manifest, rule),
-    )
-  ) {
-    return "current";
-  }
-  let work: SharedTextRuleWork = "current";
-  for (const rule of SHARED_TEXT_RULE_IDS) {
-    const stored = sharedTextRuleVersion(rule, storedVersions);
-    const target = sharedTextRuleVersion(rule, targetVersions);
-    if (stored > target) {
-      return "current";
-    }
-    if (stored < target) {
-      if (evidence[rule] !== "absent") {
-        work = "replay";
-      } else if (work === "current") {
-        work = "metadata-only";
-      }
-    }
-  }
-  return work;
-};
-
 const RTF_TEXT_MARKER = /[\\{}]/u;
 const MAX_RTF_EVIDENCE_ENTITY_DECODES = 8;
 
@@ -145,7 +128,7 @@ export const mayContainRtfResidue = (storedText: string): boolean => {
   // A bounded scan may overselect a deeply encoded string. It cannot certify
   // absence if another normalization pass might introduce a marker.
   for (let pass = 0; pass < MAX_RTF_EVIDENCE_ENTITY_DECODES; pass += 1) {
-    if (RTF_TEXT_MARKER.test(text)) {
+    if (RTF_TEXT_MARKER.test(text) || containsPlainTextControlCharacter(text)) {
       return true;
     }
     if (!text.includes("&")) {

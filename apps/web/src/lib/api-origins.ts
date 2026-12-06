@@ -20,6 +20,11 @@ export const browserAuthBaseUrl = (): string => {
   return new URL(env.VITE_BROWSER_API_URL).origin;
 };
 
+/** The auth base on the web app's own origin, or undefined when the browser
+ *  calls auth on the API's origin. */
+export const sameOriginAuthBaseUrl = (): string | undefined =>
+  env.VITE_BROWSER_API_URL === undefined ? undefined : browserAuthBaseUrl();
+
 export const browserApiRootUrl = (path: `/${string}`): string => {
   if (env.VITE_BROWSER_API_URL === undefined) {
     return new URL(path, externalApiOrigin()).toString();

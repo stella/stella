@@ -23,6 +23,10 @@ import {
   DECISION_TEXT_FIELD_KEYS,
   TEXT_ABSENCE_REASONS,
 } from "@stll/api-contract/case-law-text-field";
+import {
+  isNssDocumentPlaceholder,
+  readNssRegistryMetadata,
+} from "@stll/case-law-adapters/cz-nss-documents";
 import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   decodeSourceRawEnvelope,
@@ -55,10 +59,6 @@ import {
   parseResultRows,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
 import type { ParsedRow } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
-import {
-  isNssDocumentPlaceholder,
-  readNssRegistryMetadata,
-} from "@/api/handlers/case-law/ingestion/adapters/cz-nss-documents";
 import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { tipWindowSlices } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
