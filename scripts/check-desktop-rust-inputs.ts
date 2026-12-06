@@ -25,12 +25,14 @@
 // the paths scripts name and TypeScript imports, must be a planner input; no
 // step may run a package.json script, whose body changes outside those
 // paths; and the package.json fields their steps read must be the ones the
-// planner compares.
+// planner compares. A repository path behind a variable or expression other
+// than the checkout root or the running action's directory fails, since the
+// check cannot tell which file it names.
 //
 //   bun scripts/check-desktop-rust-inputs.ts
 
 import { panic } from "better-result";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { matchesRootInput } from "./check-test-input-coverage.ts";
@@ -57,9 +59,13 @@ const TOOLCHAIN_FILE = "apps/desktop/rust-toolchain.toml";
 const TASK_NAME = "@stll/desktop#test:native";
 const PLANNER_SCRIPT = "scripts/ci-plan-scope.ts";
 const WORKFLOW = ".github/workflows/ci.yml";
-// A repository path a step or script names, after a word boundary.
-const RUN_PATH =
-  /(?:^|[\s"'=])(?:[$.]\/)?((?:scripts|\.github|apps)\/[\w./-]+)/gu;
+// Prefixes that name the checkout root, or the running action's directory.
+const WORKSPACE_PREFIX =
+  /\$\{\{\s*github\.workspace\s*\}\}\/|\$GITHUB_WORKSPACE\/|\$\{GITHUB_WORKSPACE\}\//gu;
+const ACTION_PATH_PREFIX =
+  /\$\{\{\s*github\.action_path\s*\}\}\/|\$GITHUB_ACTION_PATH\/|\$\{GITHUB_ACTION_PATH\}\//gu;
+// Regular-expression syntax characters; `-` is literal outside a class.
+const REGEX_SPECIAL = /[$()*+.?[\\\]^{|}/]/gu;
 const LOCAL_ACTION = /^[$.]\//u;
 // Commands that run package.json scripts or a Makefile's recipes.
 const SCRIPT_RUNNERS = new Set(["make", "npm", "npx", "pnpm", "yarn"]);
@@ -428,10 +434,62 @@ type WorkflowScan = {
   readonly errors: string[];
   readonly pending: Reach[];
   readonly manifestFields: Set<string>;
+  /** A repository path, after a word boundary. */
+  readonly repoPath: RegExp;
+  /** A variable or expression prefix directly before a repository path. */
+  readonly prefixedPath: RegExp;
+};
+
+/** Where a step or script text comes from, and the action it runs in. */
+type TextSource = {
+  readonly from: string;
+  readonly actionDirectory: string | undefined;
+};
+
+/** The two path patterns, over the repository's real top-level directories. */
+const repoPathPatterns = (root: string) => {
+  const directories = readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) =>
+      entry.name.replaceAll(REGEX_SPECIAL, (character) => `\\${character}`),
+    )
+    .join("|");
+  return {
+    repoPath: new RegExp(
+      String.raw`(?:^|[\s"'=])(?:[$.]\/)?((?:${directories})\/[\w./-]+)`,
+      "gu",
+    ),
+    prefixedPath: new RegExp(
+      String.raw`(?:\$\{\{[^}]*\}\}|\$\{\w+\}|\$\w+)\/(?:${directories})(?![\w.-])`,
+      "gu",
+    ),
+  };
+};
+
+/** The action directory a file inside `.github/actions/<name>/` belongs to. */
+const enclosingAction = (file: string) => {
+  const [github, actions, name] = file.split("/");
+  return github === ".github" && actions === "actions" && name !== undefined
+    ? `${github}/${actions}/${name}`
+    : undefined;
 };
 
 /** Queues the paths a step or script names and rejects package scripts. */
-const scanText = (scan: WorkflowScan, text: string, from: string) => {
+const scanText = (
+  scan: WorkflowScan,
+  rawText: string,
+  { from, actionDirectory }: TextSource,
+) => {
+  let text = rawText.replaceAll(WORKSPACE_PREFIX, "");
+  if (actionDirectory !== undefined) {
+    text = text.replaceAll(ACTION_PATH_PREFIX, () => `${actionDirectory}/`);
+  }
+  for (const [prefixed] of text.matchAll(scan.prefixedPath)) {
+    scan.errors.push(
+      `${from} names "${prefixed}": unknown path prefix, so the planner cannot tell which file it runs.\n` +
+        `    Fix: write the path repo-relative.`,
+    );
+  }
   const call = packageScriptCall(text);
   if (call !== undefined) {
     scan.errors.push(
@@ -439,7 +497,7 @@ const scanText = (scan: WorkflowScan, text: string, from: string) => {
         `    Fix: ${BY_PATH_FIX}.`,
     );
   }
-  for (const match of text.matchAll(RUN_PATH)) {
+  for (const match of text.matchAll(scan.repoPath)) {
     let target = match[1] ?? "";
     while (target.endsWith(".")) {
       target = target.slice(0, -1);
@@ -449,7 +507,8 @@ const scanText = (scan: WorkflowScan, text: string, from: string) => {
 };
 
 /** Records what one workflow or composite action step runs and reads. */
-const scanStep = (scan: WorkflowScan, step: unknown, from: string) => {
+const scanStep = (scan: WorkflowScan, step: unknown, source: TextSource) => {
+  const { from } = source;
   if (!isRecord(step)) {
     return;
   }
@@ -481,7 +540,7 @@ const scanStep = (scan: WorkflowScan, step: unknown, from: string) => {
     }
   }
   if (typeof run === "string") {
-    scanText(scan, run, from);
+    scanText(scan, run, source);
   }
 };
 
@@ -503,10 +562,16 @@ const followFile = (scan: WorkflowScan, target: string) => {
     const runs = isRecord(action) ? action["runs"] : undefined;
     const steps = isRecord(runs) ? runs["steps"] : undefined;
     for (const step of Array.isArray(steps) ? steps : []) {
-      scanStep(scan, step, target);
+      scanStep(scan, step, {
+        from: target,
+        actionDirectory: path.posix.dirname(target),
+      });
     }
   } else if (SHELL_SCRIPT.test(target)) {
-    scanText(scan, readFileSync(absolute, "utf-8"), target);
+    scanText(scan, readFileSync(absolute, "utf-8"), {
+      from: target,
+      actionDirectory: enclosingAction(target),
+    });
   }
 };
 
@@ -552,6 +617,7 @@ export const checkDesktopRustWorkflow = (
     errors: [],
     pending: [],
     manifestFields: new Set(),
+    ...repoPathPatterns(root),
   };
   const jobs = desktopRustJobs(
     readFileSync(path.join(root, WORKFLOW), "utf-8"),
@@ -565,7 +631,10 @@ export const checkDesktopRustWorkflow = (
   for (const [name, job] of Object.entries(jobs)) {
     const steps = isRecord(job) ? job["steps"] : undefined;
     for (const step of Array.isArray(steps) ? steps : []) {
-      scanStep(scan, step, `${WORKFLOW} job ${name}`);
+      scanStep(scan, step, {
+        from: `${WORKFLOW} job ${name}`,
+        actionDirectory: undefined,
+      });
     }
   }
   followReached(scan);

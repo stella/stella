@@ -362,6 +362,98 @@ describe("checkDesktopRustInputs", () => {
     ]);
   });
 
+  test.each([
+    ["the github.workspace expression", `"\${{ github.workspace }}/`],
+    ["$GITHUB_WORKSPACE", '"$GITHUB_WORKSPACE/'],
+    ["the braced GITHUB_WORKSPACE", `\${GITHUB_WORKSPACE}/`],
+  ])("resolves a path under %s against the checkout root", (_label, prefix) => {
+    const root = createRoot({
+      extraFiles: { "scripts/ci/unlisted.sh": "true\n" },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [`- run: bash ${prefix}scripts/ci/unlisted.sh`],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain('reaches "scripts/ci/unlisted.sh"');
+  });
+
+  test("resolves a path under the action path against the action's directory", () => {
+    const root = createRoot({
+      extraFiles: {
+        ".github/actions/probe/action.yml": [
+          "runs:",
+          "  using: composite",
+          "  steps:",
+          `    - run: bash "\${{ github.action_path }}/from-expression.sh"`,
+          "      shell: bash",
+          '    - run: bash "$GITHUB_ACTION_PATH/from-variable.sh"',
+          "      shell: bash",
+          "",
+        ].join("\n"),
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- uses: ./.github/actions/probe"],
+    });
+    const reached = checkDesktopRustWorkflow(root)
+      .map((error) => /reaches "([^"]+)"/u.exec(error)?.[1] ?? error)
+      .toSorted();
+
+    expect(reached).toEqual([
+      ".github/actions/probe/action.yml",
+      ".github/actions/probe/from-expression.sh",
+      ".github/actions/probe/from-variable.sh",
+    ]);
+  });
+
+  test("matches paths under every top-level directory of the repository", () => {
+    const root = createRoot({
+      extraFiles: { "tools/run.sh": "true\n" },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bash tools/run.sh"],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain('reaches "tools/run.sh"');
+  });
+
+  test.each([
+    ["a variable", '"$ROOT/apps/x.sh"'],
+    ["a braced variable", `"\${ROOT}/apps/x.sh"`],
+    ["an expression", `"\${{ env.ROOT }}/apps/x.sh"`],
+    [
+      "the action path outside an action",
+      `"\${{ github.action_path }}/apps/x.sh"`,
+    ],
+  ])("reports a repository path behind %s", (_label, target) => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [`- run: bash ${target}`],
+    });
+    const errors = checkDesktopRustWorkflow(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain("unknown path prefix");
+    expect(errors.at(0)).toContain("write the path repo-relative");
+  });
+
+  test("accepts a variable prefix before a path outside the repository", () => {
+    const root = createRoot({
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: [
+        `- run: mkdir -p "$RUNNER_TEMP/apps-cache" "\${HOME}/.cargo/bin"`,
+      ],
+    });
+
+    expect(checkDesktopRustWorkflow(root)).toEqual([]);
+  });
+
   test("reports a package script in a file a gated job reaches", () => {
     const root = createRoot({
       extraFiles: { "scripts/ci/vulkan-sdk.sh": "bun run lint\n" },
