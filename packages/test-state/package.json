@@ -7,7 +7,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/test-state.ts"
+    ".": "./src/test-state.ts",
+    "./env-write-guard": "./src/env-write-guard.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",

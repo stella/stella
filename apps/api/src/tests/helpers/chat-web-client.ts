@@ -44,11 +44,9 @@ const WEB_CHAT_USER_ACTIONS_URL = new URL(
   import.meta.url,
 ).href;
 
-/** The web app's API origin in tests (`apps/web/src/test-setup.ts`). */
-const WEB_TEST_API_URL = "http://localhost:3001";
-/** The web app's required document storage settings, as its test preload sets them. */
-const WEB_TEST_DOCUMENTS_BUCKET = "stella";
-const WEB_TEST_DOCUMENTS_ENDPOINT = "http://localhost:9000";
+/** The web app's API origin, which `setup-env.ts` sets before any web module loads. */
+const webTestApiUrl = () =>
+  process.env["VITE_API_URL"] ?? panic("setup-env.ts sets VITE_API_URL");
 
 type WebChatSnapshot = {
   error: Error | undefined;
@@ -139,9 +137,6 @@ export const loadWebChat = async (): Promise<WebChatModules> => {
   if (loadedWebChat !== undefined) {
     return loadedWebChat;
   }
-  process.env["VITE_API_URL"] ??= WEB_TEST_API_URL;
-  process.env["VITE_DOCUMENTS_BUCKET"] ??= WEB_TEST_DOCUMENTS_BUCKET;
-  process.env["VITE_DOCUMENTS_ENDPOINT"] ??= WEB_TEST_DOCUMENTS_ENDPOINT;
   const runtime: unknown = await import(WEB_CHAT_RUNTIME_URL);
   const uiTools: unknown = await import(WEB_CHAT_UI_TOOLS_URL);
   const userActions: unknown = await import(WEB_CHAT_USER_ACTIONS_URL);
@@ -267,7 +262,7 @@ const nextTick = async () => await sleep(0);
 // Bun runs the web modules' server branches; give their API header hooks the
 // same request scope a page has when those hooks run during server rendering.
 const inWebRequest = async (action: () => Promise<void>) =>
-  await runInRequest(action, new Request(WEB_TEST_API_URL));
+  await runInRequest(action, new Request(webTestApiUrl()));
 
 export type WebChatClient = {
   /** The approval card's Allow or Deny. */

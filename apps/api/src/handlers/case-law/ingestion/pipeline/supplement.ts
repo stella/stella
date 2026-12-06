@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 
 import { caseLawDecisionSupplements } from "@/api/db/schema";
 import { processStoredDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
-import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -213,7 +213,7 @@ export const processSupplement = async (
     nextObservationOrder,
     reparseStoredRaw,
     readStoredRaw,
-    corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+    corpus = caseLawCorpusDependencies(),
     polarityRules,
     absorb = absorbStandaloneSupplementRow,
   }: ProcessSupplementOptions,

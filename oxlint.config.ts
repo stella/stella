@@ -7865,6 +7865,14 @@ const config = defineConfig({
       },
     },
     {
+      // Helpers write the same process state as the tests that call them;
+      // the rule itself exempts the registered preloads.
+      files: ["apps/api/src/tests/**/*.{ts,tsx}"],
+      rules: {
+        "no-direct-test-state/no-direct-test-state": "error",
+      },
+    },
+    {
       files: [
         "apps/api/**/*.{test,spec}.{ts,tsx,js,jsx}",
         "apps/api/**/__tests__/**/*.{ts,tsx,js,jsx}",
