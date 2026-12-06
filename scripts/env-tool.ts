@@ -74,6 +74,7 @@ import {
   isCreateEnvCall,
   keyResolver,
   lookupsIn,
+  mayNameImport,
 } from "./env-lookup-keys";
 import {
   checkSourceEnvReaders,
@@ -970,6 +971,23 @@ type FindEnvNameReadsOptions = {
 };
 
 /**
+ * Whether a script can name an environment source: a `createEnv` module
+ * builds its own; `env` covers `process.env`, `Bun.env` and
+ * `import.meta.env`; otherwise it imports a `createEnv` module. Without a
+ * backslash, no escape or line continuation can spell a name differently
+ * from the source text.
+ */
+const mayNameScriptEnvSource = (
+  file: string,
+  text: string,
+  envModules: ReadonlySet<string>,
+) =>
+  envModules.has(file) ||
+  text.includes("env") ||
+  text.includes("\\") ||
+  [...envModules].some((module) => mayNameImport(file, text, module));
+
+/**
  * Catalog names a source looks up: a `process.env`, `Bun.env` or
  * `import.meta.env` member or destructured entry, a member of a `createEnv`
  * result or of an export of a `createEnv` module, keyed by a literal or by a
@@ -984,12 +1002,13 @@ export const findEnvNameReads = ({
   text,
 }: FindEnvNameReadsOptions): ReadonlySet<string> => {
   const script = SCRIPT_FILE_PATTERN.test(file);
-  // A script can read a key it never spells, through an imported constant
-  // and an aliased environment import, so only other files are skipped by
-  // text. Their lookups name the key in the file itself.
+  // A script can read a key it never spells, through an imported constant,
+  // but not without naming its environment source.
   if (
     ENV_SCHEMA_FILE_PATTERN.test(file) ||
-    (!script && ![...names].some((name) => text.includes(name)))
+    !(script
+      ? mayNameScriptEnvSource(file, text, context.envModules)
+      : [...names].some((name) => text.includes(name)))
   ) {
     return new Set();
   }

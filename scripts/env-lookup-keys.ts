@@ -36,6 +36,27 @@ export const importCandidates = (file: string, specifier: string) => {
     : SCRIPT_MODULE_SUFFIXES.map((suffix) => `${base}${suffix}`);
 };
 
+/**
+ * Whether a file whose text has no backslash can import `module` per
+ * `importCandidates`: the specifier spells the last segment of the path a
+ * suffix extends, or reaches that path (or its `.js` twin, which relative
+ * imports strip) from inside it as `.` or `..`.
+ */
+export const mayNameImport = (file: string, text: string, module: string) =>
+  SCRIPT_MODULE_SUFFIXES.some((suffix) => {
+    if (!module.endsWith(suffix)) {
+      return false;
+    }
+    const base = module.slice(0, module.length - suffix.length);
+    const segment = base.split("/").at(-1) ?? "";
+    return (
+      segment === "" ||
+      text.includes(segment) ||
+      file.startsWith(`${base}/`) ||
+      file.startsWith(`${base}.js/`)
+    );
+  });
+
 const unwrapped = (node: Node): Node =>
   node.type === "TSAsExpression" ||
   node.type === "TSSatisfiesExpression" ||

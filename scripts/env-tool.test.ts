@@ -1309,6 +1309,98 @@ describe("catalog keys without a reader", () => {
     expect(readsIn("apps/api/src/lib/example.ts", text)).toEqual(["READ_KEY"]);
   });
 
+  test("counts a read of its own createEnv result in a module that never spells env", () => {
+    const file = "apps/api/src/settings.ts";
+    const text =
+      'import { HIDDEN as key } from "@/api/lib/keys";\nconst cfg = createEnv({});\ncfg[key];';
+    expect(text).not.toContain("env");
+    expect([
+      ...findEnvNameReads({
+        context: { ...context, envModules: new Set([file]) },
+        file,
+        names,
+        text,
+      }),
+    ]).toEqual(["READ_KEY"]);
+  });
+
+  test.each([
+    [
+      "a createEnv module",
+      "apps/api/src/settings.ts",
+      "apps/api/src/lib/example.ts",
+      "@/api/settings",
+    ],
+    [
+      "a createEnv index module",
+      "apps/api/src/config/index.ts",
+      "apps/api/src/lib/example.ts",
+      "../config",
+    ],
+    [
+      "a createEnv module through an escaped specifier",
+      "apps/api/src/settings.ts",
+      "apps/api/src/lib/example.ts",
+      "@/api/sett\\u0069ngs",
+    ],
+    [
+      "a createEnv module through a continued specifier",
+      "apps/api/src/settings.ts",
+      "apps/api/src/lib/example.ts",
+      "@/api/set\\\ntings",
+    ],
+    [
+      "a createEnv index module by its file name",
+      "apps/api/src/index.ts",
+      "apps/web/src/lib/example.ts",
+      "@/api/index",
+    ],
+    [
+      "a createEnv module from its same-named directory",
+      "apps/api/src/zone.ts",
+      "apps/api/src/zone/example.ts",
+      ".",
+    ],
+    [
+      "a createEnv module from its .js-named directory",
+      "apps/api/src/zone.ts",
+      "apps/api/src/zone.js/example.ts",
+      ".",
+    ],
+    [
+      "a createEnv module named by its suffix alone",
+      "apps/api/src/.ts",
+      "apps/web/src/lib/example.ts",
+      "@/api/",
+    ],
+    [
+      "a createEnv index module from its directory",
+      "apps/api/src/lib/index.ts",
+      "apps/api/src/lib/example.ts",
+      ".",
+    ],
+    [
+      "a createEnv index module from below its directory",
+      "apps/api/src/index.ts",
+      "apps/api/src/lib/example.ts",
+      "..",
+    ],
+  ])(
+    "counts a read of %s through names that never spell env or the key",
+    (_label, module, file, specifier) => {
+      const text = `import { values as cfg } from "${specifier}";\nimport { HIDDEN as key } from "@/api/lib/keys";\ncfg[key];`;
+      expect(text).not.toContain("env");
+      expect([
+        ...findEnvNameReads({
+          context: { ...context, envModules: new Set([module]) },
+          file,
+          names,
+          text,
+        }),
+      ]).toEqual(["READ_KEY"]);
+    },
+  );
+
   test.each([
     ["a comment", "// process.env.READ_KEY configures this."],
     ["a schema key", "const schema = { READ_KEY: v.string() };"],
