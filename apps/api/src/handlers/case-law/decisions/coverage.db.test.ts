@@ -942,6 +942,7 @@ test(
         }),
     );
     expect(arrivals.size).toBe(3);
+    expect(arrivals.get(String(disabledSourceId))?.addedLastWeek).toBe(0);
 
     const pendingCounts = await readAsReader(readProvisionPendingCounts);
     expect(pendingCounts.map(({ country }) => country)).toEqual(

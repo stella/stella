@@ -1,9 +1,18 @@
 import { Result } from "better-result";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
 import { loadEntityVersionDiffSources } from "@/api/handlers/entities/version-diff-sources";
-import { summarizeVersionDiff } from "@/api/lib/ai-change-summary";
+import {
+  summarizeVersionDiff,
+  type VersionSummaryCompletionDeps,
+} from "@/api/lib/ai-change-summary";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import {
+  customerCompletionDeps,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -49,84 +58,99 @@ const config = {
  * the IDs after the workspace check; the client never supplies diff
  * text. Returns `summary: null` when the versions are identical.
  */
-const versionSummarize = createSafeHandler(
-  config,
-  async function* ({
-    orgAIConfigStatus,
-    modelAdmission,
-    safeDb,
-    workspaceId,
-    params,
-    session,
-    user,
-    orgAIConfig,
-    managedAIResidency,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
+// A written summary says where it ran; identical versions ran nowhere.
+type VersionSummaryResult =
+  OwnedResult<{ summary: string }> | { summary: null; ranOn?: never };
 
-    const organizationId = session.activeOrganizationId;
-
-    const sources = yield* loadEntityVersionDiffSources({
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createVersionSummarize = (
+  completionDeps: VersionSummaryCompletionDeps = customerCompletionDeps,
+) =>
+  createSafeHandler(
+    config,
+    async function* ({
+      orgAIConfigStatus,
+      modelAdmission,
       safeDb,
       workspaceId,
-      organizationId,
-      entityId: params.entityId,
-      versionId: params.versionId,
-    });
+      params,
+      session,
+      user,
+      orgAIConfig,
+      managedAIResidency,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
 
-    const segments = buildLineDiffSegments(
-      sources.prevText,
-      sources.currentText,
-    );
+      const organizationId = session.activeOrganizationId;
 
-    // Identical versions: nothing to summarize, skip the model call.
-    let summary: string | null = null;
-    if (segments.length > 0) {
-      const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-        dataClass: "customer",
-        usageMetering: {
-          actionType: "chat",
-          organizationId,
-          safeDb,
-          serviceTier: "standard",
-          userId: user.id,
-          workspaceId,
-        },
-        feature: "entities.version_summary",
-        modelTask: "short-text",
-        orgAIConfig,
-        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-        properties: { organization_id: organizationId },
-        traceId: Bun.randomUUIDv7(),
+      const sources = yield* loadEntityVersionDiffSources({
+        safeDb,
+        workspaceId,
+        organizationId,
+        entityId: params.entityId,
+        versionId: params.versionId,
       });
 
-      summary = yield* Result.await(
-        Result.tryPromise({
-          try: async () =>
-            await summarizeVersionDiff({
-              admission: configuredModelAdmission({ modelAdmission }),
-              diffText: diffSegmentsToText(segments),
-              orgAIConfig,
-              managedAIResidency,
-              organizationId,
-              aiAnalytics,
-            }),
-          catch: (cause) => {
-            aiAnalytics.captureError(cause);
-            return new HandlerError({
-              status: 500,
-              message: "Failed to summarize version changes",
-              cause,
-            });
-          },
-        }),
+      const segments = buildLineDiffSegments(
+        sources.prevText,
+        sources.currentText,
       );
-    }
 
-    return Result.ok({ summary });
-  },
-);
+      // Identical versions: nothing to summarize, skip the model call.
+      let summarized: VersionSummaryResult = { summary: null };
+      if (segments.length > 0) {
+        const aiAnalytics = createTanStackAIAnalyticsCallbacks({
+          dataClass: "customer",
+          usageMetering: {
+            actionType: "chat",
+            organizationId,
+            safeDb,
+            serviceTier: "standard",
+            userId: user.id,
+            workspaceId,
+          },
+          feature: "entities.version_summary",
+          modelTask: "short-text",
+          orgAIConfig,
+          modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+          properties: { organization_id: organizationId },
+          traceId: Bun.randomUUIDv7(),
+        });
 
-export default versionSummarize;
+        summarized = yield* Result.await(
+          Result.tryPromise({
+            try: async () =>
+              await summarizeVersionDiff({
+                completion: completionDeps(safeDb),
+                admission: configuredModelAdmission({ modelAdmission }),
+                diffText: diffSegmentsToText(segments),
+                orgAIConfig,
+                managedAIResidency,
+                organizationId,
+                aiAnalytics,
+              }).then(({ summary, execution }) => ({
+                summary,
+                ranOn: ranOnOf(execution),
+              })),
+            catch: (cause) => {
+              aiAnalytics.captureError(cause);
+              return new HandlerError({
+                status: 500,
+                message: "Failed to summarize version changes",
+                cause,
+              });
+            },
+          }),
+        );
+      }
+
+      return Result.ok(summarized);
+    },
+  );
+
+export default createVersionSummarize();

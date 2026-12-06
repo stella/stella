@@ -38,6 +38,10 @@
     "./stem-text": {
       "types": "./src/stem-text.ts",
       "import": "./src/stem-text.ts"
+    },
+    "./term-matcher": {
+      "types": "./src/term-matcher.ts",
+      "import": "./src/term-matcher.ts"
     }
   },
   "scripts": {

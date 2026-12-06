@@ -1413,7 +1413,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI in force on \`as_of\` (default today): metadata, validity window, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit outline and versions. \`query\` returns \`matches\` instead: each provision holding the phrase, with anchor, headingPath, snippet; its nextCursor pages them. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -1453,6 +1453,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "minLength": 1,
           "maxLength": 512,
           "description": "nextCursor from the previous window"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Phrase to find in any inflection (finanční asistenci)"
         }
       }
     }
@@ -9992,7 +9997,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI in force on \`as_of\` (default today): metadata, validity window, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit outline and versions. \`query\` returns \`matches\` instead: each provision holding the phrase, with anchor, headingPath, snippet; its nextCursor pages them. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -10032,6 +10037,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "minLength": 1,
           "maxLength": 512,
           "description": "nextCursor from the previous window"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Phrase to find in any inflection (finanční asistenci)"
         }
       }
     }
@@ -19222,7 +19232,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI in force on \`as_of\` (default today): metadata, validity window, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit outline and versions. \`query\` returns \`matches\` instead: each provision holding the phrase, with anchor, headingPath, snippet; its nextCursor pages them. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -19262,6 +19272,11 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "minLength": 1,
           "maxLength": 512,
           "description": "nextCursor from the previous window"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Phrase to find in any inflection (finanční asistenci)"
         }
       }
     }
@@ -21724,7 +21739,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI in force on \`as_of\` (default today): metadata, validity window, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit outline and versions. \`query\` returns \`matches\` instead: each provision holding the phrase, with anchor, headingPath, snippet; its nextCursor pages them. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -21764,6 +21779,11 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "minLength": 1,
           "maxLength": 512,
           "description": "nextCursor from the previous window"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Phrase to find in any inflection (finanční asistenci)"
         }
       }
     }

@@ -328,7 +328,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella legislation provisions` — no flags; pass `--input` with items
 - `stella legislation read`
   - `--eli` — European Legislation Identifier of the work, as search_legislation returns it (for example https://www.e-sbirka.cz/eli/cz/sb/2012/89). It addresses the act, not one consolidation of it. A short, prefix-less or reordered ELI is read as the canonical one. (string)
-  - optional: --language, --as-of
+  - optional: --language, --as-of, --query
 - `stella legislation resolve`
   - `--country` — Country of the cited law; alpha-2, alpha-3 or country name. Unrecognized or unsupported countries return country_unavailable. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read. (string)
   - `--section` — Section or article, e.g. 1729, § 5a or čl. 38. (string)
