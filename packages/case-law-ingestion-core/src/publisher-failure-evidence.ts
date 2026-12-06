@@ -48,10 +48,9 @@ export const publisherResponseEvidence = (
 };
 
 const CAUSE_DEPTH = 8;
-const domExceptionName = Object.getOwnPropertyDescriptor(
-  DOMException.prototype,
-  "name",
-)?.get;
+const domExceptionNameDescriptor: TypedPropertyDescriptor<unknown> | undefined =
+  Object.getOwnPropertyDescriptor(DOMException.prototype, "name");
+const domExceptionName = domExceptionNameDescriptor?.get;
 
 const ownErrorCause = (error: object): unknown =>
   Result.try(() => ({
