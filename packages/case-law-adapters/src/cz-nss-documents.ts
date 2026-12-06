@@ -7,7 +7,6 @@
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 import { Result } from "better-result";
 
-import { PublisherTargetError } from "@stll/case-law-adapters/publisher-target";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { splitCaseReference } from "@stll/case-law-ingestion-core/case-number";
 import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
@@ -22,6 +21,8 @@ import {
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";
 import { load } from "@stll/html";
+
+import { PublisherTargetError } from "./publisher-target";
 
 const NSS_REGISTRY_ORIGIN = "https://www.nssoud.cz";
 const ANONYMISED_DECISION_PATH =

@@ -2,6 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { gunzipSync } from "node:zlib";
 
 import {
+  decodeNssDocument,
+  isNssDocumentPlaceholder,
+  nssRegistryDocumentUrl,
+  nssRegistryUrl,
+} from "@stll/case-law-adapters/cz-nss-documents";
+import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -13,12 +19,6 @@ import {
   czNssAdapter,
   parseCzNssDetailMetadata,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
-import {
-  decodeNssDocument,
-  isNssDocumentPlaceholder,
-  nssRegistryDocumentUrl,
-  nssRegistryUrl,
-} from "@/api/handlers/case-law/ingestion/adapters/cz-nss-documents";
 import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
 import { czNssFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import {

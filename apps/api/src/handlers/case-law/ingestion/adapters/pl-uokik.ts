@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Carry the existing view's observed byte count and transport failure facts without changing the parsed view or document.
 // parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
 // parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
@@ -9,6 +10,7 @@ import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import { plCommonCourtRulingKeys } from "@stll/case-law-adapters/pl-common-court-ruling-keys";
 import { plSupremeCourtRulingKeys } from "@stll/case-law-adapters/pl-sn-ruling-keys";
+import { PL_UOKIK_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-uokik.metadata-urls";
 import {
   readPublisherBytesPage,
   readPublisherTextPage,
@@ -186,8 +188,6 @@ import {
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { isRecord } from "@/api/lib/type-guards";
-
-import { PL_UOKIK_METADATA_URL_SCHEMA } from "./pl-uokik.metadata-urls";
 
 // ── Publisher boundary ───────────────────────────────────
 

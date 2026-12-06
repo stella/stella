@@ -1,3 +1,4 @@
+// parser-output-unchanged: [eu-ecj] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Listing and notice checks retain the existing parsers for served payloads and mark unread notice parts pending.
 // parser-output-unchanged: Manifestation reads match main and accepted Formex documents retain their original bytes.
 // parser-output-unchanged: [eu-ecj] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -27,6 +28,7 @@ import {
   CASE_LAW_WORK_EXPRESSIONS_METADATA_KEY,
   type CaseLawWorkExpression,
 } from "@stll/api-contract/case-law-source-languages";
+import { EU_ECJ_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/eu-ecj.metadata-urls";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   inspectPublisherJson,
@@ -194,8 +196,6 @@ import { errorTag } from "@/api/lib/errors/utils";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isRecord } from "@/api/lib/type-guards";
-
-import { EU_ECJ_METADATA_URL_SCHEMA } from "./eu-ecj.metadata-urls";
 
 const readEcjResponseBytes = async (
   response: Pick<Response, "body" | "status">,
