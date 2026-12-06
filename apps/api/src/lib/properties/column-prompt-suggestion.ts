@@ -5,6 +5,12 @@ import type { AiExtractablePropertyContent } from "@/api/db/schema-validators";
 import { resolveCaching } from "@/api/lib/ai-config";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { aiHandlerError } from "@/api/lib/ai-error";
+import {
+  type CustomerCompletionDeps,
+  type CustomerTextDeps,
+  generateCustomerText,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
@@ -306,7 +312,13 @@ const suggestionScope = (context: SuggestPromptContext): SuggestionScope => {
   }
 };
 
+/** Where a column prompt is written: the member's computer or the cloud. */
+export type ColumnPromptCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps & Partial<Pick<CustomerTextDeps, "generateText">>;
+
 type SuggestColumnPromptOptions = {
+  completion: ReturnType<ColumnPromptCompletionDeps>;
   draft: ColumnPromptDraft;
   context: SuggestPromptContext;
   organizationId: SafeId<"organization">;
@@ -324,6 +336,7 @@ type SuggestColumnPromptOptions = {
  * nothing; consumes AI usage against the scope the context names.
  */
 export const suggestColumnPrompt = async ({
+  completion,
   abortSignal,
   context,
   draft,
@@ -371,40 +384,47 @@ export const suggestColumnPrompt = async ({
 
   const generateResult = await Result.tryPromise({
     try: async () =>
-      await generateTanStackTextForTask({
-        dataClass: "customer",
-        finishPolicy: "require-complete",
-        task: "short-text",
-        serviceTier: "standard",
-        orgAIConfig,
-        managedAIResidency,
-        organizationId,
-        userId,
-        admission,
-        tenantWorkspaceIds: scope.tenantWorkspaceIds,
-        analytics: aiAnalytics,
-        caching: resolveCaching({
-          promptCachingEnabled,
+      await generateCustomerText(
+        {
+          dataClass: "customer",
+          finishPolicy: "require-complete",
           task: "short-text",
-          scopeKey: null,
-        }),
-        system: suggestPromptSystemPrompt(context),
-        messages: [
-          {
-            role: "user",
-            content: buildSuggestPromptUserMessage({
-              name,
-              contentType: draft.contentType,
-              options: draft.options,
-              currentPrompt: draft.currentPrompt?.trim() || undefined,
-              instruction,
-              context,
-            }),
-          },
-        ],
-        abortSignal,
-        deadlineMs: SUGGEST_TIMEOUT_MS,
-      }),
+          serviceTier: "standard",
+          orgAIConfig,
+          managedAIResidency,
+          organizationId,
+          userId,
+          admission,
+          tenantWorkspaceIds: scope.tenantWorkspaceIds,
+          analytics: aiAnalytics,
+          caching: resolveCaching({
+            promptCachingEnabled,
+            task: "short-text",
+            scopeKey: null,
+          }),
+          system: suggestPromptSystemPrompt(context),
+          messages: [
+            {
+              role: "user",
+              content: buildSuggestPromptUserMessage({
+                name,
+                contentType: draft.contentType,
+                options: draft.options,
+                currentPrompt: draft.currentPrompt?.trim() || undefined,
+                instruction,
+                context,
+              }),
+            },
+          ],
+          abortSignal,
+          deadlineMs: SUGGEST_TIMEOUT_MS,
+        },
+        {
+          generateText: async (cloud) =>
+            await generateTanStackTextForTask(cloud),
+          ...completion,
+        },
+      ),
     catch: (error) => {
       aiAnalytics.captureError(error);
       return error;
@@ -420,7 +440,7 @@ export const suggestColumnPrompt = async ({
     );
   }
 
-  const prompt = sanitizeSuggestion(generateResult.value);
+  const prompt = sanitizeSuggestion(generateResult.value.text);
   if (prompt.length === 0) {
     return Result.err(
       new HandlerError({
@@ -431,5 +451,5 @@ export const suggestColumnPrompt = async ({
     );
   }
 
-  return Result.ok({ prompt });
+  return Result.ok({ prompt, ranOn: ranOnOf(generateResult.value.execution) });
 };

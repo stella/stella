@@ -464,10 +464,10 @@
     {
       "name": "read_statute",
       "nameChars": 12,
-      "descriptionChars": 755,
-      "inputSchemaChars": 938,
-      "totalChars": 1705,
-      "estimatedTokens": 647
+      "descriptionChars": 541,
+      "inputSchemaChars": 1050,
+      "totalChars": 1603,
+      "estimatedTokens": 622
     },
     {
       "name": "read_statute_provisions",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157541,
-    "estimatedTokens": 62704
+    "characters": 157439,
+    "estimatedTokens": 62679
   }
 }

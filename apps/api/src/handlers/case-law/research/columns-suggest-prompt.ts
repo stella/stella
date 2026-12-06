@@ -8,6 +8,7 @@ import {
 import { suggestResearchColumnPromptBodySchema } from "@/api/handlers/case-law/research/schema";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import {
   ACCOUNT_ACCESS,
   configuredModelAdmission,
@@ -16,8 +17,11 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readPublicDecisionSummaries } from "@/api/lib/case-law/decision-summaries";
-import { suggestColumnPrompt } from "@/api/lib/properties/column-prompt-suggestion";
-import type { SuggestPromptDecisionSample } from "@/api/lib/properties/column-prompt-suggestion";
+import {
+  type ColumnPromptCompletionDeps,
+  suggestColumnPrompt,
+  type SuggestPromptDecisionSample,
+} from "@/api/lib/properties/column-prompt-suggestion";
 
 type DecisionSampleSource = {
   caseNumber: string;
@@ -61,75 +65,83 @@ const config = {
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
 } satisfies HandlerConfig;
 
-const suggestResearchColumnPrompt = createSafeRootHandler(
-  config,
-  async function* ({
-    orgAIConfigStatus,
-    modelAdmission,
-    body,
-    orgAIConfig,
-    managedAIResidency,
-    promptCachingEnabled,
-    request,
-    safeDb,
-    session,
-    user,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
-
-    // The grounding is read here, never sent: the client names decisions and
-    // the server quotes them only if this read returns them. A decision the
-    // gate withholds — unknown id, or a source whose terms forbid
-    // redistribution — is simply absent from the sample.
-    const readable = yield* Result.await(
-      Result.tryPromise(
-        async () =>
-          await readPublicDecisionSummaries({
-            caseLawDb: caseLawPublicReadDb,
-            decisionIds: [...new Set(body.decisionIds)],
-          }),
-      ),
-    );
-    const samples: SuggestPromptDecisionSample[] = readable.map(
-      decisionSampleForPrompt,
-    );
-
-    return await suggestColumnPrompt({
-      admission: configuredModelAdmission({ modelAdmission }),
-      draft: {
-        // A question column has no heading beside its question, so the
-        // wording is the name the suggestion refines; there is no second
-        // draft field to carry.
-        name: body.question,
-        contentType: body.answerKind,
-        options: body.options?.map((option) => option.value),
-        currentPrompt: undefined,
-        instruction: body.instruction,
-      },
-      context: {
-        kind: "case-law",
-        country: body.country,
-        query: body.query,
-        filters: {
-          court: body.filters.court,
-          decisionType: body.filters.decisionType,
-          dateFrom: body.filters.dateFrom,
-          dateTo: body.filters.dateTo,
-          language: body.filters.language,
-        },
-        samples,
-      },
-      organizationId: session.activeOrganizationId,
-      userId: user.id,
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+const createSuggestResearchColumnPrompt = (
+  completionDeps: ColumnPromptCompletionDeps = customerCompletionDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      orgAIConfigStatus,
+      modelAdmission,
+      body,
       orgAIConfig,
       managedAIResidency,
       promptCachingEnabled,
+      request,
       safeDb,
-      abortSignal: request.signal,
-    });
-  },
-);
+      session,
+      user,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
 
-export default suggestResearchColumnPrompt;
+      // The grounding is read here, never sent: the client names decisions and
+      // the server quotes them only if this read returns them. A decision the
+      // gate withholds — unknown id, or a source whose terms forbid
+      // redistribution — is simply absent from the sample.
+      const readable = yield* Result.await(
+        Result.tryPromise(
+          async () =>
+            await readPublicDecisionSummaries({
+              caseLawDb: caseLawPublicReadDb,
+              decisionIds: [...new Set(body.decisionIds)],
+            }),
+        ),
+      );
+      const samples: SuggestPromptDecisionSample[] = readable.map(
+        decisionSampleForPrompt,
+      );
+
+      return await suggestColumnPrompt({
+        completion: completionDeps(safeDb),
+        admission: configuredModelAdmission({ modelAdmission }),
+        draft: {
+          // A question column has no heading beside its question, so the
+          // wording is the name the suggestion refines; there is no second
+          // draft field to carry.
+          name: body.question,
+          contentType: body.answerKind,
+          options: body.options?.map((option) => option.value),
+          currentPrompt: undefined,
+          instruction: body.instruction,
+        },
+        context: {
+          kind: "case-law",
+          country: body.country,
+          query: body.query,
+          filters: {
+            court: body.filters.court,
+            decisionType: body.filters.decisionType,
+            dateFrom: body.filters.dateFrom,
+            dateTo: body.filters.dateTo,
+            language: body.filters.language,
+          },
+          samples,
+        },
+        organizationId: session.activeOrganizationId,
+        userId: user.id,
+        orgAIConfig,
+        managedAIResidency,
+        promptCachingEnabled,
+        safeDb,
+        abortSignal: request.signal,
+      });
+    },
+  );
+
+export default createSuggestResearchColumnPrompt();

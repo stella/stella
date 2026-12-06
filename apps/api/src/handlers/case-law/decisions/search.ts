@@ -967,6 +967,7 @@ export const caseLawSearchPlan = ({
       ts_headline(
         ${headlineRegconfig},
         left(
+          -- Whitespace-only previews are still excerpt input.
           coalesce(nullif(body_preview.text, ''), d.fulltext, sd.searchable_text),
           ${LIMITS.searchHeadlineDocumentMaxChars}
         ),
