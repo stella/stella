@@ -784,12 +784,13 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
           FROM generate_series(${chunk.first}, ${chunk.last}) AS n`);
       });
     }
-    // Keep evidence spread across sources so the fixture models the scope of
-    // a correlated read. Maintenance analyzes evidence along with decisions.
+    // Keep evidence spread across sources to model a correlated read. These
+    // sources hold private evidence and have no public catalog entries.
     await database.execute(sql`WITH other_sources AS (
-      INSERT INTO case_law_sources (id, adapter_key, name, enabled)
+      INSERT INTO case_law_sources (id, adapter_key, name, enabled, descriptor)
       SELECT md5('query-perf-evidence-' || n::text)::uuid,
-        'query-perf-evidence-' || n::text, 'Replay evidence fixture', false
+        'query-perf-evidence-' || n::text, 'Replay evidence fixture', false,
+        '{"license":"restricted","allowsDerivedAi":false,"attribution":null,"allowsRedistribution":false}'::jsonb
       FROM generate_series(1, 32) AS n
       RETURNING id AS source_id
     ), fixture_evidence AS (
