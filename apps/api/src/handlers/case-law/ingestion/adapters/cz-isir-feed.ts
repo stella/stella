@@ -517,6 +517,9 @@ const isScopedInsolvencyDecision = (
       return section !== null && INCIDENTAL_DISPUTE_SECTION.test(section)
         ? CZ_ISIR_SUBSTANTIVE_ICM_EVENTS.has(eventType)
         : CZ_ISIR_SUBSTANTIVE_INS_EVENTS.has(eventType);
+    default:
+      scope satisfies never;
+      return panic("Unhandled ISIR decision scope");
   }
 };
 
