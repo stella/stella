@@ -105,7 +105,8 @@ const provisionTerms = {
             v.array(
               v.strictObject({
                 headingPath: v.array(v.string()),
-                anchors: v.array(passthroughId()),
+                // Publisher anchors, as read_statute's outline spells them.
+                anchors: v.array(v.string()),
               }),
             ),
           ),
