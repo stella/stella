@@ -381,12 +381,15 @@ const consumedBy = (
     return [];
   }
   const consumed = [...marker.chunks];
-  for (let back = at - 1; spoken[back]?.kind === "content"; back -= 1) {
-    const reached = spoken[back] ?? null;
-    if (back < at - 1 && (closes(reached) || opens(spoken[back + 1] ?? null))) {
+  for (let back = at - 1; back >= 0; back -= 1) {
+    const reached = spoken[back];
+    if (
+      reached?.kind !== "content" ||
+      (back < at - 1 && (closes(reached) || opens(spoken[back + 1] ?? null)))
+    ) {
       break;
     }
-    consumed.push(...(reached?.chunks ?? []));
+    consumed.push(...reached.chunks);
   }
   return consumed;
 };
@@ -414,8 +417,12 @@ const dictatedContent = (
   /** The content next to `from`, walking by `step` until anything else. */
   const adjacent = (from: number, step: 1 | -1): number => {
     let total = 0;
-    for (let at = from + step; spoken[at]?.kind === "content"; at += step) {
-      total += wordsLength(spoken[at]?.words ?? []);
+    for (let at = from + step; at >= 0 && at < spoken.length; at += step) {
+      const item = spoken[at];
+      if (item?.kind !== "content") {
+        break;
+      }
+      total += wordsLength(item.words);
     }
     return total;
   };
@@ -423,10 +430,13 @@ const dictatedContent = (
   let discardable = 0;
   const consumed = new Set<number>();
   for (const [at, item] of spoken.entries()) {
-    const length = wordsLength(item?.words ?? []);
+    if (item === null) {
+      continue;
+    }
+    const length = wordsLength(item.words);
     dictated += length;
-    const before = item?.kind === "marker" ? adjacent(at, -1) : 0;
-    const after = item?.kind === "marker" ? adjacent(at, 1) : 0;
+    const before = item.kind === "marker" ? adjacent(at, -1) : 0;
+    const after = item.kind === "marker" ? adjacent(at, 1) : 0;
     if (before > 0 && after > 0) {
       discardable += length + Math.min(before, after);
       for (const chunk of consumedBy(spoken, chunks, at)) {
