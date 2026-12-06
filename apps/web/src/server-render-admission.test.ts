@@ -227,7 +227,9 @@ const setup = ({ flights, page: answer }: SetupOptions = {}) => {
     }),
   });
   const singleFlight = flights?.(clock.now) ?? ownRenders;
-  const serverFetch = createServerFetch(admission, singleFlight);
+  const serverFetch = createServerFetch(admission, singleFlight, {
+    type: "client",
+  });
   const settleEverything = async (responses: Promise<Response>[]) => {
     for (let round = 0; round < 3; round++) {
       for (const page of pages.splice(0)) {
