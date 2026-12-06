@@ -1,4 +1,5 @@
 // parser-output-unchanged: test fixture lifecycle signal only; parsed output is unchanged.
+// parser-output-unchanged: The test-runner mark only tells bun test processes apart from others; parsed output is unchanged.
 
 let generation = 0;
 let testRunner = false;
