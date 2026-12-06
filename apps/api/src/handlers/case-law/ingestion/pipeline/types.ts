@@ -71,6 +71,7 @@ export const DECISION_ROW_WRITE_STATUS = {
   IDENTITY_MOVED: "identity-moved",
   /** The docket's supplements changed after this write composed them. */
   SUPPLEMENTS_MOVED: "supplements-moved",
+  PROCEEDING_STRUCK_OFF: "proceeding-struck-off",
   WINNER_PENDING: "winner-pending",
   WINNER_REDACTED: "winner-redacted",
   WINNER_SETTLED: "winner-settled",

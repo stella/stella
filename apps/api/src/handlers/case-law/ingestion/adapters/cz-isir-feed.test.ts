@@ -7,6 +7,7 @@ import {
   CZ_ISIR_LAST_ID_REQUEST,
   type CzIsirAction,
   czIsirActionsRequest,
+  czIsirActiveStrikeOffs,
   czIsirDecisionAction,
   type CzIsirDecisionScope,
   czIsirDocumentIdOf,
@@ -265,6 +266,25 @@ describe("czIsirStruckOffOnPage", () => {
   });
   const STRIKE_OFF = 636;
   const DECISION = 373;
+
+  test("authorizes historical withdrawal from active strike-offs and strike-off dates", () => {
+    const dated = action(2, DECISION, "MSPHAAB", "INS 2/2023");
+    const cancelled = action(3, STRIKE_OFF, "MSPHAAB", "INS 3/2023");
+    expect(
+      czIsirActiveStrikeOffs([
+        action(1, STRIKE_OFF, "MSPHAAB", "INS 1/2023"),
+        { ...dated, note: { ...dated.note, struckOffOn: "2026-12-01" } },
+        {
+          ...cancelled,
+          note: { ...cancelled.note, cancelledAt: "2026-12-02" },
+        },
+        action(4, DECISION, "MSPHAAB", "INS 4/2023"),
+      ]),
+    ).toEqual([
+      { actionId: 1, courtCode: "MSPHAAB", fileMark: "INS 1/2023" },
+      { actionId: 2, courtCode: "MSPHAAB", fileMark: "INS 2/2023" },
+    ]);
+  });
 
   test("holds back a decision of a struck-off file by court and file", () => {
     const isStruckOff = czIsirStruckOffOnPage([

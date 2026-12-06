@@ -20,11 +20,13 @@
  * Documentation: https://isir.justice.cz/isir/help/Popis_WS_1_v2_10.pdf
  * (version 2.10), note schema poznamka_1_11.xsd.
  */
+// parser-output-unchanged: Strike-off processing gates eligibility without changing action decoding or document text.
 // parser-output-unchanged: Scope filtering changes which actions are selected while leaving action decoding unchanged.
 import { panic, Result, TaggedError } from "better-result";
 import { SaxesParser } from "saxes";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import type { PublisherProceedingStrikeOff } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import {
   CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
@@ -584,16 +586,33 @@ export type CzIsirProceeding = {
   readonly fileMark: string;
 };
 
+const isStrikeOff = (action: CzIsirAction) =>
+  action.eventType === CZ_ISIR_STRIKE_OFF_EVENT ||
+  action.note.struckOffOn !== null;
+
+/** Only an active strike-off may authorize removal of an earlier publication. */
+export const czIsirActiveStrikeOffs = (
+  actions: readonly CzIsirAction[],
+): PublisherProceedingStrikeOff[] =>
+  actions.flatMap((action) =>
+    isStrikeOff(action) && action.note.cancelledAt === null
+      ? [
+          {
+            actionId: action.id,
+            courtCode: action.courtCode,
+            fileMark: action.fileMark,
+          },
+        ]
+      : [],
+  );
+
 /** The proceedings a page strikes off the register (§ 425 insolvenčního zákona). */
 export const czIsirStruckOffProceedings = (
   actions: readonly CzIsirAction[],
 ): CzIsirProceeding[] => {
   const seen = new Map<string, CzIsirProceeding>();
   for (const action of actions) {
-    if (
-      action.eventType === CZ_ISIR_STRIKE_OFF_EVENT ||
-      action.note.struckOffOn !== null
-    ) {
+    if (isStrikeOff(action)) {
       seen.set(`${action.courtCode ?? ""}\u0000${action.fileMark}`, {
         courtCode: action.courtCode,
         fileMark: action.fileMark,
@@ -613,8 +632,9 @@ const proceedingKey = (courtCode: string, fileMark: string) =>
  */
 export const czIsirStruckOffOnPage = (
   actions: readonly CzIsirAction[],
+  blocked: readonly CzIsirProceeding[] = [],
 ): ((action: CzIsirAction) => boolean) => {
-  const struckOff = czIsirStruckOffProceedings(actions);
+  const struckOff = [...czIsirStruckOffProceedings(actions), ...blocked];
   const keyed = new Set(
     struckOff.flatMap(({ courtCode, fileMark }) =>
       courtCode === null ? [] : [proceedingKey(courtCode, fileMark)],

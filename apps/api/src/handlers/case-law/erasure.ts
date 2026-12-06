@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
@@ -8,6 +8,7 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawCitationDoctrineReviews,
   caseLawDecisionAliases,
+  caseLawDecisionAliasMovedIdentities,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawDecisionSupplements,
@@ -53,6 +54,7 @@ import {
   deleteRawKeys,
   RAW_KEY_OWNERSHIP,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { eraseDecisionReconciliationPayloadsTx } from "@/api/lib/legal-search/reconciliation-store";
 import {
   REMOVAL_SUPERSEDED_REASON,
   supersededRemovalEvidence,
@@ -414,6 +416,52 @@ type FencedDecision = {
   supplementRawKeys: string[];
 };
 
+/** Withdraw a retired publisher's copy while retaining the canonical publisher's row. */
+const withdrawRetiredIsirAliasTx = async (
+  tx: Transaction,
+  retiredId: SafeId<"caseLawDecision">,
+  canonicalId: SafeId<"caseLawDecision">,
+  retired: Pick<
+    typeof caseLawDecisions.$inferSelect,
+    "sourceId" | "sourceDocumentId"
+  >,
+): Promise<void> => {
+  const { sourceId, sourceDocumentId } = retired;
+  // audit: skip — the redaction owner records the withdrawal on the retired row.
+  const withdrawn = await tx
+    .delete(caseLawDecisionSourceIdentities)
+    .where(
+      and(
+        eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
+        eq(caseLawDecisionSourceIdentities.decisionId, canonicalId),
+        inArray(
+          caseLawDecisionSourceIdentities.sourceDocumentId,
+          sql`
+          SELECT ${caseLawDecisionAliasMovedIdentities.sourceDocumentId}
+          FROM ${caseLawDecisionAliasMovedIdentities}
+          WHERE ${caseLawDecisionAliasMovedIdentities.retiredDecisionId} = ${retiredId}
+            AND ${caseLawDecisionAliasMovedIdentities.sourceId} = ${sourceId}
+          UNION ALL SELECT ${sourceDocumentId}::text
+        `,
+        ),
+      ),
+    )
+    .returning({
+      sourceId: caseLawDecisionSourceIdentities.sourceId,
+      sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
+    });
+  await eraseDecisionReconciliationPayloadsTx(tx, withdrawn);
+  // audit: skip — the retired row keeps its own erasure tombstone after disconnection.
+  await tx
+    .delete(caseLawDecisionAliases)
+    .where(
+      and(
+        eq(caseLawDecisionAliases.retiredDecisionId, retiredId),
+        eq(caseLawDecisionAliases.canonicalDecisionId, canonicalId),
+      ),
+    );
+};
+
 export const redactCaseLawDecision = async ({
   decisionId,
   scopedDb,
@@ -427,7 +475,13 @@ export const redactCaseLawDecision = async ({
   Result<RedactCaseLawDecisionOutcome, DatabaseError>
 > => {
   const fenced = await scopedDb(async (tx): Promise<RedactionFence> => {
-    await lockCaseLawRepublication({ tx, mode: "shared" });
+    const proceedingStrikeOff =
+      evidence?.type === "publisher-absence" &&
+      evidence.absence === "isir-proceeding-strike-off";
+    await lockCaseLawRepublication({
+      tx,
+      mode: proceedingStrikeOff ? "exclusive" : "shared",
+    });
     const aliasForRequestedId = (
       await tx
         .select({ id: caseLawDecisionAliases.canonicalDecisionId })
@@ -435,7 +489,11 @@ export const redactCaseLawDecision = async ({
         .where(eq(caseLawDecisionAliases.retiredDecisionId, decisionId))
         .limit(1)
     ).at(0);
-    const canonicalId = aliasForRequestedId?.id ?? decisionId;
+    const detachIsirAlias =
+      proceedingStrikeOff && aliasForRequestedId !== undefined;
+    const canonicalId = detachIsirAlias
+      ? decisionId
+      : (aliasForRequestedId?.id ?? decisionId);
     const aliases = await tx
       .select({ id: caseLawDecisionAliases.retiredDecisionId })
       .from(caseLawDecisionAliases)
@@ -522,6 +580,18 @@ export const redactCaseLawDecision = async ({
             evidence,
             retryItem,
           });
+
+    if (detachIsirAlias) {
+      const retired =
+        decisions.find(({ id }) => id === decisionId) ??
+        panic("ISIR alias withdrawal omitted the retired decision");
+      await withdrawRetiredIsirAliasTx(
+        tx,
+        decisionId,
+        aliasForRequestedId.id,
+        retired,
+      );
+    }
 
     const pendingFenceResults = [];
     for (const decision of decisions) {
@@ -714,12 +784,15 @@ export const redactCaseLawDecision = async ({
     );
   }
   const outcome = incompleteAlias ?? primaryOutcome;
+  const aliasRawPending = aliasOutcomes.some(
+    (alias) => alias.type === "redacted" && alias.legacyRaw === "pending",
+  );
   return Result.ok(
     outcome.type === "redacted"
       ? {
           type: outcome.type,
           erasure: outcome.erasure,
-          legacyRaw: outcome.legacyRaw,
+          legacyRaw: aliasRawPending ? "pending" : outcome.legacyRaw,
         }
       : outcome,
   );

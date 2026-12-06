@@ -4101,6 +4101,18 @@ export const lockCaseLawSourceIngestionLease = async ({
   return owned.length > 0;
 };
 
+/** Hold the shared side of the source lock used by a publisher proceeding fence. */
+export const lockCaseLawProceedingWriter = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+): Promise<void> => {
+  await tx
+    .select({ id: caseLawSources.id })
+    .from(caseLawSources)
+    .where(eq(caseLawSources.id, sourceId))
+    .for("key share");
+};
+
 /** A stopped turn can settle its bookkeeping once the source has no owner. */
 export const lockUnleasedCaseLawSourceForReconciliation = async (
   tx: Transaction,

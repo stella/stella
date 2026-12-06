@@ -1,3 +1,4 @@
+// parser-output-unchanged: Proceeding withdrawal callbacks fence reads without changing parsed decisions.
 // parser-output-unchanged: Reconciliation scope checks gate publisher reads without changing document parsing.
 // parser-output-unchanged: Part-retry routing and the shared document identity prefix preserve the accepted decision projection and identity string.
 // parser-output-unchanged: Preserve the accepted document projection and existing read-outcome hash while replaying held listing metadata.
@@ -688,9 +689,29 @@ export type RefreshCrawlPartRetries = (
   listing: readonly CrawlPartRetryListing[],
 ) => Promise<ReadonlySet<string>>;
 
+/** Publisher coordinates of a proceeding. */
+export type PublisherProceedingKey = {
+  courtCode: string | null;
+  fileMark: string;
+};
+
+/** An explicit withdrawal of a proceeding published in a feed page. */
+export type PublisherProceedingStrikeOff = PublisherProceedingKey & {
+  actionId: number;
+};
+
+export type CheckPublisherProceedings = (
+  page: {
+    proceedings: readonly PublisherProceedingKey[];
+    strikeOffs: readonly PublisherProceedingStrikeOff[];
+  },
+  signal: AbortSignal | undefined,
+) => Promise<readonly PublisherProceedingKey[]>;
+
 export type SourcePageCallbacks = {
   onDocumentObservation?: DocumentStageObserver | undefined;
   refreshPartRetries?: RefreshCrawlPartRetries | undefined;
+  checkPublisherProceedings?: CheckPublisherProceedings | undefined;
 };
 
 export type SyncPage = {
@@ -1338,6 +1359,7 @@ export type ReconciliationSlicePageOptions = {
   page: number;
   /** Source configuration from the active lease, for adapters with configurable scope. */
   config?: Record<string, unknown> | null | undefined;
+  checkPublisherProceedings?: CheckPublisherProceedings | undefined;
   signal?: AbortSignal | undefined;
 };
 
@@ -1638,6 +1660,9 @@ export type SourceReconciliation = SourceSliceWalk & {
         config: Record<string, unknown>,
       ) => Result<boolean, AdapterFetchError>)
     | undefined;
+  /** Publisher proceeding coordinates of a stored or listed payload. */
+  proceedingOfListing?:
+    ((payload: unknown) => PublisherProceedingKey | null) | undefined;
   /** Identifies a stored listing before publisher recovery makes a request. */
   identityOfStoredListing?:
     ((listing: Record<string, unknown>) => string | undefined) | undefined;
@@ -2219,6 +2244,7 @@ const observePublisherAdapterPage =
           try: async () =>
             await adapter.fetchPage(cursor, config, signal, {
               refreshPartRetries: callbacks?.refreshPartRetries,
+              checkPublisherProceedings: callbacks?.checkPublisherProceedings,
             }),
           catch: (cause) => thrownPageFailure(adapter.key, cursor, cause),
         });
@@ -2348,6 +2374,10 @@ export const defineSourceAdapter = <
       reconciliation.listingInScope === undefined
         ? undefined
         : scoped(reconciliation.listingInScope),
+    proceedingOfListing:
+      reconciliation.proceedingOfListing === undefined
+        ? undefined
+        : scoped(reconciliation.proceedingOfListing),
     identityOfStoredListing:
       reconciliation.identityOfStoredListing === undefined
         ? undefined

@@ -2,6 +2,7 @@
 import { panic, Result } from "better-result";
 
 import {
+  ADAPTER_KEYS,
   ADAPTER_TIMEOUT,
   MAX_SYNC_PAGES,
 } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -40,6 +41,7 @@ import { Temporal } from "@stll/time";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import type { caseLawSources } from "@/api/db/schema";
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { czIsirProceedingRemoval } from "@/api/handlers/case-law/ingestion/cz-isir-proceeding-removal";
 import {
   applyDecisionBatch,
   recordIngestionFailures,
@@ -484,6 +486,15 @@ const runScopedIngestionPipeline = async ({
     panic(`Unknown adapter: ${source.adapterKey}`);
   }
   const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
+  const checkPublisherProceedings =
+    adapter.key === ADAPTER_KEYS.CZ_ISIR
+      ? czIsirProceedingRemoval({
+          scopedDb,
+          sourceId: source.id,
+          leaseToken: sourceLease.leaseToken,
+          beforeRemoval: sourceLease.beforeDatabaseMark,
+        })
+      : undefined;
 
   const partRetries = crawlPartRetryOwner({
     scopedDb,
@@ -592,6 +603,7 @@ const runScopedIngestionPipeline = async ({
               pageSignal,
               {
                 onDocumentObservation,
+                checkPublisherProceedings,
                 refreshPartRetries: async (items) =>
                   await partRetries.refresh(
                     items,

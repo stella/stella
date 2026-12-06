@@ -14,7 +14,10 @@ import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
-import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  IngestionResult,
+  PublisherProceedingStrikeOff,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { CZ_ISIR_METADATA_KEY } from "@stll/legal-ast/cz-isir-decision";
 
 import {
@@ -69,6 +72,47 @@ const paragraphsSchema = v.array(
 );
 
 describe("czIsirFetchPage", () => {
+  test("applies an earlier proceeding's strike-off before reading any document", async () => {
+    const requests = await serve(await documents());
+    const applied: (readonly PublisherProceedingStrikeOff[])[] = [];
+    const result = await czIsirAdapter.fetchPage(
+      CZ_ISIR_FIXTURE_CURSOR,
+      {},
+      undefined,
+      {
+        checkPublisherProceedings: async ({ strikeOffs }) => {
+          expect(requests).toEqual([`POST ${CZ_ISIR_FEED_URL}`]);
+          applied.push(strikeOffs);
+          return await Promise.resolve([]);
+        },
+      },
+    );
+    expect(result.isOk()).toBe(true);
+    expect(applied).toEqual([
+      [
+        {
+          actionId: 81_530_365,
+          courtCode: "KSSCEUL",
+          fileMark: "INS 25896/2020",
+        },
+      ],
+    ]);
+  });
+
+  test("does not return an advancing page or read details when the strike-off cannot be applied", async () => {
+    const requests = await serve(await documents());
+    const checkPublisherProceedings = async () =>
+      await Promise.reject(new Error("fixture erasure failure"));
+    const result = await czIsirAdapter.fetchPage(
+      CZ_ISIR_FIXTURE_CURSOR,
+      {},
+      undefined,
+      { checkPublisherProceedings },
+    );
+    expect(result.isErr()).toBe(true);
+    expect(requests).toEqual([`POST ${CZ_ISIR_FEED_URL}`]);
+  });
+
   test("builds each high-court decision the page publishes", async () => {
     const { page } = await walk(await documents());
     expect(
@@ -294,6 +338,32 @@ describe("readCzIsirDocumentParagraphs", () => {
 });
 
 describe("reconciliation", () => {
+  test("applies a strike-off anywhere in the fetched page before returning a slice", async () => {
+    const requests = await serve({});
+    const applied: (readonly PublisherProceedingStrikeOff[])[] = [];
+    const page = await czIsirAdapter.reconciliation.listSlicePage({
+      slice: "00650",
+      page: 0,
+      checkPublisherProceedings: async ({ strikeOffs }) => {
+        applied.push(strikeOffs);
+        return await Promise.resolve([]);
+      },
+    });
+    expect(page.items.map(({ identity }) => identity)).toEqual([
+      { type: "document", sourceDocumentId: "65350048" },
+    ]);
+    expect(applied).toEqual([
+      [
+        {
+          actionId: 81_530_365,
+          courtCode: "KSSCEUL",
+          fileMark: "INS 25896/2020",
+        },
+      ],
+    ]);
+    expect(requests).toEqual([`POST ${CZ_ISIR_FEED_URL}`]);
+  });
+
   test.each([
     [CZ_ISIR_DECISION_SCOPE.APPELLATE, ["65350048"]],
     [

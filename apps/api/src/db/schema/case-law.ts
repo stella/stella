@@ -2987,6 +2987,26 @@ const citationTextEvidenceColumns = {
     .notNull()
     .default(CITED_PART.NOT_STATED),
 };
+/** Durable ISIR proceeding withdrawal keys, independent of stored decisions. */
+export const caseLawIsirStruckOffProceedings = p.pgTable(
+  "case_law_isir_struck_off_proceedings",
+  {
+    sourceId: safeUuid<"caseLawSource">("source_id")
+      .notNull()
+      .references(() => caseLawSources.id, { onDelete: "cascade" }),
+    fileMark: p.varchar("file_mark", { length: 128 }).notNull(),
+    courtCode: p.varchar("court_code", { length: 64 }).notNull(),
+    actionId: p.bigint("action_id", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      name: "case_law_isir_struck_off_proceedings_pk",
+      columns: [t.sourceId, t.fileMark, t.courtCode],
+    }),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
 /** Removal work is physically separate from every listing worker version. */
 export const caseLawRemovalReconciliationItems = p.pgTable(
   "case_law_removal_reconciliation_items",
