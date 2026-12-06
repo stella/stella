@@ -140,9 +140,9 @@ jobs:
           # A changed public API is a minor release of this 0.x package; rates
           # and capabilities behind an unchanged API stay a patch.
           api_changed="$(git status --porcelain --untracked-files=all -- packages/ai-catalog/api-report.json)"
-          release_type=patch
+          release_type="patch"
           if [[ -n "$api_changed" ]]; then
-            release_type=minor
+            release_type="minor"
           fi
           if [[ -z "$runtime_changed" ]]; then
             printf '%s\n' '---' '---' > "$REFRESH_CHANGESET"
