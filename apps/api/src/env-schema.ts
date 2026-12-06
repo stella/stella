@@ -233,7 +233,6 @@ export const envApiServerSchema = {
   AZURE_API_KEY: v.optional(v.string()),
   AZURE_RESOURCE_NAME: v.optional(v.string()),
   AZURE_BASE_URL: v.optional(v.pipe(v.string(), v.url())),
-  AZURE_API_VERSION: v.optional(v.string()),
   ANTHROPIC_API_KEY: v.optional(v.string()),
   /**
    * Instance decision model key (TypeSafe System One). An org may set its own
