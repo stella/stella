@@ -558,6 +558,12 @@
       "ApplicationRailMenu",
       "ApplicationRailSeparator"
     ],
+    "./auth-sky.logic": [
+      "AUTH_SKY_DEFAULT_PHASE",
+      "AUTH_SKY_PHASES",
+      "AUTH_SKY_PHASE_START_HOURS",
+      "authSkyPhaseAt"
+    ],
     "./avatar": ["Avatar", "AvatarFallback", "AvatarImage"],
     "./badge": ["Badge", "badgeVariants"],
     "./bidi-text": [
