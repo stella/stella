@@ -54,22 +54,21 @@ type WriteChatMessageRevisionOptions = {
   getWorkspaceAccess: ChatWorkspaceAccess;
 };
 
+type ChatThreadReader = Parameters<typeof chatThreadWriterColumns>[0];
+
 /**
- * The thread the caller reads, locked as its owner's whoever edits, with
- * where the caller stands in it; undefined when they cannot read it.
+ * The owner of the thread the caller reads; undefined when they cannot read
+ * it. Whoever edits locks the thread as its owner's.
  */
-const lockReadableThreadOnTx = async ({
-  organizationId,
+const readableThreadOwnerOnTx = async ({
+  reader,
   threadId,
   tx,
-  userId,
 }: {
-  organizationId: SafeId<"organization">;
+  reader: ChatThreadReader;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
-  userId: SafeId<"user">;
 }) => {
-  const reader = { organizationId, userId };
   const readable = (
     await tx
       .select({ ownerUserId: chatThreads.userId })
@@ -77,34 +76,22 @@ const lockReadableThreadOnTx = async ({
       .where(
         and(
           eq(chatThreads.id, threadId),
-          eq(chatThreads.organizationId, organizationId),
+          eq(chatThreads.organizationId, reader.organizationId),
           readableChatThreadPredicate(reader),
         ),
       )
       .limit(1)
   ).at(0);
-  if (!readable) {
-    return undefined;
-  }
-  const threadLock = await withAggregateRowQuery({
-    tx,
-    aggregate: "chatThread",
-    id: {
-      id: threadId,
-      organizationId,
-      userId: brandPersistedUserId(readable.ownerUserId),
-    },
-    mode: "update",
-    select: (handle) =>
-      handle
-        .select({
-          workspaceId: chatThreads.workspaceId,
-          ...chatThreadWriterColumns(reader),
-        })
-        .from(chatThreads),
-  });
-  return threadLock.rows.at(0);
+  return readable && brandPersistedUserId(readable.ownerUserId);
 };
+
+/** The locked thread's registered key, its matter and where the caller stands. */
+const lockedThreadColumns = (reader: ChatThreadReader) => ({
+  id: chatThreads.id,
+  organizationId: chatThreads.organizationId,
+  workspaceId: chatThreads.workspaceId,
+  ...chatThreadWriterColumns(reader),
+});
 
 // Turn acceptance and settlement lock the thread before touching messages.
 // Keeping that order also prevents a turn from starting during an edit.
@@ -120,12 +107,20 @@ export const writeChatMessageRevisionOnTx = async ({
   recordAuditEvent,
   getWorkspaceAccess,
 }: WriteChatMessageRevisionOptions) => {
-  const thread = await lockReadableThreadOnTx({
-    organizationId,
-    threadId,
+  const reader = { organizationId, userId };
+  const ownerUserId = await readableThreadOwnerOnTx({ reader, threadId, tx });
+  if (ownerUserId === undefined) {
+    return { type: "not-found" } as const;
+  }
+  const threadLock = await withAggregateRowQuery({
     tx,
-    userId,
+    aggregate: "chatThread",
+    id: { id: threadId, organizationId, userId: ownerUserId },
+    mode: "update",
+    select: (handle) =>
+      handle.select(lockedThreadColumns(reader)).from(chatThreads),
   });
+  const thread = threadLock.rows.at(0);
   if (
     !thread ||
     !(await hasChatWorkspaceAccess({
