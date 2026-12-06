@@ -40,6 +40,7 @@
       "title": "Pievienot AI pakalpojumu sniedzēju"
     },
     "ranOnYourComputer": "Izpildīts jūsu datorā · {harness}",
+    "ranPartlyOnYourComputer": "Daļēji izpildīts jūsu datorā · {harness} ({desktop}/{total})",
     "refinePlaceholder": "Kā AI jāpielāgo formulējums?",
     "rewriteDisabled": "Uzgaidiet, līdz tekstu varēs rediģēt.",
     "rewriteDraftChanged": "Melnraksts mainījās, tāpēc pārrakstīšana netika lietota.",

@@ -51,6 +51,15 @@ const ready = {
     sort: "none",
     title: "Hours",
   },
+  // Two of the plan's three steps ran on the member's computer.
+  ranOn: {
+    target: "mixed",
+    places: [
+      { target: "desktop", harness: "claude-code" },
+      { target: "cloud" },
+    ],
+    calls: { desktop: 2, cloud: 1 },
+  },
 } satisfies TableChartResponse;
 
 const mount = (
@@ -112,6 +121,10 @@ test("requests no decision until clicked, switches kind, returns to table and re
     view.getByText(/Values shown: 2/u, { selector: "figcaption bdi" }),
   ).toBeDefined();
   expect(view.container.textContent).toContain("June: 12");
+  // The chart says where its plan was decided.
+  expect(
+    view.getByText("Ran partly on your computer · Claude Code (2/3)"),
+  ).toBeDefined();
   expect(view.queryByRole("table")).toBeNull();
   expect(
     view.container.querySelectorAll('[data-slot="chart-bar"]').length,
@@ -120,6 +133,10 @@ test("requests no decision until clicked, switches kind, returns to table and re
   expect(
     view.container.querySelectorAll('[data-slot="chart-line"]').length,
   ).toBe(1);
+  // Another kind of the same plan keeps where it was decided.
+  expect(
+    view.getByText("Ran partly on your computer · Claude Code (2/3)"),
+  ).toBeDefined();
   fireEvent.click(view.getByRole("button", { name: "Pie" }));
   expect(
     view.container.querySelectorAll('[data-slot="chart-slice"]').length,

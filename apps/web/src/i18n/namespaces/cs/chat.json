@@ -40,6 +40,7 @@
       "title": "Připojit poskytovatele AI"
     },
     "ranOnYourComputer": "Spuštěno na vašem počítači · {harness}",
+    "ranPartlyOnYourComputer": "Částečně spuštěno na vašem počítači · {harness} ({desktop}/{total})",
     "refinePlaceholder": "Jak má AI upravit znění?",
     "rewriteDisabled": "Počkejte, až bude možné text upravit.",
     "rewriteDraftChanged": "Text se změnil, takže úprava nebyla použita.",

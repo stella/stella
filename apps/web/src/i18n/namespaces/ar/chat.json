@@ -40,6 +40,7 @@
       "title": "ربط مزوّد الذكاء الاصطناعي"
     },
     "ranOnYourComputer": "تم التشغيل على جهازك · {harness}",
+    "ranPartlyOnYourComputer": "تم التشغيل جزئيًا على جهازك · {harness} ({desktop}/{total})",
     "refinePlaceholder": "كيف ينبغي أن يُعدّل الذكاء الاصطناعي الصياغة؟",
     "rewriteDisabled": "انتظر حتى يصبح النص جاهزًا للتحرير.",
     "rewriteDraftChanged": "تغيّرت المسودة، لذلك لم تُطبّق إعادة الصياغة.",
