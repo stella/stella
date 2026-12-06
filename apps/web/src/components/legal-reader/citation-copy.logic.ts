@@ -111,24 +111,21 @@ export const quotationMarksFor = ({
  * `‚…’`), English (`“…”`, `‘…’`), both guillemet directions and straight
  * marks.
  */
-const CLOSES_BY_OPEN = {
-  "„": "“”",
-  "“": "”",
-  "«": "»",
-  "»": "«",
-  '"': '"',
-  "‚": "‘’",
-  "‘": "’",
-  "‹": "›",
-  "›": "‹",
-  "'": "'",
-} as const;
+const CLOSES_BY_OPEN: ReadonlyMap<string, string> = new Map([
+  ["„", "“”"],
+  ["“", "”"],
+  ["«", "»"],
+  ["»", "«"],
+  ['"', '"'],
+  ["‚", "‘’"],
+  ["‘", "’"],
+  ["‹", "›"],
+  ["›", "‹"],
+  ["'", "'"],
+]);
 
 /** The marks that close a quotation `open` begins; none for any other mark. */
-const closesOf = (open: string): string =>
-  Object.hasOwn(CLOSES_BY_OPEN, open)
-    ? CLOSES_BY_OPEN[open as keyof typeof CLOSES_BY_OPEN]
-    : "";
+const closesOf = (open: string): string => CLOSES_BY_OPEN.get(open) ?? "";
 
 /**
  * The two kinds of quotation marks. A double mark at a selection's edge is
@@ -189,7 +186,17 @@ const balanced = (
 };
 
 /** Punctuation a sentence closes on, after a quotation it carries. */
-const TRAILING_SENTENCE_PUNCTUATION = /[\s.,;:!?…)\]]+$/u;
+const SENTENCE_PUNCTUATION = /[\s.,;:!?…)\]]/u;
+
+/** `text` without the sentence punctuation it ends on, scanned from the end. */
+const withoutTrailingSentencePunctuation = (text: string): string => {
+  const characters = [...text];
+  let end = characters.length;
+  while (end > 0 && SENTENCE_PUNCTUATION.test(characters[end - 1] ?? "")) {
+    end -= 1;
+  }
+  return characters.slice(0, end).join("");
+};
 
 /**
  * The passage without the source's own outer quotation marks: a selection
@@ -205,7 +212,7 @@ const withoutOuterQuotationMarks = (passage: string): string => {
   // `„X“.`: a selection that runs past the closing mark into the sentence's
   // own punctuation. Czech practice sets that punctuation outside the quote,
   // so it belongs to the sentence the copy no longer sits in, and goes.
-  const unpunctuated = text.replace(TRAILING_SENTENCE_PUNCTUATION, "");
+  const unpunctuated = withoutTrailingSentencePunctuation(text);
   const closed = QUOTATION_KINDS.some(({ marks }) =>
     marks.includes(unpunctuated.at(-1) ?? ""),
   )
@@ -241,7 +248,7 @@ const withoutOuterQuotationMarks = (passage: string): string => {
       return afterOpen;
     }
     const beforeClose = inside(0, 1);
-    const opens = Object.keys(CLOSES_BY_OPEN).filter(
+    const opens = [...CLOSES_BY_OPEN.keys()].filter(
       (open) => open !== last && closesOf(open).includes(last),
     );
     if (

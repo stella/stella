@@ -57,6 +57,8 @@ export const decisionInspectorAnnotationTarget = ({
     ecli: decision?.ecli ?? null,
     id: decisionId,
     name: decisionCaseName({ ast, caseNumber }),
-    paragraphNumberByAnchorId: courtParagraphNumbersByAnchor(ast?.blocks ?? []),
+    // Before the read there is no text, so no paragraph to cite.
+    paragraphNumberByAnchorId:
+      ast === null ? new Map() : courtParagraphNumbersByAnchor(ast.blocks),
   };
 };
