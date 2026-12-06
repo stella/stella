@@ -23,8 +23,10 @@ import {
   type ChangedFileScopeInput,
   computeChangedFileScope,
   DEFAULT_DETECTORS,
+  DESKTOP_RUST_PACKAGES,
   desktopRustDefinitionChanged,
   desktopRustJobs,
+  desktopRustPackagesChanged,
   failClosedServiceSuites,
   type ScopeOutput,
 } from "./ci-plan-scope";
@@ -96,6 +98,7 @@ const detectors = (
   landingDeploy: () => false,
   desktopBrowser: () => false,
   desktopRustDefinition: () => false,
+  desktopRustPackages: () => false,
   ...overrides,
 });
 
@@ -318,6 +321,159 @@ test("the desktop Rust definition comparison ignores key order", () => {
   );
   expect(head).not.toBe(gatedWorkflow());
   expect(rustScopeForWorkflow(gatedWorkflow(), head)).toBe("false");
+});
+
+type LockVersions = {
+  loaded?: string;
+  transitive?: string;
+  unrelated?: string;
+  nested?: string;
+};
+
+/**
+ * A bun.lock, trailing commas included, where @stll/api loads `loaded`,
+ * which depends on `transitive`; `unrelated` installs its own copy of
+ * `loaded` below it.
+ */
+const lockText = ({
+  loaded = "1.0.0",
+  transitive = "1.0.0",
+  unrelated = "1.0.0",
+  nested = "0.9.0",
+}: LockVersions = {}) => `{
+  "lockfileVersion": 1,
+  "workspaces": {
+    "": { "name": "root", },
+    "apps/api": {
+      "name": "@stll/api",
+      "dependencies": { "loaded": "^1.0.0", "unrelated": "^1.0.0", },
+    },
+  },
+  "packages": {
+    "@stll/api": ["@stll/api@workspace:apps/api"],
+    "loaded": ["loaded@${loaded}", "", { "dependencies": { "transitive": "^1.0.0" } }, "sha512-loaded-${loaded}"],
+    "transitive": ["transitive@${transitive}", "", {}, "sha512-transitive-${transitive}"],
+    "unrelated": ["unrelated@${unrelated}", "", { "dependencies": { "loaded": "^0.9.0" } }, "sha512-unrelated-${unrelated}"],
+    "unrelated/loaded": ["loaded@${nested}", "", {}, "sha512-loaded-${nested}"],
+  },
+}
+`;
+
+type PackageRevision = {
+  lock?: string;
+  patchedLock?: boolean;
+  patch?: string;
+};
+
+const PATCHED_LOCK = lockText().replace(
+  '"packages": {',
+  () =>
+    '"patchedDependencies": { "transitive@1.0.0": "patches/transitive@1.0.0.patch", },\n  "packages": {',
+);
+
+/** The planner's Rust scope when the given install inputs change. */
+const rustScopeForLock = (
+  base: PackageRevision,
+  head: PackageRevision,
+  changedFiles: readonly string[] = ["bun.lock"],
+) =>
+  computeChangedFileScope(
+    { ...detectorInput("pull_request"), changedFiles },
+    detectors({
+      desktopRustPackages: (range) =>
+        desktopRustPackagesChanged({
+          ...range,
+          packages: ["loaded"],
+          read: (revision, file) => {
+            const side = revision === range.base ? base : head;
+            if (file.startsWith("patches/")) {
+              return side.patch ?? "patch";
+            }
+            return (
+              side.lock ??
+              (side.patchedLock === true ? PATCHED_LOCK : lockText())
+            );
+          },
+        }),
+    }),
+  ).desktop_rust_checks_required;
+
+test("a lockfile change runs the desktop Rust jobs only when it moves a package they load", () => {
+  expect(rustScopeForLock({}, {})).toBe("false");
+  expect(rustScopeForLock({}, { lock: lockText({ loaded: "1.1.0" }) })).toBe(
+    "true",
+  );
+  expect(
+    rustScopeForLock({}, { lock: lockText({ transitive: "1.0.1" }) }),
+  ).toBe("true");
+  expect(rustScopeForLock({}, { lock: lockText({ nested: "0.9.1" }) })).toBe(
+    "true",
+  );
+  expect(rustScopeForLock({}, { lock: lockText({ unrelated: "2.0.0" }) })).toBe(
+    "false",
+  );
+});
+
+test("a patch change runs the desktop Rust jobs only when it patches a package they load", () => {
+  const patchedBase = { patchedLock: true, patch: "before" };
+  expect(
+    rustScopeForLock(patchedBase, { patchedLock: true, patch: "after" }, [
+      "patches/transitive@1.0.0.patch",
+    ]),
+  ).toBe("true");
+  expect(
+    rustScopeForLock(patchedBase, patchedBase, ["patches/other@1.0.0.patch"]),
+  ).toBe("false");
+});
+
+test("the desktop Rust jobs run when the lockfile does not parse or lacks a package they load", () => {
+  expect(rustScopeForLock({}, { lock: '{ "packages": { unclosed' })).toBe(
+    "true",
+  );
+  expect(rustScopeForLock({}, { lock: "[]" })).toBe("true");
+  expect(
+    rustScopeForLock(
+      {},
+      {
+        lock: lockText().replace(
+          '"loaded": ["loaded@1.0.0"',
+          '"renamed": ["renamed@1.0.0"',
+        ),
+      },
+    ),
+  ).toBe("true");
+});
+
+test("only an install input consults the desktop Rust package detector", () => {
+  const consulted: string[] = [];
+  for (const file of [
+    "bun.lock",
+    "package.json",
+    "patches/x.patch",
+    "docs/guide.md",
+  ]) {
+    computeChangedFileScope(
+      { ...detectorInput("pull_request"), changedFiles: [file] },
+      detectors({
+        desktopRustPackages: () => {
+          consulted.push(file);
+          return false;
+        },
+      }),
+    );
+  }
+  expect(consulted).toEqual(["bun.lock", "package.json", "patches/x.patch"]);
+});
+
+test("the repository lockfile installs every package the desktop Rust jobs load", () => {
+  const root = nodePath.resolve(import.meta.dir, "..");
+  const read = (_revision: string, file: string) =>
+    readFileSync(nodePath.join(root, file), "utf-8");
+
+  expect(DESKTOP_RUST_PACKAGES.length).toBeGreaterThan(0);
+  expect(desktopRustPackagesChanged({ base: "base", head: "HEAD", read })).toBe(
+    false,
+  );
 });
 
 test("documentation and landing detector failures widen their workflow scopes", () => {

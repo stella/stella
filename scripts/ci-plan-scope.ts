@@ -27,7 +27,11 @@ import { planServiceSuites } from "./detect-service-suite-changes";
 import {
   deployAffected,
   type DeployRange,
+  installFingerprint,
+  isInstallInput,
   LANDING_PACKAGE,
+  packageClosure,
+  parseLockfile,
 } from "./landing-deploy-scope";
 import { productionE2eChanged } from "./production-e2e-inputs.mjs";
 
@@ -72,6 +76,9 @@ export type ChangedFileScopeDetectors = {
   desktopRustDefinition: (
     options: Parameters<typeof desktopRustDefinitionChanged>[0],
   ) => unknown;
+  desktopRustPackages: (
+    options: Parameters<typeof desktopRustPackagesChanged>[0],
+  ) => unknown;
 };
 
 const CI_WORKFLOW = ".github/workflows/ci.yml";
@@ -88,6 +95,18 @@ export const DESKTOP_RUST_MANIFEST_FIELDS = [
   "packageManager",
   "engines.bun",
 ] as const;
+/**
+ * The third-party packages the gated jobs load: the desktop transport smoke
+ * server runs against the installed node_modules. check:desktop-rust-inputs
+ * derives this list from their import closure and fails until it matches.
+ */
+export const DESKTOP_RUST_PACKAGES = [
+  "@stll/time",
+  "@tanstack/ai",
+  "better-result",
+  "valibot",
+] as const;
+const LOCKFILE = "bun.lock";
 const GIT_SHOW_TIMEOUT_MS = 10_000;
 
 class DesktopRustDefinitionError extends Error {
@@ -218,6 +237,51 @@ export const desktopRustDefinitionChanged = ({
   return definition(base) !== definition(head);
 };
 
+type DesktopRustPackagesRange = DesktopRustDefinitionRange & {
+  packages?: readonly string[];
+};
+
+/**
+ * Whether the lockfile resolves anything the gated jobs load differently
+ * between `base` and `head`: every installed copy of DESKTOP_RUST_PACKAGES,
+ * what those resolve to, and their patches and install-script trust. Throws
+ * when a side cannot be read or parsed, or lacks a listed package, so the
+ * planner fails closed.
+ */
+export const desktopRustPackagesChanged = ({
+  base,
+  head,
+  root = REPO_ROOT,
+  read = gitRevisionReader(root),
+  packages = DESKTOP_RUST_PACKAGES,
+}: DesktopRustPackagesRange) => {
+  if (base === "") {
+    throw new DesktopRustDefinitionError(
+      "no comparison base for the desktop Rust packages",
+    );
+  }
+  const fingerprint = (revision: string) => {
+    const lock = parseLockfile(Bun.JSONC.parse(read(revision, LOCKFILE)));
+    if (lock === undefined) {
+      throw new DesktopRustDefinitionError(
+        `${LOCKFILE} at ${revision} has no workspaces or packages`,
+      );
+    }
+    const closure = packageClosure(lock, packages);
+    if (closure.type === "missing") {
+      throw new DesktopRustDefinitionError(
+        `${LOCKFILE} at ${revision} installs no ${closure.names.join(", ")}`,
+      );
+    }
+    return installFingerprint({
+      lock,
+      closure: closure.closure,
+      patchContents: (patchPath) => read(revision, patchPath),
+    });
+  };
+  return fingerprint(base) !== fingerprint(head);
+};
+
 export const DEFAULT_DETECTORS = {
   packageChecks: requiresPackageChecks,
   landingBuild: requiresLandingBuild,
@@ -225,6 +289,7 @@ export const DEFAULT_DETECTORS = {
     deployAffected({ ...range, packageName: LANDING_PACKAGE }),
   desktopBrowser: requiresDesktopBrowser,
   desktopRustDefinition: desktopRustDefinitionChanged,
+  desktopRustPackages: desktopRustPackagesChanged,
 } satisfies ChangedFileScopeDetectors;
 
 const widenScope = (message: string) => {
@@ -782,21 +847,30 @@ type DetectedScopeOptions = {
 };
 
 // The jobs' inputs select them by path; a ci.yml or package.json change
-// selects them only when it changes what those jobs run.
+// selects them only when it changes what those jobs run, and an install
+// input only when it changes a package they load.
 const desktopRustSelected = ({
   input,
   files,
   detectors,
-}: DetectedScopeOptions) =>
-  desktopRustRequired(files) ||
-  (files.some((file) => file === CI_WORKFLOW || file === ROOT_MANIFEST) &&
-    failClosedDetector("desktop Rust definition", () =>
-      detectors.desktopRustDefinition({
-        base: input.comparisonBase,
-        head: "HEAD",
-        root: input.root,
-      }),
-    ));
+}: DetectedScopeOptions) => {
+  const range = {
+    base: input.comparisonBase,
+    head: "HEAD",
+    root: input.root,
+  };
+  return (
+    desktopRustRequired(files) ||
+    (files.some((file) => file === CI_WORKFLOW || file === ROOT_MANIFEST) &&
+      failClosedDetector("desktop Rust definition", () =>
+        detectors.desktopRustDefinition(range),
+      )) ||
+    (files.some(isInstallInput) &&
+      failClosedDetector("desktop Rust packages", () =>
+        detectors.desktopRustPackages(range),
+      ))
+  );
+};
 
 const deriveScopeFacts = (
   input: ChangedFileScopeInput,

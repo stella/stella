@@ -104,6 +104,65 @@ export type WorkspaceClosure = {
   readonly packageKeys: ReadonlySet<string>;
 };
 
+type DependencyWalk = {
+  readonly lock: Lockfile;
+  readonly workspaceDirectories: Set<string>;
+  readonly packageKeys: Set<string>;
+  readonly queue: {
+    readonly path: readonly string[];
+    readonly dependencies: readonly string[];
+  }[];
+};
+
+/** Adds a lockfile package and queues what it depends on. */
+const visitPackage = (walk: DependencyWalk, path: readonly string[]) => {
+  const key = path.join("/");
+  if (walk.packageKeys.has(key)) {
+    return;
+  }
+  walk.packageKeys.add(key);
+  const entry = walk.lock.packages[key] ?? [];
+  const directory = workspaceDirectory(entry);
+  if (directory !== undefined) {
+    walk.workspaceDirectories.add(directory);
+    const workspace = walk.lock.workspaces[directory];
+    if (workspace !== undefined) {
+      walk.queue.push({
+        path,
+        dependencies: dependencyNames(workspace, WORKSPACE_DEPENDENCY_FIELDS),
+      });
+    }
+    return;
+  }
+  const metadata = entry.find(isRecord);
+  if (metadata !== undefined) {
+    walk.queue.push({
+      path,
+      dependencies: dependencyNames(metadata, PACKAGE_DEPENDENCY_FIELDS),
+    });
+  }
+};
+
+const finishWalk = (walk: DependencyWalk): WorkspaceClosure => {
+  for (
+    let next = walk.queue.pop();
+    next !== undefined;
+    next = walk.queue.pop()
+  ) {
+    for (const dependency of next.dependencies) {
+      const path = resolveKey(walk.lock, next.path, dependency);
+      // An optional or peer dependency the install left out resolves nowhere.
+      if (path !== undefined) {
+        visitPackage(walk, path);
+      }
+    }
+  }
+  return {
+    workspaceDirectories: walk.workspaceDirectories,
+    packageKeys: walk.packageKeys,
+  };
+};
+
 export const workspaceClosure = (
   lock: Lockfile,
   workspaceName: string,
@@ -114,81 +173,90 @@ export const workspaceClosure = (
   if (startingWorkspace === undefined) {
     return undefined;
   }
-  const workspaceDirectories = new Set<string>([startingWorkspace[0]]);
-  const packageKeys = new Set<string>();
-  const queue: {
-    readonly path: readonly string[];
-    readonly dependencies: readonly string[];
-  }[] = [
-    {
-      path: [workspaceName],
-      dependencies: dependencyNames(
-        startingWorkspace[1],
-        WORKSPACE_DEPENDENCY_FIELDS,
-      ),
-    },
-  ];
-  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
-    for (const dependency of next.dependencies) {
-      const path = resolveKey(lock, next.path, dependency);
-      if (path === undefined) {
-        // An optional or peer dependency the install left out.
-        continue;
-      }
-      const key = path.join("/");
-      if (packageKeys.has(key)) {
-        continue;
-      }
-      packageKeys.add(key);
-      const entry = lock.packages[key] ?? [];
-      const directory = workspaceDirectory(entry);
-      if (directory !== undefined) {
-        workspaceDirectories.add(directory);
-        const workspace = lock.workspaces[directory];
-        if (workspace !== undefined) {
-          queue.push({
-            path,
-            dependencies: dependencyNames(
-              workspace,
-              WORKSPACE_DEPENDENCY_FIELDS,
-            ),
-          });
-        }
-        continue;
-      }
-      const metadata = entry.find(isRecord);
-      if (metadata !== undefined) {
-        queue.push({
-          path,
-          dependencies: dependencyNames(metadata, PACKAGE_DEPENDENCY_FIELDS),
-        });
-      }
+  return finishWalk({
+    lock,
+    workspaceDirectories: new Set([startingWorkspace[0]]),
+    packageKeys: new Set(),
+    queue: [
+      {
+        path: [workspaceName],
+        dependencies: dependencyNames(
+          startingWorkspace[1],
+          WORKSPACE_DEPENDENCY_FIELDS,
+        ),
+      },
+    ],
+  });
+};
+
+const SCOPE_PREFIX = "@";
+
+/** A lockfile key's package names: `a/@scope/b` is `@scope/b` installed below `a`. */
+const keyPath = (key: string): readonly string[] => {
+  const path: string[] = [];
+  const parts = key.split("/");
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index] ?? "";
+    if (part.startsWith(SCOPE_PREFIX)) {
+      path.push(`${part}/${parts[index + 1] ?? ""}`);
+      index += 1;
+    } else {
+      path.push(part);
     }
   }
-  return { workspaceDirectories, packageKeys };
+  return path;
+};
+
+export type PackageClosure =
+  | { readonly type: "resolved"; readonly closure: WorkspaceClosure }
+  | { readonly type: "missing"; readonly names: readonly string[] };
+
+/**
+ * Every installed copy of the named packages, at any nesting, and everything
+ * those copies resolve to. Taking every copy covers whichever one an importer
+ * resolves without modelling where it imports from. A name with no copy is
+ * reported, since the closure could not cover what it loads.
+ */
+export const packageClosure = (
+  lock: Lockfile,
+  names: readonly string[],
+): PackageClosure => {
+  const wanted = new Set(names);
+  const seeds = Object.keys(lock.packages)
+    .map(keyPath)
+    .filter((path) => wanted.has(path.at(-1) ?? ""));
+  const found = new Set(seeds.map((path) => path.at(-1)));
+  const missing = names.filter((name) => !found.has(name));
+  if (missing.length > 0) {
+    return { type: "missing", names: missing };
+  }
+  const walk: DependencyWalk = {
+    lock,
+    workspaceDirectories: new Set(),
+    packageKeys: new Set(),
+    queue: [],
+  };
+  for (const path of seeds) {
+    visitPackage(walk, path);
+  }
+  return { type: "resolved", closure: finishWalk(walk) };
 };
 
 /**
- * Everything the install gives the package: its workspace manifests, every
+ * Everything the install gives a closure: its workspace manifests, every
  * resolved package with its version and integrity, and the patches and
  * install-script trust that apply to those packages. `patchContents` returns
  * the text of a patch file at the same revision as the lockfile.
  */
 export const installFingerprint = ({
   lock,
-  packageName,
-  packageManager,
+  closure,
   patchContents,
 }: {
   readonly lock: Lockfile;
-  readonly packageName: string;
-  readonly packageManager: unknown;
+  readonly closure: WorkspaceClosure;
   readonly patchContents: (patchPath: string) => string | undefined;
-}): string | undefined => {
-  const closure = workspaceClosure(lock, packageName);
-  if (closure === undefined) {
-    return undefined;
-  }
+}): string => {
   const idents = new Set<string>();
   const names = new Set<string>();
   const packages: [string, unknown][] = [];
@@ -206,7 +274,6 @@ export const installFingerprint = ({
     .toSorted(([left], [right]) => (left < right ? -1 : 1))
     .map(([ident, patchPath]) => [ident, patchPath, patchContents(patchPath)]);
   return JSON.stringify({
-    packageManager,
     workspaces: [...closure.workspaceDirectories]
       .toSorted()
       .map((directory) => [directory, lock.workspaces[directory]]),
@@ -247,7 +314,7 @@ export const buildRootInputs = (
     .map((input) => input.slice(TURBO_ROOT_INPUT_PREFIX.length));
 };
 
-const isInstallInput = (file: string): boolean =>
+export const isInstallInput = (file: string): boolean =>
   file === LOCKFILE ||
   file === ROOT_MANIFEST ||
   file.startsWith(PATCH_DIRECTORY);
@@ -273,7 +340,12 @@ export const decide = ({
 }): Decision => {
   const baseClosure = base.lock && workspaceClosure(base.lock, packageName);
   const headClosure = head.lock && workspaceClosure(head.lock, packageName);
-  if (baseClosure === undefined || headClosure === undefined) {
+  if (
+    base.lock === undefined ||
+    head.lock === undefined ||
+    baseClosure === undefined ||
+    headClosure === undefined
+  ) {
     return {
       affected: true,
       reason: `the ${packageName} workspace graph is unknown`,
@@ -307,11 +379,17 @@ export const decide = ({
   if (!installChanged) {
     return { affected: false, reason: `no ${packageName} input changed` };
   }
-  const before =
-    base.lock && installFingerprint({ ...base, lock: base.lock, packageName });
-  const after =
-    head.lock && installFingerprint({ ...head, lock: head.lock, packageName });
-  return before === after
+  const fingerprint = (
+    { packageManager, patchContents }: Revision,
+    lock: Lockfile,
+    closure: WorkspaceClosure,
+  ) =>
+    JSON.stringify([
+      packageManager,
+      installFingerprint({ lock, closure, patchContents }),
+    ]);
+  return fingerprint(base, base.lock, baseClosure) ===
+    fingerprint(head, head.lock, headClosure)
     ? {
         affected: false,
         reason: `the resolved packages of ${packageName} are unchanged`,
