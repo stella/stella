@@ -4,11 +4,11 @@
  * A client-rendered document blocks on `GET /get-session` before it shows
  * anything, and the auth client sends it only once the entry, the client
  * runtime and the auth modules have loaded one after another. The root
- * document therefore carries a nonced inline script (`readSessionEarly`) at
- * the top of its head, which the parser runs on reaching it: it sends the
- * auth client's own session request and leaves it in
- * `globalThis.stellaBootSession`. The auth client's `customFetchImpl` (see
- * `lib/auth-client.ts`) hands that response to the first session read.
+ * document therefore carries a nonced inline script,
+ * `boot/session-read-init.js`, at the top of its head, which the parser runs
+ * on reaching it: it sends the auth client's own session request and leaves
+ * it in `globalThis.stellaBootSession`. The auth client's `customFetchImpl`
+ * (see `lib/auth-client.ts`) hands that response to the first session read.
  *
  * The script acts once per document, before the application reads the
  * session, because it runs during parsing, before any module script, and
@@ -34,6 +34,10 @@ import { panic } from "better-result";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { sameOriginAuthBaseUrl } from "@/lib/api-origins";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
+
+// Raw bytes, so the server and client bundles render the same script text
+// and hydration compares equal strings; the file is type-checked as a script.
+import bootSessionScriptSource from "./boot/session-read-init.js?raw";
 
 /**
  * Stall budget for every auth request, and for the early session read.
@@ -64,7 +68,7 @@ const SESSION_READ_PATH = "/get-session";
 // better-auth's default `basePath`; the client is created with an origin only.
 const AUTH_BASE_PATH = "/api/auth";
 
-/** What `readSessionEarly` leaves for the auth client. */
+/** What the inline script leaves for the auth client. */
 type BootSessionOutcome =
   { type: "response"; response: Response } | { type: "failed"; error: unknown };
 
@@ -93,71 +97,17 @@ type BootSessionScriptOptions = {
   acceptLanguage: string;
 };
 
-/**
- * The document's inline script, serialized with `toString`: it may use only
- * its parameters and browser globals, never this module's bindings.
- */
-const readSessionEarly = (
-  script: HTMLOrSVGScriptElement | null,
-  timeoutMs: number,
-) => {
-  if (globalThis.stellaBootSession) {
-    return;
-  }
-  const data = script?.dataset;
-  const url = data?.["sessionUrl"];
-  const acceptLanguage = data?.["acceptLanguage"];
-  // A pending sign-in handoff changes the session first: handoff-init.js
-  // reports it once it has run, and until then its code is in the fragment.
-  const handoff =
-    globalThis.hasStellaHandoff?.() ||
-    new URLSearchParams(globalThis.location.hash.slice(1)).has("sh");
-  if (!url || !acceptLanguage || handoff) {
-    return;
-  }
-  const controller = new AbortController();
-  // The budget bounds the wait for response headers, as the auth client's;
-  // the reason tells the auth client the read timed out (the name is the
-  // DOM standard's, written out because the script cannot import).
-  const timeout = setTimeout(() => {
-    controller.abort(new DOMException("Fetch timed out", "TimeoutError"));
-  }, timeoutMs);
-  globalThis.stellaBootSession = {
-    status: "pending",
-    url,
-    controller,
-    // SAFETY: the script runs before any module and cannot import
-    // fetchWithTimeout; it arms its own timer on this controller above.
-    // oxlint-disable-next-line require-fetch-timeout/require-fetch-timeout
-    outcome: fetch(url, {
-      method: "GET",
-      credentials: "include",
-      headers: { "Accept-Language": acceptLanguage },
-      signal: controller.signal,
-    })
-      .then(
-        (response) => ({ type: "response", response }) as const,
-        (error: unknown) => ({ type: "failed", error }) as const,
-      )
-      .finally(() => {
-        clearTimeout(timeout);
-      }),
-  };
-};
-
-/** The inline script's text. */
-export const BOOT_SESSION_SCRIPT_SOURCE = `(${readSessionEarly.toString()})(document.currentScript, ${String(AUTH_REQUEST_TIMEOUT_MS)});`;
-
 /** The script element that starts the read, with the request it sends. */
 export const bootSessionScriptProps = ({
   sessionUrl,
   acceptLanguage,
 }: BootSessionScriptOptions) => ({
   // Request values travel in data attributes, which React escapes.
-  // safe-html: this module's own function text, serialized above.
-  dangerouslySetInnerHTML: { __html: BOOT_SESSION_SCRIPT_SOURCE },
+  // safe-html: a source file's own bytes, imported raw at build time.
+  dangerouslySetInnerHTML: { __html: bootSessionScriptSource },
   "data-session-url": sessionUrl,
   "data-accept-language": acceptLanguage,
+  "data-timeout-ms": AUTH_REQUEST_TIMEOUT_MS,
 });
 
 type DocumentBootSessionOptions = {

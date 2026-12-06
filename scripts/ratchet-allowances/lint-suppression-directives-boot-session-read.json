@@ -1,5 +1,0 @@
-{
-  "metric": "lint-suppression-directives",
-  "delta": 1,
-  "reason": "The inline document script that starts the session read runs before any module, so it cannot import fetchWithTimeout; it bounds the request with its own abort timer, as the rule's documented escape hatch allows."
-}

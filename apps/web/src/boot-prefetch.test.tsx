@@ -21,7 +21,6 @@ GlobalRegistrator.register({
 
 const {
   AUTH_REQUEST_TIMEOUT_MS,
-  BOOT_SESSION_SCRIPT_SOURCE,
   bootSessionScriptProps,
   discardBootPrefetch,
   documentBootSessionScript,
@@ -108,7 +107,7 @@ const dataset = (props: Record<string, unknown>) =>
                 .replaceAll(/-([a-z])/gu, (_, letter: string) =>
                   letter.toUpperCase(),
                 ),
-              value,
+              String(value),
             ],
           ]
         : [],
@@ -154,19 +153,13 @@ const runDocumentScript = ({
   data = {},
   clock = manualClock(),
 }: DocumentScriptOptions = {}) => {
-  runInNewContext(BOOT_SESSION_SCRIPT_SOURCE, {
+  const props = bootSessionScriptProps({
+    sessionUrl: SESSION_URL,
+    acceptLanguage: "en",
+  });
+  runInNewContext(props.dangerouslySetInnerHTML.__html, {
     document: {
-      currentScript: {
-        dataset: {
-          ...dataset(
-            bootSessionScriptProps({
-              sessionUrl: SESSION_URL,
-              acceptLanguage: "en",
-            }),
-          ),
-          ...data,
-        },
-      },
+      currentScript: { dataset: { ...dataset(props), ...data } },
     },
     // The document's globals the script reads and writes.
     get stellaBootSession() {
@@ -293,6 +286,8 @@ describe("boot session read", () => {
     ["no language", { acceptLanguage: undefined }],
     ["an empty language", { acceptLanguage: "" }],
     ["no session URL", { sessionUrl: undefined }],
+    ["no budget", { timeoutMs: undefined }],
+    ["a budget that is not a number", { timeoutMs: "soon" }],
   ] as const)("the script sends nothing with %s", (_, data) => {
     runDocumentScript({ data });
 
