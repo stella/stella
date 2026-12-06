@@ -187,7 +187,12 @@ const POST_BOOTSTRAP_APPEND_ONLY_TABLES = new Set([
 
 // Audit trails the request role may only append to: INSERT, nothing else.
 // The table owner reads them and purges rows past retention.
-const POST_BOOTSTRAP_INSERT_ONLY_TABLES = new Set(["system_audit_runs"]);
+const POST_BOOTSTRAP_INSERT_ONLY_TABLES = new Set([
+  "system_audit_runs",
+  // Library uses: the request role records its own, never reads or changes
+  // one; counts come from the projection and the owner purges expired rows.
+  "library_usage_events",
+]);
 
 // Invoker-maintained projections may track state changes; deletion is owned
 // by the source row's cascading foreign key, never the request role.
@@ -219,6 +224,29 @@ const POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES = new Map([
   ],
 ]);
 const COLUMN_MUTABLE_TABLE_PRIVILEGES = new Set(["select", "insert"]);
+
+// Tables whose request-role writes are limited to named columns on both
+// INSERT and UPDATE. The counter row of a library item: the request role
+// creates it on a first use and may only mark it due for a recount; the
+// counts themselves are written by the scheduler's owner role.
+const POST_BOOTSTRAP_COLUMN_SCOPED_WRITE_TABLES = new Map([
+  [
+    "library_usage_items",
+    {
+      insert: new Set([
+        "organization_id",
+        "item_kind",
+        "item_id",
+        "skill_id",
+        "template_id",
+        "playbook_id",
+        "style_set_id",
+        "refresh_due_at",
+      ]),
+      update: new Set(["refresh_due_at"]),
+    },
+  ],
+]);
 
 // Internal handoff tables whose scoped role needs INSERT but not table-wide
 // SELECT. Privileged workers own reads; a table may additionally grant a
@@ -475,6 +503,7 @@ type GrantsRequiredPrivilegesOptions = {
   privileges: Set<string>;
   grantsTableDml: boolean;
   columnUpdates?: Set<string>;
+  columnInserts?: Set<string>;
 };
 
 const TABLE_MUTATION_PRIVILEGES = new Set([
@@ -503,16 +532,37 @@ const grantsRequiredPrivileges = ({
   privileges,
   grantsTableDml,
   columnUpdates,
+  columnInserts,
 }: GrantsRequiredPrivilegesOptions): boolean => {
+  const scopedWrites = POST_BOOTSTRAP_COLUMN_SCOPED_WRITE_TABLES.get(table);
+  if (scopedWrites !== undefined) {
+    return (
+      privileges.size === 1 &&
+      privileges.has("select") &&
+      columnInserts !== undefined &&
+      columnInserts.isSupersetOf(scopedWrites.insert) &&
+      columnInserts.isSubsetOf(scopedWrites.insert) &&
+      columnUpdates !== undefined &&
+      columnUpdates.isSupersetOf(scopedWrites.update) &&
+      columnUpdates.isSubsetOf(scopedWrites.update)
+    );
+  }
   const mutableColumns = POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES.get(table);
   if (mutableColumns !== undefined) {
     return (
       privileges.isSupersetOf(COLUMN_MUTABLE_TABLE_PRIVILEGES) &&
       privileges.isSubsetOf(COLUMN_MUTABLE_TABLE_PRIVILEGES) &&
+      columnInserts === undefined &&
       columnUpdates !== undefined &&
       columnUpdates.isSupersetOf(mutableColumns) &&
       columnUpdates.isSubsetOf(mutableColumns)
     );
+  }
+  // Column-scoped INSERT and UPDATE are stripped from `privileges` by the
+  // parser, so a table outside the two column-scoped classes above would
+  // otherwise pass on its table-level privileges alone.
+  if (columnInserts !== undefined || columnUpdates !== undefined) {
+    return false;
   }
   if (POST_BOOTSTRAP_SELECT_ONLY_TABLES.has(table)) {
     return (
@@ -589,6 +639,7 @@ type StellaTableGrant =
       privileges: Set<string>;
       tables: string[];
       columnUpdates?: Set<string>;
+      columnInserts?: Set<string>;
     }
   | {
       type: "all_tables_in_schema";
@@ -707,15 +758,20 @@ const stellaTableGrant = (statement: string): StellaTableGrant | null => {
   }
 
   const columnUpdates = new Set<string>();
-  const tablePrivilegesSql = privilegesSql.replace(
-    /\bUPDATE\s*\(([^)]*)\)/giu,
-    (_match, columns: string) => {
+  const columnInserts = new Set<string>();
+  const tablePrivilegesSql = privilegesSql
+    .replace(/\bUPDATE\s*\(([^)]*)\)/giu, (_match, columns: string) => {
       for (const column of identifierNamesFromSql(columns)) {
         columnUpdates.add(column);
       }
       return "";
-    },
-  );
+    })
+    .replace(/\bINSERT\s*\(([^)]*)\)/giu, (_match, columns: string) => {
+      for (const column of identifierNamesFromSql(columns)) {
+        columnInserts.add(column);
+      }
+      return "";
+    });
   const privileges = new Set(identifierNamesFromSql(tablePrivilegesSql));
   const allTablesPrefix = "ALL TABLES IN SCHEMA ";
   if (startsWithSqlKeyword(tablesSql, allTablesPrefix, 0)) {
@@ -734,6 +790,7 @@ const stellaTableGrant = (statement: string): StellaTableGrant | null => {
     privileges,
     tables,
     ...(columnUpdates.size === 0 ? {} : { columnUpdates }),
+    ...(columnInserts.size === 0 ? {} : { columnInserts }),
   };
 };
 
@@ -758,13 +815,20 @@ const explicitStellaGrantTables = (statement: string): string[] => {
       ...(grant.columnUpdates === undefined
         ? {}
         : { columnUpdates: grant.columnUpdates }),
+      ...(grant.columnInserts === undefined
+        ? {}
+        : { columnInserts: grant.columnInserts }),
     }),
   );
 };
 
 const mutationPrivileges = (grant: StellaTableGrant) =>
-  grant.type === "tables" && grant.columnUpdates !== undefined
-    ? new Set([...grant.privileges, "update"])
+  grant.type === "tables"
+    ? new Set([
+        ...grant.privileges,
+        ...(grant.columnUpdates === undefined ? [] : ["update"]),
+        ...(grant.columnInserts === undefined ? [] : ["insert"]),
+      ])
     : grant.privileges;
 
 const columnMutableExcessGrantTargets = (grant: StellaTableGrant): string[] => {
@@ -781,6 +845,37 @@ const columnMutableExcessGrantTargets = (grant: StellaTableGrant): string[] => {
       (!grant.privileges.isSubsetOf(COLUMN_MUTABLE_TABLE_PRIVILEGES) ||
         (grant.columnUpdates !== undefined &&
           !grant.columnUpdates.isSubsetOf(allowed)))
+    );
+  });
+};
+
+/** Table-level privileges a column-scoped write table may carry; its writes
+ *  are granted per column only. */
+const COLUMN_SCOPED_WRITE_TABLE_PRIVILEGES = new Set(["select"]);
+
+/**
+ * Grants that widen a column-scoped write table past its declared columns:
+ * table-wide writes, or column writes outside the declared sets. Checked per
+ * statement, so a later grant cannot add a column the approved one leaves out.
+ */
+const columnScopedWriteExcessGrantTargets = (
+  grant: StellaTableGrant,
+): string[] => {
+  if (grant.type === "all_tables_in_schema") {
+    return grant.schemas.includes("public") &&
+      !grant.privileges.isSubsetOf(COLUMN_SCOPED_WRITE_TABLE_PRIVILEGES)
+      ? ["all tables in schema public"]
+      : [];
+  }
+  return grant.tables.filter((table) => {
+    const allowed = POST_BOOTSTRAP_COLUMN_SCOPED_WRITE_TABLES.get(table);
+    return (
+      allowed !== undefined &&
+      (!grant.privileges.isSubsetOf(COLUMN_SCOPED_WRITE_TABLE_PRIVILEGES) ||
+        (grant.columnInserts !== undefined &&
+          !grant.columnInserts.isSubsetOf(allowed.insert)) ||
+        (grant.columnUpdates !== undefined &&
+          !grant.columnUpdates.isSubsetOf(allowed.update)))
     );
   });
 };
@@ -841,6 +936,7 @@ const collectRlsGrantState = () => {
   const unexpectedDynamicGrantSites: string[] = [];
   const mutableProjectionExcessGrants: string[] = [];
   const columnMutableExcessGrants: string[] = [];
+  const columnScopedWriteExcessGrants: string[] = [];
 
   for (const path of migrationSqlFiles()) {
     const migration = nodePath.basename(nodePath.resolve(path, ".."));
@@ -898,6 +994,9 @@ const collectRlsGrantState = () => {
       for (const target of columnMutableExcessGrantTargets(grant)) {
         columnMutableExcessGrants.push(`${migration}: ${target}`);
       }
+      for (const target of columnScopedWriteExcessGrantTargets(grant)) {
+        columnScopedWriteExcessGrants.push(`${migration}: ${target}`);
+      }
     }
   }
 
@@ -910,6 +1009,7 @@ const collectRlsGrantState = () => {
     unexpectedDynamicGrantSites,
     mutableProjectionExcessGrants,
     columnMutableExcessGrants,
+    columnScopedWriteExcessGrants,
   };
 };
 
@@ -1033,6 +1133,54 @@ describe("RLS table grants", () => {
     }
   });
 
+  test("column-scoped writers grant exactly their named insert and update columns", () => {
+    const insertColumns = `"organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at"`;
+    expect(
+      explicitStellaGrantTables(
+        `GRANT SELECT, INSERT (${insertColumns}), UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
+      ),
+    ).toEqual(["library_usage_items"]);
+    for (const widened of [
+      `GRANT SELECT, INSERT, UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
+      `GRANT SELECT, INSERT (${insertColumns}), UPDATE ("refresh_due_at", "uses_90d") ON TABLE "library_usage_items" TO stella`,
+      `GRANT SELECT, INSERT (${insertColumns}, "uses_90d"), UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella`,
+      `GRANT SELECT, INSERT (${insertColumns}), UPDATE ("refresh_due_at"), DELETE ON TABLE "library_usage_items" TO stella`,
+    ]) {
+      expect(explicitStellaGrantTables(widened)).toEqual([]);
+    }
+  });
+
+  test("a column-scoped write never counts as the grant of a table outside the column-scoped classes", () => {
+    expect(
+      explicitStellaGrantTables(
+        'GRANT SELECT, INSERT ("x") ON TABLE "time_entry_timer_states" TO stella',
+      ),
+    ).toEqual([]);
+    // select-only table
+    expect(
+      explicitStellaGrantTables(
+        `GRANT SELECT, INSERT ("x") ON TABLE "organization_file_usage" TO stella`,
+      ),
+    ).toEqual([]);
+    // insert-only table
+    expect(
+      explicitStellaGrantTables(
+        'GRANT INSERT ("x") ON TABLE "system_audit_runs" TO stella',
+      ),
+    ).toEqual([]);
+    expect(
+      explicitStellaGrantTables(
+        'GRANT INSERT, UPDATE ("x") ON TABLE "system_audit_runs" TO stella',
+      ),
+    ).toEqual([]);
+    // full-DML table
+    expect(
+      explicitStellaGrantTables(
+        'GRANT SELECT, INSERT ("x"), UPDATE, DELETE ON TABLE "some_table" TO stella',
+      ),
+    ).toEqual([]);
+  });
+
   test("post-bootstrap RLS tables explicitly grant stella table privileges", () => {
     const { explicitGrantMigrationsByTable, rlsTables } =
       collectRlsGrantState();
@@ -1070,6 +1218,32 @@ describe("RLS table grants", () => {
     }
   });
 
+  test("column-scoped write tables cannot gain writes past their declared columns", () => {
+    expect(collectRlsGrantState().columnScopedWriteExcessGrants).toEqual([]);
+    const approved =
+      'GRANT SELECT, INSERT ("organization_id", "item_kind", "item_id", "skill_id", "template_id", "playbook_id", "style_set_id", "refresh_due_at"), UPDATE ("refresh_due_at") ON TABLE "library_usage_items" TO stella';
+    const approvedGrant = stellaTableGrant(approved);
+    expect(approvedGrant).not.toBeNull();
+    if (approvedGrant !== null) {
+      expect(columnScopedWriteExcessGrantTargets(approvedGrant)).toEqual([]);
+    }
+    for (const statement of [
+      'GRANT UPDATE ("uses_90d") ON TABLE "library_usage_items" TO stella',
+      'GRANT INSERT ("people_90d") ON TABLE "library_usage_items" TO stella',
+      'GRANT UPDATE ON TABLE "library_usage_items" TO stella',
+      'GRANT INSERT ON TABLE "library_usage_items" TO PUBLIC',
+      'GRANT DELETE ON TABLE "library_usage_items" TO stella',
+    ]) {
+      const grant = stellaTableGrant(statement);
+      expect(grant).not.toBeNull();
+      if (grant !== null) {
+        expect(columnScopedWriteExcessGrantTargets(grant)).toEqual([
+          "library_usage_items",
+        ]);
+      }
+    }
+  });
+
   test("the classification sets name no table a migration has dropped", () => {
     const { droppedTables } = collectRlsGrantState();
 
@@ -1081,6 +1255,7 @@ describe("RLS table grants", () => {
         ...POST_BOOTSTRAP_SCOPED_HANDOFF_TABLES,
         ...POST_BOOTSTRAP_MUTABLE_PROJECTION_TABLES,
         ...POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES.keys(),
+        ...POST_BOOTSTRAP_COLUMN_SCOPED_WRITE_TABLES.keys(),
         ...POST_BOOTSTRAP_DENY_STELLA_TABLES,
       ].filter((table) => droppedTables.has(table)),
     ).toEqual([]);

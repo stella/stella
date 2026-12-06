@@ -165,9 +165,15 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
     );
 
   /** Attest every group the generation enrolls on its own. */
-  const attestGroups = async (generation: FlipGeneration) => {
+  const attestGroups = async (
+    generation: FlipGeneration,
+    excludedGroup?: string,
+  ) => {
     const manifest = CORPUS_INDEX_MANIFESTS[generation];
     for (const group of registeredCorpusIndexGroups(manifest)) {
+      if (group.indexGroup === excludedGroup) {
+        continue;
+      }
       // db-await-in-loop: one attestation per registered group
       await runInTransaction(async (tx) => {
         await bindCorpusIndexGroupEnrollmentTx(tx, {
@@ -404,7 +410,7 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
     );
 
   /** v7 serves, v10 builds; both show decisions 1-3, every route proven and seeded. */
-  const readyPair = async () => {
+  const readyPair = async (excludedGroup?: string) => {
     await register(FLIP_V7, "serving");
     await register(FLIP_V10, "building");
     for (const generation of [FLIP_V7, FLIP_V10] as const) {
@@ -413,7 +419,7 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
         await seedShown(generation, n);
       }
       // db-await-in-loop: fixture steps, in order
-      await attestGroups(generation);
+      await attestGroups(generation, excludedGroup);
       // db-await-in-loop: fixture steps, in order
       await proveRoutes(generation);
       // db-await-in-loop: fixture steps, in order

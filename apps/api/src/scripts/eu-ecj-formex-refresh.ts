@@ -14,6 +14,7 @@ import {
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import { withPublisherPartSource } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
@@ -56,7 +57,10 @@ type RefreshRow = Pick<
   "id" | "sourceDocumentId" | "language"
 >;
 type RefreshOutcome = Awaited<ReturnType<typeof refreshEcjStoredFormex>>;
-type TerminalRefreshOutcome = Exclude<RefreshOutcome["type"], "rate-limited">;
+type TerminalRefreshOutcome = Exclude<
+  RefreshOutcome["type"],
+  "rate-limited" | "held"
+>;
 type ResultOutcome =
   TerminalRefreshOutcome | "skipped-resume" | `would-${TerminalRefreshOutcome}`;
 export type EcjFormexRefreshResult = {
@@ -343,6 +347,7 @@ type RefreshStoredRowOptions = {
   row: Pick<typeof caseLawDecisions.$inferSelect, keyof typeof REPLAY_COLUMNS>;
   sourceId: SafeId<"caseLawSource">;
   batch: RefreshBatch | null;
+  beforeRemoteEffect: CaseLawSourceIngestionLease["beforeRemoteEffect"];
   apply: boolean;
   signal: AbortSignal;
   readStoredRaw: typeof readStoredRawFromS3;
@@ -399,6 +404,7 @@ const refreshStoredRow = async ({
   row,
   sourceId,
   batch,
+  beforeRemoteEffect,
   apply,
   signal,
   readStoredRaw,
@@ -463,11 +469,9 @@ const refreshStoredRow = async ({
   };
   const refreshed = await Result.tryPromise({
     try: async () =>
-      batch === null
-        ? await refreshStoredFormex({ stored, signal })
-        : await batch.sourceLease.beforeRemoteEffect(
-            async () => await refreshStoredFormex({ stored, signal }),
-          ),
+      await beforeRemoteEffect(
+        async () => await refreshStoredFormex({ stored, signal }),
+      ),
     catch: (cause) => cause,
   });
   if (Result.isError(refreshed)) {
@@ -488,6 +492,9 @@ const refreshStoredRow = async ({
   const outcome = refreshed.value;
   if (outcome.type === "rate-limited") {
     return outcome;
+  }
+  if (outcome.type === "held") {
+    return inputError("Publisher Formex reads are held; retry after release");
   }
   if (outcome.type !== "refreshed") {
     return {
@@ -650,6 +657,7 @@ const visitRefreshBatch = async ({
   signal,
   sourceId,
   batch,
+  beforeRemoteEffect,
   apply,
   readStoredRaw,
   refreshStoredFormex,
@@ -678,6 +686,7 @@ const visitRefreshBatch = async ({
       row,
       sourceId,
       batch,
+      beforeRemoteEffect,
       apply,
       signal,
       readStoredRaw,
@@ -702,6 +711,20 @@ const visitRefreshBatch = async ({
     }
   }
   return null;
+};
+
+const visitFencedRefreshBatch = async (
+  options: Omit<VisitRefreshBatchOptions, "beforeRemoteEffect">,
+  ingestionDb: CaseLawIngestionHandle,
+) => {
+  const beforeRemoteEffect =
+    options.batch?.sourceLease.beforeRemoteEffect ??
+    (async <T>(effect: () => Promise<T>): Promise<T> => await effect());
+  return await withPublisherPartSource(
+    ingestionDb,
+    options.sourceId,
+    async () => await visitRefreshBatch({ ...options, beforeRemoteEffect }),
+  );
 };
 
 type DurableResumeCursorOptions = {
@@ -895,22 +918,25 @@ export const runEcjFormexRefresh = async ({
       let refusal: Awaited<ReturnType<typeof visitRefreshBatch>> = null;
       try {
         // db-await-in-loop: exactly-once crash recovery requires ordered pipeline writes and fsynced row acknowledgments within this lease batch
-        refusal = await visitRefreshBatch({
-          identities,
-          currentById,
-          after,
-          signal,
-          sourceId,
-          batch,
-          apply,
-          readStoredRaw,
-          refreshStoredFormex,
-          writeDecision,
-          intentState,
-          persistIntent: writePending,
-          intentPath,
-          append,
-        });
+        refusal = await visitFencedRefreshBatch(
+          {
+            identities,
+            currentById,
+            after,
+            signal,
+            sourceId,
+            batch,
+            apply,
+            readStoredRaw,
+            refreshStoredFormex,
+            writeDecision,
+            intentState,
+            persistIntent: writePending,
+            intentPath,
+            append,
+          },
+          ingestionDb,
+        );
       } finally {
         await batch?.release();
       }

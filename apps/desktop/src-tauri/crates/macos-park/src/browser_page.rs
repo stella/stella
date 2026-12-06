@@ -12,7 +12,7 @@ pub(crate) fn page_host(value: &str) -> Option<String> {
   {
     return None;
   }
-  let url = tauri::Url::parse(value).ok()?;
+  let url = url::Url::parse(value).ok()?;
   let host = url.host_str()?.trim_end_matches('.');
   (!host.is_empty()
     && host.len() <= 253

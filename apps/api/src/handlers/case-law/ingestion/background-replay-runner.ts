@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import type { StoredRawReader } from "@stll/case-law-ingestion-core/ingestion-types";
+import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -17,6 +18,12 @@ import { readS3ObjectBoundedIfPresent } from "@/api/lib/s3";
 import { getAdapter } from "./adapters/adapter-registry";
 import type { BackgroundReplayDependencies } from "./background-replay";
 import type { createBackgroundReplayStore } from "./background-replay-store";
+import {
+  readReservedFailureEvidence,
+  runRetainedFailureEvidence,
+} from "./failure-evidence-retry-runner";
+import { processDecision } from "./pipeline/decision";
+import { DECISION_REFRESH } from "./pipeline/types";
 import {
   parsedReplayInputPredicate,
   REPLAY_NOT_COMPARED,
@@ -64,8 +71,11 @@ const readBackgroundStoredRaw = async (
 const readReservedReplayInput = async (
   rootDb: CaseLawRootHandle,
   batch: Parameters<BackgroundReplayDependencies["replay"]>[0],
-) =>
-  (
+) => {
+  if (batch.targetSharedTextRuleEpoch !== SHARED_TEXT_RULE_CURRENT_EPOCH) {
+    return panic("The reserved shared text rule identity is not current");
+  }
+  return (
     await withAggregateTransaction(
       rootDb,
       async (tx) =>
@@ -73,6 +83,7 @@ const readReservedReplayInput = async (
           .select({
             id: caseLawDecisions.id,
             parserVersion: caseLawDecisions.parserVersion,
+            sharedTextRuleEpoch: caseLawDecisions.sharedTextRuleEpoch,
             redactedAt: caseLawDecisions.redactedAt,
             rawKey: caseLawDecisions.sourceRawS3Key,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
@@ -90,6 +101,15 @@ const readReservedReplayInput = async (
           .limit(1),
     )
   ).at(0);
+};
+
+const supersededReplayInput = (
+  row: NonNullable<Awaited<ReturnType<typeof readReservedReplayInput>>>,
+  batch: Parameters<BackgroundReplayDependencies["replay"]>[0],
+) =>
+  row.rawKey !== batch.sourceRawS3Key ||
+  row.sharedTextRuleEpoch > batch.targetSharedTextRuleEpoch ||
+  (row.parserVersion !== null && row.parserVersion > batch.targetParserVersion);
 
 /** The preview event states a row without a field preview as null. */
 const fieldPreviewOf = (report: ReplayRowReport | undefined) =>
@@ -103,17 +123,25 @@ type ReplayCompletionFenceOptions = Pick<
   BackgroundReplayRunnerOptions,
   "assertSlot" | "getLease"
 > &
-  ForwardedReplaySignal;
+  ForwardedReplaySignal & {
+    source?: Pick<CaseLawSourceIngestionLease["source"], "id" | "adapterKey">;
+  };
 const fenceReplayCompletion = async ({
   signal,
   assertSlot,
   getLease,
+  source,
 }: ReplayCompletionFenceOptions) => {
   signal?.throwIfAborted();
   await assertSlot();
   signal?.throwIfAborted();
   const lease = getLease();
-  if (lease === null) {
+  if (
+    lease === null ||
+    (source !== undefined &&
+      (lease.source.id !== source.id ||
+        lease.source.adapterKey !== source.adapterKey))
+  ) {
     panic("Background replay completion lost its source lease");
   }
   await lease.beforeDatabaseMark();
@@ -149,6 +177,55 @@ const guardReplaySourceLease = ({
     });
   },
 });
+
+type RetainedEvidenceReplayOptions = Pick<
+  BackgroundReplayRunnerOptions,
+  "ingestionDb" | "assertSlot" | "getLease" | "store" | "log"
+> &
+  ForwardedReplaySignal;
+
+const createRetainedEvidenceReplay =
+  ({
+    ingestionDb,
+    signal,
+    assertSlot,
+    getLease,
+    store,
+    log,
+  }: RetainedEvidenceReplayOptions): NonNullable<
+    BackgroundReplayDependencies["replayFailureEvidence"]
+  > =>
+  async (source, claim) =>
+    await runRetainedFailureEvidence(
+      { source, claim, ...(signal === undefined ? {} : { signal }) },
+      {
+        read: async (reserved) =>
+          await readReservedFailureEvidence(ingestionDb, reserved),
+        apply: async ({ input, observedAt, claim: reserved }) =>
+          await processDecision({
+            input,
+            sourceId: reserved.sourceId,
+            scopedDb: ingestionDb,
+            observedAt,
+            observationOrder: reserved.observationOrder,
+            recordIdentity: reserved.recordIdentity,
+            refresh: DECISION_REFRESH.ALWAYS,
+            retainedEvidenceClaim: reserved,
+            ...(signal === undefined
+              ? {}
+              : { signal, s3Policy: { mode: "replay-strict", signal } }),
+          }),
+        settle: store.settleFailureEvidence,
+        fence: async (selected) =>
+          await fenceReplayCompletion({
+            signal,
+            assertSlot,
+            getLease,
+            source: selected,
+          }),
+        log,
+      },
+    );
 
 /** Every successful real parse reaches the canonical provenance writer in apply mode. */
 export const createBackgroundReplayRunner = ({
@@ -208,11 +285,7 @@ export const createBackgroundReplayRunner = ({
         reports.set(reportKey(batch), report);
         return replaySingleRowReport(report);
       }
-      if (
-        row.rawKey !== expectedRawS3Key ||
-        (row.parserVersion !== null &&
-          row.parserVersion > batch.targetParserVersion)
-      ) {
+      if (supersededReplayInput(row, batch)) {
         const report: ReplayRowReport = {
           id: batch.decisionId,
           caseNumber: "",
@@ -300,6 +373,14 @@ export const createBackgroundReplayRunner = ({
       }
       return replayed.report;
     },
+    replayFailureEvidence: createRetainedEvidenceReplay({
+      ingestionDb,
+      signal,
+      assertSlot,
+      getLease,
+      store,
+      log,
+    }),
     completeBatch: async (batch, completion) => {
       const rowReport = reports.get(reportKey(batch));
       if (!rowReport) {
@@ -337,7 +418,7 @@ export const createBackgroundReplayRunner = ({
     },
   } satisfies Pick<
     BackgroundReplayDependencies,
-    "replay" | "completeBatch" | "recordFailure"
+    "replay" | "replayFailureEvidence" | "completeBatch" | "recordFailure"
   >;
   return runner;
 };

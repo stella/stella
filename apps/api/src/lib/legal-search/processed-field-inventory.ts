@@ -181,6 +181,14 @@ const AT_RIS_PARAGRAPH_NUMBERS = skippedField(
  * Evidence paths are relative to `apps/api`.
  */
 export const PROCESSED_FIELD_INVENTORY = {
+  [ADAPTER_KEYS.COE_ECHR]: {
+    "court-paragraph-numbers": providedField(
+      "The publisher supplies paragraph numbers as Word fields and numbering",
+      recordedEvidence(
+        "src/handlers/case-law/ingestion/adapters/__fixtures__/coe-echr/zubac-verified.docx",
+      ),
+    ),
+  },
   [ADAPTER_KEYS.CZ_REGIONAL]: {
     "court-paragraph-numbers": providedField(
       PARAGRAPH_NUMBERS_FROM_TEXT,
@@ -470,6 +478,7 @@ export type CourtParagraphReader =
 
 /** Every source's paragraph-number reader. A source added without one does not compile. */
 export const COURT_PARAGRAPH_NUMBERING_CONVENTIONS = {
+  [ADAPTER_KEYS.COE_ECHR]: COURT_PARAGRAPH_READERS.PUBLISHER_STRUCTURE,
   [ADAPTER_KEYS.CZ_REGIONAL]: COURT_PARAGRAPH_READERS.LEADING_MARKER,
   [ADAPTER_KEYS.CZ_NS]: COURT_PARAGRAPH_READERS.LEADING_MARKER,
   [ADAPTER_KEYS.CZ_NSS]: COURT_PARAGRAPH_READERS.LEADING_MARKER,

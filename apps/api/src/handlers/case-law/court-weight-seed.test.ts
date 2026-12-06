@@ -132,7 +132,12 @@ describe("court weight seed", () => {
     );
   });
 
-  test("every jurisdiction declares a constitutional and a supreme rank", () => {
+  test("the Council of Europe declares no court weights or seed statements", () => {
+    expect(seededCourtWeightEntries("COE")).toEqual([]);
+    expect(courtWeightJurisdictionSeedSql("COE")).toBe("");
+  });
+
+  test("the weighted jurisdictions declare their court ranks", () => {
     const map = courtWeightMapFromSeed();
     expect([...map.keys()].toSorted()).toEqual([
       "AUT",

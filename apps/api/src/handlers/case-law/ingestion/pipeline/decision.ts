@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  isReadRefusal,
+  isStoredReadUnavailable,
+  READ_OUTCOME_METADATA_KEY,
+} from "@stll/case-law-ingestion-core/read-outcome";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CITATION_ARRIVAL_DRAIN_OWNER,
@@ -41,7 +48,6 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   FAILURE_EVIDENCE_RETENTION,
-  INGESTION_PARK_KIND,
   IngestionFailureEvidenceError,
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
@@ -90,6 +96,7 @@ import { detached } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DecisionCourtUnrecognizedError } from "@/api/lib/case-law/decision-court-identity";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
@@ -522,7 +529,7 @@ const prepareAttemptObservation = (
     supplements: composedSupplements,
     metadataUrlSchema,
   });
-  const shape = classifyObservation({ result, existing });
+  const shape = classifyObservation({ result, existing, refresh });
   return {
     observation,
     composedSupplements,
@@ -606,6 +613,7 @@ const runDecisionAttempt = async (
     signal,
     s3Policy,
     rawUploadAdmission,
+    retainedEvidenceClaim,
   }: ProcessDecisionAttemptOptions,
   incomingObservation: ObservedDecision,
 ): Promise<Result<AttemptStep, unknown>> => {
@@ -721,6 +729,7 @@ const runDecisionAttempt = async (
         } as const);
       }
       const write: DecisionRowWrite = {
+        retainedEvidenceClaim,
         ownCollectionPart:
           ownPart.value.type === "stored" ? ownPart.value.part : undefined,
         heldDecisionCheck:
@@ -737,6 +746,7 @@ const runDecisionAttempt = async (
         persistedSourceDocumentId: identity.persistedSourceDocumentId,
         ecliIdentity: identity.ecliIdentity,
         persistedDecisionDate: prepared.observation.persistedDecisionDate,
+        unreadDetailIdentities: prepared.observation.sourceIdentityCandidates,
         ...prepared.datePolicyWrite,
         storageIdentity: prepared.observation.storageIdentity,
         sourceId,
@@ -835,6 +845,43 @@ const parkForeignOwnedObservation = async (
   return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
 };
 
+const unstatedUnreadCourt = (input: ProcessDecisionAttemptOptions["input"]) => {
+  const outcome = input.metadata[READ_OUTCOME_METADATA_KEY];
+  return input.sourceDocumentId !== undefined &&
+    input.isListingOnly === true &&
+    input.court.trim() === "" &&
+    (isStoredReadUnavailable(outcome) || isReadRefusal(outcome))
+    ? outcome.scope
+    : undefined;
+};
+
+const UNREAD_COURT_PARK = {
+  errorType: INGESTION_PARK_KIND.UNREAD_DETAIL,
+  errorMessage: "Listed decision detail is unread",
+};
+
+const parkUnstatedCourt = async (
+  options: ProcessDecisionAttemptOptions,
+  diagnostic: { errorType: string; errorMessage: string },
+) => {
+  const parked = await options.scopedDb(
+    async (tx) =>
+      await parkIngestionFailureTx(tx, {
+        sourceId: options.sourceId,
+        input: options.input,
+        observation: {
+          order: options.observationOrder,
+          observedAt: options.observedAt,
+        },
+        ...diagnostic,
+        ...(options.recordIdentity === undefined
+          ? {}
+          : { recordIdentity: options.recordIdentity }),
+      }),
+  );
+  return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
+};
+
 /**
  * Insert a single decision and its citations into the database.
  * Skips duplicates based on sourceHash.
@@ -846,29 +893,28 @@ const processDecisionAttempt = async (
   options: ProcessDecisionAttemptOptions,
 ): Promise<Result<ProcessResult, unknown>> => {
   options.signal?.throwIfAborted();
+  const unreadCourt = unstatedUnreadCourt(options.input);
+  if (
+    options.inputProvenance.type === "observation" &&
+    options.adapterKey === ADAPTER_KEYS.EU_ECJ &&
+    unreadCourt === "part"
+  ) {
+    return await parkUnstatedCourt(options, UNREAD_COURT_PARK);
+  }
   const observed = observeDecision(options);
   if (observed.isErr()) {
+    const error = observed.error;
     if (
+      options.retainedEvidenceClaim === undefined &&
       options.inputProvenance.type === "observation" &&
-      observed.error instanceof DecisionCourtUnrecognizedError
+      error instanceof DecisionCourtUnrecognizedError
     ) {
-      const parked = await options.scopedDb(
-        async (tx) =>
-          await parkIngestionFailureTx(tx, {
-            sourceId: options.sourceId,
-            input: options.input,
-            observation: {
-              order: options.observationOrder,
-              observedAt: options.observedAt,
-            },
-            errorType: observed.error._tag,
-            errorMessage: observed.error.message,
-            ...(options.recordIdentity === undefined
-              ? {}
-              : { recordIdentity: options.recordIdentity }),
-          }),
+      return await parkUnstatedCourt(
+        options,
+        unreadCourt === "document"
+          ? UNREAD_COURT_PARK
+          : { errorType: error._tag, errorMessage: error.message },
       );
-      return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
     }
     return observed;
   }
@@ -890,8 +936,9 @@ const processDecisionAttempt = async (
       return Result.ok(step);
     case FOREIGN_OWNER:
       if (
+        options.retainedEvidenceClaim === undefined &&
         foreignOwnerSettlement(options.inputProvenance) ===
-        FOREIGN_OWNER_SETTLEMENT.PARK
+          FOREIGN_OWNER_SETTLEMENT.PARK
       ) {
         return await parkForeignOwnedObservation(options, step);
       }

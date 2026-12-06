@@ -43,6 +43,10 @@ import {
   sanitizeFilename,
 } from "@/api/lib/sanitize-filename";
 import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
+import {
+  libraryUseOperationKey,
+  recordLibraryUses,
+} from "@/api/lib/templates/library-usage/record";
 import { recordTemplateFill } from "@/api/lib/templates/record-use";
 import { containsNull } from "@/api/lib/templates/template-data";
 import {
@@ -377,6 +381,19 @@ const fillTemplateToWorkspace = createSafeHandler(
               format: "docx",
               diagnostics,
               recordAuditEvent,
+            });
+            // The stored document names the operation: a replay of this
+            // bookkeeping counts it once.
+            await recordLibraryUses({
+              tx,
+              organizationId,
+              userId: user.id,
+              uses: [
+                {
+                  item: { kind: "template", id: templateId },
+                  operationKey: libraryUseOperationKey("entity", entityId),
+                },
+              ],
             });
           }),
         catch: (cause) =>

@@ -72,6 +72,7 @@ import type { SourceRecordPaths } from "@/api/lib/legal-search/source-record-fie
 import { isRecord } from "@/api/lib/type-guards";
 import {
   CASE_LAW_CONFORMANCE_FIXTURES,
+  coeEchrPlaceholderFixture,
   plCourtsFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import {
@@ -252,6 +253,13 @@ const metadataDisplayTextCensus = (
   return { texts, unclassified };
 };
 
+const additionalFieldFixtures = (key: SourceRegistrationKey) => {
+  if (key === ADAPTER_KEYS.CZ_NSS) {
+    return [nssRecoveryFixture];
+  }
+  return key === ADAPTER_KEYS.COE_ECHR ? [coeEchrPlaceholderFixture] : [];
+};
+
 // ── Invariants ───────────────────────────────────────────
 
 describe("every adapter accounts for the fields its source states", () => {
@@ -260,8 +268,7 @@ describe("every adapter accounts for the fields its source states", () => {
 
     test(`${key}: every field its source states is stored or excluded`, async () => {
       const { sourceFields } = adapterFor(key);
-      const fixtures =
-        key === ADAPTER_KEYS.CZ_NSS ? [fixture, nssRecoveryFixture] : [fixture];
+      const fixtures = [fixture, ...additionalFieldFixtures(key)];
       const observed = new Set<string>();
       for (const buildFixture of fixtures) {
         const evidence = buildFixture();
@@ -465,10 +472,10 @@ describe("the display-text census classifies exactly the metadata adapters emit"
     const emitted = new Set<string>();
     for (const key of DECLARED_ADAPTER_KEYS) {
       // Fixtures stub the global fetch, so they build one at a time.
-      const fixtures =
-        key === ADAPTER_KEYS.CZ_NSS
-          ? [CASE_LAW_CONFORMANCE_FIXTURES[key], nssRecoveryFixture]
-          : [CASE_LAW_CONFORMANCE_FIXTURES[key]];
+      const fixtures = [
+        CASE_LAW_CONFORMANCE_FIXTURES[key],
+        ...additionalFieldFixtures(key),
+      ];
       for (const fixture of fixtures) {
         const decision = await fixture().buildDecision();
         testFetchState.restore();

@@ -121,6 +121,8 @@ export const measureScheduledTaskReplay = async ({
           dueAt: DueSlot.of({ nextRunAt: now, lockedAt: now }),
           logger,
           runId: createSafeId<"schedulerJobRun">(),
+          // A continuation is a later run's work, measured as its own run.
+          scheduleContinuation: () => undefined,
           signal: new AbortController().signal,
         }),
       );

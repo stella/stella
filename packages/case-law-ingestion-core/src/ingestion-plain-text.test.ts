@@ -27,6 +27,21 @@ const rawDecision = {
 };
 
 describe("publisher labels cross one structural text boundary", () => {
+  test("a rendered body containing C0 controls stays in typed quarantine", () => {
+    const raw = {
+      ...rawDecision,
+      fulltext: "Published\u0003body",
+      sourceRaw: "exact raw publisher response",
+    };
+    const rejected = plainTextIngestionResult(raw);
+    expect(rejected.plainTextOutcome.type).toBe("item_build_failed");
+    if (rejected.plainTextOutcome.type === "item_build_failed") {
+      expect(rejected.plainTextOutcome.error.reason).toBe("control-character");
+    }
+    expect(rejected.fulltext).toBeUndefined();
+    expect(rejected.sourceRaw).toBe(raw.sourceRaw);
+  });
+
   test("all label and nested metadata transformations are a fixed point", () => {
     const result = plainTextIngestionResult(rawDecision);
     expect(result.caseNumber === "A 1").toBe(true);

@@ -663,6 +663,8 @@
     "openSource": "Otevřít originál",
     "retry": "Zkusit znovu",
     "share": "Sdílet",
+    "textPending": "Text rozhodnutí se stále načítá",
+    "textReadFailed": "Text rozhodnutí se nepodařilo načíst",
     "textUnavailable": "K tomuto rozhodnutí není k dispozici text",
     "title": "Judikatura"
   },

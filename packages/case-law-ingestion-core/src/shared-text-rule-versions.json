@@ -1,0 +1,215 @@
+{
+  "rtf-residue": {
+    "baseline": 1,
+    "version": 2,
+    "sources": [
+      {
+        "path": "packages/case-law-ingestion-core/src/plain-text.ts",
+        "regions": [
+          {
+            "after": "const TAG =",
+            "until": "const MARKUP_SECTION ="
+          },
+          {
+            "from": "  if (containsRtfResidueEvidence(text)) {",
+            "until": "  return Result.ok(v.parse(plainTextSchema, text));"
+          },
+          {
+            "after": "  for (;;) {",
+            "until": "    const encoded = text;"
+          },
+          {
+            "from": "    if (decoded.value !== encoded) {",
+            "until": "    const normalized = decoded.value"
+          }
+        ],
+        "imports": [
+          {
+            "specifier": "@stll/case-law-parsers/rtf-reader",
+            "names": ["containsRtfResidueEvidence"]
+          },
+          {
+            "specifier": "./plain-text-controls",
+            "names": [
+              "containsPlainTextControlCharacter",
+              "PLAIN_TEXT_CONTROL_CHARACTER_REASON"
+            ]
+          }
+        ]
+      },
+      {
+        "path": "packages/case-law-parsers/src/courtlistener/markup-residue.ts",
+        "regions": [
+          {
+            "from": "  for (const { index, matched }",
+            "until": "  const entities ="
+          }
+        ],
+        "imports": [
+          {
+            "specifier": "@stll/case-law-parsers/rtf-reader",
+            "names": ["rtfControlResidueMatchesIn", "rtfResidueEvidenceIn"]
+          }
+        ]
+      },
+      {
+        "path": "packages/case-law-parsers/src/index.ts",
+        "imports": [
+          {
+            "specifier": "./rtf-reader",
+            "names": [
+              "containsRtfResidueEvidence",
+              "rtfControlResidueMatchesIn",
+              "rtfResidueEvidenceIn"
+            ]
+          }
+        ]
+      },
+      {
+        "path": "packages/case-law-parsers/src/markup-residue.ts",
+        "regions": [
+          {
+            "from": "  \"rtf-control\": {",
+            "until": "  \"html-tag\": {"
+          }
+        ],
+        "imports": [
+          {
+            "specifier": "./rtf-reader",
+            "names": [
+              "RTF_RESIDUE_SQL_CANDIDATE_PATTERN",
+              "rtfResidueEvidenceIn"
+            ]
+          }
+        ]
+      },
+      {
+        "path": "packages/case-law-parsers/src/rtf-control-vocabulary.ts"
+      },
+      {
+        "path": "packages/case-law-parsers/src/rtf-reader.ts",
+        "regions": [
+          {
+            "from": "const asciiOf =",
+            "until": "const DELIMITER_OMITTED_WORDS =",
+            "independentParserVersion": true
+          },
+          {
+            "from": "const KNOWN_RTF_CONTROLS ="
+          }
+        ]
+      },
+      {
+        "path": "packages/case-law-ingestion-core/src/plain-text-controls.ts"
+      },
+      {
+        "path": "packages/case-law-ingestion-core/src/ingestion-types.ts",
+        "regions": [
+          {
+            "from": "    yield* validatePlainTextControls(raw.fulltext);",
+            "until": "    const sharedTextRuleEvidence = sharedRuleEvidenceBeforeProjection(raw);"
+          },
+          {
+            "from": "      raw.documentAst,",
+            "until": "      ...ownedText,"
+          }
+        ],
+        "imports": [
+          {
+            "specifier": "./plain-text",
+            "names": ["validatePlainTextControls"]
+          }
+        ]
+      }
+    ],
+    "replay": [
+      {
+        "type": "baseline",
+        "version": 1,
+        "sources": [
+          "at-asylgh",
+          "at-bks",
+          "at-bvwg",
+          "at-courts",
+          "at-findok",
+          "at-lvwg",
+          "at-ubas",
+          "at-umse",
+          "at-uvs",
+          "at-verg",
+          "at-vfgh",
+          "at-vwgh",
+          "br-tjdft",
+          "br-tst",
+          "coe-echr",
+          "cz-isir",
+          "cz-ns",
+          "cz-ns-sbirka",
+          "cz-nss",
+          "cz-regional",
+          "cz-uohs",
+          "cz-us",
+          "eu-ecj",
+          "hu-bhgy",
+          "pl-courts",
+          "pl-kio",
+          "pl-kis",
+          "pl-ncourt",
+          "pl-nsa",
+          "pl-sn",
+          "pl-tk",
+          "pl-uodo",
+          "pl-uokik",
+          "sk-courts",
+          "sk-us",
+          "uk-fcl",
+          "us-courtlistener"
+        ]
+      },
+      {
+        "type": "pending-enrolment-wave",
+        "version": 2,
+        "sources": [
+          "at-asylgh",
+          "at-bks",
+          "at-bvwg",
+          "at-courts",
+          "at-findok",
+          "at-lvwg",
+          "at-ubas",
+          "at-umse",
+          "at-uvs",
+          "at-verg",
+          "at-vfgh",
+          "at-vwgh",
+          "br-tjdft",
+          "br-tst",
+          "coe-echr",
+          "cz-isir",
+          "cz-ns",
+          "cz-ns-sbirka",
+          "cz-nss",
+          "cz-regional",
+          "cz-uohs",
+          "cz-us",
+          "eu-ecj",
+          "hu-bhgy",
+          "pl-courts",
+          "pl-kio",
+          "pl-kis",
+          "pl-ncourt",
+          "pl-nsa",
+          "pl-sn",
+          "pl-tk",
+          "pl-uodo",
+          "pl-uokik",
+          "sk-courts",
+          "sk-us",
+          "uk-fcl",
+          "us-courtlistener"
+        ],
+        "wave": "shared-plain-text-v2"
+      }
+    ]
+  }
+}

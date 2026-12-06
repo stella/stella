@@ -73,6 +73,10 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import {
+  CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT,
+  type CaseLawIndexGroup,
+} from "@/api/lib/legal-search/case-law-index-groups";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type {
   CorpusIndexClient,
@@ -514,7 +518,11 @@ type RouteGate =
   /** A group the generation was created with: the manifest attests it. */
   | { type: "manifest" }
   /** A registered group: attested only by its enrollment row. */
-  | { type: "enrollment"; indexGroup: string; effectiveDigest: string };
+  | {
+      type: "enrollment";
+      indexGroup: CaseLawIndexGroup;
+      effectiveDigest: string;
+    };
 
 type DeclaredRoute = { indexId: string; gate: RouteGate };
 
@@ -1784,7 +1792,13 @@ export const readCorpusIndexRouteProofsTx = async (
   const rowOf = new Map(
     rows.map((row) => [requiredText(row, "index_id"), row]),
   );
-  const readings = routes.map(
+  const requiredRoutes = routes.filter(
+    ({ gate }) =>
+      gate.type === "manifest" ||
+      !CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT.includes(gate.indexGroup) ||
+      enrolled.has(gate.indexGroup),
+  );
+  const readings = requiredRoutes.map(
     ({ indexId, gate }): CorpusIndexRouteProofReading => {
       const row = rowOf.get(indexId);
       const pass = row === undefined ? null : passOf(row);

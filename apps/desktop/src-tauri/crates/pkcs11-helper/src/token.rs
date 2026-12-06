@@ -516,6 +516,10 @@ mod tests {
   /// --ignored`
   #[test]
   #[ignore = "needs SoftHSM2; see the doc comment"]
+  #[expect(
+    clippy::disallowed_types,
+    reason = "external-protocol: verifies the RSA and ECDSA signatures a PKCS #11 token makes for its certificate"
+  )]
   fn signs_with_a_softhsm_token() {
     use cryptoki::object::CertificateType;
     use ring::signature::{

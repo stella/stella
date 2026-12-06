@@ -24,6 +24,11 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { READ_OUTCOME_METADATA_KEY } from "@stll/case-law-ingestion-core/read-outcome";
+import {
+  RTF_RESIDUE_RULE_ID,
+  SHARED_TEXT_RULE_CURRENT_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
@@ -66,6 +71,10 @@ import {
   readCorpusText,
 } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import {
+  RAW_SOURCE_FAMILY,
+  rawSourcePayloadKey,
+} from "@/api/lib/legal-search/raw-source-storage";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
@@ -182,6 +191,7 @@ const stubAdapter = (reparse: Reparse): SourceAdapter => ({
     throw new Error("a replay must never fetch from the publisher");
   },
   reconciliation: {
+    heldRequiresDetail: false,
     revisionOf: (payload) => payload,
     firstSlice: "1970-01-01",
     sliceOf: () => "1970-01-01",
@@ -416,6 +426,7 @@ const NOT_DESCRIBED_COLUMNS = {
   sourceRaw: true,
   sourceRawS3Key: true,
   sourceRawContentType: true,
+  sourceRawPartPresence: false,
   sourceUrl: false,
   documentUrl: false,
   sourceDocumentId: false,
@@ -435,6 +446,9 @@ const NOT_DESCRIBED_COLUMNS = {
   parsedSourceHashVersion: true,
   parsedSourceRawS3Key: true,
   parsedInputState: true,
+  sharedTextRuleEpoch: true,
+  sharedTextRuleVersions: true,
+  sharedTextRuleEvidence: true,
   sourceObservedAt: true,
   sourceObservationOrder: true,
   sourceObservationHash: true,
@@ -874,6 +888,46 @@ describe("a dry run's preview equals what the write then changes", () => {
       ).toBe(true);
     });
   }
+
+  test("a successful replay records shared rule proof separately from the preview", async () => {
+    const seeded = await seedRow({ settle: null });
+    const rawKey = rawSourcePayloadKey({
+      owner: {
+        family: RAW_SOURCE_FAMILY.CASE_LAW,
+        sourceId: seeded.sourceId,
+        documentId: seeded.id,
+      },
+      data: STORED_PAYLOAD,
+    });
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key: rawKey })
+      .where(eq(caseLawDecisions.id, seeded.id));
+    const evidence = { [RTF_RESIDUE_RULE_ID]: "present" } as const;
+    const {
+      previewed: report,
+      written,
+      before,
+      after,
+    } = await previewThenWrite(seeded, {
+      fulltext: "Alpha.",
+      sections: [{ index: 0, type: "unknown", title: null, text: "Alpha." }],
+      documentAst: SHORTER_AST,
+      sharedTextRuleEvidence: evidence,
+    });
+    expect(written.outcome).toBe(REPLAY_ROW_OUTCOME.APPLIED);
+    expect(before.row.sharedTextRuleVersions).toBeNull();
+    expect(before.row.sharedTextRuleEvidence).toBeNull();
+    expect(after.row.parsedSourceRawS3Key).toBe(rawKey);
+    expect(after.row.sharedTextRuleEpoch).toBe(SHARED_TEXT_RULE_CURRENT_EPOCH);
+    expect(after.row.sharedTextRuleVersions).toEqual(
+      SHARED_TEXT_RULE_CURRENT_VERSIONS,
+    );
+    expect(after.row.sharedTextRuleEvidence).toEqual(evidence);
+    expect(previewed(report).otherColumnsChanged.toSorted()).toEqual(
+      otherColumnsOfDifference(before, after),
+    );
+  });
 
   test("a less detailed observation of a settled row is unchanged, as the write leaves it", async () => {
     const seeded = await seedRow();

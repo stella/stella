@@ -39,6 +39,9 @@ import type {
 } from "@/api/db/online-migration-connection";
 import type {
   caseLawDecisions,
+  caseLawFailureEvidenceRetryRecords,
+  caseLawIngestionFailureEvidence,
+  caseLawReconciliationItems,
   InvoiceStatus,
   legislationSources,
 } from "@/api/db/schema";
@@ -612,17 +615,24 @@ export const withAggregateTransaction = async <Tx extends object, T>(
   });
 };
 
+type SkipLockedBatchClaim<Row> = {
+  limit: (limit: number) => {
+    for: (mode: RowLockMode, config: LockConfig) => PromiseLike<Row[]>;
+  };
+};
+
 type SkipLockedBatchOptions<Tx extends object, Row, T> = {
   database: {
     transaction: <Value>(run: (tx: Tx) => Promise<Value>) => Promise<Value>;
   };
   limit: number;
+  /** The order the batch claims rows in, ahead of its limit; any order
+   *  when absent. */
+  order?: SQL;
   prepare?: (tx: Tx) => Promise<void>;
-  select: (tx: Tx) => {
+  select: (tx: Tx) => SkipLockedBatchClaim<Row> & {
     toSQL: () => { sql: string };
-    limit: (limit: number) => {
-      for: (mode: RowLockMode, config: LockConfig) => PromiseLike<Row[]>;
-    };
+    orderBy: (order: SQL) => SkipLockedBatchClaim<Row>;
   };
   run: (tx: Tx, rows: Row[]) => T | Promise<T>;
 };
@@ -631,6 +641,7 @@ type SkipLockedBatchOptions<Tx extends object, Row, T> = {
 export const withSkipLockedBatch = async <Tx extends object, Row, T>({
   database,
   limit,
+  order,
   prepare,
   select,
   run,
@@ -649,7 +660,11 @@ export const withSkipLockedBatch = async <Tx extends object, Row, T>({
     // These locks never wait, but holding them while acquiring a blocking
     // aggregate would reintroduce an unordered chain. Keep that path closed.
     history.status = "acquiring";
-    const rows = await query.limit(limit).for("update", { skipLocked: true });
+    const rows = await (
+      order === undefined
+        ? query.limit(limit)
+        : query.orderBy(order).limit(limit)
+    ).for("update", { skipLocked: true });
     const value = await run(tx, rows);
     completeAcquisition(history);
     return value;
@@ -2954,6 +2969,58 @@ export const lockCaseLawDecisionRows = async ({
   `);
 };
 
+/** Lock the lifetime retry record before acquiring any observation tuple. */
+export const lockCaseLawFailureEvidenceRetryBudget = async ({
+  tx,
+  records,
+  key,
+}: {
+  tx: Pick<Transaction, "select">;
+  records: typeof caseLawFailureEvidenceRetryRecords;
+  key: SQL;
+}) => (await tx.select().from(records).where(key).for("update").limit(1)).at(0);
+
+/** Lock the exact retained observation so erasure and replacement serialize with its write. */
+export const lockCaseLawFailureEvidenceClaim = async ({
+  tx,
+  evidence,
+  claim,
+}: {
+  tx: Pick<Transaction, "select">;
+  evidence: typeof caseLawIngestionFailureEvidence;
+  claim: SQL;
+}): Promise<boolean> => {
+  const match = await tx
+    .select({ order: evidence.observationOrder })
+    .from(evidence)
+    .where(claim)
+    .for("update")
+    .limit(1);
+  return match.length !== 0;
+};
+/** Lock the source's decision before completion reads its stored payload. */
+export const lockCaseLawCompletionDecision = async ({
+  tx,
+  decisions,
+  decisionId,
+  sourceId,
+}: {
+  tx: Pick<Transaction, "select">;
+  decisions: typeof caseLawDecisions;
+  decisionId: SafeId<"caseLawDecision">;
+  sourceId: SafeId<"caseLawSource">;
+}) =>
+  (
+    await tx
+      .select()
+      .from(decisions)
+      .where(
+        and(eq(decisions.id, decisionId), eq(decisions.sourceId, sourceId)),
+      )
+      .for("update")
+      .limit(1)
+  ).at(0);
+
 type CaseLawDecisionSnapshotOptions = {
   tx: Pick<Transaction, "select">;
   /** The base table, passed in so this owner names no case-law relation itself. */
@@ -2985,6 +3052,91 @@ export const lockCaseLawDecisionSnapshot = async ({
     .where(eq(decisions.id, decisionId))
     .for("update")
     .limit(1);
+/** Lock the exact retry item before recording its next attempt. */
+export const lockCaseLawReconciliationItem = async ({
+  tx,
+  items,
+  sourceId,
+  identityKey,
+  currentHashPrefix,
+}: {
+  tx: Pick<Transaction, "select">;
+  items: typeof caseLawReconciliationItems;
+  sourceId: SafeId<"caseLawSource">;
+  identityKey: string;
+  currentHashPrefix: string | null;
+}) =>
+  (
+    await tx
+      .select({
+        attempts: items.attempts,
+        status: items.status,
+        slice: items.slice,
+        revivalCount: items.revivalCount,
+        lastError: items.lastError,
+        waitingOnPartHold: items.waitingOnPartHold,
+        payload: sql<unknown>`CASE WHEN ${items.payloadHash} IS NULL OR NOT starts_with(${items.payloadHash}, ${currentHashPrefix}) THEN ${items.payload} ELSE NULL END`,
+        payloadHash: items.payloadHash,
+        listingObservedAt: items.listingObservedAt,
+      })
+      .from(items)
+      .where(
+        and(eq(items.sourceId, sourceId), eq(items.identityKey, identityKey)),
+      )
+      .for("update")
+      .limit(1)
+  ).at(0);
+
+/** Lock one source's tracked listing revisions before comparing or reviving them. */
+export const lockCaseLawReconciliationListings = async ({
+  tx,
+  items,
+  sourceId,
+  incoming,
+  eligibleErrors,
+  currentHashPrefix,
+}: {
+  tx: Pick<Transaction, "select">;
+  items: typeof caseLawReconciliationItems;
+  sourceId: SafeId<"caseLawSource">;
+  incoming: readonly { identityKey: string; payload: unknown }[];
+  eligibleErrors?: readonly string[];
+  currentHashPrefix: string | null;
+}) =>
+  await tx
+    .select({
+      id: items.id,
+      identityKey: items.identityKey,
+      slice: items.slice,
+      status: items.status,
+      attempts: items.attempts,
+      listingObservedAt: items.listingObservedAt,
+      lastError: items.lastError,
+      revivalCount: items.revivalCount,
+      payloadHash: items.payloadHash,
+      rawPayloadChanged: sql<boolean>`${items.payload} IS DISTINCT FROM incoming.payload`,
+      payload: sql<unknown>`CASE WHEN ${items.payloadHash} IS NULL OR NOT starts_with(${items.payloadHash}, ${currentHashPrefix}) THEN ${items.payload} ELSE NULL END`,
+    })
+    .from(items)
+    .innerJoin(
+      sql`jsonb_to_recordset(${JSON.stringify(incoming)}::text::jsonb) AS incoming("identityKey" text, payload jsonb)`,
+      sql`${items.identityKey} = incoming."identityKey"`,
+    )
+    .where(
+      and(
+        eq(items.sourceId, sourceId),
+        eligibleErrors === undefined
+          ? undefined
+          : inArray(items.lastError, eligibleErrors),
+        inArray(
+          items.identityKey,
+          incoming.map(({ identityKey }) => identityKey),
+        ),
+      ),
+    )
+    .for("update", { of: items })
+    .limit(incoming.length);
+
 /** Hold every summary endpoint in one ordered batch before checking revisions. */
 export const lockLegislationVersionRows = async (
   tx: Transaction,

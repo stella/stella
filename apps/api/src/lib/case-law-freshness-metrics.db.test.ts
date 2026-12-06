@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import "@/api/tests/setup-env";
+import { readAdapterActivation } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
   IMPORT_SOURCE_KEYS,
@@ -194,6 +195,101 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await client.close();
+});
+
+// Ordered source-age bindings from the pre-opt-in registry.
+const BASE_SOURCE_AGE_KEYS = [
+  "at-asylgh",
+  "at-bks",
+  "at-bvwg",
+  "at-courts",
+  "at-findok",
+  "at-lvwg",
+  "at-ubas",
+  "at-umse",
+  "at-uvs",
+  "at-verg",
+  "at-vfgh",
+  "at-vwgh",
+  "br-tjdft",
+  "br-tst",
+  "cz-isir",
+  "cz-ns-sbirka",
+  "cz-ns",
+  "cz-nss",
+  "cz-regional",
+  "cz-uohs",
+  "cz-us",
+  "eu-ecj",
+  "hu-bhgy",
+  "pl-courts",
+  "pl-kio",
+  "pl-kis",
+  "pl-ncourt",
+  "pl-nsa",
+  "pl-sn",
+  "pl-tk",
+  "pl-uodo",
+  "pl-uokik",
+  "sk-courts",
+  "sk-us",
+  "uk-fcl",
+] as const;
+
+test("source-age bindings and rows omit inactive opt-in sources and retain legacy disabled keys", async () => {
+  const optInKey = ADAPTER_KEYS.COE_ECHR;
+  await db.insert(caseLawSources).values({
+    adapterKey: optInKey,
+    name: "European Court of Human Rights",
+  });
+  try {
+    const disabledLegacy = { DISABLED_ADAPTERS: ADAPTER_KEYS.PL_TK };
+    const cases = [
+      { env: {}, active: false },
+      { env: disabledLegacy, active: false },
+      { env: { ...disabledLegacy, OPT_IN_ADAPTERS: optInKey }, active: true },
+      {
+        env: { OPT_IN_ADAPTERS: optInKey, DISABLED_ADAPTERS: optInKey },
+        active: false,
+      },
+    ];
+    for (const { env, active } of cases) {
+      const bindings: unknown[][] = [];
+      const observedDb = drizzle({
+        client,
+        logger: {
+          logQuery(query, params) {
+            if (
+              query.includes("last_sync_at") &&
+              query.includes("case_law_sources")
+            ) {
+              bindings.push(params);
+            }
+          },
+        },
+      });
+      const report = await observedDb.transaction(
+        async (tx) =>
+          await readCaseLawFreshnessReportTx(
+            asTestRaw<Transaction>(tx),
+            readAdapterActivation(env),
+          ),
+      );
+      expect(bindings).toEqual([
+        [
+          true,
+          ...(active ? Object.values(ADAPTER_KEYS) : BASE_SOURCE_AGE_KEYS),
+        ],
+      ]);
+      expect(
+        report.sourceAges.map(({ source }) => source).includes(optInKey),
+      ).toBe(active);
+    }
+  } finally {
+    await db
+      .delete(caseLawSources)
+      .where(eq(caseLawSources.adapterKey, optInKey));
+  }
 });
 
 test("an absent identifier checkpoint has no completed-pass age or repair count", async () => {

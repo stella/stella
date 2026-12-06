@@ -17,6 +17,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
@@ -54,7 +55,6 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
   type CaseLawCorpusDependencies,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
-import { INGESTION_PARK_KIND } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import {
@@ -74,6 +74,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
@@ -355,6 +356,48 @@ const resolutionOf = async (
       }),
   );
 };
+
+test("an older shared rule cannot replace content proved by a newer epoch", async () => {
+  const { id: sourceId } = await createSource("shared-rule-fence");
+  const sourceDocumentId = `rule-fence-${sourceId}`;
+  const input = observation({ sourceDocumentId });
+  expect((await store({ sourceId, input, order: HOST_ORDER })).status).toBe(
+    PROCESS_DECISION_STATUS.COMPLETE,
+  );
+  const before = await onlyRow(sourceId);
+  const sourceRawS3Key = "case-law/raw/shared-rule-fence";
+  const newerEpoch = SHARED_TEXT_RULE_CURRENT_EPOCH + 1;
+  await db
+    .update(caseLawDecisions)
+    .set({ sourceRawS3Key, sharedTextRuleEpoch: newerEpoch })
+    .where(eq(caseLawDecisions.id, before.id));
+
+  const olderOutput = observation({
+    sourceDocumentId,
+    text: "Older rule output",
+  });
+  const result = await processStoredDecision(
+    {
+      sourceId,
+      input: { ...olderOutput, rawHash: input.rawHash },
+      decisionId: before.id,
+      sourceRawS3Key,
+      scopedDb,
+      corpus,
+      observedAt: new Date("2026-11-02T11:00:00Z"),
+      observationOrder: BigInt(HOST_ORDER + 1),
+    },
+    async () => sourceContractForAdapter("cz-ns"),
+  );
+  expect(result.unwrap()).toMatchObject({
+    status: PROCESS_DECISION_STATUS.COMPLETE,
+    inserted: false,
+  });
+  const after = await onlyRow(sourceId);
+  expect(after.fulltext).toBe(before.fulltext);
+  expect(after.sourceObservationOrder).toBe(before.sourceObservationOrder);
+  expect(after.sharedTextRuleEpoch).toBe(newerEpoch);
+});
 
 describe("an observation reaching another source's decision", () => {
   test("leaves the decision as its source wrote it and parks the observation", async () => {
@@ -812,12 +855,19 @@ describe("source-declared date observations", () => {
       )
       .returning({ id: caseLawDecisions.id })
       .toSQL();
+    const evidenceQueries: string[] = [];
     const updates: { sql: string; params: unknown[] }[] = [];
     const recorded = drizzle({
       client,
       relations: { ...relations, ...authRelationsPart },
       logger: {
         logQuery(query, params) {
+          if (
+            query.includes("case_law_ingestion_failure_evidence") ||
+            query.includes("pg_advisory_xact_lock")
+          ) {
+            evidenceQueries.push(query);
+          }
           if (query.startsWith("update ")) {
             updates.push({ sql: query, params });
           }
@@ -844,6 +894,9 @@ describe("source-declared date observations", () => {
       searchVectorFailed: false,
     });
     expect(updates).toEqual([{ sql: baseline.sql, params: baseline.params }]);
+    expect(evidenceQueries).toEqual([
+      expect.stringMatching(/^select .*case_law_ingestion_failure_evidence/iu),
+    ]);
   });
 
   const dateContract = async () => sourceContractForAdapter("hu-bhgy");

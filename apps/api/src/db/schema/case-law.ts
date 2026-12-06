@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, getColumns } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
@@ -27,6 +27,12 @@ import {
 import { DECISION_SUPPLEMENT_KINDS } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { PORTRAIT_SOURCES } from "@stll/case-law-ingestion-core/judges-consts";
 import type { JudgeExternalRefs } from "@stll/case-law-ingestion-core/judges-consts";
+import type {
+  SharedTextRuleEvidenceVector,
+  SharedTextRuleId,
+  SharedTextRuleVersionVector,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import type { SourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import {
   DECISION_IDENTIFIER_MAX_LENGTH,
   DECISION_IDENTIFIER_TYPES,
@@ -40,6 +46,11 @@ import {
   INGESTION_PAUSE_REASON,
 } from "@stll/legal-atlas/ingestion-cycle";
 
+import {
+  CASE_LAW_EVIDENCE_RETRY_DUE_INDEX,
+  CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX,
+  CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
+} from "@/api/db/case-law-parsed-input-state";
 import {
   SITEMAP_LANGUAGE_GROUP_INDEX,
   SITEMAP_MONTH_INDEX,
@@ -111,6 +122,13 @@ import {
 } from "@/api/lib/case-law/decision-identifier-claims";
 import { CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX } from "@/api/lib/case-law/decision-type-index";
 import { DOCTRINAL_TREATMENTS } from "@/api/lib/case-law/doctrine";
+import {
+  EVIDENCE_RETRY_CLASS,
+  EVIDENCE_RETRY_CLASSES,
+  EVIDENCE_RETRY_HOLD_REASONS,
+  EVIDENCE_RETRY_STATE,
+  EVIDENCE_RETRY_STATES,
+} from "@/api/lib/case-law/failure-evidence-retry-values";
 import { fallbackDecisionIdentityIndexes } from "@/api/lib/case-law/fallback-decision-identity-index";
 import { INGESTION_FAILURE_IDENTITY_KINDS } from "@/api/lib/case-law/ingestion-failure-identity";
 import { CASE_LAW_PROVISION_SEARCH_INDEX } from "@/api/lib/case-law/provision-search-index";
@@ -710,8 +728,16 @@ const replayPendingIndex = (t: ReplayPendingIndexColumns) =>
     .on(t.sourceId, t.parserVersion, t.parsedInputState, t.id)
     .where(sql`${t.sourceRawS3Key} IS NOT NULL AND ${t.redactedAt} IS NULL`);
 const parsedInputStateTableItems = (
-  t: ReplayPendingIndexColumns & { parsedInputState: SQLWrapper },
-) => [parsedInputStateCheck(t), replayPendingIndex(t)] as const;
+  t: ReplayPendingIndexColumns & { sharedTextRuleEpoch: PgColumn },
+) =>
+  [
+    parsedInputStateCheck(t),
+    replayPendingIndex(t),
+    p
+      .index(CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX.name)
+      .on(t.sourceId, t.sharedTextRuleEpoch, t.id)
+      .where(sql`${t.redactedAt} IS NULL`),
+  ] as const;
 const parsedSourcePendingIndex = (t: ParsedSourceSchemaColumns) =>
   p
     .index("case_law_decisions_parse_pending_idx")
@@ -975,6 +1001,30 @@ const sourceContentChangedIndex = (t: {
     .on(t.sourceId, t.contentChangedAt, t.id)
     .where(isNotNull(t.contentChangedAt));
 
+const partCanaryIndexes = (t: {
+  sourceId: PgColumn;
+  createdAt: PgColumn;
+  id: PgColumn;
+  sourceRawPartPresence: SQLWrapper;
+  fulltext: SQLWrapper;
+  redactedAt: SQLWrapper;
+}) => [
+  p
+    .index("case_law_decisions_notice_canary_idx")
+    .on(t.sourceId, t.createdAt, t.id)
+    .where(sql`${t.sourceRawPartPresence} ->> 'notice' = 'present'`),
+  p
+    .index("case_law_decisions_formex_canary_idx")
+    .on(t.sourceId, t.createdAt, t.id)
+    .where(sql`${t.sourceRawPartPresence} ->> 'formex' = 'present'`),
+  p
+    .index("case_law_decisions_unknown_canary_idx")
+    .on(t.sourceId, t.createdAt, t.id)
+    .where(
+      sql`${isNull(t.sourceRawPartPresence)} AND ${isNotNull(t.fulltext)} AND ${isNull(t.redactedAt)}`,
+    ),
+];
+
 export const caseLawDecisions = p.pgTable(
   "case_law_decisions",
   {
@@ -1060,6 +1110,18 @@ export const caseLawDecisions = p.pgTable(
      * ASTs are re-parsed lazily from sourceRaw in S3.
      */
     parserVersion: p.smallint("parser_version").default(0),
+    /** Legacy rows inherit the baseline epoch without a data backfill. */
+    sharedTextRuleEpoch: p
+      .integer("shared_text_rule_epoch")
+      .default(0)
+      .notNull(),
+    sharedTextRuleVersions: p
+      .jsonb("shared_text_rule_versions")
+      .$type<SharedTextRuleVersionVector>(),
+    /** Missing coverage is never proof that a rule could not change output. */
+    sharedTextRuleEvidence: p
+      .jsonb("shared_text_rule_evidence")
+      .$type<SharedTextRuleEvidenceVector>(),
     /** Version of the header/holding appeal extraction last completed; null means unexamined. */
     reviewExtractionVersion: p.smallint("review_extraction_version"),
     /**
@@ -1072,6 +1134,10 @@ export const caseLawDecisions = p.pgTable(
       length: 512,
     }),
     sourceRawContentType: p.varchar("source_raw_content_type", { length: 128 }),
+    /** Presence of the retained source parts. Null means the artifact has not been examined. */
+    sourceRawPartPresence: jsonb(
+      "source_raw_part_presence",
+    ).$type<SourceRawPartPresence>(),
     sourceUrl: p.varchar("source_url", { length: 2048 }),
     documentUrl: p.varchar("document_url", { length: 2048 }),
     /**
@@ -1383,6 +1449,7 @@ export const caseLawDecisions = p.pgTable(
     p
       .index("case_law_decisions_source_generation_cursor_idx")
       .on(t.sourceId, t.createdAt, t.id),
+    ...partCanaryIndexes(t),
     p.index("case_law_decisions_source_id_page_idx").on(t.sourceId, t.id),
     sourceWithheldIndex(t),
     sourceContentChangedIndex(t),
@@ -1566,12 +1633,21 @@ export const caseLawDecisions = p.pgTable(
   ],
 );
 
+// Keep ingestion-only state out of the decision read views.
+const {
+  sourceRawPartPresence: _partPresence,
+  sharedTextRuleEpoch: _sharedTextRuleEpoch,
+  sharedTextRuleVersions: _sharedTextRuleVersions,
+  sharedTextRuleEvidence: _sharedTextRuleEvidence,
+  ...caseLawDecisionReadColumns
+} = getColumns(caseLawDecisions);
+
 /** Published decisions, with columns and types derived from the base table. */
 export const publishedCaseLawDecisions = p
   .pgView("case_law_published_decisions")
   .as((qb) =>
     qb
-      .select()
+      .select(caseLawDecisionReadColumns)
       .from(caseLawDecisions)
       .where(publishedCaseLawDecisionFor(caseLawDecisions)),
   );
@@ -1581,7 +1657,7 @@ export const unredactedCaseLawDecisions = p
   .pgView("case_law_unredacted_decisions")
   .as((qb) =>
     qb
-      .select()
+      .select(caseLawDecisionReadColumns)
       .from(caseLawDecisions)
       .where(unredactedCaseLawDecisionFor(caseLawDecisions)),
   );
@@ -2748,6 +2824,7 @@ export const caseLawReconciliationItems = p.pgTable(
       .notNull(),
     attempts: p.integer().default(0).notNull(),
     nextAttemptAt: timestamptz("next_attempt_at"),
+    waitingOnPartHold: p.text("waiting_on_part_hold"),
     /** Error tags only; a raw message may carry more than an operator asked for. */
     lastError: p.text("last_error"),
     firstSeenAt: timestamptz("first_seen_at").defaultNow().notNull(),
@@ -5231,6 +5308,33 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
     /** Versioned JSON text with explicit base64 binary fields; retained verbatim. */
     payload: p.text().notNull(),
     errorType: p.varchar("error_type", { length: 128 }).notNull(),
+    refusedTextRule: p
+      .varchar("refused_text_rule", { length: 64 })
+      .$type<SharedTextRuleId>(),
+    refusedTextRuleVersion: p.integer("refused_text_rule_version"),
+    /** Legacy evidence remains unclassified until a typed failure identifies it. */
+    retryClass: p
+      .text("retry_class", { enum: EVIDENCE_RETRY_CLASSES })
+      .default(EVIDENCE_RETRY_CLASS.UNCLASSIFIED)
+      .notNull(),
+    retryState: p
+      .text("retry_state", { enum: EVIDENCE_RETRY_STATES })
+      .default(EVIDENCE_RETRY_STATE.PENDING)
+      .notNull(),
+    /** Attempts spent within the current admission. */
+    retryAttempts: p.integer("retry_attempts").default(0).notNull(),
+    /** Additional admissions spent on this logical retry. */
+    retryReadmissions: p.integer("retry_readmissions").default(0).notNull(),
+    /** Earliest eligible claim or recovery time for a deferred retry. */
+    retryAt: timestamptz("retry_at"),
+    /** Target or settled version of a rule-triggered retry. */
+    retryRuleVersion: p.integer("retry_rule_version"),
+    /** Observation order pinned by the active claim. */
+    retryClaimOrder: p.bigint("retry_claim_order", { mode: "bigint" }),
+    legacyRefusalCheckedAt: timestamptz("legacy_refusal_checked_at"),
+    retryHoldReason: p.text("retry_hold_reason", {
+      enum: EVIDENCE_RETRY_HOLD_REASONS,
+    }),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
   },
   (t) => [
@@ -5255,6 +5359,77 @@ export const caseLawIngestionFailureEvidence = p.pgTable(
     p
       .index("case_law_ingestion_failure_evidence_document_idx")
       .on(t.sourceId, t.sourceDocumentId),
+    p
+      .index(CASE_LAW_EVIDENCE_RETRY_DUE_INDEX.name)
+      .on(
+        t.sourceId,
+        t.retryClass,
+        t.retryState,
+        t.retryAt.asc().nullsFirst(),
+        t.observationOrder,
+      ),
+    p
+      .index(CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX.name)
+      .on(t.sourceId, t.recordIdentity, t.payloadHash, t.errorType)
+      .where(
+        sql`${t.legacyRefusalCheckedAt} IS NULL AND ${t.refusedTextRule} IS NULL AND ${t.retryClass} = 'unclassified'`,
+      ),
+    p.check(
+      "case_law_failure_evidence_retry_values_check",
+      sql`${t.retryClass} IN (${sql.join(
+        EVIDENCE_RETRY_CLASSES.map((value) => sql.raw(`'${value}'`)),
+        sql`, `,
+      )}) AND ${t.retryState} IN (${sql.join(
+        EVIDENCE_RETRY_STATES.map((value) => sql.raw(`'${value}'`)),
+        sql`, `,
+      )}) AND ${t.retryHoldReason} IN (${sql.join(
+        EVIDENCE_RETRY_HOLD_REASONS.map((value) => sql.raw(`'${value}'`)),
+        sql`, `,
+      )}) AND ${t.retryAttempts} >= 0 AND ${t.retryReadmissions} >= 0`,
+    ),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
+const EVIDENCE_RETRY_RECORD_HOLD_REASONS = ["exhausted", "withdrawn"] as const;
+
+/** Lifetime retry accounting, retained without publisher identifiers or inputs. */
+export const caseLawFailureEvidenceRetryRecords = p.pgTable(
+  "case_law_failure_evidence_retry_records",
+  {
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    recordKey: p.varchar("record_key", { length: 64 }).notNull(),
+    observationOrder: p
+      .bigint("observation_order", { mode: "bigint" })
+      .notNull(),
+    payloadHash: p.varchar("payload_hash", { length: 64 }),
+    totalAttempts: p.integer("total_attempts").default(0).notNull(),
+    payloadResets: p.integer("payload_resets").default(0).notNull(),
+    holdReason: p.text("hold_reason", {
+      enum: EVIDENCE_RETRY_RECORD_HOLD_REASONS,
+    }),
+  },
+  (t) => [
+    p.primaryKey({
+      columns: [t.sourceId, t.recordKey],
+      name: "case_law_failure_evidence_retry_records_pkey",
+    }),
+    p
+      .foreignKey({
+        columns: [t.sourceId],
+        foreignColumns: [caseLawSources.id],
+        name: "case_law_failure_evidence_retry_records_source_fk",
+      })
+      .onDelete("cascade"),
+    p.check(
+      "case_law_failure_evidence_retry_records_values_check",
+      sql`${t.totalAttempts} >= 0 AND ${t.payloadResets} BETWEEN 0 AND 1 AND (${t.holdReason} IS NULL OR ${t.holdReason} IN (${sql.join(
+        EVIDENCE_RETRY_RECORD_HOLD_REASONS.map((value) =>
+          sql.raw(`'${value}'`),
+        ),
+        sql`, `,
+      )})) AND (${t.payloadHash} IS NULL) = (${t.holdReason} IS NOT DISTINCT FROM 'withdrawn')`,
+    ),
     ...caseLawIngestionOnlyPolicies(),
   ],
 );

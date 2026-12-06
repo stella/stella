@@ -84,6 +84,10 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_decisions.extraction_warnings",
   "case_law_decisions.analysis",
   "case_law_decisions.metadata",
+  "case_law_decisions.shared_text_rule_versions",
+  "case_law_decisions.shared_text_rule_evidence",
+  // Source raw part presence stores only typed flags and skip reasons.
+  "case_law_decisions.source_raw_part_presence",
   // A publisher's typed metadata of a public decision and the identifiers it
   // declares on it; no member ids.
   "case_law_held_decision_attachments.declared_identifiers",
@@ -565,6 +569,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained billing records; current membership gates time APIs and timers are closed by offboarding.",
   "time_timers.user_id":
     "Retained billing records; current membership gates time APIs and timers are closed by offboarding.",
+  "library_usage_events.user_id":
+    "Insert-only use history of an organization's library item, counted for the organization and never readable through the API; it grants no membership and is purged after the 90-day window, and account deletion erases it.",
   "usage_allocations.allocated_by_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "usage_events.user_id":

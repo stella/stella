@@ -17,6 +17,7 @@ import {
   describe,
   expect,
   mock,
+  setSystemTime,
   spyOn,
   test,
 } from "bun:test";
@@ -1972,6 +1973,50 @@ describe("a failed publisher read is never built", () => {
         type: "probe-failed",
         errorTag: COUNT_FAULT_TAG[fault],
       });
+    },
+  );
+
+  test.each(["complete", "refused"] as const)(
+    "sequences annual count probes when the walk is %s",
+    async (walk) => {
+      setSystemTime(new Date("2023-06-01T12:00:00Z"));
+      const years: string[] = [];
+      try {
+        testFetchState.set(
+          asFetchMock(async (input: string | URL | Request) => {
+            const url = new URL(input instanceof Request ? input.url : input);
+            years.push(url.pathname.replace(/^\/api/u, ""));
+            if (url.pathname.endsWith("/2021")) {
+              return await Promise.resolve(
+                new Response("[]", {
+                  headers: walk === "refused" ? { "Retry-After": "60" } : {},
+                }),
+              );
+            }
+            return await Promise.resolve(new Response('[{"pocet":10}]'));
+          }),
+        );
+        const total = await czRegionalAdapter.getTotalCount(
+          new AbortController().signal,
+        );
+        if (walk === "refused") {
+          expect(total).toEqual({
+            type: "probe-failed",
+            errorTag: SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+          });
+          expect(years).toEqual(["/opendata/2020", "/opendata/2021"]);
+        } else {
+          expect(total).toMatchObject({ type: "count", total: 30 });
+          expect(years).toEqual([
+            "/opendata/2020",
+            "/opendata/2021",
+            "/opendata/2022",
+            "/opendata/2023",
+          ]);
+        }
+      } finally {
+        setSystemTime();
+      }
     },
   );
 });

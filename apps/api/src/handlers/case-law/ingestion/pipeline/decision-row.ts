@@ -14,6 +14,7 @@ import {
   caseLawDecisionFallbackIdentities,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
+  caseLawIngestionFailureEvidence,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
@@ -23,8 +24,12 @@ import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
+import { failureEvidenceClaimPredicate } from "@/api/handlers/case-law/ingestion/failure-evidence-retry-store";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
-import { findFallbackDecisionTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import {
+  findFallbackDecisionTx,
+  lockSourceIdentitiesTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   announceDecisionIdentifiers,
@@ -39,6 +44,11 @@ import {
   lostRowWriteStatus,
   readDocumentlessPayloadStateTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
+import {
+  clearUnreadDetailEvidenceTx,
+  supersedableUnreadDetailTx,
+  type UnreadDetailFence,
+} from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
   matchHostDecisionsTx,
   persistOwnCollectionPartTx,
@@ -60,7 +70,11 @@ import {
   decisionFallbackState,
   decisionStorageLockKeys,
 } from "@/api/lib/case-law/fallback-decision-identity";
-import { lockCaseLawFallbackIdentities } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRows,
+  lockCaseLawFailureEvidenceClaim,
+  lockCaseLawFallbackIdentities,
+} from "@/api/lib/db/aggregate-lock";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { lockActiveCorpusProjectionSourceByIdTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
@@ -82,7 +96,7 @@ const insertedRowValues = (
     sourceFingerprintVersion,
     shape: { storesUnpublishedWithoutDocument },
     plan: { docketColumns, languageGroupKey, payloadColumns, preparedMetadata },
-    rawArtifact: { sourceRawS3Key, sourceRawContentType },
+    rawArtifact: { sourceRawS3Key, sourceRawContentType, partPresence },
   }: DecisionRowWrite,
   slug: string,
 ) => ({
@@ -114,6 +128,7 @@ const insertedRowValues = (
   sourceRaw: null,
   sourceRawS3Key,
   sourceRawContentType,
+  sourceRawPartPresence: partPresence,
   sourceHash: result.rawHash,
   sourceHashVersion: sourceFingerprintVersion,
   sourceObservedAt: observedAt,
@@ -331,11 +346,66 @@ const lockFallbackWinnerTx = async (
   return { type: "settled", existing: winner };
 };
 
+const lockRowParkIdentitiesTx = async (
+  tx: Transaction,
+  {
+    sourceId,
+    result,
+    observationOrder,
+    heldDecisionCheck,
+    unreadDetailIdentities,
+    existing,
+  }: DecisionRowWrite,
+): Promise<UnreadDetailFence | null> => {
+  const sourceDocumentId = result.sourceDocumentId;
+  const fence =
+    sourceDocumentId === undefined || result.isListingOnly === true
+      ? null
+      : { sourceId, sourceDocumentId, observationOrder };
+  const identities =
+    heldDecisionCheck?.observation.sourceIdentityCandidates ??
+    (existing === undefined && fence !== null
+      ? (unreadDetailIdentities ?? [fence.sourceDocumentId])
+      : undefined);
+  if (identities !== undefined) {
+    await lockSourceIdentitiesTx(tx, sourceId, identities);
+  }
+  return fence;
+};
+
+const clearOwnedUnreadDetail = async (
+  tx: Transaction,
+  fence: UnreadDetailFence | null,
+) => {
+  if (fence !== null && (await supersedableUnreadDetailTx(tx, fence))) {
+    await clearUnreadDetailEvidenceTx(tx, fence);
+  }
+};
+
 /**
  * Write the decision's row, its identifiers and citations in one transaction.
  * Every statement that writes the decision's own rows runs here; the phases
  * around them are read, planned and finished by the helpers it calls.
  */
+const retainedEvidenceStillOwned = async (
+  tx: CitationGraphTransaction<Transaction>,
+  { retainedEvidenceClaim }: DecisionRowWrite,
+  existing: DecisionRowWrite["existing"],
+): Promise<boolean> => {
+  if (retainedEvidenceClaim === undefined) {
+    return true;
+  }
+  // The failure writer and erasure both acquire the decision row first.
+  if (existing !== undefined) {
+    await lockCaseLawDecisionRows({ tx, decisionIds: [existing.id] });
+  }
+  return await lockCaseLawFailureEvidenceClaim({
+    tx,
+    evidence: caseLawIngestionFailureEvidence,
+    claim: failureEvidenceClaimPredicate(retainedEvidenceClaim),
+  });
+};
+
 const writeDecisionRow = async (
   scopedDb: ScopedDb,
   write: DecisionRowWrite,
@@ -351,6 +421,7 @@ const writeDecisionRow = async (
       plan: { payloadColumns, replacedBlockAnchors, storedPayloadUnchanged },
       inputProvenance,
     } = write;
+    const unread = await lockRowParkIdentitiesTx(tx, write);
     const fallbackWinner = await lockFallbackWinnerTx(tx, write);
     if (fallbackWinner.type === "moved") {
       return DECISION_ROW_WRITE_STATUS.IDENTITY_MOVED;
@@ -384,6 +455,9 @@ const writeDecisionRow = async (
       if (!sameSupplementVersions(current, composedSupplements)) {
         return DECISION_ROW_WRITE_STATUS.SUPPLEMENTS_MOVED;
       }
+    }
+    if (!(await retainedEvidenceStillOwned(tx, write, existing))) {
+      return DECISION_ROW_WRITE_STATUS.WINNER_SETTLED;
     }
     if (existing) {
       const {
@@ -486,13 +560,17 @@ const writeDecisionRow = async (
         await writeDecisionJudges(tx, write, existing.id);
       }
 
-      return await finishRefreshedRowTx({
+      const status = await finishRefreshedRowTx({
         tx,
         write,
         existing,
         replacedState,
         projectionLock,
       });
+      if (status === DECISION_ROW_WRITE_STATUS.APPLIED) {
+        await clearOwnedUnreadDetail(tx, unread);
+      }
+      return status;
     }
 
     if (inputProvenance.type !== "observation") {
@@ -525,6 +603,7 @@ const writeDecisionRow = async (
       .insert(caseLawDecisionIdentifiers)
       .values(insertedIdentifierRows(insertedId, write.plan.identifierRows));
     await persistOwnCollectionPartTx(tx, write, scopedDb);
+    await clearOwnedUnreadDetail(tx, unread);
     return await finishInsertedRowTx(tx, write, insertedId, projectionLock);
   });
 

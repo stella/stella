@@ -115,6 +115,10 @@
       "types": "./src/publisher-page.ts",
       "import": "./src/publisher-page.ts"
     },
+    "./publisher-refusal-hold": {
+      "types": "./src/publisher-refusal-hold.ts",
+      "import": "./src/publisher-refusal-hold.ts"
+    },
     "./publisher-request-gate-hook": {
       "types": "./src/publisher-request-gate-hook.ts",
       "import": "./src/publisher-request-gate-hook.ts"
@@ -126,6 +130,10 @@
     "./restrict-outbound-url": {
       "types": "./src/restrict-outbound-url.ts",
       "import": "./src/restrict-outbound-url.ts"
+    },
+    "./shared-text-rule-identity": {
+      "types": "./src/shared-text-rule-identity.ts",
+      "import": "./src/shared-text-rule-identity.ts"
     },
     "./sk-collection-enrichment": {
       "types": "./src/sk-collection-enrichment.ts",
@@ -182,6 +190,10 @@
     "./publisher-response": {
       "types": "./src/publisher-response.ts",
       "import": "./src/publisher-response.ts"
+    },
+    "./publisher-refusal.test-helper": {
+      "types": "./src/publisher-refusal.test-helper.ts",
+      "import": "./src/publisher-refusal.test-helper.ts"
     },
     "./publisher-nalus": {
       "types": "./src/publisher-nalus.ts",

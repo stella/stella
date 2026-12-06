@@ -53,6 +53,7 @@
     "legislation.backfillExpressionIds",
     "legislation.refreshFacetCounts",
     "legislation.refreshSitemapShards",
+    "library.recountUsage",
     "listVerifications.reconcileQueuedRuns",
     "memory.curator",
     "memory.extractor",

@@ -103,6 +103,8 @@ export const resolveRequestedSkills = async ({
       })),
       recordAuditEvent,
       safeDb,
+      // The caller records the message's uses once its run is dispatched.
+      use: { type: "not-counted" },
     });
   }
 

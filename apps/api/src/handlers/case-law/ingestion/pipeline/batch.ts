@@ -48,6 +48,7 @@ import type { DecisionRefresh } from "@/api/handlers/case-law/ingestion/pipeline
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
 import {
   ConcurrentModificationError,
   TimeoutError,
@@ -331,7 +332,15 @@ const rejectDecision = ({
     observation,
     record: { type: "decision", decision: input },
   });
+  const grade = gradeFailure(readEvidence(error), decisionNotApplied).grade;
+  const evidenceRetryClass = {
+    anticipated: EVIDENCE_RETRY_CLASS.PERMANENT,
+    client: EVIDENCE_RETRY_CLASS.PERMANENT,
+    transient: EVIDENCE_RETRY_CLASS.TRANSIENT,
+    defect: EVIDENCE_RETRY_CLASS.INTERNAL,
+  }[grade];
   tally.failures.push({
+    evidenceRetryClass,
     sourceId,
     caseNumber: input.caseNumber,
     language: input.language,
@@ -346,8 +355,7 @@ const rejectDecision = ({
     ...(Result.isOk(captured) ? { replayEvidence: captured.value } : {}),
   });
   tally.skipped++;
-  const transient =
-    gradeFailure(readEvidence(error), decisionNotApplied).grade === "transient";
+  const transient = grade === "transient";
   tally.settlements.push({
     type: "unsettled",
     reason: transient
@@ -380,6 +388,7 @@ const rejectSourceRecord = ({
   tally.ledgerIndexes.push(tally.settlements.length);
   const captured = captureFailureEvidence({ record, observation });
   tally.failures.push({
+    evidenceRetryClass: EVIDENCE_RETRY_CLASS.PERMANENT,
     sourceId,
     caseNumber: record.primaryLabel ?? record.recordKey,
     language: record.language,

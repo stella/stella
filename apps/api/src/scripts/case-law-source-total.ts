@@ -1,9 +1,11 @@
-import { panic, Result } from "better-result";
+import { Err, Ok, panic, Result } from "better-result";
 
+import { isOptInAdapterInactive } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { printError } from "@stll/errors";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { readIngestionAdapterActivation } from "@/api/env-ingestion";
 import {
   getAdapter,
   listAdapterKeys,
@@ -13,10 +15,15 @@ import {
   runListingCensus,
 } from "@/api/handlers/case-law/ingestion/listing-census";
 import {
+  pollActiveSourceTotals,
   readSourceReportedTotals,
   setSourceReportedTotal,
   sourceTotalOriginOf,
 } from "@/api/handlers/case-law/ingestion/source-totals";
+import {
+  runStandalonePublisherProbe,
+  StandalonePublisherProbeDeferred,
+} from "@/api/handlers/case-law/ingestion/standalone-publisher-probe";
 import {
   enterCaseLawMaintenanceLane,
   openCaseLawReadOnlySession,
@@ -121,6 +128,7 @@ if (modes.length !== 1) {
 }
 
 const knownKeys = listAdapterKeys();
+const activation = readIngestionAdapterActivation();
 if (
   adapterFlag !== undefined &&
   !knownKeys.some((candidate) => candidate === adapterFlag)
@@ -150,6 +158,15 @@ const bareDay = (name: string, raw: string): Date => {
   // than at whatever local midnight the operator's machine is in.
   return new Date(`${day}T00:00:00.000Z`);
 };
+
+if (
+  (poll || census) &&
+  adapterFlag !== undefined &&
+  isOptInAdapterInactive(adapterFlag, activation)
+) {
+  console.error(`Adapter is inactive: ${adapterFlag}`);
+  process.exit(1);
+}
 
 const asOf = asOfFlag === undefined ? new Date() : bareDay("as-of", asOfFlag);
 
@@ -187,10 +204,23 @@ if (census) {
     printError(plan.error);
     process.exit(1);
   }
-  const { asOf: planAsOf, fromSlice, start, toSlice } = plan.value;
+  const {
+    asOf: planAsOf,
+    fromSlice,
+    publisherPartHold,
+    start,
+    toSlice,
+  } = plan.value;
   console.log(
     `${adapter.key}: census ${fromSlice} .. ${toSlice} as of ${planAsOf.toISOString()}, ${start.type}`,
   );
+  if (publisherPartHold !== undefined) {
+    const { part, documentId, recovery, recoveryOutcome, nextCanaryAt } =
+      publisherPartHold;
+    console.log(
+      `Held publisher part ${part} for ${documentId}. Recovery: ${recovery}${recoveryOutcome === undefined ? "" : `, last result ${recoveryOutcome}`}${nextCanaryAt === undefined ? "" : `, next probe ${nextCanaryAt}`}.`,
+    );
+  }
   if (dryRun) {
     process.exit(0);
   }
@@ -200,7 +230,9 @@ if (census) {
   }
   const ran = await runListingCensus({
     ...request,
+    activation,
     maxSlices,
+    publisherProbeDb: ingestionDb,
     sleep: async (ms) => {
       await Bun.sleep(ms);
     },
@@ -317,6 +349,7 @@ const POLL_OUTCOME = {
    * in one, whatever the count-capable sources did.
    */
   NO_COUNT: "no-count",
+  DEFERRED: "deferred",
   FAILED: "failed",
 } as const;
 
@@ -346,11 +379,35 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
   // The adapter classifies its own answer, so this reads a disposition rather
   // than inferring one: a broken probe moves the exit code and a permanently
   // countless source never does. A throw is this probe's own failure.
-  const probe = await adapter
-    .getTotalCount(AbortSignal.timeout(POLL_TIMEOUT_MS))
-    .then((count) => ({ ok: true, count }) as const)
+  const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
+  const pending =
+    minimumHoldMs === undefined
+      ? adapter.getTotalCount(AbortSignal.timeout(POLL_TIMEOUT_MS))
+      : runStandalonePublisherProbe({
+          adapterKey,
+          minimumHoldMs,
+          probe: async () =>
+            await adapter.getTotalCount(AbortSignal.timeout(POLL_TIMEOUT_MS)),
+          scopedDb: ingestionDb,
+        });
+  const probe = await pending
+    .then((response) =>
+      response instanceof Err
+        ? ({ ok: false, error: response.error } as const)
+        : ({
+            ok: true,
+            count: response instanceof Ok ? response.value : response,
+          } as const),
+    )
     .catch((error: unknown) => ({ ok: false, error }) as const);
   if (!probe.ok) {
+    if (StandalonePublisherProbeDeferred.is(probe.error)) {
+      return {
+        adapterKey,
+        outcome: POLL_OUTCOME.DEFERRED,
+        line: probe.error.message,
+      };
+    }
     printError(`${adapterKey}: poll failed`, probe.error);
     return {
       adapterKey,
@@ -416,8 +473,11 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
 
 // One request per publisher, and each publisher is a different host, so the
 // sweep runs them together rather than serializing behind the slowest count.
-const pollKeys = adapterFlag === undefined ? knownKeys : [adapterFlag];
-const results = await Promise.all(pollKeys.map(pollOne));
+const results = await pollActiveSourceTotals(
+  adapterFlag === undefined ? knownKeys : [adapterFlag],
+  pollOne,
+  activation,
+);
 
 for (const result of results) {
   console.log(result.line);
@@ -429,5 +489,9 @@ const tally = (outcome: PollOutcome): number =>
 console.log("--- outcomes ---");
 console.log(`recorded:    ${tally(POLL_OUTCOME.RECORDED)}`);
 console.log(`no count:    ${tally(POLL_OUTCOME.NO_COUNT)}`);
+const deferred = tally(POLL_OUTCOME.DEFERRED);
+if (deferred > 0) {
+  console.log(`deferred:    ${deferred}`);
+}
 console.log(`failed:      ${tally(POLL_OUTCOME.FAILED)}`);
 process.exit(tally(POLL_OUTCOME.FAILED) > 0 ? 1 : 0);

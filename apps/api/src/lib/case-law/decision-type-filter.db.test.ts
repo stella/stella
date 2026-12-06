@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DEFAULT_SEARCH_EXCERPT } from "@stll/api-contract/search";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
 import {
   caseLawDecisions,
@@ -190,3 +191,177 @@ test("the type facet folds stated spellings into one kind, and filtering by it r
   );
   await client.close();
 }, 60_000);
+
+test("Postgres type filters and facets classify French spellings by jurisdiction", async () => {
+  const client = await createTestPglite();
+  const db = drizzle({ client });
+  await db.execute(
+    sql`CREATE TEXT SEARCH CONFIGURATION public.stella_unaccent (COPY = pg_catalog.simple)`,
+  );
+  const sourceId = createSafeId<"caseLawSource">();
+  const hudocSourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values([
+    caseLawSourceRow({ id: sourceId }),
+    caseLawSourceRow({
+      id: hudocSourceId,
+      adapterKey: ADAPTER_KEYS.COE_ECHR,
+      name: "European Court of Human Rights",
+    }),
+  ]);
+  const legacyTypes = [
+    "nález",
+    "Nález",
+    "uznesenie",
+    "rozsudek",
+    "arrêt",
+    "décision",
+    null,
+  ];
+  const typesByCountry = {
+    CZE: legacyTypes,
+    SVK: [...legacyTypes, "rozhodnutí"],
+    COE: ["arrêt", "décision", "judgment", "decision", null],
+  };
+  const courts = {
+    CZE: { language: "cs", court: "Ústavní soud", sourceId },
+    SVK: { language: "sk", court: "Ústavný súd SR", sourceId },
+    COE: {
+      language: "fr",
+      court: "European Court of Human Rights",
+      sourceId: hudocSourceId,
+    },
+  };
+  const decisions = (["CZE", "SVK", "COE"] as const).flatMap((country) =>
+    typesByCountry[country].map((decisionType, index) => ({
+      id: createSafeId<"caseLawDecision">(),
+      ...courts[country],
+      country,
+      caseNumber: `${country}-${index}`,
+      decisionType,
+      decisionDate: "2020-01-01",
+    })),
+  );
+  await db.insert(caseLawDecisions).values(decisions);
+  await db.insert(caseLawSearchDocuments).values(
+    decisions.map(({ id, language }) => ({
+      decisionId: id,
+      searchableText: WORD,
+      language,
+      regconfig: "simple",
+      tsv: sql`to_tsvector('simple', ${WORD})`,
+    })),
+  );
+  const configs = await createFtsConfigCache(async () => [
+    { language: "cs", regconfig: "simple", useUnaccent: false },
+    { language: "sk", regconfig: "simple", useUnaccent: false },
+    { language: "fr", regconfig: "simple", useUnaccent: false },
+  ]).loadFtsSearchConfigs();
+  const courtWeights = courtWeightMapFromSeed();
+  for (const country of ["CZE", "SVK", "COE"]) {
+    const literalRequests = [
+      "nález",
+      "Nález",
+      "NÁLEZ",
+      "ARRÊT",
+      "DÉCISION",
+    ].map((requested) => [requested, [requested.toLowerCase()]] as const);
+    const canonicalRequests =
+      country === "COE"
+        ? {
+            judgment: ["arrêt", "judgment"],
+            decision: ["décision", "decision"],
+            other: [],
+          }
+        : {
+            judgment: ["rozsudek"],
+            rozsudek: ["rozsudek"],
+            decision: country === "SVK" ? ["rozhodnutí"] : [],
+            other: ["arrêt", "décision"],
+          };
+    for (const [decisionType, admitted] of [
+      ...literalRequests,
+      ...Object.entries(canonicalRequests),
+    ]) {
+      const expected = decisions
+        .filter(
+          (row) =>
+            row.country === country &&
+            row.decisionType !== null &&
+            admitted.includes(row.decisionType.toLowerCase()),
+        )
+        .map(({ id }) => String(id))
+        .toSorted();
+      const search = caseLawSearchPlan({
+        body: { country, query: WORD, decisionType },
+        configs,
+        courtWeights,
+        excerpt: DEFAULT_SEARCH_EXCERPT,
+        limit: 10,
+        parsedCursor: null,
+        queryUsed: WORD,
+        sort: DEFAULT_SEARCH_SORT,
+      });
+      const provider = providerSearchPlan({
+        configs,
+        courtWeights,
+        parsedCursor: null,
+        query: {
+          jurisdiction: country,
+          limit: 10,
+          query: WORD,
+          documentType: decisionType,
+        },
+      });
+      for (const plan of [search, provider]) {
+        const result = await db.execute(plan.hits);
+        expect(
+          result.rows.map((row) => String(row["decision_id"])).toSorted(),
+        ).toEqual(expected);
+      }
+      if (country === "COE" && decisionType === "judgment") {
+        const facet = await db.execute(search.facets.decisionType);
+        expect(
+          facet.rows.map(({ value, count }) => [value, Number(count)]),
+        ).toEqual([
+          ["decision", 2],
+          ["judgment", 2],
+        ]);
+      }
+    }
+  }
+  const widenedHudocCounts = [];
+  for (const documentType of ["judgment", "other"]) {
+    const plan = providerSearchPlan({
+      configs,
+      courtWeights,
+      parsedCursor: null,
+      query: { jurisdiction: "CZE", limit: 10, query: WORD, documentType },
+    });
+    const facet = await db.execute(plan.facets.country);
+    widenedHudocCounts.push(
+      facet.rows.find(({ value }) => value === "COE")?.["count"],
+    );
+  }
+  expect(widenedHudocCounts).toEqual([2, undefined]);
+
+  const global = providerSearchPlan({
+    configs,
+    courtWeights,
+    parsedCursor: null,
+    query: { limit: 10, query: WORD, documentType: "other" },
+  });
+  const legacyFrenchIds = decisions
+    .filter(
+      ({ country, decisionType }) =>
+        country !== "COE" &&
+        (decisionType === "arrêt" || decisionType === "décision"),
+    )
+    .map(({ id }) => String(id))
+    .toSorted();
+  expect(
+    (await db.execute(global.hits)).rows
+      .map(({ decision_id }) => String(decision_id))
+      .toSorted(),
+  ).toEqual(legacyFrenchIds);
+  await client.close();
+});

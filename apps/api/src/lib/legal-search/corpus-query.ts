@@ -18,6 +18,8 @@ import {
 
 import {
   decisionTypeFilter,
+  HUDOC_DECISION_TYPE_JURISDICTION,
+  HUDOC_STATED_DECISION_TYPE_KINDS,
   KINDED_DECISION_TYPES,
   statedDecisionTypesOf,
 } from "@/api/lib/case-law/decision-type-kind";
@@ -1004,13 +1006,19 @@ export const corpusFreeTextClause = (
   return `(${clauses.join(match === "all" ? " AND " : " OR ")})`;
 };
 
+const ALL_CORPUS_JURISDICTIONS = Symbol("all corpus jurisdictions");
+
 /**
  * The engine clause for a request's `decisionType`. The index stores the type
  * as stated, in a raw (exact, case-sensitive) field, so a kind is every
  * spelling the census maps to it, and the catch-all kind is a stated type
- * none of them is. A value no kind claims is matched as stated.
+ * none of them is. A value no kind claims is matched as stated. Omitting the
+ * scope gives the base spellings.
  */
-export const corpusDecisionTypeClause = (requested: string): string => {
+export const corpusDecisionTypeClause = (
+  requested: string,
+  jurisdiction?: string | typeof ALL_CORPUS_JURISDICTIONS,
+): string => {
   const filter = decisionTypeFilter(requested);
   switch (filter.type) {
     case "kind": {
@@ -1018,10 +1026,22 @@ export const corpusDecisionTypeClause = (requested: string): string => {
         `(${stated
           .map((spelling) => `document_type:${quoteCorpusValue(spelling)}`)
           .join(" OR ")})`;
-      if (filter.kind === DECISION_TYPE_KIND_OTHER) {
-        return `(document_type:* AND NOT ${spellings(KINDED_DECISION_TYPES)})`;
+      const other = filter.kind === DECISION_TYPE_KIND_OTHER;
+      const base = other
+        ? KINDED_DECISION_TYPES
+        : statedDecisionTypesOf(filter.kind);
+      const hudoc = Object.entries(HUDOC_STATED_DECISION_TYPE_KINDS)
+        .filter(([, kind]) => other || kind === filter.kind)
+        .map(([stated]) => stated);
+      let clause = spellings(base);
+      if (hudoc.length > 0) {
+        if (jurisdiction === HUDOC_DECISION_TYPE_JURISDICTION) {
+          clause = spellings([...base, ...hudoc]);
+        } else if (jurisdiction === ALL_CORPUS_JURISDICTIONS) {
+          clause = `(${clause} OR (jurisdiction:${quoteCorpusValue(HUDOC_DECISION_TYPE_JURISDICTION)} AND ${spellings(hudoc)}))`;
+        }
       }
-      return spellings(statedDecisionTypesOf(filter.kind));
+      return other ? `(document_type:* AND NOT ${clause})` : clause;
     }
     case "stated":
       return `document_type:${quoteCorpusValue(filter.stated)}`;
@@ -1125,7 +1145,9 @@ export const caseLawCorpusQuery = ({
     return null;
   }
 
-  return [freeText, ...caseLawCorpusFilterClauses(filters)].join(" AND ");
+  return [freeText, ...caseLawCorpusFilterClauses(filters, jurisdiction)].join(
+    " AND ",
+  );
 };
 
 /**
@@ -1136,13 +1158,19 @@ export const caseLawCorpusQuery = ({
  */
 export const caseLawCorpusFilterClauses = (
   filters: CaseLawCorpusFilters,
+  jurisdiction?: string,
 ): string[] => {
   const clauses: string[] = [];
   if (filters.jurisdiction) {
     clauses.push(`jurisdiction:${quoteCorpusValue(filters.jurisdiction)}`);
   }
   if (filters.documentType) {
-    clauses.push(corpusDecisionTypeClause(filters.documentType));
+    clauses.push(
+      corpusDecisionTypeClause(
+        filters.documentType,
+        filters.jurisdiction ?? jurisdiction ?? ALL_CORPUS_JURISDICTIONS,
+      ),
+    );
   }
   if (filters.source) {
     clauses.push(`source:${quoteCorpusValue(filters.source)}`);

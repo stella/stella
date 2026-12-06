@@ -32,6 +32,7 @@ const UNDECLARED = {
 export const STATUTE_WORK_IDENTIFIERS = {
   AUT: UNDECLARED,
   BRA: UNDECLARED,
+  COE: UNDECLARED,
   CZE: { type: "eli", jurisdiction: "cz", origin: "https://www.e-sbirka.cz" },
   EU: UNDECLARED,
   GBR: UNDECLARED,

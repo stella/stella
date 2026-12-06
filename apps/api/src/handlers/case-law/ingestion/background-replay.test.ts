@@ -6,11 +6,13 @@ import { defaultConfig, initialBatchState } from "@stll/db-load-gate/health";
 import {
   type BackgroundReplayBatch,
   type BackgroundReplayDependencies,
+  type BackgroundReplayReservation,
   type BackgroundReplaySource,
   runBackgroundReplayTick,
 } from "@/api/handlers/case-law/ingestion/background-replay";
 import type { ReplayRunReport } from "@/api/handlers/case-law/ingestion/replay";
 import { createSafeId } from "@/api/lib/branded-types";
+import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
 
 import {
   REPLAY_FAILURE_CODES,
@@ -18,7 +20,10 @@ import {
   ReplayStageError,
 } from "./replay-failure";
 
-const fixture = (dailyBudget = 3) => {
+const fixture = (
+  dailyBudget = 3,
+  nonDecision?: (source: BackgroundReplaySource) => BackgroundReplayReservation,
+) => {
   const source: BackgroundReplaySource = {
     id: createSafeId<"caseLawSource">(),
     adapterKey: "cz-nss",
@@ -41,6 +46,7 @@ const fixture = (dailyBudget = 3) => {
     decisionId: createSafeId<"caseLawDecision">(),
     parserVersionFrom: 1,
     targetParserVersion: 3,
+    targetSharedTextRuleEpoch: 0,
     sourceRawS3Key: `fixture/receipt-${spent}`,
     claimReadmission: 0,
   });
@@ -106,8 +112,11 @@ const fixture = (dailyBudget = 3) => {
         return { type: "budget-exhausted" };
       }
       spent += 1;
-      pending = batch();
       writes += 1;
+      if (spent === 1 && nonDecision !== undefined) {
+        return nonDecision(source);
+      }
+      pending = batch();
       return { type: "reserved", batch: pending };
     },
     previewBatch: async () => {
@@ -183,6 +192,65 @@ test("every tick respects both the daily reservation budget and its own bound", 
       expect(state.counts().slotted).toBe(false);
     }
   }
+});
+
+test("metadata-only rule advancement consumes the normal budget without reading publisher raw", async () => {
+  const state = fixture(1, () => ({ type: "advanced-rule-metadata" }));
+  let rawReads = 0;
+  const replay = state.dependencies.replay;
+  state.dependencies.replay = async (batch, options) => {
+    rawReads += 1;
+    return await replay(batch, options);
+  };
+
+  const report = await state.run(2);
+  expect(report).toMatchObject({
+    status: "budget-exhausted",
+    attempted: 1,
+    applied: 0,
+  });
+  expect(rawReads).toBe(0);
+  expect(state.counts().leased).toBe(false);
+  expect(state.counts().slotted).toBe(false);
+});
+
+test("evidence and decision replay consume one budget and one slot each", async () => {
+  const state = fixture(2, ({ id }) => ({
+    type: "reserved-evidence",
+    claim: {
+      claimId: "retained-claim",
+      sourceId: id,
+      recordIdentity: "record",
+      payloadHash: "payload",
+      errorType: "failure",
+      observationOrder: 1n,
+      targetRuleVersion: null,
+      attempt: 1,
+      readmissions: 0,
+      retryClass: EVIDENCE_RETRY_CLASS.INTERNAL,
+    },
+  }));
+  state.source.retainedEvidence = "enrolled";
+  const evidenceAttempts: string[] = [];
+  state.dependencies.replayFailureEvidence = async (_source, claim) => {
+    expect(state.counts().leased).toBe(true);
+    expect(state.counts().slotted).toBe(true);
+    evidenceAttempts.push(claim.claimId);
+    return "applied";
+  };
+  const report = await state.run();
+  expect(report).toMatchObject({
+    status: "budget-exhausted",
+    attempted: 2,
+    applied: 2,
+  });
+  expect(evidenceAttempts).toEqual(["retained-claim"]);
+  expect(state.counts()).toMatchObject({
+    spent: 2,
+    completed: 1,
+    leased: false,
+    slotted: false,
+  });
 });
 
 test("invalid invocation bounds fail before reading or reserving a source", async () => {

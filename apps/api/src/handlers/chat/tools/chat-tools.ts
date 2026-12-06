@@ -159,6 +159,7 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
+import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -689,6 +690,9 @@ export type GetChatToolsProps = {
   recordAuditEvent?: AuditRecorder | undefined;
   /** Records reads that run without an approval, such as `load-skill`. */
   recordReadAuditEvent?: AuditRecorder | undefined;
+  /** The operation a skill loaded in this turn counts as a use for; absent
+   *  where loads are not counted. */
+  skillUseOperationKey?: LibraryUseOperationKey | undefined;
   /**
    * Execution-time matter provenance for durable memories created during this
    * turn. The resolver must include the initial prompt/thread scope and refs
@@ -1217,6 +1221,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     activeSkillContext,
     recordAuditEvent,
     recordReadAuditEvent,
+    skillUseOperationKey,
     resolveMemorySourceWorkspaceIds,
     workspaceStatusById,
     editApplyMode = DEFAULT_CHAT_EDIT_APPLY_MODE,
@@ -1311,6 +1316,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     recordReadAuditEvent,
     safeDb,
     skills: skillMetadata,
+    skillUseOperationKey,
     userId,
   });
   const skillPackageTools = createSkillPackageTools({
