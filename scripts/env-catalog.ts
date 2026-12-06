@@ -1490,17 +1490,27 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "SSR",
 ]);
 
-export type DependencyEnvReader = {
-  readonly package: string;
-  readonly version: string;
-  /** Relative to the installed package root. */
-  readonly file: string;
-};
+/** `file` is relative to the installed package or unpacked crate root. */
+export type DependencyEnvReader =
+  | {
+      readonly type: "npm";
+      readonly package: string;
+      readonly version: string;
+      readonly file: string;
+    }
+  | {
+      readonly type: "crate";
+      readonly crate: string;
+      readonly version: string;
+      /** The repository Cargo.lock that pins the crate. */
+      readonly lockfile: string;
+      readonly file: string;
+    };
 
 /**
- * Schema keys no stella source reads because an installed dependency reads
- * them from `process.env` by name. `env:check` verifies each citation against
- * this checkout's install and bun.lock.
+ * Schema keys no stella source looks up because an installed dependency
+ * reads them from the environment by name. `env:check` verifies each
+ * citation against this checkout's lockfiles and installed sources.
  */
 export const DEPENDENCY_ENV_READERS = {} as const satisfies Record<
   string,
@@ -2199,6 +2209,8 @@ export const AMBIENT_ENV_KEYS = new Set([
   "AWS_REGION",
   "AWS_SECRET_ACCESS_KEY",
   "AWS_SESSION_TOKEN",
+  // Cargo's home; env:check verifies crate citations in its registry sources.
+  "CARGO_HOME",
   "CARGO_CFG_TARGET_ARCH",
   "CARGO_CFG_TARGET_OS",
   "CARGO_MANIFEST_DIR",

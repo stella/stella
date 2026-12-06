@@ -309,6 +309,27 @@ const inlineModuleSpans = (code: string) => {
   return modules;
 };
 
+/**
+ * Production Rust code: comments, literals and test items blanked to spaces,
+ * so offsets still index the original source.
+ */
+export const maskRustProductionCode = (source: string, file = "<source>") => {
+  const { code } = maskRust(source);
+  const characters = code.split("");
+  for (const { start, end } of testSpans({
+    code,
+    integrationTest: false,
+    file,
+  })) {
+    for (let cursor = start; cursor < end; cursor += 1) {
+      if (characters[cursor] !== "\n") {
+        characters[cursor] = " ";
+      }
+    }
+  }
+  return characters.join("");
+};
+
 export const findRustExternalModules = (source: string, file = "<source>") => {
   const { code } = maskRust(source);
   const spans = testSpans({ code, integrationTest: false, file });
