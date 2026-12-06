@@ -651,8 +651,8 @@ const isFixtureValue = (
   seen: ReadonlySet<string>,
 ): boolean => {
   let child = node;
-  let parent: ts.Node | undefined = node.parent;
-  while (parent !== undefined) {
+  while (!ts.isSourceFile(child)) {
+    const { parent } = child;
     if (ts.isCallExpression(parent)) {
       const index = ts.isExpression(child)
         ? parent.arguments.indexOf(child)
@@ -693,7 +693,6 @@ const isFixtureValue = (
       return false;
     }
     child = parent;
-    parent = parent.parent;
   }
   return false;
 };
