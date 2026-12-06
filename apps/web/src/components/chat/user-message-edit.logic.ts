@@ -49,6 +49,9 @@ export type UserMessageEdit = {
  * - `accepted`: the server took the edit's turn, which now answers it.
  * - `edit-refused`: the server refused the edit itself (`code`); a message
  *   the page no longer holds reads as `targetMissing`.
+ * - `shared-chat-refused`: the server refused it for the shared chat's
+ *   sake (a viewer, the scope lock, another person's turn or queue), in the
+ *   error map's words (`message`).
  * - `request-refused`: the server refused the request for another reason,
  *   such as a lapsed session, a missing permission or invalid input.
  * - `ai-unavailable`: no AI model is available, so nothing was sent.
@@ -59,6 +62,7 @@ export type UserMessageEdit = {
 export type UserMessageEditOutcome =
   | { type: "accepted" }
   | { type: "edit-refused"; code: ChatMessageEditErrorCode }
+  | { type: "shared-chat-refused"; message: string }
   | { type: "request-refused"; status: number }
   | { type: "ai-unavailable" }
   | { type: "request-failed"; kind: ChatRequestError["kind"] }
@@ -227,7 +231,7 @@ type UserMessageEditNoticeKey =
  *  accepted: one notice for every outcome, decided by an exhaustive
  *  switch. */
 export const userMessageEditNoticeKey = (
-  failure: UserMessageEditFailure,
+  failure: Exclude<UserMessageEditFailure, { type: "shared-chat-refused" }>,
 ): UserMessageEditNoticeKey => {
   let key: UserMessageEditNoticeKey;
   switch (failure.type) {
