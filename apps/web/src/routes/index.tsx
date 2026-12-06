@@ -61,10 +61,7 @@ function RootNavigator() {
           return;
         }
 
-        detached(
-          navigate({ to: WEB_ROOT_SIGNED_IN_PATH, replace: true }),
-          "root.navigate",
-        );
+        detached(navigate({ to: "/chat", replace: true }), "root.navigate");
       })(),
       "root.load-auth-context",
     );
