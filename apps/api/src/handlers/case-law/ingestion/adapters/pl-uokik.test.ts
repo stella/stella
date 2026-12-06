@@ -24,6 +24,7 @@ import type {
   IngestionResult,
   StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { publisherFailureEvidenceOf } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { PL_UOKIK_RULING_UNREAD } from "@stll/case-law-parsers/pl-uokik";
 import { load } from "@stll/html";
@@ -767,14 +768,15 @@ describe("what the register does not serve", () => {
     );
     model.entries.splice(firstDated, 0, added);
     const parked = parkedYesterday(cursor);
+    const standIn =
+      "<html><head><title>Service\n  unavailable</title></head><body><p>Try again later.</p></body></html>";
     testFetchState.set(
       asFetchMock(
         async () =>
           await Promise.resolve(
-            new Response(
-              "<html><head><title>Service\n  unavailable</title></head><body><p>Try again later.</p></body></html>",
-              { headers: { "Content-Type": "text/html; charset=utf-8" } },
-            ),
+            new Response(standIn, {
+              headers: { "Content-Type": "text/html; charset=utf-8" },
+            }),
           ),
       ),
     );
@@ -785,6 +787,13 @@ describe("what the register does not serve", () => {
     expect(error?.message).toBe(
       'decyzje.uokik.gov.pl: view answered text/html; charset=utf-8 that is not JSON (title: "Service unavailable")',
     );
+
+    expect(publisherFailureEvidenceOf(error)).toEqual({
+      status: 200,
+      contentType: "text/html",
+      bytesRead: Buffer.byteLength(standIn),
+      transportError: "unknown",
+    });
 
     serveRegister(model);
     const lap = await walkCrawl(parked);

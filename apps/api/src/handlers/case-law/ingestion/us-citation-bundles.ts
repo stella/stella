@@ -1,3 +1,4 @@
+// parser-output-unchanged: the citation bundle bound keeps its value 32, now named for the citation target it fills.
 /**
  * Which printed references name one decision.
  *
@@ -16,10 +17,10 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import type { ReporterBase } from "@stll/case-law-parsers/us-citation-scanner";
-import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
+import { CITATION_TARGET_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/inline";
 
-/** Distinct identifiers one cited decision may carry. */
-export const US_CITATION_BUNDLE_LIMIT = DECISION_IDENTIFIER_MAX_COUNT;
+/** Distinct identifiers one cited decision may carry: its citation target's. */
+export const US_CITATION_BUNDLE_LIMIT = CITATION_TARGET_IDENTIFIER_MAX_COUNT;
 
 export class UsCitationBundleOverflowError extends TaggedError(
   "UsCitationBundleOverflowError",

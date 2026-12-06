@@ -61,7 +61,6 @@ test("the value that reaches a citation_key column comes from one helper", () =>
     // `decisionCitationKeyOf`: a decision's own key, which the row writer
     // reads from here rather than deriving it.
     "handlers/case-law/ingestion/citation-extractor.ts",
-    "scripts/backfill-citation-keys.ts",
   ]);
 });
 

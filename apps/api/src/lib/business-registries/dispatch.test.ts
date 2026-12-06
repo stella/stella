@@ -57,6 +57,9 @@ import {
   NO_REGISTRY_WEB_SEARCH,
   registryConfigurationRequired,
   type RegistryHandler,
+  requireCompaniesHouseApiKey,
+  requireDenueApiToken,
+  requireEdgarUserAgent,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -827,6 +830,37 @@ describe("Companies House full lookup", () => {
       testFetchState.restore();
     }
   });
+});
+
+describe("instance registry credentials", () => {
+  const CREDENTIALS = [
+    ["COMPANIES_HOUSE_API_KEY", requireCompaniesHouseApiKey],
+    ["EDGAR_USER_AGENT", requireEdgarUserAgent],
+    ["INEGI_DENUE_API_TOKEN", requireDenueApiToken],
+  ] as const;
+
+  test.each(CREDENTIALS)(
+    "%s answers a request without its own credential, trimmed",
+    (key, credentialFor) => {
+      testState.setEnv(key, "  instance-credential  ");
+
+      expect(credentialFor()).toBe("instance-credential");
+      expect(credentialFor("  organization-credential ")).toBe(
+        "organization-credential",
+      );
+    },
+  );
+
+  test.each(CREDENTIALS)(
+    "a request with neither %s nor its own credential is refused for configuration",
+    (key, credentialFor) => {
+      testState.deleteEnv(key);
+
+      expect(() => credentialFor("   ")).toThrow(
+        "Configure credentials for the",
+      );
+    },
+  );
 });
 
 describe("EDGAR deployment gating", () => {

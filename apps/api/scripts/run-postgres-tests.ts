@@ -32,6 +32,7 @@ import {
 import { preparePostgresTests } from "./prepare-postgres-tests";
 import { runGatedTests } from "./run-gated-tests";
 import { parseApiTestShard } from "./test-file-shards";
+import { API_TEST_PRELOADS } from "./test-preloads";
 import { durationSeconds } from "./test-timings";
 
 const shardValue = process.env["CI_POSTGRES_TEST_SHARD"];
@@ -131,14 +132,16 @@ const preparePgliteSnapshot = async (
 process.exitCode = await runGatedTests({
   requiredEnv: ["DATABASE_URL"],
   script: "test:postgres",
-  preload: "./src/tests/setup-postgres.ts",
+  preload: "postgres",
   selection: postgresTestSelectionFromEnv(
     process.env["CI_POSTGRES_TEST_SELECTION_ENCODED"],
   ),
   exclusiveTestPaths: EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS,
   runnerArguments: parsedWorkers.arguments,
   spawnTestProcess: spawnPostgresTestProcess,
-  prepare: preparePostgresTests,
+  prepare: async () => {
+    await preparePostgresTests({ childEnvironment: {} });
+  },
   validateTestPlan: async (apiRoot, files) => {
     assertTemplateDatabaseTestsAreExclusive();
     clusterExclusivePaths = await classifyPostgresTestIsolation(apiRoot, files);
@@ -202,8 +205,8 @@ process.exitCode = await runGatedTests({
               testArguments: [
                 "--max-concurrency=1",
                 "--preload",
-                "./src/tests/setup-env.ts",
-                ...(preload ? ["--preload", preload] : []),
+                API_TEST_PRELOADS.environment,
+                ...(preload ? ["--preload", API_TEST_PRELOADS[preload]] : []),
                 ...reporterArguments,
               ],
               testFiles: workerFiles,

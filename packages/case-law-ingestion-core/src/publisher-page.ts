@@ -1,3 +1,4 @@
+// parser-output-unchanged: Keep transport facts on classified page failures without changing page validation or accepted records.
 // parser-output-unchanged: The checked reader classifies missing data and returns valid payload values unchanged.
 // parser-output-unchanged: The unusable-answer check reads the page reader's own classification and changes no read.
 // parser-output-unchanged: The shared classifier preserves accepted payloads and distinguishes failed reads by evidence.
@@ -31,6 +32,10 @@ import { DAY_IN_MS, Temporal } from "@stll/time";
 import { AdapterFetchError, ingestionStopKindOf } from "./adapter-fetch-error";
 import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { OWNER_STOP_KIND } from "./owned-adapter-failure";
+import {
+  publisherResponseEvidence,
+  rememberPublisherFailure,
+} from "./publisher-failure-evidence";
 import {
   ADAPTER_PUBLISHER_GATES,
   deferPublisherGate,
@@ -97,6 +102,7 @@ type PublisherPageContext = {
   adapterKey: string;
   cursor: string | null;
   headers?: Headers | undefined;
+  bytesRead?: number | undefined;
   refusalScope?: ReadRefusalScope | undefined;
   httpStatus?: number | undefined;
   emptyBody?: "inspect" | undefined;
@@ -158,6 +164,7 @@ export class PublisherPageError extends AdapterFetchError {
       adapterKey,
       cursor,
       headers,
+      bytesRead,
       refusalScope = "source",
       reason,
       message,
@@ -192,6 +199,13 @@ export class PublisherPageError extends AdapterFetchError {
     this.refusalScope = refusalScope;
     this.diagnostic = diagnostic;
     this.cooldownUntil = cooldownUntil;
+    rememberPublisherFailure(
+      this,
+      publisherResponseEvidence(
+        { status: httpStatus, headers },
+        bytesRead ?? "unknown",
+      ),
+    );
   }
 
   get classification() {
@@ -736,7 +750,10 @@ export const readPublisherTextPage = <TValue>(
 export const readPublisherBytesPage = <TValue>(
   options: PublisherPageReaderOptions<Uint8Array, TValue>,
 ): Result<TValue, PublisherPageError> =>
-  readCheckedPublisherPage(options, challengeTextOf(options.body));
+  readCheckedPublisherPage(
+    { ...options, bytesRead: options.body.byteLength },
+    challengeTextOf(options.body),
+  );
 
 const challengeTextOf = (body: string | Uint8Array): string => {
   if (typeof body === "string") {
@@ -925,6 +942,7 @@ export const validatePublisherPage = ({
     {
       ...context,
       body,
+      bytesRead: typeof body === "string" ? context.bytesRead : body.byteLength,
       inspect: (payload) =>
         inspectPublisherPage(payload, expectation, context.headers),
     },

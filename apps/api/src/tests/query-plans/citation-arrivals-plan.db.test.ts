@@ -12,6 +12,7 @@ import {
 } from "@/api/handlers/case-law/citation-resolution";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { citationMatchKeyBatchSql } from "../../db/citation-identifier-match-key-backfill";
@@ -62,6 +63,13 @@ beforeAll(
       CREATE TEMP TABLE plan_decisions AS
         SELECT id, (row_number() OVER (ORDER BY id) - 1)::int AS n
           FROM case_law_decisions;
+    `);
+    const citationKeys = Array.from({ length: DECISIONS }, (_, index) => {
+      const docket = index + 1;
+      return citationFixtureKeyOf(`${docket}cdo/${docket}/${docket % 20}`);
+    });
+    await client.query(
+      `
       INSERT INTO case_law_citations (
         id, citing_decision_id, cited_decision_id, citation_text, citation_key,
         identifier_type, normalized_identifier_value, resolution_status
@@ -69,9 +77,9 @@ beforeAll(
       SELECT gen_random_uuid(), citing.id,
              CASE WHEN g.n % 4 = 0 THEN cited.id END,
              'citation ' || g.n,
-             g.k || 'cdo/' || g.k || '/' || (g.k % 20),
+             ($1::text[])[g.k],
              'case-number',
-             g.k || 'cdo/' || g.k || '/' || (g.k % 20),
+             ($1::text[])[g.k],
              (ARRAY['resolved', 'unmatched', 'ambiguous', 'pending'])[1 + g.n % 4]
         FROM (
           SELECT n, n % ${String(DECISIONS)} + 1 AS k
@@ -79,6 +87,10 @@ beforeAll(
         ) g
         JOIN plan_decisions citing ON citing.n = (g.n * 7) % ${String(DECISIONS)}
         JOIN plan_decisions cited ON cited.n = (g.n * 13) % ${String(DECISIONS)};
+      `,
+      [citationKeys],
+    );
+    await client.exec(`
       ANALYZE case_law_decisions;
       ANALYZE case_law_decision_identifiers;
       ANALYZE case_law_citations;

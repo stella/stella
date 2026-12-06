@@ -251,7 +251,7 @@ export const envBaseServerSchema = {
   // packed erasure leaves behind are only reclaimed by rewriting the pack.
   CORPUS_MEMBER_LAYOUT: v.optional(v.picklist(CORPUS_MEMBER_LAYOUTS)),
   // Superseded by CORPUS_STORAGE_MODE; still accepted, and true still
-  // means "dual-write". Read `corpusStorageMode`, never this field.
+  // means "dual-write". Read `corpusStorageMode()`, never this field.
   CORPUS_STORAGE_ENABLED: v.optional(
     v.pipe(v.string(), v.parseBoolean()),
     "false",

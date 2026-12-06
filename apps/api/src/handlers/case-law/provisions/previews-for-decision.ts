@@ -142,7 +142,7 @@ const resolveWorkVersions = async (
     return {
       works: idByWork,
       versions: await tx
-        .select({ ...previewVersionColumns, ...versionAstColumns })
+        .select({ ...previewVersionColumns, ...versionAstColumns() })
         .from(legislationDocuments)
         .where(inArray(legislationDocuments.id, ids)),
     };
