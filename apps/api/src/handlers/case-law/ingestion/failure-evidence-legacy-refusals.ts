@@ -9,8 +9,15 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import { caseLawIngestionFailureEvidence as evidence } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
-import { classifyRetainedEvidence } from "@/api/lib/db/transitions";
+import {
+  EVIDENCE_RETRY_CLASS,
+  EVIDENCE_RETRY_HOLD_REASON,
+  EVIDENCE_RETRY_STATE,
+} from "@/api/lib/case-law/failure-evidence-retry-values";
+import {
+  classifyRetainedEvidence,
+  transitionRetainedEvidenceRetry,
+} from "@/api/lib/db/transitions";
 import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -19,6 +26,7 @@ import { FAILURE_EVIDENCE_VERSION } from "./pipeline/failure-evidence";
 
 type LegacyFailureScope = Pick<FailureEvidenceIdentity, "sourceId"> & {
   now: number;
+  maxPayloadBytes?: number;
 };
 const uncheckedFor = (sourceId: FailureEvidenceIdentity["sourceId"]) =>
   and(
@@ -41,8 +49,8 @@ export const hasPendingLegacyFailureEvidenceClassification = async (
   ).length !== 0;
 
 /** Historical messages and general rejection tags cannot identify the rule. */
-const hasTypedLegacyRtfRefusal = (payload: string | null, digest: string) => {
-  if (payload === null || sha256Hex(payload) !== digest) {
+const hasTypedLegacyRtfRefusal = (payload: string, digest: string) => {
+  if (sha256Hex(payload) !== digest) {
     return false;
   }
   const parsed = Result.try({
@@ -79,7 +87,11 @@ const hasTypedLegacyRtfRefusal = (payload: string | null, digest: string) => {
 /** Check just one retained envelope within the existing per-input byte limit. */
 export const backfillLegacyFailureEvidenceRefusals = async (
   tx: Transaction,
-  { sourceId, now }: LegacyFailureScope,
+  {
+    sourceId,
+    now,
+    maxPayloadBytes = LIMITS.corpusPayloadMaxDecompressedBytes,
+  }: LegacyFailureScope,
 ): Promise<{ checked: 0 | 1; classified: 0 | 1 }> => {
   const unchecked = uncheckedFor(sourceId);
   const row = (
@@ -89,8 +101,10 @@ export const backfillLegacyFailureEvidenceRefusals = async (
         payloadHash: evidence.payloadHash,
         errorType: evidence.errorType,
         observationOrder: evidence.observationOrder,
+        retryState: evidence.retryState,
+        retryHoldReason: evidence.retryHoldReason,
         payload: sql<string | null>`CASE
-      WHEN octet_length(${evidence.payload}) <= ${LIMITS.corpusPayloadMaxDecompressedBytes}
+      WHEN octet_length(${evidence.payload}) <= ${Math.min(maxPayloadBytes, LIMITS.corpusPayloadMaxDecompressedBytes)}
       THEN ${evidence.payload} ELSE NULL END`,
       })
       .from(evidence)
@@ -105,7 +119,9 @@ export const backfillLegacyFailureEvidenceRefusals = async (
   if (row === undefined) {
     return { checked: 0, classified: 0 };
   }
-  const known = hasTypedLegacyRtfRefusal(row.payload, row.payloadHash);
+  const known =
+    row.payload !== null &&
+    hasTypedLegacyRtfRefusal(row.payload, row.payloadHash);
   const predicate =
     and(
       unchecked,
@@ -114,12 +130,35 @@ export const backfillLegacyFailureEvidenceRefusals = async (
       eq(evidence.errorType, row.errorType),
       eq(evidence.observationOrder, row.observationOrder),
     ) ?? panic("Legacy evidence classification has no predicate");
+  const checkedAt = new Date(now);
+  if (
+    row.payload === null &&
+    row.retryState !== EVIDENCE_RETRY_STATE.HELD &&
+    row.retryHoldReason === null
+  ) {
+    // The byte guard withheld this non-null capture. Keep it unclassified,
+    // but report the invalid input instead of leaving a row that cannot run.
+    const changed = await transitionRetainedEvidenceRetry({
+      tx,
+      evidence,
+      predicate: sql`${predicate} AND ${evidence.retryHoldReason} IS NULL`,
+      from: row.retryState,
+      values: {
+        legacyRefusalCheckedAt: checkedAt,
+        retryState: EVIDENCE_RETRY_STATE.HELD,
+        retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.INVALID_EVIDENCE,
+        retryAt: null,
+        retryClaimOrder: null,
+      },
+    });
+    return { checked: changed ? 1 : 0, classified: 0 };
+  }
   const changed = await classifyRetainedEvidence({
     tx,
     evidence,
     predicate,
     values: {
-      legacyRefusalCheckedAt: new Date(now),
+      legacyRefusalCheckedAt: checkedAt,
       ...(known
         ? {
             refusedTextRule: RTF_RESIDUE_RULE_ID,

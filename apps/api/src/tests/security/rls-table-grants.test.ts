@@ -1362,11 +1362,28 @@ describe("RLS table grants", () => {
     ).toEqual([]);
   });
 
-  test("deny-stella control-plane tables revoke all privileges from stella", () => {
+  test("deny-stella control-plane tables revoke privileges and keep them revoked", () => {
     const revokedTables = new Set<string>();
+    const grantsAfterRevoke: string[] = [];
 
     for (const path of migrationSqlFiles()) {
       for (const statement of sqlStatements(readFileSync(path, "utf-8"))) {
+        const grant = stellaTableGrant(statement);
+        const schemaGrant =
+          grant?.type === "all_tables_in_schema" &&
+          grant.schemas.includes("public");
+        const tableGrants = grant?.type === "tables" ? grant.tables : [];
+        const targets = schemaGrant ? revokedTables : tableGrants;
+        for (const table of targets) {
+          if (
+            revokedTables.has(table) &&
+            POST_BOOTSTRAP_DENY_STELLA_TABLES.has(table)
+          ) {
+            grantsAfterRevoke.push(
+              `${nodePath.basename(nodePath.dirname(path))}: ${table}`,
+            );
+          }
+        }
         const upper = statement.toUpperCase();
         if (!upper.startsWith("REVOKE ALL PRIVILEGES ON TABLE ")) {
           continue;
@@ -1384,6 +1401,7 @@ describe("RLS table grants", () => {
       }
     }
 
+    expect(grantsAfterRevoke).toEqual([]);
     for (const table of POST_BOOTSTRAP_DENY_STELLA_TABLES) {
       expect(revokedTables.has(table)).toBe(true);
     }

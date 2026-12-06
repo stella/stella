@@ -1,5 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { expect, test } from "bun:test";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 import {
   ADAPTER_KEYS,
@@ -14,6 +16,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
+import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   EVIDENCE_RETRY_CLASS,
@@ -50,6 +53,7 @@ const claim = {
   errorType: "InternalWrite",
   observationOrder: 41n,
   targetRuleVersion: null,
+  retryRuleVersion: null,
   attempt: 2,
   readmissions: 0,
   retryClass: EVIDENCE_RETRY_CLASS.INTERNAL,
@@ -214,6 +218,7 @@ class InternalWriterFailure extends TaggedError("InternalWriterFailure")<{
 
 test.each([
   "during raw upload",
+  "during graph lock",
   "during source lock",
   "during canonical write",
 ] as const)("slot loss %s prevents commit", async (when) => {
@@ -221,9 +226,23 @@ test.each([
     message: "Heavy slot replaced",
   });
   const committed: string[] = [];
-  const transact: ScopedDb<string[]> = async (work) => {
+  const locks: string[] = [];
+  const transact: ScopedDb<{
+    changes: string[];
+    execute: (query: SQL) => Promise<unknown>;
+  }> = async (work) => {
     const changes: string[] = [];
-    const result = await work(changes);
+    const result = await work({
+      changes,
+      execute: async (query) => {
+        expect(new PgDialect().sqlToQuery(query).sql).toContain(
+          "pg_advisory_xact_lock",
+        );
+        locks.push("graph");
+        active = when !== "during graph lock";
+        return [];
+      },
+    });
     committed.push(...changes);
     return result;
   };
@@ -234,18 +253,50 @@ test.each([
         throw lostSlot;
       }
     },
-    lockSourceLease: async (changes) => {
+    lockSourceLease: async ({ changes }) => {
+      expect(locks).toEqual(["graph"]);
+      locks.push("source");
       expect(changes).toEqual([]);
       active = when !== "during source lock";
     },
   });
-  const attempt = fencedDb(async (changes) => {
+  const attempt = fencedDb(async ({ changes }) => {
     expect(active).toBe(true);
     changes.push("canonical row and exact evidence claim");
     active = false;
   });
   expect(await rejectionOf(attempt)).toBe(lostSlot);
   expect(committed).toEqual([]);
+});
+
+test("retained writes admit the graph before the source and reuse the same transaction", async () => {
+  const order: string[] = [];
+  const tx = {
+    execute: async (query: SQL) => {
+      expect(new PgDialect().sqlToQuery(query).sql).toContain(
+        "pg_advisory_xact_lock",
+      );
+      order.push("graph");
+      return [];
+    },
+  };
+  const transact: ScopedDb<typeof tx> = async (work) => {
+    const result = await work(tx);
+    order.push("commit");
+    return result;
+  };
+  const guarded = guardRetainedFailureEvidenceDb(transact, {
+    assertSlot: async () => await Promise.resolve(),
+    lockSourceLease: async (locked) => {
+      expect(locked).toBe(tx);
+      order.push("source");
+    },
+  });
+  await runCitationGraphTransaction(guarded, async (admitted) => {
+    expect(Object.is(admitted, tx)).toBe(true);
+    order.push("write");
+  });
+  expect(order).toEqual(["graph", "source", "graph", "write", "commit"]);
 });
 
 test("losing the source fence after parsing leaves the claim for recovery", async () => {

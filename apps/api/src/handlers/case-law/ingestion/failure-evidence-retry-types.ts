@@ -26,6 +26,8 @@ export type FailureEvidenceReservation = FailureEvidenceAdmissionIdentity & {
 };
 
 export type FailureEvidenceClaim = FailureEvidenceAdmissionIdentity & {
+  /** Stored rule marker the claim fences, even when dispatch is automatic. */
+  retryRuleVersion: number | null;
   attempt: number;
   readmissions: number;
   retryClass: EvidenceRetryClass;

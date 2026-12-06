@@ -316,17 +316,30 @@ const inheritFailureEvidenceRetry = ({
   row,
   prior,
 }: Pick<PlanFailureEvidenceObservationOptions, "row" | "prior">) => {
+  const previousRule = prior?.refusedTextRule ?? null;
+  const currentRule = row.refusedTextRule ?? null;
   const changedRefusal =
     prior?.retryHoldReason === EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL &&
-    (prior.payloadHash !== row.payloadHash ||
-      prior.retryClass !== row.retryClass ||
-      prior.refusedTextRule !== (row.refusedTextRule ?? null));
-  const schedule = changedRefusal ? undefined : prior;
+    (prior.retryClass !== row.retryClass || previousRule !== currentRule);
+  const differentNamedRule =
+    previousRule !== currentRule &&
+    previousRule !== null &&
+    currentRule !== null;
+  // The replacement can use the remaining ladder, but a hold on earlier bytes
+  // is not evidence against it. Only a permitted reset clears the counters.
+  const changedHeldPayload =
+    prior !== undefined &&
+    prior.retryHoldReason !== null &&
+    prior.retryHoldReason !== EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED &&
+    prior.payloadHash !== row.payloadHash;
+  const schedule = changedRefusal || changedHeldPayload ? undefined : prior;
   return {
     retryState: schedule?.retryState ?? EVIDENCE_RETRY_STATE.PENDING,
     retryHoldReason: schedule?.retryHoldReason ?? null,
     retryAt: schedule?.retryAt ?? null,
-    retryRuleVersion: schedule?.retryRuleVersion ?? null,
+    retryRuleVersion: differentNamedRule
+      ? null
+      : (prior?.retryRuleVersion ?? null),
     retryAttempts: prior?.retryAttempts ?? 0,
     retryReadmissions: prior?.retryReadmissions ?? 0,
   };

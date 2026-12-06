@@ -2396,13 +2396,16 @@ test("a shared lexer change keeps its independent parser version requirement", (
   );
 });
 
-test("registered shared output changes reject an unchanged-output marker", () => {
+test.each([
+  "// parser-output-unchanged: claims this behavior is unchanged\n",
+  "// parser-output-unchanged: [test-a] claims this behavior is unchanged\n",
+])("registered shared output changes reject marker %s", (marker) => {
   const base = sharedRuleFixture({ ruleVersion: 1 });
   const head = sharedRuleFixture({
     ruleVersion: 2,
     gate: "changed",
     replaySources: ["test-a", "test-b"],
-    marker: "// parser-output-unchanged: claims this behavior is unchanged\n",
+    marker,
     adapterVersions: { A: 2, B: 2 },
   });
   expect(checkParserVersions({ base, head })).toEqual([

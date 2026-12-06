@@ -497,6 +497,9 @@ const runNonDecisionReplay = async ({
   }
   const { outcome, failure } = result;
   countEvidenceOutcome(outcome, report);
+  if (failure !== undefined && outcome !== "retryable") {
+    report.errors += 1;
+  }
   return failure === undefined
     ? null
     : replayFailureStop({ mode: source.mode, ...failure });

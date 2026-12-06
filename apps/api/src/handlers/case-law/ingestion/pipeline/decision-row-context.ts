@@ -43,7 +43,10 @@ import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 export type DecisionRowWrite = Omit<DecisionIdentity, "type" | "decisionId"> &
   Pick<ObservedDecision, "persistedDecisionDate" | "storageIdentity"> & {
     /** Rechecked against the snapshot the existing update already locks. */
-    datePolicyBasis?: { storedDate: string | null };
+    datePolicyBasis?: {
+      storedDate: string | null;
+      metadataKeys: readonly string[];
+    };
     signal?: AbortSignal;
     retainedEvidenceClaim?: FailureEvidenceClaim | undefined;
     s3Policy?: S3CredentialRefreshOptions;

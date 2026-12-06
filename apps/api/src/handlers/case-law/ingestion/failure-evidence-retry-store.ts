@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { and, asc, count, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import {
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
@@ -15,6 +16,7 @@ import {
   caseLawReplayEvidenceDailyRows as dailyRows,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   EVIDENCE_RETRY_CLASS,
   EVIDENCE_RETRY_HOLD_REASON,
@@ -22,6 +24,10 @@ import {
   type EvidenceRetryHoldReason,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import {
+  lockCaseLawDecisionRows,
+  lockCaseLawFailureEvidenceClaim,
+} from "@/api/lib/db/aggregate-lock";
 import { transitionRetainedEvidenceRetry } from "@/api/lib/db/transitions";
 import { recordReplayMaintenanceAuditEvent } from "@/api/lib/legal-search/case-law-replay-audit";
 
@@ -29,6 +35,7 @@ import {
   lockExistingFailureEvidenceRetryRecord,
   lockFailureEvidenceRetryRecord,
   MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS,
+  newestFailureEvidenceOrder,
   withFailureEvidenceRetryAudit,
   writeFailureEvidenceRetryRecordTx,
 } from "./failure-evidence-retry-record";
@@ -104,6 +111,30 @@ const claimDigest = (versions: SharedTextRuleVersionVector) =>
     ${targetRuleVersion(versions)}
   )::text, 'UTF8')), 'hex')`;
 
+const LEGACY_EVIDENCE_ALIAS = "latest_retained_evidence";
+const legacyEvidence = alias(evidence, LEGACY_EVIDENCE_ALIAS);
+
+// Old captures have no ledger yet. Select the same tuple pickup would use to seed it.
+const currentRetainedEvidence = sql`COALESCE(
+  (SELECT ${records.observationOrder} = ${evidence.observationOrder}
+     AND ${records.payloadHash} IS NOT DISTINCT FROM ${evidence.payloadHash}
+     AND ${records.holdReason} IS DISTINCT FROM 'withdrawn'
+     AND NOT (${records.totalAttempts} >= ${MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS}
+       AND ${evidence.retryState} = ${EVIDENCE_RETRY_STATE.HELD}
+       AND ${evidence.retryHoldReason} IS NOT DISTINCT FROM ${EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED})
+   FROM ${records}
+   WHERE ${records.sourceId} = ${evidence.sourceId}
+     AND ${records.recordKey} = encode(sha256(convert_to(${evidence.recordIdentity}, 'UTF8')), 'hex')),
+  (${evidence.payloadHash}, ${evidence.errorType}) = (
+    SELECT ${legacyEvidence.payloadHash}, ${legacyEvidence.errorType}
+    FROM ${evidence} AS ${sql.identifier(LEGACY_EVIDENCE_ALIAS)}
+    WHERE ${legacyEvidence.sourceId} = ${evidence.sourceId}
+      AND ${legacyEvidence.recordIdentity} = ${evidence.recordIdentity}
+    ORDER BY ${sql.join(newestFailureEvidenceOrder(legacyEvidence), sql`, `)}
+    LIMIT 1
+  )
+)`;
+
 export const failureEvidenceDuePredicate = ({
   sourceId,
   now,
@@ -141,17 +172,7 @@ export const failureEvidenceDuePredicate = ({
   return and(
     eq(evidence.sourceId, sourceId),
     ne(evidence.identityKind, INGESTION_FAILURE_IDENTITY_KIND.CAPTURED_INPUT),
-    sql`NOT EXISTS (
-      SELECT 1 FROM ${records}
-      WHERE ${records.sourceId} = ${evidence.sourceId}
-        AND ${records.recordKey} = encode(sha256(convert_to(${evidence.recordIdentity}, 'UTF8')), 'hex')
-        AND (${records.observationOrder} <> ${evidence.observationOrder}
-          OR ${records.payloadHash} <> ${evidence.payloadHash}
-          OR ${records.holdReason} = 'withdrawn'
-          OR (${records.totalAttempts} >= ${MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS}
-            AND ${evidence.retryState} = ${EVIDENCE_RETRY_STATE.HELD}
-            AND ${evidence.retryHoldReason} = ${EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED}))
-    )`,
+    currentRetainedEvidence,
     phase === "reserved"
       ? eq(evidence.retryState, EVIDENCE_RETRY_STATE.RESERVED)
       : undefined,
@@ -193,8 +214,33 @@ export const failureEvidenceClaimPredicate = (claim: FailureEvidenceClaim) =>
     eq(evidence.retryState, EVIDENCE_RETRY_STATE.RESERVED),
     eq(evidence.retryAttempts, claim.attempt),
     eq(evidence.retryReadmissions, claim.readmissions),
-    sql`${evidence.retryRuleVersion} IS NOT DISTINCT FROM ${claim.targetRuleVersion}`,
+    sql`${evidence.retryRuleVersion} IS NOT DISTINCT FROM ${claim.retryRuleVersion}`,
   ) ?? panic("Retained evidence claims require exact identity");
+
+/** Hold the retained input through its canonical decision write. */
+export const lockRetainedFailureEvidenceForDecisionWrite = async (
+  tx: Transaction,
+  {
+    claim,
+    existing,
+  }: {
+    claim: FailureEvidenceClaim | undefined;
+    existing: { id: SafeId<"caseLawDecision"> } | undefined;
+  },
+): Promise<boolean> => {
+  if (claim === undefined) {
+    return true;
+  }
+  // The failure writer and erasure both acquire the decision row first.
+  if (existing !== undefined) {
+    await lockCaseLawDecisionRows({ tx, decisionIds: [existing.id] });
+  }
+  return await lockCaseLawFailureEvidenceClaim({
+    tx,
+    evidence,
+    claim: failureEvidenceClaimPredicate(claim),
+  });
+};
 
 export const hasDueFailureEvidenceRetry = async (
   tx: Transaction,
@@ -309,7 +355,7 @@ const selectDueEvidence = (
     .from(evidence)
     .where(due);
 
-/** The caller holds the source checkpoint lock for selection and charging. */
+/** The caller holds the source checkpoint and day allowance locks for selection and charging. */
 export const reserveFailureEvidenceRetry = async (
   tx: Transaction,
   {
@@ -383,7 +429,7 @@ export const reserveFailureEvidenceRetry = async (
 
 type PickUpFailureEvidenceOptions = {
   reservation: FailureEvidenceReservation;
-  now: number;
+  now: () => number;
   versions?: SharedTextRuleVersionVector;
   beforeDispatch: () => Promise<FailureEvidenceDispatchStop | null>;
 };
@@ -409,7 +455,7 @@ export const pickUpFailureEvidenceRetry = async (
     async (recordFailureEvidenceAuditEvent) => {
       const { sourceId, utcDay } = reservation;
       const due = and(
-        failureEvidenceDuePredicate({ sourceId, utcDay, now, versions }),
+        failureEvidenceDuePredicate({ sourceId, utcDay, now: now(), versions }),
         evidenceIdentityPredicate(reservation),
         eq(evidence.observationOrder, reservation.observationOrder),
         eq(claimDigest(versions), reservation.claimId),
@@ -447,6 +493,7 @@ export const pickUpFailureEvidenceRetry = async (
         errorType: row.errorType,
         observationOrder: row.observationOrder,
         targetRuleVersion: row.targetRuleVersion,
+        retryRuleVersion: row.targetRuleVersion ?? row.retryRuleVersion,
         attempt: attempts + 1,
         readmissions,
         retryClass:
@@ -457,14 +504,19 @@ export const pickUpFailureEvidenceRetry = async (
       const recordExhausted =
         budget.totalAttempts >= MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS ||
         (budget.holdReason === "exhausted" && !newRuleTarget);
+      const stopped = await beforeDispatch();
+      if (stopped !== null) {
+        return { type: "stopped", status: stopped };
+      }
+      const dispatchedAt = now();
       const reserve = {
         retryClass: claim.retryClass,
         retryState: EVIDENCE_RETRY_STATE.RESERVED,
         retryAttempts: claim.attempt,
         retryReadmissions: claim.readmissions,
-        retryAt: new Date(now + failureDelay(claim.attempt)),
+        retryAt: new Date(dispatchedAt + failureDelay(claim.attempt)),
         retryClaimOrder: claim.observationOrder,
-        retryRuleVersion: claim.targetRuleVersion,
+        retryRuleVersion: claim.retryRuleVersion,
         retryHoldReason: null,
       } as const;
       let next: ReturnType<typeof afterExhaustedAttempts> | typeof reserve =
@@ -472,7 +524,7 @@ export const pickUpFailureEvidenceRetry = async (
       if (recordExhausted) {
         next = held(EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED);
       } else if (attempts >= BACKGROUND_REPLAY_LIMITS.maxRowAttempts) {
-        next = afterExhaustedAttempts(readmissions, now);
+        next = afterExhaustedAttempts(readmissions, dispatchedAt);
       }
 
       const predicate =
@@ -487,10 +539,6 @@ export const pickUpFailureEvidenceRetry = async (
           sql`${evidence.retryClaimOrder} IS NOT DISTINCT FROM ${row.retryClaimOrder}`,
           sql`${evidence.retryRuleVersion} IS NOT DISTINCT FROM ${row.retryRuleVersion}`,
         ) ?? panic("Retained evidence reservation has no predicate");
-      const stopped = await beforeDispatch();
-      if (stopped !== null) {
-        return { type: "stopped", status: stopped };
-      }
       if (
         !(await transitionRetainedEvidenceRetry({
           tx,
@@ -523,7 +571,7 @@ export const pickUpFailureEvidenceRetry = async (
               kind: "retry-exhausted",
               readmissions: claim.readmissions,
             },
-            createdAt: new Date(now),
+            createdAt: new Date(dispatchedAt),
           });
           return { type: "held", outcome: "retry-exhausted" };
         case EVIDENCE_RETRY_STATE.RESERVED: {
@@ -544,7 +592,7 @@ export const pickUpFailureEvidenceRetry = async (
               attempts: claim.attempt,
               readmissions: claim.readmissions,
             },
-            createdAt: new Date(now),
+            createdAt: new Date(dispatchedAt),
           });
           return { type: "ready", claim };
         }
@@ -561,13 +609,19 @@ const heldFailureEvidenceSettlement = (
   ...held(settlement.reason),
   ...(settlement.reason === EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL ||
   settlement.refusal !== undefined
-    ? { retryClass: EVIDENCE_RETRY_CLASS.PERMANENT }
+    ? {
+        retryClass: EVIDENCE_RETRY_CLASS.PERMANENT,
+        refusedTextRule: settlement.refusal?.ruleId ?? null,
+        refusedTextRuleVersion: settlement.refusal?.version ?? null,
+      }
     : {}),
   ...(settlement.refusal === undefined
     ? {}
     : {
-        refusedTextRule: settlement.refusal.ruleId,
-        refusedTextRuleVersion: settlement.refusal.version,
+        retryRuleVersion: sql`CASE
+          WHEN ${evidence.refusedTextRule} IS NOT NULL
+            AND ${evidence.refusedTextRule} <> ${settlement.refusal.ruleId}
+          THEN NULL ELSE ${evidence.retryRuleVersion} END`,
       }),
 });
 

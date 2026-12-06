@@ -3155,6 +3155,20 @@ export const lockLegislationVersionRows = async (
     .for("update");
 };
 
+/**
+ * Fence replay's shared source/day ledgers after the generation checkpoint
+ * and before any reservation row, decision lock, or allowance read.
+ */
+export const lockCaseLawReplayDailyBudget = async (
+  tx: ExecuteTransaction,
+  { sourceId, utcDay }: { sourceId: SafeId<"caseLawSource">; utcDay: string },
+): Promise<void> => {
+  const identity = `case-law-replay-daily-budget:${sourceId}:${utcDay}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
+  );
+};
+
 /** Acquire one replay reservation after its checkpoint and before its decision. */
 export const lockCaseLawReplayBatch = async ({
   tx,

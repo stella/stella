@@ -75,6 +75,8 @@ export const DECISION_ROW_WRITE_STATUS = {
   WINNER_PENDING: "winner-pending",
   WINNER_REDACTED: "winner-redacted",
   WINNER_SETTLED: "winner-settled",
+  /** A changed publisher observation needs a worker with the row's rule epoch. */
+  NEWER_RULE_EPOCH: "newer-rule-epoch",
   /**
    * The row this attempt planned against changed its payload before the
    * write, while this observation still owns it: plan again from the row.

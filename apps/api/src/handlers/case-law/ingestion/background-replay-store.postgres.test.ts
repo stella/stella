@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import {
   ADAPTER_KEYS,
@@ -83,7 +83,10 @@ import {
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
-import { buildCaseLawReplayCompactionQuery } from "@/api/lib/db/aggregate-lock";
+import {
+  buildCaseLawReplayCompactionQuery,
+  lockCaseLawReplayDailyBudget,
+} from "@/api/lib/db/aggregate-lock";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import {
   RAW_SOURCE_FAMILY,
@@ -266,7 +269,9 @@ if (!databaseUrl || !enabled) {
     });
 
     // Simulates the canonical writer's payload-first, metadata-last transaction.
-    const persistParsedFixture = async (batch: BackgroundReplayBatch) =>
+    const persistParsedFixture = async (
+      batch: Pick<BackgroundReplayBatch, "decisionId" | "targetParserVersion">,
+    ) =>
       await db.transaction(async (tx) => {
         await tx
           .update(caseLawDecisions)
@@ -744,6 +749,190 @@ if (!databaseUrl || !enabled) {
         .update(caseLawSources)
         .set({ adapterKey: `fixture-${cz.source.id}` })
         .where(eq(caseLawSources.id, cz.source.id));
+    });
+
+    test("scheduling sees a configured rule bump on an otherwise current source", async () => {
+      const { source, ids } = await fixture(1);
+      const decisionId = ids[0];
+      const targetParserVersion = PARSER_VERSIONS[source.adapterKey];
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, [ids[1], ids[2]]));
+      await persistParsedFixture({ decisionId, targetParserVersion });
+      await db
+        .update(caseLawDecisions)
+        .set({
+          corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+          sharedTextRuleEvidence: { [RTF_RESIDUE_RULE_ID]: "present" },
+        })
+        .where(eq(caseLawDecisions.id, decisionId));
+      await db
+        .update(caseLawSources)
+        .set({ adapterKey: source.adapterKey })
+        .where(eq(caseLawSources.id, source.id));
+      try {
+        const options = {
+          db,
+          now: () => Date.UTC(2026, 9, 1),
+          enrolment: {
+            ...OFF_REPLAY_ENROLMENT_FIXTURE,
+            [source.adapterKey]: {
+              mode: "enrolled",
+              dailyBudget: 1,
+              reviewedDryRun: "fixture",
+            },
+          },
+        } as const;
+        const baseline = createBackgroundReplayStore({
+          ...options,
+          targetSharedTextRuleVersions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
+        });
+        expect(await baseline.chooseSource()).toBeNull();
+
+        const target = createBackgroundReplayStore({
+          ...options,
+          targetSharedTextRuleVersions: {
+            [RTF_RESIDUE_RULE_ID]:
+              sharedTextRuleVersion(RTF_RESIDUE_RULE_ID, null) + 1,
+          },
+        });
+        expect(await target.chooseSource()).toMatchObject({
+          id: source.id,
+          currentParserVersion: targetParserVersion,
+          mode: "enrolled",
+        });
+      } finally {
+        await db
+          .update(caseLawSources)
+          .set({ adapterKey: `store-${source.id}` })
+          .where(eq(caseLawSources.id, source.id));
+      }
+    });
+
+    test("a configured rule target schedules and dispatches its retained refusal", async () => {
+      const { source } = await fixture(1);
+      const utcDay = "2026-10-01";
+      const now = () => Date.UTC(2026, 9, 1);
+      const refusedVersion = sharedTextRuleVersion(RTF_RESIDUE_RULE_ID, null);
+      const targetRuleVersion = refusedVersion + 1;
+      await db
+        .delete(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, source.id));
+      const capture = encodeIngestionFailureEvidence({
+        type: "rejected",
+        sourceDocumentId: evidenceDocumentId,
+        text: "Retained decision",
+      });
+      const written = await db.transaction(
+        async (tx) =>
+          await writeIngestionFailureRowsTx(tx, [
+            {
+              sourceId: source.id,
+              caseNumber: "C-12/24",
+              recordIdentity: evidenceDocumentId,
+              identityKind: INGESTION_FAILURE_IDENTITY_KIND.SOURCE_DOCUMENT,
+              errorType: "fixture-rule-refusal",
+              errorMessage: "Retained decision refused by the current rule",
+              evidenceRetryClass: EVIDENCE_RETRY_CLASS.PERMANENT,
+              replayEvidence: {
+                ...capture,
+                sourceDocumentId: evidenceDocumentId,
+                observationOrder: 1n,
+                observedAt: new Date(now()),
+                refusedTextRule: RTF_RESIDUE_RULE_ID,
+                refusedTextRuleVersion: refusedVersion,
+              },
+            },
+          ]),
+      );
+      expect(written.unwrap()).toEqual({ type: "written" });
+      await db
+        .update(caseLawSources)
+        .set({ adapterKey: source.adapterKey })
+        .where(eq(caseLawSources.id, source.id));
+      try {
+        const options = {
+          db,
+          now,
+          enrolment: {
+            ...OFF_REPLAY_ENROLMENT_FIXTURE,
+            [source.adapterKey]: {
+              mode: "enrolled",
+              dailyBudget: 1,
+              reviewedDryRun: "fixture",
+              retainedEvidence: "enrolled",
+            },
+          },
+        } as const;
+        const baseline = createBackgroundReplayStore({
+          ...options,
+          targetSharedTextRuleVersions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
+        });
+        expect(await baseline.chooseSource()).toBeNull();
+
+        const target = createBackgroundReplayStore({
+          ...options,
+          targetSharedTextRuleVersions: {
+            [RTF_RESIDUE_RULE_ID]: targetRuleVersion,
+          },
+        });
+        const selected = await target.chooseSource();
+        expect(selected).toMatchObject({
+          id: source.id,
+          mode: "enrolled",
+          retainedEvidence: "enrolled",
+        });
+        if (selected === null) {
+          panic("Expected the configured target to select the source");
+        }
+        sources.push(selected);
+        const admitted = await target.reserveBatch(selected, utcDay, verdict());
+        if (admitted.type !== "reserved-evidence") {
+          panic(
+            "Expected the configured target to charge the retained refusal",
+          );
+        }
+        const { reservation } = admitted;
+        expect(reservation).toMatchObject({
+          recordIdentity: evidenceDocumentId,
+          targetRuleVersion,
+        });
+        expect(await target.chooseSource()).toMatchObject({ id: source.id });
+        expect(await target.reserveBatch(selected, utcDay, verdict())).toEqual(
+          admitted,
+        );
+        expect(
+          await baseline.pickUpFailureEvidence(
+            selected,
+            reservation,
+            async () => null,
+          ),
+        ).toEqual({ type: "empty" });
+        expect(
+          await target.pickUpFailureEvidence(
+            selected,
+            reservation,
+            async () => null,
+          ),
+        ).toMatchObject({
+          type: "ready",
+          claim: { targetRuleVersion, attempt: 1 },
+        });
+        expect(
+          await db
+            .select({
+              budgetDay: caseLawReplayEvidenceDailyRows.budgetDay,
+              claimId: caseLawReplayEvidenceDailyRows.claimId,
+            })
+            .from(caseLawReplayEvidenceDailyRows)
+            .where(eq(caseLawReplayEvidenceDailyRows.sourceId, source.id)),
+        ).toEqual([{ budgetDay: utcDay, claimId: reservation.claimId }]);
+      } finally {
+        await db
+          .update(caseLawSources)
+          .set({ adapterKey: `store-${source.id}` })
+          .where(eq(caseLawSources.id, source.id));
+      }
     });
 
     test("the lag probe waits for the replay-pending index instead of scanning the source", async () => {
@@ -1646,6 +1835,87 @@ if (!databaseUrl || !enabled) {
         expect(evidenceCharges).toHaveLength(
           decision.type === "reserved" ? 0 : 1,
         );
+      });
+    });
+
+    test("preview and retained failure share one daily charge across parser generations", async () => {
+      const { source } = await fixture(1);
+      const previewSource = { ...source, mode: "dry-run" } as const;
+      const evidenceSource = {
+        ...source,
+        currentParserVersion: source.currentParserVersion + 1,
+        retainedEvidence: "enrolled",
+      } as const;
+      sources.push(evidenceSource);
+      const utcDay = "2026-10-01";
+      await retainFailure(source.id, 23n, "initial input");
+
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const worker = () => {
+          const reachedBudgetFence = Promise.withResolvers<boolean>();
+          const { db: workerDb } = openClient({
+            logger: {
+              logQuery: (query) => {
+                if (query.includes("pg_advisory_xact_lock(hashtextextended(")) {
+                  reachedBudgetFence.resolve(true);
+                }
+              },
+            },
+          });
+          return {
+            store: createBackgroundReplayStore({
+              db: workerDb,
+              now: () => Date.UTC(2026, 9, 1),
+            }),
+            reachedBudgetFence: reachedBudgetFence.promise,
+          };
+        };
+        const preview = worker();
+        const evidence = worker();
+        const pendingAdmissions = await db.transaction(async (tx) => {
+          await lockCaseLawReplayDailyBudget(tx, {
+            sourceId: source.id,
+            utcDay,
+          });
+          const previewAdmission = preview.store.previewBatch(
+            previewSource,
+            null,
+          );
+          const evidenceAdmission = evidence.store.reserveBatch(
+            evidenceSource,
+            utcDay,
+            verdict(),
+          );
+          const fenced = await Promise.all([
+            Promise.race([
+              preview.reachedBudgetFence,
+              previewAdmission.then(() => false),
+            ]),
+            Promise.race([
+              evidence.reachedBudgetFence,
+              evidenceAdmission.then(() => false),
+            ]),
+          ]);
+          expect(fenced).toEqual([true, true]);
+          // Return the promises without awaiting them while this lock is held.
+          return [previewAdmission, evidenceAdmission] as const;
+        });
+        const admissions = await Promise.all(pendingAdmissions);
+        expect(admissions.map(({ type }) => type).toSorted()).toEqual(
+          admissions[0].type === "reserved"
+            ? ["budget-exhausted", "reserved"]
+            : ["budget-exhausted", "reserved-evidence"],
+        );
+
+        const ordinaryCharges = await db
+          .select({ id: caseLawReplayDailyRows.batchId })
+          .from(caseLawReplayDailyRows)
+          .where(eq(caseLawReplayDailyRows.sourceId, source.id));
+        const evidenceCharges = await db
+          .select({ id: caseLawReplayEvidenceDailyRows.claimId })
+          .from(caseLawReplayEvidenceDailyRows)
+          .where(eq(caseLawReplayEvidenceDailyRows.sourceId, source.id));
+        expect(ordinaryCharges.length + evidenceCharges.length).toBe(1);
       });
     });
 

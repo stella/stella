@@ -15,7 +15,6 @@ import {
   RTF_RESIDUE_RULE_ID,
   SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_BASELINE_VERSIONS,
-  SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
   SHARED_TEXT_RULE_IDS,
   sharedTextRuleEpoch,
@@ -36,9 +35,6 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { recordReplayMaintenanceAuditEvent } from "@/api/lib/legal-search/case-law-replay-audit";
-
-export const hasPendingSharedTextRuleVersion =
-  SHARED_TEXT_RULE_CURRENT_EPOCH > SHARED_TEXT_RULE_BASELINE_EPOCH;
 
 const hasRtfMarker = (text: SQLWrapper) =>
   sql<boolean>`coalesce(

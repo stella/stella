@@ -1,6 +1,8 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { SQL } from "bun";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { getColumns, isSQLWrapper } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 import {
   DECISION_TEXT_ABSENCE_METADATA_KEY,
@@ -960,6 +962,10 @@ describe("runIngestionPipeline — failure records", () => {
       decisionWrites: 0,
     };
     let retryRecord: RetryRecord | undefined;
+    const retryRecordValues = new Map<string, unknown>();
+    const retryRecordColumns = new Map(
+      Object.entries(getColumns(caseLawFailureEvidenceRetryRecords)),
+    );
     let calls = 0;
     const scopedDb: ScopedDb = async (callback) => {
       calls++;
@@ -1045,6 +1051,16 @@ describe("runIngestionPipeline — failure records", () => {
                 payloadResets: rows.payloadResets ?? 0,
                 holdReason: rows.holdReason ?? null,
               };
+              for (const [key, value] of Object.entries(retryRecord)) {
+                const column = retryRecordColumns.get(key);
+                if (column === undefined) {
+                  panic("Expected a retry record column");
+                }
+                retryRecordValues.set(
+                  key,
+                  value === null ? null : column.mapToDriverValue(value),
+                );
+              }
             }
             return Object.assign(Promise.resolve([]), {
               onConflictDoNothing: () => ({
@@ -1059,19 +1075,42 @@ describe("runIngestionPipeline — failure records", () => {
         }),
         execute: async () => await Promise.resolve([]),
         update: (table: unknown) => ({
-          set: (values: { syncCursor?: string | null }) => {
+          set: (
+            values: { syncCursor?: string | null } & Record<string, unknown>,
+          ) => {
             if (table === caseLawDecisions) {
               state.decisionWrites++;
             }
             if (table === caseLawSources) {
               state.persistedCursor = values.syncCursor;
             }
+            let retryRecordChanged = false;
+            if (table === caseLawFailureEvidenceRetryRecords) {
+              for (const [key, expression] of Object.entries(values)) {
+                if (!isSQLWrapper(expression)) {
+                  panic("Expected a retry record replay-write expression");
+                }
+                const rendered = new PgDialect().sqlToQuery(
+                  expression.getSQL(),
+                );
+                expect(rendered.sql).toBe("$1");
+                expect(rendered.params).toHaveLength(1);
+                const value: unknown = rendered.params.at(0);
+                retryRecordChanged ||= retryRecordValues.get(key) !== value;
+                retryRecordValues.set(key, value);
+              }
+            }
 
             return {
               where: () => ({
-                returning: async () => [
-                  { cursor: values.syncCursor ?? null, order: 1n },
-                ],
+                returning: async () => {
+                  if (table !== caseLawFailureEvidenceRetryRecords) {
+                    return [{ cursor: values.syncCursor ?? null, order: 1n }];
+                  }
+                  return retryRecordChanged && retryRecord !== undefined
+                    ? [{ key: retryRecord.recordKey }]
+                    : [];
+                },
               }),
             };
           },
@@ -1277,7 +1316,7 @@ describe("runIngestionPipeline — failure records", () => {
     expect(row?.caseNumber).toBe(caseNumber.slice(0, 256));
     expect(row?.language).toBe("sk-SK-x-");
     expect(row?.errorMessage).toContain("decision rejectedat byte 12");
-    expect(state.auditCounts).toEqual([{ initialized: 1, updated: 1 }]);
+    expect(state.auditCounts).toEqual([{ initialized: 1, updated: 0 }]);
     expect(result.skipped).toBe(1);
     expect(result.haltReason).toBeNull();
     expect(result.nextCursor).toBe("cursor-2");

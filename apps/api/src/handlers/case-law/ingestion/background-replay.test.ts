@@ -261,17 +261,24 @@ test.each([
 ] as const)(
   "retained %s decides whether the next row runs",
   async (code, status, attempted) => {
-    const state = withRetainedEvidence();
-    state.dependencies.replayFailureEvidence = async () => ({
-      outcome: "retryable",
-      failure: replayFailure(code),
-    });
-    expect(await state.run()).toMatchObject({ status, attempted, errors: 1 });
-    expect(state.counts()).toMatchObject({
-      spent: attempted,
-      leased: false,
-      slotted: false,
-    });
+    for (const outcome of ["retryable", "retry-exhausted"] as const) {
+      const state = withRetainedEvidence();
+      state.dependencies.replayFailureEvidence = async () => ({
+        outcome,
+        failure: replayFailure(code),
+      });
+      expect(await state.run()).toMatchObject({
+        status,
+        attempted,
+        errors: 1,
+        retryExhausted: outcome === "retry-exhausted" ? 1 : 0,
+      });
+      expect(state.counts()).toMatchObject({
+        spent: attempted,
+        leased: false,
+        slotted: false,
+      });
+    }
   },
 );
 

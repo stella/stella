@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, desc, eq, gt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { sha256Hex } from "@stll/sha256/bun";
@@ -80,6 +80,20 @@ export const writeFailureEvidenceRetryRecordTx = async (
   recordFailureEvidenceAuditEvent("updated", updated.length);
 };
 
+type NewestEvidenceOrderColumns = Record<
+  "observationOrder" | "retryHoldReason" | "errorType" | "payloadHash",
+  SQLWrapper
+>;
+
+export const newestFailureEvidenceOrder = (
+  columns: NewestEvidenceOrderColumns,
+) => [
+  desc(columns.observationOrder),
+  sql`${columns.retryHoldReason} IS NOT DISTINCT FROM ${EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED}`,
+  asc(columns.errorType),
+  asc(columns.payloadHash),
+];
+
 export const newestFailureEvidence = async (
   tx: Transaction,
   { sourceId, recordIdentity }: RecordIdentity,
@@ -106,11 +120,7 @@ export const newestFailureEvidence = async (
           eq(evidence.recordIdentity, recordIdentity),
         ),
       )
-      .orderBy(
-        desc(evidence.observationOrder),
-        sql`${evidence.retryHoldReason} IS NOT DISTINCT FROM ${EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED}`,
-        evidence.errorType,
-      )
+      .orderBy(...newestFailureEvidenceOrder(evidence))
       .limit(1)
   ).at(0);
 

@@ -38,7 +38,8 @@ describe("failure evidence retry eligibility", () => {
     expect(sql).not.toContain('"payload"');
   });
 
-  test("ownership fences an exact source, observation, attempt and target", () => {
+  test("ownership fences the stored rule marker when there is no dispatch target", () => {
+    const retryRuleVersion = 7;
     const { sql, params } = query(
       failureEvidenceClaimPredicate({
         sourceId,
@@ -49,6 +50,7 @@ describe("failure evidence retry eligibility", () => {
         observationOrder: 91n,
         retryClass: EVIDENCE_RETRY_CLASS.INTERNAL,
         targetRuleVersion: null,
+        retryRuleVersion,
         attempt: 2,
         readmissions: 1,
       }),
@@ -66,6 +68,7 @@ describe("failure evidence retry eligibility", () => {
       expect(sql).toContain(`"${column}" =`);
     }
     expect(sql).toContain('"retry_rule_version" IS NOT DISTINCT FROM');
+    expect(params).toContain(retryRuleVersion);
     expect(params).toContain(EVIDENCE_RETRY_STATE.RESERVED);
   });
 });

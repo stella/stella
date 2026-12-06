@@ -168,8 +168,8 @@ describe("source date policy", () => {
       ).not.toHaveProperty("observationKind");
       expect(
         sourceDatePolicyNeedsWrite({
-          policy: huBhgyDatePolicy,
-          effective: candidate,
+          metadataKeys: huBhgyDatePolicy.metadataKeys,
+          incomingMetadata: candidate.observed.metadata,
           storedMetadata: first.observed.metadata,
         }),
       ).toBe(false);
@@ -203,22 +203,22 @@ describe("source date policy", () => {
       );
       expect(
         sourceDatePolicyNeedsWrite({
-          policy: huBhgyDatePolicy,
-          effective: kept,
+          metadataKeys: huBhgyDatePolicy.metadataKeys,
+          incomingMetadata: kept.observed.metadata,
           storedMetadata: null,
         }),
       ).toBe(true);
       expect(
         sourceDatePolicyNeedsWrite({
-          policy: huBhgyDatePolicy,
-          effective: kept,
+          metadataKeys: huBhgyDatePolicy.metadataKeys,
+          incomingMetadata: kept.observed.metadata,
           storedMetadata: kept.observed.metadata,
         }),
       ).toBe(false);
       expect(
         sourceDatePolicyNeedsWrite({
-          policy: huBhgyDatePolicy,
-          effective: kept,
+          metadataKeys: huBhgyDatePolicy.metadataKeys,
+          incomingMetadata: kept.observed.metadata,
           storedMetadata: {
             ...kept.observed.metadata,
             [DECISION_DATE_OBSERVATION_METADATA_KEY]: {

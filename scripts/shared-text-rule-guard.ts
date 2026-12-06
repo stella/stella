@@ -441,7 +441,7 @@ export const compareSharedTextRules = ({
       );
       valid = false;
     }
-    if (changed && [...paths].some(hasNewUnchangedMarker)) {
+    if (changed && [...paths].some((path) => hasNewUnchangedMarker(path))) {
       errors.push(
         `Shared text rule ${id} changed in a file marked parser-output-unchanged`,
       );
