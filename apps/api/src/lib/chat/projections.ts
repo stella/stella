@@ -2383,8 +2383,9 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
  * read strips it.
  */
 export const READ_STATUTE_PROJECTION = v.strictObject({
-  // Opaque text-window cursor. The version and outline pages describe the
-  // whole consolidation and do not continue, so only the text pages.
+  // Opaque cursor to the next text window, or with `query` to the next page
+  // of matches. The version and outline pages describe the whole
+  // consolidation and do not continue.
   nextCursor: v.nullable(passthroughId()),
   statute: v.strictObject({
     // Nullable for the same reasons as search_legislation's `url`.
@@ -2419,6 +2420,31 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     // Released clients read this flag; it is true exactly when
     // `outlineOmitted` is set.
     outlineTruncated: v.optional(v.boolean()),
+    // Instead of the text window, outline and versions when the call passed
+    // `query`: the provisions holding it, in document order.
+    matches: v.optional(
+      v.strictObject({
+        hitCount: v.pipe(
+          v.number(),
+          v.description("Provisions in the whole consolidation holding it."),
+        ),
+        provisions: v.array(
+          v.strictObject({
+            anchor: passthroughId(),
+            heading: v.nullable(contentText()),
+            headingPath: v.pipe(
+              v.array(v.string()),
+              v.description(
+                "Verbatim titles of the enclosing headings (part, title, chapter), outermost first.",
+              ),
+            ),
+            hitCount: v.number(),
+            // Absent where the source bars AI use of its wording.
+            snippet: v.optional(contentText()),
+          }),
+        ),
+      }),
+    ),
     resourceName: passthroughId(),
     status: v.string(),
     text: v.nullable(contentText()),
