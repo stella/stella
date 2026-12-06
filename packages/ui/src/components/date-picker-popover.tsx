@@ -15,6 +15,7 @@ import { Temporal } from "temporal-polyfill/full";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "../icons";
 import { FIELD_TRIGGER_CLASS_NAME } from "../lib/field-trigger";
 import type { OverlayLayer } from "../lib/overlay-layer";
+import { OVERLAY_MOTION_CLASS_NAMES } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
 import { getLocaleWeekInfo, getWeekendDays } from "../lib/week";
 import { Button } from "./button";
@@ -897,7 +898,7 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
         }
         // The entry scale would shrink the day cells below their touch and
         // compact sizes while the popup opens.
-        className="data-starting-style:scale-100"
+        className={OVERLAY_MOTION_CLASS_NAMES.anchoredPopupEnterUnscaled}
         layer={layer}
         padding="sm"
         side="bottom"
