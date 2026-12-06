@@ -52,6 +52,7 @@ import {
 } from "./publisher-request-gate-hook";
 import {
   parsePublisherRetryAfter,
+  PUBLISHER_REFUSAL_MIN_HOLD_MS,
   publisherRefusalRetryCeiling,
   publisherRetryDelay,
 } from "./publisher-retry-after";
@@ -419,6 +420,7 @@ export const parkPublisherReadRefusal = async (
       now,
       random: Math.random(),
       retryAfterMaxMs: publisherRefusalRetryCeiling(retryAfter, now),
+      minMs: PUBLISHER_REFUSAL_MIN_HOLD_MS,
     }),
   );
   const deferred = await Result.tryPromise({
