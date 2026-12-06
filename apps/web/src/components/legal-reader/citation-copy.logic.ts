@@ -141,9 +141,15 @@ const QUOTATION_KINDS = [
 const LETTER = /\p{L}/u;
 const DIGIT = /\p{N}/u;
 
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** `text` as user-perceived characters, so a combined mark stays whole. */
+const graphemesOf = (text: string): string[] =>
+  Array.from(segmenter.segment(text), ({ segment }) => segment);
+
 /** The quotation marks of a kind in `text`, an apostrophe inside a word not. */
 const marksIn = (text: string, marks: string): string[] => {
-  const characters = [...text];
+  const characters = graphemesOf(text);
   return characters.filter(
     (character, index) =>
       marks.includes(character) &&
@@ -190,7 +196,7 @@ const SENTENCE_PUNCTUATION = /[\s.,;:!?…)\]]/u;
 
 /** `text` without the sentence punctuation it ends on, scanned from the end. */
 const withoutTrailingSentencePunctuation = (text: string): string => {
-  const characters = [...text];
+  const characters = graphemesOf(text);
   let end = characters.length;
   while (end > 0 && SENTENCE_PUNCTUATION.test(characters[end - 1] ?? "")) {
     end -= 1;
@@ -218,7 +224,7 @@ const withoutOuterQuotationMarks = (passage: string): string => {
   )
     ? unpunctuated
     : text;
-  const characters = [...closed];
+  const characters = graphemesOf(closed);
   const first = characters.at(0) ?? "";
   const last = characters.at(-1) ?? "";
   const inside = (from: number, to: number) =>
