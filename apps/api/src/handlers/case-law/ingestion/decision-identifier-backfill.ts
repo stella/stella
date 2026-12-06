@@ -1142,7 +1142,7 @@ const projectCitationPage = async (
     if (!isRecord(change) || typeof change["firstTyping"] !== "boolean") {
       return panic("Citation typing update returned no classification");
     }
-    firstTyped += Number(change["firstTyping"]);
+    firstTyped += change["firstTyping"] ? 1 : 0;
   }
   const repaired = changes.length - firstTyped;
   const citationsScanned = checkpoint.citationsScanned + rows.length;

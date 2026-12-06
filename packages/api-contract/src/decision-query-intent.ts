@@ -54,6 +54,8 @@ export type DecisionIdentifierIntent =
       kind: "docket";
       jurisdiction: DecisionDocketJurisdiction;
       value: string;
+      /** The US spelling a legacy key was derived from, when formatting changes it. */
+      printedValue?: string;
       family: string;
       selector: DecisionDocketSelector;
     } & EmbeddedIn)
@@ -128,14 +130,22 @@ type ParseDecisionQueryOptions = {
 
 const docketIntentOf = (
   reference: DecisionDocketReference,
-): Extract<DecisionIdentifierIntent, { kind: "docket" }> => ({
-  type: "identifier",
-  kind: "docket",
-  jurisdiction: reference.family.jurisdiction,
-  value: formatDecisionDocketReference(reference),
-  family: reference.family.formatted,
-  selector: reference.selector,
-});
+  printedValue: string,
+): Extract<DecisionIdentifierIntent, { kind: "docket" }> => {
+  const value = formatDecisionDocketReference(reference);
+  return {
+    type: "identifier",
+    kind: "docket",
+    jurisdiction: reference.family.jurisdiction,
+    value,
+    ...(reference.family.jurisdiction === US_REPORTER_JURISDICTION &&
+    printedValue !== value
+      ? { printedValue }
+      : {}),
+    family: reference.family.formatted,
+    selector: reference.selector,
+  };
+};
 
 const ecliIntentOf = (
   text: string,
@@ -237,7 +247,7 @@ const readingOfWindow = ({
       docket.family.canonical,
     ]),
     selector: docket.selector,
-    intent: docketIntentOf(docket),
+    intent: docketIntentOf(docket, window),
   };
 };
 
@@ -415,10 +425,23 @@ export const parseDecisionQuery = (
   }
   const docket = readDecisionDocketReference(text, { grammar });
   if (docket !== null) {
-    return docketIntentOf(docket);
+    return docketIntentOf(docket, text);
   }
   const embedded = identifierWithin(text, grammar);
   if (embedded !== null) {
+    if (
+      embedded.kind === "docket" &&
+      embedded.jurisdiction === US_REPORTER_JURISDICTION
+    ) {
+      const [printedKey, ...otherKeys] = normalizeUsDocketKeys(text);
+      if (
+        otherKeys.length === 0 &&
+        printedKey !== undefined &&
+        printedKey === normalizeUsDocketKeys(embedded.value, "reference").at(0)
+      ) {
+        return { ...embedded, printedValue: text, embeddedIn: text };
+      }
+    }
     return { ...embedded, embeddedIn: text };
   }
   return { type: "text", text };

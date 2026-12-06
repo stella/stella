@@ -690,13 +690,12 @@ const discoverWriters = (
     ) {
       const member = node.callee;
       const name = member.property.name;
-      const table = tableOf(member.object);
       let payload = node.arguments.at(0);
-      if (
-        table &&
-        ["values", "set", "onConflictDoUpdate"].includes(name) &&
-        payload
-      ) {
+      const table =
+        payload && ["values", "set", "onConflictDoUpdate"].includes(name)
+          ? tableOf(member.object)
+          : null;
+      if (table && payload) {
         if (
           name === "onConflictDoUpdate" &&
           payload.type === "ObjectExpression"
@@ -763,9 +762,30 @@ const files = ["src", "scripts"].flatMap((directory) =>
 const sources = new Map(
   files.map((file) => [file, readFileSync(path.join(apiRoot, file), "utf-8")]),
 );
-const writers = [...sources].flatMap(([file, source]) =>
-  discoverWriters(file, source),
-);
+const readApiSqlSource: ReadSqlSource = (file) => {
+  const absolute = path.join(apiRoot, file);
+  return existsSync(absolute) ? readFileSync(absolute, "utf-8") : undefined;
+};
+
+const discoverWritersByFile = (
+  input: ReadonlyMap<string, string>,
+  read: ReadSqlSource,
+) => {
+  const modules = sqlSourceModules((file) => input.get(file) ?? read(file));
+  return new Map(
+    [...input].map(([file, text]) => [
+      file,
+      file.includes(".test.") &&
+      !text.includes("caseLawCitations") &&
+      !text.includes("case_law_citations")
+        ? []
+        : discoverWriters(file, text, modules),
+    ]),
+  );
+};
+
+const productionWriters = discoverWritersByFile(sources, readApiSqlSource);
+const writers = [...productionWriters.values()].flat();
 const boundedPayloadProblems = (members: readonly Writer[]): string[] =>
   members.flatMap((writer) => {
     if (declarations[writer.id]?.disposition !== "bounded") {
@@ -917,24 +937,14 @@ const isOwnedFixtureQuery = (writer: Writer, source: string) =>
   ) &&
   /\x60,\s*\[citationKeys\],\s*\)/u.test(source);
 
-const readApiSqlSource: ReadSqlSource = (file) => {
-  const absolute = path.join(apiRoot, file);
-  return existsSync(absolute) ? readFileSync(absolute, "utf-8") : undefined;
-};
-
 const rawCitationKeyProblems = (
   input: ReadonlyMap<string, string>,
   read: ReadSqlSource = () => undefined,
+  discovered = discoverWritersByFile(input, read),
 ) => {
-  const modules = sqlSourceModules((file) => input.get(file) ?? read(file));
   const problems = new Set<string>();
   for (const [file, text] of input) {
-    const detected =
-      file.includes(".test.") &&
-      !text.includes("caseLawCitations") &&
-      !text.includes("case_law_citations")
-        ? []
-        : discoverWriters(file, text, modules);
+    const detected = discovered.get(file) ?? [];
     for (const writer of detected) {
       if (
         writer.rawCitedKey &&
@@ -1125,7 +1135,9 @@ const producerProblems = (input: ReadonlyMap<string, string>): string[] => {
 };
 
 test("registered writers keep the checked values in their production path", () => {
-  expect(rawCitationKeyProblems(sources, readApiSqlSource)).toEqual([]);
+  expect(
+    rawCitationKeyProblems(sources, readApiSqlSource, productionWriters),
+  ).toEqual([]);
   expect(producerProblems(sources)).toEqual([]);
   expect(boundedPayloadProblems(writers)).toEqual([]);
   for (const writer of writers) {
