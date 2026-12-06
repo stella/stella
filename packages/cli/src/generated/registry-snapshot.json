@@ -3352,6 +3352,10 @@
                 "additionalProperties": true
               }
             },
+            "outlineOmitted": {
+              "type": ["object", "null"],
+              "additionalProperties": true
+            },
             "outlineTruncated": {
               "type": "boolean"
             },

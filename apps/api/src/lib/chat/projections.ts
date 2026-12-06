@@ -2399,7 +2399,9 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     language: v.string(),
     // The consolidation's heading blocks in document order. Each `anchorId`
     // is what read_statute_provisions and read_provision_history take as
-    // `anchor`, in the publisher's own scheme.
+    // `anchor`, in the publisher's own scheme. A bounded outline keeps the
+    // division headings first and counts what it left out in
+    // `outlineOmitted` (null when nothing was).
     outline: v.optional(
       v.array(
         v.strictObject({
@@ -2409,6 +2411,13 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
         }),
       ),
     ),
+    outlineOmitted: v.optional(
+      v.nullable(
+        v.strictObject({ divisions: v.number(), provisions: v.number() }),
+      ),
+    ),
+    // Released clients read this flag; it is true exactly when
+    // `outlineOmitted` is set.
     outlineTruncated: v.optional(v.boolean()),
     resourceName: passthroughId(),
     status: v.string(),

@@ -102,6 +102,7 @@ import {
   runContinuablePublicRead,
 } from "@/api/mcp/public-read-continuation";
 import { serializeAuthorizedCorpusMcpResourceName } from "@/api/mcp/resource-serialization";
+import { buildStatuteOutline } from "@/api/mcp/statute-outline";
 import type {
   InternalToolErrorResult,
   InternalToolResult,
@@ -709,48 +710,6 @@ const isStatuteVersionsPage = (
 ): value is StatuteVersionsPage =>
   typeof value === "object" && "items" in value && Array.isArray(value.items);
 
-/**
- * The heading blocks a consolidation carries, in document order, bounded.
- *
- * Annexes come last in an act and are cited by number, so a bound that kept
- * only the first headings would hide every annex anchor of a long act. Every
- * annex heading is kept (up to half the bound) and the other headings fill
- * the rest, still in document order.
- */
-const buildStatuteOutline = (
-  blocks: readonly Block[],
-  scheme: StatuteAnchorScheme,
-) => {
-  const headings = blocks.flatMap((block) =>
-    block.type === "heading"
-      ? [
-          {
-            anchorId: block.anchorId,
-            level: block.level,
-            text: block.plainText,
-          },
-        ]
-      : [],
-  );
-  const max = LIMITS.legislationOutlineHeadingsMax;
-  if (headings.length <= max) {
-    return { outline: headings, outlineTruncated: false };
-  }
-  const isAnnex = (heading: { anchorId: string }) =>
-    annexDesignator(scheme, heading.anchorId) !== null;
-  const annexes = headings.filter(isAnnex).slice(0, Math.floor(max / 2));
-  const kept = new Set([
-    ...headings
-      .filter((heading) => !isAnnex(heading))
-      .slice(0, max - annexes.length),
-    ...annexes,
-  ]);
-  return {
-    outline: headings.filter((heading) => kept.has(heading)),
-    outlineTruncated: true,
-  };
-};
-
 // Reader hrefs are UI navigation metadata; the tool keeps its established
 // publisher-ELI projection and does not carry browser-only canonical routes.
 const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) =>
@@ -797,10 +756,12 @@ const readStatutePageContext = async ({
     ? buildStatuteOutline(
         document.documentAst.blocks,
         statuteAnchorSchemeFor(document.country),
+        LIMITS.legislationOutlineHeadingsMax,
       )
-    : { outline: [], outlineTruncated: false };
+    : { outline: [], outlineOmitted: null };
   return {
     ...navigation,
+    outlineTruncated: navigation.outlineOmitted !== null,
     versions: versionsPage.items.map((version) => ({
       amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
       documentId: version.id,
