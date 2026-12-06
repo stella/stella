@@ -9,6 +9,7 @@ import {
   entityVersions,
   extractedContent,
   fields,
+  legalLists,
   workspaces,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -79,6 +80,7 @@ beforeAll(async () => {
     enqueueDocumentDeadlineScout: async () => undefined,
     enqueueDocumentNaming: async () => undefined,
     enqueueDocumentProcessingRun: async () => undefined,
+    enqueueDocumentDescriptionRun: async () => undefined,
     indexEntity: async () => undefined,
     now: () => Date.now(),
     readRepairScanCursor: async () => null,
@@ -95,6 +97,11 @@ beforeAll(async () => {
     },
     // Likewise the structure census reads its page on every run.
     structureCensusPassMemo: {
+      completedAt: () => null,
+      recordCompleted: () => undefined,
+    },
+    // And the description census.
+    descriptionCensusPassMemo: {
       completedAt: () => null,
       recordCompleted: () => undefined,
     },
@@ -228,6 +235,20 @@ const FIXTURES = [
     },
   },
   {
+    label:
+      "description-census requests the description of a file in an active matter",
+    producer: "description-census",
+    seed: async () => {
+      // A recorded structure in a matter with an active AVT view.
+      await insertStructure();
+      await testDb.insert(legalLists).values({
+        id: toSafeId<"legalList">(Bun.randomUUIDv7()),
+        workspaceId: ids.wsA1,
+        name: "Claims",
+      });
+    },
+  },
+  {
     label: "retry requeues a retryable automatic failure",
     producer: "retry",
     seed: async () => {
@@ -309,6 +330,7 @@ const resetFixtureState = async () => {
   await testDb
     .delete(documentUnderstandingRecords)
     .where(eq(documentUnderstandingRecords.organizationId, ids.orgA));
+  await testDb.delete(legalLists).where(eq(legalLists.workspaceId, ids.wsA1));
   await testDb
     .delete(extractedContent)
     .where(eq(extractedContent.entityId, ids.entityA1));

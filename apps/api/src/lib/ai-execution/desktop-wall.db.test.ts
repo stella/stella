@@ -60,6 +60,7 @@ import { createCreateProposalFromComments } from "@/api/handlers/skills/proposal
 import { createSuggestSkillImprovements } from "@/api/handlers/skills/proposals/suggest-improvements/create";
 import { createRewriteSkillResource } from "@/api/handlers/skills/resources/rewrite";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
+import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
   customerCompletionDeps,
@@ -722,6 +723,7 @@ const OWNED_KIND_DRIVERS: Record<
             ),
           describe: async (options, safeDb) =>
             await generateCustomerObject(options, deps(safeDb)),
+          loadAISettings: loadOrgAISettings,
           recordDescription: recordDocumentDescription,
           rlsDatabase: asTestRaw<RlsDatabase<Transaction>>(testDb),
         },
