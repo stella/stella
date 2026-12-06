@@ -111,6 +111,10 @@
       "types": "./src/unusable-answer.ts",
       "import": "./src/unusable-answer.ts"
     },
+    "./failure-backoff": {
+      "types": "./src/failure-backoff.ts",
+      "import": "./src/failure-backoff.ts"
+    },
     "./provision-version-grammar": {
       "types": "./src/provision-version-grammar.ts",
       "import": "./src/provision-version-grammar.ts"

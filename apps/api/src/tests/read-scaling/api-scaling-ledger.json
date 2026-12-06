@@ -3473,6 +3473,18 @@
       }
     },
     {
+      "id": "POST /v1/folio-collab-rooms/records/append",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/folio-collab-rooms/records/take-over",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/folio-collab-rooms/refresh-token",
       "reason": {
         "type": "awaits-write-harness"

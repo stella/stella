@@ -8,6 +8,8 @@ import { useTranslations } from "use-intl";
 import type { AIErrorKind } from "@stll/api-contract/ai-errors";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import type { ChatLocalRunNotice } from "@stll/api-contract/chat-local-run-notice";
+import { threadPersonName } from "@stll/api-contract/chat-thread-seat";
+import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import { MOBILE_REDIRECT_SCHEMES } from "@stll/api-contract/mobile-client";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
@@ -22,6 +24,7 @@ import {
   LimitResetChoice,
   LimitResetMessage,
 } from "@/components/chat-limit-reset";
+import { ChatThreadPersonLine } from "@/components/chat-thread-person";
 import { LocalRunRequestNotices } from "@/components/local-run-request-card";
 import { MarkdownView } from "@/components/markdown-view";
 import { ThreadMatter } from "@/components/thread-matter";
@@ -41,6 +44,7 @@ import { plainText } from "@/state/markdown";
  * still going up; `live` an answer still arriving, whose last run says the
  * step it is on; `onRetry` answers the message a failed answer was for again;
  * `onLongPress` opens what a message of the person's offers, such as editing it.
+ * In a shared chat a message names who sent it, and an answer whom it answered.
  */
 export const ChatMessage = ({
   entry,
@@ -58,6 +62,9 @@ export const ChatMessage = ({
   if (entry.role === "user") {
     return (
       <UserMessage onLongPress={onLongPress}>
+        {entry.author === undefined ? null : (
+          <ChatThreadPersonLine person={entry.author} />
+        )}
         {keyedFiles(entry.files).map(({ file, key }) => (
           <ChatAttachmentChip
             status={uploading ? "busy" : "idle"}
@@ -128,9 +135,19 @@ export const ChatMessage = ({
       {entry.ranOnModel === undefined ? null : (
         <RanOnModel model={entry.ranOnModel} />
       )}
+      {entry.author === undefined ? null : (
+        <AnswerAttribution person={entry.author} />
+      )}
       {live || entry.text === "" ? null : <ShareAnswer text={entry.text} />}
     </View>
   );
+};
+
+/** Under an answer in a shared chat: whom it answered. */
+const AnswerAttribution = ({ person }: { person: ChatThreadPerson }) => {
+  const t = useTranslations("chat.share");
+  const name = threadPersonName(person) ?? t("formerMember");
+  return <Text variant="caption">{t("answering", { name })}</Text>;
 };
 
 /**

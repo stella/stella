@@ -491,6 +491,7 @@ export const ENUM_COLUMNS = {
   flow_run_steps: ["entity_feature_gate"],
   folio_collab_contributions: ["entity_feature_gate"],
   folio_collab_publications: ["entity_feature_gate"],
+  folio_collab_room_records: ["entity_feature_gate"],
   folio_collab_room_tokens: ["entity_feature_gate"],
   folio_collab_rooms: ["entity_feature_gate"],
   usage_provider_webhook_events: ["result"],

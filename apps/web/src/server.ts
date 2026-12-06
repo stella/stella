@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router/ssr/server";
 import { createStartHandler, StartServer } from "@tanstack/react-start/server";
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
+import { panic } from "better-result";
 
 import { isAnonymousRequest } from "@/anonymous-request";
 import { env } from "@/env";
@@ -13,9 +14,15 @@ import { loadServerDocumentPresentation } from "@/i18n/document-presentation";
 import { withRequestI18n } from "@/i18n/request-i18n.server";
 import { readRequestPresentationPrefs } from "@/lib/account/presentation-prefs/server";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { browserApiBaseUrl, externalApiOrigin } from "@/lib/api-origins";
+import {
+  browserApiBaseUrl,
+  browserApiOrigin,
+  externalApiOrigin,
+} from "@/lib/api-origins";
 import { frameSandboxUrls } from "@/lib/api-url";
 import { isSearchUnavailableError } from "@/lib/public-law-api";
+import { rootRedirect, rootRedirectPolicyFor } from "@/root-redirect";
+import type { RootRedirectPolicy } from "@/root-redirect";
 import {
   responseCachePolicy,
   SSR_CACHE_CLASS_HEADER,
@@ -76,15 +83,35 @@ const reportSsrRouteFailure = createSsrRouteFailureReporter({
 const holdNothing: HoldRenderWork = async (work) => await work;
 
 /**
+ * What `serveRequest` answers with: a page from the start handler, rendered
+ * while holding its admission slot, or a redirect decided before rendering.
+ */
+type ServedResponse =
+  | { type: "render"; hold: HoldRenderWork }
+  | { type: "redirect"; response: Response };
+
+/**
  * The server's request handler around a render admission. Every page render
  * takes a slot first: the start handler renders a page for any GET that
- * reaches it, so the gate sits before both branches of `serveRequest`.
+ * reaches it, so the gate sits before both branches of `serveRequest`. A
+ * redirect answered before rendering needs no slot.
  */
 export const createServerFetch =
-  (admission: SsrAdmission, flights: SingleFlight) =>
+  (
+    admission: SsrAdmission,
+    flights: SingleFlight,
+    rootRedirectPolicy: RootRedirectPolicy,
+  ) =>
   async (request: Request): Promise<Response> => {
+    const redirect = rootRedirect(request, rootRedirectPolicy);
+    if (redirect !== null) {
+      return await serveRequest(request, {
+        type: "redirect",
+        response: redirect,
+      });
+    }
     if (!isServerRenderRequest(request)) {
-      return await serveRequest(request, holdNothing);
+      return await serveRequest(request, { type: "render", hold: holdNothing });
     }
     // Identical anonymous public documents share one admitted render.
     return await flights.serve(
@@ -92,7 +119,8 @@ export const createServerFetch =
       async (admitted) =>
         await admission.admit(
           admitted,
-          async (hold) => await serveRequest(admitted, hold),
+          async (hold) =>
+            await serveRequest(admitted, { type: "render", hold }),
         ),
     );
   };
@@ -104,10 +132,29 @@ export default createServerEntry({
       now: () => performance.now(),
       onRefused: reportSharedRenderRefusal,
     }),
+    rootRedirectPolicyFor({
+      serverBuild: import.meta.env.DEV ? "development" : "production",
+      browserApi: browserApiOrigin(),
+    }),
   ),
 });
 
-const serveRequest = async (request: Request, hold: HoldRenderWork) =>
+const servedResponse = async (
+  served: ServedResponse,
+  fetchPageResponse: (hold: HoldRenderWork) => Promise<Response>,
+): Promise<Response> => {
+  switch (served.type) {
+    case "render":
+      return await fetchPageResponse(served.hold);
+    case "redirect":
+      return served.response;
+    default:
+      served satisfies never;
+      return panic(`Unhandled served response: ${String(served)}`);
+  }
+};
+
+const serveRequest = async (request: Request, served: ServedResponse) =>
   await withRequestI18n(
     async () =>
       await withContentSecurityPolicy({
@@ -143,7 +190,9 @@ const serveRequest = async (request: Request, hold: HoldRenderWork) =>
             cachePolicy(rendered.headers, rendered.status).shared
               ? ("error" as const)
               : ("close" as const);
-          const fetchPageResponse = async (): Promise<Response> => {
+          const fetchPageResponse = async (
+            hold: HoldRenderWork,
+          ): Promise<Response> => {
             if (isSsrDocumentRequest(request)) {
               return await fetchBoundedSsrResponse({
                 request,
@@ -225,7 +274,7 @@ const serveRequest = async (request: Request, hold: HoldRenderWork) =>
             }
             return await handler.fetch(request);
           };
-          const response = await fetchPageResponse();
+          const response = await servedResponse(served, fetchPageResponse);
           const headers = new Headers(response.headers);
           if (new URL(request.url).pathname === "/invoice-link") {
             headers.set("Referrer-Policy", "no-referrer");

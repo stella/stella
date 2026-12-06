@@ -4,23 +4,24 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## ai_execution_records · `aiExecutionRecords` · ai-execution-records.ts:53 · rls
+## ai_execution_records · `aiExecutionRecords` · ai-execution-records.ts:55 · rls
 
 Where one owned AI action's stored result was produced: the member's computer (which desktop, harness and runner run) or stella's cloud (and why not the comput…
 
 ```text
-ai_execution_records.id               pUuid               pk,not null       ai-execution-records.ts:56
-ai_execution_records.organization_id  safeOrganizationId  fk,not null       ai-execution-records.ts:58  The organization the action ran for.
-ai_execution_records.workspace_id     safeWorkspaceId     fk,null           ai-execution-records.ts:62  The matter the subject lives in; null for an organization-level subject.
-ai_execution_records.action_kind      text                not null          ai-execution-records.ts:67  The admitted action kind (`ACTION_KINDS`).
-ai_execution_records.subject_type     text                not null          ai-execution-records.ts:69  What kind of stored result the subject is (`AI_EXECUTION_SUBJECTS`).
-ai_execution_records.subject_id       text                not null          ai-execution-records.ts:74  The stored result's id.
-ai_execution_records.chat_thread_id   safeUuid            fk,null           ai-execution-records.ts:79  The chat the result is stored with, while it exists: the chat's deletion clears it, which makes the record sweepable.
-ai_execution_records.target           text                not null          ai-execution-records.ts:84  Where the answer came from: the member's computer or stella's cloud.
-ai_execution_records.harness          text                null              ai-execution-records.ts:86  The coding-agent harness that answered on the computer.
-ai_execution_records.model            text                not null          ai-execution-records.ts:88  The model that answered, as its runner or provider named it.
-ai_execution_records.desktop_id       text                null              ai-execution-records.ts:90  The member's computer that answered.
-ai_execution_records.run_id           text                null              ai-execution-records.ts:92  The runner run that carried the answer.
-ai_execution_records.fallback_reason  text                null              ai-execution-records.ts:94  Why the computer did not answer, for a cloud answer.
-ai_execution_records.created_at       timestamptz         default,not null  ai-execution-records.ts:95
+ai_execution_records.id                       pUuid               pk,not null       ai-execution-records.ts:58
+ai_execution_records.organization_id          safeOrganizationId  fk,not null       ai-execution-records.ts:60   The organization the action ran for.
+ai_execution_records.workspace_id             safeWorkspaceId     fk,null           ai-execution-records.ts:64   The matter the subject lives in; null for an organization-level subject.
+ai_execution_records.action_kind              text                not null          ai-execution-records.ts:69   The admitted action kind (`ACTION_KINDS`).
+ai_execution_records.subject_type             text                not null          ai-execution-records.ts:71   What kind of stored result the subject is (`AI_EXECUTION_SUBJECTS`).
+ai_execution_records.subject_id               text                not null          ai-execution-records.ts:76   The stored result's id.
+ai_execution_records.chat_thread_id           safeUuid            fk,null           ai-execution-records.ts:81   The chat the result is stored with, while it exists: the chat's deletion clears it, which makes the record sweepable.
+ai_execution_records.agent_skill_proposal_id  safeUuid            fk,null           ai-execution-records.ts:89   The skill proposal the result is stored as, while it exists: the proposal's deletion clears it, which makes the record sweepable.
+ai_execution_records.target                   text                not null          ai-execution-records.ts:93   Where the answer came from: the member's computer or stella's cloud.
+ai_execution_records.harness                  text                null              ai-execution-records.ts:95   The coding-agent harness that answered on the computer.
+ai_execution_records.model                    text                not null          ai-execution-records.ts:97   The model that answered, as its runner or provider named it.
+ai_execution_records.desktop_id               text                null              ai-execution-records.ts:99   The member's computer that answered.
+ai_execution_records.run_id                   text                null              ai-execution-records.ts:101  The runner run that carried the answer.
+ai_execution_records.fallback_reason          text                null              ai-execution-records.ts:103  Why the computer did not answer, for a cloud answer.
+ai_execution_records.created_at               timestamptz         default,not null  ai-execution-records.ts:104
 ```

@@ -1,3 +1,4 @@
+// parser-output-unchanged: Checked collection responses retain the same robots rules and valid document bytes.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
@@ -5,13 +6,22 @@
 // parser-output-unchanged: publisher reads use readPublisher with identical status handling; collection parsing is unchanged.
 import { panic, Result } from "better-result";
 
+import {
+  checkPublisherPageRefusalHeader,
+  type PublisherPageError,
+  readPublisherBytesPage,
+  readPublisherTextPage,
+} from "@stll/case-law-adapters/publisher-page";
 import type { PublisherGateId } from "@stll/case-law-adapters/publisher-policy";
 import {
   readPublisher,
+  releaseRejectedPublisherBody,
   type UnreadPublisherOutcome,
 } from "@stll/case-law-adapters/publisher-read";
+import { parkPublisherReadRefusal } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { readCappedBytes } from "@stll/skills/streaming";
 
 import {
@@ -249,29 +259,92 @@ const robotsAllows = (text: string, path: string): boolean => {
   return matching.at(0)?.type !== "disallow";
 };
 
-const responseBytes = async (
-  response: Response,
-  maxBytes: number,
-  issueUrl: string,
-): Promise<Result<Uint8Array, SkCollectionIssueError>> => {
-  if (response.body === null) {
-    return Result.err(
-      new SkCollectionIssueError({
-        message: "Collection response has no body",
-        issueUrl,
-      }),
-    );
+const COLLECTION_PAGE_CONTEXT = {
+  adapterKey: ADAPTER_KEYS.SK_COURTS,
+  cursor: null,
+  refusalScope: "part",
+} as const;
+
+const collectionPageError = async (
+  failure: PublisherPageError,
+  issue: SkCollectionIssue,
+  signal: AbortSignal | undefined,
+  message = failure.message,
+): Promise<SkCollectionIssueError> => {
+  const cause =
+    failure.classification === "refusal"
+      ? await parkPublisherReadRefusal(
+          PUBLISHERS[issue.series].gate,
+          failure,
+          COLLECTION_PAGE_CONTEXT,
+          signal,
+        )
+      : failure;
+  return new SkCollectionIssueError({
+    message: cause === failure ? message : cause.message,
+    issueUrl: issue.url,
+    cause,
+  });
+};
+
+const responseBytes = async ({
+  response,
+  maxBytes,
+  issue,
+  kind,
+  signal,
+}: {
+  response: Response;
+  maxBytes: number;
+  issue: SkCollectionIssue;
+  kind: "robots" | "pdf";
+  signal: AbortSignal | undefined;
+}): Promise<Result<Uint8Array, SkCollectionIssueError>> => {
+  const context = {
+    ...COLLECTION_PAGE_CONTEXT,
+    headers: response.headers,
+    httpStatus: response.status,
+  };
+  const header = checkPublisherPageRefusalHeader(context);
+  if (header.isErr()) {
+    await releaseRejectedPublisherBody(response);
+    return Result.err(await collectionPageError(header.error, issue, signal));
   }
-  const bytes = await readCappedBytes(response.body, maxBytes);
+  const bytes =
+    response.body === null
+      ? null
+      : await readCappedBytes(response.body, maxBytes);
+  const page = readPublisherBytesPage({
+    ...context,
+    body: bytes ?? new Uint8Array(),
+    emptyBody: kind === "robots" && bytes !== null ? "inspect" : undefined,
+    inspect: (body) => {
+      const expected =
+        kind === "robots"
+          ? !decodeUtf8(body).trimStart().startsWith("<")
+          : decodeUtf8(body.subarray(0, 5)) === "%PDF-";
+      return expected
+        ? Result.ok(body)
+        : Result.err({ type: "expected-content-missing" });
+    },
+    isEmpty: (body) => body.length === 0,
+  });
+  if (page.isOk()) {
+    return Result.ok(page.value);
+  }
+  let message = page.error.message;
   if (bytes === null) {
-    return Result.err(
-      new SkCollectionIssueError({
-        message: "Collection response exceeds the byte limit",
-        issueUrl,
-      }),
-    );
+    message =
+      response.body === null
+        ? "Collection response has no body"
+        : "Collection response exceeds the byte limit";
   }
-  return Result.ok(bytes);
+  if (bytes !== null && kind === "pdf") {
+    message = "Issue response is not a PDF";
+  }
+  return Result.err(
+    await collectionPageError(page.error, issue, signal, message),
+  );
 };
 
 const extractPages = async (
@@ -368,15 +441,29 @@ const cachedIssueUnchanged = async ({
   const current = head.value.headers.get(
     cache.etag === null ? "last-modified" : "etag",
   );
-  if (current === null) {
+  const validated = readPublisherTextPage({
+    ...COLLECTION_PAGE_CONTEXT,
+    headers: head.value.headers,
+    httpStatus: head.value.status,
+    body: "",
+    emptyBody: "inspect",
+    inspect: () =>
+      current === null
+        ? Result.err({
+            type: "expected-content-missing",
+            message: "Issue validation lost its publisher validator",
+          })
+        : Result.ok(current),
+    isEmpty: () => false,
+  });
+  if (validated.isErr()) {
     return Result.err(
-      new SkCollectionIssueError({
-        message: "Issue validation lost its publisher validator",
-        issueUrl: issue.url,
-      }),
+      await collectionPageError(validated.error, issue, signal),
     );
   }
-  return Result.ok({ status: current === previous ? "unchanged" : "changed" });
+  return Result.ok({
+    status: current === previous ? "unchanged" : "changed",
+  });
 };
 
 type CollectionConnectorOptions = {
@@ -470,11 +557,13 @@ export const createSkCollectionConnector = ({
           signal,
         });
         if (robots.type === "present") {
-          const body = await responseBytes(
-            robots.value,
-            ROBOTS_MAX_BYTES,
-            issue.url,
-          );
+          const body = await responseBytes({
+            response: robots.value,
+            maxBytes: ROBOTS_MAX_BYTES,
+            issue,
+            kind: "robots",
+            signal,
+          });
           if (body.isErr()) {
             return body;
           }
@@ -529,17 +618,15 @@ export const createSkCollectionConnector = ({
           }
           response = fetched.value;
         }
-        const bytes = await responseBytes(response, PDF_MAX_BYTES, issue.url);
+        const bytes = await responseBytes({
+          response,
+          maxBytes: PDF_MAX_BYTES,
+          issue,
+          kind: "pdf",
+          signal,
+        });
         if (bytes.isErr()) {
           return bytes;
-        }
-        if (new TextDecoder().decode(bytes.value.subarray(0, 5)) !== "%PDF-") {
-          return Result.err(
-            new SkCollectionIssueError({
-              message: "Issue response is not a PDF",
-              issueUrl: issue.url,
-            }),
-          );
         }
         const pages = await extract(bytes.value, issue.url);
         if (pages.isErr()) {
