@@ -21,7 +21,7 @@ describe("Bun SQL JSON binder", () => {
         const failure = new Error("JSON binding failed");
         let requests = 0;
         const client = new Proxy(native, {
-          get: (target, key, receiver) => {
+          get: (target, key, receiver): unknown => {
             if (key === "json") {
               return binder === "missing"
                 ? undefined
