@@ -2475,8 +2475,14 @@ async fn download_model(app: &AppHandle) -> Result<(), String> {
   )
   .await
   .map_err(|error| error.to_string())?;
-  crate::local_store::rename_private(&partial, &target)
-    .map_err(|error| format!("model rename failed: {error}"))
+  // Off the async workers: on Windows the rename may wait out a scan of the
+  // file that was just written.
+  tauri::async_runtime::spawn_blocking(move || {
+    crate::local_store::rename_private(&partial, &target)
+  })
+  .await
+  .map_err(|error| format!("model rename failed: {error}"))?
+  .map_err(|error| format!("model rename failed: {error}"))
 }
 
 #[cfg(test)]
