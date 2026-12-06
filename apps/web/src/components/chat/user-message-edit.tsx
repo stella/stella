@@ -374,7 +374,7 @@ const AttachmentUnscannedContent = ({
 type UserMessageEditFormProps = {
   draft: UserMessageEditDraft;
   /** Someone else's message being edited, by its author's name. */
-  authorName: string | undefined;
+  authorName: string | null | undefined;
   /** The edited message and its thread: an edit from it may first undo the
    *  file changes made on the member's computer since. */
   messageId: string;
@@ -753,7 +753,9 @@ const UserMessageEditForm = ({
       <p className="text-muted-foreground text-xs">
         {authorName === undefined
           ? t("chat.editMessageNotice")
-          : t("chat.share.editOthersMessageNotice", { name: authorName })}
+          : t("chat.share.editOthersMessageNotice", {
+              name: authorName ?? t("avt.history.formerMember"),
+            })}
       </p>
       {editRestartsConversation(read) && (
         <p className="text-muted-foreground text-xs">
@@ -801,9 +803,10 @@ type UserMessageEditOptions = {
   actions: UserMessageEditActions | undefined;
   /**
    * In a shared chat, the name of the message's author when it is someone
-   * else: the edit says whose message it changes. Undefined for one's own.
+   * else (null once they left the organization): the edit says whose message
+   * it changes. Undefined for one's own.
    */
-  authorName?: string | undefined;
+  authorName?: string | null | undefined;
   /** A turn still runs: the edit can be sent once it has stopped. */
   isGenerating: boolean;
   message: Pick<PersistedChatMessage, "id" | "parts" | "role">;
@@ -889,7 +892,9 @@ export const useUserMessageEdit = ({
           aria-label={
             authorName === undefined
               ? t("chat.editMessage")
-              : t("chat.share.editOthersMessage", { name: authorName })
+              : t("chat.share.editOthersMessage", {
+                  name: authorName ?? t("avt.history.formerMember"),
+                })
           }
           onClick={() => {
             actions.onStart();

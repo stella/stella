@@ -2622,10 +2622,10 @@ const transcriptRewrites = ({
      * at it, so an edit says whose message it changes; undefined for one's
      * own.
      */
-    othersName: (author: ChatThreadPerson | null): string | undefined =>
+    othersName: (author: ChatThreadPerson | null): string | null | undefined =>
       author === null || viewer === undefined || author.id === viewer.userId
         ? undefined
-        : (threadPersonName(author) ?? undefined),
+        : threadPersonName(author),
   };
 };
 

@@ -126,6 +126,7 @@ export const MessageRewriteNote = ({
           {open && (
             <RewriteVersions
               firstRewriteId={note.rewriteId}
+              key={note.rewriteId}
               messageId={messageId}
               renderMessage={renderMessage}
               threadRef={threadRef}
@@ -236,7 +237,7 @@ const RewriteVersion = ({
         <bdi>{authorName}</bdi>
         {" · "}
         {format.dateTime(
-          new Date(rewrite.editedAt),
+          new Date(shown.message.createdAt),
           MEDIUM_DATE_SHORT_TIME_FORMAT,
         )}
       </p>
