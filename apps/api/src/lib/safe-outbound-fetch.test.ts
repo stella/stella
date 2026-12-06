@@ -767,8 +767,10 @@ describe("fetchWithResolvedAddress", () => {
 
 describe("responseBodyToReadableStream", () => {
   // A real readable stands in for the response: the test writes the body into
-  // it, then fires the events a misbehaving response could still send once
-  // the body stream has settled.
+  // it, then fires the data and end events a misbehaving response could still
+  // send once the body stream has settled. A late error is never faked: a
+  // destroyed response does not emit one, so only the size limit, which
+  // destroys a live response with its error, delivers one for real.
   const streamOver = (maxBytes: number) => {
     const response = new PassThrough();
     let requestDestroyed = false;
@@ -793,12 +795,14 @@ describe("responseBodyToReadableStream", () => {
       expect([...(first.value ?? [])]).toEqual([1]);
 
       await reader.cancel();
+      // Cancelling destroys the response without an error, so no error event
+      // can follow it.
       expect(response.destroyed).toBe(true);
+      expect(response.errored).toBeNull();
       expect(requestDestroyed()).toBe(true);
       expect(() => {
         response.emit("data", new Uint8Array([2]));
         response.emit("end");
-        response.destroy(new Error("late"));
       }).not.toThrow();
 
       expect(await reader.read()).toEqual({ done: true, value: undefined });
@@ -827,16 +831,25 @@ describe("responseBodyToReadableStream", () => {
   test("a body over its size limit keeps the limit error when the response sends more", async () => {
     await withoutUncaughtErrors(async () => {
       const { body, response } = streamOver(1);
+      const responseClosed = deferred<undefined>();
+      response.on("close", () => {
+        responseClosed.resolve(undefined);
+      });
       const reader = body.getReader();
       response.write(new Uint8Array([1, 2]));
       const limitError = await rejectionOf(reader.read());
       expect(isOutboundResponseTooLarge(limitError)).toBe(true);
       expect(response.destroyed).toBe(true);
 
+      // The stream settles as the limit is crossed; the response it destroys
+      // with the limit error emits that error on a later tick, then closes.
+      await settledWithin(responseClosed.promise, {
+        description: "the over-limit response to close",
+      });
+      expect(limitError).toBe(response.errored);
       expect(() => {
         response.emit("data", new Uint8Array([3]));
         response.emit("end");
-        response.destroy(new Error("late"));
       }).not.toThrow();
 
       expect(await rejectionOf(reader.read())).toBe(limitError);
