@@ -29,7 +29,10 @@ import {
 } from "@/route-response-policy";
 import { withContentSecurityPolicy } from "@/security/content-security-policy.server";
 import type { HoldRenderWork, SsrAdmission } from "@/ssr-admission";
-import { ssrAdmission } from "@/ssr-admission.server";
+import {
+  reportSharedRenderRefusal,
+  ssrAdmission,
+} from "@/ssr-admission.server";
 import {
   createSsrErrorReporter,
   createSsrRouteFailureReporter,
@@ -125,7 +128,10 @@ export const createServerFetch =
 export default createServerEntry({
   fetch: createServerFetch(
     ssrAdmission,
-    createSingleFlight({ now: () => performance.now() }),
+    createSingleFlight({
+      now: () => performance.now(),
+      onRefused: reportSharedRenderRefusal,
+    }),
     rootRedirectPolicyFor({
       serverBuild: import.meta.env.DEV ? "development" : "production",
       browserApi: browserApiOrigin(),
