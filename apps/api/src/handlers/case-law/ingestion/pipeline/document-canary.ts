@@ -719,10 +719,17 @@ const finishCanaryRead = async ({
         candidate,
         payload: listing.payload,
       });
-    default: {
+    case "cycle-ended":
+    case "read-timed-out":
+    case "served":
+    case "skipped":
+    case "unavailable": {
       const { presence: _presence, ...read } = listing;
       return read;
     }
+    default:
+      listing satisfies never;
+      return panic("Unhandled canary listing outcome");
   }
 };
 
