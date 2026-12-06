@@ -132,3 +132,48 @@ export const bootChainPreloadHrefs = ({
       return panic("Unknown boot chain preload table");
   }
 };
+
+/** Start's client manifest entry of a route (`router.ssr.manifest`). */
+type ManifestRoute = { preloads?: (string | { href: string })[] };
+export type ManifestRoutes = Readonly<
+  Record<string, ManifestRoute | undefined>
+>;
+
+/** A route's chunks; a route without its own has none listed. */
+const routePreloadHrefs = (route: ManifestRoute | undefined): string[] =>
+  route?.preloads !== undefined
+    ? route.preloads.map((link) =>
+        typeof link === "string" ? link : link.href,
+      )
+    : [];
+
+type DocumentPreloadHrefsOptions = BootChainPreloadHrefsOptions & {
+  /** The matched routes, root first. */
+  routeIds: readonly string[];
+  manifestRoutes: ManifestRoutes | undefined;
+  /** What Start's head already links. */
+  linkedByStart: ReadonlySet<string>;
+};
+
+/**
+ * The chunk URLs a document links beside Start's own, each once: the boot
+ * chain and, on a client-rendered document, the matched routes' chunks,
+ * which Start links only for routes it renders on the server.
+ */
+export const documentPreloadHrefs = ({
+  table,
+  document,
+  routeIds,
+  manifestRoutes,
+  linkedByStart,
+}: DocumentPreloadHrefsOptions): string[] => {
+  const routes =
+    document.rendering === DOCUMENT_RENDERING.client
+      ? routeIds.flatMap((routeId) =>
+          routePreloadHrefs(manifestRoutes?.[routeId]),
+        )
+      : [];
+  return [
+    ...new Set([...bootChainPreloadHrefs({ table, document }), ...routes]),
+  ].filter((href) => !linkedByStart.has(href));
+};

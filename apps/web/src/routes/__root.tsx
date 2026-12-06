@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -42,7 +42,7 @@ import {
   useI18nStore,
 } from "@/i18n/i18n-store";
 import "@/fonts.css";
-import { preloadBootChain } from "@/boot/chain-preloads.server";
+import { BootChainLinks } from "@/boot/chain-preloads.server";
 import {
   applyDocumentLanguage,
   pageDocumentLanguage,
@@ -70,10 +70,7 @@ import { isPublicToolsCrawlAllowed } from "@/lib/public-tools-launch";
 import { requireFreshDocument } from "@/lib/session-cache-guard";
 import { documentResponsePolicyHeaders } from "@/route-response-policy";
 import { AppFrameHost } from "@/routes/-app-frame-host";
-import {
-  APP_FRAME_SCOPE,
-  matchedAppFrameScope,
-} from "@/routes/-app-frame-scope";
+import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import { requireProfessionalUseForSignedInRoute } from "@/routes/-auth-context";
 import { createRootHead } from "@/routes/-root-head";
 import { RootPendingComponent } from "@/routes/-root-pending";
@@ -87,8 +84,12 @@ import "@/styles/print.css";
 
 const isDev = import.meta.env.DEV;
 // The browser has no chunk table; it reads the links the server wrote.
-const preloadDocumentBootChain = createIsomorphicFn().server(preloadBootChain);
-const ROUTE_ID_SEPARATOR = "\n";
+// The client renders no links: the server's are hoisted into the head.
+const documentBootChainLinks = createIsomorphicFn().server(
+  (props: ComponentProps<typeof BootChainLinks>) => (
+    <BootChainLinks {...props} />
+  ),
+);
 const DevRoot = isDev
   ? lazy(async () => await import("@/components/dev-root"))
   : null;
@@ -246,8 +247,7 @@ function RootComponent() {
 }
 
 function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
-  const router = useRouter();
-  const nonce = router.options.ssr?.nonce;
+  const nonce = useRouter().options.ssr?.nonce;
   const routeErrorLifecycle = Route.useRouteContext({
     select: (context) => context.routeErrorLifecycle,
   });
@@ -272,22 +272,6 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const dir = getLangDir(interfaceLocale);
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
-  });
-  // A string, so the selection compares by value on every router update.
-  const routeIdKey = useRouterState({
-    select: (state) =>
-      state.matches.map((match) => match.routeId).join(ROUTE_ID_SEPARATOR),
-  });
-  const frame = useRouterState({
-    select: (state) => matchedAppFrameScope(state.matches),
-  });
-  preloadDocumentBootChain({
-    pathname,
-    nonce,
-    locale: interfaceLocale,
-    frame,
-    routeIds: routeIdKey.split(ROUTE_ID_SEPARATOR),
-    manifestRoutes: router.ssr?.manifest?.routes,
   });
   const bootSessionScript = documentBootSessionScript({
     pathname,
@@ -323,6 +307,7 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
             <script nonce={nonce} {...bootSessionScript} />
           )}
           <HeadContent />
+          {documentBootChainLinks({ nonce, locale: interfaceLocale }) ?? null}
 
           <script nonce={nonce} src="/handoff-init.js" />
           <script nonce={nonce} src="/prepaint-init.js" />

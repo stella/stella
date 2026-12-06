@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   bootChainPreloadHrefs,
   DOCUMENT_RENDERING,
+  documentPreloadHrefs,
 } from "@/boot/chain-preloads";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 
@@ -98,5 +99,53 @@ describe("boot chain preload links", () => {
         },
       }),
     ).toEqual([]);
+  });
+
+  test("a client-rendered document adds its matched routes' chunks, and each link Start already writes is left out", () => {
+    const manifestRoutes = {
+      __root__: { preloads: ["/assets/entry.js", "/assets/router.js"] },
+      "/auth": { preloads: ["/assets/auth-route.js"] },
+      "/auth/": {
+        preloads: [{ href: "/assets/sign-in.js" }, "/assets/router.js"],
+      },
+    };
+    expect(
+      documentPreloadHrefs({
+        table,
+        document: {
+          rendering: DOCUMENT_RENDERING.client,
+          frame: APP_FRAME_SCOPE.member,
+          locale: "en",
+        },
+        routeIds: ["__root__", "/auth", "/auth/"],
+        manifestRoutes,
+        linkedByStart: new Set(["/assets/entry.js", "/assets/router.js"]),
+      }),
+    ).toEqual([
+      "/assets/client-runtime.js",
+      "/assets/auth-queries.js",
+      "/assets/auth-client.js",
+      "/assets/client-document-locale.js",
+      "/assets/auth.js",
+      "/assets/core.js",
+      "/assets/auth-route.js",
+      "/assets/sign-in.js",
+    ]);
+  });
+
+  test("a server-rendered document leaves its routes to Start", () => {
+    expect(
+      documentPreloadHrefs({
+        table,
+        document: {
+          rendering: DOCUMENT_RENDERING.server,
+          frame: APP_FRAME_SCOPE.none,
+          locale: "en",
+        },
+        routeIds: ["__root__", "/law"],
+        manifestRoutes: { "/law": { preloads: ["/assets/law.js"] } },
+        linkedByStart: new Set(),
+      }),
+    ).toEqual(["/assets/client-runtime.js", "/assets/router.js"]);
   });
 });
