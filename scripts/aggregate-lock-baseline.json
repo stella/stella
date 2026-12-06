@@ -628,13 +628,6 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    "fingerprint": "8558042689f21c038ea0a6008447ccea2038cf76a81c833056a7f4c3a046cf81",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/background-replay-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
     "fingerprint": "d2005604aaa7aafece1889a54d720d50244381c4f4227cf00c720dd03a3bc14c",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/background-replay-store.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -648,27 +641,15 @@
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "29a9f972af8e230d7302a1202ad1470d274565c75710558630915983890995ed",
-    "count": 3,
-    "reason": "transaction-boundary in apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
+    "fingerprint": "7f025dd0ef0883e6cfa006b7289fff9525693c983757de60c281d51e8ed9f8d4",
+    "count": 1,
+    "reason": "The existing restart transaction passes its checkpoint version to the row lock and reset, preserving acquisition order."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "5b49ad0f0ea216b055da92c716c359c2894b1466400f63be85fb9eb1f35c5da4",
+    "fingerprint": "847ce741a58b3de5b1ec27c5b15a987a8251fb86148c9381318efd0dc9b4222b",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "62f97d522581bb424148b274cf5a2e528a0e61b3d35dfd570e2f31700b3edcc7",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "a0690965bd560f00d985028944908c008eadd6e306e235f42a0e8c504ecdaf7a",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
+    "reason": "The existing checkpoint reads now pass the selected backfill version, retaining the same transaction boundary and lock mode."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
@@ -690,12 +671,6 @@
     "count": 1,
     "reason": "for no key update in apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/handlers/case-law/ingestion/decision-identifier-backfill.ts",
-    "fingerprint": "e8375d15241c6b4c861f6576c2301a8178b0c7429ed4f3fa66a159d2e06112d5",
-    "count": 1,
-    "reason": "The existing restart transaction now names its reset as a new pass so completed repair counts reset only at that boundary; the transaction and checkpoint row lock are unchanged."
   },
   {
     "file": "apps/api/src/handlers/case-law/ingestion/eu-completion-runner.ts",
@@ -2608,16 +2583,16 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "481a28265925f09abab434e08f025ca514464412db224685a0adc44dc44b49ca",
+    "fingerprint": "4614800d9f873751e649eec3639d33671d1a999aa72e83779d753b6c3246f169",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The bootstrap identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one.",
     "holder": "stella_ingestion"
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
-    "fingerprint": "b924e87fe6905459305c9094d680008f46d1631564c38d0e511352c19c262d8e",
+    "fingerprint": "4e1c881022f10e6a4f3945d9078e2a394f6394f69dae401917336bad4c12b94f",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The bootstrap canonical row read adds the primary reference type to its selected fields while retaining the same shared lock, predicates, ordering and row bound.",
     "holder": "stella_ingestion"
   },
   {
@@ -2678,6 +2653,13 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
+    "fingerprint": "01460773eb1f4bd6d251a4c6646ae17be9f03dccf9e3bebd32ed5d9495f27e70",
+    "count": 1,
+    "reason": "The projection subject identifier read takes the same shared lock on the same rows; its row limit now follows the stored identifier cap instead of the shown one.",
+    "holder": "stella_ingestion"
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "fingerprint": "44e7acf87d302d0d767b7d2716f27e84d3737d16fab3a695385ef1a0f6301ba8",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
@@ -2700,13 +2682,6 @@
   {
     "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
     "fingerprint": "b83037acf467f904c019812c841d388566d31bd9a17363d2c437c3e545668450",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
-    "file": "apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts",
-    "fingerprint": "bfd2a0c0b04f98deff8ecb1f83f25e21706d045b283cfdd3facfe03a8601d967",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/legal-search/corpus-index-projection-desired-state.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "stella_ingestion"
@@ -3558,9 +3533,9 @@
   },
   {
     "file": "apps/api/src/scripts/backfill-citation-keys.ts",
-    "fingerprint": "f60d34cadf241689187c23d1ebf6d827627487da041239c252cf07b6a8b5cc7f",
+    "fingerprint": "2b498614ddb6db248e9149edd3d750ac485e4956e44b8c277f1fbf5298e497f3",
     "count": 1,
-    "reason": "for update in apps/api/src/scripts/backfill-citation-keys.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The existing decision refill retains its transaction and row lock. Its query now names the decision table and missing keys directly.",
     "holder": "owner"
   },
   {

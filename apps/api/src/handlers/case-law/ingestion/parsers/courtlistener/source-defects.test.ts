@@ -79,14 +79,12 @@ test("actual RTF control residue is still refused", () => {
 
 test.each([
   String.raw`Text \loch\hich continues.`,
-  String.raw`Judgment. \pard Continued text.`,
-  String.raw`Judgment. \fs24 Continued text.`,
-  String.raw`Text\pard Continued text.`,
-  "Text\\pard\nContinued text.",
-  "Text\\pard\tX",
+  String.raw`Judgment. \pard \plain Continued text.`,
+  String.raw`{\rtf1 Judgment.} Continued text.`,
+  String.raw`Text {\*\generator x} continues.`,
   String.raw`\a\noise\pict\pngblip payload`,
 ])(
-  "RTF controls in the sole candidate are refused as residue: %s",
+  "RTF document evidence in the sole candidate is refused as residue: %s",
   (wording) => {
     const result = selectOpinionText({
       row: opinionRow({
@@ -105,14 +103,45 @@ test.each([
   },
 );
 
-test("RTF residue detection finds a known token after an unknown control", () => {
+test("RTF residue detection finds a known chain after unknown controls", () => {
   const text = String.raw`\a\noise\pict\pngblip payload`;
   const detected = Array.from(markupResidueMatchesIn(text)).some(
     ({ rule, matched }) =>
-      rule === "rtf-control" && matched === String.raw`\pict`,
+      rule === "rtf-control" && matched === String.raw`\pict\pngblip`,
   );
   expect(detected).toBe(true);
 });
+
+// Invented OCR-shaped wording: one backslashed word is the publisher's text.
+test.each([
+  String.raw`Judgment. \pard Continued text.`,
+  String.raw`Judgment. \fs24 Continued text.`,
+  String.raw`Text\pard Continued text.`,
+  String.raw`the court \vas asked to ta\modify the order`,
+  String.raw`District Judge \~ said \par one \par two`,
+])(
+  "a lone control word in the sole candidate is kept as published: %s",
+  (wording) => {
+    const result = selectOpinionText({
+      row: opinionRow({
+        xml_harvard: "",
+        html_with_citations: `<p>${wording}</p>`,
+      }),
+      type: "020lead",
+      budget: createTextBudget(),
+    });
+    expect(result.status).toBe("parsed");
+    if (result.status !== "parsed") {
+      return;
+    }
+    expect(
+      result.text.units.flatMap(({ blocks }) =>
+        blocks.map(({ plainText }) => plainText),
+      ),
+    ).toEqual([wording]);
+    expect(result.sourceDefects).toEqual([]);
+  },
+);
 
 test.each([
   String.raw`C:\file\temp`,

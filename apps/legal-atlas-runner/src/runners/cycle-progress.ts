@@ -8,14 +8,19 @@
 
 import { panic } from "better-result";
 
-import { backoffDelay } from "@stll/concurrency/backoff-delay";
+import {
+  type FailureRun,
+  FAST_DELAY_MS,
+  HOURLY_DELAY_MS,
+  NO_FAILURE_RUN,
+  stepFailureRun,
+} from "@stll/legal-atlas/failure-backoff";
 import {
   CYCLE_OUTCOME,
   INGESTION_PAUSE_REASON,
   INGESTION_STOP_KIND,
   type IngestionCycleTermination,
   type IngestionStopKind,
-  isUnusableAnswer,
   PUBLISHER_HELD_OUTCOME,
   type PublisherHeldCycle,
 } from "@stll/legal-atlas/ingestion-cycle";
@@ -165,10 +170,6 @@ export const CYCLE_CADENCE = {
 
 export type CycleCadence = (typeof CYCLE_CADENCE)[keyof typeof CYCLE_CADENCE];
 
-const FAST_DELAY_MS = 5000;
-
-const HOURLY_DELAY_MS = 60 * 60 * 1000;
-
 /**
  * Being caught up is a conclusion; re-fetching stored decisions is only
  * evidence, so the two do not earn the same delay.
@@ -192,64 +193,6 @@ export const CYCLE_CADENCE_DELAY_MS = {
   [CYCLE_CADENCE.UNPRODUCTIVE_BACKOFF]: HOURLY_DELAY_MS,
 } as const satisfies Record<CycleCadence, number>;
 
-/** A transient stop clears by itself, so asking again within a minute is cheap. */
-const TRANSIENT_FAILURE_MAX_DELAY_MS = 60_000;
-
-/**
- * Why failed cycles are expected to keep failing. An answer the shared page
- * reader read and classified as unusable is the same answer next time; every
- * other stop, an adapter error the page reader did not classify included,
- * clears without a change on our side.
- */
-export const FAILURE_CLASS = {
-  TRANSIENT: "transient",
-  UNUSABLE: "unusable",
-} as const;
-
-type FailureClass = (typeof FAILURE_CLASS)[keyof typeof FAILURE_CLASS];
-
-const FAILURE_CLASS_MAX_DELAY_MS = {
-  [FAILURE_CLASS.TRANSIENT]: TRANSIENT_FAILURE_MAX_DELAY_MS,
-  [FAILURE_CLASS.UNUSABLE]: HOURLY_DELAY_MS,
-} as const satisfies Record<FailureClass, number>;
-
-/**
- * The delay after `failures` failed cycles in a row, on one class's ladder:
- * 10 s, then doubling.
- *
- * A transient stop is asked again within a minute. An unusable answer keeps
- * doubling up to an hour, and only an adapter update or a changed answer
- * ends it. The park reads the stored events apart from this delay, which
- * lives only in the loop.
- */
-export const failureBackoffMs = ({
-  failures,
-  failureClass,
-}: {
-  /** Failed cycles in a row, at least one. */
-  failures: number;
-  failureClass: FailureClass;
-}): number => {
-  if (!Number.isSafeInteger(failures) || failures < 1) {
-    return panic("A failure backoff needs at least one failed cycle");
-  }
-  // The first failure already waits twice the base, as the loop always has.
-  return backoffDelay(failures, {
-    baseMs: FAST_DELAY_MS,
-    maxMs: FAILURE_CLASS_MAX_DELAY_MS[failureClass],
-  });
-};
-
-/**
- * Failed cycles in a row, and how many of the latest ones share the latest
- * one's class; nothing when the run is clear.
- */
-export type FailureRun =
-  | { failures: 0 }
-  | { failures: number; failureClass: FailureClass; classFailures: number };
-
-export const NO_FAILURE_RUN: FailureRun = { failures: 0 };
-
 /**
  * What a loop pass ended on: a cycle, a publisher refusal hold with the time
  * left on it, or another task holding the source.
@@ -261,12 +204,9 @@ export type LoopPass =
 
 /**
  * The failure run after one pass, and the wait before the next. A failed
- * cycle that advanced no page extends the run. It waits the longer of the
- * transient ladder at the whole run and its own class's ladder at that
- * class's latest count, so a change of class never shortens the wait, and
- * an unusable answer climbs past a minute only while it repeats. A
- * load-governor yield is our own brake: it keeps the run and waits its
- * cadence. Any other cycle ends the run and waits its earned cadence. A
+ * cycle that advanced no page extends the run on the shared failure ladder
+ * (see {@link stepFailureRun}). A load-governor yield keeps the run and waits
+ * its cadence. Any other cycle ends the run and waits its earned cadence. A
  * publisher hold is the publisher's schedule, not a failure: it keeps the run
  * and waits until the hold lifts, at least the fast cadence and at most a
  * caught-up day. A source another task holds is retried promptly and changes
@@ -306,22 +246,7 @@ export const stepLoopWait = ({
   if (cycle.outcome !== CYCLE_OUTCOME.FAILED) {
     return { run: NO_FAILURE_RUN, delayMs: cadenceDelayMs };
   }
-  // Graded by whether the page reader's owner made the verdict, never by shape.
-  const failureClass = isUnusableAnswer(cycle.unusableAnswer)
-    ? FAILURE_CLASS.UNUSABLE
-    : FAILURE_CLASS.TRANSIENT;
-  const failures = run.failures + 1;
-  const classFailures =
-    "failureClass" in run && run.failureClass === failureClass
-      ? run.classFailures + 1
-      : 1;
-  return {
-    run: { failures, failureClass, classFailures },
-    delayMs: Math.max(
-      failureBackoffMs({ failures, failureClass: FAILURE_CLASS.TRANSIENT }),
-      failureBackoffMs({ failures: classFailures, failureClass }),
-    ),
-  };
+  return stepFailureRun(run, cycle);
 };
 
 /**

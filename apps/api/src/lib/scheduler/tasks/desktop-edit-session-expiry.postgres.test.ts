@@ -1,8 +1,9 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { dbClock } from "@stll/test-kit/db";
+import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
@@ -42,15 +43,13 @@ import { expireDesktopEditSessions } from "./desktop-edit-session-expiry";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
-const priorFileUsageFlag =
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS;
-
-beforeAll(() => {
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = true;
+const workerState = createTestState({
+  file: import.meta.path,
+  config: envDocumentProcessingWorker,
 });
 
-afterAll(() => {
-  envDocumentProcessingWorker.FEATURE_FILE_USAGE_LIMITS = priorFileUsageFlag;
+workerState.beforeAll(() => {
+  workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
 });
 
 if (!databaseUrl || !runPostgresTests) {

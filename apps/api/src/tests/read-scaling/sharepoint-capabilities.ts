@@ -3,7 +3,6 @@ import { eq, getTableName, sql } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { organizationSettings, sharepointConnections } from "@/api/db/schema";
-import { env } from "@/api/env";
 import setSharepointCapabilities from "@/api/handlers/sharepoint/set-capabilities";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -75,37 +74,31 @@ export const sharepointCapabilitiesScalingScenario = {
     );
   },
   seed: seedCapabilityWrite,
-  measure: async (fixture: CapabilityWriteFixture) => {
-    const previous = env.FEATURE_SHAREPOINT;
-    env.FEATURE_SHAREPOINT = true;
-    try {
-      return await runWithMeasuredQueryCounter(async (counter) => {
-        const response = await setSharepointCapabilities.handler(
-          asTestRaw<Parameters<typeof setSharepointCapabilities.handler>[0]>({
-            body: { capabilities: ["calendar.read"] },
-            session: { activeOrganizationId: fixture.organizationId },
-            user: { id: fixture.userId },
-            memberRole: sessionMemberRole("owner"),
-            safeDb: fixture.safeDb,
-            recordAuditEvent,
-            request: new Request(
-              "https://example.test/v1/sharepoint/capabilities",
-              { method: "PUT" },
-            ),
-            route: "/v1/sharepoint/capabilities",
-          }),
-        );
-        if (response instanceof HttpStatusResponse) {
-          panic("Capability scaling requires a successful policy update");
-        }
-        return {
-          statements: counter.count,
-          transactionRoundTrips: counter.transactions,
-          responseBytes: Buffer.byteLength(JSON.stringify(response)),
-        };
-      });
-    } finally {
-      env.FEATURE_SHAREPOINT = previous;
-    }
-  },
+  /** The caller turns FEATURE_SHAREPOINT on through its test-state fixture. */
+  measure: async (fixture: CapabilityWriteFixture) =>
+    await runWithMeasuredQueryCounter(async (counter) => {
+      const response = await setSharepointCapabilities.handler(
+        asTestRaw<Parameters<typeof setSharepointCapabilities.handler>[0]>({
+          body: { capabilities: ["calendar.read"] },
+          session: { activeOrganizationId: fixture.organizationId },
+          user: { id: fixture.userId },
+          memberRole: sessionMemberRole("owner"),
+          safeDb: fixture.safeDb,
+          recordAuditEvent,
+          request: new Request(
+            "https://example.test/v1/sharepoint/capabilities",
+            { method: "PUT" },
+          ),
+          route: "/v1/sharepoint/capabilities",
+        }),
+      );
+      if (response instanceof HttpStatusResponse) {
+        panic("Capability scaling requires a successful policy update");
+      }
+      return {
+        statements: counter.count,
+        transactionRoundTrips: counter.transactions,
+        responseBytes: Buffer.byteLength(JSON.stringify(response)),
+      };
+    }),
 };

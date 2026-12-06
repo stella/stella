@@ -10,10 +10,11 @@ export {
 export type { MarkupResidue, MarkupResidueRuleId } from "./markup-residue";
 export { ParseXmlError } from "./parse-xml-error";
 export {
+  containsRtfResidueEvidence,
   isRtf,
   readRtf,
   readRtfString,
-  rtfControlResidueMatchesIn,
+  rtfResidueEvidenceIn,
 } from "./rtf-reader";
 export type { ReadRtfOptions } from "./rtf-reader";
 export { runContentVisibleText } from "./run-content-text";

@@ -241,6 +241,7 @@ if (!databaseUrl || !enabled) {
         total: 7,
         asOf,
         origin: SOURCE_TOTAL_ORIGIN.LISTING_CENSUS,
+        readAt: asOf,
       };
       expect(await setSourceReportedTotal(source)).toBe(true);
       const beforeSource = executedRows(
@@ -282,6 +283,7 @@ if (!databaseUrl || !enabled) {
               sourceId,
               adapterKey: sourceId,
               asOf,
+              readAt: asOf,
               observed: checkpoint,
               next: checkpoint,
             }),

@@ -12,6 +12,12 @@ import {
 import type { ReplayRunReport } from "@/api/handlers/case-law/ingestion/replay";
 import type { SafeId } from "@/api/lib/branded-types";
 
+import type {
+  FailureEvidenceDispatchStop,
+  FailureEvidenceReplayOutcome,
+  FailureEvidenceReplayResult,
+  FailureEvidenceReservation,
+} from "./failure-evidence-retry-types";
 import { replayHealthConfig } from "./replay-enrolment";
 import {
   type BackgroundReplaySource,
@@ -28,6 +34,7 @@ export type BackgroundReplayBatch = {
   decisionId: SafeId<"caseLawDecision">;
   parserVersionFrom: number | null;
   targetParserVersion: number;
+  targetSharedTextRuleEpoch: number;
   /** Captured immutable input; null is an unknown legacy reservation. */
   sourceRawS3Key: string | null;
   /** Persisted readmission epoch captured by the reservation owner. */
@@ -36,6 +43,8 @@ export type BackgroundReplayBatch = {
 
 export type BackgroundReplayReservation =
   | { type: "reserved"; batch: BackgroundReplayBatch }
+  | { type: "reserved-evidence"; reservation: FailureEvidenceReservation }
+  | { type: "advanced-rule-metadata" }
   | { type: "budget-exhausted" }
   | { type: "empty" };
 
@@ -102,6 +111,11 @@ export type BackgroundReplayDependencies = {
     batch: BackgroundReplayBatch,
     options: { apply: boolean },
   ) => Promise<ReplayRunReport>;
+  replayFailureEvidence?: (
+    source: BackgroundReplaySource,
+    reservation: FailureEvidenceReservation,
+    beforeDispatch: () => Promise<FailureEvidenceDispatchStop | null>,
+  ) => Promise<FailureEvidenceReplayResult>;
   /** Receipt completion and cursor advancement share one short transaction. */
   completeBatch: (
     batch: BackgroundReplayBatch,
@@ -183,6 +197,8 @@ const admitReplayBatch = async ({
   }
   switch (pending.type) {
     case "reserved":
+    case "reserved-evidence":
+    case "advanced-rule-metadata":
     case "budget-exhausted":
       return pending;
     case "empty":
@@ -424,6 +440,71 @@ const pickUpReplayBatch = async ({
   } as const;
 };
 
+const countEvidenceOutcome = (
+  outcome: FailureEvidenceReplayOutcome,
+  report: BackgroundReplayTickReport,
+) => {
+  report.attempted += 1;
+  switch (outcome) {
+    case "applied":
+      report.applied += 1;
+      break;
+    case "blocked":
+      report.blocked += 1;
+      break;
+    case "retryable":
+      report.errors += 1;
+      break;
+    case "retry-exhausted":
+      report.retryExhausted += 1;
+      break;
+    case "superseded":
+      break;
+    default:
+      outcome satisfies never;
+      panic("Unhandled retained evidence replay outcome");
+  }
+};
+
+type NonDecisionReplayOptions = {
+  source: BackgroundReplaySource;
+  admission: Extract<
+    BackgroundReplayReservation,
+    { type: "advanced-rule-metadata" | "reserved-evidence" }
+  >;
+  replayFailureEvidence: BackgroundReplayDependencies["replayFailureEvidence"];
+  report: BackgroundReplayTickReport;
+  beforeDispatch: () => Promise<FailureEvidenceDispatchStop | null>;
+};
+
+const runNonDecisionReplay = async ({
+  source,
+  admission,
+  replayFailureEvidence,
+  report,
+  beforeDispatch,
+}: NonDecisionReplayOptions) => {
+  if (admission.type === "advanced-rule-metadata") {
+    report.attempted += 1;
+    return null;
+  }
+  const result = await (
+    replayFailureEvidence ??
+    panic("The retained evidence replay owner is unavailable")
+  )(source, admission.reservation, beforeDispatch);
+  if ("stopped" in result) {
+    return result.stopped;
+  }
+  const { outcome, failure } = result;
+  countEvidenceOutcome(outcome, report);
+  if (failure !== undefined && outcome !== "retryable") {
+    report.errors += 1;
+  }
+  return failure === undefined
+    ? null
+    : replayFailureStop({ mode: source.mode, ...failure });
+};
+
 /** Each batch owns a session slot across remote I/O and yields it before pacing. */
 const runReplayLoop = async ({
   dependencies,
@@ -438,6 +519,10 @@ const runReplayLoop = async ({
   signal,
 }: ReplayLoopOptions): Promise<BackgroundReplayTickReport> => {
   let releaseSlot: (() => Promise<void>) | null = null;
+  const releaseCurrentSlot = async () => {
+    await releaseSlot?.();
+    releaseSlot = null;
+  };
   try {
     const config = { ...healthConfig, minSize: 1, maxSize: 1 };
     let state = await loadReplayGate({ dependencies, source, config });
@@ -453,6 +538,23 @@ const runReplayLoop = async ({
       return dependencies.now() - start >= maxDurationMs
         ? ("time-limit" as const)
         : null;
+    };
+    const rowLimitStatus =
+      source.mode === "enrolled" && source.dailyBudget < maxRows
+        ? "budget-exhausted"
+        : "row-limit";
+    const afterRow = async (sleepMs: number) => {
+      if (report.attempted >= rowLimit) {
+        return rowLimitStatus;
+      }
+      if (sleepMs <= 0) {
+        return null;
+      }
+      if (dependencies.now() - start + sleepMs >= maxDurationMs) {
+        return "time-limit" as const;
+      }
+      await dependencies.sleep(sleepMs);
+      return null;
     };
     while (report.attempted < rowLimit) {
       const beforeHealth = await stopRequested();
@@ -520,11 +622,31 @@ const runReplayLoop = async ({
       if (admission.type === "empty") {
         return finish("complete");
       }
-      const batch = admission.batch;
       const afterAdmission = await stopRequested();
       if (afterAdmission !== null) {
         return finish(afterAdmission);
       }
+      if (admission.type !== "reserved") {
+        const startedAt = dependencies.now();
+        const stop = await runNonDecisionReplay({
+          source,
+          admission,
+          replayFailureEvidence: dependencies.replayFailureEvidence,
+          report,
+          beforeDispatch: stopRequested,
+        });
+        lastDurationMs = dependencies.now() - startedAt;
+        await releaseCurrentSlot();
+        if (stop !== null) {
+          return finish(stop);
+        }
+        const paced = await afterRow(plan.sleepMs);
+        if (paced !== null) {
+          return finish(paced);
+        }
+        continue;
+      }
+      const batch = admission.batch;
       if (source.mode === "enrolled") {
         const pickedUp = await pickUpReplayBatch({
           dependencies,
@@ -540,8 +662,7 @@ const runReplayLoop = async ({
           report.attempted += 1;
           countFailedOutcome(pickedUp.outcome, report);
           report.errors += 1;
-          await releaseSlot?.();
-          releaseSlot = null;
+          await releaseCurrentSlot();
           after = batch.decisionId;
           continue;
         }
@@ -555,8 +676,7 @@ const runReplayLoop = async ({
         signal,
       });
       lastDurationMs = replayResult.durationMs;
-      await releaseSlot?.();
-      releaseSlot = null;
+      await releaseCurrentSlot();
       if (replayResult.stop !== null) {
         return finish(replayResult.stop);
       }
@@ -565,23 +685,14 @@ const runReplayLoop = async ({
       if (afterReplay !== null) {
         return finish(afterReplay);
       }
-      if (report.attempted >= rowLimit) {
-        return finish(
-          source.mode === "enrolled" && source.dailyBudget < maxRows
-            ? "budget-exhausted"
-            : "row-limit",
-        );
-      }
-      if (plan.sleepMs > 0) {
-        if (dependencies.now() - start + plan.sleepMs >= maxDurationMs) {
-          return finish("time-limit");
-        }
-        await dependencies.sleep(plan.sleepMs);
+      const paced = await afterRow(plan.sleepMs);
+      if (paced !== null) {
+        return finish(paced);
       }
     }
     return finish("row-limit");
   } finally {
-    await releaseSlot?.();
+    await releaseCurrentSlot();
   }
 };
 

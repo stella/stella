@@ -3,6 +3,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import { PUBLISHER_BODY_MAX_BYTES } from "@stll/case-law-adapters/publisher-read";
+import { SK_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/sk-courts.metadata-urls";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 /**
  * What this adapter does with the record its publisher serves.
@@ -62,8 +63,6 @@ import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-re
 import { deferredSkDocumentRawFixture } from "@/api/tests/helpers/sk-document-raw-storage";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-
-import { SK_COURTS_METADATA_URL_SCHEMA } from "./sk-courts.metadata-urls";
 
 const testFetchState = createTestFetch();
 

@@ -1,11 +1,16 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
+import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
+import {
+  parseDecisionQuery,
+  storedDecisionReferenceIntent,
+} from "@stll/api-contract/decision-query-intent";
 import { decisionReporterGrammarForJurisdiction } from "@stll/api-contract/decision-reporter-grammar";
+import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
@@ -17,6 +22,10 @@ import {
 } from "@/api/db/schema";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import {
+  decisionIdentityLocatorOf,
+  lookupDecisionsByIdentity,
+} from "@/api/handlers/case-law/decisions/lookup-by-identity";
+import {
   findDecisionIdsByIdentity,
   searchCorpusIndexDecisions,
   searchPostgresDecisions,
@@ -25,6 +34,10 @@ import {
   citationKeyOf,
   normalizeDecisionIdentifierValueIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import {
+  DECISION_IDENTIFIER_BACKFILL_VERSION,
+  runDecisionIdentifierBackfill,
+} from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -36,6 +49,7 @@ import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client
 import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -233,6 +247,12 @@ beforeAll(
         DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
         "347 U. S. Rep. 483",
       ),
+      identifierRow(
+        "USA",
+        reportedId,
+        DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        "No. 74-8631",
+      ),
       // The other spelling the plenary decision declares.
       identifierRow(
         "CZE",
@@ -279,6 +299,173 @@ test("a docket resolves by its citation key however the reader spaces it", async
     },
   });
   expect(unscoped).toEqual([supremeId]);
+});
+
+test.each(["74-8631", "No. 74-8631"])(
+  "finds the filed USA docket %s with or without a country filter",
+  async (spelling) => {
+    const docket = parseDecisionQuery(spelling, {
+      grammar: DECISION_DOCKET_GRAMMARS.USA,
+    });
+    if (docket.type !== "identifier" || docket.kind !== "docket") {
+      panic(`Not a docket: ${spelling}`);
+    }
+    for (const country of [undefined, "USA"]) {
+      for (const identity of [
+        docket,
+        storedDecisionReferenceIntent(spelling),
+      ]) {
+        expect(
+          await findDecisionIdsByIdentity({ caseLawDb, country, identity }),
+        ).toEqual([reportedId]);
+      }
+    }
+  },
+);
+
+test("the scoped backfill makes a main-era labelled US docket findable by its bare key", async () => {
+  const db = drizzle({ client });
+  const legacySourceId = createSafeId<"caseLawSource">();
+  const decisionId = createSafeId<"caseLawDecision">();
+  const partId = createSafeId<"caseLawDecision">();
+  const original = "Tax Ct. Nos. 74-8632";
+  const bare = "74-8632";
+  const partFamily = "No. 74-8637";
+  const requestedPart = "No. 74-8637-II";
+  const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+  const mainKey =
+    citationKeyOf(original) ?? panic("Missing main-era docket key");
+  await db.insert(caseLawSources).values(
+    caseLawSourceRow({
+      adapterKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
+      id: legacySourceId,
+      name: "CourtListener",
+    }),
+  );
+  const sourceDecision = {
+    sourceId: legacySourceId,
+    caseNumberType: type,
+    court: "Supreme Court of the United States",
+    courtId: "scotus",
+    country: "USA",
+    language: "en",
+  } satisfies Partial<typeof caseLawDecisions.$inferInsert>;
+  await db.insert(caseLawDecisions).values([
+    {
+      ...sourceDecision,
+      id: decisionId,
+      caseNumber: original,
+      citationKey: mainKey,
+      languageGroupKey: "identity-legacy-us-docket",
+    },
+    {
+      ...sourceDecision,
+      id: partId,
+      caseNumber: partFamily,
+      citationKey: citationKeyOf(partFamily),
+      languageGroupKey: "identity-legacy-us-part",
+      metadata: { publishedCaseNumber: requestedPart },
+    },
+  ]);
+  await db.insert(caseLawDecisionIdentifiers).values({
+    decisionId,
+    type,
+    value: original,
+    normalizedValue: mainKey,
+  });
+  const readDocket = async (value: string, country: string | undefined) =>
+    await findDecisionIdsByIdentity({
+      caseLawDb,
+      country,
+      identity: storedDecisionReferenceIntent(value),
+    });
+  expect(mainKey).not.toBe(bare);
+  expect(await readDocket(bare, undefined)).toEqual([]);
+  expect(await readDocket(original, "USA")).toEqual([decisionId]);
+  const exact = parseDecisionQuery(original, {
+    grammar: DECISION_DOCKET_GRAMMARS.USA,
+  });
+  if (exact.type !== "identifier" || exact.kind !== "docket") {
+    panic("Expected a labelled US docket");
+  }
+  expect(
+    (
+      await lookupDecisionsByIdentity({
+        caseLawDb,
+        country: "USA",
+        locator: decisionIdentityLocatorOf(exact),
+      })
+    ).map(({ id }) => id),
+  ).toEqual([decisionId]);
+  const part = parseDecisionQuery(requestedPart, {
+    grammar: DECISION_DOCKET_GRAMMARS.USA,
+  });
+  if (part.type !== "identifier" || part.kind !== "docket") {
+    panic("Expected a labelled US docket selector");
+  }
+  expect(
+    await findDecisionIdsByIdentity({
+      caseLawDb,
+      country: "USA",
+      identity: part,
+    }),
+  ).toEqual([partId]);
+
+  const result = await runDecisionIdentifierBackfill(executeRowsDatabase(db), {
+    version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+  });
+
+  expect(result.verification.checkpoint).toMatchObject({
+    version: DECISION_IDENTIFIER_BACKFILL_VERSION,
+    decisionsScanned: 2,
+    citationsScanned: 0,
+  });
+  expect(await readDocket(bare, undefined)).toEqual([decisionId]);
+  expect(await readDocket(bare, "USA")).toEqual([decisionId]);
+  expect(
+    await findDecisionIdsByIdentity({
+      caseLawDb,
+      country: "USA",
+      identity: part,
+    }),
+  ).toEqual([partId]);
+  expect(
+    await db
+      .select({ version: caseLawSources.decisionIdentifierBackfillVersion })
+      .from(caseLawSources)
+      .where(eq(caseLawSources.id, legacySourceId)),
+  ).toEqual([{ version: DECISION_IDENTIFIER_BACKFILL_VERSION }]);
+  expect(
+    await db
+      .select({
+        caseNumber: caseLawDecisions.caseNumber,
+        citationKey: caseLawDecisions.citationKey,
+      })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, decisionId)),
+  ).toEqual([{ caseNumber: original, citationKey: bare }]);
+  expect(
+    await db
+      .select({
+        value: caseLawDecisionIdentifiers.value,
+        normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
+      })
+      .from(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, decisionId)),
+  ).toEqual([{ value: original, normalizedValue: bare }]);
+
+  // The scoped compatibility probe continues to read the main-era key
+  // while the first release declares the completion field.
+  await db
+    .update(caseLawDecisions)
+    .set({ citationKey: mainKey })
+    .where(eq(caseLawDecisions.id, decisionId));
+  await db
+    .update(caseLawDecisionIdentifiers)
+    .set({ normalizedValue: mainKey })
+    .where(eq(caseLawDecisionIdentifiers.decisionId, decisionId));
+  expect(await readDocket(original, "USA")).toEqual([decisionId]);
+  expect(await readDocket(original, undefined)).toEqual([decisionId]);
 });
 
 test("an ECLI resolves by equality regardless of the reader's case", async () => {

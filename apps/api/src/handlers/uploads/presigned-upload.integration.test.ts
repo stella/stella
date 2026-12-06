@@ -1,6 +1,5 @@
 import {
   afterAll,
-  beforeAll,
   describe,
   expect,
   setDefaultTimeout,
@@ -20,6 +19,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { ATTACHED_TEMPLATE_SECURITY_RULE } from "@stll/docx-utils";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
+import { createTestState } from "@stll/test-state";
 
 import {
   documentProcessingRuns,
@@ -31,6 +31,7 @@ import {
   searchDocuments,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
@@ -48,6 +49,7 @@ import {
 import { eicarTestFile } from "@/api/tests/fixtures/eicar";
 import { makeZipArchive } from "@/api/tests/fixtures/zip-archive";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { docxWithMarkers } from "@/api/tests/helpers/docx-with-markers";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -70,6 +72,8 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 import presignUpload from "./create";
 import abortUpload from "./delete";
 import finalizeUpload from "./update";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 setDefaultTimeout(120_000);
 
@@ -122,7 +126,7 @@ const makeAttachedTemplateDocx = async (): Promise<Uint8Array> => {
   return await zip.generate();
 };
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   fake = startFakeS3();
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
@@ -256,6 +260,7 @@ describe("presigned upload mutation flow", () => {
       createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
     );
     const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
       ids,
       safeDb,
       scopedDb,

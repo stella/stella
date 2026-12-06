@@ -1,6 +1,7 @@
+// parser-output-unchanged: The new allowlists select events for an opt-in scope without changing the existing event sets.
 /**
  * Event types of an insolvency court's own decisions (krajský soud, Městský
- * soud v Praze), read only under the `appellate-and-insolvency-court` scope.
+ * soud v Praze) for the broad `appellate-and-insolvency-court` scope.
  *
  * Derived from the register's event code list
  * (https://isir.justice.cz/isir/help/Cis_udalosti.xls, version of
@@ -42,3 +43,31 @@ export const CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS: ReadonlySet<number> =
     1050, 1051, 1052, 1065, 1066, 1067, 1068, 1069, 1075, 1079, 1084, 1090,
     1091, 1092, 1097,
   ]);
+
+/** Substantive orders in the insolvency file, from the same ISIR catalogue. */
+export const CZ_ISIR_SUBSTANTIVE_INS_EVENTS: ReadonlySet<number> = new Set([
+  // Moratorium, including decisions on extending or ending it.
+  67, 68, 69, 70, 71, 547, 550, 557, 558, 559, 604,
+  // Insolvency petition, finding of insolvency, and choice of proceeding.
+  72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 602, 603,
+  // Bankruptcy and realisation of the estate.
+  93, 94, 95, 97, 98, 134, 535, 536, 1033,
+  // Reorganisation and its plan.
+  99, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 630, 632,
+  // Debt relief, its terms, completion, discharge, or termination.
+  167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181,
+  575, 605, 619, 1034, 1049, 1050, 1051, 1052, 1065, 1066, 1067, 1068, 1069,
+  1091,
+  // Claims, priority, review, final report, and distribution of proceeds.
+  124, 125, 126, 127, 128, 132, 147, 148, 149, 218, 456, 457, 462, 466, 469,
+  472, 537, 543, 584, 592, 593, 594, 595, 635, 1038, 1043, 1084, 1090, 1097,
+]);
+
+/** Judgments and orders disposing of a claim or dispute in oddíl C (ICm). */
+export const CZ_ISIR_SUBSTANTIVE_ICM_EVENTS: ReadonlySet<number> = new Set([
+  // Judgments, including supplemental, partial and interim judgments.
+  183, 678, 702, 703, 753, 838,
+  // Dismissal, termination, settlement, and specifically coded dispute rulings.
+  100, 101, 102, 103, 104, 133, 135, 136, 542, 586, 591, 639, 640, 762, 763,
+  782, 783, 1092,
+]);

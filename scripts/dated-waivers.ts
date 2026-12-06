@@ -47,9 +47,12 @@ import { assertOfflineCheckPreload } from "./offline-check-startup";
 import { parseLedger } from "./suppression-waivers";
 
 export const WARNING_DAYS = 5;
-// Network checks get three independent samples; test/rule probes get twenty
-// to catch intermittent failures before removing their quarantine.
+// Network checks get three independent samples; test probes get twenty to
+// catch intermittent failures before removing their quarantine. A static check
+// (a lint rule or guard over the tree) answers the same way on every run, and
+// a whole-tree pass is the slowest probe there is, so it runs once.
 export const NETWORK_ATTEMPTS = 3;
+export const STATIC_CHECK_ATTEMPTS = 1;
 export type WaiverProbe = { command: readonly string[]; attempts: number };
 export const PENDING_CONTRACT_MIGRATIONS_SOURCE =
   "apps/api/src/lib/db/pending-contract-migrations/registry.ts";
@@ -205,7 +208,7 @@ export const collectWaivers = ({
       kind: "suppression-waiver",
       probe: {
         command: lintCommand({ typeCheck: false }, [entry.file]),
-        attempts: TEST_ATTEMPTS,
+        attempts: STATIC_CHECK_ATTEMPTS,
       },
       expiresAt: entry.expires,
     });
@@ -249,7 +252,7 @@ export const collectWaivers = ({
       expiresAt: rollout.expiresAt,
       probe: {
         command: ["env", "STELLA_GUARD_SCOPE=all", ...rollout.check],
-        attempts: TEST_ATTEMPTS,
+        attempts: STATIC_CHECK_ATTEMPTS,
       },
     });
   }

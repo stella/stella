@@ -228,6 +228,22 @@ describe("require-audit-on-mutation system modules", () => {
     ).toEqual(FIXTURE_WRITE_LINES);
   });
 
+  test("a replay mutation records through its tenantless maintenance audit owner", async () => {
+    const recorded = `
+import { recordReplayMaintenanceAuditEvent } from "@/api/lib/legal-search/case-law-replay-audit";
+
+type Writer = { insert: (value: unknown) => void };
+
+export const reserve = async (tx: Writer) => {
+  tx.insert({ id: "receipt" });
+  await recordReplayMaintenanceAuditEvent(tx, { action: "receipt-reserved" });
+};
+`;
+    expect(
+      await lintSingleRule(RULE, recorded, { sourcePath: SOURCE_PATH }),
+    ).toEqual([]);
+  });
+
   test("a function that records through recordSystemAudit is audited; a local namesake is not", async () => {
     const recorded = `
 import { recordSystemAudit } from "@/api/lib/system-audit/record";

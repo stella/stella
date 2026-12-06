@@ -1,3 +1,4 @@
+// parser-output-unchanged: the citation target identifier bound keeps its value 32 under its own name.
 // parser-output-unchanged: [cz-uohs] the reader supplies fulltext and every block plainText directly; its stored footnote inlines and replay fixture fields are unchanged.
 // parser-output-unchanged: [pl-nsa] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: [at-courts] registered replay fixture fields are unchanged by numeric index normalization.
@@ -30,7 +31,6 @@ import * as v from "valibot";
 import { normalizeNumericIndices } from "@stll/text-normalize";
 
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
   decisionIdentifierSchema,
   reporterCitationIdentifierSchema,
 } from "./decision-identifier.js";
@@ -228,6 +228,13 @@ export const CITATION_PIN_RAW_MAX_LENGTH = 128;
 export const CITATION_PIN_MAX_PARTS = 8;
 const CITATION_PIN_ENDPOINT_MAX_LENGTH = 16;
 
+/**
+ * How many identifiers one citation target in a document may carry: the
+ * parallel references a citing text prints for one cited decision, embedded
+ * in the stored AST. Not how many identifiers a decision stores.
+ */
+export const CITATION_TARGET_IDENTIFIER_MAX_COUNT = 32;
+
 const citationTargetSchema: v.GenericSchema<InlineCitationTarget> = v.variant(
   "status",
   [
@@ -236,7 +243,7 @@ const citationTargetSchema: v.GenericSchema<InlineCitationTarget> = v.variant(
       identifiers: v.pipe(
         v.tupleWithRest([decisionIdentifierSchema], decisionIdentifierSchema),
         v.minLength(1),
-        v.maxLength(DECISION_IDENTIFIER_MAX_COUNT),
+        v.maxLength(CITATION_TARGET_IDENTIFIER_MAX_COUNT),
       ),
     }),
     v.strictObject({

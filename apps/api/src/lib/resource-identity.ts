@@ -85,6 +85,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   caseLawPolarityRule: { type: "non_resource", reason: "policy" },
   caseLawProvisionCitation: { type: "non_resource", reason: "association" },
   caseLawReconciliationItem: { type: "non_resource", reason: "workflow" },
+  caseLawReconciliationWalk: { type: "non_resource", reason: "workflow" },
   caseLawRemovalReconciliationItem: {
     type: "non_resource",
     reason: "workflow",
@@ -100,6 +101,10 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     resourceType: RESOURCE_TYPE.CASE_LAW_SOURCE,
   },
   caseLawSourceIngestionLease: { type: "non_resource", reason: "job" },
+  caseLawWholeSourceRolloverCharge: {
+    type: "non_resource",
+    reason: "workflow",
+  },
   chatMessage: {
     type: "resource",
     resourceType: RESOURCE_TYPE.CHAT_MESSAGE,

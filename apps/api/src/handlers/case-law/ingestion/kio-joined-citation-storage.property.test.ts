@@ -72,7 +72,9 @@ test("generated joined dockets retain every exact spelling and fit their citatio
             citedPart: "not-stated",
           }).unwrap();
           expect(row.citationText).toBe(reference.printed);
-          expect(row.citationKey).toBe(bareCitationKey(reference.printed));
+          expect(row.citationKey?.valueOf()).toBe(
+            bareCitationKey(reference.printed),
+          );
           expect(row.normalizedIdentifierValue).toBe(
             normalizeDecisionIdentifierValue(
               DECISION_IDENTIFIER_TYPES.CASE_NUMBER,

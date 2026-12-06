@@ -13,6 +13,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import * as v from "valibot";
 
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
@@ -33,6 +34,11 @@ import {
   ssrAdmissionLimitsFor,
 } from "./ssr-admission";
 import type { ScheduleTimeout } from "./ssr-admission";
+import {
+  SSR_BUSY_CAUSE,
+  SSR_BUSY_CAUSE_HEADER,
+  type SsrBusyCause,
+} from "./ssr-busy";
 import {
   createSingleFlight,
   DEFAULT_SINGLE_FLIGHT_LIMITS,
@@ -227,7 +233,9 @@ const setup = ({ flights, page: answer }: SetupOptions = {}) => {
     }),
   });
   const singleFlight = flights?.(clock.now) ?? ownRenders;
-  const serverFetch = createServerFetch(admission, singleFlight);
+  const serverFetch = createServerFetch(admission, singleFlight, {
+    type: "client",
+  });
   const settleEverything = async (responses: Promise<Response>[]) => {
     for (let round = 0; round < 3; round++) {
       for (const page of pages.splice(0)) {
@@ -325,11 +333,7 @@ describe("render admission in the server entry", () => {
     expect(answered.filter(Boolean)).toHaveLength(2);
     const refused = await Promise.all(responses.slice(-2));
     for (const response of refused) {
-      expect(response.status).toBe(503);
-      expect(response.headers.get("Retry-After")).toBe(
-        String(SSR_REFUSAL_RETRY_AFTER_SECONDS),
-      );
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expectRefused(response, SSR_BUSY_CAUSE.ADMISSION);
       expect((await response.text()).length).toBeLessThan(64);
     }
 
@@ -680,12 +684,16 @@ const untilState = async (
 const STATUTE = "/law/svk/statutes/fixture";
 
 // A refusal: answered at once, retry later, never stored.
-const expectRefused = (response: Response) => {
+const expectRefused = (
+  response: Response,
+  cause: SsrBusyCause = SSR_BUSY_CAUSE.SHARED_RENDER,
+) => {
   expect(response.status).toBe(503);
   expect(response.headers.get("Retry-After")).toBe(
     String(SSR_REFUSAL_RETRY_AFTER_SECONDS),
   );
   expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(response.headers.get(SSR_BUSY_CAUSE_HEADER)).toBe(cause);
 };
 const sharedPage: PageAnswer = {
   status: 200,
@@ -730,6 +738,54 @@ describe("one render for a burst of identical anonymous documents", () => {
     await flush();
     expect(pages).toHaveLength(2);
     await settleEverything([after]);
+  });
+
+  test("viewers that accept different encodings share one render, each encoded as it asked", async () => {
+    const { serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    const codings = ["gzip", "br", null, "gzip;q=0"] as const;
+    const burst = codings.map(
+      async (coding) =>
+        await serverFetch(
+          anonymousDocument(STATUTE, {
+            headers: coding === null ? {} : { "Accept-Encoding": coding },
+          }),
+        ),
+    );
+    await flush();
+    expect(pages).toHaveLength(1);
+    expect(singleFlight.state()).toMatchObject({ flights: 1, waiters: 3 });
+
+    pages[0]?.finish();
+    const answered = await Promise.all(burst);
+    expect(
+      answered.map((response) => response.headers.get("Content-Encoding")),
+    ).toEqual(["gzip", "br", null, null]);
+    const documents = await Promise.all(
+      answered.map(async (response) => {
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        switch (response.headers.get("Content-Encoding")) {
+          case "gzip":
+            return new TextDecoder().decode(gunzipSync(bytes));
+          case "br":
+            return new TextDecoder().decode(brotliDecompressSync(bytes));
+          case null:
+            return new TextDecoder().decode(bytes);
+          default:
+            throw new Error("unexpected Content-Encoding");
+        }
+      }),
+    );
+    expect(documents).toEqual(codings.map(() => PAGE_HTML));
+    for (const response of answered) {
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Vary")).toBe(
+        "Accept-Language, Cookie, Accept-Encoding",
+      );
+    }
+    await settleEverything(burst);
   });
 
   test("requests with a cookie, an authorization, another language or another host never share", async () => {
@@ -990,8 +1046,11 @@ describe("one render for a burst of identical anonymous documents", () => {
       async () => await serverFetch(anonymousDocument(STATUTE)),
     );
     await flush();
-    const answered = await Promise.all(burst);
-    for (const response of answered) {
+    const [leader, ...waiters] = await Promise.all(burst);
+    expect(leader?.headers.get(SSR_BUSY_CAUSE_HEADER)).toBe(
+      SSR_BUSY_CAUSE.ADMISSION,
+    );
+    for (const response of waiters) {
       expectRefused(response);
     }
     expect(pages).toHaveLength(rendersBefore);

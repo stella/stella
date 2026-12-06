@@ -11,7 +11,7 @@ import { Text } from "@stll/ui/text";
  * person glyph once they left the organization. Decorative: their name is
  * always said beside it.
  */
-export const ChatThreadPersonMark = ({
+const ChatThreadPersonMark = ({
   person,
   size = 16,
 }: {
@@ -26,6 +26,25 @@ export const ChatThreadPersonMark = ({
       size={size}
       type="person"
     />
+  );
+};
+
+/**
+ * Who sent a message in a shared chat, or queued it: their mark and name,
+ * or that a former member did.
+ */
+export const ChatThreadPersonLine = ({
+  person,
+}: {
+  person: ChatThreadPerson;
+}) => {
+  const t = useTranslations("chat.share");
+  const name = threadPersonName(person);
+  return (
+    <View className="flex-row items-center gap-1.5">
+      <ChatThreadPersonMark person={person} />
+      <Text variant="caption">{name ?? t("formerMember")}</Text>
+    </View>
   );
 };
 

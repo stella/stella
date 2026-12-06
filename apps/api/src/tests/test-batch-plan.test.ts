@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { PROVIDER_REQUEST_SCHEMA_SHARD_PATHS } from "@/api/tests/helpers/provider-request-schema-shards";
+
 import {
   listApiTestPaths,
   planApiTestBatches,
@@ -228,6 +230,34 @@ describe("API test batch planning", () => {
         [soloPath],
       ]);
     }
+  });
+
+  test("every provider request schema shard is a test file that registers it", async () => {
+    const registered = await Promise.all(
+      PROVIDER_REQUEST_SCHEMA_SHARD_PATHS.map(async (shardPath, shard) => {
+        const source = Bun.file(path.join(API_ROOT, shardPath));
+        if (!(await source.exists())) {
+          return false;
+        }
+        const text = await source.text();
+        return (
+          text.includes("registerProviderRequestSchemaShard({") &&
+          text.includes(`  shard: ${String(shard)},\n`)
+        );
+      }),
+    );
+    expect(
+      PROVIDER_REQUEST_SCHEMA_SHARD_PATHS.filter(
+        (_, shard) => registered[shard] !== true,
+      ),
+    ).toEqual([]);
+    expect(
+      listApiTestPaths(API_ROOT).filter(
+        (testPath) =>
+          testPath.startsWith("src/handlers/chat/provider-request-schemas") &&
+          !PROVIDER_REQUEST_SCHEMA_SHARD_PATHS.includes(testPath),
+      ),
+    ).toEqual([]);
   });
 
   test("detects database runtime imports without matching inert source text", () => {

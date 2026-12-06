@@ -296,7 +296,7 @@ describe("persisted citation scopes", () => {
   });
 
   test("reads offsets from sanitized inline text", () => {
-    const rawText = "\u0000See\u00a0347 U.S. 483. Id. at 495.";
+    const rawText = "\u200BSee\u00a0347 U.S. 483. Id. at 495.";
     const input: IngestionResult = plainTextIngestionResult({
       caseNumber: "scope-offset-1",
       sourceDocumentId: "scope-offset-1",

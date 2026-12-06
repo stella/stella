@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import type { DecisionIdentifierOmissionCounts } from "@stll/legal-ast/decision-identifier";
 import {
   caseLawDocumentStemLanguage,
   documentMorphologyLanguage,
@@ -54,7 +55,14 @@ export type CaseLawProjectionInput = ProjectionInputBase & {
    */
   listingOnly: boolean;
   caseNumber: string;
+  /**
+   * The identifiers a projection shows: at most
+   * `DECISION_IDENTIFIER_SHOWN_MAX_COUNT`, ordered by the presentation owner.
+   */
   identifiers: readonly { type: string; value: string }[];
+  /** The identifiers the decision stores beyond those shown. */
+  identifiersOmitted: number;
+  identifiersOmittedByType?: DecisionIdentifierOmissionCounts;
   court: string;
   /** The directory court id, where the jurisdiction stores one. */
   courtId: string | null;
@@ -110,22 +118,6 @@ export type CorpusIndexProjectionDescriptor =
   | { action: "erase" }
   | { action: "upsert"; fingerprint: string; indexId: string };
 
-const compareIdentifiers = (
-  left: CaseLawProjectionInput["identifiers"][number],
-  right: CaseLawProjectionInput["identifiers"][number],
-): number => {
-  if (left.type < right.type) {
-    return -1;
-  }
-  if (left.type > right.type) {
-    return 1;
-  }
-  if (left.value < right.value) {
-    return -1;
-  }
-  return left.value > right.value ? 1 : 0;
-};
-
 export const caseLawProjectionTitle = ({
   identifiers,
   caseNumber,
@@ -134,11 +126,10 @@ export const caseLawProjectionTitle = ({
   CaseLawProjectionInput,
   "identifiers" | "caseNumber" | "court"
 >): string => {
-  const canonicalIdentifiers = identifiers.toSorted(compareIdentifiers);
   const reference =
-    canonicalIdentifiers.length === 0
+    identifiers.length === 0
       ? caseNumber
-      : canonicalIdentifiers.map(({ value }) => value).join(" · ");
+      : identifiers.map(({ value }) => value).join(" · ");
   return `${reference} — ${court}`;
 };
 
@@ -334,6 +325,14 @@ export const deriveCorpusIndexProjectionDescriptor = (
           ...groupContractFingerprintFields(manifest, input),
           ...rankingSignalFingerprintFields(manifest, input),
           ...undeclaredLanguageFingerprintFields(input),
+          // Only where identifiers are hidden, so every fingerprint projected
+          // before the count existed keeps its bytes.
+          ...(input.identifiersOmitted === 0
+            ? {}
+            : {
+                identifiersOmitted: input.identifiersOmitted,
+                identifiersOmittedByType: input.identifiersOmittedByType,
+              }),
         }),
       };
     }

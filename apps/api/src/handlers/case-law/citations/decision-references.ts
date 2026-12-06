@@ -12,7 +12,13 @@
  * polarity the rules and reviews gave it and the resolver's answer.
  */
 
-import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
+import * as v from "valibot";
+
+import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  type DecisionIdentifierType,
+} from "@stll/legal-ast/decision-identifier";
 
 import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
 import type { CitationDecisionTypeHint } from "@/api/handlers/case-law/citation-decision-type-hint";
@@ -25,6 +31,7 @@ import type { extractCitations } from "@/api/handlers/case-law/ingestion/citatio
 import {
   citationKeyOf,
   normalizeDecisionIdentifierValue,
+  normalizeDecisionIdentifierValueIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { extractContexts } from "@/api/handlers/case-law/polarity/context";
 import type { CitationWindows } from "@/api/handlers/case-law/polarity/context";
@@ -61,11 +68,11 @@ export type DecisionReference = {
   /** The citation as the text prints it. */
   printed: string;
   /**
-   * `bareCitationKey` of the printed form: what reviews are keyed by and what
+   * The normalized key of the printed form: what reviews are keyed by and what
    * the legacy docket bridge resolves through. Null when the text does not
    * canonicalize, which also leaves the reference out of resolution.
    */
-  citationKey: string | null;
+  citationKey: CitationKey | null;
   /** The identity the reference resolves through. */
   identifiers: readonly [DecisionReferenceIdentifier];
   kind: CitationKind;
@@ -83,10 +90,52 @@ type DecisionReferences = {
 
 type DeriveDecisionReferencesOptions = {
   citingDecisionId: SafeId<"caseLawDecision">;
+  citingJurisdiction?: string | undefined;
   citations: readonly ExtractedCitation[];
   /** The publisher's statement of the case's own procedural history. */
   proceduralKeys: ProceduralKeys;
   sections: { text: string }[];
+};
+
+type CitationReferenceIdentityOptions = Pick<
+  ExtractedCitation,
+  "citationText" | "identifierType" | "identifierValue"
+> & {
+  citedCourtCountry: string | null;
+  citingJurisdiction?: string | undefined;
+};
+
+const citationKeyBrand = Symbol("CitationKey");
+const citationKeySchema = v.pipe(v.string(), v.brand(citationKeyBrand));
+
+/** A canonical key for a citation row, separate from a decision's key. */
+export type CitationKey = v.InferOutput<typeof citationKeySchema>;
+
+/** The stored citation identity, shared by ingestion and reconciliation. */
+export const citationReferenceIdentity = ({
+  citationText,
+  identifierType,
+  identifierValue,
+  citedCourtCountry,
+  citingJurisdiction,
+}: CitationReferenceIdentityOptions) => {
+  const docketJurisdiction =
+    identifierType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+      ? (citedCourtCountry ?? citingJurisdiction)
+      : undefined;
+  const usesUsDocketKey = readsUsReporterCitations(docketJurisdiction);
+  const key = citationKeyOf(citationText, docketJurisdiction);
+  return {
+    citationKey: key === null ? null : v.parse(citationKeySchema, key),
+    normalizedValue: usesUsDocketKey
+      ? normalizeDecisionIdentifierValueIn(
+          docketJurisdiction,
+          identifierType,
+          identifierValue,
+        )
+      : normalizeDecisionIdentifierValue(identifierType, identifierValue),
+    usesUsDocketKey,
+  };
 };
 
 /**
@@ -95,13 +144,17 @@ type DeriveDecisionReferencesOptions = {
  */
 export const deriveDecisionReferences = ({
   citingDecisionId,
+  citingJurisdiction,
   citations,
   proceduralKeys,
   sections,
 }: DeriveDecisionReferencesOptions): DecisionReferences => ({
   citingDecisionId,
   references: citations.map((citation, index) => {
-    const citationKey = citationKeyOf(citation.citationText);
+    const { citationKey, normalizedValue } = citationReferenceIdentity({
+      ...citation,
+      citingJurisdiction,
+    });
     const windows = extractContexts(
       sections,
       citation.citationText,
@@ -120,10 +173,7 @@ export const deriveDecisionReferences = ({
       identifiers: [
         {
           type: citation.identifierType,
-          normalizedValue: normalizeDecisionIdentifierValue(
-            citation.identifierType,
-            citation.identifierValue,
-          ),
+          normalizedValue,
         },
       ],
       kind,
