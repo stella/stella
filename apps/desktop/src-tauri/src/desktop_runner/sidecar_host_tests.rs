@@ -403,6 +403,7 @@ async fn connect(gateway: &Gateway, resume: &[(&str, u32)], state: &str) -> Conn
 /// wait is bounded by `WAIT`, and any other message fails the test.
 async fn status(connection: &mut Connection, state: &str) -> Value {
   let mut last = Value::Null;
+  // kit-allow: bounds a wait on messages from the sidecar process
   let found = tokio::time::timeout_at(tokio::time::Instant::now() + WAIT, async {
     loop {
       let status = connection.receive_type("harness.status").await;
@@ -440,10 +441,10 @@ fn seqs(messages: &[Value]) -> Vec<u64> {
 
 /// Wait for a condition another process or task makes true.
 async fn until(what: &str, condition: impl Fn() -> bool) {
-  let deadline = tokio::time::Instant::now() + WAIT;
+  let deadline = tokio::time::Instant::now() + WAIT; // kit-allow: waits on another process
   while !condition() {
-    assert!(tokio::time::Instant::now() < deadline, "timed out: {what}");
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(tokio::time::Instant::now() < deadline, "timed out: {what}"); // kit-allow: waits on another process
+    tokio::time::sleep(Duration::from_millis(20)).await; // kit-allow: polls another process
   }
 }
 
