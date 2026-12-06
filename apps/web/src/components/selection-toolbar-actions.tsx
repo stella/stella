@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { useTranslations } from "use-intl";
@@ -226,6 +226,57 @@ const ExplainSplitButton = ({
   );
 };
 
+type ExplainActionProps = Omit<ComponentProps<typeof Button>, "children"> & {
+  menu: SelectionExplainMenu | undefined;
+  onExplain: () => void;
+  /** Why Explain cannot take this selection, or `undefined` when it can. */
+  refusal: string | undefined;
+};
+
+/**
+ * Explain as the AI capability's control: the props after `refusal` are the
+ * capability's admission overrides, and they reach the rendered button.
+ */
+const ExplainAction = ({
+  menu,
+  onExplain,
+  refusal,
+  ...capabilityProps
+}: ExplainActionProps) => {
+  const t = useTranslations();
+  // Without the AI capability Explain only says why, and its menu has
+  // nothing to choose for.
+  if (capabilityProps["aria-disabled"] === true) {
+    return (
+      <Button size="sm" variant="ghost" {...capabilityProps}>
+        <SparklesIcon className="size-3.5" />
+        {t("readerAnswers.explain")}
+      </Button>
+    );
+  }
+  if (menu !== undefined) {
+    return (
+      <ExplainSplitButton
+        disabledReason={refusal}
+        menu={menu}
+        onExplain={onExplain}
+      />
+    );
+  }
+  return (
+    <Button
+      {...(refusal === undefined
+        ? { onClick: onExplain }
+        : { disabled: true, disabledReason: refusal })}
+      size="sm"
+      variant="ghost"
+    >
+      <SparklesIcon className="size-3.5" />
+      {t("readerAnswers.explain")}
+    </Button>
+  );
+};
+
 /** Ask AI and Explain over selected words, behind the AI capability. */
 export const SelectionAIActions = ({
   onAsk,
@@ -256,39 +307,14 @@ export const SelectionAIActions = ({
       {onExplain !== undefined && (
         <>
           <CapabilityAction action={{ capability: "ai" }} surface="control">
-            {(capabilityProps) => {
-              // Without the AI capability Explain only says why, and its menu
-              // has nothing to choose for.
-              if (capabilityProps["aria-disabled"] === true) {
-                return (
-                  <Button size="sm" variant="ghost" {...capabilityProps}>
-                    <SparklesIcon className="size-3.5" />
-                    {t("readerAnswers.explain")}
-                  </Button>
-                );
-              }
-              if (explainMenu !== undefined) {
-                return (
-                  <ExplainSplitButton
-                    disabledReason={explainRefusal}
-                    menu={explainMenu}
-                    onExplain={onExplain}
-                  />
-                );
-              }
-              return (
-                <Button
-                  {...(explainRefusal === undefined
-                    ? { onClick: onExplain }
-                    : { disabled: true, disabledReason: explainRefusal })}
-                  size="sm"
-                  variant="ghost"
-                >
-                  <SparklesIcon className="size-3.5" />
-                  {t("readerAnswers.explain")}
-                </Button>
-              );
-            }}
+            {(capabilityProps) => (
+              <ExplainAction
+                menu={explainMenu}
+                onExplain={onExplain}
+                refusal={explainRefusal}
+                {...capabilityProps}
+              />
+            )}
           </CapabilityAction>
           {explainRefusal !== undefined && (
             <span className="text-muted-foreground px-2 text-xs">
