@@ -6,7 +6,10 @@ import {
   AGENT_HARNESSES,
   type AgentHarness,
 } from "@stll/api-contract/agent-harness";
-import type { AIRanOn } from "@stll/api-contract/ai-execution";
+import type {
+  AIRanOn,
+  AIRanOnAcrossCalls,
+} from "@stll/api-contract/ai-execution";
 import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
@@ -223,6 +226,11 @@ export type CustomerCompletionDeps = {
   now: () => number;
   answerMs: number;
   pollMs: number;
+  /**
+   * The request these calls belong to, when it asks the model more than once:
+   * its first call picks the place and later calls keep it.
+   */
+  session?: CompletionSession | undefined;
 };
 
 export type CustomerTextDeps = CustomerCompletionDeps & {
@@ -537,6 +545,19 @@ const decide = async (
   if (messages.length === 0 || !messages.every(isTextOnly)) {
     return { type: "cloud", reason: "harness_unavailable" };
   }
+  return deps.session === undefined
+    ? await choosePlace(deps, admission, owner)
+    : await deps.session.place(
+        async () => await choosePlace(deps, admission, owner),
+      );
+};
+
+/** Where a request's calls go: the member's computer, or why the cloud. */
+const choosePlace = async (
+  deps: CustomerCompletionDeps,
+  admission: OwnedOptions["admission"],
+  owner: NonNullable<OwnedOptions["admission"]["userId"]>,
+): Promise<Decided> => {
   const runOwner = { userId: owner, organizationId: admission.organizationId };
   const policy = await deps.readPolicy(admission.organizationId);
   if (policy === "off") {
@@ -632,6 +653,15 @@ export const generateCustomerText = async (
   options: Parameters<typeof generateTanStackTextForTask>[0] & OwnedOptions,
   deps: CustomerTextDeps,
 ): Promise<CustomerTextResult> => {
+  const result = await generateCustomerTextOnce(options, deps);
+  deps.session?.record(result.execution);
+  return result;
+};
+
+const generateCustomerTextOnce = async (
+  options: Parameters<typeof generateTanStackTextForTask>[0] & OwnedOptions,
+  deps: CustomerTextDeps,
+): Promise<CustomerTextResult> => {
   const budget = completionBudget(deps, options.deadlineMs);
   const decided = await withGenerationDeadline(
     { deadlineMs: budget.cloudDeadline() },
@@ -655,6 +685,7 @@ export const generateCustomerText = async (
         ),
       };
     }
+    stopOnFallback(deps, answered.reason);
     return {
       text: await deps.generateText({
         ...options,
@@ -670,6 +701,96 @@ export const generateCustomerText = async (
     }),
     execution: cloudRecord(options, decided.reason),
   };
+};
+
+/**
+ * The fallbacks that end a computer's part in a request: it refused, its
+ * harness hit its limit, or it stopped answering. A busy computer or one
+ * answer that did not fit the schema ends only that call.
+ */
+const STOPS_THE_COMPUTER: ReadonlySet<FallbackReason> = new Set([
+  "desktop_refused",
+  "harness_limited",
+  "desktop_not_connected",
+]);
+
+const stopOnFallback = (
+  deps: CustomerCompletionDeps,
+  reason: FallbackReason,
+) => {
+  if (STOPS_THE_COMPUTER.has(reason)) {
+    deps.session?.stop(reason);
+  }
+};
+
+/**
+ * One request that asks the model several times. Its first call picks the
+ * place: the member's computer (one computer and harness) or the cloud. Later
+ * calls keep that place; once the computer stops serving the request, the
+ * rest go to the cloud, never to a second computer.
+ */
+export type CompletionSession = {
+  /** The request's place, chosen once by `choose`. */
+  place: (choose: () => Promise<Decided>) => Promise<Decided>;
+  /** The computer stopped serving this request. */
+  stop: (reason: FallbackReason) => void;
+  /** One call finished, with where it ran. */
+  record: (execution: AIExecutionRecord) => void;
+  /** Where the request's calls ran so far; null before any call. */
+  ranOn: () => AIRanOnAcrossCalls | null;
+  /** Every call's record, in the order the calls finished. */
+  executions: () => readonly AIExecutionRecord[];
+};
+
+export const createCompletionSession = (): CompletionSession => {
+  let chosen: Promise<Decided> | null = null;
+  let stopped: FallbackReason | null = null;
+  const executions: AIExecutionRecord[] = [];
+  return {
+    place: async (choose) => {
+      if (stopped !== null) {
+        return { type: "cloud", reason: stopped };
+      }
+      chosen ??= choose();
+      const decided = await chosen;
+      return stopped === null ? decided : { type: "cloud", reason: stopped };
+    },
+    stop: (reason) => {
+      stopped ??= reason;
+    },
+    record: (execution) => {
+      executions.push(execution);
+    },
+    ranOn: () => ranOnAcrossCalls(executions),
+    executions: () => executions,
+  };
+};
+
+const samePlace = (left: AIRanOn, right: AIRanOn) =>
+  left.target === right.target &&
+  (left.target === "cloud" ||
+    (right.target === "desktop" && left.harness === right.harness));
+
+/** Where several calls ran: their one place, or every place they used. */
+const ranOnAcrossCalls = (
+  executions: readonly AIExecutionRecord[],
+): AIRanOnAcrossCalls | null => {
+  const places: AIRanOn[] = [];
+  for (const execution of executions) {
+    const place = ranOnOf(execution);
+    if (!places.some((known) => samePlace(known, place))) {
+      places.push(place);
+    }
+  }
+  const calls = {
+    desktop: executions.filter(({ target }) => target === "desktop").length,
+    cloud: executions.filter(({ target }) => target === "cloud").length,
+  };
+  const [only, ...others] = places;
+  if (only === undefined) {
+    return null;
+  }
+  return others.length === 0 ? only : { target: "mixed", places, calls };
 };
 
 /** Where an action's answer came from, as its response tells the member. */
@@ -713,6 +834,16 @@ const repairNote = (problem: string) =>
  * otherwise with `generateTanStackObjectForTask` and the same options.
  */
 export const generateCustomerObject = async <TSchema extends v.GenericSchema>(
+  options: Parameters<typeof generateTanStackObjectForTask<TSchema>>[0] &
+    OwnedOptions,
+  deps: CustomerObjectDeps,
+): Promise<CustomerObjectResult<v.InferOutput<TSchema>>> => {
+  const result = await generateCustomerObjectOnce(options, deps);
+  deps.session?.record(result.execution);
+  return result;
+};
+
+const generateCustomerObjectOnce = async <TSchema extends v.GenericSchema>(
   options: Parameters<typeof generateTanStackObjectForTask<TSchema>>[0] &
     OwnedOptions,
   deps: CustomerObjectDeps,
@@ -794,6 +925,7 @@ export const generateCustomerObject = async <TSchema extends v.GenericSchema>(
         ),
       };
     case "fallback":
+      stopOnFallback(deps, settled.reason);
       return {
         object: await deps.generateObject({
           ...options,

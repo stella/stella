@@ -40,6 +40,7 @@
       "title": "AI-szolgáltató csatlakoztatása"
     },
     "ranOnYourComputer": "Az Ön számítógépén futott · {harness}",
+    "ranPartlyOnYourComputer": "Részben az Ön számítógépén futott · {harness} ({desktop}/{total})",
     "refinePlaceholder": "Hogyan igazítsa az AI a megfogalmazást?",
     "rewriteDisabled": "Várja meg, amíg a szöveg szerkeszthető lesz.",
     "rewriteDraftChanged": "A piszkozat megváltozott, ezért az átírás nem lett alkalmazva.",

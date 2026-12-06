@@ -40,6 +40,7 @@
       "title": "Conectar provedor de IA"
     },
     "ranOnYourComputer": "Executado no seu computador · {harness}",
+    "ranPartlyOnYourComputer": "Executado em parte no seu computador · {harness} ({desktop}/{total})",
     "refinePlaceholder": "Como a IA deve ajustar a redação?",
     "rewriteDisabled": "Aguarde até que seja possível editar o texto.",
     "rewriteDraftChanged": "O rascunho mudou, então a reescrita não foi aplicada.",
