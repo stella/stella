@@ -50,6 +50,7 @@ import {
   CASE_LAW_EVIDENCE_RETRY_DUE_INDEX,
   CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX,
   CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
+  storedDecisionSharedTextRuleEpoch,
 } from "@/api/db/case-law-parsed-input-state";
 import {
   SITEMAP_LANGUAGE_GROUP_INDEX,
@@ -735,7 +736,11 @@ const parsedInputStateTableItems = (
     replayPendingIndex(t),
     p
       .index(CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX.name)
-      .on(t.sourceId, t.sharedTextRuleEpoch, t.id)
+      .on(
+        t.sourceId,
+        storedDecisionSharedTextRuleEpoch(t.sharedTextRuleEpoch),
+        t.id,
+      )
       .where(sql`${t.redactedAt} IS NULL`),
   ] as const;
 const parsedSourcePendingIndex = (t: ParsedSourceSchemaColumns) =>
@@ -1110,11 +1115,8 @@ export const caseLawDecisions = p.pgTable(
      * ASTs are re-parsed lazily from sourceRaw in S3.
      */
     parserVersion: p.smallint("parser_version").default(0),
-    /** Legacy rows inherit the baseline epoch without a data backfill. */
-    sharedTextRuleEpoch: p
-      .integer("shared_text_rule_epoch")
-      .default(0)
-      .notNull(),
+    /** Null denotes the baseline and keeps unstamped rows compact. */
+    sharedTextRuleEpoch: p.integer("shared_text_rule_epoch"),
     sharedTextRuleVersions: p
       .jsonb("shared_text_rule_versions")
       .$type<SharedTextRuleVersionVector>(),

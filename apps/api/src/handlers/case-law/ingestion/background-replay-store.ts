@@ -37,6 +37,7 @@ import {
   CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX,
   CASE_LAW_REPLAY_PENDING_INDEX,
   CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX,
+  storedDecisionSharedTextRuleEpoch,
 } from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -1418,7 +1419,9 @@ const sharedRuleMetadataRows = (
       ),
     )
     .orderBy(
-      asc(caseLawDecisions.sharedTextRuleEpoch),
+      asc(
+        storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
+      ),
       asc(caseLawDecisions.id),
     )
     .limit(1);

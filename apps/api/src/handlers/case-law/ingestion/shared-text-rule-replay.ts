@@ -24,6 +24,7 @@ import {
   type SharedTextRuleVersionVector,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
+import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
@@ -142,7 +143,10 @@ export const olderSharedTextRule = (
   const { pending, candidate } = sharedRuleWork(target);
   return (
     and(
-      lt(caseLawDecisions.sharedTextRuleEpoch, epoch),
+      lt(
+        storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
+        epoch,
+      ),
       kind === "replay" ? candidate : and(pending, sql`NOT (${candidate})`),
     ) ?? sql`false`
   );
@@ -229,7 +233,12 @@ export const buildSharedTextRuleBacklogQuery = (
       and(
         eq(caseLawDecisions.sourceId, sourceId),
         isNull(caseLawDecisions.redactedAt),
-        lt(caseLawDecisions.sharedTextRuleEpoch, sharedTextRuleEpoch(target)),
+        lt(
+          storedDecisionSharedTextRuleEpoch(
+            caseLawDecisions.sharedTextRuleEpoch,
+          ),
+          sharedTextRuleEpoch(target),
+        ),
         pending,
       ),
     );

@@ -2,13 +2,17 @@ import { panic } from "better-result";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import {
+  SHARED_TEXT_RULE_BASELINE_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_EPOCH,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import {
   CITATION_SCOPE_METADATA_KEY,
   preserveCitationScopeEnvelope,
 } from "@stll/case-law-parsers/citation-scopes";
 import { isDocumentAstInAnyBlockOrder } from "@stll/legal-ast/document-ast";
 
+import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisionIdentifiers,
@@ -295,7 +299,11 @@ export const lostRowWriteStatus = async (
     await sweepRawWriteLostToErasureTx(tx, { rawWrites, id, sourceId });
     return DECISION_ROW_WRITE_STATUS.WINNER_REDACTED;
   }
-  if (winner && winner.sharedTextRuleEpoch > SHARED_TEXT_RULE_CURRENT_EPOCH) {
+  if (
+    winner &&
+    (winner.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH) >
+      SHARED_TEXT_RULE_CURRENT_EPOCH
+  ) {
     return DECISION_ROW_WRITE_STATUS.WINNER_SETTLED;
   }
   if (payloadFenced && observationStillOwns(winner, observationOrder)) {
@@ -580,7 +588,10 @@ export const describeRowUpdateTx = async (
     // fence its row.
     eq(caseLawDecisions.sourceId, write.sourceId),
     // A previous deployment cannot replace content proved by a newer rule.
-    lte(caseLawDecisions.sharedTextRuleEpoch, SHARED_TEXT_RULE_CURRENT_EPOCH),
+    lte(
+      storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
+      SHARED_TEXT_RULE_CURRENT_EPOCH,
+    ),
     write.inputProvenance.type === "stored"
       ? and(
           eq(

@@ -26,6 +26,7 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 import { READ_OUTCOME_METADATA_KEY } from "@stll/case-law-ingestion-core/read-outcome";
 import {
   RTF_RESIDUE_RULE_ID,
+  SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
@@ -919,7 +920,11 @@ describe("a dry run's preview equals what the write then changes", () => {
     expect(before.row.sharedTextRuleVersions).toBeNull();
     expect(before.row.sharedTextRuleEvidence).toBeNull();
     expect(after.row.parsedSourceRawS3Key).toBe(rawKey);
-    expect(after.row.sharedTextRuleEpoch).toBe(SHARED_TEXT_RULE_CURRENT_EPOCH);
+    expect(after.row.sharedTextRuleEpoch).toBe(
+      SHARED_TEXT_RULE_CURRENT_EPOCH === SHARED_TEXT_RULE_BASELINE_EPOCH
+        ? null
+        : SHARED_TEXT_RULE_CURRENT_EPOCH,
+    );
     expect(after.row.sharedTextRuleVersions).toEqual(
       SHARED_TEXT_RULE_CURRENT_VERSIONS,
     );

@@ -3,10 +3,12 @@ import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_CURRENT_EPOCH,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
+import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
@@ -207,7 +209,10 @@ export const recordParsedGenerationTx = async (
     parsedSourceHash: result.rawHash,
     parsedSourceHashVersion: sourceFingerprintVersion,
     parsedSourceRawS3Key: sourceRawS3Key,
-    sharedTextRuleEpoch: SHARED_TEXT_RULE_CURRENT_EPOCH,
+    sharedTextRuleEpoch:
+      SHARED_TEXT_RULE_CURRENT_EPOCH === SHARED_TEXT_RULE_BASELINE_EPOCH
+        ? null
+        : SHARED_TEXT_RULE_CURRENT_EPOCH,
     sharedTextRuleVersions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
     sharedTextRuleEvidence: result.sharedTextRuleEvidence ?? null,
     updatedAt: sql`${caseLawDecisions.updatedAt}`,
@@ -223,7 +228,9 @@ export const recordParsedGenerationTx = async (
         eq(caseLawDecisions.sourceId, write.sourceId),
         eq(caseLawDecisions.parserVersion, result.parserVersion ?? 0),
         lte(
-          caseLawDecisions.sharedTextRuleEpoch,
+          storedDecisionSharedTextRuleEpoch(
+            caseLawDecisions.sharedTextRuleEpoch,
+          ),
           SHARED_TEXT_RULE_CURRENT_EPOCH,
         ),
         eq(caseLawDecisions.sourceHash, result.rawHash),

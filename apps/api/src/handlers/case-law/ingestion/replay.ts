@@ -49,6 +49,7 @@ import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
+import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -447,7 +448,10 @@ export const replayReadmissionInputPredicate = (targetParserVersion: number) =>
       isNull(caseLawDecisions.parserVersion),
       lte(caseLawDecisions.parserVersion, targetParserVersion),
     ),
-    lte(caseLawDecisions.sharedTextRuleEpoch, SHARED_TEXT_RULE_CURRENT_EPOCH),
+    lte(
+      storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
+      SHARED_TEXT_RULE_CURRENT_EPOCH,
+    ),
     not(parsedReplayInputPredicate(targetParserVersion)),
   )}), false)`;
 
@@ -526,7 +530,7 @@ const backgroundReplayExclusions = (
 ): SQL | undefined =>
   and(
     lte(
-      caseLawDecisions.sharedTextRuleEpoch,
+      storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
       selection.targetSharedTextRuleEpoch ?? SHARED_TEXT_RULE_CURRENT_EPOCH,
     ),
     sharedOrAdapterReplayScope(selection.adapterKey),

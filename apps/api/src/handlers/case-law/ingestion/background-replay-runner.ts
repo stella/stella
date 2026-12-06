@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import type { StoredRawReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
+import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -83,7 +84,9 @@ const readReservedReplayInput = async (
           .select({
             id: caseLawDecisions.id,
             parserVersion: caseLawDecisions.parserVersion,
-            sharedTextRuleEpoch: caseLawDecisions.sharedTextRuleEpoch,
+            sharedTextRuleEpoch: storedDecisionSharedTextRuleEpoch(
+              caseLawDecisions.sharedTextRuleEpoch,
+            ),
             redactedAt: caseLawDecisions.redactedAt,
             rawKey: caseLawDecisions.sourceRawS3Key,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,

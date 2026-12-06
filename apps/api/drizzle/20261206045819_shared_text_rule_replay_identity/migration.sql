@@ -4,7 +4,7 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- Epoch zero reads as the initial registry for rows and receipts already
 -- present when it ships. No decision or refusal needs to be reprocessed.
 ALTER TABLE "case_law_decisions"
-  ADD COLUMN "shared_text_rule_epoch" integer DEFAULT 0 NOT NULL,
+  ADD COLUMN "shared_text_rule_epoch" integer,
   ADD COLUMN "shared_text_rule_versions" jsonb,
   ADD COLUMN "shared_text_rule_evidence" jsonb;--> statement-breakpoint
 ALTER TABLE "case_law_replay_batches"
