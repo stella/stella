@@ -1005,6 +1005,32 @@ test("the real changed-file step preserves paths and fails closed on git failure
   // Five planner processes; two build the repository's service graph cold.
 }, 30_000);
 
+// The desktop Rust job runs env:check-crate-sources, so a change to that
+// script or anything it imports has to select the job.
+test("a change to the crate source check or a module it imports runs the desktop Rust jobs", () => {
+  const root = nodePath.resolve(import.meta.dir, "..");
+  const scripts = v.parse(
+    v.object({ scripts: v.record(v.string(), v.string()) }),
+    JSON.parse(readFileSync(nodePath.join(root, "package.json"), "utf-8")),
+  ).scripts;
+  const entry = /\bscripts\/[\w./-]+\.ts\b/u.exec(
+    scripts["env:check-crate-sources"] ?? "",
+  )?.[0];
+  if (entry === undefined) {
+    panic("env:check-crate-sources no longer names a script");
+  }
+  const closure = [...sourceImportClosure([entry], root)].filter((file) =>
+    existsSync(nodePath.join(root, file)),
+  );
+  expect(closure).toContain("scripts/rust-source-mask.ts");
+  for (const file of closure) {
+    expect({
+      file,
+      plan: runSelector([file], ["desktop_rust_checks_required"]),
+    }).toEqual({ file, plan: ["true"] });
+  }
+});
+
 // The planner selects every check, so a change to it or any module it imports
 // runs at least what an unknown scope runs.
 test("a change to the planner or a module it imports plans every wide check", () => {

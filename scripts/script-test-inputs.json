@@ -239,7 +239,6 @@
     "scripts/detect-route-smoke-changes.test.ts": ["**"],
     "scripts/detect-security-workflow-changes.test.ts": ["**"],
     "scripts/detect-service-suite-changes.test.ts": ["**"],
-    "scripts/detect-tauri-rust-changes.test.sh": ["**"],
     "scripts/dev-compose-contract.test.ts": ["**"],
     "scripts/dev-seeded-e2e-guard.test.ts": ["**"],
     "scripts/diff-scoped-steps.test.ts": ["**"],

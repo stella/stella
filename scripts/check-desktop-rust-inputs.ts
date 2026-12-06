@@ -1,21 +1,21 @@
 #!/usr/bin/env bun
 
 // Guard: the desktop native test task's turbo.json inputs, the files Rust
-// embeds from outside the crate, and the CI Rust change detector must all
-// name the same paths.
+// embeds from outside the crate, and the CI planner's desktop Rust selection
+// must all name the same paths.
 //
 // `apps/desktop/src-tauri` reads fixtures, translations, the clipboard type
 // source, and generated API-contract files from outside the crate with
-// `include_str!`/`include_bytes!`. Three lists have to stay in sync with
+// `include_str!`/`include_bytes!`. Two lists have to stay in sync with
 // those embeds: `@stll/desktop#test:native`.inputs in turbo.json (so Turbo
-// caches a native pass only on the files it actually compiles),
-// `scripts/detect-tauri-rust-changes.sh` (so CI runs the Rust job on a
-// change to any of them), and this script, which reads the Rust source
-// itself as the source of truth.
+// caches a native pass only on the files it actually compiles) and
+// `desktopRustRequired` in `scripts/ci-plan-scope.ts` (so CI runs the Rust
+// jobs on a change to any of them). This script reads the Rust source itself
+// as the source of truth.
 //
 // An embed not covered by any input fails; so does an input no embed falls
 // under any more (the list can only shrink to what the crate still reads),
-// and so does a path the CI detector would not flag. A macro argument that
+// and so does a path the planner would not select. A macro argument that
 // is not a plain string literal cannot be verified, so it fails outright
 // instead of being skipped.
 //
@@ -26,6 +26,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { matchesRootInput } from "./check-test-input-coverage.ts";
+import { desktopRustRequired } from "./ci-plan-scope.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const TURBO_CONFIG = "turbo.json";
@@ -37,7 +38,7 @@ const CRATE_SUBTREE_INPUT = "src-tauri/**";
 // changes every native test result.
 const TOOLCHAIN_FILE = "apps/desktop/rust-toolchain.toml";
 const TASK_NAME = "@stll/desktop#test:native";
-const DETECTOR_SCRIPT = "scripts/detect-tauri-rust-changes.sh";
+const PLANNER_SCRIPT = "scripts/ci-plan-scope.ts";
 const NEGATION_PREFIX = "!";
 const LINE_COMMENT = "//";
 const BLOCK_COMMENT_OPEN = "/*";
@@ -330,16 +331,10 @@ export const checkDesktopRustInputs = (root: string): readonly string[] => {
   }
 
   for (const target of [...embeds.keys(), TOOLCHAIN_FILE]) {
-    const result = Bun.spawnSync(["bash", DETECTOR_SCRIPT, target], {
-      cwd: root,
-      stderr: "inherit",
-      stdout: "pipe",
-    });
-    const detected = result.stdout.toString().trim();
-    if (detected !== "true") {
+    if (!desktopRustRequired([target])) {
       errors.push(
-        `${DETECTOR_SCRIPT} does not report "${target}" as a desktop Rust change (printed "${detected}").\n` +
-          `    Fix: add a case pattern for this path to ${DETECTOR_SCRIPT}.`,
+        `${PLANNER_SCRIPT} does not select the desktop Rust jobs for "${target}".\n` +
+          `    Fix: add the path to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}.`,
       );
     }
   }
@@ -351,7 +346,7 @@ const main = (): number => {
   const errors = checkDesktopRustInputs(REPO_ROOT);
   if (errors.length > 0) {
     console.error(
-      "Desktop Rust embeds, turbo.json inputs, and the CI detector are out of sync:\n",
+      "Desktop Rust embeds, turbo.json inputs, and the CI planner are out of sync:\n",
     );
     for (const error of errors) {
       console.error(`- ${error}\n`);
@@ -359,7 +354,7 @@ const main = (): number => {
     return 1;
   }
   console.log(
-    "desktop Rust inputs: OK (every include_str!/include_bytes! embed is a declared, detected input).",
+    "desktop Rust inputs: OK (every include_str!/include_bytes! embed is a declared input the CI planner selects).",
   );
   return 0;
 };

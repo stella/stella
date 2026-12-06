@@ -335,28 +335,55 @@ const e2eRequired = (scope: "core" | "landing", files: readonly string[]) => {
   ]);
 };
 
-const desktopRustRequired = (files: readonly string[]) =>
-  anyMatches(files, [
-    ".github/actions/cargo-deny/*",
-    "apps/desktop/rust-toolchain.toml",
-    "apps/desktop/src-tauri/*",
-    "apps/desktop/fixtures/*",
-    "apps/desktop/src/i18n/langs/*",
-    "apps/desktop/src/activity/preview-apps.json",
-    "apps/desktop/src/clipboard/clipboard-types.ts",
-    "packages/api-contract/src/desktop-account-link.fixtures.json",
-    "packages/api-contract/src/desktop-account-policy.json",
-    "packages/api-contract/src/desktop-feature-access.json",
-    "packages/api-contract/src/desktop-handoff.ts",
-    "packages/api-contract/src/desktop-presence-policy.json",
-    "packages/api-contract/src/desktop-presence-request.fixture.json",
-    "packages/api-contract/src/desktop-runner.fixtures.json",
-    "packages/agent-engine/src/sidecar/protocol.fixtures.json",
-    "packages/api-contract/src/desktop-edit-file-types.ts",
-    "packages/api-contract/src/desktop-registry.ts",
-    "packages/api-contract/src/desktop-rpc.gen.ts",
-    "packages/api-contract/src/chat-local-run-step-content.fixtures.json",
-  ]);
+/**
+ * Changes that select the desktop Rust jobs: the crate, files it embeds from
+ * outside (check:desktop-rust-inputs holds every embed to this list), and the
+ * crate source check the macOS job runs (env:check-crate-sources).
+ */
+const DESKTOP_RUST_INPUTS = [
+  ".github/actions/cargo-deny/*",
+  "apps/desktop/rust-toolchain.toml",
+  "apps/desktop/src-tauri/*",
+  "apps/desktop/fixtures/*",
+  "apps/desktop/docs/activity-data-map.gen.md",
+  "apps/desktop/src/i18n/langs/*",
+  "apps/desktop/src/activity/preview-apps.json",
+  "apps/desktop/src/activity/password-managers.json",
+  "apps/desktop/src/activity/detail-scrub.json",
+  "apps/desktop/src/clipboard/clipboard-types.ts",
+  "apps/desktop/src/mainview/settings-pages.ts",
+  "packages/api-contract/src/desktop-account-link.fixtures.json",
+  "packages/api-contract/src/desktop-account-policy.json",
+  "packages/api-contract/src/desktop-dictation-cleanup.fixture.json",
+  "packages/api-contract/src/desktop-dictation-cleanup.json",
+  "packages/api-contract/src/desktop-dictation-cleanup.plausibility.json",
+  "packages/api-contract/src/desktop-dictation-transcription.json",
+  "packages/api-contract/src/dictation-learned-fixes.json",
+  "packages/api-contract/src/dictation-custom-words.json",
+  "packages/transcript/src/spelling.fixtures.json",
+  "packages/transcript/src/corrections.fixtures.json",
+  "packages/transcript/src/citations.rules.json",
+  "packages/transcript/src/citations.fixtures.json",
+  "packages/transcript/src/join.fixtures.json",
+  "packages/api-contract/src/desktop-feature-access.json",
+  "packages/api-contract/src/desktop-handoff.ts",
+  "packages/api-contract/src/desktop-presence-policy.json",
+  "packages/api-contract/src/desktop-presence-request.fixture.json",
+  "packages/api-contract/src/desktop-presence-answer.fixture.json",
+  "packages/api-contract/src/desktop-update-feed.json",
+  "packages/api-contract/src/desktop-runner.fixtures.json",
+  "packages/agent-engine/src/sidecar/protocol.fixtures.json",
+  "packages/api-contract/src/desktop-edit-file-types.ts",
+  "packages/api-contract/src/desktop-registry.ts",
+  "packages/api-contract/src/desktop-rpc.gen.ts",
+  "packages/api-contract/src/chat-local-run-step-content.fixtures.json",
+  "packages/ui/generated/outcome-page.*.gen.html",
+  "scripts/env-dependency-readers.ts",
+  "scripts/rust-source-mask.ts",
+];
+
+export const desktopRustRequired = (files: readonly string[]) =>
+  anyMatches(files, DESKTOP_RUST_INPUTS);
 
 // Non-packaging desktop files (unit/e2e tests, locale JSONs, i18n baselines)
 // are validated by fast JS/i18n checks and do not need a 23-minute Windows

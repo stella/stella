@@ -23,24 +23,6 @@ const write = (root: string, file: string, contents: string) => {
   writeFileSync(target, contents);
 };
 
-/** Mirrors scripts/detect-tauri-rust-changes.sh's real case patterns. */
-const DETECTOR_SCRIPT_SOURCE = `#!/usr/bin/env bash
-set -euo pipefail
-
-desktop_rust_checks_required=false
-
-for file in "$@"; do
-  case "$file" in
-    apps/desktop/rust-toolchain.toml|apps/desktop/src-tauri/*|apps/desktop/fixtures/*|apps/desktop/src/i18n/langs/*|apps/desktop/src/clipboard/clipboard-types.ts|packages/api-contract/src/desktop-account-policy.json|packages/api-contract/src/desktop-feature-access.json|packages/api-contract/src/desktop-edit-file-types.ts|packages/api-contract/src/desktop-rpc.gen.ts)
-      desktop_rust_checks_required=true
-      break
-      ;;
-  esac
-done
-
-echo "$desktop_rust_checks_required"
-`;
-
 type Fixture = {
   readonly nativeTestInputs: readonly string[];
   readonly rustFiles: Record<string, string>;
@@ -72,7 +54,6 @@ const createRoot = ({
       },
     }),
   );
-  write(root, "scripts/detect-tauri-rust-changes.sh", DETECTOR_SCRIPT_SOURCE);
   for (const [file, contents] of Object.entries(rustFiles)) {
     write(root, `apps/desktop/src-tauri/${file}`, contents);
   }
@@ -156,7 +137,7 @@ describe("resolveEmbedPath", () => {
 });
 
 describe("checkDesktopRustInputs", () => {
-  test("passes when every embed is covered, matched, and detected", () => {
+  test("passes when every embed is covered, matched, and selected", () => {
     const root = createRoot({
       extraFiles: { "apps/desktop/fixtures/thing.json": "{}\n" },
       nativeTestInputs: ["src-tauri/**", "fixtures/**"],
@@ -195,6 +176,23 @@ describe("checkDesktopRustInputs", () => {
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain(
       'embeds "apps/desktop/fixtures/thing.json" from outside the crate, which no @stll/desktop#test:native input covers',
+    );
+  });
+
+  test("reports an embed the CI planner does not select", () => {
+    const root = createRoot({
+      extraFiles: { "apps/desktop/docs/unselected.md": "text\n" },
+      nativeTestInputs: ["src-tauri/**", "docs/unselected.md"],
+      rustFiles: {
+        "src/lib.rs":
+          'const X: &str = include_str!("../../docs/unselected.md");\n',
+      },
+    });
+    const errors = checkDesktopRustInputs(root);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain(
+      'scripts/ci-plan-scope.ts does not select the desktop Rust jobs for "apps/desktop/docs/unselected.md"',
     );
   });
 
