@@ -1,8 +1,12 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { OwnedResult } from "@stll/api-contract/ai-execution";
+
+import type { VersionSummaryCompletionDeps } from "@/api/lib/ai-change-summary";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import {
   ACCOUNT_ACCESS,
   configuredModelAdmission,
@@ -47,66 +51,82 @@ const config = {
  * the IDs after the ownership check; the client never supplies diff
  * text. Returns `summary: null` when the versions are identical.
  */
-const clauseVersionSummarize = createSafeRootHandler(
-  config,
-  async function* ({
-    orgAIConfigStatus,
-    modelAdmission,
-    scopedDb,
-    session,
-    params,
-    safeDb,
-    user,
-    orgAIConfig,
-    managedAIResidency,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
+// A written summary says where it ran; identical versions ran nowhere.
+type VersionSummaryResult =
+  OwnedResult<{ summary: string }> | { summary: null; ranOn?: never };
 
-    const organizationId = session.activeOrganizationId;
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createClauseVersionSummarize = (
+  completionDeps: VersionSummaryCompletionDeps = customerCompletionDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      orgAIConfigStatus,
+      modelAdmission,
+      scopedDb,
+      session,
+      params,
+      safeDb,
+      user,
+      orgAIConfig,
+      managedAIResidency,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
 
-    const sources = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await loadClauseVersionDiffSources({
-            scopedDb,
-            organizationId,
-            clauseId: params.clauseId,
-            versionId: params.versionId,
-          }),
-        catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Failed to compute version diff",
-            cause,
-          }),
-      }),
-    );
+      const organizationId = session.activeOrganizationId;
 
-    if (sources.type === "not-found") {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Version not found" }),
+      const sources = yield* Result.await(
+        Result.tryPromise({
+          try: async () =>
+            await loadClauseVersionDiffSources({
+              scopedDb,
+              organizationId,
+              clauseId: params.clauseId,
+              versionId: params.versionId,
+            }),
+          catch: (cause) =>
+            new HandlerError({
+              status: 500,
+              message: "Failed to compute version diff",
+              cause,
+            }),
+        }),
       );
-    }
 
-    const summary = yield* Result.await(
-      summarizeVersionChange({
-        admission: configuredModelAdmission({ modelAdmission }),
-        prevText: sources.prevText,
-        currentText: sources.currentText,
-        feature: "clauses.version_summary",
-        orgAIConfig,
-        managedAIResidency,
-        organizationId,
-        safeDb,
-        userId: user.id,
-        workspaceId: null,
-      }),
-    );
+      if (sources.type === "not-found") {
+        return Result.err(
+          new HandlerError({
+            status: 404,
+            code: "not_found",
+            message: "Version not found",
+          }),
+        );
+      }
 
-    return Result.ok({ summary });
-  },
-);
+      const summarized = yield* Result.await(
+        summarizeVersionChange({
+          completion: completionDeps(safeDb),
+          admission: configuredModelAdmission({ modelAdmission }),
+          prevText: sources.prevText,
+          currentText: sources.currentText,
+          feature: "clauses.version_summary",
+          orgAIConfig,
+          managedAIResidency,
+          organizationId,
+          safeDb,
+          userId: user.id,
+          workspaceId: null,
+        }),
+      );
 
-export default clauseVersionSummarize;
+      return Result.ok<VersionSummaryResult>(summarized ?? { summary: null });
+    },
+  );
+
+export default createClauseVersionSummarize();
