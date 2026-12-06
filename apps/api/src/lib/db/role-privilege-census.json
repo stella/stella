@@ -2869,6 +2869,7 @@
         "table:public.chat_message_rewrites:INSERT:EFFECTIVE",
         "table:public.chat_message_rewrites:INSERT:GRANTOR:census_admin:GRANTABLE:false",
         "table:public.chat_message_rewrites:POLICY:chat_message_rewrite_insert",
+        "table:public.chat_message_rewrites:POLICY:chat_message_rewrite_owner",
         "table:public.chat_message_rewrites:POLICY:chat_message_rewrite_select",
         "table:public.chat_message_rewrites:RLS_ENABLED:true",
         "table:public.chat_message_rewrites:RLS_FORCED:true",
