@@ -17,12 +17,19 @@ import { removeHeldAttachmentAtPublisher } from "@/api/handlers/case-law/ingesti
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { readCursorPage } from "@/api/lib/db/read-bounded";
+import { rawSweepSettleAfter } from "@/api/lib/legal-search/case-law-raw-sweeps";
+import { recordIsirAttachmentRawTx } from "@/api/lib/legal-search/cz-isir-attachment-raw-store";
 import {
+  czIsirProceedingFromMetadata,
   isKeyedIsirStrikeOff,
   type KeyedIsirStrikeOff,
   readIsirStruckOffProceedings,
   rememberIsirStrikeOffs,
 } from "@/api/lib/legal-search/cz-isir-proceeding-store";
+import {
+  isRawDocumentPayloadKey,
+  RAW_SOURCE_FAMILY,
+} from "@/api/lib/legal-search/raw-source-storage";
 import { eraseDecisionReconciliationPayloadsTx } from "@/api/lib/legal-search/reconciliation-store";
 import { logger } from "@/api/lib/observability/logger";
 import { deleteS3ObjectWithSignal } from "@/api/lib/s3";
@@ -159,8 +166,18 @@ const removeStruckOffRecords = async ({
           sourceDocumentId: caseLawHeldDecisionAttachments.sourceDocumentId,
           sourceRawS3Key: caseLawHeldDecisionAttachments.sourceRawS3Key,
           documentBodyS3Key: caseLawHeldDecisionAttachments.documentBodyS3Key,
+          hostDecisionId: caseLawHeldDecisionAttachments.hostDecisionId,
+          hostSourceId: caseLawDecisions.sourceId,
+          metadata: caseLawHeldDecisionAttachments.metadata,
         })
         .from(caseLawHeldDecisionAttachments)
+        .leftJoin(
+          caseLawDecisions,
+          eq(
+            caseLawDecisions.id,
+            caseLawHeldDecisionAttachments.hostDecisionId,
+          ),
+        )
         .where(
           and(
             eq(caseLawHeldDecisionAttachments.sourceId, sourceId),
@@ -224,10 +241,48 @@ const removeStruckOffRecords = async ({
       sourceDocumentId,
       sourceRawS3Key,
       documentBodyS3Key,
+      hostDecisionId,
+      hostSourceId,
+      metadata,
     }) => {
       signal?.throwIfAborted();
       await beforeRemoval();
-      for (const key of new Set([sourceRawS3Key, documentBodyS3Key])) {
+      const current =
+        sourceRawS3Key !== null &&
+        hostDecisionId !== null &&
+        hostSourceId !== null &&
+        isRawDocumentPayloadKey(sourceRawS3Key, {
+          family: RAW_SOURCE_FAMILY.CASE_LAW,
+          sourceId: hostSourceId,
+          documentId: hostDecisionId,
+        }) &&
+        metadata !== null
+          ? czIsirProceedingFromMetadata({ [CZ_ISIR_METADATA_KEY]: metadata })
+          : null;
+      if (
+        current !== null &&
+        sourceRawS3Key !== null &&
+        hostDecisionId !== null
+      ) {
+        await scopedDb(
+          async (tx) =>
+            await recordIsirAttachmentRawTx(
+              tx,
+              {
+                ...current,
+                sourceId,
+                sourceDocumentId,
+                hostDecisionId,
+                rawKey: sourceRawS3Key,
+              },
+              rawSweepSettleAfter(),
+            ),
+        );
+      }
+      for (const key of new Set([
+        current === null ? sourceRawS3Key : null,
+        documentBodyS3Key,
+      ])) {
         if (key !== null) {
           await deleteRaw(key, rawSignal);
         }

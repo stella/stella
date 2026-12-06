@@ -103,6 +103,11 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "withdrawnAliases",
     "withdrawnIdentities",
   ],
+  "system:case-law-isir-attachment-raw": [
+    "ownedKeys",
+    "sweptKeys",
+    "scannedPages",
+  ],
   "system:case-law-evidence-retry-accounting": ["initialized", "updated"],
   "system:case-law-background-replay": [
     "attempted",

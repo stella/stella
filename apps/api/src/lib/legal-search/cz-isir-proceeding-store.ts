@@ -129,6 +129,16 @@ const ISIR_PROCEEDING_WITHDRAWN = new Error("ISIR proceeding withdrawn");
 export const isIsirProceedingWithdrawal = (cause: unknown): boolean =>
   cause === ISIR_PROCEEDING_WITHDRAWN;
 
+export const requireActiveIsirProceedingTx = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+  proceeding: PublisherProceedingKey,
+): Promise<void> => {
+  if (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding)) {
+    await Promise.reject(ISIR_PROCEEDING_WITHDRAWN);
+  }
+};
+
 /** Abort the generic row writer before graph admission while holding the source lock. */
 export const activeIsirProceedingWriteDb = (
   scopedDb: ScopedDb,
@@ -141,9 +151,7 @@ export const activeIsirProceedingWriteDb = (
   const lockedDb = isirProceedingWriteDb(scopedDb, sourceId, proceeding);
   return async (run) =>
     await lockedDb(async (tx) => {
-      if (await isIsirProceedingStruckOffTx(tx, sourceId, proceeding)) {
-        return await Promise.reject(ISIR_PROCEEDING_WITHDRAWN);
-      }
+      await requireActiveIsirProceedingTx(tx, sourceId, proceeding);
       return await run(tx);
     });
 };

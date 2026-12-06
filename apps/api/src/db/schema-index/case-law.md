@@ -1420,3 +1420,30 @@ case_law_sitemap_refresh_cursor.last_country  text     default,not null  case-la
 case_law_sitemap_refresh_cursor.last_year     text     default,not null  case-law.ts:5876
 case_law_sitemap_refresh_cursor.last_month    text     default,not null  case-law.ts:5877
 ```
+
+## case_law_isir_attachment_raw · `caseLawIsirAttachmentRaw` · case-law.ts:5892 · rls
+
+Exact immutable ISIR objects retained under another decision's prefix.
+
+```text
+case_law_isir_attachment_raw.raw_key             varchar      pk,not null       case-law.ts:5895
+case_law_isir_attachment_raw.source_id           safeUuid     not null          case-law.ts:5896
+case_law_isir_attachment_raw.source_document_id  varchar      not null          case-law.ts:5897
+case_law_isir_attachment_raw.host_decision_id    safeUuid     not null          case-law.ts:5900
+case_law_isir_attachment_raw.file_mark           varchar      not null          case-law.ts:5901
+case_law_isir_attachment_raw.court_code          varchar      null              case-law.ts:5902
+case_law_isir_attachment_raw.settle_after        timestamptz  not null          case-law.ts:5903
+case_law_isir_attachment_raw.next_attempt_at     timestamptz  default,not null  case-law.ts:5904
+```
+
+## case_law_isir_attachment_raw_scans · `caseLawIsirAttachmentRawScans` · case-law.ts:5919 · rls
+
+A bounded historical walk resumes at its last fully accounted-for key.
+
+```text
+case_law_isir_attachment_raw_scans.host_source_id  safeUuid     pk,not null       case-law.ts:5922
+case_law_isir_attachment_raw_scans.after_key       varchar      null              case-law.ts:5923
+case_law_isir_attachment_raw_scans.completed_at    timestamptz  null              case-law.ts:5924
+case_law_isir_attachment_raw_scans.unresolved      integer      default,not null  case-law.ts:5925
+case_law_isir_attachment_raw_scans.revision        bigint       default,not null  case-law.ts:5926
+```
