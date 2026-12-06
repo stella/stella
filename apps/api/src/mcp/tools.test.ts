@@ -7017,6 +7017,107 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("read_statute_provisions places each provision in its act's structure", async () => {
+    const heading = (anchorId: string, level: number, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      level,
+      plainText: text,
+      type: "heading",
+    });
+    const paragraph = (anchorId: string, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      plainText: text,
+      type: "paragraph",
+    });
+    // Two titles of one part that each open a division on the general
+    // meeting, as a business corporations act does for its two company forms.
+    const part = "ČÁST DRUHÁ\nOBCHODNÍ SPOLEČNOSTI";
+    const limited = "HLAVA IV\nSPOLEČNOST S RUČENÍM OMEZENÝM";
+    const joint = "HLAVA V\nAKCIOVÁ SPOLEČNOST";
+    const meeting = "Díl 4\nValná hromada";
+    const blocks = [
+      heading("cast_2", 1, part),
+      heading("hlava_4", 2, limited),
+      heading("dil_4", 3, meeting),
+      heading("par_190", 4, "§ 190\nPůsobnost"),
+      paragraph("par_190-odst_1", "(1) Valná hromada rozhoduje."),
+      heading("hlava_5", 2, joint),
+      heading("dil_5", 3, meeting),
+      heading("par_421", 4, "§ 421\nPůsobnost"),
+      paragraph("par_421-odst_1", "(1) Valná hromada rozhoduje."),
+      // Nested past the bound: part, title, division, subdivision and four
+      // more levels above one section.
+      heading("hlava_6", 2, "HLAVA VI"),
+      heading("dil_1", 3, "Díl 1"),
+      heading("oddil_1", 4, "Oddíl 1"),
+      heading("pododdil_1", 5, "Pododdíl 1"),
+      heading("skupina_1", 6, "Skupina 1"),
+      heading("par_600", 7, "§ 600"),
+      paragraph("par_600-odst_1", "(1) Text."),
+    ];
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue(blocks);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            { anchor: "par_190", eli: STATUTE_ELI },
+            { anchor: "par_421-odst_1", eli: STATUTE_ELI },
+            { anchor: "par_600", eli: STATUTE_ELI },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+
+    expect(payload).toMatchObject({
+      items: [
+        {
+          status: "found",
+          headingPath: [part, limited, meeting, "§ 190\nPůsobnost"],
+        },
+        // A subdivision is placed by the provision it is filed under.
+        {
+          status: "found",
+          headingPath: [part, joint, meeting, "§ 421\nPůsobnost"],
+        },
+        {
+          status: "found",
+          headingPath: [
+            part,
+            "Díl 1",
+            "Oddíl 1",
+            "Pododdíl 1",
+            "Skupina 1",
+            "§ 600",
+          ],
+          headingPathTruncated: true,
+        },
+      ],
+    });
+    const items =
+      isRecord(payload) && Array.isArray(payload["items"])
+        ? payload["items"]
+        : [];
+    expect(
+      items
+        .slice(0, 2)
+        .map((item) => isRecord(item) && item["headingPathTruncated"]),
+    ).toEqual([undefined, undefined]);
+  });
+
   test("read_statute_provisions reads an open-start consolidation by document handle", async () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow({
@@ -7167,6 +7268,10 @@ describe("OpenAI-compatible MCP tools", () => {
       }
       expect(item["text"].length).toBeLessThanOrEqual(
         LIMITS.legislationProvisionTextChars,
+      );
+      // Structure travels once per read, like the governing wording.
+      expect(item["headingPath"]).toEqual(
+        textCursor === undefined ? ["§ 1729"] : undefined,
       );
       chunks.push(item["text"]);
       textCursor =
