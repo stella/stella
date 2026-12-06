@@ -21,7 +21,15 @@ const NAMES = new Set([
   "PUSH_KEY_ID",
   "PUSH_TEAM_ID",
   "TOPOLOGY_KEY",
+  "W_ASSIGN",
+  "W_COMPOUND",
+  "W_DELETE",
+  "W_INDEX",
+  "W_TARGET",
+  "W_UPDATE",
 ]);
+
+const ENV_MODULES = new Set(["src/env-module.ts"]);
 
 const SOURCES = new Map(
   Object.entries({
@@ -76,15 +84,60 @@ const SOURCES = new Map(
       "} as const;",
       "export const LOOSE_ENV = { list: { active: readName() } } as const;",
     ].join("\n"),
+    "src/writes.ts": [
+      "export const writeKeys = (x: Env) => {",
+      "  x.W_ASSIGN = 0;",
+      '  x["W_INDEX"] = 1;',
+      "  x.W_COMPOUND += 1;",
+      "  x.W_UPDATE++;",
+      "  ({ value: x.W_TARGET } = source);",
+      "  [x.W_TARGET] = list;",
+      "  delete x.W_DELETE;",
+      "};",
+    ].join("\n"),
+    "src/shadow.ts": [
+      'import { NAMED_ENV } from "./constants";',
+      'const LOCAL_ENV = "GET_KEY";',
+      "export const byParameter = (env: Env, NAMED_ENV: string) => env[NAMED_ENV];",
+      "export const byLet = (env: Env) => {",
+      "  let LOCAL_ENV = other();",
+      "  return env[LOCAL_ENV];",
+      "};",
+      "export const byCatch = (env: Env) => {",
+      "  try { run(); } catch (LOCAL_ENV) { return env[LOCAL_ENV]; }",
+      "};",
+      "export const byInnerConst = (env: Env) => {",
+      "  { const LOCAL_ENV = other(); return env[LOCAL_ENV]; }",
+      "};",
+      "export const byVar = (env: Env) => {",
+      "  if (ready) { var LOCAL_ENV = other(); }",
+      "  return env[LOCAL_ENV];",
+      "};",
+      "export const byLoop = (env: Env) => {",
+      "  for (const LOCAL_ENV of names) { env[LOCAL_ENV]; }",
+      "};",
+    ].join("\n"),
+    "src/env-module.ts":
+      "export const env = createEnv({});\nexport const envBase = env;",
     "src/caps.ts": [
+      'import { env } from "./env-module";',
       'import { CAP_ENV, LOOSE_ENV } from "./caps-config";',
+      'const LIST = "list";',
       "const capsFor = (kind: Kind) => ({",
       "  active: env[CAP_ENV[kind].active],",
       "});",
       "const describeCaps = (kind: Kind) => CAP_ENV[kind].active;",
       "const looseCaps = (kind: Kind) => env[LOOSE_ENV[kind].active];",
+      'const literalCaps = () => env[CAP_ENV["list"].active];',
+      "const constantCaps = () => env[CAP_ENV[LIST].active];",
+      "const settingsCaps = (kind: Kind, settings: Settings) =>",
+      "  settings[CAP_ENV[kind].active];",
+      "const writtenCaps = (kind: Kind) => {",
+      "  env[CAP_ENV[kind].active] = 0;",
+      "};",
     ].join("\n"),
     "src/topology.ts": [
+      'import { envBase } from "./env-module";',
       "const CLUSTERS = { q1: { topologyEnv: TOPOLOGY_ENV } } as const;",
       'const TOPOLOGY_ENV = "TOPOLOGY_KEY";',
       "const topology = (cluster: Cluster) => {",
@@ -98,15 +151,38 @@ const SOURCES = new Map(
       "export const LOOSE_FLAGS = { FLAG_A: 1 } as const;",
     ].join("\n"),
     "src/binding.ts": [
+      "let held: ((flag: Flag) => boolean) | null = null;",
+      "let unread: ((flag: Flag) => boolean) | null = null;",
       "export const bindFlagReader = (reader: (flag: Flag) => boolean): void => {",
       "  held = reader;",
       "};",
+      "export const readFlag = (flag: Flag): boolean => held?.(flag) ?? false;",
+      "export const bindLabelledReader = (",
+      "  label: string,",
+      "  reader: (flag: Flag) => boolean,",
+      ") => reader(FIRST_FLAG);",
       "export const bindLooseReader = (reader: (flag: string) => boolean) => {};",
+      "export const bindIgnoredReader = (reader: (flag: Flag) => boolean) => {",
+      "  log(reader);",
+      "};",
+      "export const bindStoredReader = (reader: (flag: Flag) => boolean) => {",
+      "  unread = reader;",
+      "};",
+      "export const readUnread = (label: string) => unread?.(label);",
     ].join("\n"),
     "src/env.ts": [
-      'import { bindFlagReader, bindLooseReader } from "./binding";',
+      "import {",
+      "  bindFlagReader,",
+      "  bindIgnoredReader,",
+      "  bindLabelledReader,",
+      "  bindLooseReader,",
+      "  bindStoredReader,",
+      '} from "./binding";',
       "bindFlagReader((flag) => validated[flag]);",
       "bindLooseReader((flag) => validated[flag]);",
+      "bindIgnoredReader((flag) => validated[flag]);",
+      "bindStoredReader((flag) => validated[flag]);",
+      'bindLabelledReader((flag) => validated[flag], "flags");',
     ].join("\n"),
     "src/constant-reader.ts": [
       'import { bindFlagReader } from "./binding";',
@@ -119,6 +195,7 @@ const SOURCES = new Map(
 const check = (reader: SourceEnvReader) =>
   checkSourceEnvReaders({
     readers: { reader },
+    envModules: ENV_MODULES,
     names: NAMES,
     sources: SOURCES,
   });
@@ -331,7 +408,7 @@ describe("source environment readers", () => {
         binding: "bindFlagReader",
         record: "FLAGS",
       }),
-      "src/constant-reader.ts hands bindFlagReader no function that looks up its parameter.",
+      "src/constant-reader.ts hands bindFlagReader no reader that looks up its parameter.",
     ],
     [
       "a binding that does not type its reader's key",
@@ -340,7 +417,70 @@ describe("source environment readers", () => {
         binding: "bindLooseReader",
         record: "FLAGS",
       }),
-      "bindLooseReader does not declare its reader's key as Flag.",
+      "bindLooseReader takes no reader of a Flag key.",
+    ],
+    [
+      "a binding handed its reader at another position",
+      typed({
+        file: "src/env.ts",
+        binding: "bindLabelledReader",
+        record: "FLAGS",
+      }),
+      "src/env.ts hands bindLabelledReader no reader that looks up its parameter.",
+    ],
+    [
+      "a binding that never calls or stores its reader",
+      typed({
+        file: "src/env.ts",
+        binding: "bindIgnoredReader",
+        record: "FLAGS",
+      }),
+      "bindIgnoredReader neither calls its reader nor stores it for an exported function that calls it with a Flag.",
+    ],
+    [
+      "a binding whose stored reader no function calls with the key type",
+      typed({
+        file: "src/env.ts",
+        binding: "bindStoredReader",
+        record: "FLAGS",
+      }),
+      "bindStoredReader neither calls its reader nor stores it for an exported function that calls it with a Flag.",
+    ],
+    [
+      "a routed lookup at a literal map entry",
+      routed({ file: "src/caps.ts", symbol: "literalCaps", map: "CAP_ENV" }),
+      "literalCaps in src/caps.ts looks up no key taken from CAP_ENV.",
+    ],
+    [
+      "a routed lookup at a constant map entry",
+      routed({ file: "src/caps.ts", symbol: "constantCaps", map: "CAP_ENV" }),
+      "constantCaps in src/caps.ts looks up no key taken from CAP_ENV.",
+    ],
+    [
+      "a routed lookup on something other than the environment",
+      routed({ file: "src/caps.ts", symbol: "settingsCaps", map: "CAP_ENV" }),
+      "settingsCaps in src/caps.ts looks up no key taken from CAP_ENV.",
+    ],
+    [
+      "a routed write",
+      routed({ file: "src/caps.ts", symbol: "writtenCaps", map: "CAP_ENV" }),
+      "writtenCaps in src/caps.ts looks up no key taken from CAP_ENV.",
+    ],
+    [
+      "keys only written, updated or deleted",
+      lookup({
+        file: "src/writes.ts",
+        symbols: ["writeKeys"],
+        keys: named(
+          "W_ASSIGN",
+          "W_INDEX",
+          "W_COMPOUND",
+          "W_UPDATE",
+          "W_TARGET",
+          "W_DELETE",
+        ),
+      }),
+      "writeKeys in src/writes.ts never look up W_ASSIGN, W_INDEX, W_COMPOUND, W_UPDATE, W_TARGET, W_DELETE.",
     ],
     [
       "a record that is not total over the key type",
@@ -359,6 +499,23 @@ describe("source environment readers", () => {
     expect(reads.size).toBe(0);
   });
 
+  test.each([
+    ["a parameter", "byParameter", "NAMED_KEY"],
+    ["a let", "byLet", "GET_KEY"],
+    ["a catch binding", "byCatch", "GET_KEY"],
+    ["an inner const", "byInnerConst", "GET_KEY"],
+    ["a nested var", "byVar", "GET_KEY"],
+    ["a loop variable", "byLoop", "GET_KEY"],
+  ])("rejects a key constant %s shadows", (_label, symbol, key) => {
+    expect(
+      check(
+        lookup({ file: "src/shadow.ts", symbols: [symbol], keys: named(key) }),
+      ).failures,
+    ).toEqual([
+      `SOURCE_ENV_READERS "reader": ${symbol} in src/shadow.ts never look up ${key}. ${fix}`,
+    ]);
+  });
+
   test("rejects a covered key no schema declares", () => {
     expect(
       checkSourceEnvReaders({
@@ -369,6 +526,7 @@ describe("source environment readers", () => {
             keys: named("NAMED_KEY", "GET_KEY"),
           }),
         },
+        envModules: ENV_MODULES,
         names: new Set(["NAMED_KEY"]),
         sources: SOURCES,
       }).failures,
@@ -387,7 +545,7 @@ describe("source environment readers", () => {
       findEnvNameReads({
         context: {
           envModules: new Set(),
-          rustEnvHelpers: new Set(),
+          rustEnvHelpers: new Map(),
           sources: SOURCES,
         },
         file: "src/named.ts",
@@ -403,6 +561,7 @@ describe("source environment readers", () => {
           keys: BUDGET_SCHEMA,
         }),
       },
+      envModules: ENV_MODULES,
       names,
       sources: SOURCES,
     });

@@ -1235,7 +1235,9 @@ describe("catalog keys without a reader", () => {
   ]);
   const context = {
     envModules,
-    rustEnvHelpers: new Set(["memory_only"]),
+    rustEnvHelpers: new Map([
+      ["apps/desktop/src-tauri/src/", new Set(["crate::store::memory_only"])],
+    ]),
     sources,
   };
   const readsIn = (file: string, text: string) => [
@@ -1287,6 +1289,18 @@ describe("catalog keys without a reader", () => {
       "a destructured computed key",
       'const NAME = "READ_KEY";\nconst { [NAME]: value } = process.env;',
     ],
+    [
+      "a module constant that an unrelated block redeclares",
+      'const NAME = "READ_KEY";\n{ const NAME = "OTHER"; }\nprocess.env[NAME];',
+    ],
+    [
+      "a key read before an assignment",
+      "process.env.OTHER = process.env.READ_KEY;",
+    ],
+    [
+      "a helper reading Bun.env by an object parameter",
+      'const read = ({ name }: Options) => Bun.env[name];\nread({ name: "READ_KEY" });',
+    ],
   ])("counts %s", (_label, text) => {
     expect(readsIn("apps/api/src/lib/example.ts", text)).toEqual(["READ_KEY"]);
   });
@@ -1310,9 +1324,45 @@ describe("catalog keys without a reader", () => {
       "a process.env member keyed by a parameter",
       "const read = (name: string) => process.env[name];",
     ],
+    ["an assignment", 'process.env.READ_KEY = "1";'],
     [
-      "a constant declared twice",
-      'const NAME = "READ_KEY";\n{ const NAME = "OTHER"; }\nprocess.env[NAME];',
+      "a helper writing process.env by its argument",
+      'const write = (name: string) => {\n  process.env[name] = "1";\n};\nwrite("READ_KEY");',
+    ],
+    [
+      "a helper call with a constant a parameter shadows",
+      'const NAME = "READ_KEY";\nconst read = (name: string) => process.env[name];\nconst run = (NAME: string) => read(NAME);',
+    ],
+    ["a computed assignment", 'process.env["READ_KEY"] ??= "1";'],
+    [
+      "a compound assignment to a createEnv export",
+      'import { env } from "@/api/env";\nenv.READ_KEY += "x";',
+    ],
+    ["an update", "process.env.READ_KEY++;"],
+    ["a delete", "delete process.env.READ_KEY;"],
+    [
+      "a destructuring assignment target",
+      "({ value: process.env.READ_KEY } = source);",
+    ],
+    [
+      "a constant a parameter shadows",
+      'const NAME = "READ_KEY";\nconst read = (NAME: string) => process.env[NAME];',
+    ],
+    [
+      "an imported constant a let shadows",
+      'import { READ_KEY_NAME } from "./keys";\nfunction read() {\n  let READ_KEY_NAME = other();\n  return process.env[READ_KEY_NAME];\n}',
+    ],
+    [
+      "a constant a catch binding shadows",
+      'const NAME = "READ_KEY";\ntry { run(); } catch (NAME) { process.env[NAME]; }',
+    ],
+    [
+      "a constant a nested var shadows",
+      'const NAME = "READ_KEY";\nfunction read() {\n  if (ready) { var NAME = other(); }\n  return process.env[NAME];\n}',
+    ],
+    [
+      "a constant an inner const shadows",
+      'const NAME = "READ_KEY";\nfunction read() {\n  const NAME = other();\n  return process.env[NAME];\n}',
     ],
   ])("ignores %s", (_label, text) => {
     expect(readsIn("apps/api/src/lib/example.ts", text)).toEqual([]);
@@ -1366,6 +1416,10 @@ describe("catalog keys without a reader", () => {
       "a helper call with a constant",
       'const NAME: &str = "READ_KEY";\nfn read() { crate::store::memory_only(NAME); }',
     ],
+    [
+      "a helper its module imports",
+      'use crate::store::{self, Other};\nfn read() { store::memory_only("READ_KEY"); }',
+    ],
   ])("counts the Rust lookup %s", (_label, text) => {
     expect(readsIn("apps/desktop/src-tauri/src/config.rs", text)).toEqual([
       "READ_KEY",
@@ -1386,6 +1440,18 @@ describe("catalog keys without a reader", () => {
     [
       "a test function",
       '#[test]\nfn reads() { let _ = std::env::var("READ_KEY"); }',
+    ],
+    [
+      "a call to a same-named function on an unrelated path",
+      'fn read() { other::memory_only("READ_KEY"); }',
+    ],
+    [
+      "a constant a let shadows",
+      'const NAME: &str = "READ_KEY";\nfn read() {\n  let NAME = other();\n  std::env::var(NAME);\n}',
+    ],
+    [
+      "a constant a parameter shadows",
+      'const NAME: &str = "READ_KEY";\nfn read(NAME: &str) { std::env::var(NAME); }',
     ],
   ])("ignores Rust %s", (_label, text) => {
     expect(readsIn("apps/desktop/src-tauri/src/config.rs", text)).toEqual([]);
