@@ -417,10 +417,16 @@ test("a finished probe leaves no descendant holding its output open", async () =
   });
 });
 
-test("a stop signal during a probe ends the healing run once the probe settles, while a plain failure does not", async () => {
+// Runs the signal fixture and stops it while its "stopped" probe is active.
+// With `escape`, that probe first leaves a descendant outside its process
+// group holding the probe's output open; the helper ends it afterwards. The
+// fixture's probe timeout outlasts any test timeout, so a run that waits for
+// that descendant's output instead of ending on the signal fails the test.
+const stopHealingDuringProbe = async ({ escape }: { escape: boolean }) => {
   const directory = mkdtempSync(path.join(tmpdir(), "dated-waiver-signal-"));
   const log = path.join(directory, "probes");
   const ready = path.join(directory, "ready");
+  const escapedPid = path.join(directory, "escaped-pid");
   expect(Bun.spawnSync(["mkfifo", ready]).exitCode).toBe(0);
   // `cat` exits once the active probe has written to the FIFO.
   const running = Bun.spawn(["cat", ready], { stdout: "pipe" });
@@ -430,6 +436,7 @@ test("a stop signal during a probe ends the healing run once the probe settles, 
       path.join(import.meta.dir, "dated-waiver-healing-signal.fixture.ts"),
       log,
       ready,
+      ...(escape ? [escapedPid] : []),
     ],
     { stdout: "ignore", stderr: "pipe" },
   );
@@ -446,8 +453,35 @@ test("a stop signal during a probe ends the healing run once the probe settles, 
   } finally {
     run.kill("SIGKILL");
     running.kill();
+    const escaped = Bun.file(escapedPid);
+    if (await escaped.exists()) {
+      process.kill(Number(await escaped.text()), "SIGKILL");
+    }
     rmSync(directory, { recursive: true, force: true });
   }
+};
+
+test("a stop signal during a probe ends the healing run once the probe settles, while a plain failure does not", async () => {
+  await stopHealingDuringProbe({ escape: false });
+});
+
+test("a stop signal ends the healing run when its probe exits, even if an escaped descendant holds the probe's output", async () => {
+  await stopHealingDuringProbe({ escape: true });
+});
+
+test("after a normal exit, output an escaped descendant writes later is still collected", async () => {
+  const result = await executeProbeCommand({
+    command: [
+      process.execPath,
+      "-e",
+      'Bun.spawn(["sh", "-c", "sleep 0.5; echo late"], { detached: true, stdout: "inherit", stderr: "inherit" }).unref();',
+    ],
+    timeoutMs: PROBE_PHASE_BUDGET_MS,
+    cwd: import.meta.dir,
+    env: { PATH: process.env["PATH"] },
+    secrets: [],
+  });
+  expect(result).toEqual({ passed: true, output: "late\n\n" });
 });
 
 test("expiry lapses without probing, removal, renewal or duplicate fix creation", async () => {

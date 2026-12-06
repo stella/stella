@@ -583,7 +583,15 @@ export const executeProbeCommand = async ({
         boundedOutput(proc.stdout, controller.signal),
         boundedOutput(proc.stderr, controller.signal),
         // Once the command exits, nothing it started may outlive the attempt.
-        proc.exited.finally(group.dispose),
+        // After a stop signal, its exit also ends output collection: a
+        // descendant that left the group may still hold the pipes, and the
+        // probe timeout is too late to honour the signal.
+        proc.exited.finally(() => {
+          if (group.exitCode() !== undefined) {
+            controller.abort();
+          }
+          group.dispose();
+        }),
       ]),
     );
     // The group forwards a stop signal to the probe and then lets go of it
