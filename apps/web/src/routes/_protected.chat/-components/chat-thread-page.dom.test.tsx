@@ -1107,6 +1107,11 @@ const editedByCoworker = (role: "view" | "cowork") =>
         {
           messageId: QUESTION_ID,
           author: OWNER_PERSON,
+          edit: {
+            rewriteId: REWRITE_ID,
+            editor: COWORKER_PERSON,
+            editedAt: "2026-10-10T12:05:00.000Z",
+          },
           rewrite: {
             rewriteId: REWRITE_ID,
             kind: "edit" as const,
@@ -1114,7 +1119,12 @@ const editedByCoworker = (role: "view" | "cowork") =>
             editedAt: "2026-10-10T12:05:00.000Z",
           },
         },
-        { messageId: ANSWER_ID, author: COWORKER_PERSON, rewrite: null },
+        {
+          messageId: ANSWER_ID,
+          author: COWORKER_PERSON,
+          edit: null,
+          rewrite: null,
+        },
       ],
     },
   }) satisfies ThreadResponse;

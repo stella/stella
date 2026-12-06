@@ -69,8 +69,17 @@ describe("what a message says of its latest rewrite", () => {
       type: "shared",
       owner: OWNER,
       authors: [
-        { messageId: "message-1", author: OWNER, rewrite },
-        { messageId: "message-2", author: OWNER, rewrite: null },
+        {
+          messageId: "message-1",
+          author: OWNER,
+          edit: {
+            rewriteId: rewrite.rewriteId,
+            editor: rewrite.editor,
+            editedAt: rewrite.editedAt,
+          },
+          rewrite,
+        },
+        { messageId: "message-2", author: OWNER, edit: null, rewrite: null },
       ],
     });
     expect(of({ id: "message-1" })).toEqual(rewrite);
