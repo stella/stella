@@ -17,6 +17,7 @@ import { warmReactCompilerCache } from "@stll/scripts/src/react-compiler-bun-plu
 
 import { planTestRuns } from "./test-run-plan";
 import type { PathKind } from "./test-run-plan";
+import { writeChunks } from "./write-chunks";
 
 const WEB_ROOT_PATH = fileURLToPath(new URL("../", import.meta.url));
 const TEST_FILE_GLOB = new Bun.Glob("**/*.test.{ts,tsx}");
@@ -92,15 +93,6 @@ const createBufferedWritable = () => {
     },
   });
   return { chunks, stream };
-};
-
-const flushChunks = (
-  target: NodeJS.WriteStream,
-  chunks: readonly Uint8Array[],
-) => {
-  for (const chunk of chunks) {
-    target.write(chunk);
-  }
 };
 
 type RunOutcome = {
@@ -231,9 +223,9 @@ const executeRun = async (
   }
   if (buffered) {
     process.stdout.write(`=== web test suite: ${run.label} ===\n`);
-    flushChunks(process.stdout, stdoutChunks);
+    await writeChunks(process.stdout, stdoutChunks);
     if (stderrBuffer !== undefined) {
-      flushChunks(process.stderr, stderrBuffer.chunks);
+      await writeChunks(process.stderr, stderrBuffer.chunks);
     }
   }
   const interruptedExitCode = shutdown.exitCode();
