@@ -3,13 +3,13 @@ import {
   type ESTree,
   type Variable,
 } from "@oxlint/plugins";
-import { panic } from "better-result";
-import { existsSync, readFileSync } from "node:fs";
+import { panic, Result } from "better-result";
+import { readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { parseSync } from "oxc-parser";
 
-import { repoRelativePath } from "@stll/portable-path";
+import { isPathStrictlyInside, repoRelativePath } from "@stll/portable-path";
 
 import { apiTestPreloadFiles } from "../apps/api/scripts/test-preloads.ts";
 import { canonicalModuleId } from "./module-id.ts";
@@ -67,14 +67,25 @@ const ENVIRONMENT_HOST_MODULES = new Set(["node:process", "process", "bun"]);
 const CONFIG_BUILDER_MODULE = "@t3-oss/env-core";
 const CONFIG_BUILDER = "createEnv";
 const MODULE_FILE_SUFFIXES = [".ts", ".tsx", "/index.ts"];
-const configExportsByModule = new Map<string, ReadonlySet<string>>();
+// A persistent lint process sees files change: an entry holds while the
+// file's size and modification time do.
+const configExportsByFile = new Map<
+  string,
+  { size: number; mtimeMs: number; exports: ReadonlySet<string> }
+>();
 
 const configExportsOfFile = (file: string): ReadonlySet<string> => {
-  const { program, errors } = parseSync(
-    file,
-    readFileSync(path.join(REPO_ROOT, file), "utf-8"),
-    { sourceType: "module", range: true },
-  );
+  const source = Result.try(() => readFileSync(file, "utf-8"));
+  if (Result.isError(source)) {
+    return panic(
+      `Cannot read ${file} to find its validated configuration exports`,
+      source.error,
+    );
+  }
+  const { program, errors } = parseSync(file, source.value, {
+    sourceType: "module",
+    range: true,
+  });
   if (errors.length > 0) {
     panic(`Cannot parse ${file} to find its validated configuration exports`);
   }
@@ -129,19 +140,35 @@ const configExportsOfFile = (file: string): ReadonlySet<string> => {
   );
 };
 
-/** The validated configuration objects a repository module exports. */
-const configExportsOf = (moduleId: string): ReadonlySet<string> => {
-  const cached = configExportsByModule.get(moduleId);
-  if (cached !== undefined) {
-    return cached;
+const NO_EXPORTS: ReadonlySet<string> = new Set();
+
+/**
+ * The validated configuration objects a repository module exports. Only a
+ * file inside the repository can be one; nothing outside it is read.
+ */
+export const configExportsOf = (moduleId: string): ReadonlySet<string> => {
+  for (const suffix of MODULE_FILE_SUFFIXES) {
+    const file = path.resolve(REPO_ROOT, `${moduleId}${suffix}`);
+    if (!isPathStrictlyInside(REPO_ROOT, file)) {
+      return NO_EXPORTS;
+    }
+    const stats = Result.try(() => statSync(file, { throwIfNoEntry: false }));
+    if (Result.isError(stats)) {
+      return panic(`Cannot stat ${file} to resolve ${moduleId}`, stats.error);
+    }
+    if (stats.value?.isFile() !== true) {
+      continue;
+    }
+    const { size, mtimeMs } = stats.value;
+    const cached = configExportsByFile.get(file);
+    if (cached?.size === size && cached.mtimeMs === mtimeMs) {
+      return cached.exports;
+    }
+    const exports = configExportsOfFile(file);
+    configExportsByFile.set(file, { size, mtimeMs, exports });
+    return exports;
   }
-  const file = MODULE_FILE_SUFFIXES.map(
-    (suffix) => `${moduleId}${suffix}`,
-  ).find((candidate) => existsSync(path.join(REPO_ROOT, candidate)));
-  const found =
-    file === undefined ? new Set<string>() : configExportsOfFile(file);
-  configExportsByModule.set(moduleId, found);
-  return found;
+  return NO_EXPORTS;
 };
 
 type Provenance = "state" | "copy";
@@ -436,6 +463,7 @@ export default eslintCompatPlugin({
       },
       createOnce(context) {
         let filename = "";
+        let testFile = false;
         let mutations: ESTree.Node[] = [];
         let hasFixture = false;
         let concurrent: ESTree.Node[] = [];
@@ -479,12 +507,23 @@ export default eslintCompatPlugin({
         return {
           before() {
             filename = repoRelativePath(REPO_ROOT, filenameForContext(context));
+            testFile = TEST_FILE.test(filename);
+            const helper = apiTestTreePath(filename);
+            // Decided before any visitor, so an ineligible file resolves no
+            // imports and reads no other module.
+            if (
+              !testFile &&
+              (helper === null || API_TEST_PRELOAD_FILES.has(helper))
+            ) {
+              return false;
+            }
             mutations = [];
             hasFixture = false;
             concurrent = [];
             earlyRegistrations = [];
             fileSetup = [];
             nestedFixtures = [];
+            return true;
           },
           AssignmentExpression(node) {
             if (mutates(node.left)) {
@@ -559,14 +598,6 @@ export default eslintCompatPlugin({
             }
           },
           "Program:exit"() {
-            const testFile = TEST_FILE.test(filename);
-            const helper = apiTestTreePath(filename);
-            if (
-              !testFile &&
-              (helper === null || API_TEST_PRELOAD_FILES.has(helper))
-            ) {
-              return;
-            }
             for (const mutation of mutations) {
               context.report({ node: mutation, messageId: "mutation" });
             }

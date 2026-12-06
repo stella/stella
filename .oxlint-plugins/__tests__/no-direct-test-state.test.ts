@@ -1,8 +1,37 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { repoRelativePath } from "@stll/portable-path";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import { configExportsOf } from "../no-direct-test-state.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+const CONFIG_MODULE_SOURCE =
+  'import { createEnv } from "@t3-oss/env-core";\nexport const settings = createEnv({});\nexport const read = () => settings;\n';
+
+/** Runs `body` with a scratch directory under `parent`, removed afterwards. */
+const withDirectory = async (
+  parent: string,
+  body: (directory: string) => Promise<void>,
+) => {
+  const directory = mkdtempSync(path.join(parent, "no-direct-test-state-"));
+  try {
+    await body(directory);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+};
 
 const RULE = "no-direct-test-state";
 const lint = async (source: string) =>
@@ -209,6 +238,94 @@ describe(RULE, () => {
         ].join("\n"),
       ),
     ).toEqual([4, 5, 6, 8, 10]);
+  });
+
+  test("a literal holding state shares every key, fresh values included", async () => {
+    expect(
+      await lint(
+        [
+          'import { env } from "@/api/env";',
+          // Accepted fail-closed false positive: keep test-owned objects out
+          // of a literal that holds state.
+          "const held = { settings: env, owned: {} };",
+          "held.owned.value = 1;",
+          'held.settings.AI_PROVIDER = "openai";',
+          "function* swap() { this.owned = process.env; }",
+          "const iterated = { shared: process.env, owned: {}, [Symbol.iterator]: swap };",
+          "[...iterated];",
+          'iterated.owned.FLAG = "x";',
+          "const method = { shared: process.env, owned: {}, replace() { this.owned = process.env; } };",
+          "const methodAlias = method;",
+          "methodAlias.replace();",
+          'method.owned.FLAG = "x";',
+          "const getter = { shared: process.env, get owned() { return process.env; } };",
+          'getter.owned.FLAG = "x";',
+          "const fresh = { owned: {} };",
+          "fresh.owned.value = 1;",
+        ].join("\n"),
+      ),
+    ).toEqual([3, 4, 8, 12, 14]);
+  });
+
+  test("files outside the rule's scope resolve no configuration modules", async () => {
+    await withDirectory(import.meta.dirname, async (directory) => {
+      const broken = path.join(directory, "broken.ts");
+      writeFileSync(
+        broken,
+        'import { createEnv } from "@t3-oss/env-core";\nexport const = ;\n',
+      );
+      // The source is written to a scratch directory directly under the
+      // temporary root, so this specifier reaches the broken module.
+      const specifier = repoRelativePath(
+        path.join(realpathSync(tmpdir()), "scratch"),
+        broken.slice(0, -".ts".length),
+      );
+      const source = `import { settings } from "${specifier}";\nsettings.A = "x";`;
+      expect(
+        await lintSingleRule(RULE, source, { sourcePath: "product.ts" }),
+      ).toEqual([]);
+      expect(String(await rejectionOf(lint(source)))).toContain(
+        `Cannot parse ${broken}`,
+      );
+      expect(() =>
+        configExportsOf(repoRelativePath(REPO_ROOT, broken).slice(0, -3)),
+      ).toThrow(`Cannot parse ${broken}`);
+    });
+  });
+
+  test("reads configuration modules inside the repository only", async () => {
+    await withDirectory(tmpdir(), async (outside) => {
+      writeFileSync(path.join(outside, "config.ts"), CONFIG_MODULE_SOURCE);
+      const source = `import { settings } from "../${path.basename(outside)}/config";\nsettings.A = "x";`;
+      expect(await lint(source)).toEqual([]);
+      expect(
+        configExportsOf(
+          repoRelativePath(REPO_ROOT, path.join(outside, "config")),
+        ),
+      ).toEqual(new Set());
+    });
+  });
+
+  test("a changed configuration module is read again", async () => {
+    await withDirectory(import.meta.dirname, async (directory) => {
+      const file = path.join(directory, "config.ts");
+      const moduleId = repoRelativePath(
+        REPO_ROOT,
+        path.join(directory, "config"),
+      );
+      writeFileSync(file, CONFIG_MODULE_SOURCE);
+      expect(configExportsOf(moduleId)).toEqual(new Set(["settings"]));
+      writeFileSync(
+        file,
+        CONFIG_MODULE_SOURCE.replace("settings", "renamed").replace(
+          "=> settings",
+          "=> renamed",
+        ),
+      );
+      // A fixed modification time, unlike the write's own.
+      utimesSync(file, 4_102_444_800, 4_102_444_800);
+      expect(configExportsOf(moduleId)).toEqual(new Set(["renamed"]));
+    });
   });
 
   test("does not exempt a test just because it shares the owner name", async () => {
