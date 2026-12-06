@@ -81,23 +81,18 @@
   },
   {
     "file": "apps/desktop/src-tauri/src/desktop_runner/sidecar_host_tests.rs",
-    "line": "let found = tokio::time::timeout_at(tokio::time::Instant::now() + WAIT, async {",
-    "reason": "bounds the wait for a status message the sidecar process sends over its socket; the process boundary is the subject of the test"
-  },
-  {
-    "file": "apps/desktop/src-tauri/src/desktop_runner/sidecar_host_tests.rs",
     "line": "let deadline = tokio::time::Instant::now() + WAIT; // kit-allow: waits on another process",
-    "reason": "bounds the wait for a condition the sidecar process makes true; the process boundary is the subject of the test"
+    "reason": "bounds the wait for a message the stand-in holder process writes to its log; only waits on that process use this helper"
   },
   {
     "file": "apps/desktop/src-tauri/src/desktop_runner/sidecar_host_tests.rs",
     "line": "assert!(tokio::time::Instant::now() < deadline, \"timed out: {what}\"); // kit-allow: waits on another process",
-    "reason": "checks the bound on a wait for a condition the sidecar process makes true"
+    "reason": "checks the bound on a wait for a message the stand-in holder process writes to its log"
   },
   {
     "file": "apps/desktop/src-tauri/src/desktop_runner/sidecar_host_tests.rs",
     "line": "tokio::time::sleep(Duration::from_millis(20)).await; // kit-allow: polls another process",
-    "reason": "polls a condition the sidecar process makes true; it signals by its socket and files only"
+    "reason": "polls the log the stand-in holder process writes; that process signals through its socket and files only, never to the test"
   },
   {
     "file": "apps/desktop/src-tauri/src/local_store.rs",

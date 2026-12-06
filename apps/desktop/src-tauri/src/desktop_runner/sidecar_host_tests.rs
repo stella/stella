@@ -171,17 +171,34 @@ fn a_skill_folder_read_that_hangs_leaves_the_run_without_skills_in_time() {
 }
 
 /// Every process id a credential authorized, and how many grants are held.
-#[derive(Default)]
 struct Grants {
   authorized: Mutex<Vec<u32>>,
-  held: Arc<Mutex<usize>>,
+  held: Arc<tokio::sync::watch::Sender<usize>>,
 }
 
-struct Held(Arc<Mutex<usize>>);
+impl Default for Grants {
+  fn default() -> Self {
+    Self {
+      authorized: Mutex::default(),
+      held: Arc::new(tokio::sync::watch::channel(0).0),
+    }
+  }
+}
+
+impl Grants {
+  /// Returns once no grant is held, or fails after `WAIT`.
+  async fn all_released(&self, what: &str) {
+    let mut held = self.held.subscribe();
+    let released = tokio::time::timeout(WAIT, held.wait_for(|held| *held == 0)).await;
+    assert!(matches!(released, Ok(Ok(_))), "timed out: {what}");
+  }
+}
+
+struct Held(Arc<tokio::sync::watch::Sender<usize>>);
 
 impl Drop for Held {
   fn drop(&mut self) {
-    *self.0.lock().unwrap() -= 1;
+    self.0.send_modify(|held| *held -= 1);
   }
 }
 
@@ -202,7 +219,7 @@ fn chatgpt_credentials(grants: &Arc<Grants>) -> HarnessCredentials {
     },
     grant: Some(Arc::new(move |pid| {
       grants.authorized.lock().unwrap().push(pid);
-      *grants.held.lock().unwrap() += 1;
+      grants.held.send_modify(|held| *held += 1);
       Box::new(Held(Arc::clone(&grants.held))) as Box<dyn Send + Sync>
     })),
   }
@@ -403,8 +420,7 @@ async fn connect(gateway: &Gateway, resume: &[(&str, u32)], state: &str) -> Conn
 /// wait is bounded by `WAIT`, and any other message fails the test.
 async fn status(connection: &mut Connection, state: &str) -> Value {
   let mut last = Value::Null;
-  // kit-allow: bounds a wait on messages from the sidecar process
-  let found = tokio::time::timeout_at(tokio::time::Instant::now() + WAIT, async {
+  let found = tokio::time::timeout(WAIT, async {
     loop {
       let status = connection.receive_type("harness.status").await;
       if codex_state(&status["harness"]) == Some(state) {
@@ -439,7 +455,25 @@ fn seqs(messages: &[Value]) -> Vec<u64> {
     .collect()
 }
 
-/// Wait for a condition another process or task makes true.
+/// Wait for `condition` over the host's own state, woken by each change the
+/// host reports to tests.
+async fn host_shows(
+  host: &SidecarHarnessHost,
+  what: &str,
+  condition: impl Fn() -> bool,
+) {
+  let mut observed = host.observed();
+  let shown = tokio::time::timeout(WAIT, async {
+    while !condition() {
+      observed.changed().await.unwrap();
+    }
+  })
+  .await;
+  assert!(shown.is_ok(), "timed out: {what}");
+}
+
+/// Wait for a condition the stand-in holder process makes true: it signals
+/// only through the files it writes, so its progress is polled.
 async fn until(what: &str, condition: impl Fn() -> bool) {
   let deadline = tokio::time::Instant::now() + WAIT; // kit-allow: waits on another process
   while !condition() {
@@ -578,7 +612,7 @@ fn the_linked_folders_reach_the_api_by_name_and_state_only() {
     let gateway = Gateway::bind().await;
     let runner = setup.start(&gateway);
     let _connection = connect(&gateway, &[], "ready").await;
-    until("the host looked at the linked folders", || {
+    host_shows(&host, "the host looked at the linked folders", || {
       host.linked_folders().len() == 2
     })
     .await;
@@ -998,7 +1032,7 @@ fn a_ready_harness_stays_ready_through_one_failed_probe_and_the_next_decides() {
     })
     .await;
     // One failed probe keeps the harness ready.
-    until("the probe's outcome", || {
+    host_shows(&host, "the probe's outcome", || {
       host.kept_through_failure(Harness::Codex)
     })
     .await;
@@ -1008,7 +1042,7 @@ fn a_ready_harness_stays_ready_through_one_failed_probe_and_the_next_decides() {
     ));
     // The next failed probe decides.
     place.install_settles();
-    until("the second failed probe", || {
+    host_shows(&host, "the second failed probe", || {
       matches!(
         host.reports().iter().find(|report| codex_report(report)),
         Some(HarnessReport::Unavailable(_))
@@ -1050,7 +1084,7 @@ fn a_ready_report_kept_through_a_failed_probe_starts_runs_with_the_fresh_credent
       "message": "the CLI did not answer in time",
     }));
     place.install_settles();
-    until("the probe's outcome", || {
+    host_shows(&host, "the probe's outcome", || {
       host.kept_through_failure(Harness::Codex)
     })
     .await;
@@ -1092,10 +1126,7 @@ fn a_harness_process_runs_only_once_its_credential_authorized_it() {
     let messages = until_finished(&mut connection).await;
     assert_eq!(seqs(&messages), vec![1, 2, 3]);
     assert_eq!(grants.authorized.lock().unwrap().len(), 2);
-    until("the run's grant was released", || {
-      *grants.held.lock().unwrap() == 0
-    })
-    .await;
+    grants.all_released("the run's grant was released").await;
     runner.stop().await;
   });
   stop_holders(&place);
@@ -1275,7 +1306,7 @@ fn a_restarted_app_resumes_a_held_run_after_its_journal_without_a_repeat_or_a_ga
       Some(&run_process),
       "the restarted app's own credential authorized the run's process"
     );
-    assert!(*restarted.held.lock().unwrap() >= 1);
+    assert!(*restarted.held.borrow() >= 1);
     connection
       .send(json!({"type": "run.cancel", "runId": id}))
       .await;
@@ -1297,10 +1328,9 @@ fn a_restarted_app_resumes_a_held_run_after_its_journal_without_a_repeat_or_a_ga
       place.acks(&id) == vec![1, 2]
     })
     .await;
-    until("the resumed run's grant was released", || {
-      *restarted.held.lock().unwrap() == 0
-    })
-    .await;
+    restarted
+      .all_released("the resumed run's grant was released")
+      .await;
     runner.stop().await;
   });
   stop_holders(&place);
@@ -1374,7 +1404,7 @@ fn a_restore_asked_again_by_a_new_socket_while_it_runs_ends_restored_on_that_soc
     let runner = setup.start(&gateway);
     let mut connection = connect(&gateway, &[], "ready").await;
     connection.send(restore).await;
-    until("the host was handed the resend", || {
+    host_shows(&host, "the host was handed the resend", || {
       host.restores_asked() == 2
     })
     .await;

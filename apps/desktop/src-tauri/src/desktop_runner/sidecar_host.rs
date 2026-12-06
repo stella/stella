@@ -216,6 +216,10 @@ struct Shared {
   /// knows a resend arrived before it moves on.
   #[cfg(all(test, unix))]
   restores_asked: std::sync::atomic::AtomicUsize,
+  /// Moves whenever state a test reads changes, so a test waits on it
+  /// instead of polling.
+  #[cfg(all(test, unix))]
+  observed: watch::Sender<u64>,
 }
 
 /// One per app: the supervisor and its holder connection outlive runner
@@ -239,6 +243,12 @@ impl SidecarHarnessHost {
       .is_some_and(|cached| cached.kept_through_failure)
   }
 
+  /// Changes whenever state a test reads changes.
+  #[cfg(all(test, unix))]
+  pub(crate) fn observed(&self) -> watch::Receiver<u64> {
+    self.shared.observed.subscribe()
+  }
+
   /// How many restore requests the host was handed, repeats included.
   #[cfg(all(test, unix))]
   pub(crate) fn restores_asked(&self) -> usize {
@@ -260,6 +270,8 @@ impl SidecarHarnessHost {
         restores: Mutex::new(HashSet::new()),
         #[cfg(all(test, unix))]
         restores_asked: std::sync::atomic::AtomicUsize::new(0),
+        #[cfg(all(test, unix))]
+        observed: watch::channel(0).0,
         settings,
         harnesses,
         sidecar: Mutex::new(None),
@@ -310,7 +322,7 @@ impl Shared {
     harness: Harness,
     credentials: Option<&HarnessCredentials>,
   ) -> bool {
-    locked(&self.cache)
+    let kept = locked(&self.cache)
       .iter_mut()
       .find(|(id, _)| *id == harness)
       .is_some_and(|(_, held)| {
@@ -321,7 +333,20 @@ impl Shared {
           held.credentials = credentials.cloned();
         }
         keep
-      })
+      });
+    #[cfg(all(test, unix))]
+    if kept {
+      self.observed_changed();
+    }
+    kept
+  }
+
+  /// Tells a waiting test that state it reads changed.
+  #[cfg(all(test, unix))]
+  fn observed_changed(&self) {
+    self
+      .observed
+      .send_modify(|version| *version = version.wrapping_add(1));
   }
 
   /// Every installed harness has a report from a probe.
@@ -346,6 +371,8 @@ impl Shared {
       }
     };
     drop(cache);
+    #[cfg(all(test, unix))]
+    self.observed_changed();
     if changed {
       self
         .changes
@@ -361,6 +388,8 @@ impl Shared {
     }
     *held = reports;
     drop(held);
+    #[cfg(all(test, unix))]
+    self.observed_changed();
     self
       .changes
       .send_modify(|version| *version = version.wrapping_add(1));
@@ -1445,6 +1474,8 @@ impl HarnessHost for SidecarHarnessHost {
       .shared
       .restores_asked
       .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    #[cfg(all(test, unix))]
+    self.shared.observed_changed();
     if !fresh {
       return;
     }
