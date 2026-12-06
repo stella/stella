@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import { desktopRustDefinitionChanged } from "./ci-desktop-rust-definition";
 
@@ -94,6 +96,8 @@ test.each([
   ["time", "time -p bun run lint"],
   ["nice", "nice -n 10 bun run lint"],
   ["stacked wrappers", "CI=1 exec env FORCE_COLOR=0 nice bun run lint"],
+  ["env -S", "env -S 'bun run lint'"],
+  ["env --split-string", "env --split-string='CI=1 bun run lint'"],
 ])("reaches a script named in %s", (_label, rustRun) => {
   expect(reaches(rustRun, "lint")).toBe(true);
 });
@@ -105,10 +109,68 @@ test.each([
   ["a workspace run by directory", "bun --cwd apps/desktop run lint", "lint"],
   ["a file", "bun run scripts/lint.ts", "lint"],
   ["a comment", "# bun run lint\necho done", "lint"],
-  ["a quoted argument", "echo 'bun run lint'", "lint"],
   ["a command lookup", "command -v bun run lint", "lint"],
 ] as const)("does not read %s as a root script", (_label, rustRun, script) => {
   expect(reaches(rustRun, script)).toBe(false);
+});
+
+/** Whether adding a root script nothing names selects the jobs. */
+const selectsOnAnyScriptChange = (runs: {
+  rustRun?: string;
+  otherRun?: string;
+}) => {
+  const steps = workflow(runs);
+  return changed(
+    { workflow: steps, manifest: manifest(SCRIPTS) },
+    {
+      workflow: steps,
+      manifest: manifest({ ...SCRIPTS, "unnamed:new": "echo new" }),
+    },
+  );
+};
+
+test.each([
+  ["sh -c", "sh -c 'bun run lint'"],
+  ["xargs", "echo lint | xargs bun run"],
+  ["an unknown wrapper option", "nice --unknown bun run lint"],
+  ["an unknown Bun option", "bun --unknown-option lint"],
+  ["a command substitution", "echo $(bun run lint)"],
+  ["a quoted argument", "echo 'bun run lint'"],
+  ["a script named by a variable", 'bun run "$SCRIPT"'],
+  ["env -S with several commands", "env -S 'bun run lint; bun run fmt'"],
+])("selects on any package.json script change for %s", (_label, rustRun) => {
+  expect(selectsOnAnyScriptChange({ rustRun })).toBe(true);
+});
+
+test("a resolved step or an unrelated job's unresolved one selects only its scripts", () => {
+  expect(selectsOnAnyScriptChange({ rustRun: "env -S 'bun run lint'" })).toBe(
+    false,
+  );
+  expect(selectsOnAnyScriptChange({ otherRun: "sh -c 'bun run lint'" })).toBe(
+    false,
+  );
+});
+
+test("the repository's desktop Rust jobs resolve every bun command they run", () => {
+  const root = path.resolve(import.meta.dir, "..");
+  const repository = {
+    workflow: readFileSync(
+      path.join(root, ".github/workflows/ci.yml"),
+      "utf-8",
+    ),
+    manifest: readFileSync(path.join(root, "package.json"), "utf-8"),
+  };
+  const scriptsOpen = '"scripts": {';
+  expect(repository.manifest.split(scriptsOpen)).toHaveLength(2);
+  expect(
+    changed(repository, {
+      ...repository,
+      manifest: repository.manifest.replace(
+        scriptsOpen,
+        () => `${scriptsOpen}\n    "unnamed:new": "echo new",`,
+      ),
+    }),
+  ).toBe(false);
 });
 
 test("selects the desktop Rust jobs when their workflow definition changes", () => {

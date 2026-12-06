@@ -134,8 +134,8 @@ const BUN_COMMANDS = new Set([
   "why",
   "x",
 ]);
-// Options whose value is the next word.
-const OPTIONS_WITH_VALUE = new Set([
+// Bun options whose value is the next word, unless written `--name=value`.
+const BUN_VALUE_OPTIONS = new Set([
   "--config",
   "--cwd",
   "--elide-lines",
@@ -146,102 +146,184 @@ const OPTIONS_WITH_VALUE = new Set([
   "-c",
   "-r",
 ]);
+// Bun options that take no value.
+const BUN_FLAGS = new Set([
+  "--bun",
+  "--hot",
+  "--if-present",
+  "--no-env-file",
+  "--no-install",
+  "--silent",
+  "--smol",
+  "--watch",
+]);
 // Options that run a workspace's script rather than the root manifest's.
 const WORKSPACE_OPTIONS = new Set(["--cwd", "--filter", "-F", "--workspaces"]);
 
 const ASSIGNMENT = /^[A-Za-z_]\w*=/u;
-// Commands that run the rest of their words as a command, and their options
-// that take the next word as a value.
-const WRAPPER_VALUE_OPTIONS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
-  [
-    ["command", new Set<string>()],
-    [
-      "env",
-      new Set(["-C", "-S", "-u", "--chdir", "--split-string", "--unset"]),
-    ],
-    ["exec", new Set(["-a"])],
-    ["nice", new Set(["-n", "--adjustment"])],
-    ["time", new Set(["-f", "-o", "--format", "--output"])],
-  ],
-);
-// `command -v` and `-V` describe a command instead of running it.
-const LOOKUP_OPTIONS = new Set(["-V", "-v"]);
+// `bun` as a word or a path's last part, also inside a quoted word or a
+// command substitution; `bun.lock`, `setup-bun` and `~/.bun/bin` are not.
+const BUN_MENTION = /(?:^|[^\w.-])bun(?![\w.-])/u;
 
-/**
- * Where the executable starts in a command's words: past variable
- * assignments and wrappers such as `env`, `exec`, `command`, `time` and
- * `nice`, with their options. `undefined` when the command runs nothing.
- */
-const executableIndex = (words: readonly string[]): number | undefined => {
-  let index = 0;
-  for (;;) {
-    while (ASSIGNMENT.test(words[index] ?? "")) {
-      index += 1;
-    }
-    const valueOptions = WRAPPER_VALUE_OPTIONS.get(words[index] ?? "");
-    if (valueOptions === undefined) {
-      return index;
-    }
-    const wrapper = words[index];
-    index += 1;
-    for (
-      let word = words[index];
-      word?.startsWith("-") === true;
-      word = words[index]
-    ) {
-      index += 1;
-      if (word === "--") {
-        break;
-      }
-      if (wrapper === "command" && LOOKUP_OPTIONS.has(word)) {
-        return undefined;
-      }
-      if (valueOptions.has(word)) {
-        index += 1;
-      }
-    }
-  }
+type WrapperOptions = {
+  values: ReadonlySet<string>;
+  flags: ReadonlySet<string>;
 };
 
+// Commands that run the rest of their words as a command, with the options
+// each is known to take. Any other option leaves the command unresolved.
+const WRAPPERS: ReadonlyMap<string, WrapperOptions> = new Map([
+  ["command", { values: new Set<string>(), flags: new Set(["-p"]) }],
+  [
+    "env",
+    {
+      values: new Set(["-C", "-u", "--chdir", "--unset"]),
+      flags: new Set([
+        "-0",
+        "-i",
+        "-v",
+        "--debug",
+        "--ignore-environment",
+        "--null",
+      ]),
+    },
+  ],
+  ["exec", { values: new Set(["-a"]), flags: new Set(["-c", "-l"]) }],
+  [
+    "nice",
+    { values: new Set(["-n", "--adjustment"]), flags: new Set<string>() },
+  ],
+  [
+    "time",
+    {
+      values: new Set(["-f", "-o", "--format", "--output"]),
+      flags: new Set([
+        "-a",
+        "-p",
+        "-q",
+        "-v",
+        "--append",
+        "--portability",
+        "--quiet",
+        "--verbose",
+      ]),
+    },
+  ],
+]);
+// `command -v` and `-V` describe a command instead of running it.
+const LOOKUP_OPTIONS = new Set(["-V", "-v"]);
+// `env -S` splits its value into further arguments.
+const SPLIT_STRING_OPTIONS = new Set(["-S", "--split-string"]);
+
 /**
- * The root package.json script a `bun` command runs: `bun run <name>` or the
- * `bun <name>` shorthand, after Bun's options. Commands, file paths and
- * workspace runs (`--filter`, `--cwd`) name no root script.
+ * What a command means for the root package.json: it runs one root script,
+ * runs none, or mentions `bun` in a form this module does not model, which
+ * the caller treats as possibly running any script.
  */
-const rootScriptOf = (words: readonly string[]): string | undefined => {
-  const start = executableIndex(words);
-  if (start === undefined || words[start] !== "bun") {
-    return undefined;
-  }
+type CommandScript =
+  { type: "script"; name: string } | { type: "none" } | { type: "unresolved" };
+
+const NO_SCRIPT: CommandScript = { type: "none" };
+const UNRESOLVED: CommandScript = { type: "unresolved" };
+
+const optionName = (option: string) => option.split("=", 1)[0] ?? option;
+
+/**
+ * The root script a `bun` invocation runs, from the words after `bun`:
+ * `bun run <name>` or the `bun <name>` shorthand. Bun's own commands, files
+ * and workspace runs (`--filter`, `--cwd`) run none.
+ */
+const bunScript = (args: readonly string[]): CommandScript => {
   let viaRun = false;
-  for (let index = start + 1; index < words.length; index += 1) {
-    const word = words[index] ?? "";
-    const option = word.split("=", 1)[0] ?? word;
-    if (WORKSPACE_OPTIONS.has(option)) {
-      return undefined;
-    }
+  for (let index = 0; index < args.length; index += 1) {
+    const word = args[index] ?? "";
     if (word.startsWith("-")) {
-      if (OPTIONS_WITH_VALUE.has(word)) {
-        index += 1;
+      const name = optionName(word);
+      if (WORKSPACE_OPTIONS.has(name)) {
+        return NO_SCRIPT;
       }
-      continue;
+      if (BUN_VALUE_OPTIONS.has(name)) {
+        index += word.includes("=") ? 0 : 1;
+        continue;
+      }
+      if (BUN_FLAGS.has(name)) {
+        continue;
+      }
+      return UNRESOLVED;
     }
     if (word === "run" && !viaRun) {
       viaRun = true;
       continue;
     }
     if (!viaRun && BUN_COMMANDS.has(word)) {
-      return undefined;
+      return NO_SCRIPT;
+    }
+    if (word.includes("$") || word.includes("`")) {
+      return UNRESOLVED;
     }
     return word.includes("/") || /\.[cm]?[jt]sx?$/u.test(word)
-      ? undefined
-      : word;
+      ? NO_SCRIPT
+      : { type: "script", name: word };
   }
-  return undefined;
+  return NO_SCRIPT;
 };
 
-const rootScripts = (script: string) =>
-  shellCommands(script).flatMap((words) => rootScriptOf(words) ?? []);
+/**
+ * What one shell command runs from the root manifest, past variable
+ * assignments and the wrappers `env` (including `env -S`), `exec`,
+ * `command`, `time` and `nice`. A command that mentions `bun` in any form
+ * not modelled here is unresolved.
+ */
+const commandScript = (input: readonly string[]): CommandScript => {
+  const words = [...input];
+  const unmodelled = () =>
+    words.some((word) => BUN_MENTION.test(word)) ? UNRESOLVED : NO_SCRIPT;
+  let index = 0;
+  for (;;) {
+    while (ASSIGNMENT.test(words[index] ?? "")) {
+      index += 1;
+    }
+    const executable = words[index];
+    if (executable === undefined) {
+      return NO_SCRIPT;
+    }
+    const wrapper = WRAPPERS.get(executable);
+    if (wrapper === undefined) {
+      return executable === "bun" || executable.endsWith("/bun")
+        ? bunScript(words.slice(index + 1))
+        : unmodelled();
+    }
+    index += 1;
+    for (
+      let option = words[index];
+      option?.startsWith("-") === true;
+      option = words[index]
+    ) {
+      index += 1;
+      if (option === "--") {
+        break;
+      }
+      const name = optionName(option);
+      const inline = option.includes("=");
+      if (executable === "command" && LOOKUP_OPTIONS.has(name)) {
+        return NO_SCRIPT;
+      }
+      if (executable === "env" && SPLIT_STRING_OPTIONS.has(name)) {
+        const value = inline ? option.slice(name.length + 1) : words[index];
+        index += inline ? 0 : 1;
+        const split = shellCommands(value ?? "");
+        if (value === undefined || split.length > 1) {
+          return UNRESOLVED;
+        }
+        words.splice(index, 0, ...(split.at(0) ?? []));
+      } else if (wrapper.values.has(name)) {
+        index += inline ? 0 : 1;
+      } else if (!wrapper.flags.has(name)) {
+        return unmodelled();
+      }
+    }
+  }
+};
 
 const stepRuns = (job: unknown): string[] => {
   if (!isRecord(job) || !Array.isArray(job["steps"])) {
@@ -252,9 +334,15 @@ const stepRuns = (job: unknown): string[] => {
   );
 };
 
+/**
+ * The jobs, the root scripts they reach, and, when a command could run a
+ * script this module cannot name, the whole manifest: then any change to it
+ * may change what the jobs run.
+ */
 type RunDefinition = {
   jobs: Readonly<Record<string, unknown>>;
   scripts: ReadonlyMap<string, string>;
+  manifest: string | undefined;
 };
 
 const parsedWorkflowJobs = (text: string, revision: string) => {
@@ -295,7 +383,8 @@ const runDefinition = (
   revision: string,
 ): RunDefinition => {
   const jobs = parsedWorkflowJobs(read(revision, WORKFLOW), revision);
-  const scripts = parsedManifestScripts(read(revision, MANIFEST), revision);
+  const manifest = read(revision, MANIFEST);
+  const scripts = parsedManifestScripts(manifest, revision);
   const rustJobs = Object.fromEntries(
     Object.entries(jobs).filter(
       ([, job]) =>
@@ -308,22 +397,47 @@ const runDefinition = (
     );
   }
   const reached = new Map<string, string>();
-  const pending = Object.values(rustJobs)
-    .flatMap(stepRuns)
-    .flatMap(rootScripts);
+  const pending: string[] = [];
+  /** Queues the root scripts `script` runs; `true` when one is unresolved. */
+  const follow = (script: string) => {
+    let unresolvedCommand = false;
+    for (const command of shellCommands(script)) {
+      const resolved = commandScript(command);
+      switch (resolved.type) {
+        case "script":
+          pending.push(resolved.name);
+          break;
+        case "unresolved":
+          unresolvedCommand = true;
+          break;
+        case "none":
+          break;
+      }
+    }
+    return unresolvedCommand;
+  };
+  let unresolved = false;
+  for (const run of Object.values(rustJobs).flatMap(stepRuns)) {
+    unresolved = follow(run) || unresolved;
+  }
   for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
     const command = scripts.get(name);
     if (command === undefined || reached.has(name)) {
       continue;
     }
     reached.set(name, command);
-    pending.push(...rootScripts(command));
+    unresolved = follow(command) || unresolved;
   }
-  return { jobs: rustJobs, scripts: reached };
+  return {
+    jobs: rustJobs,
+    scripts: reached,
+    manifest: unresolved ? manifest : undefined,
+  };
 };
 
 const sameDefinition = (base: RunDefinition, head: RunDefinition) =>
   JSON.stringify(base.jobs) === JSON.stringify(head.jobs) &&
+  base.manifest === head.manifest &&
   [...base.scripts.keys(), ...head.scripts.keys()].every(
     (name) => base.scripts.get(name) === head.scripts.get(name),
   );
