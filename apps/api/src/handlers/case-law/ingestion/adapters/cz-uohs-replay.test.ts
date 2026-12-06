@@ -79,41 +79,76 @@ const rejectPublisherReads = () => {
 };
 
 describe("ÚOHS stored document replay", () => {
-  test("R0143/2022/VZ supplies its issue date on ingest and replay of a row without one", async () => {
-    const listed =
-      parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
-      panic("Missing test record");
-    const documentUrl =
-      "https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/2022_R0143.pdf";
-    const bytes = await Bun.file(
-      new URL("__fixtures__/cz-uohs-2022-R0143.pdf", import.meta.url),
-    ).arrayBuffer();
-    testFetchState.set(
-      asFetchMock(async (input: string | URL | Request) => {
-        expect(input instanceof Request ? input.url : input.toString()).toBe(
-          documentUrl,
-        );
-        return new Response(bytes);
-      }),
-    );
-    const decision = await buildCzUohsDecision({
-      ...listed,
-      iri: "https://uohs.gov.cz/cs/verejne-zakazky/sbirky-rozhodnuti/detail-18552.html",
-      číslo_jednací: "40576/2022/162",
-      spisová_značka: "R0143/2022/VZ",
-      datum_právní_moci: { typ: "Časový okamžik", datum: "2022-12-21" },
-      dokument: [{ typ: "Digitální objekt", url: documentUrl }],
-    });
-    expect(decision.decisionDate).toBe("2022-12-20");
-    expect(decision.metadata).toHaveProperty("decisionDateSource", "document");
+  test.each([
+    {
+      docket: "R0143/2022/VZ",
+      reference: "40576/2022/162",
+      fixture: "cz-uohs-2022-R0143.pdf",
+      link: "2022_R0143.pdf",
+      detail: "verejne-zakazky/sbirky-rozhodnuti/detail-18552.html",
+      issued: "2022-12-20",
+      legalForce: "2022-12-21",
+    },
+    {
+      docket: "R17/2005",
+      reference: "R17/2005-1984/2012/320/ADr",
+      fixture: "cz-uohs-2012-R17.pdf",
+      link: "2005_R17_1984.pdf",
+      detail: "hospodarska-soutez/sbirky-rozhodnuti/detail-12765.html",
+      issued: "2012-06-29",
+      legalForce: "2012-07-06",
+    },
+  ])(
+    "$docket supplies its issue date on ingest and replay of a row without one",
+    async ({
+      docket,
+      reference,
+      fixture,
+      link,
+      detail,
+      issued,
+      legalForce,
+    }) => {
+      const listed =
+        parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
+        panic("Missing test record");
+      const documentUrl = `https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/${link}`;
+      const bytes = await Bun.file(
+        new URL(`__fixtures__/${fixture}`, import.meta.url),
+      ).arrayBuffer();
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          expect(input instanceof Request ? input.url : input.toString()).toBe(
+            documentUrl,
+          );
+          return new Response(bytes);
+        }),
+      );
+      const decision = await buildCzUohsDecision({
+        ...listed,
+        iri: `https://uohs.gov.cz/cs/${detail}`,
+        číslo_jednací: reference,
+        spisová_značka: docket,
+        datum_právní_moci: { typ: "Časový okamžik", datum: legalForce },
+        dokument: [{ typ: "Digitální objekt", url: documentUrl }],
+      });
+      expect(decision.decisionDate).toBe(issued);
+      expect(decision.metadata).toHaveProperty(
+        "decisionDateSource",
+        "document",
+      );
 
-    rejectPublisherReads();
-    const replay = await reparse({
-      ...replayInput(decision),
-      decisionDate: null,
-    });
-    expect(replay).toEqual({ type: "parsed", result: decision });
-  });
+      rejectPublisherReads();
+      const replay = await reparse({
+        ...replayInput(decision),
+        decisionDate: null,
+        metadata: {
+          decisionDateAvailability: { status: "not-published-by-source" },
+        },
+      });
+      expect(replay).toEqual({ type: "parsed", result: decision });
+    },
+  );
 
   test("stored envelope and documents reproduce ingestion including canonical document selection", async () => {
     const first =

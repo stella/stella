@@ -600,6 +600,28 @@ describe("ÚOHS JSON-LD", () => {
     ).toBeUndefined();
   });
 
+  test("reads the place and date on a docket's letterhead line", () => {
+    expect(
+      czUohsLetterheadDate(
+        "ROZHODNUTÍ\nČ. j.:ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne:29. června 2012",
+      ),
+    ).toBe("2012-06-29");
+    expect(
+      czUohsLetterheadDate(
+        "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne 1. 7. 2012",
+      ),
+    ).toBe("2012-07-01");
+  });
+
+  test.each([
+    "Citované rozhodnutí Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne:29. června 2012",
+    "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr\n\nV Brně dne:29. června 2012",
+    "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne:31. června 2012",
+    "Č. j.: ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne29. června 2012",
+  ])("rejects a detached or malformed V Brně date: %s", (text) => {
+    expect(czUohsLetterheadDate(text)).toBeUndefined();
+  });
+
   test.each([
     ["2 0. 12. 2022", "2022-12-20"],
     ["20. 1\u00a02. 2022", "2022-12-20"],
