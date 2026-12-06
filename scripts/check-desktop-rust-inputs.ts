@@ -19,14 +19,24 @@
 // is not a plain string literal cannot be verified, so it fails outright
 // instead of being skipped.
 //
+// The planner selects the Rust jobs on a ci.yml change only when a gated job
+// itself changes, so everything else those jobs run has to select them by
+// path: each local action they use and each repository path their `run:`
+// steps name must be a planner input, and a step may not run a package.json
+// script, whose body changes outside ci.yml and those paths.
+//
 //   bun scripts/check-desktop-rust-inputs.ts
 
 import { panic } from "better-result";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { matchesRootInput } from "./check-test-input-coverage.ts";
-import { desktopRustRequired } from "./ci-plan-scope.ts";
+import { desktopRustJobs, desktopRustRequired } from "./ci-plan-scope.ts";
+
+// The gated jobs' local actions are listed from disk, so a Markdown file in
+// one is an input of this check.
+export const CI_MARKDOWN_READER_INPUTS = [".github/actions/**/*.md"];
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const TURBO_CONFIG = "turbo.json";
@@ -39,6 +49,58 @@ const CRATE_SUBTREE_INPUT = "src-tauri/**";
 const TOOLCHAIN_FILE = "apps/desktop/rust-toolchain.toml";
 const TASK_NAME = "@stll/desktop#test:native";
 const PLANNER_SCRIPT = "scripts/ci-plan-scope.ts";
+const WORKFLOW = ".github/workflows/ci.yml";
+// A repository path a `run:` string names, after a word boundary.
+const RUN_PATH =
+  /(?:^|[\s"'=])(?:\.\/)?((?:scripts|\.github|apps)\/[\w./-]+)/gu;
+const LOCAL_ACTION = /^[$.]\//u;
+// Commands that run package.json scripts or a Makefile's recipes.
+const SCRIPT_RUNNERS = new Set(["make", "npm", "npx", "pnpm", "yarn"]);
+// Bun's own commands, which run no package script.
+const BUN_BUILTINS = new Set([
+  "audit",
+  "build",
+  "create",
+  "exec",
+  "fmt",
+  "info",
+  "init",
+  "outdated",
+  "patch",
+  "pm",
+  "publish",
+  "repl",
+  "test",
+  "unlink",
+  "upgrade",
+  "why",
+  "x",
+]);
+// Bun commands that install and so run the root lifecycle scripts, unless
+// given `--ignore-scripts`.
+const BUN_INSTALLS = new Set([
+  "a",
+  "add",
+  "i",
+  "install",
+  "link",
+  "remove",
+  "rm",
+  "update",
+]);
+// Bun options whose value is the next word.
+const BUN_VALUE_OPTIONS = new Set([
+  "--config",
+  "--cwd",
+  "--env-file",
+  "--filter",
+  "--preload",
+  "-F",
+  "-c",
+  "-r",
+]);
+const BUN_EVAL_OPTIONS = new Set(["--eval", "--print", "-e", "-p"]);
+const SCRIPT_FILE = /\.[cm]?[jt]sx?$/u;
 const NEGATION_PREFIX = "!";
 const LINE_COMMENT = "//";
 const BLOCK_COMMENT_OPEN = "/*";
@@ -268,6 +330,143 @@ const rustSourceFiles = (root: string): readonly string[] =>
 
 type Embed = { readonly file: string; readonly line: number };
 
+/** The package script a `bun` invocation runs, from the words after `bun`. */
+const bunScriptCall = (args: readonly string[]) => {
+  for (let index = 0; index < args.length; index += 1) {
+    const word = args[index] ?? "";
+    if (BUN_EVAL_OPTIONS.has(word)) {
+      return undefined;
+    }
+    if (word.startsWith("-")) {
+      index += BUN_VALUE_OPTIONS.has(word) ? 1 : 0;
+      continue;
+    }
+    if (word === "run") {
+      return "bun run";
+    }
+    if (BUN_INSTALLS.has(word)) {
+      return args.includes("--ignore-scripts")
+        ? undefined
+        : `bun ${word} (root lifecycle scripts)`;
+    }
+    return word.includes("/") ||
+      SCRIPT_FILE.test(word) ||
+      BUN_BUILTINS.has(word)
+      ? undefined
+      : `bun ${word}`;
+  }
+  return undefined;
+};
+
+/**
+ * The package script call in a `run:` string, if any. Every word counts, not
+ * just a command's first, so a runner passed to a wrapper such as
+ * `retry.sh npm run x` is found too.
+ */
+export const packageScriptCall = (run: string) => {
+  for (const segment of run.split(/[\n;&|()]/u)) {
+    const words = segment
+      .trim()
+      .split(/\s+/u)
+      .map((word) => word.replaceAll(/["']/gu, ""));
+    for (const [index, word] of words.entries()) {
+      const name = path.posix.basename(word);
+      const rest = words.slice(index + 1);
+      if (SCRIPT_RUNNERS.has(name)) {
+        return name;
+      }
+      if (
+        name === "node" &&
+        rest.some((arg) => arg.split("=", 1)[0] === "--run")
+      ) {
+        return "node --run";
+      }
+      const bunCall = name === "bun" ? bunScriptCall(rest) : undefined;
+      if (bunCall !== undefined) {
+        return bunCall;
+      }
+    }
+  }
+  return undefined;
+};
+
+/** The files of a local action the planner does not select. */
+const unselectedActionFiles = (root: string, directory: string) => {
+  const absolute = path.join(root, directory);
+  const files =
+    existsSync(absolute) && statSync(absolute).isDirectory()
+      ? [
+          ...new Bun.Glob("**/*").scanSync({ cwd: absolute, onlyFiles: true }),
+        ].map((file) => path.posix.join(directory, file))
+      : [directory];
+  return files.filter((file) => !desktopRustRequired([file]));
+};
+
+const BY_PATH_FIX = `call the file by path and add it to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}`;
+
+/**
+ * Each gated job's local actions and `run:` paths must select the jobs, and
+ * no `run:` may call a package script.
+ */
+export const checkDesktopRustWorkflow = (root: string): readonly string[] => {
+  const errors: string[] = [];
+  const jobs = desktopRustJobs(
+    readFileSync(path.join(root, WORKFLOW), "utf-8"),
+  );
+  if (Object.keys(jobs).length === 0) {
+    errors.push(
+      `${WORKFLOW} has no job gated on desktop_rust_checks_required.\n` +
+        `    Fix: restore the gate, or update ${PLANNER_SCRIPT} and this check together.`,
+    );
+  }
+  for (const [name, job] of Object.entries(jobs)) {
+    const steps =
+      typeof job === "object" && job !== null && "steps" in job
+        ? job.steps
+        : [];
+    for (const step of Array.isArray(steps) ? steps : []) {
+      if (!isRecord(step)) {
+        continue;
+      }
+      const { run, uses } = step;
+      if (typeof uses === "string" && LOCAL_ACTION.test(uses)) {
+        for (const file of unselectedActionFiles(
+          root,
+          path.posix.normalize(uses.slice(2)),
+        )) {
+          errors.push(
+            `${WORKFLOW}: job ${name} uses ${uses}, but the planner does not select the desktop Rust jobs for "${file}".\n` +
+              `    Fix: add the action directory to DESKTOP_RUST_INPUTS in ${PLANNER_SCRIPT}.`,
+          );
+        }
+      }
+      if (typeof run !== "string") {
+        continue;
+      }
+      const call = packageScriptCall(run);
+      if (call !== undefined) {
+        errors.push(
+          `${WORKFLOW}: job ${name} runs a package script (${call}) in ${JSON.stringify(run)}; its body changes without selecting the job.\n` +
+            `    Fix: ${BY_PATH_FIX}.`,
+        );
+      }
+      for (const match of run.matchAll(RUN_PATH)) {
+        let file = match[1] ?? "";
+        while (file.endsWith(".")) {
+          file = file.slice(0, -1);
+        }
+        if (!desktopRustRequired([file])) {
+          errors.push(
+            `${WORKFLOW}: job ${name} names "${file}", which the planner does not select the desktop Rust jobs for.\n` +
+              `    Fix: ${BY_PATH_FIX}.`,
+          );
+        }
+      }
+    }
+  }
+  return errors;
+};
+
 export const checkDesktopRustInputs = (root: string): readonly string[] => {
   const errors: string[] = [];
   const embeds = new Map<string, Embed>();
@@ -339,6 +538,7 @@ export const checkDesktopRustInputs = (root: string): readonly string[] => {
     }
   }
 
+  errors.push(...checkDesktopRustWorkflow(root));
   return errors;
 };
 
@@ -346,7 +546,7 @@ const main = (): number => {
   const errors = checkDesktopRustInputs(REPO_ROOT);
   if (errors.length > 0) {
     console.error(
-      "Desktop Rust embeds, turbo.json inputs, and the CI planner are out of sync:\n",
+      "Desktop Rust embeds, gated jobs, turbo.json inputs, and the CI planner are out of sync:\n",
     );
     for (const error of errors) {
       console.error(`- ${error}\n`);
@@ -354,7 +554,7 @@ const main = (): number => {
     return 1;
   }
   console.log(
-    "desktop Rust inputs: OK (every include_str!/include_bytes! embed is a declared input the CI planner selects).",
+    "desktop Rust inputs: OK (every include_str!/include_bytes! embed is a declared input the CI planner selects, and the gated jobs run only paths it selects).",
   );
   return 0;
 };

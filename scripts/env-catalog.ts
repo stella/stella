@@ -2184,7 +2184,7 @@ export const AMBIENT_ENV_KEYS = new Set([
   "AWS_REGION",
   "AWS_SECRET_ACCESS_KEY",
   "AWS_SESSION_TOKEN",
-  // Cargo's home; env:check-crate-sources reads cited crates from its registry.
+  // Cargo's home; env-dependency-readers.ts reads cited crates from its registry.
   "CARGO_HOME",
   "CARGO_CFG_TARGET_ARCH",
   "CARGO_CFG_TARGET_OS",

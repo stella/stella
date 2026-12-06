@@ -161,7 +161,6 @@
     "scripts/ci-checks-partition.test.ts": ["**"],
     "scripts/ci-comparison-base.test.ts": ["**"],
     "scripts/ci-completed-depth.test.ts": ["**"],
-    "scripts/ci-desktop-rust-definition.test.ts": ["**"],
     "scripts/ci-expression-context.test.ts": ["**"],
     "scripts/ci-failure-digest.test.ts": ["**"],
     "scripts/ci-gate-classes.test.ts": ["**"],

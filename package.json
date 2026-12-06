@@ -47,7 +47,6 @@
     "baselines:shrink": "bun scripts/autofix-baseline-prune.ts prune",
     "format": "bun fmt",
     "env:check": "bun --no-env-file scripts/env-tool.ts check",
-    "env:check-crate-sources": "bun --no-env-file scripts/env-dependency-readers.ts",
     "env:audit": "bun --no-env-file scripts/env-tool.ts audit",
     "env:doctor": "bun --no-env-file scripts/env-tool.ts doctor",
     "selfhost:generate": "bun --no-env-file scripts/selfhost-tool.ts generate",

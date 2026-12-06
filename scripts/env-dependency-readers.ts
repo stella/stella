@@ -3,7 +3,7 @@
  * Schema keys that an installed dependency reads from the environment by
  * name, so no stella source looks them up. `env:check` verifies each npm
  * citation against the install and each crate citation against its
- * Cargo.lock pin; `env:check-crate-sources` also reads the unpacked crate
+ * Cargo.lock pin; run directly, this module also reads the unpacked crate
  * source, which only exists where `cargo fetch` ran. This module imports no
  * packages so a CI job with only Bun can run that mode.
  */

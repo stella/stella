@@ -13,10 +13,6 @@ import {
 } from "./ci-browser-suites";
 import { type DependencyScope, dependencyScope } from "./ci-dependency-scope";
 import {
-  DESKTOP_RUST_DEFINITION_FILES,
-  desktopRustDefinitionChanged,
-} from "./ci-desktop-rust-definition";
-import {
   requiresDesktopBrowser,
   requiresLandingBuild,
   requiresPackageChecks,
@@ -73,9 +69,102 @@ export type ChangedFileScopeDetectors = {
   desktopBrowser: (
     options: Parameters<typeof requiresDesktopBrowser>[0],
   ) => unknown;
-  desktopRustDefinition: (
-    options: Parameters<typeof desktopRustDefinitionChanged>[0],
+  desktopRustJobs: (
+    options: Parameters<typeof desktopRustJobsChanged>[0],
   ) => unknown;
+};
+
+const CI_WORKFLOW = ".github/workflows/ci.yml";
+const DESKTOP_RUST_SCOPE = "needs.ci-plan.outputs.desktop_rust_checks_required";
+const GIT_SHOW_TIMEOUT_MS = 10_000;
+
+class DesktopRustJobsError extends Error {
+  override name = "DesktopRustJobsError";
+  readonly _tag = "DesktopRustJobsError";
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The ci.yml jobs whose `if` reads the desktop Rust scope, by name. */
+export const desktopRustJobs = (workflowText: string) => {
+  const workflow: unknown = Bun.YAML.parse(workflowText);
+  const jobs = isRecord(workflow) ? workflow["jobs"] : undefined;
+  if (!isRecord(jobs)) {
+    throw new DesktopRustJobsError(`${CI_WORKFLOW} has no jobs`);
+  }
+  return Object.fromEntries(
+    Object.entries(jobs).filter(
+      ([, job]) =>
+        isRecord(job) &&
+        JSON.stringify(job["if"] ?? "").includes(DESKTOP_RUST_SCOPE),
+    ),
+  );
+};
+
+// JSON with object keys sorted, so key order alone is no change.
+const stableJson = (value: unknown): string => {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableJson).join(",")}]`;
+  }
+  if (isRecord(value)) {
+    const entries = Object.keys(value)
+      .toSorted()
+      .map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+};
+
+type WorkflowReader = (revision: string) => string;
+
+const gitWorkflowReader =
+  (root: string): WorkflowReader =>
+  (revision) => {
+    const result = Bun.spawnSync(
+      ["git", "show", `${revision}:${CI_WORKFLOW}`],
+      {
+        cwd: root,
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: GIT_SHOW_TIMEOUT_MS,
+      },
+    );
+    if (result.exitCode !== 0 || result.exitedDueToTimeout === true) {
+      throw new DesktopRustJobsError(
+        `git show ${revision}:${CI_WORKFLOW} failed: ${result.stderr.toString().trim()}`,
+      );
+    }
+    return result.stdout.toString();
+  };
+
+type DesktopRustJobsRange = {
+  base: string;
+  head: string;
+  root?: string | undefined;
+  read?: WorkflowReader;
+};
+
+/**
+ * Whether a job gated on the desktop Rust scope differs, appeared or
+ * disappeared between `base` and `head`. Throws when either side cannot be
+ * read or parsed, so the planner fails closed.
+ */
+export const desktopRustJobsChanged = ({
+  base,
+  head,
+  root = REPO_ROOT,
+  read = gitWorkflowReader(root),
+}: DesktopRustJobsRange) => {
+  if (base === "") {
+    throw new DesktopRustJobsError(
+      "no comparison base for the desktop Rust jobs",
+    );
+  }
+  return (
+    stableJson(desktopRustJobs(read(base))) !==
+    stableJson(desktopRustJobs(read(head)))
+  );
 };
 
 export const DEFAULT_DETECTORS = {
@@ -84,7 +173,7 @@ export const DEFAULT_DETECTORS = {
   landingDeploy: (range) =>
     deployAffected({ ...range, packageName: LANDING_PACKAGE }),
   desktopBrowser: requiresDesktopBrowser,
-  desktopRustDefinition: desktopRustDefinitionChanged,
+  desktopRustJobs: desktopRustJobsChanged,
 } satisfies ChangedFileScopeDetectors;
 
 const widenScope = (message: string) => {
@@ -345,11 +434,14 @@ const e2eRequired = (scope: "core" | "landing", files: readonly string[]) => {
 
 /**
  * Changes that select the desktop Rust jobs: the crate, files it embeds from
- * outside (check:desktop-rust-inputs holds every embed to this list), and the
- * crate source check the macOS job runs (env:check-crate-sources).
+ * outside, and the scripts and local actions those jobs run.
+ * check:desktop-rust-inputs holds every embed, every repository path a gated
+ * job's `run:` names and every local action it uses to this list.
  */
 const DESKTOP_RUST_INPUTS = [
   ".github/actions/cargo-deny/*",
+  ".github/actions/ci-install/*",
+  ".github/actions/setup-vulkan-sdk/*",
   "apps/desktop/rust-toolchain.toml",
   "apps/desktop/src-tauri/*",
   "apps/desktop/fixtures/*",
@@ -386,7 +478,12 @@ const DESKTOP_RUST_INPUTS = [
   "packages/api-contract/src/desktop-rpc.gen.ts",
   "packages/api-contract/src/chat-local-run-step-content.fixtures.json",
   "packages/ui/generated/outcome-page.*.gen.html",
+  "scripts/ci/desktop-license-audit.sh",
+  "scripts/ci/install-signing-test-certs.ps1",
+  "scripts/ci/remove-signing-test-certs.ps1",
+  "scripts/ci/smoke-desktop-transport.sh",
   "scripts/env-dependency-readers.ts",
+  "scripts/retry.sh",
   "scripts/rust-source-mask.ts",
 ];
 
@@ -506,17 +603,17 @@ type DetectedScopeOptions = {
   detectors: ChangedFileScopeDetectors;
 };
 
-// The crate's own inputs select the Rust jobs by path; ci.yml and
-// package.json select them only when they change what those jobs run.
+// The jobs' inputs select them by path; a ci.yml change selects them only
+// when it changes a gated job.
 const desktopRustSelected = ({
   input,
   files,
   detectors,
 }: DetectedScopeOptions) =>
   desktopRustRequired(files) ||
-  (DESKTOP_RUST_DEFINITION_FILES.some((file) => files.includes(file)) &&
-    failClosedDetector("desktop Rust definition", () =>
-      detectors.desktopRustDefinition({
+  (files.includes(CI_WORKFLOW) &&
+    failClosedDetector("desktop Rust jobs", () =>
+      detectors.desktopRustJobs({
         base: input.comparisonBase,
         head: "HEAD",
         root: input.root,

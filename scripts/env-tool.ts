@@ -1216,7 +1216,7 @@ type DependencyEnvReaderFailureOptions = {
 /**
  * An npm citation is verified against the install; a crate citation against
  * its Cargo.lock pin only, since crate sources exist only where `cargo fetch`
- * ran (`env:check-crate-sources` reads them there).
+ * ran (`scripts/env-dependency-readers.ts` reads them there).
  */
 const dependencyEnvReaderFailure = ({
   name,
