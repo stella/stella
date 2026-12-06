@@ -618,7 +618,8 @@ describe("rewriting a thread shared to co-work", () => {
     expect(
       (await rewritesOf(threadId))
         .map(
-          ({ editorUserId, fate, kind }) => `${fate} ${kind} ${editorUserId}`,
+          ({ editorUserId, fate, kind }) =>
+            `${fate} ${kind} ${editorUserId ?? "no editor"}`,
         )
         .toSorted(),
     ).toEqual(
