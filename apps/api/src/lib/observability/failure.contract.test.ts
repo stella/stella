@@ -1486,6 +1486,45 @@ describe("observeFailure channels", () => {
     ]);
   });
 
+  test("case-law item records carry the same publisher evidence through the logger", () => {
+    const error = classifyFailure(
+      new Error("publisher unavailable"),
+      "upstream_unavailable",
+    );
+    logger.warn("case_law.reconciliation.item_failed", {
+      ...errorFingerprint(error, "case-law"),
+    });
+    rememberPublisherFailure(
+      error,
+      publisherResponseEvidence(
+        {
+          status: 503,
+          headers: new Headers({ "content-type": "Text/HTML; charset=utf-8" }),
+        },
+        0,
+      ),
+    );
+    logger.warn("case_law.reconciliation.item_failed", {
+      ...errorFingerprint(error, "case-law"),
+    });
+    expect(logs.records.map(({ attributes }) => attributes)).toMatchObject([
+      {
+        "failure.shadow_reason": "upstream_unavailable",
+        "error.publisher.status": "unknown",
+        "error.publisher.mime_type": "unknown",
+        "error.publisher.bytes_read": "unknown",
+        "error.publisher.transport_error": "unknown",
+      },
+      {
+        "failure.shadow_reason": "upstream_unavailable",
+        "error.publisher.status": "503",
+        "error.publisher.mime_type": "text/html",
+        "error.publisher.bytes_read": "0",
+        "error.publisher.transport_error": "unknown",
+      },
+    ]);
+  });
+
   test("no non-defect row reaches the exception tracker or an ERROR record", () => {
     for (const row of ungated.filter(({ grade: g }) => g !== "defect")) {
       observeFailure(materialize(row), { sink: SINK });

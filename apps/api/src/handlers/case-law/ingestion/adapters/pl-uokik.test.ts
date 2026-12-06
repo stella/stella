@@ -731,6 +731,30 @@ describe("what the register does not serve", () => {
     },
   );
 
+  test("a page standing in for a decision page keeps the bytes it served on the failure", async () => {
+    const standIn =
+      "<html><head><title>Usługa niedostępna</title></head><body><p>Spróbuj ponownie.</p></body></html>";
+    await onePage(
+      FILELESS,
+      () =>
+        new Response(standIn, {
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        }),
+    );
+    const result = await plUokikAdapter.fetchPage(null, {});
+    expect(Result.isError(result)).toBe(true);
+    expect(
+      publisherFailureEvidenceOf(
+        Result.isError(result) ? result.error : undefined,
+      ),
+    ).toEqual({
+      status: 200,
+      contentType: "text/html",
+      bytesRead: Buffer.byteLength(standIn),
+      transportError: "unknown",
+    });
+  });
+
   test("a decision file answering 404 keeps the decision without its document", async () => {
     const model = await onePage(WITH_RULINGS);
     model.files.clear();

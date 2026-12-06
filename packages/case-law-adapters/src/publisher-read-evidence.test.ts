@@ -1,5 +1,7 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import {
   type PublisherFailureEvidence,
   publisherFailureEvidenceOf,
@@ -9,6 +11,7 @@ import { readPresent } from "@stll/case-law-ingestion-core/read-outcome";
 
 import {
   readBodyBytes,
+  readCheckedDocumentText,
   readGatedResponse,
   unreadPublisherError,
   type UnreadPublisherOutcome,
@@ -30,12 +33,23 @@ const evidenceOf = (outcome: UnreadPublisherOutcome): ObservedEvidence =>
   publisherFailureEvidenceOf(publisherFailure(outcome));
 
 test("a rejected response records its HTTP evidence without reading its body", async () => {
+  let pulls = 0;
   const outcome = await readGatedResponse({
     request: async () =>
-      new Response("publisher error", {
-        status: 503,
-        headers: { "content-type": "Text/HTML; charset=utf-8" },
-      }),
+      new Response(
+        new ReadableStream<Uint8Array>(
+          {
+            pull: () => {
+              pulls += 1;
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        {
+          status: 503,
+          headers: { "content-type": "Text/HTML; charset=utf-8" },
+        },
+      ),
     signal: undefined,
     refusalScope: "source",
   });
@@ -48,38 +62,79 @@ test("a rejected response records its HTTP evidence without reading its body", a
       transportError: "unknown",
     });
   }
+  expect(pulls).toBe(0);
 });
 
-test("a failed body records only the bytes read before the transport error", async () => {
-  let pulls = 0;
-  const stream = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      pulls += 1;
-      if (pulls === 1) {
-        controller.enqueue(new Uint8Array([0x61, 0x62, 0x63]));
-      } else {
-        controller.error(new DOMException("body stalled", "TimeoutError"));
-      }
-    },
-  });
-  const outcome = await readBodyBytes(
+test.each([
+  {
+    label: "a named error",
+    rejection: new DOMException("body stalled", "TimeoutError"),
+    transportError: "TimeoutError",
+  },
+  {
+    label: "a non-error value",
+    rejection: "body stalled",
+    transportError: "unknown",
+  },
+])(
+  "a failed body records only the bytes read before the transport error ($label)",
+  async ({ rejection, transportError }) => {
+    let pulls = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls === 1) {
+          controller.enqueue(new Uint8Array([0x61, 0x62, 0x63]));
+        } else {
+          controller.error(rejection);
+        }
+      },
+    });
+    const outcome = await readBodyBytes(
+      readPresent(
+        new Response(stream, {
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+      undefined,
+    );
+    expect(outcome).toMatchObject({ type: "unavailable" });
+    if (outcome.type !== "present") {
+      expect(evidenceOf(outcome)).toEqual({
+        status: 200,
+        contentType: "application/json",
+        bytesRead: 3,
+        transportError,
+      });
+    }
+    expect(pulls).toBe(2);
+  },
+);
+
+test("a rejected text page records the bytes its reader received", async () => {
+  const standIn =
+    "<html><head><title>Usługa niedostępna</title></head><body><p>Spróbuj ponownie.</p></body></html>";
+  const outcome = await readCheckedDocumentText(
     readPresent(
-      new Response(stream, {
-        headers: { "content-type": "application/json" },
+      new Response(standIn, {
+        headers: { "content-type": "text/html; charset=utf-8" },
       }),
     ),
-    undefined,
+    {
+      adapterKey: ADAPTER_KEYS.CZ_NSS,
+      inspect: () => Result.err({ type: "expected-content-missing" }),
+    },
   );
   expect(outcome).toMatchObject({ type: "unavailable" });
+  expect(Buffer.byteLength(standIn)).toBeGreaterThan(standIn.length);
   if (outcome.type !== "present") {
     expect(evidenceOf(outcome)).toEqual({
       status: 200,
-      contentType: "application/json",
-      bytesRead: 3,
-      transportError: "TimeoutError",
+      contentType: "text/html",
+      bytesRead: Buffer.byteLength(standIn),
+      transportError: "unknown",
     });
   }
-  expect(pulls).toBe(2);
 });
 
 test("a failed request before headers records an explicit unknown for each unread field", async () => {

@@ -1,3 +1,4 @@
+// parser-output-unchanged: Page bodies decode the same bytes as before and add their wire byte count for failure evidence only.
 // parser-output-unchanged: Count the existing capped reader's chunks for failure evidence without altering its accepted bytes.
 // parser-output-unchanged: Checked body reads preserve successful response bytes and add HTTP evidence for the page owner.
 // parser-output-unchanged: Live transport evidence changes only failed reads and preserves every accepted body.
@@ -246,24 +247,29 @@ type PublisherPageBody<T> = {
   body: T;
   headers: Headers;
   httpStatus: number;
+  /** Bytes read off the wire, kept for a rejected page's failure evidence. */
+  bytesRead: number;
 };
 
 const readPageResponse = async <T>(
   response: Response,
   signal: AbortSignal | undefined,
-  readBody: (
-    outcome: ReadOutcome<Response>,
-    signal: AbortSignal | undefined,
-  ) => Promise<ReadOutcome<T>>,
-  empty: T,
+  decode: (bytes: Uint8Array) => T,
 ): Promise<ReadOutcome<PublisherPageBody<T>>> => {
-  const read = await readBody(readPresent(response), signal);
+  const read = await readBodyBytes(readPresent(response), signal);
   const { headers, status: httpStatus } = response;
+  const page = (bytes: Uint8Array) =>
+    readPresent({
+      body: decode(bytes),
+      headers,
+      httpStatus,
+      bytesRead: bytes.byteLength,
+    });
   if (read.type === "present") {
-    return readPresent({ body: read.value, headers, httpStatus });
+    return page(read.value);
   }
   if (read.type === "unavailable" && read.cause.kind === "empty-body") {
-    return readPresent({ body: empty, headers, httpStatus });
+    return page(new Uint8Array());
   }
   return read;
 };
@@ -273,14 +279,14 @@ export const readPageResponseText = async (
   response: Response,
   signal: AbortSignal | undefined,
 ): Promise<ReadOutcome<PublisherPageBody<string>>> =>
-  await readPageResponse(response, signal, readBodyText, "");
+  await readPageResponse(response, signal, decodePublisherUtf8);
 
 /** Preserve HTTP evidence, including on an empty body, for a checked byte reader. */
 export const readPageResponseBytes = async (
   response: Response,
   signal: AbortSignal | undefined,
 ): Promise<ReadOutcome<PublisherPageBody<Uint8Array>>> =>
-  await readPageResponse(response, signal, readBodyBytes, new Uint8Array());
+  await readPageResponse(response, signal, (bytes) => bytes);
 
 const sharedGateRead = (
   url: string | URL,

@@ -1,3 +1,4 @@
+// parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
 // parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Carry the existing view's observed byte count and transport failure facts without changing the parsed view or document.
 // parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
@@ -1074,6 +1075,7 @@ const fetchDetail = async ({
           readPublisherTextPage({
             ...context,
             body: new TextDecoder().decode(answer.bytes),
+            bytesRead: answer.bytes.byteLength,
             headers: answer.headers,
             httpStatus: answer.status,
             refusalScope: "document",
