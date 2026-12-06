@@ -4,6 +4,7 @@ import {
   count,
   desc,
   eq,
+  gt,
   gte,
   inArray,
   isNull,
@@ -30,6 +31,7 @@ import {
   caseLawIngestionEvents,
   caseLawIngestionFailures,
   caseLawReconciliationItems,
+  caseLawReconciliationWalks,
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
 } from "@/api/db/schema";
@@ -47,6 +49,7 @@ import {
   PUBLICATION_OPEN_MARKERS,
   PUBLICATION_RANGE_FAILURE,
   PUBLICATION_RANGE_PREFIX,
+  publicationRangeLabel,
 } from "@/api/lib/case-law/publication-ranges";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -80,6 +83,12 @@ type SourceReconciliationStatus = {
   pendingRemovals: number;
   unprobeable: number;
   lastCheckedAt: string | null;
+  inProgress?: {
+    slice: string;
+    phase: "listing" | "verification" | "applying";
+    pagesDone: number;
+    totalPages: number | null;
+  };
 };
 
 type SourceStatus = {
@@ -183,6 +192,7 @@ type SourceAggregate = {
   terminal: number;
   pendingRemovals: number;
   unprobeable: number;
+  inProgress?: SourceReconciliationStatus["inProgress"];
 };
 
 type SourceAggregates = Map<SafeId<"caseLawSource">, SourceAggregate>;
@@ -336,7 +346,7 @@ const readSourceParks = async (
     .map(([sourceId]) => sourceId);
   const runs = await readAdapterFailureRunsIn(db, failing);
   for (const [sourceId, run] of runs) {
-    const park = adapterParkOf(run, now.getTime());
+    const park = adapterParkOf(run.park, now.getTime());
     requireAggregate(aggregates, sourceId).park =
       park === null
         ? null
@@ -348,17 +358,141 @@ const readSourceParks = async (
   }
 };
 
+const readActiveContinuations = async (
+  db: Transaction,
+  sourceIds: SafeId<"caseLawSource">[],
+  now: Date,
+) =>
+  await boundedAll({
+    invariant: CASE_LAW_SOURCE_ROWS_INVARIANT,
+    max: CASE_LAW_SOURCE_ROWS_BOUND,
+    table: "case_law_reconciliation_walks",
+    query: (limit) =>
+      db
+        .select({
+          sourceId: caseLawReconciliationWalks.sourceId,
+          slice: caseLawReconciliationWalks.slice,
+          phase: caseLawReconciliationWalks.phase,
+          pagesDone: caseLawReconciliationWalks.pagesDone,
+          totalPages: caseLawReconciliationWalks.totalPages,
+        })
+        .from(caseLawReconciliationWalks)
+        .where(
+          and(
+            inArray(caseLawReconciliationWalks.sourceId, sourceIds),
+            gt(
+              caseLawReconciliationWalks.expiresAt,
+              sql`${now.toISOString()}::timestamptz`,
+            ),
+          ),
+        )
+        .limit(limit),
+  });
+
+const reconciliationCoverageQuery = async (
+  db: Transaction,
+  sourceIds: SafeId<"caseLawSource">[],
+  publicationSourceIds: SafeId<"caseLawSource">[],
+) => {
+  const splits = alias(caseLawCoverageSlices, "publication_splits");
+  const proofs = alias(caseLawCoverageSlices, "publication_proofs");
+  const suffix = sql<string>`split_part(${caseLawCoverageSlices.slice}, ':', 3)`;
+  const failureMarker = and(
+    like(
+      caseLawCoverageSlices.slice,
+      `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+    ),
+    inArray(
+      suffix,
+      Object.values(PUBLICATION_OPEN_MARKERS).map(
+        ({ suffix: marker }) => marker,
+      ),
+    ),
+  );
+  const recheck = eq(suffix, PUBLICATION_OPEN_MARKERS.recheck.suffix);
+  const range = sql`case when ${failureMarker}
+    then split_part(${caseLawCoverageSlices.slice}, ':', 1) || ':' || split_part(${caseLawCoverageSlices.slice}, ':', 2)
+    else ${caseLawCoverageSlices.slice} end`;
+
+  return await db
+    .select({
+      sourceId: caseLawCoverageSlices.sourceId,
+      // Surveyed means listed at least once; a row that only ever failed
+      // is counted under `failedSlices` alone.
+      slices: sql<number>`count(*) filter (where not (${failureMarker}) and ${caseLawCoverageSlices.reported} is not null)::int`,
+      shortSlices: sql<number>`count(*) filter (where not (${failureMarker}) and ${caseLawCoverageSlices.collected} < ${caseLawCoverageSlices.reported})::int`,
+      failedSlices: sql<number>`count(distinct ${range}) filter (where ${failureMarker} or ${caseLawCoverageSlices.walkError} is not null)::int`,
+      lastCheckedAt: max(sql`case when ${recheck}
+        then coalesce(${caseLawCoverageSlices.proofObservedAt}, ${caseLawCoverageSlices.checkedAt})
+        else ${caseLawCoverageSlices.checkedAt} end`).mapWith(
+        caseLawCoverageSlices.checkedAt,
+      ),
+    })
+    .from(caseLawCoverageSlices)
+    .leftJoin(
+      splits,
+      and(
+        eq(splits.sourceId, caseLawCoverageSlices.sourceId),
+        eq(
+          splits.slice,
+          sql`${range} || ${`:${PUBLICATION_RANGE_FAILURE.split}`}`,
+        ),
+      ),
+    )
+    .leftJoin(
+      proofs,
+      and(
+        failureMarker,
+        eq(proofs.sourceId, caseLawCoverageSlices.sourceId),
+        eq(proofs.slice, range),
+      ),
+    )
+    .where(
+      and(
+        inArray(caseLawCoverageSlices.sourceId, sourceIds),
+        publicationSourceIds.length === 0
+          ? undefined
+          : or(
+              notInArray(caseLawCoverageSlices.sourceId, publicationSourceIds),
+              and(
+                like(
+                  caseLawCoverageSlices.slice,
+                  `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
+                ),
+                or(
+                  sql`${suffix} = ''`,
+                  and(
+                    failureMarker,
+                    or(
+                      isNull(proofs.reported),
+                      gte(
+                        caseLawCoverageSlices.checkedAt,
+                        sql`${timestampCasToken(proofs.checkedAt)}::timestamptz`,
+                      ),
+                    ),
+                  ),
+                ),
+                isNull(splits.slice),
+              ),
+            ),
+      ),
+    )
+    .groupBy(caseLawCoverageSlices.sourceId);
+};
+
 const readSourceAggregates = async ({
   db,
   oneDayAgo,
   oneHourAgo,
   sourceIds,
+  now,
   publicationSourceIds,
 }: {
   db: Transaction;
   oneDayAgo: Date;
   oneHourAgo: Date;
   sourceIds: SafeId<"caseLawSource">[];
+  now: Date;
   publicationSourceIds: SafeId<"caseLawSource">[];
 }): Promise<SourceAggregates> => {
   if (sourceIds.length === 0) {
@@ -434,92 +568,14 @@ const readSourceAggregates = async ({
     .limit(sourceIds.length * TOP_ERROR_TYPES_PER_SOURCE);
 
   const lastEventRows = await latestIngestionEventsQuery(db, sourceIds);
-  const splits = alias(caseLawCoverageSlices, "publication_splits");
-  const proofs = alias(caseLawCoverageSlices, "publication_proofs");
-  const suffix = sql<string>`split_part(${caseLawCoverageSlices.slice}, ':', 3)`;
-  const failureMarker = and(
-    like(
-      caseLawCoverageSlices.slice,
-      `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
-    ),
-    inArray(
-      suffix,
-      Object.values(PUBLICATION_OPEN_MARKERS).map(
-        ({ suffix: marker }) => marker,
-      ),
-    ),
+  const coverageRows = await reconciliationCoverageQuery(
+    db,
+    sourceIds,
+    publicationSourceIds,
   );
-  const recheck = eq(suffix, PUBLICATION_OPEN_MARKERS.recheck.suffix);
-  const range = sql`case when ${failureMarker}
-    then split_part(${caseLawCoverageSlices.slice}, ':', 1) || ':' || split_part(${caseLawCoverageSlices.slice}, ':', 2)
-    else ${caseLawCoverageSlices.slice} end`;
-
-  const coverageRows = await db
-    .select({
-      sourceId: caseLawCoverageSlices.sourceId,
-      // Surveyed means listed at least once; a row that only ever failed
-      // is counted under `failedSlices` alone.
-      slices: sql<number>`count(*) filter (where not (${failureMarker}) and ${caseLawCoverageSlices.reported} is not null)::int`,
-      shortSlices: sql<number>`count(*) filter (where not (${failureMarker}) and ${caseLawCoverageSlices.collected} < ${caseLawCoverageSlices.reported})::int`,
-      failedSlices: sql<number>`count(distinct ${range}) filter (where ${failureMarker} or ${caseLawCoverageSlices.walkError} is not null)::int`,
-      lastCheckedAt: max(sql`case when ${recheck}
-        then coalesce(${caseLawCoverageSlices.proofObservedAt}, ${caseLawCoverageSlices.checkedAt})
-        else ${caseLawCoverageSlices.checkedAt} end`).mapWith(
-        caseLawCoverageSlices.checkedAt,
-      ),
-    })
-    .from(caseLawCoverageSlices)
-    .leftJoin(
-      splits,
-      and(
-        eq(splits.sourceId, caseLawCoverageSlices.sourceId),
-        eq(
-          splits.slice,
-          sql`${range} || ${`:${PUBLICATION_RANGE_FAILURE.split}`}`,
-        ),
-      ),
-    )
-    .leftJoin(
-      proofs,
-      and(
-        failureMarker,
-        eq(proofs.sourceId, caseLawCoverageSlices.sourceId),
-        eq(proofs.slice, range),
-      ),
-    )
-    .where(
-      and(
-        inArray(caseLawCoverageSlices.sourceId, sourceIds),
-        publicationSourceIds.length === 0
-          ? undefined
-          : or(
-              notInArray(caseLawCoverageSlices.sourceId, publicationSourceIds),
-              and(
-                like(
-                  caseLawCoverageSlices.slice,
-                  `${escapeLike(PUBLICATION_RANGE_PREFIX)}%`,
-                ),
-                or(
-                  sql`${suffix} = ''`,
-                  and(
-                    failureMarker,
-                    or(
-                      isNull(proofs.reported),
-                      gte(
-                        caseLawCoverageSlices.checkedAt,
-                        sql`${timestampCasToken(proofs.checkedAt)}::timestamptz`,
-                      ),
-                    ),
-                  ),
-                ),
-                isNull(splits.slice),
-              ),
-            ),
-      ),
-    )
-    .groupBy(caseLawCoverageSlices.sourceId);
 
   const reconciliationCounts = await reconciliationCountsQuery(db, sourceIds);
+  const continuations = await readActiveContinuations(db, sourceIds, now);
 
   const aggregates: SourceAggregates = new Map(
     sourceIds.map((sourceId) => [sourceId, emptyAggregate()]),
@@ -564,6 +620,12 @@ const readSourceAggregates = async ({
     aggregate.pendingRemovals = row.pendingRemovals;
     aggregate.unprobeable = row.unprobeable;
   }
+  for (const { sourceId, slice, ...progress } of continuations) {
+    requireAggregate(aggregates, sourceId).inProgress = {
+      slice: publicationRangeLabel(slice),
+      ...progress,
+    };
+  }
 
   return aggregates;
 };
@@ -607,6 +669,7 @@ export const getIngestionStatus = async (
       oneDayAgo,
       oneHourAgo,
       sourceIds: sources.map((source) => source.id),
+      now,
       publicationSourceIds: sources
         .filter(({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_US)
         .map(({ id }) => id),
@@ -625,7 +688,8 @@ export const getIngestionStatus = async (
         aggregate.failedSlices === 0 &&
         aggregate.parked === 0 &&
         aggregate.terminal === 0 &&
-        aggregate.pendingRemovals === 0
+        aggregate.pendingRemovals === 0 &&
+        aggregate.inProgress === undefined
           ? null
           : {
               slices: aggregate.slices,
@@ -636,6 +700,9 @@ export const getIngestionStatus = async (
               pendingRemovals: aggregate.pendingRemovals,
               unprobeable: aggregate.unprobeable,
               lastCheckedAt: aggregate.lastCheckedAt,
+              ...(aggregate.inProgress === undefined
+                ? {}
+                : { inProgress: aggregate.inProgress }),
             };
 
       const membership = sourceRegistryMembership(source.adapterKey);

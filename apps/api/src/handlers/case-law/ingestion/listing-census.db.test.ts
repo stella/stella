@@ -21,6 +21,7 @@ import {
   MAX_LISTING_CENSUS_SLICES_PER_RUN,
   runListingCensus,
 } from "@/api/handlers/case-law/ingestion/listing-census";
+import { setSourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 import { createSafeId } from "@/api/lib/branded-types";
 import { toUtcDateString } from "@/api/lib/dates";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
@@ -199,15 +200,24 @@ type RunOptions = {
   /** Absent: `TO`. `null`: no end, so the call adopts the stored census. */
   to?: Date | null | undefined;
   now?: Date | undefined;
+  /** Absent: reads at `now`. */
+  clock?: (() => Date) | undefined;
 };
 
-const run = async ({ maxSlices, now = NOW, publisher, to = TO }: RunOptions) =>
+const run = async ({
+  clock,
+  maxSlices,
+  now = NOW,
+  publisher,
+  to = TO,
+}: RunOptions) =>
   await runListingCensus({
     scopedDb,
     adapter: publisher.adapter,
     from: FROM,
     to: to ?? undefined,
     now,
+    clock: clock ?? (() => now),
     maxSlices,
     sleep: publisher.sleep,
   });
@@ -469,6 +479,7 @@ describe("runListingCensus", () => {
       from: new Date("2026-01-02T00:00:00.000Z"),
       to: TO,
       now: NOW,
+      clock: () => NOW,
       maxSlices: 3,
       sleep: publisher.sleep,
     });
@@ -482,6 +493,7 @@ describe("runListingCensus", () => {
         adapter: publisher.adapter,
         to: TO,
         now: NOW,
+        clock: () => NOW,
         maxSlices: MAX_LISTING_CENSUS_SLICES_PER_RUN,
         sleep: publisher.sleep,
       }),
@@ -508,6 +520,54 @@ describe("runListingCensus", () => {
     expect(resumed.type).toBe("completed");
     expect((await readSource(adapterKey)).reportedTotalAsOf).toEqual(TO);
   });
+
+  // The clock reads one minute per publisher request so far, so the read time
+  // a census records shows which request it followed.
+  test.each([
+    ["after its first request", 30_000, true],
+    ["a day after it", DAY_MS, false],
+  ] as const)(
+    "a poll read %s orders against the census by its last answer",
+    async (_, polledAfterMs, censusStands) => {
+      const adapterKey = await seedSource();
+      const polledAt = new Date(NOW.getTime() + polledAfterMs);
+      await setSourceReportedTotal({
+        scopedDb,
+        adapterKey,
+        total: 999,
+        asOf: polledAt,
+        origin: SOURCE_TOTAL_ORIGIN.ADAPTER_POLL,
+        readAt: polledAt,
+      });
+      const publisher = fakePublisher({ key: adapterKey });
+      const afterRequests = () =>
+        new Date(NOW.getTime() + publisher.requests.length * 60_000);
+
+      const outcome = unwrap(
+        await run({
+          publisher,
+          maxSlices: MAX_LISTING_CENSUS_SLICES_PER_RUN,
+          clock: afterRequests,
+        }),
+      );
+      const total =
+        outcome.type === "completed"
+          ? outcome.checkpoint.total
+          : panic(`census did not complete: ${outcome.type}`);
+      const [row] = await db
+        .select({
+          reportedTotal: caseLawSources.reportedTotal,
+          readAt: caseLawSources.reportedTotalReadAt,
+        })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.adapterKey, adapterKey));
+      expect(row).toEqual(
+        censusStands
+          ? { reportedTotal: total, readAt: afterRequests() }
+          : { reportedTotal: 999, readAt: polledAt },
+      );
+    },
+  );
 
   test("a different end restarts the census from the floor", async () => {
     const adapterKey = await seedSource();
@@ -617,6 +677,7 @@ describe("runListingCensus", () => {
       from: FROM,
       to: TO,
       now: NOW,
+      clock: () => NOW,
       maxSlices: 3,
       sleep: publisher.sleep,
       ...override,

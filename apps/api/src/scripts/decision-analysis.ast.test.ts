@@ -10,16 +10,15 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
  * object falls back to whatever copy the row kept, and a decision with
  * neither is reported as having no parse rather than throwing.
  *
- * The suite runs with corpus storage on (dual-write reads prefer the object,
- * exactly as canonical does), which the shared test setup otherwise forces
- * off. `env-base` resolves the mode once at import, so the mutation below
- * has to happen before anything env-bound loads: every import here is either
- * a type, which is erased, or dynamic.
+ * The suite reads with corpus storage on (dual-write reads prefer the object,
+ * exactly as canonical does), which the shared test setup forces off for the
+ * deployment, so it passes the mode to the reader.
  */
 
 import { createTestState } from "@stll/test-state";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import type * as FakeS3Module from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -29,7 +28,8 @@ import type { DecisionAnalysisRow } from "./decision-analysis.logic";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
 
-testState.setEnv("CORPUS_STORAGE_MODE", "dual-write");
+// Object storage serves the reads, with the row as the fallback.
+const STORAGE_MODE = "dual-write" satisfies CorpusStorageMode;
 
 const DECISION_ID = toSafeId<"caseLawDecision">(
   "00000000-0000-0000-0000-0000000000d1",
@@ -104,7 +104,7 @@ describe("readRowAst", () => {
   });
 
   test("reads the parse from object storage for a trimmed row", async () => {
-    const ast = await readRowAst(rowWith(), noTombstones);
+    const ast = await readRowAst(rowWith(), noTombstones, STORAGE_MODE);
 
     expect(ast?.blocks.map((block) => block.anchorId)).toEqual(["b1", "b2"]);
   });
@@ -120,6 +120,7 @@ describe("readRowAst", () => {
         },
       }),
       noTombstones,
+      STORAGE_MODE,
     );
 
     expect(ast?.blocks.map((block) => block.anchorId)).toEqual(["b9"]);
@@ -130,13 +131,14 @@ describe("readRowAst", () => {
   test("answers null when there is no parse anywhere", async () => {
     fake.failNext({ method: "GET", code: "AccessDenied", status: 403 });
 
-    expect(await readRowAst(rowWith(), noTombstones)).toBeNull();
+    expect(await readRowAst(rowWith(), noTombstones, STORAGE_MODE)).toBeNull();
   });
 
   test("reads the row's column when the decision has no object at all", async () => {
     const ast = await readRowAst(
       rowWith({ astS3Key: null, contentHash: null, documentAst: storedAst }),
       noTombstones,
+      STORAGE_MODE,
     );
 
     expect(ast?.blocks.map((block) => block.anchorId)).toEqual(["b1", "b2"]);

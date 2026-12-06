@@ -40,6 +40,7 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import { corpusStorageMode } from "@/api/env-base";
 import type { DecisionCitationRow } from "@/api/handlers/case-law/decisions/citation-graph";
 import { listDecisionCitationsHandler } from "@/api/handlers/case-law/decisions/citation-graph";
 import {
@@ -179,7 +180,7 @@ const PASSAGE_VERSION_ATTEMPTS = 3;
 
 /**
  * Which decisions a passage read may take text from, and where their AST
- * lives. Deliberately no `documentAst`: under `corpusStorageMode: "off"` that
+ * lives. Deliberately no `documentAst`: under corpus storage mode `"off"` that
  * column IS the document, so selecting it for a whole page would pull up to
  * `limit` independently unbounded JSONB documents into the gated
  * repeatable-read transaction. The bytes are read in bounded groups after the
@@ -605,19 +606,22 @@ const readDecisionTextAttempt = async ({
       const read = await Result.tryPromise(async () => {
         const ast = await readDecisionAnalysisAst(
           { ...pointer, documentAst: null },
-          readTombstones,
-          async () =>
-            await readCachedDecisionRowAst({
-              documentId: pointer.id,
-              key,
-              onVersionChanged,
-              read: async () => {
-                const result = await readAst(pointer);
-                return result.kind === "version-changed"
-                  ? DECISION_ROW_AST_VERSION_CHANGED
-                  : result.value;
-              },
-            }),
+          {
+            storageMode: corpusStorageMode(),
+            readTombstones,
+            readPgAst: async () =>
+              await readCachedDecisionRowAst({
+                documentId: pointer.id,
+                key,
+                onVersionChanged,
+                read: async () => {
+                  const result = await readAst(pointer);
+                  return result.kind === "version-changed"
+                    ? DECISION_ROW_AST_VERSION_CHANGED
+                    : result.value;
+                },
+              }),
+          },
         );
         if (changed.has(pointer.id) || ast === null) {
           return null;

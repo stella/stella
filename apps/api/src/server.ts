@@ -10,7 +10,10 @@ import { readRootPoolReport } from "@/api/db/root";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import { startFeatureAccessGrantsRefresh } from "@/api/env-feature-access";
-import { computeCaseLawCoverageAnswer } from "@/api/handlers/case-law/decisions/coverage";
+import {
+  computeCaseLawCoverageAnswer,
+  storedCoverageAnswerReadable,
+} from "@/api/handlers/case-law/decisions/coverage";
 import { reapOwnerlessChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import {
   chatTurnRelinquishmentOf,
@@ -421,6 +424,7 @@ const startServer = async (): Promise<void> => {
         registry: createSchedulerTaskRegistry(
           createReapOwnerlessChatTurnsTask(reapOwnerlessChatTurnOnTx),
           createCaseLawCoverageRefreshTask({
+            storedAnswerReadable: storedCoverageAnswerReadable,
             compute: computeCaseLawCoverageAnswer,
           }),
           createSoftLawSyncTask({

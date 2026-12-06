@@ -3,6 +3,11 @@ import { expect, test } from "bun:test";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  RTF_RESIDUE_RULE_ID,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  sharedTextRuleVersion,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import {
   captureFailureEvidence,
@@ -34,6 +39,7 @@ test("captured-input identity is deterministic and separate from a publisher pos
       observation: { order: 1n, observedAt: new Date("2026-01-01T00:00:00Z") },
     }).unwrap();
   const evidence = capture(input);
+  expect(evidence.refusedTextRule).toBeUndefined();
   const equivalent = capture(
     plainTextIngestionResult({
       ...rawInput,
@@ -144,6 +150,13 @@ test.each([undefined, "publisher-post-42"])(
       record: { type: "decision", decision: failed },
       observation: { order: 1n, observedAt: new Date("2026-01-01T00:00:00Z") },
     }).unwrap();
+    expect(evidence.refusedTextRule).toBe(RTF_RESIDUE_RULE_ID);
+    expect(evidence.refusedTextRuleVersion).toBe(
+      sharedTextRuleVersion(
+        RTF_RESIDUE_RULE_ID,
+        SHARED_TEXT_RULE_CURRENT_VERSIONS,
+      ),
+    );
     const storedIdentity =
       failed.sourceDocumentId ??
       panic("Rejected labels retain a source identity");

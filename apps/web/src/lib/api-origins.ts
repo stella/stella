@@ -5,6 +5,14 @@ export const externalApiOrigin = (): string => env.VITE_API_URL;
 export const browserApiBaseUrl = (): string =>
   env.VITE_BROWSER_API_URL ?? externalApiOrigin();
 
+/**
+ * Whether the browser reaches the API through this web origin (the env
+ * schema requires a browser API URL to share the app's origin), so the API's
+ * cookies also arrive at this server.
+ */
+export const browserApiOrigin = (): "same-origin" | "cross-origin" =>
+  env.VITE_BROWSER_API_URL === undefined ? "cross-origin" : "same-origin";
+
 export const browserAuthBaseUrl = (): string => {
   if (env.VITE_BROWSER_API_URL === undefined) {
     return externalApiOrigin();

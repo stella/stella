@@ -16,6 +16,7 @@ import { plCommonCourtRulingKeys } from "@stll/case-law-adapters/pl-common-court
 import { plSupremeCourtRulingKeys } from "@stll/case-law-adapters/pl-sn-ruling-keys";
 import {
   decodeSourceRawEnvelope,
+  encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   STORED_RAW_REPARSE_REJECTION,
   withSourceRawObjects,
@@ -24,6 +25,8 @@ import type {
   IngestionResult,
   StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { publisherFailureEvidenceOf } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
+import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { PL_UOKIK_RULING_UNREAD } from "@stll/case-law-parsers/pl-uokik";
 import { load } from "@stll/html";
@@ -56,6 +59,11 @@ import {
   plUokikSortKey,
   readPlUokikView,
 } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
+import {
+  decodeFailureEvidenceRetryInput,
+  rederiveFailureEvidenceFromStoredRaw,
+} from "@/api/handlers/case-law/ingestion/failure-evidence-retry-input";
+import { captureFailureEvidence } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence";
 import { CITATION_STORAGE_WIDTHS } from "@/api/lib/case-law/citation-storage-bounds";
 import { readGzipJson } from "@/api/lib/gzip-json";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
@@ -767,14 +775,15 @@ describe("what the register does not serve", () => {
     );
     model.entries.splice(firstDated, 0, added);
     const parked = parkedYesterday(cursor);
+    const standIn =
+      "<html><head><title>Service\n  unavailable</title></head><body><p>Try again later.</p></body></html>";
     testFetchState.set(
       asFetchMock(
         async () =>
           await Promise.resolve(
-            new Response(
-              "<html><head><title>Service\n  unavailable</title></head><body><p>Try again later.</p></body></html>",
-              { headers: { "Content-Type": "text/html; charset=utf-8" } },
-            ),
+            new Response(standIn, {
+              headers: { "Content-Type": "text/html; charset=utf-8" },
+            }),
           ),
       ),
     );
@@ -785,6 +794,13 @@ describe("what the register does not serve", () => {
     expect(error?.message).toBe(
       'decyzje.uokik.gov.pl: view answered text/html; charset=utf-8 that is not JSON (title: "Service unavailable")',
     );
+
+    expect(publisherFailureEvidenceOf(error)).toEqual({
+      status: 200,
+      contentType: "text/html",
+      bytesRead: Buffer.byteLength(standIn),
+      transportError: "unknown",
+    });
 
     serveRegister(model);
     const lap = await walkCrawl(parked);
@@ -1619,19 +1635,20 @@ describe("replaying a stored envelope", () => {
       "first.pdf",
       "second.pdf",
     ]);
+    const files = [
+      { name: "missing.pdf", status: PL_UOKIK_FILE_STATUS.NOT_FOUND },
+      { name: "first.pdf", status: PL_UOKIK_FILE_STATUS.READ, bytes },
+      {
+        name: "second.pdf",
+        status: PL_UOKIK_FILE_STATUS.READ,
+        bytes: secondBytes,
+      },
+    ];
     const decision = decisionOf(
       await assemblePlUokikDecision({
         entry,
         rawParts: plUokikRawPartsOf(entry, detailHtml),
-        files: [
-          { name: "missing.pdf", status: PL_UOKIK_FILE_STATUS.NOT_FOUND },
-          { name: "first.pdf", status: PL_UOKIK_FILE_STATUS.READ, bytes },
-          {
-            name: "second.pdf",
-            status: PL_UOKIK_FILE_STATUS.READ,
-            bytes: secondBytes,
-          },
-        ],
+        files,
       }),
     );
     expect(decision.fulltext?.length ?? 0).toBeGreaterThan(0);
@@ -1654,6 +1671,64 @@ describe("replaying a stored envelope", () => {
       rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
       status: "metadata-only",
     });
+
+    const rejectedEntry = { ...entry, "@noteid": String.raw`{\rtf1 label}` };
+    const quarantined = decisionOf(
+      await assemblePlUokikDecision({
+        entry: rejectedEntry,
+        rawParts: plUokikRawPartsOf(rejectedEntry, detailHtml),
+        files,
+      }),
+    );
+    expect(quarantined.plainTextOutcome.type).toBe("item_build_failed");
+    expect(quarantined.metadata["decisionFiles"]).toBeUndefined();
+    const replayCapture = async (input: IngestionResult) => {
+      const observation = captureFailureEvidence({
+        record: { type: "decision", decision: input },
+        observation: { order: 1n, observedAt: new Date("2026-01-01") },
+      }).unwrap();
+      const decoded = decodeFailureEvidenceRetryInput(
+        { ...observation, sourceKey: plUokikAdapter.key },
+        { maxEncodedBytes: 4_000_000, maxDecodedBytes: 4_000_000 },
+      );
+      if (decoded.type !== "ready") {
+        panic("Expected the retained attachment evidence to decode");
+      }
+      expect(decoded.input.metadata).toEqual({});
+      return await rederiveFailureEvidenceFromStoredRaw({
+        decoded,
+        registration: { key: plUokikAdapter.key, source: plUokikAdapter },
+      });
+    };
+    const attachmentHashes = [bytes, secondBytes].map((file) =>
+      legacySha256Hex(file),
+    );
+    const quarantinedRaw = quarantined.sourceRaw ?? panic("Missing capture");
+    expect(quarantined.rawHash).toBe(
+      legacySha256Hex([quarantinedRaw, ...attachmentHashes].join("\n")),
+    );
+    expect(await replayCapture(quarantined)).toEqual({
+      type: "refused",
+      reason: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      refusedTextRule: RTF_RESIDUE_RULE_ID,
+    });
+
+    // Exercise successful rederivation with the same retained attachment context.
+    const recoveredRaw = encodeSourceRawEnvelope({
+      ...decodeSourceRawEnvelope(quarantinedRaw),
+      ...plUokikRawPartsOf(entry, detailHtml),
+    });
+    const recovered = await replayCapture({
+      ...quarantined,
+      sourceRaw: recoveredRaw,
+    });
+    if (recovered.type !== "ready" || recovered.item.type !== "decision") {
+      panic("Expected a decision from the retained attachment inputs");
+    }
+    expect(recovered.item.decision.sourceRaw).toBe(recoveredRaw);
+    expect(recovered.item.decision.rawHash).toBe(
+      legacySha256Hex([recoveredRaw, ...attachmentHashes].join("\n")),
+    );
   });
 
   test("replays the stored court ruling PDF to the ingestion fixed point without fetching", async () => {

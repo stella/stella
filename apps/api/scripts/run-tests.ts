@@ -54,6 +54,7 @@ import {
   runInLanes,
 } from "./test-lanes";
 import { partitionRunnerArguments, selectTestPaths } from "./test-path-filters";
+import { API_TEST_PRELOADS } from "./test-preloads";
 import {
   testProcessBudgets,
   TestProcessSupervisor,
@@ -72,7 +73,7 @@ const STRAY_TEST_FILE_GLOB = "**/*.test.{ts,tsx}";
 
 const apiRoot = path.resolve(import.meta.dir, "..");
 
-const preloadPath = path.join(apiRoot, "src/tests/setup-env.ts");
+const preloadPath = path.join(apiRoot, API_TEST_PRELOADS.environment);
 const rssMode = parseRssMeasurementArguments(Bun.argv.slice(2));
 const runnerArguments = rssMode.arguments;
 const measurements: TestRssMeasurement[] = [];

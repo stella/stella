@@ -202,25 +202,45 @@ export const pickAuthor = (
 
 // ─── Deterministic ID generator ─────────────────────────
 
-const getSeedIdNamespace = (): string => {
-  const explicitNamespace = process.env["STELLA_SEED_ID_NAMESPACE"]?.trim();
+/** What a seed run's ids are scoped by: the CLI's explicit namespace or target organization. */
+type SeedIdScope = {
+  namespace: string | undefined;
+  organizationId: string | undefined;
+};
+
+const seedIdNamespace = ({ namespace, organizationId }: SeedIdScope) => {
+  const explicitNamespace = namespace?.trim();
   if (explicitNamespace) {
     return explicitNamespace;
   }
-
-  const explicitOrgId = process.env["STELLA_SEED_ORG_ID"]?.trim();
+  const explicitOrgId = organizationId?.trim();
   if (explicitOrgId && explicitOrgId !== DEFAULT_ORG_ID) {
     return `org:${explicitOrgId}`;
   }
-
   return "";
 };
 
-export const seedId = <T extends SafeIdType = never>(
+/** A seed id from its run's scope and its label; reads no environment. */
+export const seedIdFor = <T extends SafeIdType = never>(
+  scope: SeedIdScope,
   label: string,
 ): SafeId<T> =>
   toSafeId<T>(
-    formatSeedUuid(hashSha256Hex(seedIdHashInput(getSeedIdNamespace(), label))),
+    formatSeedUuid(
+      hashSha256Hex(seedIdHashInput(seedIdNamespace(scope), label)),
+    ),
+  );
+
+/** A seed id in the scope the seed CLI was started with. */
+export const seedId = <T extends SafeIdType = never>(
+  label: string,
+): SafeId<T> =>
+  seedIdFor<T>(
+    {
+      namespace: process.env["STELLA_SEED_ID_NAMESPACE"],
+      organizationId: process.env["STELLA_SEED_ORG_ID"],
+    },
+    label,
   );
 
 /**

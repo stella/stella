@@ -44,117 +44,107 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 490,
+    line: 764,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 647,
+    line: 927,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 816,
+    line: 1109,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 836,
+    line: 1129,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 952,
+    line: 1342,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1181,
+    line: 1735,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1267,
+    line: 1821,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1302,
+    line: 1856,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1331,
+    line: 1922,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1358,
+    line: 2034,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1471,
+    line: 2182,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1618,
+    line: 2203,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1639,
+    line: 2235,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1671,
+    line: 2439,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1874,
+    line: 2463,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1898,
+    line: 2502,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1937,
+    line: 2566,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1963,
+    line: 2587,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 1989,
+    line: 2696,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2010,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2078,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
-    line: 2189,
+    line: 2816,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/citations.ts",
-    line: 236,
+    line: 239,
     kind: "pending",
   },
   {
@@ -173,23 +163,18 @@ export const REPLAY_WRITER_REGISTRY = [
     kind: "pending",
   },
   {
-    file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-context.ts",
-    line: 200,
-    kind: "pending",
-  },
-  {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 640,
+    line: 735,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 449,
+    line: 458,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 515,
+    line: 524,
     kind: "pending",
   },
   {
@@ -219,15 +204,6 @@ export const REPLAY_WRITER_REGISTRY = [
     file: "apps/api/src/lib/case-law/provision-state-backfill/backfill.ts",
     line: 152,
     kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/case-law/whole-source-request-ledger.ts",
-    line: 39,
-    kind: "transition",
-    invariant: {
-      file: "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.db.test.ts",
-      test: "a build aborted after its requests ran past UTC midnight still counts on the new day",
-    },
   },
   {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
@@ -261,47 +237,47 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 397,
+    line: 403,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 428,
+    line: 434,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 572,
+    line: 578,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 663,
+    line: 669,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 1297,
+    line: 1460,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 1869,
+    line: 2032,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 1943,
+    line: 2106,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2009,
+    line: 2172,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2058,
+    line: 2221,
     kind: "pending",
   },
   {
@@ -321,7 +297,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 71,
+    line: 91,
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
@@ -330,7 +306,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 136,
+    line: 156,
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
@@ -339,7 +315,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 198,
+    line: 221,
     kind: "pending",
   },
   {

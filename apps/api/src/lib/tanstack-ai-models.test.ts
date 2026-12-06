@@ -44,19 +44,6 @@ const testFetchState = createTestFetch();
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-testState.setEnvIfAbsent("EMAIL_PROVIDER", "smtp");
-testState.setEnvIfAbsent("GOTENBERG_PASSWORD", "gotenberg");
-testState.setEnvIfAbsent("GOTENBERG_URL", "http://localhost:3003");
-testState.setEnvIfAbsent("GOTENBERG_USERNAME", "gotenberg");
-testState.setEnv("AI_PROVIDER", "openai");
-testState.setEnvIfAbsent("OPENAI_API_KEY", "test-openai-instance-key");
-testState.setEnvIfAbsent("OPENROUTER_API_KEY", "test-openrouter-instance-key");
-testState.setEnvIfAbsent("BEDROCK_API_KEY", "test-bedrock-instance-key");
-testState.setEnvIfAbsent("MISTRAL_API_KEY", "test-mistral-instance-key");
-testState.setEnvIfAbsent("REDIS_URL", "redis://localhost:6379");
-testState.setEnvIfAbsent("SMTP_HOST", "localhost");
-testState.setEnvIfAbsent("SMTP_PORT", "1025");
-
 testState.setConfig("AI_PROVIDER", "openai");
 testState.setConfig("OPENAI_API_KEY", "test-openai-instance-key");
 testState.setConfig("OPENROUTER_API_KEY", "test-openrouter-instance-key");
@@ -354,12 +341,10 @@ describe("TanStack text model resolution", () => {
       AI_PROVIDER: env.AI_PROVIDER,
       BEDROCK_API_KEY: env.BEDROCK_API_KEY,
     };
-    const originalProcessBedrockApiKey = process.env["BEDROCK_API_KEY"];
 
     try {
       testState.setConfig("AI_PROVIDER", "bedrock");
       testState.setConfig("BEDROCK_API_KEY", undefined);
-      testState.deleteEnv("BEDROCK_API_KEY");
 
       expect(() =>
         getTanStackTextModelForTask("chat", null, {
@@ -373,11 +358,6 @@ describe("TanStack text model resolution", () => {
       expect(hasTanStackInstanceProvider()).toBe(false);
     } finally {
       testState.patchConfig(originalEnv);
-      if (originalProcessBedrockApiKey === undefined) {
-        testState.deleteEnv("BEDROCK_API_KEY");
-      } else {
-        testState.setEnv("BEDROCK_API_KEY", originalProcessBedrockApiKey);
-      }
     }
   });
 
@@ -1468,9 +1448,7 @@ describe("who answers while the local mock is on", () => {
     mode: boolean | "force";
     orgConfig: OrgAIConfig | null;
   }) => {
-    // Capture the mode before the provider helper changes it.
-    testState.setConfig("USE_MOCK_AI", env.USE_MOCK_AI);
-    const provider = installScriptedProvider();
+    const provider = installScriptedProvider({ testState });
     testState.setConfig("USE_MOCK_AI", mode);
     // A factory an earlier case cached must not answer for this one.
     clearByokAdapterCache();
@@ -1520,9 +1498,7 @@ describe("who answers while the local mock is on", () => {
   });
 
   test("reports no mock where dispatch refuses the deployment's provider", () => {
-    // Capture the mode before the provider helper changes it.
-    testState.setConfig("USE_MOCK_AI", env.USE_MOCK_AI);
-    const provider = installScriptedProvider();
+    const provider = installScriptedProvider({ testState });
     const requirePersonalKey = env.REQUIRE_PERSONAL_AI_KEY;
     testState.setConfig("USE_MOCK_AI", true);
     testState.setConfig("REQUIRE_PERSONAL_AI_KEY", true);

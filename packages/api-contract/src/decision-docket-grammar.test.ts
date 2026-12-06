@@ -298,15 +298,44 @@ describe("declared decision docket grammars", () => {
       return parsed === null ? null : canonicalDecisionDocket(parsed);
     };
     expect(canonicalOf("21-123")).toBe("21-123");
+    expect(canonicalOf("Docket No. 21-123")).toBe("21-123");
+    expect(canonicalOf("Nos. 21-123")).toBe("21-123");
     expect(canonicalOf("21-123")).not.toBe(canonicalOf("21-456"));
     expect(canonicalOf("20A87")).not.toBe(canonicalOf("20A870"));
     expect(canonicalOf("No. 8, Orig.")).not.toBe(canonicalOf("No. 8"));
     // An original case's electronic and printed forms are one docket.
     expect(canonicalOf("22O141")).toBe(canonicalOf("No. 141, Orig."));
     expect(canonicalOf("22O141")).not.toBe(canonicalOf("22O142"));
+    expect(canonicalOf("No. AB46-8271")).toBe("ab46-8271");
+    expect(canonicalOf("P84-637-915")).toBe("p84-637-915");
     // The generic key other identifiers compare under is unchanged: it still
     // reads a trailing number as a sheet.
     expect(canonicalDecisionIdentifierKey("21-123")).toBe("21");
+  });
+
+  test("the United States scope accepts one docket, including grouped serials", () => {
+    const { parse } = DECISION_DOCKET_GRAMMARS.USA;
+    expect(parse("No. 21-123,21-456")).toBeNull();
+    expect(parse("No. 6,783")).toMatchObject({
+      formatted: "No. 6,783",
+      canonical: "6,783",
+    });
+  });
+
+  test("a parenthetical qualifier leaves the United States locator unchanged", () => {
+    const { parse } = DECISION_DOCKET_GRAMMARS.USA;
+    const unqualified = parse("No. 12-345");
+    expect(unqualified).toMatchObject({
+      formatted: "No. 12-345",
+      canonical: "12-345",
+    });
+    expect(parse("No. 12-345-(CON)")).toEqual(unqualified);
+    expect(parse("No. 12-345 (CON)")).toEqual(unqualified);
+    expect(parse("No. 12-345-")).toMatchObject({
+      formatted: "No. 12-345-",
+      canonical: "12-345-",
+    });
+    expect(parse("No. 12-345--(CON)")).toEqual(parse("No. 12-345-"));
   });
 
   test("a United States docket is read only under its own scope", () => {
@@ -328,6 +357,23 @@ describe("declared decision docket grammars", () => {
     expect(decisionDocketGrammarForJurisdiction("usa")).toBe(
       DECISION_DOCKET_GRAMMARS.USA,
     );
+  });
+
+  test.each([
+    "QF-62-57-82471-RX",
+    "PX-48-7351-4-QRT",
+    "PX-48-83742-8-QRT",
+    "QF-62-6371-RX",
+    "QF-62-6371-RXZ",
+    "QF-62-82471-RX",
+    "QF-62-82471-RXZ",
+    "QF-62-832671-RXZ",
+    "QF-62-83471RXZ",
+  ])("%s is a scoped United States court-series docket", (docket) => {
+    expect(DECISION_DOCKET_GRAMMARS.USA.parse(docket)?.canonical).toBe(
+      docket.toLowerCase(),
+    );
+    expect(parseDecisionDocket(docket)).toBeNull();
   });
 
   test("an appeal to the Court of Justice keys as the case it is stored under", () => {
@@ -396,6 +442,8 @@ describe("declared decision docket grammars", () => {
       "2021-123",
       "21 123",
       "A87",
+      "b747-8",
+      "PA28-181",
       "Orig.",
       "No.",
       "the 21-123 case",

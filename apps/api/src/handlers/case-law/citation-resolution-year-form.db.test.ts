@@ -19,6 +19,7 @@ import {
 import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -88,7 +89,7 @@ const citationOf = (
   id,
   citingDecisionId,
   citationText: printed,
-  citationKey: key,
+  citationKey: citationFixtureKeyOf(key),
   identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   normalizedIdentifierValue: key,
 });

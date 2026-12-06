@@ -17,6 +17,7 @@ import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
+import { corpusStorageMode, envBase } from "@/api/env-base";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import type { CollectionDocumentPart } from "@/api/lib/legal-search/collection-document-part";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
@@ -26,8 +27,8 @@ import type { ReaderSourceOptions } from "./reader";
 
 // The failure/preservation regression requires real corpus reads against
 // the hermetic object server, not the preload's column-only default.
-const testState = createTestState({ file: import.meta.path, config: {} });
-testState.setEnv("CORPUS_STORAGE_MODE", "dual-write");
+const testState = createTestState({ file: import.meta.path, config: envBase });
+testState.setConfig("CORPUS_STORAGE_MODE", "dual-write");
 const { databaseRelations } = await import("@/api/db/database-relations");
 const {
   caseLawDecisionAliases,
@@ -35,7 +36,6 @@ const {
   caseLawHeldDecisionAttachments,
   caseLawSources,
 } = await import("@/api/db/schema");
-const { envBase, corpusStorageMode } = await import("@/api/env-base");
 const { createSafeId } = await import("@/api/lib/branded-types");
 const { caseLawPublicReadDb } =
   await import("@/api/lib/case-law-public-read-db");
@@ -790,7 +790,7 @@ test("an empty retained snapshot does not attest an empty publisher page", async
 });
 
 test("already preferred collection keeps every paragraph, anchor and citation offset", async () => {
-  expect(corpusStorageMode).toBe("dual-write");
+  expect(corpusStorageMode()).toBe("dual-write");
   const id = createSafeId<"caseLawDecision">();
   await fixture.db
     .insert(caseLawSources)

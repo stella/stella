@@ -134,14 +134,30 @@ describe("MCP web handoff result links", () => {
       result,
       appBaseUrl: base,
       mint: async (paths) => {
-        expect(paths).toEqual(["/law/cz/2020/1", "/"]);
+        expect(paths).toEqual(["/law/cz/2020/1", "/chat"]);
         return "sh1_example";
       },
     });
     expect(decorated.structuredContent).toEqual({
       appUrl: `${base}/law/cz/2020/1#section-2&sh=sh1_example`,
-      nextStep: `Complete onboarding at ${base}/#sh=sh1_example.`,
+      nextStep: `Complete onboarding at ${base}/chat#sh=sh1_example.`,
       body: data.body,
+    });
+  });
+  // The web server may redirect the root by cookie, to a path the code is not
+  // bound to, so a root link opens the signed-in page directly.
+  test("a root link opens the page the root sends a signed-in visitor to", async () => {
+    const data = { appUrl: `${base}/?tab=recent#note` };
+    const decorated = await handoffLinkResult({
+      result: { content: [], structuredContent: data },
+      appBaseUrl: base,
+      mint: async (paths) => {
+        expect(paths).toEqual(["/chat?tab=recent"]);
+        return "sh1_example";
+      },
+    });
+    expect(decorated.structuredContent).toEqual({
+      appUrl: `${base}/chat?tab=recent#note&sh=sh1_example`,
     });
   });
   test("structured handoff links preserve path query and citation fragment bytes", () => {

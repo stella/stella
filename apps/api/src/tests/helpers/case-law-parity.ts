@@ -139,5 +139,8 @@ export const replayParsedOutput = ({
   ...output
 }: IngestionResult): string => JSON.stringify(stableReplayValue(output));
 
-export const replayParserFingerprint = (decision: IngestionResult): string =>
-  sha256Hex(replayParsedOutput(decision));
+// Shared-rule evidence belongs to ingestion bookkeeping, outside the adapter fingerprint.
+export const replayParserFingerprint = ({
+  sharedTextRuleEvidence: _sharedTextRuleEvidence,
+  ...decision
+}: IngestionResult): string => sha256Hex(replayParsedOutput(decision));

@@ -960,6 +960,49 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
+test("the reader sees each source's publisher-total read times through the attempts function", async () => {
+  const readAt = new Date(NOW.getTime() - 3 * HOUR_IN_MS);
+  const unreadableSince = new Date(NOW.getTime() - 2 * HOUR_IN_MS);
+  const db = drizzle({ client });
+  await db
+    .update(caseLawSources)
+    .set({
+      reportedTotalReadAt: readAt,
+      reportedTotalUnreadableSince: unreadableSince,
+      reportedTotalErrorTag: "SourceTotalReadError",
+    })
+    .where(eq(caseLawSources.id, czSourceId));
+  try {
+    const sources = await readAsReader(
+      async (tx) => await readCaseLawCoverageSourcesQuery(tx, []),
+    );
+    const read = (adapterKey: string) => {
+      const source = sources.find((row) => row.adapterKey === adapterKey);
+      return {
+        readAt: source?.reportedTotalReadAt ?? null,
+        unreadableSince: source?.reportedTotalUnreadableSince ?? null,
+      };
+    };
+    expect(read(ADAPTER_KEYS.CZ_NS)).toEqual({ readAt, unreadableSince });
+    // A source never read states neither instant.
+    expect(read(ADAPTER_KEYS.AT_COURTS)).toEqual({
+      readAt: null,
+      unreadableSince: null,
+    });
+    // The error tag stays operator-only: no row the reader gets carries it.
+    expect(JSON.stringify(sources)).not.toContain("SourceTotalReadError");
+  } finally {
+    await db
+      .update(caseLawSources)
+      .set({
+        reportedTotalReadAt: null,
+        reportedTotalUnreadableSince: null,
+        reportedTotalErrorTag: null,
+      })
+      .where(eq(caseLawSources.id, czSourceId));
+  }
+});
+
 test(
   "the week's arrivals exclude a listing-only row",
   async () => {
@@ -1100,16 +1143,17 @@ test(
     const czeSources = new Map(
       (cze?.sources ?? []).map((source) => [source.adapterKey, source]),
     );
-    expect(czeSources.get(ADAPTER_KEYS.CZ_NS)?.health).toBe(
+    expect(czeSources.get(ADAPTER_KEYS.CZ_NS)?.health.state).toBe(
       CASE_LAW_COVERAGE_HEALTH.CURRENT,
     );
-    expect(czeSources.get(ADAPTER_KEYS.CZ_NSS)?.health).toBe(
+    expect(czeSources.get(ADAPTER_KEYS.CZ_NSS)?.health.state).toBe(
       CASE_LAW_COVERAGE_HEALTH.DISABLED,
     );
     // The disabled feed has never had a total recorded, and says so rather
     // than being folded into the country's ratio.
     expect(czeSources.get(ADAPTER_KEYS.CZ_NSS)?.completeness).toEqual({
       state: "not-measured-yet",
+      reasons: [],
     });
     expect(cze?.completeness).toMatchObject({
       measuredSources: 1,
@@ -1121,9 +1165,13 @@ test(
 
     const aut = byCountry.get("AUT");
     expect(aut?.health).toBe(CASE_LAW_COVERAGE_HEALTH.STALLED);
+    // A total recorded by hand is shown, never stated complete.
     expect(aut?.sources.at(0)?.completeness).toMatchObject({
-      state: "measured",
+      state: "unverified",
+      // Stalled, so its counts say nothing about today either.
+      reasons: [{ type: "operator-stated" }, { type: "updates-not-current" }],
       reportedBy: "operator",
+      publisherStatement: null,
       reported: 4,
       stored: 1,
     });
@@ -1341,7 +1389,7 @@ test(
     expect(
       cze?.sources.find(({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_NS)
         ?.completeness,
-    ).toEqual({ state: "not-counted-yet" });
+    ).toEqual({ state: "not-counted-yet", reasons: [] });
     // Its rows are not summed as zero; the country reports nothing counted.
     expect(cze?.stored).toEqual({ decisions: 0, asOf: null });
     expect(cze?.completeness).toMatchObject({
@@ -1512,7 +1560,7 @@ test("a fixed-snapshot source reports its release date, not a recent run, as its
     const source = poland?.sources.find(
       ({ adapterKey }) => adapterKey === ADAPTER_KEYS.PL_NSA,
     );
-    expect(source?.health).toBe(CASE_LAW_COVERAGE_HEALTH.SNAPSHOT);
+    expect(source?.health.state).toBe(CASE_LAW_COVERAGE_HEALTH.SNAPSHOT);
     expect(source?.edition).toEqual({
       type: "snapshot",
       snapshotDate: PL_NSA_SNAPSHOT.snapshotDate,

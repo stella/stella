@@ -3809,6 +3809,8 @@ const config = defineConfig({
       // or reverse a fresh array there (apps/desktop/tests/webview-baseline).
       files: [
         "apps/desktop/src/**/*.{ts,tsx}",
+        "packages/legal-ast/src/decision-docket-list.ts",
+        "packages/legal-ast/src/decision-identifier.ts",
         "packages/ui/src/calendar/day-calendar.logic.ts",
       ],
       rules: {
@@ -7860,6 +7862,14 @@ const config = defineConfig({
         "no-wallclock-assertions-in-tests/no-wallclock-assertions-in-tests":
           "error",
         "no-shared-checkout-mutation/no-shared-checkout-mutation": "error",
+      },
+    },
+    {
+      // Helpers write the same process state as the tests that call them;
+      // the rule itself exempts the registered preloads.
+      files: ["apps/api/src/tests/**/*.{ts,tsx}"],
+      rules: {
+        "no-direct-test-state/no-direct-test-state": "error",
       },
     },
     {

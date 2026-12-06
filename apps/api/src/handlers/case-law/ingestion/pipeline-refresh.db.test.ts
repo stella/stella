@@ -39,8 +39,8 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
-  CASE_LAW_CORPUS_DEPENDENCIES,
   type CaseLawCorpusDependencies,
+  caseLawCorpusDependencies,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -92,9 +92,10 @@ const STORED_KEYS = {
 const STORED_CONTENT_HASH = "stored-content-hash";
 
 // A refresh that replaces the document reads the one it replaces, to record
-// where its anchors went; the stored AST object is served from here.
-const storedAstCorpus = {
-  ...CASE_LAW_CORPUS_DEPENDENCIES,
+// where its anchors went; the stored AST object is served from here. Built
+// per operation so it carries the settings in force when the test runs.
+const storedAstCorpus = (): CaseLawCorpusDependencies => ({
+  ...caseLawCorpusDependencies(),
   readBytes: {
     readObject: async ({ key }) => {
       if (key !== STORED_KEYS.astKey) {
@@ -103,7 +104,7 @@ const storedAstCorpus = {
       return await Promise.resolve(zstdCompress(JSON.stringify(storedAst)));
     },
   },
-} satisfies CaseLawCorpusDependencies;
+});
 
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("ingestion refresh — stored document", () => {
@@ -483,7 +484,7 @@ if (!databaseUrl || !runPostgresTests) {
           observationOrder: 1n,
           sourceId,
           scopedDb,
-          corpus: storedAstCorpus,
+          corpus: storedAstCorpus(),
           observedAt: new Date("2026-07-31T12:00:00.000Z"),
         })
       ).unwrap();

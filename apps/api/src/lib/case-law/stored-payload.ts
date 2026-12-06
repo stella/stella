@@ -14,10 +14,12 @@
 import { notInArray, sql } from "drizzle-orm";
 import type { Column, SQL } from "drizzle-orm";
 
+import { CASE_LAW_CORPUS_MIRROR_STATUS } from "@/api/db/schema";
 import {
   EMPTY_CORPUS_CONTENT_HASHES,
   storedCorpusWriteIsCompleteSql,
 } from "@/api/lib/legal-search/corpus-storage";
+import { storedObservationHasDetail } from "@/api/lib/legal-search/partial-observation-sql";
 
 /**
  * A jsonb array's length, or 0 for anything that is not an array.
@@ -65,6 +67,53 @@ export const rowHoldsDocumentFor = (
   or (
     ${storedCorpusWriteIsCompleteSql(table)}
     and ${notInArray(table.contentHash, [...EMPTY_CORPUS_CONTENT_HASHES])}
+  )
+)`;
+
+/**
+ * The whitespace `String.prototype.trim` removes, which is what
+ * `hasDocumentText` trims; Postgres `btrim` removes only spaces by default.
+ */
+const TRIMMED_TEXT_WHITESPACE =
+  " \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+
+/** Whether the row's own text column holds text once trimmed as `hasDocumentText` trims it. */
+export const storedInlineTextIsPresentFor = (fulltext: Column): SQL<boolean> =>
+  sql<boolean>`coalesce(btrim(${fulltext}, ${TRIMMED_TEXT_WHITESPACE}) <> '', false)`;
+
+/**
+ * A stored decision that was read in full, as far as its row can say: the
+ * one definition, in both storage modes, of a decision that may stand in
+ * for a held document's read.
+ *
+ * It is never a listing-only observation and never redacted. Its text is
+ * then either in the row, non-empty once trimmed, or in a settled, complete
+ * corpus write whose payload is not one of the empty shapes. The redaction
+ * test is its own: the table check that erases a redacted row's payload is
+ * not validated against every existing row.
+ *
+ * The corpus half is as far as the row goes: the writer stores a text object
+ * for any payload that carries a document, so one whose text is blank but
+ * whose sections or AST are not has a text object too, and nothing in the
+ * row tells the two apart. A reader of a candidate without inline text
+ * confirms the text from the object with `hasDocumentText`.
+ */
+export const storedDecisionReadInFullFor = (
+  table: DecisionPayloadColumns & {
+    metadata: Column;
+    corpusMirrorStatus: Column;
+    redactedAt: Column;
+  },
+): SQL<boolean> => sql<boolean>`(
+  ${storedObservationHasDetail(table.metadata)}
+  and ${table.redactedAt} is null
+  and (
+    ${storedInlineTextIsPresentFor(table.fulltext)}
+    or (
+      ${table.corpusMirrorStatus} = ${CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED}
+      and ${storedCorpusWriteIsCompleteSql(table)}
+      and ${notInArray(table.contentHash, [...EMPTY_CORPUS_CONTENT_HASHES])}
+    )
   )
 )`;
 

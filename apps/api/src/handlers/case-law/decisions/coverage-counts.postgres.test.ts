@@ -20,7 +20,10 @@ import {
   unredactedCaseLawDecisions,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
-import { readCaseLawCoverageSourcesQuery } from "@/api/handlers/case-law/decisions/coverage";
+import {
+  readCaseLawCoverageSourcesQuery,
+  storedCoverageAnswerReadable,
+} from "@/api/handlers/case-law/decisions/coverage";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
@@ -253,6 +256,7 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
               panic("Coverage provider scheduler fixture was not inserted");
             }
             const task = createCaseLawCoverageRefreshTask({
+              storedAnswerReadable: storedCoverageAnswerReadable,
               createRuntime: (options) =>
                 createScriptBackfillRuntime({
                   ...options,
