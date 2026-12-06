@@ -347,13 +347,13 @@ FROM case_law_decisions d
 WHERE d.source_id = $1
   AND d.fulltext IS NOT NULL
   AND (
-    d.fulltext ~* E'(\\{\\\\|\\\\[Aabcdefghijklmnopqrstuvwxyz~_-]|\\\\''[[:xdigit:]]{2})'
-    OR d.fulltext ~* E'(</?[a-zA-Z][a-zA-Z0-9-]{0,30}([[:space:]]+[a-zA-Z-]+[[:space:]]*=|[[:space:]]*/?>))'
-    OR d.fulltext ~* E'(<\\?xml[[:space:]?]|<!\\[CDATA\\[|<!DOCTYPE[[:space:]])'
-    OR d.fulltext ~* E'(<<[[:space:]]*/[a-zA-Z]|\\mendobj\\M|\\mendstream\\M)'
-    OR d.fulltext ~* E'&([a-zA-Z]{2,12}|#[0-9]{1,7});'
-    OR d.fulltext ~* E'[0-9]{40,}'
-    OR d.fulltext ~* E'[0-9a-fA-F]{32,}'
+    d.fulltext ~* $re$(\{\\|\\[Aabcdefghijklmnopqrstuvwxyz~_-]|\\'[[:xdigit:]]{2})$re$
+    OR d.fulltext ~* $re$(</?[a-zA-Z][a-zA-Z0-9-]{0,30}([[:space:]]+[a-zA-Z-]+[[:space:]]*=|[[:space:]]*/?>))$re$
+    OR d.fulltext ~* $re$(<\?xml[[:space:]?]|<!\[CDATA\[|<!DOCTYPE[[:space:]])$re$
+    OR d.fulltext ~* $re$(<<[[:space:]]*/[a-zA-Z]|\mendobj\M|\mendstream\M)$re$
+    OR d.fulltext ~* $re$&([a-zA-Z]{2,12}|#[0-9]{1,7});$re$
+    OR d.fulltext ~* $re$[0-9]{40,}$re$
+    OR d.fulltext ~* $re$[0-9a-fA-F]{32,}$re$
   )
 ORDER BY d.created_at
 LIMIT 500;

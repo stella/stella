@@ -1550,8 +1550,8 @@ const RTF_CONTROL_WORD_INITIALS = [
   .toSorted()
   .join("");
 
-/** Candidate superset inside a PostgreSQL escape string. The lexer adjudicates it. */
-export const RTF_RESIDUE_SQL_CANDIDATE_PATTERN = String.raw`(\\{\\\\|\\\\[${RTF_CONTROL_WORD_INITIALS}${[...RTF_RESIDUE_SYMBOLS].join("")}]|\\\\''[[:xdigit:]]{2})`;
+/** Candidate superset for the PostgreSQL sweep. The lexer adjudicates it. */
+export const RTF_RESIDUE_SQL_CANDIDATE_PATTERN = String.raw`(\{\\|\\[${RTF_CONTROL_WORD_INITIALS}${[...RTF_RESIDUE_SYMBOLS].join("")}]|\\'[[:xdigit:]]{2})`;
 
 const startsResidueGroup = (text: string, index: number): boolean =>
   text.startsWith(RTF_SIGNATURE, index) || text.startsWith("{\\*", index);

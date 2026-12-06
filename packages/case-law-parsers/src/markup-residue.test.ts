@@ -299,7 +299,7 @@ describe("the sweep documented in AGENTS.md", () => {
     const patterns = Array.from(
       doc
         .slice(sweepStart, sweepEnd)
-        .matchAll(/d\.fulltext ~\* E'((?:[^']|'')*)'/gu),
+        .matchAll(/d\.fulltext ~\* \$re\$([^$]*)\$re\$/gu),
       ([, pattern]) => pattern,
     );
     expect(patterns).toEqual(
