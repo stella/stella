@@ -12,6 +12,7 @@ import type { Transaction } from "@/api/db/types";
 import { EVIDENCE_RETRY_HOLD_REASON } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawFailureEvidenceRetryBudget } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 
 import type { FailureEvidenceIdentity } from "./failure-evidence-retry-types";
 import { BACKGROUND_REPLAY_LIMITS } from "./replay-enrolment";
@@ -88,23 +89,29 @@ const legacyAttemptTotal = async (
   tx: Transaction,
   { sourceId, recordIdentity }: RecordIdentity,
 ) => {
-  const rows = await tx
-    .select({
-      attempts: evidence.retryAttempts,
-      readmissions: evidence.retryReadmissions,
-    })
-    .from(evidence)
-    .where(
-      and(
-        eq(evidence.sourceId, sourceId),
-        eq(evidence.recordIdentity, recordIdentity),
-        or(gt(evidence.retryAttempts, 0), gt(evidence.retryReadmissions, 0)),
+  const spent = await readBounded(
+    tx
+      .select({
+        attempts: evidence.retryAttempts,
+        readmissions: evidence.retryReadmissions,
+      })
+      .from(evidence)
+      .where(
+        and(
+          eq(evidence.sourceId, sourceId),
+          eq(evidence.recordIdentity, recordIdentity),
+          or(gt(evidence.retryAttempts, 0), gt(evidence.retryReadmissions, 0)),
+        ),
       ),
-    )
-    .limit(MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS);
+    MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS - 1,
+  );
+  // Every selected observation spent at least one attempt. The extra row already exhausts the record.
+  if (spent.type === "overflow") {
+    return MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS;
+  }
   return Math.min(
     MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS,
-    rows.reduce(
+    spent.rows.reduce(
       (total, { attempts, readmissions }) =>
         total +
         attempts +

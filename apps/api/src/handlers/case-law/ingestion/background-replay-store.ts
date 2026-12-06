@@ -1452,7 +1452,14 @@ const advanceSharedRuleMetadata = async (
     gateVerdict: verdict,
     completedAt,
   };
-  const receiptWrite = replayWrite(caseLawReplayBatches, receipt);
+  const receiptWrite = replayWrite(caseLawReplayBatches, {
+    parserVersionFrom: receipt.parserVersionFrom,
+    sharedTextRuleEpoch: receipt.sharedTextRuleEpoch,
+    sourceRawS3Key: receipt.sourceRawS3Key,
+    budgetDay: receipt.budgetDay,
+    gateVerdict: receipt.gateVerdict,
+    completedAt: receipt.completedAt,
+  });
   await tx
     .insert(caseLawReplayBatches)
     .values({

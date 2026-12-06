@@ -571,6 +571,10 @@ export const TRANSITIONS = {
   caseLawDecisions: { unmanaged: UNMANAGED_REASONS.projection },
   caseLawIndexJobs: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawIngestionEvents: { unmanaged: UNMANAGED_REASONS.workerRun },
+  caseLawIngestionFailureEvidence: {
+    unmanaged:
+      "Retry transitions fence the observation and update its lifetime record in the same transaction.",
+  },
   caseLawCalendarSeedState: CASE_LAW_CALENDAR_SEED_TRANSITIONS,
   caseLawPopulationSeedState: CASE_LAW_POPULATION_SEED_TRANSITIONS,
   caseLawProvisionCitations: { unmanaged: UNMANAGED_REASONS.projection },
