@@ -1,3 +1,4 @@
+// parser-output-unchanged: Carry transport evidence through failed read results without changing successful responses.
 // parser-output-unchanged: Classify responses at the transport without changing accepted bytes.
 import { panic, Result } from "better-result";
 

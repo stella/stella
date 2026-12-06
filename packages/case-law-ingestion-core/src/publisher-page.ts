@@ -1,3 +1,4 @@
+// parser-output-unchanged: Keep transport facts on classified page failures without changing page validation or accepted records.
 // parser-output-unchanged: The checked reader classifies missing data and returns valid payload values unchanged.
 // parser-output-unchanged: The unusable-answer check reads the page reader's own classification and changes no read.
 // parser-output-unchanged: The shared classifier preserves accepted payloads and distinguishes failed reads by evidence.

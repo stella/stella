@@ -1,3 +1,4 @@
+// parser-output-unchanged: This module remembers diagnostic facts about failed reads. It neither reads nor transforms parser inputs.
 import { Result } from "better-result";
 
 declare const transportErrorName: unique symbol;

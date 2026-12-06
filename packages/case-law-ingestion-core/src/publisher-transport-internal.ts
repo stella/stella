@@ -1,3 +1,4 @@
+// parser-output-unchanged: Record the status and media type of an unavailable HTTP response. The transport admits the same responses.
 // parser-output-unchanged: Transport authority classifies failures and preserves successful response data.
 import { panic, Result } from "better-result";
 

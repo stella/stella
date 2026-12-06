@@ -1,3 +1,4 @@
+// parser-output-unchanged: Count the existing capped reader's chunks for failure evidence without altering its accepted bytes.
 // parser-output-unchanged: Checked body reads preserve successful response bytes and add HTTP evidence for the page owner.
 // parser-output-unchanged: Live transport evidence changes only failed reads and preserves every accepted body.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
