@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { panic, TaggedError } from "better-result";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { AIRanOn } from "@stll/api-contract/ai-execution";
@@ -16,24 +16,42 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 
 /** The stored result an execution record describes. */
-export type AIExecutionSubject = {
-  type: Extract<AIExecutionSubjectType, "chat_thread">;
-  id: SafeId<"chatThread">;
-  /** The matter the result lives in; null for an organization-level one. */
-  workspaceId: SafeId<"workspace"> | null;
-};
+export type AIExecutionSubject =
+  | {
+      type: Extract<AIExecutionSubjectType, "chat_thread">;
+      id: SafeId<"chatThread">;
+      /** The matter the result lives in; null outside a matter. */
+      workspaceId: SafeId<"workspace"> | null;
+    }
+  | {
+      type: Extract<AIExecutionSubjectType, "skill_proposal">;
+      id: SafeId<"agentSkillProposal">;
+      /** A skill belongs to the organization, not a matter. */
+      workspaceId: null;
+    };
 
 /**
  * The link that keeps a record alive while its subject exists; the subject's
  * deletion clears it. A subject type added to `AIExecutionSubject` names its
  * own link here.
  */
-const subjectLink = (subject: AIExecutionSubject) => ({
-  chatThreadId: subject.id,
-});
+const subjectLink = (subject: AIExecutionSubject) => {
+  switch (subject.type) {
+    case "chat_thread":
+      return { chatThreadId: subject.id };
+    case "skill_proposal":
+      return { agentSkillProposalId: subject.id };
+    default:
+      subject satisfies never;
+      return panic("Unhandled execution record subject");
+  }
+};
 
 /** A record whose subject is gone: every subject link is cleared. */
-const UNLINKED = isNull(aiExecutionRecords.chatThreadId);
+const UNLINKED = and(
+  isNull(aiExecutionRecords.chatThreadId),
+  isNull(aiExecutionRecords.agentSkillProposalId),
+);
 
 /**
  * Keep where one owned AI action's stored result was produced, in the

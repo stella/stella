@@ -1,3 +1,4 @@
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: The shared listing validator passes the accepted envelope to the existing detail preparation.
 // parser-output-unchanged: Listing refusal transport retains its live evidence and does not change accepted records.
 // parser-output-unchanged: [sk-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -23,8 +24,15 @@ import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import { createPagePaginatedFetch } from "@stll/case-law-adapters/pagination";
 import {
+  inspectPublisherJson,
+  PublisherPageError,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
+import {
+  type PublisherReadInit,
+  readPageResponseText,
   readPublisher,
-  readPublisherText,
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { publisherTarget } from "@stll/case-law-adapters/publisher-target";
@@ -128,10 +136,7 @@ import {
   type ReadUnavailableCause,
   type StoredReadAbsence,
 } from "@/api/lib/errors/read-outcome";
-import {
-  AdapterFetchError,
-  FetchBoundaryError,
-} from "@/api/lib/errors/tagged-errors";
+import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { DOCUMENT_RAW_CAPTURE } from "@/api/lib/legal-search/document-raw-capture";
 import { restrictSkCourtDocumentUrl } from "@/api/lib/legal-search/sk-court-document-url";
 import type { SkDocumentFetch } from "@/api/lib/legal-search/sk-document-backfill";
@@ -456,6 +461,8 @@ const parseSkDate = (raw: string | null | undefined): string | undefined => {
   return result;
 };
 
+type DetailDispatchFence = NonNullable<PublisherReadInit["dispatchFence"]>;
+
 /**
  * Fetch full detail for a single decision (includes ECLI,
  * document URL, and referenced legislation).
@@ -463,15 +470,22 @@ const parseSkDate = (raw: string | null | undefined): string | undefined => {
 const fetchDetail = async (
   guid: string,
   signal?: AbortSignal,
+  dispatchFence?: DetailDispatchFence,
 ): Promise<ReadOutcome<SkDetailItem>> => {
   const url = `${BASE_URL}/${encodeURIComponent(guid)}`;
-  const read = await readPublisherText(url, {
+  const response = await readPublisher(url, {
     fetchStage: "listing",
+    refusalScope: "document",
     adapterKey: ADAPTER_KEYS.SK_COURTS,
     signal,
+    dispatchFence,
     timeoutMs: ADAPTER_TIMEOUT.REQUEST,
     headers: { Accept: "application/json" },
   });
+  const read =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
   if (read.type !== "present") {
     getIngestionDiagnosticsSink().warn(
       "case_law.ingestion.detail_fetch_failed",
@@ -483,33 +497,31 @@ const fetchDetail = async (
     );
     return read;
   }
-  const json = parseJsonOrNull(read.value);
-  // The service answers a record it holds nothing for with an empty object:
-  // its own statement that there is no record, not a failed read.
-  if (isRecord(json) && Object.keys(json).length === 0) {
-    return readAbsent("publisher-typed-absence");
-  }
-  // A served payload that is not a decision record is a read that did not
-  // produce it, so the item is reported unread like a 5xx: the page holds for
-  // a bounded number of cycles, never for good.
-  if (!isSkDetailItem(json)) {
-    return readUnavailable({
-      kind: "thrown",
-      error: new FetchBoundaryError({
-        url,
-        message: "SK courts detail response is not a decision record",
+  const context = { adapterKey: ADAPTER_KEYS.SK_COURTS, cursor: null };
+  const page = readPublisherTextPage<SkDetailItem | "absent">({
+    ...context,
+    ...read.value,
+    refusalScope: "document",
+    inspect: (body) =>
+      inspectPublisherJson(body, (json) => {
+        if (isRecord(json) && Object.keys(json).length === 0) {
+          return "absent";
+        }
+        return isSkDetailItem(json) ? json : undefined;
       }),
-    });
+    isEmpty: (value) => value === "absent",
+  });
+  if (page.isErr() && page.error.classification === "refusal") {
+    dispatchFence?.stopSending();
   }
-  return readPresent(json);
+  const settled = await settleCheckedPublisherPage(page, context, signal);
+  if (settled.isErr()) {
+    return readUnavailable({ kind: "thrown", error: settled.error });
+  }
+  return settled.value === "absent"
+    ? readAbsent("publisher-typed-absence")
+    : readPresent(settled.value);
 };
-
-/** A served JSON body, or null where it does not parse. */
-const parseJsonOrNull = (body: string): unknown =>
-  Result.try({
-    try: (): unknown => JSON.parse(body),
-    catch: () => null,
-  }).unwrapOr(null);
 
 /** What a read that established no value states, for a warning. */
 const readDiagnostics = (
@@ -702,12 +714,13 @@ const isSkCourtsDetailOutcome = (
 const fetchDetailForItem = async (
   item: SkApiItem,
   signal?: AbortSignal,
+  dispatchFence?: DetailDispatchFence,
 ): Promise<SkCourtsDetailFetch> => {
   const guid = toOptionalValue(item.guid);
   if (guid === undefined || guid.length === 0) {
     return { type: "listing-only" };
   }
-  const read = await fetchDetail(guid, signal);
+  const read = await fetchDetail(guid, signal, dispatchFence);
   switch (read.type) {
     case "present":
       return { type: "detail", detail: read.value };
@@ -730,6 +743,7 @@ const fetchDetailForItem = async (
 export type SkCourtsDetailReader = (
   item: SkApiItem,
   signal?: AbortSignal,
+  dispatchFence?: DetailDispatchFence,
 ) => Promise<SkCourtsDetailFetch>;
 
 /** Page-owned promise cache: bounded by the page, discarded on completion. */
@@ -737,13 +751,17 @@ export const createSkCourtsDetailReader = (
   signal?: AbortSignal,
 ): SkCourtsDetailReader => {
   const reads = new Map<string, Promise<SkCourtsDetailFetch>>();
-  return async (item, requestSignal) => {
+  return async (item, requestSignal, dispatchFence) => {
     const guid = toOptionalValue(item.guid) ?? "";
     const cached = reads.get(guid);
     if (cached !== undefined) {
       return await cached;
     }
-    const pending = fetchDetailForItem(item, requestSignal ?? signal);
+    const pending = fetchDetailForItem(
+      item,
+      requestSignal ?? signal,
+      dispatchFence,
+    );
     reads.set(guid, pending);
     return await pending;
   };
@@ -752,6 +770,7 @@ export const createSkCourtsDetailReader = (
 type ReadPageDetailsOptions = {
   items: readonly unknown[];
   readDetail: SkCourtsDetailReader;
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -764,16 +783,66 @@ type ReadPageDetailsOptions = {
 const readPageDetails = async ({
   items,
   readDetail,
+  signal,
 }: ReadPageDetailsOptions): Promise<void> => {
+  const dispatch = new AbortController();
+  const active = new AbortController();
+  const readSignal =
+    signal === undefined
+      ? active.signal
+      : AbortSignal.any([signal, active.signal]);
+  let stopped: Error | undefined;
+  const stop = (error: unknown) => {
+    stopped ??= thrownReadError(error);
+    dispatch.abort();
+  };
+  const dispatchFence: DetailDispatchFence = {
+    signal: dispatch.signal,
+    stopSending: () => dispatch.abort(),
+    onReservationFailure: (error) => {
+      stop(error);
+      active.abort(stopped);
+    },
+  };
+  // Workers drain dispatched reads while the fence closes queued sends.
   await mapWithConcurrency({
     items: items.filter(
       (item): item is SkApiItem =>
         isSkApiItem(item) && skCourtsIdentityFields(item) !== null,
     ),
     limit: ITEM_CONCURRENCY,
-    operation: async (item) => await readDetail(item),
+    operation: async (item) => {
+      if (dispatch.signal.aborted) {
+        return;
+      }
+      const fetched = await Result.tryPromise({
+        try: async () => await readDetail(item, readSignal, dispatchFence),
+        catch: (error) => error,
+      });
+      if (fetched.isErr()) {
+        stop(fetched.error);
+        return;
+      }
+      const error =
+        fetched.value.type === "unavailable"
+          ? checkedSkDetailError(fetched.value.cause)
+          : undefined;
+      if (error?.classification === "refusal") {
+        stop(error);
+      }
+    },
   });
+  if (stopped !== undefined) {
+    throw stopped;
+  }
 };
+
+const checkedSkDetailError = (
+  cause: ReadUnavailableCause,
+): PublisherPageError | undefined =>
+  cause.kind === "thrown" && cause.error instanceof PublisherPageError
+    ? cause.error
+    : undefined;
 
 /** A record read that failed, as an error, with its status. */
 const detailReadError = (cause: ReadUnavailableCause): AdapterFetchError =>
@@ -1116,6 +1185,13 @@ export const buildSkCourtsDecision = async (
     return { type: "unkeyable" };
   }
   const fetched = await readDetail(item, signal);
+  const error =
+    fetched.type === "unavailable"
+      ? checkedSkDetailError(fetched.cause)
+      : undefined;
+  if (error?.classification === "refusal") {
+    return { type: "read-failed", error };
+  }
   const registreGuid = toOptionalValue(item.sud?.registreGuid);
   const registry =
     registreGuid === undefined
@@ -1498,7 +1574,7 @@ const listSkCourtsDayPage = async ({
     vydaniaDo: day,
   }).toString()}`;
 
-  const read = await readPublisherText(url, {
+  const response = await readPublisher(url, {
     fetchStage: "listing",
     refusalScope: "source",
     adapterKey: ADAPTER_KEYS.SK_COURTS,
@@ -1509,35 +1585,40 @@ const listSkCourtsDayPage = async ({
       "User-Agent": INGESTION_USER_AGENT,
     },
   });
+  const read =
+    response.type === "present"
+      ? await readPageResponseText(response.value, signal)
+      : response;
   if (read.type !== "present") {
     throw listingReadError({ read, cursor: day });
   }
 
-  const json = parseJsonOrNull(read.value);
-  if (!isSkApiResponse(json)) {
-    throw new AdapterFetchError({
-      message:
-        "SK courts listing API stated no count and item list for the slice",
-      adapterKey: ADAPTER_KEYS.SK_COURTS,
-      cursor: day,
-    });
+  const context = {
+    adapterKey: ADAPTER_KEYS.SK_COURTS,
+    cursor: day,
+    refusalScope: "source",
+  } as const;
+  const checked = readPublisherTextPage<ListedDayPage>({
+    ...context,
+    ...read.value,
+    inspect: (body) =>
+      inspectPublisherJson(body, (value) =>
+        isSkApiResponse(value) ? value : undefined,
+      ).andThen(({ numFound: total, rozhodnutieList: listed }) =>
+        total > page * pageSize && listed.length === 0
+          ? Result.err({
+              type: "expected-content-invalid" as const,
+              message: `SK courts listing API stated ${total} for ${day} but listed nothing at page ${page}`,
+            })
+          : Result.ok({ total, listed }),
+      ),
+    isEmpty: (listing) => listing.listed.length === 0,
+  });
+  const settled = await settleCheckedPublisherPage(checked, context);
+  if (settled.isErr()) {
+    throw settled.error;
   }
-
-  const { numFound: total, rozhodnutieList: listed } = json;
-  // The count and the list have to agree about this page existing. They are
-  // read from one response, so an offset the count says is populated answering
-  // with nothing is the publisher contradicting itself, not a date running out
-  // — and a page dropped here is not merely lost, it is written to the ledger
-  // as part of what the date holds.
-  if (total > page * pageSize && listed.length === 0) {
-    throw new AdapterFetchError({
-      message: `SK courts listing API stated ${total} for ${day} but listed nothing at page ${page}`,
-      adapterKey: ADAPTER_KEYS.SK_COURTS,
-      cursor: day,
-    });
-  }
-
-  return { listed, total };
+  return settled.value;
 };
 
 const listSkCourtsSlicePage = async ({
@@ -1596,7 +1677,11 @@ const buildSkCourtsFromPayload = async (
     // still unread, and unread is how the document walk finds its work.
     case "detail-unavailable":
     case "unread":
+      return { type: "detail-unavailable" };
     case "read-failed":
+      if (built.error instanceof PublisherPageError) {
+        throw built.error;
+      }
       return { type: "detail-unavailable" };
     default: {
       built satisfies never;
@@ -1750,7 +1835,7 @@ const collectFrontierPage = async (
       return record;
     }
   }
-  await readPageDetails({ items: listed, readDetail });
+  await readPageDetails({ items: listed, readDetail, signal });
   const built = await mapWithConcurrency({
     items: listed,
     limit: ITEM_CONCURRENCY,
@@ -2368,16 +2453,21 @@ export const skCourtsAdapter = defineSourceAdapter({
    * largest we hold — has no completeness signal at all.
    */
   async getTotalCount(signal) {
-    const read = await readPublisherText(
+    const response = await readPublisher(
       `${BASE_URL}?${new URLSearchParams({ page: "0", size: "1" }).toString()}`,
       {
         fetchStage: "listing",
+        refusalScope: "source",
         adapterKey: ADAPTER_KEYS.SK_COURTS,
         signal,
         headers: { Accept: "application/json" },
         timeoutMs: ADAPTER_TIMEOUT.REQUEST,
       },
     );
+    const read =
+      response.type === "present"
+        ? await readPageResponseText(response.value, signal)
+        : response;
     if (read.type === "unavailable" && read.cause.kind === "thrown") {
       throw thrownReadError(read.cause.error);
     }
@@ -2392,15 +2482,25 @@ export const skCourtsAdapter = defineSourceAdapter({
     if (read.type !== "present") {
       return sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
     }
-    const json = parseJsonOrNull(read.value);
-    if (!isRecord(json)) {
-      return sourceTotalProbeFailed(
-        SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
-      );
-    }
-    const total = json["numFound"];
-    return typeof total === "number"
-      ? sourceTotalRead(total)
+    const context = {
+      adapterKey: ADAPTER_KEYS.SK_COURTS,
+      cursor: null,
+      refusalScope: "source",
+    } as const;
+    const checked = readPublisherTextPage<number>({
+      ...context,
+      ...read.value,
+      inspect: (body) =>
+        inspectPublisherJson(body, (value) =>
+          isRecord(value) && typeof value["numFound"] === "number"
+            ? value["numFound"]
+            : undefined,
+        ),
+      isEmpty: (total) => total === 0,
+    });
+    const settled = await settleCheckedPublisherPage(checked, context);
+    return settled.isOk()
+      ? sourceTotalRead(settled.value)
       : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD);
   },
 
@@ -2447,6 +2547,7 @@ export const skCourtsAdapter = defineSourceAdapter({
       const page = await createBackfillPage(
         createSkCourtRegistryReader(signal),
         createSkCourtsDetailReader(signal),
+        signal,
       )(cursor, config, signal);
       // The walk names its successor and nothing else, so the handover
       // cursor it writes states no day. Give it one here rather than
@@ -2487,6 +2588,7 @@ export const skCourtsAdapter = defineSourceAdapter({
 const createBackfillPage = (
   readCourt: SkCourtRegistryReader,
   readDetail: SkCourtsDetailReader,
+  pageSignal?: AbortSignal,
 ) =>
   createPagePaginatedFetch<SkApiResponse>({
     adapterKey: ADAPTER_KEYS.SK_COURTS,
@@ -2530,6 +2632,7 @@ const createBackfillPage = (
       await readPageDetails({
         items: arrayOrEmpty(json.rozhodnutieList),
         readDetail,
+        signal: pageSignal,
       });
       return Result.ok(undefined);
     },
