@@ -7,7 +7,7 @@
 export const PROVIDER_REQUEST_SCHEMA_SHARD_COUNT = 3;
 
 /** The test file of shard `index`, relative to `apps/api`. */
-export const providerRequestSchemaShardPath = (index: number): string =>
+const providerRequestSchemaShardPath = (index: number): string =>
   `src/handlers/chat/provider-request-schemas-${String(index)}.integration.test.ts`;
 
 /** Every shard's test file, relative to `apps/api`. */
