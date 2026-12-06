@@ -113,6 +113,7 @@ import {
   extendPublisherRefusalHold,
   isPublisherRefusalHeld,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
+import { initialReconciliationFailures } from "@/api/handlers/case-law/ingestion/reconciliation-internal-failures";
 import type {
   FailedSliceCandidate,
   LedgerSlice,
@@ -1541,6 +1542,7 @@ type IngestItemOptions = {
   signal: AbortSignal;
   isolatedPart?: CanaryPublisherPart | undefined;
   turn: ReconciliationTurn;
+  observeFailureInSample?: ((error: unknown) => void) | undefined;
 };
 
 const beforeReconciliationMark = async (
@@ -1828,6 +1830,7 @@ const failListedItem = async (options: IngestItemOptions, error: unknown) => {
     identityKey: item.identityKey,
     error,
   });
+  options.observeFailureInSample?.(error);
   if (failureDisposition !== "hold") {
     await parkListedItem(options, errorTag(error));
   }
@@ -2721,6 +2724,7 @@ const applyVerifiedListingItems = async ({
   walk: ReconciliationWalk | undefined;
   wholeSource: SourceReconciliation["wholeSource"];
 }): Promise<Result<"worked" | "yielded", unknown>> => {
+  const sample = initialReconciliationFailures(PARKED_RETRY_BATCH);
   for (const [index, item] of fillable.entries()) {
     signal.throwIfAborted();
     if (index > 0) {
@@ -2767,6 +2771,7 @@ const applyVerifiedListingItems = async ({
       listingObservedAt,
       wholeSource,
       walk,
+      observeFailureInSample: sample.observe,
     });
     // Out of the day's requests, or held after a publisher refusal: what is
     // left is owed exactly as when the clock runs out.
@@ -2780,6 +2785,10 @@ const applyVerifiedListingItems = async ({
     if (fetched.value === "spent" || fetched.value === true) {
       summary.deferred += fillable.length - index;
       break;
+    }
+    const stop = sample.completeItem();
+    if (stop !== undefined) {
+      return Result.err(stop);
     }
     turn.progress("item");
   }
@@ -3561,6 +3570,7 @@ const runParkedRetryBatch = async ({
   // do; once the day is spent, the slice's remaining items stay due.
   const wholeSource = reconciliation.wholeSource;
   let wholeSourceSpent = false;
+  const sample = initialReconciliationFailures(PARKED_RETRY_BATCH);
   for (const [index, cached] of outstanding.entries()) {
     signal.throwIfAborted();
     turn.activeSlice(cached.slice);
@@ -3668,6 +3678,7 @@ const runParkedRetryBatch = async ({
       listingObservedAt: fresh?.listingObservedAt,
       wholeSource: itemWholeSource,
       isolatedPart: isolatedParts.get(item.identityKey),
+      observeFailureInSample: sample.observe,
     });
     if (ingested === true) {
       summary.deferred += outstanding.length - index;
@@ -3677,6 +3688,10 @@ const runParkedRetryBatch = async ({
       wholeSourceSpent = true;
       summary.deferred += 1;
     } else {
+      const stop = sample.completeItem();
+      if (stop !== undefined) {
+        return Result.err(stop);
+      }
       fetched += 1;
       turn.progress("item");
     }

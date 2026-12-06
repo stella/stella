@@ -70,6 +70,7 @@ import {
   textlessHeldRecheckSelection,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import type { SliceRetrySchedule } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
+import { ReconciliationRepeatedInternalFailure } from "@/api/handlers/case-law/ingestion/reconciliation-internal-failures";
 import {
   RECONCILIATION_FAILED_SLICE_RETRY_MS,
   RECONCILIATION_SETTLED_RECHECK_MS,
@@ -1415,6 +1416,69 @@ const seedOwingTip = async (sourceId: SafeId<"caseLawSource">) => {
     checkedAt: NOW,
   });
 };
+
+test("the first repeated internal failures stop a whole-source backlog without closing its request day", async () => {
+  const sourceId = await seedSource();
+  const slice = "all";
+  const itemCount = 80;
+  const checkedAt = new Date("2026-01-11T12:00:00Z");
+  await seedSlice({
+    sourceId,
+    slice,
+    reported: itemCount,
+    collected: 0,
+    checkedAt,
+  });
+  let attempted = 0;
+  const outcome = await rejectionOf(
+    runUnitWith({
+      sourceId,
+      now: () => checkedAt,
+      reconciliation: {
+        ...stubReconciliation,
+        firstSlice: slice,
+        sliceOf: () => slice,
+        nextSlice: () => null,
+        previousSlice: () => null,
+        wholeSource: {
+          slice,
+          ingestBudget: 50,
+          dailyDocumentRequests: itemCount,
+          documentRequestsOf: () => 1,
+        },
+        listSlicePage: async () => ({
+          items: Array.from({ length: itemCount }, (_, index) => ({
+            identity: {
+              type: "document",
+              sourceDocumentId: `document-${index}`,
+            },
+            payload: { index },
+          })),
+          publisherCount: itemCount,
+          totalPages: 1,
+        }),
+        buildDecision: async () => {
+          attempted += 1;
+          return await Promise.reject(
+            new TypeError("fixture failed in the decision path"),
+          );
+        },
+      },
+    }),
+  );
+  expect(outcome).toBeInstanceOf(ReconciliationRepeatedInternalFailure);
+  expect(outcome).toMatchObject({ failedItems: 25, failureClass: "TypeError" });
+  expect(attempted).toBe(25);
+  expect(await wholeSourceSpend(sourceId, slice)).toEqual({
+    day: "2026-01-11",
+    requests: 25,
+  });
+  expect(await ledgerRow(sourceId, slice)).toMatchObject({
+    reported: itemCount,
+    collected: 0,
+    walkError: expect.stringContaining("ReconciliationRepeatedInternalFailure"),
+  });
+});
 
 test("a whole-source slice spends at most its declared document requests in a UTC day", async () => {
   // Each listed item costs two requests and the day allows three: the walk
