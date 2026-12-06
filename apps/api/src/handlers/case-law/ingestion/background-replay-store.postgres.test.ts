@@ -1912,9 +1912,14 @@ if (!databaseUrl || !enabled) {
               ),
             ]),
           ]);
-          return [previewAdmission, evidenceAdmission] as const;
+          // Bun SQL awaits arrays returned by transaction callbacks before
+          // committing. Keep these blocked admissions in an object.
+          return { previewAdmission, evidenceAdmission };
         });
-        const admissions = await Promise.all(pendingAdmissions);
+        const admissions = await Promise.all([
+          pendingAdmissions.previewAdmission,
+          pendingAdmissions.evidenceAdmission,
+        ]);
         expect(admissions.map(({ type }) => type).toSorted()).toEqual(
           admissions[0].type === "reserved"
             ? ["budget-exhausted", "reserved"]
