@@ -42,6 +42,9 @@ const { CHAT_THREAD_SHARE_REFUSAL_CODE } =
   await import("@stll/api-contract/chat-thread-shares");
 const { CHAT_TOOL_EXECUTOR_METADATA_KEY } =
   await import("@stll/api-contract/chat");
+const { CHAT_CONTINUATION_REJECTED_ERROR_CODE } =
+  await import("@stll/api-contract");
+const { detached } = await import("@/lib/detached");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -58,6 +61,8 @@ const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
+const { propertiesOptions } =
+  await import("@/lib/workspaces/queries/properties");
 const { chatThreadOptions } = await import("@/features/chat/queries");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
@@ -1742,5 +1747,443 @@ test("an approval a thread refresh overtakes goes to the chat the page shows", a
       status: "resolved",
     },
   ]);
+  expect(unexpected).toEqual([]);
+});
+
+const CARD_ASK_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000d4",
+);
+
+/** The interrupt a call the browser answers pauses its turn with, as the
+ *  answer's resume snapshot stores it. */
+const clientToolPause = (
+  toolName: string,
+  toolCallId: string,
+  input: Record<string, unknown>,
+) => {
+  const interruptId = `client_tool_${toolCallId}`;
+  return {
+    resumeSnapshot: {
+      resumeState: { threadId: threadRef.threadId, runId: ASKING_RUN_ID },
+      pendingInterrupts: [
+        {
+          id: interruptId,
+          reason: "tanstack:client_tool_execution",
+          message: `Client tool ${toolName} is ready to run`,
+          toolCallId,
+          responseSchema: {},
+          metadata: {
+            kind: "client_tool",
+            toolName,
+            input,
+            "tanstack:interruptBinding": {
+              v: 1,
+              kind: "client-tool-execution",
+              interruptId,
+              interruptedRunId: ASKING_RUN_ID,
+              generation: 0,
+              toolName,
+              toolCallId,
+              outputSchemaHash: "server-owned",
+              responseSchemaHash: "server-owned",
+            },
+          },
+        },
+      ],
+    },
+  };
+};
+
+/** The chat whose turn waits on the member to answer `call` in its card. */
+const waitingOnCard = (
+  call: ThreadResponse["messages"][number]["parts"][number],
+  pause: NonNullable<ThreadResponse["messages"][number]["metadata"]>,
+) =>
+  ({
+    ...savedThread,
+    activeSkill: null,
+    lastActivityAt: "2026-10-10T12:00:01.000Z",
+    threadRevision: "2026-10-10T12:00:01.000Z",
+    messages: [
+      askedQuestion,
+      {
+        createdAt: "2026-10-10T12:00:01.000Z",
+        edited: false,
+        id: CARD_ASK_ID,
+        revision: 0,
+        role: "assistant",
+        parts: [call],
+        metadata: pause,
+      },
+    ],
+  }) satisfies ThreadResponse;
+
+/** The same chat once the server stored the member's decision as the call's
+ *  output: the turn waits on the page to continue it. */
+const decidedOnCard = (
+  call: ThreadResponse["messages"][number]["parts"][number],
+  pause: NonNullable<ThreadResponse["messages"][number]["metadata"]>,
+) =>
+  ({
+    ...waitingOnCard(call, pause),
+    lastActivityAt: "2026-10-10T12:00:05.000Z",
+    threadRevision: "2026-10-10T12:00:05.000Z",
+  }) satisfies ThreadResponse;
+
+/** The continuations the page posted that carry `toolCallId`'s result. */
+const continuationsOf = (toolCallId: string) =>
+  sends.filter((body) =>
+    JSON.stringify(body).includes(`"toolCallId":"${toolCallId}"`),
+  );
+
+const SECRET_CALL_ID = "secret-call";
+const secretInput = {
+  purpose: "Authenticate the sample connector",
+  kind: "token",
+  target: { type: "mcp-connector", connectorSlug: "sample-connector" },
+} as const;
+const secretDeclined = {
+  status: "declined",
+  target: secretInput.target,
+} as const;
+const secretPause = clientToolPause(
+  "request_secret",
+  SECRET_CALL_ID,
+  secretInput,
+);
+
+// Private input is two steps: the server stores the member's decision and
+// answers a receipt, then the page continues the turn with it. A thread read
+// landing in the first step shows the decision stored and rebuilds the
+// runtime; the turn goes on in the chat the page shows.
+test("private input a thread refresh overtakes continues in the chat the page shows", async () => {
+  let stored: ThreadResponse = waitingOnCard(
+    {
+      type: "tool-call",
+      id: SECRET_CALL_ID,
+      name: "request_secret",
+      arguments: JSON.stringify(secretInput),
+      state: "input-complete",
+      input: secretInput,
+    },
+    secretPause,
+  );
+  const decisionWrite = Promise.withResolvers<undefined>();
+  const decisions: unknown[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      if (pathname.endsWith("/saved-secret")) {
+        return Response.json({
+          available: false,
+          connector: {
+            connectionId: "sample-connection",
+            displayName: "Sample connector",
+            host: "sample.test",
+            responseDisposition: "normal",
+          },
+        });
+      }
+      if (
+        !pathname.endsWith(`/secrets/${SECRET_CALL_ID}`) ||
+        request.method !== "POST"
+      ) {
+        return null;
+      }
+      decisions.push(await request.json());
+      await decisionWrite.promise;
+      return Response.json(secretDeclined);
+    },
+  });
+  const client = createClient();
+  const ui = await openThreadPage(client);
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      await ui.findByRole("button", { name: messages.common.decline }),
+    );
+  });
+  await testing.waitFor(() => expect(decisions).toHaveLength(1));
+
+  stored = decidedOnCard(
+    {
+      type: "tool-call",
+      id: SECRET_CALL_ID,
+      name: "request_secret",
+      arguments: JSON.stringify(secretInput),
+      state: "complete",
+      input: secretInput,
+      output: secretDeclined,
+    },
+    secretPause,
+  );
+  await refreshThread(client);
+  await ui.findByText(messages.chat.requestSecret.declined);
+  await testing.act(async () => {
+    decisionWrite.resolve(undefined);
+  });
+
+  await testing.waitFor(() =>
+    expect(continuationsOf(SECRET_CALL_ID)).toHaveLength(1),
+  );
+  await ui.findByText(ANSWER);
+  expect(unexpected).toEqual([]);
+});
+
+const CONNECTOR_CALL_ID = "connector-call";
+const connectorInput = {
+  connectorSlug: "sample-connector",
+  purpose: "Search the sample source for the cited decision",
+} as const;
+const connectorDeclined = {
+  status: "declined",
+  connectorSlug: connectorInput.connectorSlug,
+} as const;
+const connectorPause = clientToolPause(
+  "connect_connector",
+  CONNECTOR_CALL_ID,
+  connectorInput,
+);
+
+// Connecting a connector is two steps the same way: the server stores the
+// decision and answers a receipt, then the page continues the turn with it.
+test("a connector decision a thread refresh overtakes continues in the chat the page shows", async () => {
+  let stored: ThreadResponse = waitingOnCard(
+    {
+      type: "tool-call",
+      id: CONNECTOR_CALL_ID,
+      name: "connect_connector",
+      arguments: JSON.stringify(connectorInput),
+      state: "input-complete",
+      input: connectorInput,
+    },
+    connectorPause,
+  );
+  const decisionWrite = Promise.withResolvers<undefined>();
+  const decisions: unknown[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      if (
+        !pathname.endsWith(`/connectors/${CONNECTOR_CALL_ID}`) ||
+        request.method !== "POST"
+      ) {
+        return null;
+      }
+      decisions.push(await request.json());
+      await decisionWrite.promise;
+      return Response.json(connectorDeclined);
+    },
+  });
+  const client = createClient();
+  const ui = await openThreadPage(client);
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      await ui.findByRole("button", { name: messages.common.notNow }),
+    );
+  });
+  await testing.waitFor(() => expect(decisions).toHaveLength(1));
+
+  stored = decidedOnCard(
+    {
+      type: "tool-call",
+      id: CONNECTOR_CALL_ID,
+      name: "connect_connector",
+      arguments: JSON.stringify(connectorInput),
+      state: "complete",
+      input: connectorInput,
+      output: connectorDeclined,
+    },
+    connectorPause,
+  );
+  await refreshThread(client);
+  await ui.findByText(messages.common.notConnected);
+  await testing.act(async () => {
+    decisionWrite.resolve(undefined);
+  });
+
+  await testing.waitFor(() =>
+    expect(continuationsOf(CONNECTOR_CALL_ID)).toHaveLength(1),
+  );
+  await ui.findByText(ANSWER);
+  expect(unexpected).toEqual([]);
+});
+
+const DRAFT_CALL_ID = "draft-call";
+const draftInput = {
+  name: "Lease summary",
+  source: "# Lease summary\n\nThe lease runs until 2030.",
+} as const;
+const draftCall = {
+  type: "tool-call",
+  id: DRAFT_CALL_ID,
+  name: "create-document",
+  arguments: JSON.stringify(draftInput),
+  state: "input-complete",
+  input: draftInput,
+} as const;
+/** A draft the turn ended on: the page compiles it and continues the turn
+ *  with its result. */
+const draftPause = {};
+
+// A document draft the turn waits on is compiled on the page and its result
+// continues the turn; a refused continuation is tried again after a pause. A
+// thread read landing in that pause rebuilds the idle runtime, and the next
+// try goes on in the chat the page shows.
+test("a document draft a thread refresh overtakes goes on in the chat the page shows", async () => {
+  let stored: ThreadResponse = waitingOnCard(draftCall, draftPause);
+  const client = createClient();
+  const tries: unknown[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      if (
+        !pathname.endsWith("/v1/chat") ||
+        request.method !== "POST" ||
+        tries.length > 0
+      ) {
+        return null;
+      }
+      tries.push(await request.json());
+      // The thread is read again as the first try is refused.
+      stored = {
+        ...waitingOnCard(draftCall, draftPause),
+        lastActivityAt: "2026-10-10T12:00:05.000Z",
+        threadRevision: "2026-10-10T12:00:05.000Z",
+      };
+      detached(
+        client.refetchQueries({ queryKey: pageThreadKey, exact: true }),
+        "chat-thread-page.draft-refresh",
+      );
+      return Response.json(
+        {
+          code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+          message: "Chat continuation does not match its awaited interaction",
+        },
+        { status: 400 },
+      );
+    },
+  });
+  const ui = await openThreadPage(client);
+  await testing.waitFor(() => expect(tries).toHaveLength(1));
+
+  // The next try continues the turn where the page shows it.
+  await ui.findByText(ANSWER);
+  expect(continuationsOf(DRAFT_CALL_ID)).toHaveLength(1);
+  expect(unexpected).toEqual([]);
+});
+
+const SAVE_MATTER_ID = toSafeId<"workspace">(
+  "00000000-0000-7000-8000-0000000000f1",
+);
+const SAVED_FILE_NAME = "Lease summary (filed).docx";
+const DRAFT_NOTE = "The summary is ready to file.";
+const readyDraftCall = {
+  ...draftCall,
+  state: "complete",
+  output: {
+    success: true,
+    destination: "draft",
+    fileName: "Lease summary.docx",
+  },
+} as const;
+
+// A draft is saved to a matter in steps: the page compiles it, reads the
+// matter's file column and uploads it, then shows the call saved. A thread
+// read landing during the upload rebuilds the idle runtime; the page shows
+// the saved document in the chat it shows then.
+test("a document saved while a thread refresh overtakes it shows saved in the chat the page shows", async () => {
+  let stored: ThreadResponse = waitingOnCard(readyDraftCall, {});
+  const upload = Promise.withResolvers<undefined>();
+  const uploads: string[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (_request, pathname) => {
+      // The saved file's bytes, which the page reads ahead for its editor.
+      if (pathname.startsWith(`/v1/files/${SAVE_MATTER_ID}/`)) {
+        return Response.json({ message: "Not read here" }, { status: 404 });
+      }
+      if (!pathname.endsWith("/upload-generated-document")) {
+        return null;
+      }
+      uploads.push(pathname);
+      await upload.promise;
+      return Response.json({
+        entityId: "00000000-0000-7000-8000-0000000000f2",
+        fieldId: "00000000-0000-7000-8000-0000000000f3",
+        fileName: SAVED_FILE_NAME,
+      });
+    },
+  });
+  const client = createClient();
+  client.setQueryData(
+    workspacesNavigationOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    {
+      workspaces: [
+        {
+          client: null,
+          clientId: null,
+          color: null,
+          defaultViewId: null,
+          id: SAVE_MATTER_ID,
+          lastActivityAt: new Date("2026-10-10T12:00:00.000Z"),
+          name: "Lease review",
+          reference: "M-0001",
+          status: "active",
+        },
+      ],
+      features: { timeBilling: false },
+    },
+  );
+  client.setQueryData(propertiesOptions(SAVE_MATTER_ID).queryKey, [
+    {
+      id: toSafeId<"property">("00000000-0000-7000-8000-0000000000f4"),
+      name: "Document",
+      createdAt: "2026-10-10T12:00:00.000Z",
+      workspaceId: SAVE_MATTER_ID,
+      status: "fresh",
+      kinds: null,
+      content: { version: 1, type: "file" },
+      tool: { version: 1, type: "manual-input" },
+    },
+  ]);
+  const ui = await openThreadPage(client);
+  testing.fireEvent.click(
+    await ui.findByRole("button", { name: "Lease review" }),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.chat.createDocument.continue }),
+    );
+  });
+  await testing.waitFor(() => expect(uploads).toHaveLength(1));
+
+  // The answer as stored now leads its draft with a note.
+  const waiting = waitingOnCard(readyDraftCall, {});
+  stored = {
+    ...waiting,
+    lastActivityAt: "2026-10-10T12:00:05.000Z",
+    threadRevision: "2026-10-10T12:00:05.000Z",
+    messages: waiting.messages.map((message) =>
+      message.id === CARD_ASK_ID
+        ? {
+            ...message,
+            parts: [
+              { type: "text" as const, content: DRAFT_NOTE },
+              ...message.parts,
+            ],
+          }
+        : message,
+    ),
+  };
+  await refreshThread(client);
+  await ui.findByText(DRAFT_NOTE);
+  await testing.act(async () => {
+    upload.resolve(undefined);
+  });
+
+  await ui.findByText(SAVED_FILE_NAME);
   expect(unexpected).toEqual([]);
 });

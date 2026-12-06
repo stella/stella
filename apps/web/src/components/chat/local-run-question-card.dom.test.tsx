@@ -401,7 +401,33 @@ const EMPTY_PAGE = {
   messages: [],
 };
 
-type ThreadPage = ReturnType<typeof askingPage> | typeof EMPTY_PAGE;
+/** The thread once the question was answered on another device and its
+ *  turn ended there: the request stored resolved, no turn running. */
+const answeredElsewherePage = () => {
+  const asking = askingPage();
+  return {
+    ...asking,
+    activeTurnId: null,
+    lastActivityAt: "2026-01-01T00:00:15.000Z",
+    messages: asking.messages.map((message) =>
+      message.id === ANSWER_MESSAGE_ID
+        ? {
+            ...message,
+            metadata: {
+              [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: [
+                questionRequest("resolved"),
+              ],
+            },
+          }
+        : message,
+    ),
+  };
+};
+
+type ThreadPage =
+  | ReturnType<typeof askingPage>
+  | ReturnType<typeof answeredElsewherePage>
+  | typeof EMPTY_PAGE;
 
 /** The events a chat request streams back, given the run id it names. */
 type ChatEvents = (runId: unknown) => Record<string, unknown>[];
@@ -620,6 +646,23 @@ const serveThread = ({
       page = next;
       revision += 1;
     },
+    /** The run's stream the page joined finishes, its question not
+     *  answered on it. */
+    endStream: () => {
+      if (running !== undefined) {
+        write([
+          {
+            type: "RUN_FINISHED",
+            runId: running.runId,
+            threadId: THREAD_ID,
+            finishReason: "stop",
+            timestamp: 9,
+          },
+        ]);
+        running.controller.close();
+      }
+      running = undefined;
+    },
   };
 };
 
@@ -783,6 +826,47 @@ describe("a local run's question beside its running turn", () => {
     ]);
     expect(server.posted).toEqual([]);
     await questionClosed(view.container);
+    expect(server.unexpected).toEqual([]);
+  });
+
+  // An answer is sent through the runtime the page shows when it is sent. A
+  // thread read that shows the question answered elsewhere and its turn over
+  // rebuilds the runtime the question was asked on; an answer the page
+  // offered before that read goes to the rebuilt one, which asks nothing,
+  // never to the turn the replaced one still names.
+  test("an answer the page offered before the question was answered elsewhere is not sent", async () => {
+    const server = serveThread();
+    const live = await openChatThreadDomPage({
+      organizationId: ORGANIZATION_ID,
+      threadId: THREAD_ID,
+    });
+    await questionCard(live.view.container);
+    // The joined stream ends with the question still open on the page.
+    await act(async () => {
+      server.endStream();
+      await Promise.resolve();
+    });
+    await questionCard(live.view.container);
+    // The answer as the page offered it then.
+    const { answerLocalRunQuestion } = live.session();
+
+    server.store(answeredElsewherePage());
+    await act(async () => {
+      await invalidateChatThread({
+        queryClient: live.queryClient,
+        threadRef: { scope: "global", threadId: toChatThreadId(THREAD_ID) },
+      });
+    });
+    await questionClosed(live.view.container);
+
+    let delivery: unknown;
+    await act(async () => {
+      delivery = await answerLocalRunQuestion(INTERRUPT_ID, {
+        law: ["Czech"],
+      });
+    });
+    expect(delivery).toBe("not_sent");
+    expect(server.answers).toEqual([]);
     expect(server.unexpected).toEqual([]);
   });
 });

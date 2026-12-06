@@ -1,11 +1,4 @@
-import {
-  createElement,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { createElement, useCallback, useMemo, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -164,8 +157,10 @@ import {
 } from "@/features/chat/chat-runtime";
 import {
   currentChatRuntime,
+  type HeldChatRuntime,
   settleRouteHandoff,
   showStoredChatThread,
+  useHeldChatSnapshot,
 } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
@@ -266,7 +261,12 @@ type UseChatSessionOptions = {
    * someone in the chat cannot open.
    */
   sendRefusalAction?: ChatSendRefusalAction | undefined;
-  chat: ChatRuntime;
+  /**
+   * The runtime the page acquired this render. Held, not used: what the page
+   * shows is read through `useHeldChatSnapshot`, and every action reaches the
+   * runtime through `liveChat()` when it acts (`HeldChatRuntime`).
+   */
+  chat: HeldChatRuntime;
   conversationId: string;
   getDocxEditRepresentation?:
     (() => DocxEditRepresentation | undefined) | undefined;
@@ -432,17 +432,19 @@ export const useChatSession = ({
     [storedChatToolGrants],
   );
 
-  const snapshot = useSyncExternalStore(
-    chat.subscribe,
-    chat.getSnapshot,
-    chat.getSnapshot,
-  );
+  const snapshot = useHeldChatSnapshot(chat);
+  // Every action reaches the runtime through this, when it acts: it can run
+  // after the render it began in (the page awaits the AI's availability, a
+  // model being picked, the draft or a write first), and a thread read landing
+  // meanwhile may rebuild this idle runtime. Each acts on the runtime the page
+  // shows when it runs, never on the one that render held.
+  const liveChat = useCallback(() => currentChatRuntime(chat), [chat]);
   // What the thread already waits on when this page opens it: it resumes only
   // once the user acts. Read per page open, not per runtime, because the
   // registry keeps a waiting thread's runtime across a reopen.
   const workAwaitedAtOpen = useMemo(
-    () => getChatWorkAwaitedAtOpen(chat.getSnapshot().messages),
-    [chat],
+    () => getChatWorkAwaitedAtOpen(liveChat().getSnapshot().messages),
+    [liveChat],
   );
   const {
     error: runtimeError,
@@ -587,7 +589,12 @@ export const useChatSession = ({
     [messages, openCreateDocumentDraft],
   );
   const settlingCreateDocumentDraftIdsRef = useRef(new Set<string>());
-  const addToolResult = chat.addToolResult;
+  const addToolResult = useCallback<ChatRuntime["addToolResult"]>(
+    async (result, options) => {
+      await liveChat().addToolResult(result, options);
+    },
+    [liveChat],
+  );
   useExternalSyncEffect(() => {
     // TanStack can accept a client tool result while the parent stream is
     // active without issuing its continuation after that stream settles.
@@ -609,7 +616,7 @@ export const useChatSession = ({
           const settleResult = await settleCreateDocumentDraftWithRetry({
             isActive: () =>
               isCreateDocumentDraftSettlementActive(
-                chat.getSnapshot().messages,
+                liveChat().getSnapshot().messages,
                 draft.toolCallId,
               ),
             settle: async () => {
@@ -652,9 +659,10 @@ export const useChatSession = ({
               fingerprintKey: "useChatSession:failure",
               scope: { type: "handler", handlerId: exceptionHandlerId },
             });
-            chat.setMessages(
+            const shown = liveChat();
+            shown.setMessages(
               terminalizeUnsettledCreateDocumentDraft(
-                chat.getSnapshot().messages,
+                shown.getSnapshot().messages,
                 draft.toolCallId,
               ),
             );
@@ -667,16 +675,19 @@ export const useChatSession = ({
         "use-chat-session.settle-create-document-draft-with-retry",
       );
     }
-  }, [addToolResult, chat, messages, status, t, exceptionHandlerId]);
-  const setMessages = chat.setMessages;
-  const stop = chat.stop;
+  }, [addToolResult, liveChat, messages, status, t, exceptionHandlerId]);
+  const stop = useCallback(() => {
+    liveChat().stop();
+  }, [liveChat]);
+  const answerLocalRunQuestion = useCallback<
+    ChatRuntime["answerLocalRunQuestion"]
+  >(
+    async (interruptId, answers) =>
+      await liveChat().answerLocalRunQuestion(interruptId, answers),
+    [liveChat],
+  );
+  // Leaving lets go of the runtime this render held, never a later one.
   const leave = chat.leave;
-  // A member's send, queue, steer, edit or retry can run after the render it
-  // began in: the page awaits (the AI's availability, a model being picked,
-  // the draft) before it acts, and a thread read landing meanwhile may
-  // rebuild this idle runtime. Each acts on the runtime the page shows when
-  // it runs, never on the one that render held.
-  const liveChat = useCallback(() => currentChatRuntime(chat), [chat]);
 
   // Load-older paging. `olderCursor` seeds from the thread fetch and advances
   // with each older page. Re-seed whenever a fresh runtime is hydrated — both
@@ -722,7 +733,8 @@ export const useChatSession = ({
 
   const refreshAnswers = useCallback(
     async (messageId: string) => {
-      const runtime = chat;
+      const requestedChat = chat;
+      const runtime = liveChat();
       const [refreshed] = await Promise.all([
         fetchChatMessage({ threadId: threadRef.threadId, messageId }),
         invalidateChatThreadAcrossScopes({
@@ -730,7 +742,7 @@ export const useChatSession = ({
           threadId: threadRef.threadId,
         }),
       ]);
-      if (seededChatRef.current === runtime) {
+      if (seededChatRef.current === requestedChat && liveChat() === runtime) {
         runtime.setMessages(
           runtime
             .getSnapshot()
@@ -744,7 +756,7 @@ export const useChatSession = ({
         );
       }
     },
-    [chat, queryClient, threadRef],
+    [chat, liveChat, queryClient, threadRef],
   );
 
   const loadOlder = useCallback(async () => {
@@ -753,6 +765,7 @@ export const useChatSession = ({
       return;
     }
     const requestedChat = seededChatRef.current;
+    const requestedRuntime = liveChat();
     isLoadingOlderRef.current = true;
     setIsLoadingOlder(true);
     setLoadOlderError(false);
@@ -765,7 +778,10 @@ export const useChatSession = ({
     // (thread switch OR same-thread refetch): the re-seed already reset paging
     // for the new page, so applying this would corrupt its cursor and prepend
     // a stale page (skipping the boundary message).
-    if (seededChatRef.current !== requestedChat) {
+    if (
+      seededChatRef.current !== requestedChat ||
+      liveChat() !== requestedRuntime
+    ) {
       return;
     }
 
@@ -787,7 +803,7 @@ export const useChatSession = ({
     }
 
     const older = result.value;
-    const current = chat.getSnapshot().messages;
+    const current = requestedRuntime.getSnapshot().messages;
     const existingIds = new Set(current.map((message) => message.id));
     // Older pages are historical by definition — they can never contain
     // the live turn — so rewriting their dead running tool-call parts is
@@ -803,7 +819,7 @@ export const useChatSession = ({
         handledToolCallIds: historicalPlaybookSaveToolCallIdsRef.current,
         messages: prepend,
       });
-      setMessages([...prepend, ...current]);
+      requestedRuntime.setMessages([...prepend, ...current]);
     }
     if (older.authorship.type === "shared") {
       const { authors } = older.authorship;
@@ -811,7 +827,7 @@ export const useChatSession = ({
     }
     olderCursorRef.current = older.olderCursor;
     setOlderCursor(older.olderCursor);
-  }, [chat, setMessages, t, threadRef, exceptionHandlerId]);
+  }, [liveChat, t, threadRef, exceptionHandlerId]);
 
   // The chat's queue is the server's: it sends the first message as the
   // member once the turn has ended and nothing holds it. Read for a thread
@@ -2260,7 +2276,7 @@ export const useChatSession = ({
 
       const matterId = destination.matterId;
       const draftMessageId = findReadyCreateDocumentDraftMessageId(
-        chat.getSnapshot().messages,
+        liveChat().getSnapshot().messages,
         toolCallId,
       );
       if (draftMessageId === null) {
@@ -2391,9 +2407,12 @@ export const useChatSession = ({
       }
       const output = createResult.value;
 
-      setMessages(
+      // The runtime the page shows once the document is saved: a thread
+      // read landing during the upload may have rebuilt the one it began on.
+      const shown = liveChat();
+      shown.setMessages(
         replaceReadyCreateDocumentDraftOutput(
-          chat.getSnapshot().messages,
+          shown.getSnapshot().messages,
           toolCallId,
           output,
         ),
@@ -2443,7 +2462,7 @@ export const useChatSession = ({
         );
       }
     },
-    [chat, queryClient, router, setMessages, t, threadRef, exceptionHandlerId],
+    [liveChat, queryClient, router, t, threadRef, exceptionHandlerId],
   );
 
   const handleOpenCreatedDocument = useCallback(
@@ -2684,6 +2703,6 @@ export const useChatSession = ({
     streamdownComponents,
     approvalPendingMessageId,
     localRunQuestion: snapshot.localRunQuestion,
-    answerLocalRunQuestion: chat.answerLocalRunQuestion,
+    answerLocalRunQuestion,
   };
 };

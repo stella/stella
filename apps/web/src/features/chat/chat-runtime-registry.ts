@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
@@ -287,31 +289,65 @@ const chatRuntimeRegistry = new LifecycleRegistry<
   ChatRuntimeRegistryEntry
 >();
 
-/** The registry key each runtime was built under: the surface whose later
- *  runtime takes over once this one is replaced (`currentChatRuntime`). */
-const builtUnderKeys = new WeakMap<ChatRuntime, string>();
+/**
+ * A runtime as a page holds it from the render that acquired it. It carries
+ * only what has to stay on that runtime, never what a member's action does:
+ * - `leave`: the page lets go of the runtime it held (unmount, navigation);
+ * - `takeRouteHandoff`: the send this runtime was started with, taken once
+ *   and settled on it (`settleRouteHandoff`): it streams that send, so it is
+ *   busy and no thread read replaces it before the send is settled;
+ * - `browserGate` and `reportedUnknownActivityTypes`: values the render
+ *   hands to the view.
+ * The page reads what it shows through `useHeldChatSnapshot`, and every
+ * action reaches the runtime through `currentChatRuntime` when it acts. A
+ * thread read can replace an idle runtime while an action awaits, so an
+ * action on the held one would run where the page no longer shows it.
+ */
+export type HeldChatRuntime = Pick<
+  ChatRuntime,
+  "browserGate" | "leave" | "reportedUnknownActivityTypes" | "takeRouteHandoff"
+>;
+
+/** Each runtime the registry built, and the registry key it was built under:
+ *  the surface whose later runtime takes over once it is replaced. */
+const builtRuntimes = new WeakMap<
+  HeldChatRuntime,
+  { key: string; runtime: ChatRuntime }
+>();
+
+const builtRuntimeOf = (held: HeldChatRuntime) =>
+  builtRuntimes.get(held) ??
+  panic("A chat runtime reached the page without the registry building it");
 
 /**
- * The runtime that now stands for `runtime` on the surface it was built
- * for. A member's action can outlive the render it began in: the page
- * waits on the AI's availability, a model being picked or the draft before
- * it sends, and a thread read landing meanwhile rebuilds the idle runtime
+ * The runtime that now stands for `held` on the surface it was built for. A
+ * member's action can outlive the render it began in: the page waits on the
+ * AI's availability, a model being picked, the draft or a write before it
+ * acts, and a thread read landing meanwhile rebuilds the idle runtime
  * (priority 4 in `acquireChatRuntime`). The page then shows the rebuilt
- * runtime, so a turn started on the one it replaced would run where no one
- * sees it, and the registry, which no longer holds that runtime, could
- * never reattach it. A runtime the registry still holds stands for itself.
+ * runtime, so an action on the one it replaced would run where no one sees
+ * it, and the registry, which no longer holds that runtime, could never
+ * reattach it. A runtime the registry still holds stands for itself.
  */
-export const currentChatRuntime = (runtime: ChatRuntime): ChatRuntime => {
+export const currentChatRuntime = (held: HeldChatRuntime): ChatRuntime => {
+  const { key, runtime } = builtRuntimeOf(held);
   for (const entry of chatRuntimeRegistry.values()) {
     if (entry.runtime === runtime) {
       return runtime;
     }
   }
-  const builtUnder = builtUnderKeys.get(runtime);
-  return (
-    (builtUnder === undefined
-      ? undefined
-      : chatRuntimeRegistry.get(builtUnder)?.runtime) ?? runtime
+  return chatRuntimeRegistry.get(key)?.runtime ?? runtime;
+};
+
+/** What the held runtime shows, read for the render that holds it. */
+export const useHeldChatSnapshot = (
+  held: HeldChatRuntime,
+): ReturnType<ChatRuntime["getSnapshot"]> => {
+  const { runtime } = builtRuntimeOf(held);
+  return useSyncExternalStore(
+    runtime.subscribe,
+    runtime.getSnapshot,
+    runtime.getSnapshot,
   );
 };
 
@@ -354,9 +390,12 @@ export const showStoredChatThread = async (
  * server stores it, without the message, which goes back to the composer.
  */
 export const settleRouteHandoff = async (
-  runtime: ChatRuntime,
+  held: HeldChatRuntime,
   { accepted, message }: ChatRouteHandoff,
 ): Promise<{ type: "sent" } | { type: "refused"; error: Error }> => {
+  // The runtime the send was handed to, never a later one (see
+  // `HeldChatRuntime`).
+  const { runtime } = builtRuntimeOf(held);
   const acceptance = await accepted;
   if (acceptance.status === "accepted") {
     return { type: "sent" };
@@ -762,7 +801,7 @@ export const acquireChatRuntime = ({
         }),
     );
   }
-  builtUnderKeys.set(runtime, registryKey);
+  builtRuntimes.set(runtime, { key: registryKey, runtime });
   chatRuntimeRegistry.set(registryKey, {
     runtime,
     seed,
