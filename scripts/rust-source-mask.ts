@@ -190,7 +190,17 @@ const onlyUnderTest = (predicate: CfgPredicate): boolean => {
   return false;
 };
 
-const TEST_ATTRIBUTE = /^\s*(?:tokio\s*::\s*)?test\s*(?:\([^]*\))?\s*$/u;
+const TEST_ATTRIBUTE_PATH = /^\s*(?:tokio\s*::\s*)?test\b/u;
+
+/** `test` or `tokio::test`, bare or with arguments. */
+const isTestAttribute = (content: string) => {
+  const attributePath = TEST_ATTRIBUTE_PATH.exec(content);
+  if (attributePath === null) {
+    return false;
+  }
+  const rest = content.slice(attributePath[0].length).trim();
+  return rest === "" || (rest.startsWith("(") && rest.endsWith(")"));
+};
 
 /**
  * Whether an attribute's content keeps its item out of non-test builds: a
@@ -198,7 +208,7 @@ const TEST_ATTRIBUTE = /^\s*(?:tokio\s*::\s*)?test\s*(?:\([^]*\))?\s*$/u;
  * `cfg(all(test, unix))`; not `cfg(any(test, unix))`).
  */
 const isTestOnlyAttribute = (content: string) => {
-  if (TEST_ATTRIBUTE.test(content)) {
+  if (isTestAttribute(content)) {
     return true;
   }
   const parsed = parseCfgPredicate(content, 0);
