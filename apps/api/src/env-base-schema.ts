@@ -239,7 +239,6 @@ export const envBaseServerSchema = {
   CORPUS_INDEX_Q09_INGEST_TOPOLOGY: v.optional(
     v.picklist(CORPUS_INDEX_INGEST_TOPOLOGIES),
   ),
-  CORPUS_INDEX_S3_BUCKET: v.optional(v.string()),
   // Falls back to S3_BUCKET when unset (dev). Required when corpus
   // storage is on (enforced post-validation).
   LEGAL_CORPUS_S3_BUCKET: v.optional(v.string()),

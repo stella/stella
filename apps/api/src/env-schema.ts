@@ -241,8 +241,6 @@ export const envApiServerSchema = {
   TYPESAFE_MODEL: v.optional(v.string()),
   BEDROCK_API_KEY: v.optional(v.string()),
   MISTRAL_API_KEY: v.optional(v.string()),
-  GOOGLE_AI_API_KEY_EU: v.optional(v.string()),
-  GOOGLE_AI_API_KEY_CH: v.optional(v.string()),
   /**
    * ElevenLabs key for stella AI transcription straight to ElevenLabs
    * (Scribe). Requests ask for zero retention unless
