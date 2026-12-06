@@ -287,14 +287,16 @@ type ChatThreadAuthorshipEntry = Extract<
 
 /**
  * What everyone who reads a shared thread, a view reader included, sees of
- * who wrote each message of a page: the message, its author, and who last
- * rewrote it and when (the people are members of the thread's organization,
+ * who wrote each message of a page: the message, its author, who last
+ * changed its text and when, and who last rewrote it and when (edited or
+ * regenerated; the people are members of the thread's organization,
  * named as its authors are). Every field is decided: a new one fails to
  * compile until it is listed here, as shown or kept back.
  */
 const READER_SHOWN_AUTHORSHIP = [
   "messageId",
   "author",
+  "edit",
   "rewrite",
 ] as const satisfies readonly (keyof ChatThreadAuthorshipEntry)[];
 

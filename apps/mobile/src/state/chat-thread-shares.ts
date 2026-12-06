@@ -9,6 +9,7 @@ import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   CHAT_THREAD_SHARE_TARGETS,
   CHAT_THREAD_SHARING,
+  type ChatMessageEditMark,
   type ChatMessageRewriteMark,
   type ChatThreadAccess,
   type ChatThreadAuthorship,
@@ -56,6 +57,13 @@ const chatMessageRewriteMarkSchema = v.object({
   editedAt: v.string(),
 }) satisfies v.GenericSchema<unknown, ChatMessageRewriteMark>;
 
+/** Who last changed the text of a message of a shared thread, and when. */
+const chatMessageEditMarkSchema = v.object({
+  rewriteId: v.string(),
+  editor: v.nullable(chatThreadPersonSchema),
+  editedAt: v.string(),
+}) satisfies v.GenericSchema<unknown, ChatMessageEditMark>;
+
 /** Who wrote a page of a thread: no one in a private one. */
 export const chatThreadAuthorshipSchema = v.variant("type", [
   v.object({ type: v.literal("private") }),
@@ -66,6 +74,7 @@ export const chatThreadAuthorshipSchema = v.variant("type", [
       v.object({
         messageId: v.string(),
         author: chatThreadPersonSchema,
+        edit: v.nullable(chatMessageEditMarkSchema),
         rewrite: v.nullable(chatMessageRewriteMarkSchema),
       }),
     ),

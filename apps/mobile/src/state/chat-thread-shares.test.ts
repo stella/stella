@@ -96,15 +96,20 @@ describe("how a reader reaches a thread", () => {
       type: "shared",
       owner: OWNER,
       authors: [
-        { messageId: "m1", author: OWNER, rewrite: null },
+        { messageId: "m1", author: OWNER, edit: null, rewrite: null },
         {
           messageId: "m2",
           author: OWNER,
-          rewrite: {
+          edit: {
             rewriteId: "r1",
-            kind: "edit",
             editor: null,
             editedAt: "2026-12-01T09:00:00.000Z",
+          },
+          rewrite: {
+            rewriteId: "r2",
+            kind: "regenerate",
+            editor: OWNER,
+            editedAt: "2026-12-01T09:05:00.000Z",
           },
         },
       ],
@@ -290,7 +295,12 @@ describe("who a shared chat names", () => {
     type: "shared",
     owner: petra,
     authors: [
-      { messageId: "m1", author: { type: "former_member", id: "user-9" } },
+      {
+        messageId: "m1",
+        author: { type: "former_member", id: "user-9" },
+        edit: null,
+        rewrite: null,
+      },
     ],
   });
 
