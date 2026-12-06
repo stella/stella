@@ -43,7 +43,7 @@ export const storedDecisionSharedTextRuleEpoch = (column: SQLWrapper) =>
 
 /** The shared-rule replay and metadata-only passes use the same epoch range. */
 export const CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX = {
-  introducedBy: "20261206045819_shared_text_rule_replay_identity",
+  introducedBy: "20261206052118_shared_text_rule_replay_identity",
   createSql: `CREATE INDEX CONCURRENTLY "case_law_decisions_shared_rule_epoch_idx" ON public."case_law_decisions" USING btree (source_id, ${sharedTextRuleEpochIndexExpression}, id) WHERE redacted_at IS NULL`,
   definitionBody: `ON public.case_law_decisions USING btree (source_id, ${sharedTextRuleEpochIndexExpression}, id) WHERE (redacted_at IS NULL)`,
   isUnique: false,
@@ -55,7 +55,7 @@ export const CASE_LAW_SHARED_TEXT_RULE_EPOCH_INDEX = {
 
 /** Source-scoped retained evidence retry admission and census. */
 export const CASE_LAW_EVIDENCE_RETRY_DUE_INDEX = {
-  introducedBy: "20261206045820_case_law_evidence_retry",
+  introducedBy: "20261206052119_case_law_evidence_retry",
   createSql:
     'CREATE INDEX CONCURRENTLY "case_law_failure_evidence_retry_due_idx" ON public."case_law_ingestion_failure_evidence" USING btree ("source_id", "retry_class", "retry_state", "retry_at" ASC NULLS FIRST, "observation_order")',
   definitionBody:
@@ -69,7 +69,7 @@ export const CASE_LAW_EVIDENCE_RETRY_DUE_INDEX = {
 
 /** A bounded page over only the legacy envelopes still awaiting classification. */
 export const CASE_LAW_LEGACY_REFUSAL_UNCHECKED_INDEX = {
-  introducedBy: "20261206045821_case_law_evidence_record_retry",
+  introducedBy: "20261206052120_case_law_evidence_record_retry",
   createSql: `CREATE INDEX CONCURRENTLY "case_law_legacy_refusal_unchecked_idx" ON public."case_law_ingestion_failure_evidence" USING btree ("source_id", "record_identity", "payload_hash", "error_type") WHERE "legacy_refusal_checked_at" IS NULL AND "refused_text_rule" IS NULL AND "retry_class" = 'unclassified'`,
   definitionBody:
     "ON public.case_law_ingestion_failure_evidence USING btree (source_id, record_identity, payload_hash, error_type) WHERE ((legacy_refusal_checked_at IS NULL) AND (refused_text_rule IS NULL) AND (retry_class = 'unclassified'::text))",
