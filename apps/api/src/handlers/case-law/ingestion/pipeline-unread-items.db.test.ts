@@ -434,8 +434,6 @@ const forbidden = (id: string): UnreadListedItem => ({
 const cycle = async (
   sourceId: SafeId<"caseLawSource">,
   page: Omit<SyncPage, "nextCursor" | "publisherRequest">,
-  maxDecisions?: number,
-  dbSlot?: Parameters<typeof runIngestionPipeline>[0]["dbSlot"],
 ) => {
   czNsAdapter.fetchPage = async () =>
     Result.ok({
@@ -443,7 +441,7 @@ const cycle = async (
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: "page-2",
     });
-  return await runSourceCycle(sourceId, { maxDecisions, dbSlot });
+  return await runSourceCycle(sourceId);
 };
 
 type RunSourceCycleOptions = {
