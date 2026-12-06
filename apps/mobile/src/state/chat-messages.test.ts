@@ -473,9 +473,9 @@ describe("reading a thread", () => {
           type: "shared",
           owner,
           authors: [
-            { messageId: "q1", author: owner },
-            { messageId: "a1", author: owner },
-            { messageId: "q2", author: left },
+            { messageId: "q1", author: owner, rewrite: null },
+            { messageId: "a1", author: owner, rewrite: null },
+            { messageId: "q2", author: left, rewrite: null },
           ],
         },
       });

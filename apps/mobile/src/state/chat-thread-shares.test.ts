@@ -87,7 +87,19 @@ describe("how a reader reaches a thread", () => {
     const authorship: ChatThreadAuthorship = {
       type: "shared",
       owner: OWNER,
-      authors: [{ messageId: "m1", author: OWNER }],
+      authors: [
+        { messageId: "m1", author: OWNER, rewrite: null },
+        {
+          messageId: "m2",
+          author: OWNER,
+          rewrite: {
+            rewriteId: "r1",
+            kind: "edit",
+            editor: null,
+            editedAt: "2026-12-01T09:00:00.000Z",
+          },
+        },
+      ],
     };
     expect(v.parse(chatThreadAuthorshipSchema, authorship)).toEqual(authorship);
   });
