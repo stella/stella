@@ -45,6 +45,7 @@ import {
   SelectionAIActions,
   SelectionCopyMenu,
 } from "@/components/selection-toolbar-actions";
+import type { SelectionExplainMenu } from "@/components/selection-toolbar-actions";
 import {
   MarkColorSwatches,
   MarkStyleButtons,
@@ -72,7 +73,8 @@ type AnnotationToolbarProps = {
    * no notes margin, where the bar offers no comment at all rather than an
    * affordance that leads nowhere. */
   onCompose?: ((spans: SelectionAnchor[]) => void) | undefined;
-  explainLanguagePicker?: ReactNode;
+  /** A choice Explain takes before asking (the answer's language). */
+  explainMenu?: SelectionExplainMenu | undefined;
   onExplain?: ((spans: SelectionAnchor[]) => void) | undefined;
   /** Why Explain cannot take these spans, or `undefined` when it can. */
   explainRefusal?:
@@ -137,7 +139,7 @@ export const AnnotationToolbar = ({
   onClearActive,
   onCompose,
   onExplain,
-  explainLanguagePicker,
+  explainMenu,
   explainRefusal,
   onSelectedSpansChange,
   scrollContainerRef,
@@ -713,7 +715,7 @@ export const AnnotationToolbar = ({
         {mode === "authenticated" && spans.length > 0 && (
           <SelectionAIActions
             explainRefusal={explainRefusal?.(spans)}
-            explainLanguagePicker={explainLanguagePicker}
+            explainMenu={explainMenu}
             onAsk={() => {
               askAboutPassage(spans, selected.locator);
               clearSelection();

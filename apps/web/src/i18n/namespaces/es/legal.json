@@ -1419,6 +1419,8 @@
     "viewOnGithub": "Ver en GitHub"
   },
   "readerAnswers": {
+    "answerIn": "Responder en",
+    "answerInLanguage": "Idioma de respuesta: {language}",
     "answerLanguage": "Idioma de respuesta",
     "budgetError": "Se ha agotado el presupuesto para respuestas.",
     "documentLanguage": "Idioma del documento ({language})",

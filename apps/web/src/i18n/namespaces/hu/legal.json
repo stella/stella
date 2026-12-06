@@ -1419,6 +1419,8 @@
     "viewOnGithub": "Megtekintés GitHubon"
   },
   "readerAnswers": {
+    "answerIn": "Válasz ezen a nyelven",
+    "answerInLanguage": "Válasz nyelve: {language}",
     "answerLanguage": "Válasz nyelve",
     "budgetError": "A válaszokra szánt keret kimerült.",
     "documentLanguage": "Dokumentum nyelve ({language})",

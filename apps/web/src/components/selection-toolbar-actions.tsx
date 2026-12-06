@@ -14,6 +14,7 @@ import {
 } from "@stll/ui/icons";
 import { OVERLAY_LAYER_CLASS_NAMES } from "@stll/ui/overlay-layer";
 import { MenuPreviewLayout, PreviewPane } from "@stll/ui/preview-pane";
+import { SplitButton } from "@stll/ui/split-button";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -175,20 +176,60 @@ export const SelectionCopyMenu = ({
   );
 };
 
+/**
+ * A choice Explain's answer depends on (the language it is written in),
+ * made before asking: it opens from Explain's own chevron, so the bar names
+ * actions only.
+ */
+export type SelectionExplainMenu = {
+  disabled: boolean;
+  /** Names the chevron: what the menu chooses. */
+  label: string;
+  /** The `MenuPopup` the chevron opens. */
+  popup: ReactNode;
+};
+
 type SelectionAIActionsProps = {
   onAsk: () => void;
-  /** Absent where the surface has no explanation to offer. */
-  explainLanguagePicker?: ReactNode;
   onExplain?: (() => void) | undefined;
+  /** Absent where Explain takes no choice before asking. */
+  explainMenu?: SelectionExplainMenu | undefined;
   /** Why Explain cannot take this selection, or `undefined` when it can. */
   explainRefusal?: string | undefined;
+};
+
+const ExplainSplitButton = ({
+  disabledReason,
+  menu,
+  onExplain,
+}: {
+  disabledReason?: string | undefined;
+  menu: SelectionExplainMenu;
+  onExplain: () => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <SplitButton
+      menu={menu.popup}
+      menuDisabled={menu.disabled}
+      menuLabel={menu.label}
+      onPrimaryClick={onExplain}
+      primaryContent="text"
+      primaryDisabledReason={disabledReason}
+      primaryLabel={t("readerAnswers.explain")}
+      size="sm"
+    >
+      <SparklesIcon className="size-3.5" />
+      {t("readerAnswers.explain")}
+    </SplitButton>
+  );
 };
 
 /** Ask AI and Explain over selected words, behind the AI capability. */
 export const SelectionAIActions = ({
   onAsk,
   onExplain,
-  explainLanguagePicker,
+  explainMenu,
   explainRefusal,
 }: SelectionAIActionsProps) => {
   const t = useTranslations();
@@ -211,33 +252,47 @@ export const SelectionAIActions = ({
           </Button>
         )}
       </CapabilityAction>
-      {onExplain !== undefined && explainLanguagePicker}
       {onExplain !== undefined &&
         (explainRefusal === undefined ? (
           <CapabilityAction action={{ capability: "ai" }} surface="control">
-            {(capabilityProps) => (
+            {(capabilityProps) =>
+              // Without the AI capability Explain only explains why, so its
+              // menu has nothing to choose for.
+              explainMenu === undefined ||
+              capabilityProps["aria-disabled"] === true ? (
+                <Button
+                  onClick={onExplain}
+                  size="sm"
+                  variant="ghost"
+                  {...capabilityProps}
+                >
+                  <SparklesIcon className="size-3.5" />
+                  {t("readerAnswers.explain")}
+                </Button>
+              ) : (
+                <ExplainSplitButton menu={explainMenu} onExplain={onExplain} />
+              )
+            }
+          </CapabilityAction>
+        ) : (
+          <>
+            {explainMenu === undefined ? (
               <Button
-                onClick={onExplain}
+                disabled
+                disabledReason={explainRefusal}
                 size="sm"
                 variant="ghost"
-                {...capabilityProps}
               >
                 <SparklesIcon className="size-3.5" />
                 {t("readerAnswers.explain")}
               </Button>
+            ) : (
+              <ExplainSplitButton
+                disabledReason={explainRefusal}
+                menu={explainMenu}
+                onExplain={onExplain}
+              />
             )}
-          </CapabilityAction>
-        ) : (
-          <>
-            <Button
-              disabled
-              disabledReason={explainRefusal}
-              size="sm"
-              variant="ghost"
-            >
-              <SparklesIcon className="size-3.5" />
-              {t("readerAnswers.explain")}
-            </Button>
             <span className="text-muted-foreground px-2 text-xs">
               {explainRefusal}
             </span>
