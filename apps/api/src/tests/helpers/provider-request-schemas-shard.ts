@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
+import path from "node:path";
 import * as v from "valibot";
 
 import {
@@ -16,7 +17,7 @@ import {
   MCP_CHAT_TOOL_POLICY_KINDS,
 } from "@stll/api-contract";
 import type { ChatToolPolicyKind } from "@stll/api-contract";
-import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -50,6 +51,7 @@ import {
 } from "@/api/tests/helpers/chat-approval-harness";
 import { composerAttachmentPart } from "@/api/tests/helpers/chat-attachment-parts";
 import { createChatHarnessProfile } from "@/api/tests/helpers/chat-harness-profile";
+import type { ChatHarnessProfile } from "@/api/tests/helpers/chat-harness-profile";
 import { CHAT_ORACLE } from "@/api/tests/helpers/chat-oracles";
 import type { OracleViolation } from "@/api/tests/helpers/chat-oracles";
 import { createPromptPrefixLedger } from "@/api/tests/helpers/chat-prompt-prefix";
@@ -91,6 +93,10 @@ import {
 } from "@/api/tests/helpers/provider-request-schema";
 import type { ProviderRequestSchemaId } from "@/api/tests/helpers/provider-request-schema";
 import {
+  ownsProviderIndex,
+  PROVIDER_REQUEST_SCHEMA_SHARD_COUNT,
+} from "@/api/tests/helpers/provider-request-schema-shards";
+import {
   cassetteFor,
   loadProviderWireCassettes,
 } from "@/api/tests/helpers/provider-wire-cassette";
@@ -119,8 +125,6 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import { withQueryLogger } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
-
-const testState = createTestState({ file: import.meta.path, config: env });
 
 // Every chat request the send path sends a provider, held to what the
 // provider accepts. A conversation goes through the real send handler and
@@ -166,6 +170,13 @@ const testState = createTestState({ file: import.meta.path, config: env });
 // What is not: model behaviour (every answer is a recorded or written one,
 // reused for the other model of a provider), and what a provider refuses
 // that its published schema and documentation do not state.
+//
+// The suite runs as `PROVIDER_REQUEST_SCHEMA_SHARD_COUNT` test files, each a
+// process of its own (`provider-request-schema-shards.ts`): a shard owns some
+// target providers and runs every conversation that continues on them, with
+// their per-provider checks, so the shards together run each conversation
+// once. A shard's conversations reach every covered part and tool kind on
+// their own, which holds the whole run to the coverage records as well.
 
 const cassettes = loadProviderWireCassettes();
 
@@ -387,9 +398,7 @@ const webSources = {
   },
 } as const;
 
-const profile = createChatHarnessProfile(
-  "provider-request-schemas.integration.test.ts",
-);
+let profile: ChatHarnessProfile;
 
 let testDb: TestDatabase;
 let ids: TestIds;
@@ -399,58 +408,6 @@ let replay: ProviderWireReplay;
 let fakeS3: FakeS3;
 
 const seededThreadIds: SafeId<"chatThread">[] = [];
-
-registerProviderWireReplay({
-  onInstall: (active) => {
-    replay = active;
-  },
-  options: () => ({
-    passThroughOrigins: [fakeS3.endpoint],
-    profile,
-  }),
-});
-
-testState.beforeAll(
-  async () =>
-    await profile.measure("fixture", async () => {
-      const fixture = await getRlsFixture();
-      testDb = withQueryLogger(fixture.testDb, profile.logger);
-      ids = fixture.ids;
-      scopedDb = asTestRaw<ScopedDb>(
-        createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
-      );
-      safeDb = toSafeDbMock(scopedDb);
-
-      testState.setConfig("USE_MOCK_AI", false);
-
-      testState.setEnv(
-        "AWS_ENDPOINT_URL_BEDROCK_RUNTIME",
-        "https://bedrock-runtime.us-east-1.amazonaws.com.cassette.invalid",
-      );
-      fakeS3 = startFakeS3();
-    }),
-);
-
-afterAll(async () => {
-  try {
-    await profile.measure("close", async () => {
-      fakeS3.stop();
-
-      if (seededThreadIds.length > 0) {
-        // Uploaded attachments belong to their thread.
-        await testDb
-          .delete(userFiles)
-          .where(inArray(userFiles.threadId, seededThreadIds));
-        await testDb
-          .delete(chatThreads)
-          .where(inArray(chatThreads.id, seededThreadIds));
-      }
-      await releaseRlsFixture();
-    });
-  } finally {
-    profile.report();
-  }
-});
 
 /** The organization whose chat model is `endpoint`'s, with the provider's
  *  other model answering side calls (the thread title). */
@@ -986,392 +943,483 @@ const checkImageRefusal = async ({
   }
 };
 
-// The catalog's image capability decides: an unsupported entry refuses before
-// dispatch, and a model the catalog does not list is sent and logged. Offered
-// models and unlisted choices both go through the real send path and adapter.
-describe("image input at the provider request boundary", () => {
-  for (const provider of TANSTACK_AI_PROVIDERS) {
-    const models: readonly string[] = BYOK_MODEL_OPTIONS[provider];
-    const capable = models.find(
-      (modelId) =>
-        getModelImageInputCapability({ modelId, provider }) === "supported",
-    );
-    if (capable === undefined) {
-      panic(`The ${provider} image matrix needs an image-capable model`);
-    }
-    for (const imageModel of [
-      { status: "supported", modelId: capable },
-      { status: "unlisted", modelId: "stella-cassette-unknown-vision-model" },
-    ] as const) {
-      test(
-        `${provider}/${imageModel.status}: image input sends a valid request`,
-        async () => await checkImageRequest({ provider, ...imageModel }),
-        propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
-      );
-    }
+/** Free-form user text, as a turn's property samples it. */
+const userText = fc
+  .string({ minLength: 1, maxLength: 400, unit: "grapheme" })
+  .filter((text) => text.trim() !== "");
 
-    for (const modelId of models.filter(
-      (candidate) =>
-        getModelImageInputCapability({ modelId: candidate, provider }) ===
-        "unsupported",
-    )) {
-      test(
-        `${provider}/${modelId}: a model without image input refuses before any provider request`,
-        async () => await checkImageRefusal({ provider, modelId }),
-        propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
-      );
-    }
+/**
+ * Registers shard `shard` of the suite in the test file `file`: the
+ * conversations that continue on the target providers it owns, with their
+ * per-provider checks, and (in shard 0) the checks that run no
+ * conversation. The shard's test file runs the free-form text property for
+ * each provider it returns: a property's id and pinned seeds belong to the
+ * test file that calls `assertProperty`.
+ */
+export const registerProviderRequestSchemaShard = ({
+  file,
+  shard,
+}: {
+  file: string;
+  shard: number;
+}) => {
+  if (
+    !Number.isSafeInteger(shard) ||
+    shard < 0 ||
+    shard >= PROVIDER_REQUEST_SCHEMA_SHARD_COUNT
+  ) {
+    panic(`No provider request schema shard ${String(shard)}`);
   }
-
-  test(
-    "Bedrock re-encodes an image above its provider cap before sending",
-    async () => {
-      const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
-      seededThreadIds.push(threadId);
-      const session = await openSession({
-        caching: "off",
-        endpoint: { provider: "bedrock", slot: "recorded" },
-        threadId,
-        tools: "default",
-      });
-      try {
-        replay.serve(session.answer);
-        const original = Buffer.from(
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
-          "base64",
-        );
-        // Trailing padding retains decodable pixels while making the encoded
-        // image exceed Bedrock's cap within the upload limit.
-        const oversized = Buffer.alloc(BEDROCK_IMAGE_MAX_BYTES + 1);
-        original.copy(oversized);
-        expect(oversized.byteLength).toBeGreaterThan(BEDROCK_IMAGE_MAX_BYTES);
-        expect(oversized.byteLength).toBeLessThan(10 * 1024 * 1024);
-        await session.client.sendUserContent(Bun.randomUUIDv7(), [
-          { type: "text", content: "Read this image." },
-          {
-            type: "image",
-            source: {
-              type: "url",
-              value: toDataUrl(oversized, "image/png"),
-              mimeType: "image/png",
-            },
-            metadata: { filename: "oversized.png" },
-          },
-        ]);
-        await session.harness.expectSoundWebClient({
-          client: session.client,
-          threadId,
-          view: "buffered",
-        });
-        const requests = chatRequestsOf(session.seam.sentRequests());
-        expect(requests.length).toBeGreaterThan(0);
-        expect(requests.flatMap(findProviderRuleViolations)).toEqual([]);
-        const images: Record<string, unknown>[] = [];
-        const visit = (value: unknown): void => {
-          if (isUnknownArray(value)) {
-            for (const item of value) {
-              visit(item);
-            }
-            return;
-          }
-          if (!isRecord(value)) {
-            return;
-          }
-          const image = value["image"];
-          if (isRecord(image)) {
-            images.push(image);
-          }
-          for (const item of Object.values(value)) {
-            visit(item);
-          }
-        };
-        for (const request of requests) {
-          visit(parsedBody(request));
-        }
-        expect(images.length).toBeGreaterThan(0);
-        for (const image of images) {
-          expect(image["format"]).toBe("webp");
-          const source = image["source"];
-          if (!isRecord(source) || typeof source["bytes"] !== "string") {
-            panic("A Bedrock image request must hold base64 image bytes");
-          }
-          const encoded = Buffer.from(source["bytes"], "base64");
-          expect(encoded.byteLength).toBeLessThanOrEqual(
-            BEDROCK_IMAGE_MAX_BYTES,
-          );
-          expect(await new Bun.Image(encoded).metadata()).toMatchObject({
-            width: 1,
-            height: 1,
-          });
-        }
-      } finally {
-        await session.close();
-      }
-    },
-    propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
+  const testState = createTestState({ file, config: env });
+  profile = createChatHarnessProfile(path.basename(file));
+  const ownedProviders = TANSTACK_AI_PROVIDERS.filter((_, providerIndex) =>
+    ownsProviderIndex(shard, providerIndex),
   );
-});
-
-describe(`chat requests: ${String(combinations.included.length)} combinations the product can produce (${String(combinations.total - combinations.included.length)} excluded by a production predicate); ${runPlan.mode}: ${String(selectedCombinations.length)} run`, () => {
-  test("every combination is producible or excluded by a named predicate", () => {
-    expect(
-      [...combinations.excluded.keys()].filter((name) => name === ""),
-    ).toEqual([]);
-    expect(
-      combinations.included.length +
-        [...combinations.excluded.values()].reduce(
-          (sum, count) => sum + count,
-          0,
-        ),
-    ).toBe(combinations.total);
-  });
-
-  test("every coverage entry states how it is covered", () => {
-    expect(
-      [REQUEST_OPTION_COVERAGE, PART_KIND_COVERAGE, TOOL_KIND_COVERAGE].flatMap(
-        (record) =>
-          Object.entries(record).filter(
-            ([, coverage]) => Object.values(coverage).join("").trim() === "",
-          ),
-      ),
-    ).toEqual([]);
-  });
-
-  test("every value no conversation can send is one the production tables never send", () => {
-    // Parts: exactly the kinds the part policy keeps off the provider.
-    expect(
-      Object.entries(PART_KIND_COVERAGE)
-        .filter(([, coverage]) => "neverSent" in coverage)
-        .map(([kind]) => kind)
-        .toSorted(),
-    ).toEqual(
-      Object.keys(PART_KIND_COVERAGE)
-        .filter(
-          (kind) =>
-            !isProviderVisibleChatPart(asTestRaw<ChatPart>({ type: kind })),
-        )
-        .toSorted(),
-    );
-    // Tools: exactly the kinds no tool table gives any tool.
-    const tabled = new Set<string>([
-      ...Object.values(BUILT_IN_CHAT_TOOL_POLICY_KINDS),
-      ...Object.values(MCP_CHAT_TOOL_POLICY_KINDS),
-      "external",
-    ]);
-    expect(
-      Object.entries(TOOL_KIND_COVERAGE)
-        .filter(([, coverage]) => "neverSent" in coverage)
-        .map(([kind]) => kind),
-    ).toEqual(
-      Object.keys(TOOL_KIND_COVERAGE).filter((kind) => !tabled.has(kind)),
-    );
-  });
-
-  for (const combination of selectedCombinations) {
-    const key = combinationKey(combination);
-    const known = knownFindingOf(combination);
-    const check = async () => {
-      const conversation = await conversationOf(combination);
-      // The thread holds what the combination says it does.
-      const { partKinds } = conversation;
-      expect({
-        attachment: [...partKinds].filter(
-          (kind) => kind === "image" || kind === "document",
-        ),
-        compacted: conversation.compacted,
-        // The fallback's request went to the organization's reasoning
-        // model.
-        fallback: conversation.targetRequests.some(
-          ({ exchange, model }) =>
-            exchange === "side" &&
-            model ===
-              reasoningModelOf(
-                combination.target.provider,
-                modelOf(cassettes, combination.target),
-              ),
-        ),
-        reasoning: partKinds.has("thinking"),
-        structuredOutput: partKinds.has("structured-output"),
-      }).toEqual({
-        attachment: [ATTACHMENT_PART_KIND[combination.attachment]].filter(
-          (kind) => kind !== undefined,
-        ),
-        compacted: combination.compaction === "compacted",
-        fallback: combination.attempt === "fallback",
-        reasoning: combination.history === "reasoning",
-        structuredOutput: combination.stored === "structured-output",
-      });
-      expect(await findingsOf(combination)).toEqual([]);
-    };
-    if (known === undefined) {
-      test(
-        `${key}: every request holds to the provider's rules`,
-        check,
-        propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
-      );
-    } else {
-      test.failing(
-        `${key}: known finding: ${known}`,
-        check,
-        propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
-      );
-    }
+  if (ownedProviders.length === 0) {
+    panic(`Provider request schema shard ${String(shard)} owns no provider`);
   }
-
-  // A shard of the nightly run holds only some kinds; the all-pairs run
-  // holds every one.
-  test.skipIf(runPlan.mode !== "all-pairs")(
-    "the conversations reach exactly the part and tool kinds the coverage records call covered",
-    async () => {
-      const partKinds = new Set<string>();
-      const toolKinds = new Set<string>();
-      for (const combination of selectedCombinations) {
-        if (knownFindingOf(combination) !== undefined) {
-          continue;
-        }
-        const conversation = await conversationOf(combination);
-        for (const kind of conversation.partKinds) {
-          partKinds.add(kind);
-        }
-        for (const request of chatRequestsOf(conversation.targetRequests)) {
-          for (const name of declaredToolNamesOf(
-            WIRE_PROMPT_SECTIONS[combination.target.provider](
-              parsedBody(request),
-            ).tools,
-          )) {
-            const kind = declaredToolKindOf(name);
-            if (kind !== undefined) {
-              toolKinds.add(kind);
-            }
-          }
-        }
-      }
-      expect([...partKinds].toSorted()).toEqual(
-        coveredKeys(PART_KIND_COVERAGE),
-      );
-      expect([...toolKinds].toSorted()).toEqual(
-        coveredKeys(TOOL_KIND_COVERAGE),
-      );
-    },
-    propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
+  const owns = (provider: TanStackAIProvider) =>
+    ownedProviders.includes(provider);
+  const shardCombinations = selectedCombinations.filter(({ target }) =>
+    owns(target.provider),
   );
 
-  for (const provider of TANSTACK_AI_PROVIDERS) {
-    const baseline = baselineOf(provider);
+  registerProviderWireReplay({
+    onInstall: (active) => {
+      replay = active;
+    },
+    options: () => ({
+      passThroughOrigins: [fakeS3.endpoint],
+      profile,
+    }),
+  });
 
-    test(
-      `${provider}: the conversation reaches its chat endpoint on every turn, and every accepted deviation is still sent`,
-      async () => {
-        const { sent } = await conversationOf(baseline);
-        // The first turn, the continuation after the tool result, and the
-        // later turn each reached the provider's chat endpoint.
-        expect(chatRequestsOf(sent).map(requestSchemaIdOf)).toEqual(
-          Array.from({ length: 3 }, () => PROVIDER_CHAT_SCHEMA[provider]),
+  testState.beforeAll(
+    async () =>
+      await profile.measure("fixture", async () => {
+        const fixture = await getRlsFixture();
+        testDb = withQueryLogger(fixture.testDb, profile.logger);
+        ids = fixture.ids;
+        scopedDb = asTestRaw<ScopedDb>(
+          createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
         );
-        const raw = unique(
-          sent.flatMap((request) => findRequestSchemaViolations(request)),
-        );
-        expect(
-          ACCEPTED_BEYOND_SCHEMA.filter(
-            ({ schema, violation }) =>
-              schema === PROVIDER_CHAT_SCHEMA[provider] &&
-              !raw.includes(violation),
-          ),
-        ).toEqual([]);
-      },
-      propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
-    );
+        safeDb = toSafeDbMock(scopedDb);
 
-    describe(provider, () => {
+        testState.setConfig("USE_MOCK_AI", false);
+
+        testState.setEnv(
+          "AWS_ENDPOINT_URL_BEDROCK_RUNTIME",
+          "https://bedrock-runtime.us-east-1.amazonaws.com.cassette.invalid",
+        );
+        fakeS3 = startFakeS3();
+      }),
+  );
+
+  afterAll(async () => {
+    try {
+      await profile.measure("close", async () => {
+        fakeS3.stop();
+
+        if (seededThreadIds.length > 0) {
+          // Uploaded attachments belong to their thread.
+          await testDb
+            .delete(userFiles)
+            .where(inArray(userFiles.threadId, seededThreadIds));
+          await testDb
+            .delete(chatThreads)
+            .where(inArray(chatThreads.id, seededThreadIds));
+        }
+        await releaseRlsFixture();
+      });
+    } finally {
+      profile.report();
+    }
+  });
+
+  // The catalog's image capability decides: an unsupported entry refuses before
+  // dispatch, and a model the catalog does not list is sent and logged. Offered
+  // models and unlisted choices both go through the real send path and adapter.
+  describe("image input at the provider request boundary", () => {
+    for (const provider of ownedProviders) {
+      const models: readonly string[] = BYOK_MODEL_OPTIONS[provider];
+      const capable = models.find(
+        (modelId) =>
+          getModelImageInputCapability({ modelId, provider }) === "supported",
+      );
+      if (capable === undefined) {
+        panic(`The ${provider} image matrix needs an image-capable model`);
+      }
+      for (const imageModel of [
+        { status: "supported", modelId: capable },
+        { status: "unlisted", modelId: "stella-cassette-unknown-vision-model" },
+      ] as const) {
+        test(
+          `${provider}/${imageModel.status}: image input sends a valid request`,
+          async () => await checkImageRequest({ provider, ...imageModel }),
+          propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
+        );
+      }
+
+      for (const modelId of models.filter(
+        (candidate) =>
+          getModelImageInputCapability({ modelId: candidate, provider }) ===
+          "unsupported",
+      )) {
+        test(
+          `${provider}/${modelId}: a model without image input refuses before any provider request`,
+          async () => await checkImageRefusal({ provider, modelId }),
+          propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
+        );
+      }
+    }
+
+    if (owns("bedrock")) {
       test(
-        "a turn with any user text holds to the provider's rules",
+        "Bedrock re-encodes an image above its provider cap before sending",
         async () => {
-          await assertProperty(
-            "a turn with any user text holds to the provider's rules",
-            fc.asyncProperty(
-              fc
-                .string({ minLength: 1, maxLength: 400, unit: "grapheme" })
-                .filter((text) => text.trim() !== ""),
-              async (text) => {
-                expect(
-                  await turnViolations({ provider, slot: "recorded" }, text),
-                ).toEqual([]);
+          const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+          seededThreadIds.push(threadId);
+          const session = await openSession({
+            caching: "off",
+            endpoint: { provider: "bedrock", slot: "recorded" },
+            threadId,
+            tools: "default",
+          });
+          try {
+            replay.serve(session.answer);
+            const original = Buffer.from(
+              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+              "base64",
+            );
+            // Trailing padding retains decodable pixels while making the encoded
+            // image exceed Bedrock's cap within the upload limit.
+            const oversized = Buffer.alloc(BEDROCK_IMAGE_MAX_BYTES + 1);
+            original.copy(oversized);
+            expect(oversized.byteLength).toBeGreaterThan(
+              BEDROCK_IMAGE_MAX_BYTES,
+            );
+            expect(oversized.byteLength).toBeLessThan(10 * 1024 * 1024);
+            await session.client.sendUserContent(Bun.randomUUIDv7(), [
+              { type: "text", content: "Read this image." },
+              {
+                type: "image",
+                source: {
+                  type: "url",
+                  value: toDataUrl(oversized, "image/png"),
+                  mimeType: "image/png",
+                },
+                metadata: { filename: "oversized.png" },
               },
-            ),
-            { numRuns: 2 },
-          );
+            ]);
+            await session.harness.expectSoundWebClient({
+              client: session.client,
+              threadId,
+              view: "buffered",
+            });
+            const requests = chatRequestsOf(session.seam.sentRequests());
+            expect(requests.length).toBeGreaterThan(0);
+            expect(requests.flatMap(findProviderRuleViolations)).toEqual([]);
+            const images: Record<string, unknown>[] = [];
+            const visit = (value: unknown): void => {
+              if (isUnknownArray(value)) {
+                for (const item of value) {
+                  visit(item);
+                }
+                return;
+              }
+              if (!isRecord(value)) {
+                return;
+              }
+              const image = value["image"];
+              if (isRecord(image)) {
+                images.push(image);
+              }
+              for (const item of Object.values(value)) {
+                visit(item);
+              }
+            };
+            for (const request of requests) {
+              visit(parsedBody(request));
+            }
+            expect(images.length).toBeGreaterThan(0);
+            for (const image of images) {
+              expect(image["format"]).toBe("webp");
+              const source = image["source"];
+              if (!isRecord(source) || typeof source["bytes"] !== "string") {
+                panic("A Bedrock image request must hold base64 image bytes");
+              }
+              const encoded = Buffer.from(source["bytes"], "base64");
+              expect(encoded.byteLength).toBeLessThanOrEqual(
+                BEDROCK_IMAGE_MAX_BYTES,
+              );
+              expect(await new Bun.Image(encoded).metadata()).toMatchObject({
+                width: 1,
+                height: 1,
+              });
+            }
+          } finally {
+            await session.close();
+          }
         },
         propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
       );
-    });
-  }
-
-  // Each provider that signs its reasoning gets it back on the same model:
-  // the pinned continuation sends the signed reasoning in every mode.
-  for (const provider of TANSTACK_AI_PROVIDERS) {
-    const replayPaths = REASONING_REPLAY_PATHS[provider];
-    if (replayPaths === undefined) {
-      continue;
     }
-    test(
-      `${provider}: continuing its own reasoning sends the signed reasoning back`,
-      async () => {
-        const { targetRequests } = await conversationOf(
-          reasoningContinuationOf(provider),
-        );
-        const paths = new Set(
-          targetRequests.flatMap((request) => [
-            ...requestPathsOf(
-              parsedBody(request),
-              OPAQUE_REQUEST_PATHS[provider],
-            ),
-          ]),
-        );
-        expect(replayPaths.filter((entry) => !paths.has(entry))).toEqual([]);
-      },
-      propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
-    );
-  }
+  });
 
-  // The inventory is the paths the pull-request run (the all-pairs cover and
-  // the pinned conversations) sends, by target provider.
-  if (runPlan.mode === "all-pairs") {
-    for (const provider of TANSTACK_AI_PROVIDERS) {
-      test(
-        `${provider}: the request paths the conversations send are the committed inventory`,
-        async () => {
-          const paths = new Set<string>();
-          for (const combination of selectedCombinations) {
-            if (
-              combination.target.provider !== provider ||
-              knownFindingOf(combination) !== undefined
-            ) {
-              continue;
-            }
-            const { targetRequests } = await conversationOf(combination);
-            for (const request of targetRequests) {
-              for (const entry of requestPathsOf(
+  describe(`chat requests: ${String(combinations.included.length)} combinations the product can produce (${String(combinations.total - combinations.included.length)} excluded by a production predicate); ${runPlan.mode}: ${String(selectedCombinations.length)} run, ${String(shardCombinations.length)} of them in shard ${String(shard)} of ${String(PROVIDER_REQUEST_SCHEMA_SHARD_COUNT)}`, () => {
+    // The checks that run no conversation, once.
+    if (shard === 0) {
+      test("every combination is producible or excluded by a named predicate", () => {
+        expect(
+          [...combinations.excluded.keys()].filter((name) => name === ""),
+        ).toEqual([]);
+        expect(
+          combinations.included.length +
+            [...combinations.excluded.values()].reduce(
+              (sum, count) => sum + count,
+              0,
+            ),
+        ).toBe(combinations.total);
+      });
+
+      test("every coverage entry states how it is covered", () => {
+        const records: readonly Readonly<Record<string, Coverage>>[] = [
+          REQUEST_OPTION_COVERAGE,
+          PART_KIND_COVERAGE,
+          TOOL_KIND_COVERAGE,
+        ];
+        expect(
+          records.flatMap((record) =>
+            Object.entries(record).filter(
+              ([, coverage]) => Object.values(coverage).join("").trim() === "",
+            ),
+          ),
+        ).toEqual([]);
+      });
+
+      test("every value no conversation can send is one the production tables never send", () => {
+        // Parts: exactly the kinds the part policy keeps off the provider.
+        expect(
+          Object.entries(PART_KIND_COVERAGE)
+            .filter(([, coverage]) => "neverSent" in coverage)
+            .map(([kind]) => kind)
+            .toSorted(),
+        ).toEqual(
+          Object.keys(PART_KIND_COVERAGE)
+            .filter(
+              (kind) =>
+                !isProviderVisibleChatPart(asTestRaw<ChatPart>({ type: kind })),
+            )
+            .toSorted(),
+        );
+        // Tools: exactly the kinds no tool table gives any tool.
+        const tabled = new Set<string>([
+          ...Object.values(BUILT_IN_CHAT_TOOL_POLICY_KINDS),
+          ...Object.values(MCP_CHAT_TOOL_POLICY_KINDS),
+          "external",
+        ]);
+        expect(
+          Object.entries(TOOL_KIND_COVERAGE)
+            .filter(([, coverage]) => "neverSent" in coverage)
+            .map(([kind]) => kind),
+        ).toEqual(
+          Object.keys(TOOL_KIND_COVERAGE).filter((kind) => !tabled.has(kind)),
+        );
+      });
+    }
+
+    for (const combination of shardCombinations) {
+      const key = combinationKey(combination);
+      const known = knownFindingOf(combination);
+      const check = async () => {
+        const conversation = await conversationOf(combination);
+        // The thread holds what the combination says it does.
+        const { partKinds } = conversation;
+        expect({
+          attachment: [...partKinds].filter(
+            (kind) => kind === "image" || kind === "document",
+          ),
+          compacted: conversation.compacted,
+          // The fallback's request went to the organization's reasoning
+          // model.
+          fallback: conversation.targetRequests.some(
+            ({ exchange, model }) =>
+              exchange === "side" &&
+              model ===
+                reasoningModelOf(
+                  combination.target.provider,
+                  modelOf(cassettes, combination.target),
+                ),
+          ),
+          reasoning: partKinds.has("thinking"),
+          structuredOutput: partKinds.has("structured-output"),
+        }).toEqual({
+          attachment: [ATTACHMENT_PART_KIND[combination.attachment]].filter(
+            (kind) => kind !== undefined,
+          ),
+          compacted: combination.compaction === "compacted",
+          fallback: combination.attempt === "fallback",
+          reasoning: combination.history === "reasoning",
+          structuredOutput: combination.stored === "structured-output",
+        });
+        expect(await findingsOf(combination)).toEqual([]);
+      };
+      if (known === undefined) {
+        test(
+          `${key}: every request holds to the provider's rules`,
+          check,
+          propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
+        );
+      } else {
+        test.failing(
+          `${key}: known finding: ${known}`,
+          check,
+          propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
+        );
+      }
+    }
+
+    // A shard of the nightly run holds only some kinds; each shard of the
+    // all-pairs run holds every one.
+    test.skipIf(runPlan.mode !== "all-pairs")(
+      "the conversations reach exactly the part and tool kinds the coverage records call covered",
+      async () => {
+        const partKinds = new Set<string>();
+        const toolKinds = new Set<string>();
+        for (const combination of shardCombinations) {
+          if (knownFindingOf(combination) !== undefined) {
+            continue;
+          }
+          const conversation = await conversationOf(combination);
+          for (const kind of conversation.partKinds) {
+            partKinds.add(kind);
+          }
+          for (const request of chatRequestsOf(conversation.targetRequests)) {
+            for (const name of declaredToolNamesOf(
+              WIRE_PROMPT_SECTIONS[combination.target.provider](
                 parsedBody(request),
-                OPAQUE_REQUEST_PATHS[provider],
-              )) {
-                paths.add(entry);
+              ).tools,
+            )) {
+              const kind = declaredToolKindOf(name);
+              if (kind !== undefined) {
+                toolKinds.add(kind);
               }
             }
           }
-          if (updatingRequestPaths()) {
-            writeRequestPaths(provider, paths);
-            return;
-          }
+        }
+        expect([...partKinds].toSorted()).toEqual(
+          coveredKeys(PART_KIND_COVERAGE),
+        );
+        expect([...toolKinds].toSorted()).toEqual(
+          coveredKeys(TOOL_KIND_COVERAGE),
+        );
+      },
+      propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
+    );
+
+    for (const provider of ownedProviders) {
+      const baseline = baselineOf(provider);
+
+      test(
+        `${provider}: the conversation reaches its chat endpoint on every turn, and every accepted deviation is still sent`,
+        async () => {
+          const { sent } = await conversationOf(baseline);
+          // The first turn, the continuation after the tool result, and the
+          // later turn each reached the provider's chat endpoint.
+          expect(chatRequestsOf(sent).map(requestSchemaIdOf)).toEqual(
+            Array.from({ length: 3 }, () => PROVIDER_CHAT_SCHEMA[provider]),
+          );
+          const raw = unique(
+            sent.flatMap((request) => findRequestSchemaViolations(request)),
+          );
           expect(
-            findRequestPathDrift({
-              inventory: readRequestPathInventory()[provider] ?? [],
-              provider,
-              sent: paths,
-            }),
+            ACCEPTED_BEYOND_SCHEMA.filter(
+              ({ schema, violation }) =>
+                schema === PROVIDER_CHAT_SCHEMA[provider] &&
+                !raw.includes(violation),
+            ),
           ).toEqual([]);
         },
         propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
       );
     }
-  }
-});
+
+    // Each provider that signs its reasoning gets it back on the same model:
+    // the pinned continuation sends the signed reasoning in every mode.
+    for (const provider of ownedProviders) {
+      const replayPaths = REASONING_REPLAY_PATHS[provider];
+      if (replayPaths === undefined) {
+        continue;
+      }
+      test(
+        `${provider}: continuing its own reasoning sends the signed reasoning back`,
+        async () => {
+          const { targetRequests } = await conversationOf(
+            reasoningContinuationOf(provider),
+          );
+          const paths = new Set(
+            targetRequests.flatMap((request) => [
+              ...requestPathsOf(
+                parsedBody(request),
+                OPAQUE_REQUEST_PATHS[provider],
+              ),
+            ]),
+          );
+          expect(replayPaths.filter((entry) => !paths.has(entry))).toEqual([]);
+        },
+        propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
+      );
+    }
+
+    // The inventory is the paths the pull-request run (the all-pairs cover and
+    // the pinned conversations) sends, by target provider.
+    if (runPlan.mode === "all-pairs") {
+      for (const provider of ownedProviders) {
+        test(
+          `${provider}: the request paths the conversations send are the committed inventory`,
+          async () => {
+            const paths = new Set<string>();
+            for (const combination of selectedCombinations) {
+              if (
+                combination.target.provider !== provider ||
+                knownFindingOf(combination) !== undefined
+              ) {
+                continue;
+              }
+              const { targetRequests } = await conversationOf(combination);
+              for (const request of targetRequests) {
+                for (const entry of requestPathsOf(
+                  parsedBody(request),
+                  OPAQUE_REQUEST_PATHS[provider],
+                )) {
+                  paths.add(entry);
+                }
+              }
+            }
+            if (updatingRequestPaths()) {
+              writeRequestPaths(provider, paths);
+              return;
+            }
+            expect(
+              findRequestPathDrift({
+                inventory: readRequestPathInventory()[provider] ?? [],
+                provider,
+                sent: paths,
+              }),
+            ).toEqual([]);
+          },
+          propertyTestTimeout(CONVERSATION_TIMEOUT_MS),
+        );
+      }
+    }
+  });
+
+  return {
+    providers: ownedProviders,
+    conversationTimeoutMs: CONVERSATION_TIMEOUT_MS,
+    /** What a fresh thread's first turn with `text` on `provider` breaks. */
+    turnViolations: async (provider: TanStackAIProvider, text: string) =>
+      await turnViolations({ provider, slot: "recorded" }, text),
+    userText,
+  };
+};
