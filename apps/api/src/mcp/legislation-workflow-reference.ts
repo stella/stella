@@ -107,8 +107,9 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "text's `versionValidFrom`/`versionValidTo`, `versions` (up to " +
       `${LIMITS.legislationVersionsPageSizeDefault} of the work's ` +
       "versions, newest window first), `outline` (its heading " +
-      `anchors, at most ${LIMITS.legislationOutlineHeadingsMax} of them ` +
-      "with `outlineTruncated` when there are more) and the plain `text` " +
+      `anchors, at most ${LIMITS.legislationOutlineHeadingsMax}: past that ` +
+      "it keeps every division heading before any section, and " +
+      "`outlineOmitted` counts the divisions and provisions left out) and the plain `text` " +
       "in windows: pass the returned `nextCursor` back as `cursor` to keep " +
       "reading. `pendingChanges` contains only publisher-stated effects with " +
       "dates after today in the source jurisdiction, plus effects whose " +

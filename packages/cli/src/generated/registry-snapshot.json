@@ -3352,6 +3352,10 @@
                 "additionalProperties": true
               }
             },
+            "outlineOmitted": {
+              "type": ["object", "null"],
+              "additionalProperties": true
+            },
             "outlineTruncated": {
               "type": "boolean"
             },
@@ -3588,6 +3592,22 @@
               "headingPathTruncated": {
                 "examples": [true],
                 "type": "boolean"
+              },
+              "definesTerms": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "description": "Terms this wording defines (dále jen, se rozumí; cs and sk acts), at most 10. scope local: confined to the title or unit its qualifier names. usedIn: other provisions using the term, by their top two headings, at most 12; omitted past 40 (generic), usedInTotal still counts them. First text window only."
+              },
+              "usesTerms": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "description": "Terms this wording uses that the act defines elsewhere, with the anchor of the governing definition, at most 10. First text window only."
               },
               "nextTextCursor": {
                 "type": ["string", "null"]

@@ -24,6 +24,11 @@ export const OWNED_COMPLETION_KINDS = [
   "skills.rewrite-resource",
   "skills.suggest-improvements",
   "chat.table-chart",
+  "chat.span-edit",
+  "clauses.rewrite",
+  "versions.summarize",
+  "templates.suggest-fields",
+  "properties.suggest-prompt",
 ] as const satisfies readonly ActionKind[];
 
 /**

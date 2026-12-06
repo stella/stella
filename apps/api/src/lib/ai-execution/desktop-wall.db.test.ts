@@ -16,6 +16,7 @@ import {
   desktopRunnerServerMessageSchema,
   parseDesktopRunnerFrame,
 } from "@stll/api-contract/desktop-runner";
+import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
@@ -29,6 +30,8 @@ import {
   aiExecutionRecords,
   chatMessages,
   chatThreads,
+  clauses,
+  clauseVersions,
   desktopRunnerCommands,
   desktopRunnerRuns,
   desktopRunners,
@@ -51,15 +54,20 @@ import { generateAdmittedThreadTitle } from "@/api/handlers/chat/generate-thread
 import { createGetSuggestedPrompts } from "@/api/handlers/chat/get-suggested-prompts";
 import { createGetThreadRecap } from "@/api/handlers/chat/get-thread-recap";
 import { createImprovePrompt } from "@/api/handlers/chat/improve-prompt";
+import { createProposeMessageSpanEdit } from "@/api/handlers/chat/messages/revisions/span-edit";
 import { createSuggestThreadTitle } from "@/api/handlers/chat/suggest-thread-title";
 import { createTableChart } from "@/api/handlers/chat/table-chart";
 import { RECAP_PROMPT_VERSION } from "@/api/handlers/chat/thread-recap";
 import type { ChatMessage } from "@/api/handlers/chat/types";
+import { createRewriteClause } from "@/api/handlers/clauses/rewrite";
+import { createClauseVersionSummarize } from "@/api/handlers/clauses/versions/summarize";
+import { createSuggestPrompt } from "@/api/handlers/properties/prompt/suggest";
 import { createGenerateSkillDraft } from "@/api/handlers/skills/drafts/generate";
 import { createDraftSkillFromChat } from "@/api/handlers/skills/from-chat/draft";
 import { createCreateProposalFromComments } from "@/api/handlers/skills/proposals/from-comments/create";
 import { createSuggestSkillImprovements } from "@/api/handlers/skills/proposals/suggest-improvements/create";
 import { createRewriteSkillResource } from "@/api/handlers/skills/resources/rewrite";
+import { createSuggestFields } from "@/api/handlers/templates/fields/suggest";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
@@ -498,6 +506,22 @@ const CLOUD_OBJECTS: readonly unknown[] = [
   { markdown: skillMarkdown("Cloud draft."), resources: [] },
   { markdown: skillMarkdown("Cloud revision."), summary: "Cloud summary." },
   chartDecisions("line"),
+  { replacement: "Cloud replacement." },
+  { paragraphs: [{ index: 0, text: "Cloud clause." }] },
+  { summary: "Cloud version summary." },
+  {
+    suggestions: [
+      {
+        literalText: "Cloud field",
+        fieldPath: "party.name",
+        inputType: null,
+        label: null,
+        hint: null,
+        exampleValue: null,
+        aiPrompt: null,
+      },
+    ],
+  },
 ];
 
 type ProofDeps = CustomerTextDeps & CustomerObjectDeps;
@@ -1014,6 +1038,114 @@ const OWNED_KIND_DRIVERS: Record<
       body: {},
       skillId: await seedSkill(),
     }),
+  "chat.span-edit": async (deps) => {
+    const { threadId, messages } = await seedChatThread();
+    // "5 May" in the seeded answer "Yes, 5 May at 10:00 works."
+    return await driveHandler({
+      actionKind: "chat.span-edit",
+      handler: createProposeMessageSpanEdit({ completionDeps: deps }),
+      input: {
+        params: { threadId, messageId: messages[1].id },
+        body: {
+          baseRevision: 0,
+          start: 5,
+          end: 10,
+          selectedTextHash: sha256Hex("5 May"),
+          instruction: "Write the date in full.",
+        },
+      },
+      read: (answered) => answered["replacement"],
+    });
+  },
+  "clauses.rewrite": async (deps) =>
+    await driveHandler({
+      actionKind: "clauses.rewrite",
+      handler: createRewriteClause(deps),
+      input: {
+        body: {
+          body: [{ text: "The tenant pays the rent monthly." }],
+          instruction: "Make it formal.",
+        },
+      },
+      read: (answered) =>
+        v.parse(v.array(v.object({ text: v.string() })), answered["body"])[0]
+          ?.text,
+    }),
+  "versions.summarize": async (deps) => {
+    // A clause whose current version differs from its first.
+    const clauseId = toSafeId<"clause">(Bun.randomUUIDv7());
+    const versionId = toSafeId<"clauseVersion">(Bun.randomUUIDv7());
+    await testDb.insert(clauses).values({
+      id: clauseId,
+      organizationId: ids.orgA,
+      title: "Rent",
+      body: [{ text: "The tenant pays the rent monthly." }],
+      currentVersion: 2,
+      createdBy: ids.userA1,
+    });
+    await testDb.insert(clauseVersions).values([
+      {
+        id: versionId,
+        organizationId: ids.orgA,
+        clauseId,
+        version: 1,
+        body: [{ text: "The tenant pays the rent monthly." }],
+      },
+      {
+        id: toSafeId<"clauseVersion">(Bun.randomUUIDv7()),
+        organizationId: ids.orgA,
+        clauseId,
+        version: 2,
+        body: [{ text: "The tenant pays the rent quarterly." }],
+      },
+    ]);
+    return await driveHandler({
+      actionKind: "versions.summarize",
+      handler: createClauseVersionSummarize(deps),
+      input: { params: { clauseId, versionId } },
+      read: (answered) => answered["summary"],
+    });
+  },
+  "templates.suggest-fields": async (deps) =>
+    await driveHandler({
+      actionKind: "templates.suggest-fields",
+      handler: createSuggestFields(deps),
+      input: {
+        body: { text: "The tenant Jan Novak pays the rent monthly." },
+      },
+      read: (answered) =>
+        v.parse(
+          v.array(v.object({ literalText: v.string() })),
+          answered["suggestions"],
+        )[0]?.literalText,
+    }),
+  "properties.suggest-prompt": async (deps) => {
+    const workspaceId = ids.wsA1;
+    return await driveHandler({
+      actionKind: "properties.suggest-prompt",
+      handler: createSuggestPrompt(deps),
+      input: {
+        workspaceId,
+        safeDb: asTestRaw<SafeDb>(
+          createSafeDb(testDb, [workspaceId], ids.orgA, ids.userA1),
+        ),
+        scopedDb: asTestRaw<ScopedDb>(
+          createScopedDb(
+            markRlsDatabase(testDb),
+            [workspaceId],
+            ids.orgA,
+            ids.userA1,
+          ),
+        ),
+        body: {
+          name: "Lease end",
+          contentType: "text",
+          instruction: "Ask for the date the lease ends.",
+        },
+      },
+      read: (answered) => answered["prompt"],
+    });
+  },
   "email.summarize": async (deps) =>
     await driveEmailHandler({
       actionKind: "email.summarize",
@@ -1066,6 +1198,25 @@ const OWNED_KIND_ANSWERS: Record<
   "documents.describe": (nonce) =>
     JSON.stringify({ summary: nonce, sections: [], documentTypeKey: null }),
   "time-entries.polish-narrative": (nonce) => nonce,
+  "chat.span-edit": (nonce) => JSON.stringify({ replacement: nonce }),
+  "clauses.rewrite": (nonce) =>
+    JSON.stringify({ paragraphs: [{ index: 0, text: nonce }] }),
+  "versions.summarize": (nonce) => JSON.stringify({ summary: nonce }),
+  "templates.suggest-fields": (nonce) =>
+    JSON.stringify({
+      suggestions: [
+        {
+          literalText: nonce,
+          fieldPath: "party.name",
+          inputType: null,
+          label: null,
+          hint: null,
+          exampleValue: null,
+          aiPrompt: null,
+        },
+      ],
+    }),
+  "properties.suggest-prompt": (nonce) => nonce,
   "skills.rewrite-resource": (nonce) => nonce,
   "skills.generate-draft": (nonce) =>
     JSON.stringify({ markdown: skillMarkdown(nonce), resources: [] }),
@@ -1096,6 +1247,11 @@ const OWNED_KIND_ANSWER_TURNS: Record<
 > = {
   "documents.describe": 2,
   "time-entries.polish-narrative": 1,
+  "chat.span-edit": 2,
+  "clauses.rewrite": 2,
+  "versions.summarize": 2,
+  "templates.suggest-fields": 2,
+  "properties.suggest-prompt": 1,
   "skills.rewrite-resource": 1,
   "skills.generate-draft": 2,
   "skills.draft-from-chat": 2,
