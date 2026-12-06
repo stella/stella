@@ -562,6 +562,7 @@
     "scripts/bundle-startup-sourcemap.test.ts": "Builds its chunk and sourcemap from modules written to a temporary fixture; uses only its static import closure.",
     "scripts/check-mcp-surface-compat.test.ts": "Compares in-memory surface fixtures through the pure comparison; reads no files.",
     "scripts/env-dependency-readers.test.ts": "Builds Cargo.lock files and crate sources in temporary fixtures; uses only its static import closure.",
+    "scripts/env-source-readers.test.ts": "Checks reader and schema sources held in memory; uses only its static import closure.",
     "scripts/oxlint-rule-ids.test.ts": "Exercises plugin aliases and canonicalization with in-memory rule fixtures; does not invoke the filesystem-backed rule catalog.",
     "scripts/query-perf-baseline.test.ts": "Uses only temporary fixtures and its static import closure."
   }

@@ -5,7 +5,10 @@ import path from "node:path";
 
 import {
   crateSourceFailures,
+  findRustEnvHelpers,
   findRustEnvLookups,
+  rustModuleOf,
+  rustTestOnlyFiles,
 } from "./env-dependency-readers";
 
 const reader = {
@@ -177,5 +180,154 @@ describe("Rust lookups outside test-only items", () => {
       type: "names",
       names: ["READ_KEY"],
     });
+  });
+});
+
+describe("Rust environment helpers", () => {
+  test.each([
+    [
+      "a function looking up its &str parameter",
+      "pub fn memory_only(env: &str) -> bool {\n  if std::env::var_os(env).is_some() { return false; }\n  true\n}",
+      ["memory_only"],
+    ],
+    [
+      "a function looking up something else",
+      'fn other(env: &str) -> bool { std::env::var_os("READ_KEY").is_some() && !env.is_empty() }',
+      [],
+    ],
+    [
+      "a test-only helper",
+      "#[cfg(test)]\nfn memory_only(env: &str) -> bool { std::env::var_os(env).is_some() }",
+      [],
+    ],
+    [
+      "a function whose later code looks the parameter up elsewhere",
+      "fn first(env: &str) -> bool { !env.is_empty() }\nfn second(env: &str) -> bool { std::env::var(env).is_ok() }",
+      ["second"],
+    ],
+  ])("finds %s", (_label, text, names) => {
+    expect(findRustEnvHelpers(text)).toEqual({ type: "names", names });
+  });
+
+  const scope = {
+    module: "crate::reader",
+    helpers: new Set([
+      "crate::store::memory_only",
+      "crate::reader::local_only",
+    ]),
+  };
+
+  test.each([
+    [
+      "a key literal by crate path",
+      'fn read() { crate::store::memory_only("READ_KEY"); }',
+      ["READ_KEY"],
+    ],
+    [
+      "a constant split across lines, by a super path",
+      'const NAME: &str =\n  "READ_KEY";\nfn read() { super::store::memory_only(NAME); }',
+      ["READ_KEY"],
+    ],
+    [
+      "a helper of the same module",
+      'fn read() { local_only("READ_KEY"); }',
+      ["READ_KEY"],
+    ],
+    [
+      "a helper imported by name",
+      'use crate::store::memory_only;\nfn read() { memory_only("READ_KEY"); }',
+      ["READ_KEY"],
+    ],
+    [
+      "a helper's module imported in a nested group",
+      'use crate::{\n  other::Thing,\n  store::{self, Key},\n};\nfn read() { store::memory_only("READ_KEY"); }',
+      ["READ_KEY"],
+    ],
+    [
+      "a same-named function of an unrelated module",
+      'fn read() { other::memory_only("READ_KEY"); }',
+      [],
+    ],
+    [
+      "a same-named function of the module, not the helper's",
+      'fn read() { memory_only("READ_KEY"); }',
+      [],
+    ],
+    [
+      "a same-named method",
+      'fn read(store: Store) { store.memory_only("READ_KEY"); }',
+      [],
+    ],
+    [
+      "a constant only a test module declares",
+      '#[cfg(test)]\nmod tests { const NAME: &str = "READ_KEY"; }\nfn read(NAME: &str) { local_only(NAME); }',
+      [],
+    ],
+    [
+      "a constant a closure parameter shadows",
+      'const NAME: &str = "READ_KEY";\nfn read() { names.iter().map(|NAME| local_only(NAME)); }',
+      [],
+    ],
+    [
+      "the helper's own parameter",
+      "pub fn local_only(env: &str) -> bool { std::env::var_os(env).is_some() }",
+      [],
+    ],
+  ])("resolves a helper call with %s", (_label, text, names) => {
+    expect(findRustEnvLookups(text, scope)).toEqual({
+      type: "names",
+      names,
+    });
+  });
+});
+
+describe("Rust modules", () => {
+  test.each([
+    ["apps/desktop/src-tauri/src/lib.rs", "crate"],
+    ["apps/desktop/src-tauri/src/local_store.rs", "crate::local_store"],
+    [
+      "apps/desktop/src-tauri/src/desktop_runner/mod.rs",
+      "crate::desktop_runner",
+    ],
+    [
+      "apps/desktop/src-tauri/crates/signing/src/windows/tests.rs",
+      "crate::windows::tests",
+    ],
+  ])("places %s at %s", (file, module) => {
+    expect(rustModuleOf(file)?.module).toBe(module);
+  });
+
+  test("finds files only test-only module declarations include", () => {
+    const sources = new Map(
+      Object.entries({
+        "src/lib.rs": [
+          "mod store;",
+          "#[cfg(test)]\nmod tests;",
+          "#[cfg(all(test, unix))]\n#[allow(dead_code)]\npub(crate) mod harness;",
+          '#[cfg(test)]\n#[path = "store_tests.rs"]\nmod store_tests;',
+          "#[cfg(any(test, unix))]\nmod shared;",
+          "mod tests_named;",
+        ].join("\n"),
+        "src/store.rs": "#[cfg(test)]\nmod tests;",
+        "src/store/tests.rs": "",
+        "src/store_tests.rs": "",
+        "src/tests.rs": "mod fixtures;",
+        "src/tests/fixtures.rs": "",
+        "src/harness/mod.rs": "",
+        "src/shared.rs": "",
+        "src/tests_named/tests.rs": "",
+        "src/tests_named.rs": "mod tests;",
+      }),
+    );
+    const outcome = rustTestOnlyFiles(sources);
+    expect(
+      outcome.type === "files" ? [...outcome.files].toSorted() : outcome,
+    ).toEqual([
+      "src/harness/mod.rs",
+      "src/store/tests.rs",
+      "src/store_tests.rs",
+      "src/tests.rs",
+      "src/tests/fixtures.rs",
+    ]);
   });
 });

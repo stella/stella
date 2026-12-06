@@ -40,7 +40,6 @@ import {
   type Function as SyntaxFunction,
   type Node,
   parseSource,
-  staticPropertyName,
   walk,
 } from "../packages/scripts/src/syntax-tree.ts";
 import {
@@ -63,10 +62,24 @@ import {
   cratePinFailure,
   DEPENDENCY_ENV_READERS,
   type DependencyEnvReader,
+  findRustEnvHelpers,
   findRustEnvLookups,
   isInside,
+  rustModuleOf,
+  rustTestOnlyFiles,
 } from "./env-dependency-readers";
-import { rustProductionCode } from "./rust-source-mask";
+import {
+  envObjects,
+  helperCallKeys,
+  isCreateEnvCall,
+  keyResolver,
+  lookupsIn,
+  mayNameImport,
+} from "./env-lookup-keys";
+import {
+  checkSourceEnvReaders,
+  SOURCE_ENV_READERS,
+} from "./env-source-readers";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const API_EXAMPLE_PATH = path.join(REPO_ROOT, "apps/api/.env.example");
@@ -846,164 +859,64 @@ export const findEnvUsages = (file: string, text: string): EnvUsage[] => {
   return usages;
 };
 
-const isDeclaredKey = (node: Node, parent: Node | undefined) => {
-  if (parent === undefined) {
-    return false;
-  }
-  if (
-    parent.type === "Property" ||
-    parent.type === "TSPropertySignature" ||
-    parent.type === "PropertyDefinition" ||
-    parent.type === "MethodDefinition"
-  ) {
-    return parent.key === node;
-  }
-  return parent.type === "TSLiteralType";
-};
+const T3_ENV_PACKAGE = "@t3-oss/env-core";
 
-// Rust names a key through `env::var`, `option_env!` or a constant a helper
-// passes on; each spells it as a string literal.
-const RUST_ENV_NAME_LITERAL_PATTERN = /^"([A-Z][A-Z0-9_]*)"$/u;
-
-const findRustEnvNameLiterals = (file: string, text: string) => {
-  const production = rustProductionCode(text);
-  switch (production.type) {
-    case "unparseable":
-      return panic(`cannot parse a test item at ${file}:${production.line}`);
-    case "code":
-      return production.literals.flatMap(({ start, end }) => {
-        const name = RUST_ENV_NAME_LITERAL_PATTERN.exec(
-          text.slice(start, end),
-        )?.[1];
-        return name === undefined ? [] : [name];
-      });
-    default:
-      production satisfies never;
-      return panic("Unknown Rust production code outcome");
-  }
-};
-
-/**
- * Catalog names a source mentions as a read: a property access, a
- * destructured entry, or a string naming the key; in Rust, a string literal
- * outside comments and test items. A schema or type declaring the key, a
- * literal type and a comment do not count.
- */
-export const findEnvNameMentions = (
-  file: string,
-  text: string,
-  names: ReadonlySet<string>,
-): ReadonlySet<string> => {
-  const reads = new Set<string>();
-  if (![...names].some((name) => text.includes(name))) {
-    return reads;
-  }
-  if (!SCRIPT_FILE_PATTERN.test(file)) {
-    const named = file.endsWith(".rs")
-      ? findRustEnvNameLiterals(file, text)
-      : findEnvUsages(file, text).map(({ name }) => name);
-    for (const name of named) {
-      if (names.has(name)) {
-        reads.add(name);
-      }
-    }
-    return reads;
-  }
-  const read = (name: string | null | undefined) => {
-    if (name && names.has(name)) {
-      reads.add(name);
-    }
-  };
-  walk(parseSource(file, text).program, (node, ancestors) => {
-    if (
-      node.type === "MemberExpression" &&
-      !node.computed &&
-      node.property.type === "Identifier"
-    ) {
-      read(node.property.name);
-    } else if (node.type === "ObjectPattern") {
-      for (const property of node.properties) {
-        if (property.type === "Property") {
-          read(staticPropertyName(property));
-        }
-      }
-    } else if (
-      node.type === "Literal" &&
-      typeof node.value === "string" &&
-      !isDeclaredKey(node, ancestors.at(-1))
-    ) {
-      read(node.value);
-    } else if (
-      node.type === "TemplateLiteral" &&
-      node.expressions.length === 0 &&
-      !isDeclaredKey(node, ancestors.at(-1))
-    ) {
-      read(node.quasis.at(0)?.value.cooked);
-    }
-  });
-  return reads;
-};
-
-const isRuntimeEnvObject = (node: Node) => {
-  if (
-    node.type !== "MemberExpression" ||
-    node.computed ||
-    node.property.type !== "Identifier" ||
-    node.property.name !== "env"
-  ) {
-    return false;
-  }
-  const { object } = node;
-  if (object.type === "MetaProperty") {
-    return object.meta.name === "import" && object.property.name === "meta";
-  }
-  return (
-    object.type === "Identifier" &&
-    (object.name === "process" || object.name === "Bun")
+/** Whether a module builds its environment with `createEnv`. */
+const isCreateEnvModule = (file: string, text: string) =>
+  SCRIPT_FILE_PATTERN.test(file) &&
+  text.includes(T3_ENV_PACKAGE) &&
+  parseSource(file, text).program.body.some(
+    (statement) =>
+      statement.type === "ImportDeclaration" &&
+      statement.source.value === T3_ENV_PACKAGE &&
+      statement.specifiers.some(
+        (specifier) =>
+          specifier.type === "ImportSpecifier" &&
+          specifier.imported.type === "Identifier" &&
+          specifier.imported.name === "createEnv",
+      ),
   );
-};
-
-const memberName = (node: Node) => {
-  if (node.type !== "MemberExpression") {
-    return undefined;
-  }
-  if (!node.computed) {
-    return node.property.type === "Identifier" ? node.property.name : undefined;
-  }
-  const { property } = node;
-  if (property.type === "Literal" && typeof property.value === "string") {
-    return property.value;
-  }
-  return property.type === "TemplateLiteral" &&
-    property.expressions.length === 0
-    ? (property.quasis.at(0)?.value.cooked ?? undefined)
-    : undefined;
-};
-
-const SCRIPT_MODULE_SUFFIXES = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
-
-/** The repository files an import specifier may name, per the apps' aliases. */
-const importCandidates = (file: string, specifier: string) => {
-  let base: string | undefined;
-  if (specifier.startsWith(".")) {
-    base = path.posix.join(path.posix.dirname(file), specifier);
-  } else if (specifier.startsWith("@/api/")) {
-    base = `apps/api/src/${specifier.slice("@/api/".length)}`;
-  } else if (specifier.startsWith("@/")) {
-    const app = /^apps\/[^/]+\//u.exec(file)?.[0];
-    base = app && `${app}src/${specifier.slice(2)}`;
-  }
-  return base === undefined
-    ? []
-    : SCRIPT_MODULE_SUFFIXES.map((suffix) => `${base}${suffix}`);
-};
 
 /** Schema modules declare keys and compose schemas; they read nothing. */
 const ENV_SCHEMA_FILE_PATTERN =
   /^apps\/[^/]+\/src\/env(?:-[^/]+)?-schema\.ts$/u;
 
-const findRustLookups = (file: string, text: string) => {
-  const lookups = findRustEnvLookups(text);
+/** What a strict lookup may resolve against beyond its own file. */
+export type EnvReadContext = {
+  /** Modules that build their environment with `createEnv`. */
+  readonly envModules: ReadonlySet<string>;
+  /**
+   * Rust functions that look up the variable their argument names, by crate
+   * source root, as paths within the crate (`crate::a::name`).
+   */
+  readonly rustEnvHelpers: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Repository sources by path, for constants a lookup imports. */
+  readonly sources: ReadonlyMap<string, string>;
+};
+
+const findRustHelpers = (file: string, text: string) => {
+  const helpers = findRustEnvHelpers(text);
+  switch (helpers.type) {
+    case "unparseable":
+      return panic(`cannot parse a test item at ${file}:${helpers.line}`);
+    case "names":
+      return helpers.names;
+    default:
+      helpers satisfies never;
+      return panic("Unknown Rust helper outcome");
+  }
+};
+
+const findRustLookups = (
+  file: string,
+  text: string,
+  helpers: EnvReadContext["rustEnvHelpers"],
+) => {
+  const owner = rustModuleOf(file);
+  const lookups = findRustEnvLookups(text, {
+    module: owner?.module ?? "crate",
+    helpers: (owner && helpers.get(owner.crate)) ?? new Set(),
+  });
   switch (lookups.type) {
     case "unparseable":
       return panic(`cannot parse a test item at ${file}:${lookups.line}`);
@@ -1018,114 +931,92 @@ const findRustLookups = (file: string, text: string) => {
 const findScriptEnvLookups = (
   file: string,
   text: string,
-  envModules: ReadonlySet<string>,
+  { envModules, sources }: EnvReadContext,
 ) => {
-  const program = parseSource(file, text).program;
-  const envBindings = new Set<string>();
-  for (const statement of program.body) {
-    if (
-      statement.type !== "ImportDeclaration" ||
-      statement.importKind === "type" ||
-      !importCandidates(file, statement.source.value).some((candidate) =>
-        envModules.has(candidate),
-      )
-    ) {
-      continue;
-    }
-    for (const specifier of statement.specifiers) {
-      if (specifier.type !== "ImportNamespaceSpecifier") {
-        envBindings.add(specifier.local.name);
+  const { program } = parseSource(file, text);
+  // The arguments of `createEnv` map every key onto the environment; they
+  // declare the keys rather than read them, so lookups there do not count.
+  const createEnvCalls: Node[] = [];
+  if (envModules.has(file)) {
+    walk(program, (node) => {
+      if (!isCreateEnvCall(node)) {
+        return undefined;
       }
-    }
+      createEnvCalls.push(node);
+      return "skip-children";
+    });
   }
-  const isEnvModuleSpecifier = (specifier: string) =>
-    importCandidates(file, specifier).some((candidate) =>
-      envModules.has(candidate),
-    );
-  // `const { env } = await import("@/api/env")`
-  walk(program, (node) => {
-    if (
-      node.type !== "VariableDeclarator" ||
-      node.id.type !== "ObjectPattern" ||
-      node.init?.type !== "AwaitExpression" ||
-      node.init.argument.type !== "ImportExpression" ||
-      node.init.argument.source.type !== "Literal" ||
-      typeof node.init.argument.source.value !== "string" ||
-      !isEnvModuleSpecifier(node.init.argument.source.value)
-    ) {
-      return;
-    }
-    for (const property of node.id.properties) {
-      if (
-        property.type === "Property" &&
-        property.value.type === "Identifier"
-      ) {
-        envBindings.add(property.value.name);
-      }
-    }
+  const isEnvObject = envObjects({ file, program, envModules });
+  const resolveKey = keyResolver({ file, program, sources });
+  const lookups = lookupsIn({
+    root: program,
+    resolveKey,
+    receiver: (node, key) =>
+      isEnvObject(node, key) &&
+      !createEnvCalls.some(
+        ({ start, end }) => node.start >= start && node.end <= end,
+      ),
   });
-  const isEnvObject = (node: Node) =>
-    isRuntimeEnvObject(node) ||
-    (node.type === "Identifier" && envBindings.has(node.name));
-  const names = findComputedEnvUsages(file, text).map(({ name }) => name);
-  walk(program, (node) => {
-    if (node.type === "MemberExpression" && isEnvObject(node.object)) {
-      const name = memberName(node);
-      if (name !== undefined) {
-        names.push(name);
-      }
-    } else if (
-      node.type === "VariableDeclarator" &&
-      node.id.type === "ObjectPattern" &&
-      node.init !== null &&
-      isEnvObject(node.init)
-    ) {
-      for (const property of node.id.properties) {
-        const name =
-          property.type === "Property"
-            ? staticPropertyName(property)
-            : undefined;
-        if (name !== undefined) {
-          names.push(name);
-        }
-      }
-    }
-  });
-  return names;
+  return [
+    ...lookups.flatMap(({ key }) => (key === undefined ? [] : [key])),
+    ...helperCallKeys({ root: program, lookups, resolveKey }),
+  ];
 };
 
 type FindEnvNameReadsOptions = {
-  envModules: ReadonlySet<string>;
+  context: EnvReadContext;
   file: string;
   names: ReadonlySet<string>;
   text: string;
 };
 
 /**
+ * Whether a script can name an environment source: a `createEnv` module
+ * builds its own; `env` covers `process.env`, `Bun.env` and
+ * `import.meta.env`; otherwise it imports a `createEnv` module. Without a
+ * backslash, no escape or line continuation can spell a name differently
+ * from the source text.
+ */
+const mayNameScriptEnvSource = (
+  file: string,
+  text: string,
+  envModules: ReadonlySet<string>,
+) =>
+  envModules.has(file) ||
+  text.includes("env") ||
+  text.includes("\\") ||
+  [...envModules].some((module) => mayNameImport(file, text, module));
+
+/**
  * Catalog names a source looks up: a `process.env`, `Bun.env` or
- * `import.meta.env` member or destructured entry, a member of an export of a
- * `createEnv` module, a Rust `env::var`, `env::var_os`, `env!` or
- * `option_env!` outside tests, or a deployment `${NAME}`. The `createEnv` and
- * schema modules themselves only declare and compose the keys.
+ * `import.meta.env` member or destructured entry, a member of a `createEnv`
+ * result or of an export of a `createEnv` module, keyed by a literal or by a
+ * constant holding one; a Rust `env::var`, `env::var_os`, `env!`,
+ * `option_env!` or helper call outside tests; or a deployment `${NAME}`. The
+ * arguments of `createEnv` and the schema modules only declare the keys.
  */
 export const findEnvNameReads = ({
-  envModules,
+  context,
   file,
   names,
   text,
 }: FindEnvNameReadsOptions): ReadonlySet<string> => {
+  const script = SCRIPT_FILE_PATTERN.test(file);
+  // A script can read a key it never spells, through an imported constant,
+  // but not without naming its environment source.
   if (
-    envModules.has(file) ||
     ENV_SCHEMA_FILE_PATTERN.test(file) ||
-    ![...names].some((name) => text.includes(name))
+    !(script
+      ? mayNameScriptEnvSource(file, text, context.envModules)
+      : [...names].some((name) => text.includes(name)))
   ) {
     return new Set();
   }
   let found: readonly string[];
   if (file.endsWith(".rs")) {
-    found = findRustLookups(file, text);
-  } else if (SCRIPT_FILE_PATTERN.test(file)) {
-    found = findScriptEnvLookups(file, text, envModules);
+    found = findRustLookups(file, text, context.rustEnvHelpers);
+  } else if (script) {
+    found = findScriptEnvLookups(file, text, context);
   } else {
     found = findEnvUsages(file, text).map(({ name }) => name);
   }
@@ -1198,7 +1089,11 @@ const npmReaderFailure = ({ name, reader, root }: NpmReaderFailureOptions) => {
     return `${name}: ${cited} ${reader.file} resolves outside the package.`;
   }
   return findEnvNameReads({
-    envModules: new Set(),
+    context: {
+      envModules: new Set(),
+      rustEnvHelpers: new Map(),
+      sources: new Map(),
+    },
     file: resolved,
     names: new Set([name]),
     text: readFileSync(resolved, "utf-8"),
@@ -1264,7 +1159,7 @@ export const unreadEnvKeyFailures = ({
       }
     } else if (!reads.has(name)) {
       failures.push(
-        `${name}: nothing reads it. Remove it from its schema and scripts/env-catalog.ts, or, when an installed dependency reads it by name, cite that package or crate, its version and file in DEPENDENCY_ENV_READERS (scripts/env-dependency-readers.ts).`,
+        `${name}: nothing reads it. Remove it from its schema and scripts/env-catalog.ts; when stella reads it through a separate parser or a name held as a value, cite that reader in SOURCE_ENV_READERS (scripts/env-source-readers.ts); when an installed dependency reads it by name, cite that package or crate, its version and file in DEPENDENCY_ENV_READERS (scripts/env-dependency-readers.ts).`,
       );
     }
   }
@@ -1301,24 +1196,81 @@ const auditEnvironment = async () => {
     ...ENV_CATALOG.map(({ name }) => name),
     ...MANUAL_SCHEMA_KEYS,
   ]);
-  const reads = new Set<string>();
+  const texts = new Map<string, string>();
+  const envModules = new Set<string>();
   for (const file of files) {
     const text = readFileSync(path.join(REPO_ROOT, file), "utf-8");
+    texts.set(file, text);
+    if (isCreateEnvModule(file, text)) {
+      envModules.add(file);
+    }
+  }
+  const rustTests = rustTestOnlyFiles(texts);
+  if (rustTests.type === "unparseable") {
+    return panic(
+      `cannot parse a test item at ${rustTests.file}:${rustTests.line}`,
+    );
+  }
+  const isReaderSource = (file: string) =>
+    isEnvReaderSource(file) && !rustTests.files.has(file);
+  const rustEnvHelpers = new Map<string, Set<string>>();
+  for (const [file, text] of texts) {
+    const owner = file.endsWith(".rs") ? rustModuleOf(file) : undefined;
+    if (owner === undefined || !isReaderSource(file)) {
+      continue;
+    }
+    const helpers = rustEnvHelpers.get(owner.crate) ?? new Set<string>();
+    for (const helper of findRustHelpers(file, text)) {
+      helpers.add(`${owner.module}::${helper}`);
+    }
+    rustEnvHelpers.set(owner.crate, helpers);
+  }
+  const context = { envModules, rustEnvHelpers, sources: texts };
+  const reads = new Set<string>();
+  for (const [file, text] of texts) {
     unknown.push(
       ...findEnvUsages(file, text).filter(({ name }) => !isKnownEnvName(name)),
     );
-    if (isEnvReaderSource(file)) {
-      for (const name of findEnvNameMentions(file, text, schemaKeys)) {
+    if (file.endsWith(".rs") && isReaderSource(file)) {
+      unknown.push(
+        ...findRustLookups(file, text, rustEnvHelpers)
+          .filter((name) => !isKnownEnvName(name))
+          .map((name) => ({
+            file,
+            line: text.slice(0, text.indexOf(`"${name}"`)).split("\n").length,
+            name,
+          })),
+      );
+    }
+    if (isReaderSource(file)) {
+      for (const name of findEnvNameReads({
+        context,
+        file,
+        names: schemaKeys,
+        text,
+      })) {
         reads.add(name);
       }
     }
   }
-  const unread = unreadEnvKeyFailures({
-    dependencyReaders: DEPENDENCY_ENV_READERS,
+  const sourceReaders = checkSourceEnvReaders({
+    readers: SOURCE_ENV_READERS,
+    envModules,
     names: schemaKeys,
-    reads,
-    root: REPO_ROOT,
+    sources: texts,
   });
+  for (const name of sourceReaders.reads.keys()) {
+    reads.add(name);
+  }
+  const unread = [
+    ...sourceReaders.failures,
+    ...unreadEnvKeyFailures({
+      dependencyReaders: DEPENDENCY_ENV_READERS,
+      names: schemaKeys,
+      reads,
+      root: REPO_ROOT,
+    }),
+  ];
   for (const failure of unread) {
     console.error(failure);
   }
