@@ -38,6 +38,7 @@ const proposal = {
     model: "fixture",
     keySource: "instance",
   },
+  ranOn: { target: "cloud" },
 } as const satisfies AnswerEditProposal;
 
 afterEach(async () => {
