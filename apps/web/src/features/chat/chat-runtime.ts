@@ -74,6 +74,7 @@ import type {
   PersistedChatMessage,
 } from "@/components/chat/chat-ui-tools";
 import {
+  awaitsApprovalAnswer,
   getAwaitedAssistantMessageId,
   hasRunningToolCallInLatestAssistantMessage,
   isChatClientRequestActive,
@@ -1943,14 +1944,24 @@ export const createChatRuntime = ({
     if (!(await awaitRequestEnd())) {
       return Result.ok();
     }
+    const interrupt = client
+      .getInterrupts()
+      .find(
+        (candidate) =>
+          candidate.interruptId === response.id || candidate.id === response.id,
+      );
+    // An approval the turn no longer waits on is not answered again: it was
+    // answered elsewhere, or a thread read showed the turn past it while the
+    // member's answer waited (on a grant being stored, a message queued). The
+    // client would refuse it, and the chat would show an error over a turn
+    // still waiting on its next step.
+    if (
+      interrupt === undefined &&
+      !awaitsApprovalAnswer(snapshot.messages, response.id)
+    ) {
+      return Result.ok();
+    }
     return await withBody(options, async () => {
-      const interrupt = client
-        .getInterrupts()
-        .find(
-          (candidate) =>
-            candidate.interruptId === response.id ||
-            candidate.id === response.id,
-        );
       if (interrupt?.kind === "generic") {
         // Stella's server tool catalog is dynamic, so the browser has no
         // runtime tool definitions with which to specialize the binding.
