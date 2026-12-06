@@ -1,7 +1,4 @@
-import { panic } from "better-result";
-
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
-import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
 import type { UiLanguageCode } from "@stll/locales";
 
 export type QuotationMarks = { close: string; open: string };
@@ -108,37 +105,173 @@ export const quotationMarksFor = ({
     : ENGLISH_MARKS;
 };
 
-export const citationCopyText = (
-  mode: ReaderCopyMode,
-  {
-    citation,
-    marks,
-    quote,
-  }: { citation: string; marks: QuotationMarks; quote: string },
-): string => {
-  const quoted = `${marks.open}${quote}${marks.close}`;
-  switch (mode) {
-    case "quoteWithCitation": {
-      return `${quoted} ${citation}.`;
-    }
-    case "citationWithQuote": {
-      return `${citation} (${quoted}).`;
-    }
-    case "blockQuoteWithCitation": {
-      return `${quote}\n\n${citation}.`;
-    }
-    case "textOnly": {
-      return quote;
-    }
-    case "citationOnly": {
-      return `${citation}.`;
-    }
-    default: {
-      mode satisfies never;
-      return panic(`Unhandled citation copy mode: ${String(mode)}`);
+/**
+ * Each opening quotation mark a source may use, whatever its language, with
+ * the marks that close it: low-high and low-right (`„…“`, `„…”`, `‚…‘`,
+ * `‚…’`), English (`“…”`, `‘…’`), both guillemet directions and straight
+ * marks.
+ */
+const CLOSES_BY_OPEN: ReadonlyMap<string, string> = new Map([
+  ["„", "“”"],
+  ["“", "”"],
+  ["«", "»"],
+  ["»", "«"],
+  ['"', '"'],
+  ["‚", "‘’"],
+  ["‘", "’"],
+  ["‹", "›"],
+  ["›", "‹"],
+  ["'", "'"],
+]);
+
+/** The marks that close a quotation `open` begins; none for any other mark. */
+const closesOf = (open: string): string => CLOSES_BY_OPEN.get(open) ?? "";
+
+/**
+ * The two kinds of quotation marks. A double mark at a selection's edge is
+ * the source's quotation by position; a single mark doubles as an apostrophe
+ * (`dogs’`, `'tis`) and a straight mark as an inch sign (`12"`), so those
+ * count only as a pair standing on both edges.
+ */
+const QUOTATION_KINDS = [
+  { marks: '„“”«»"', loneOpens: "„“«»", loneCloses: "“”»«" },
+  { marks: "‚‘’‹›'", loneOpens: "", loneCloses: "" },
+] as const;
+
+const LETTER = /\p{L}/u;
+const DIGIT = /\p{N}/u;
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** `text` as user-perceived characters, so a combined mark stays whole. */
+const graphemesOf = (text: string): string[] =>
+  Array.from(segmenter.segment(text), ({ segment }) => segment);
+
+/** The quotation marks of a kind in `text`, an apostrophe inside a word not. */
+const marksIn = (text: string, marks: string): string[] => {
+  const characters = graphemesOf(text);
+  return characters.filter(
+    (character, index) =>
+      marks.includes(character) &&
+      !(
+        LETTER.test(characters[index - 1] ?? "") &&
+        LETTER.test(characters[index + 1] ?? "")
+      ),
+  );
+};
+
+/**
+ * Whether `text` closes every quotation `open` begins in it and closes none
+ * it did not begin. Where the two marks cannot be told apart (straight marks,
+ * or one mark closing another kind's opening), it counts as balanced only
+ * where it carries no mark of the kind at all.
+ */
+const balanced = (
+  text: string,
+  kind: string,
+  open: string,
+  close: string,
+): boolean => {
+  const found = marksIn(text, kind);
+  const closes = closesOf(open);
+  if (open === close || !closes.includes(close)) {
+    return found.length === 0;
+  }
+  let depth = 0;
+  for (const mark of found) {
+    if (mark === open) {
+      depth += 1;
+    } else if (closes.includes(mark)) {
+      depth -= 1;
+      if (depth < 0) {
+        return false;
+      }
     }
   }
+  return depth === 0;
 };
+
+/** Punctuation a sentence closes on, after a quotation it carries. */
+const SENTENCE_PUNCTUATION = /[\s.,;:!?…)\]]/u;
+
+/** `text` without the sentence punctuation it ends on, scanned from the end. */
+const withoutTrailingSentencePunctuation = (text: string): string => {
+  const characters = graphemesOf(text);
+  let end = characters.length;
+  while (end > 0 && SENTENCE_PUNCTUATION.test(characters[end - 1] ?? "")) {
+    end -= 1;
+  }
+  return characters.slice(0, end).join("");
+};
+
+/**
+ * The passage without the source's own outer quotation marks: a selection
+ * that starts on the document's opening mark, ends on its closing mark, or
+ * both, would otherwise be quoted twice (`„„…“`). A mark goes only where it
+ * is the passage's outer one and words remain inside it: an inner quotation
+ * (`„A“ a „B“`) and a mark the passage still closes or opens inside stay.
+ * A pair on both edges goes together, mixed (`„…"`) or not; a lone double
+ * mark goes by position, unless a digit before it makes it an inch sign.
+ */
+const withoutOuterQuotationMarks = (passage: string): string => {
+  const text = passage.trim();
+  // `„X“.`: a selection that runs past the closing mark into the sentence's
+  // own punctuation. Czech practice sets that punctuation outside the quote,
+  // so it belongs to the sentence the copy no longer sits in, and goes.
+  const unpunctuated = withoutTrailingSentencePunctuation(text);
+  const closed = QUOTATION_KINDS.some(({ marks }) =>
+    marks.includes(unpunctuated.at(-1) ?? ""),
+  )
+    ? unpunctuated
+    : text;
+  const characters = graphemesOf(closed);
+  const first = characters.at(0) ?? "";
+  const last = characters.at(-1) ?? "";
+  const inside = (from: number, to: number) =>
+    characters
+      .slice(from, characters.length - to)
+      .join("")
+      .trim();
+  for (const { marks } of QUOTATION_KINDS) {
+    const inner = inside(1, 1);
+    if (
+      characters.length > 2 &&
+      marks.includes(first) &&
+      marks.includes(last) &&
+      inner !== "" &&
+      balanced(inner, marks, first, last)
+    ) {
+      return inner;
+    }
+  }
+  for (const { marks, loneOpens, loneCloses } of QUOTATION_KINDS) {
+    const afterOpen = inside(1, 0);
+    if (
+      loneOpens.includes(first) &&
+      afterOpen !== "" &&
+      balanced(afterOpen, marks, first, closesOf(first).at(0) ?? first)
+    ) {
+      return afterOpen;
+    }
+    const beforeClose = inside(0, 1);
+    const opens = [...CLOSES_BY_OPEN.keys()].filter(
+      (open) => open !== last && closesOf(open).includes(last),
+    );
+    if (
+      loneCloses.includes(last) &&
+      beforeClose !== "" &&
+      !DIGIT.test(characters.at(-2) ?? "") &&
+      opens.every((open) => balanced(beforeClose, marks, open, last))
+    ) {
+      return beforeClose;
+    }
+  }
+  return text;
+};
+
+/** A passage quoted in `marks`, once, whatever marks it was selected with. */
+export const quoteIn = (marks: QuotationMarks, passage: string): string =>
+  `${marks.open}${withoutOuterQuotationMarks(passage)}${marks.close}`;
 
 /** How much of a long quotation a copy preview shows before trimming. */
 export const PREVIEW_QUOTE_CHARS = 220;

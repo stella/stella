@@ -12,9 +12,13 @@ const messages = (await import("@/i18n/langs/en.json")).default;
 afterEach(cleanup);
 afterAll(async () => await unregisterDomEnvironment());
 
-test.each(["sk", "cs", "pl"])(
+test.each([
+  ["sk", "Slovenčina"],
+  ["cs", "Čeština"],
+  ["pl", "Polski"],
+])(
   "offers document and every shipped UI language for an English UI over %s",
-  async (documentLanguage) => {
+  async (documentLanguage, documentLanguageName) => {
     const changed: string[] = [];
     const view = render(
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -28,15 +32,19 @@ test.each(["sk", "cs", "pl"])(
         />
       </IntlProvider>,
     );
+    const { supportedLanguages, LANG_ENDONYMS } =
+      await import("@/i18n/i18n-store");
+    // The trigger names what it sets, then the language it is set to.
     fireEvent.click(
-      view.getByRole("button", { name: messages.readerAnswers.answerLanguage }),
+      view.getByRole("button", {
+        name: `Answer in ${documentLanguageName}`,
+      }),
     );
+    expect(await view.findByText(messages.readerAnswers.answerIn)).toBeTruthy();
     const documentOption = await view.findByRole("menuitemradio", {
       name: /Document language/u,
     });
     expect(documentOption.getAttribute("aria-checked")).toBe("true");
-    const { supportedLanguages, LANG_ENDONYMS } =
-      await import("@/i18n/i18n-store");
     for (const language of supportedLanguages) {
       expect(
         view.getByRole("menuitemradio", { name: LANG_ENDONYMS[language] }),
@@ -75,9 +83,7 @@ test("keeps an active override reachable when UI and document languages match", 
       />
     </IntlProvider>,
   );
-  fireEvent.click(
-    view.getByRole("button", { name: messages.readerAnswers.answerLanguage }),
-  );
+  fireEvent.click(view.getByRole("button", { name: "Answer in Français" }));
   fireEvent.click(
     await view.findByRole("menuitemradio", { name: /Document language/u }),
   );

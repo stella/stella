@@ -1188,6 +1188,7 @@
   "caseLaw.coverage.completenessHelp": "Stored decisions compared with the publisher’s own count, its listing or a recorded total. Decisions the publisher lists that reconciliation found missing are not counted.",
   "caseLaw.coverage.councilOfEurope": "Council of Europe",
   "caseLaw.coverage.countryNavigation": "Browse countries",
+  "caseLaw.coverage.countsMatch": "Our count from {storedDate} matches the publisher’s total from {reportedDate}",
   "caseLaw.coverage.courtsHeading": "By court",
   "caseLaw.coverage.decisionYears": "Decision years",
   "caseLaw.coverage.decisionsAcross": "decisions across {count, plural, one {# jurisdiction} other {# jurisdictions}}",
@@ -1213,6 +1214,7 @@
   "caseLaw.coverage.reasonHeldCountStale": "Our count dates from {date}",
   "caseLaw.coverage.reasonHeldExceedsPublished": "More decisions held than the publisher lists",
   "caseLaw.coverage.reasonOperatorStated": "Total recorded by hand",
+  "caseLaw.coverage.reasonPublishedCountReadNotRecorded": "No successful read of the publisher’s total has been recorded",
   "caseLaw.coverage.reasonPublishedCountStale": "The publisher’s total dates from {date}",
   "caseLaw.coverage.reasonPublishedCountUnreadable": "The publisher’s total has not been readable since {date}",
   "caseLaw.coverage.reasonRoundFigure": "The total is a round figure and may be capped",
@@ -5318,6 +5320,8 @@
   "publicTools.practiceAreas.whiteCollarCrime": "White-collar crime",
   "publicTools.tokenHelp": "How to get a token",
   "publicTools.viewOnGithub": "View on GitHub",
+  "readerAnswers.answerIn": "Answer in",
+  "readerAnswers.answerInLanguage": "Answer in {language}",
   "readerAnswers.answerLanguage": "Answer language",
   "readerAnswers.budgetError": "The answer budget is exhausted.",
   "readerAnswers.documentLanguage": "Document language ({language})",
@@ -7869,7 +7873,5 @@
   "workspaces.workflow.serviceTierPrompt.flex": "Use reduced credits",
   "workspaces.workflow.serviceTierPrompt.standard": "Start now",
   "workspaces.workflow.serviceTierPrompt.title": "Use reduced credits?",
-  "workspaces.workflow.startedSuccessfully": "Workflow started successfully",
-  "caseLaw.coverage.countsMatch": "Our count from {storedDate} matches the publisher’s total from {reportedDate}",
-  "caseLaw.coverage.reasonPublishedCountReadNotRecorded": "No successful read of the publisher’s total has been recorded"
+  "workspaces.workflow.startedSuccessfully": "Workflow started successfully"
 }

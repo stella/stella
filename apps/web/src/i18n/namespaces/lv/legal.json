@@ -1419,6 +1419,8 @@
     "viewOnGithub": "Skatīt vietnē GitHub"
   },
   "readerAnswers": {
+    "answerIn": "Atbildēt valodā",
+    "answerInLanguage": "Atbildes valoda: {language}",
     "answerLanguage": "Atbildes valoda",
     "budgetError": "Atbilžu budžets ir izsmelts.",
     "documentLanguage": "Dokumenta valoda ({language})",

@@ -49,6 +49,7 @@ import {
 import { AnnotationToolbar } from "@/components/legal-reader/annotations/annotation-toolbar";
 import { GuestAnnotationPrompt } from "@/components/legal-reader/annotations/guest-annotation-prompt";
 import { OrphanedAnnotationsNotice } from "@/components/legal-reader/annotations/orphaned-annotations-notice";
+import { courtParagraphNumbersByAnchor } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { ReaderAnnotationTarget } from "@/components/legal-reader/annotations/reader-annotation-target";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
@@ -141,7 +142,10 @@ import {
   citedDecisionRead,
   resolveReaderAnswerCitation,
 } from "./reader-answer-citation.logic";
-import { ReaderAnswerLanguagePicker } from "./reader-answer-language-picker";
+import {
+  ReaderAnswerLanguagePicker,
+  useExplainLanguageMenu,
+} from "./reader-answer-language-picker";
 import {
   attachReaderAnswerMarkers,
   jumpReaderAnswerCitation,
@@ -528,6 +532,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     ecli: decision.ecli ?? null,
     id: decisionId,
     name: caseName,
+    paragraphNumberByAnchorId: courtParagraphNumbersByAnchor(astBlocks),
   } as const satisfies ReaderAnnotationTarget;
   const { element: contentElement, attach: attachContent } =
     useReaderElement<HTMLElement>();
@@ -551,6 +556,16 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
     decisionId,
     generationMode: props.aiMode,
     documentLanguage: decision.language,
+  });
+  const explainLanguageMenu = useExplainLanguageMenu({
+    documentLanguage: decision.language,
+    value: answers.languagePreference,
+    disabled: answers.isLanguagePending,
+    onChange: (language) =>
+      detachedUserAction(answers.setAnswerLanguage(language), {
+        context: "reader-answer.explain",
+        failureMessage: t("errors.actionFailed"),
+      }),
   });
   const visibleAnswers = annotationsForMarksFilter(
     answers.answers,
@@ -1402,19 +1417,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
               ? (spans) => detached(explain(spans), "reader-answer.explain")
               : undefined
           }
-          explainLanguagePicker={
-            <ReaderAnswerLanguagePicker
-              documentLanguage={decision.language}
-              value={answers.languagePreference}
-              disabled={answers.isLanguagePending}
-              onChange={(language) =>
-                detachedUserAction(answers.setAnswerLanguage(language), {
-                  context: "reader-answer.explain",
-                  failureMessage: t("errors.actionFailed"),
-                })
-              }
-            />
-          }
+          explainMenu={explainLanguageMenu}
           explainRefusal={(spans) => {
             if (answers.isSavingLanguage) {
               return t("common.saving");

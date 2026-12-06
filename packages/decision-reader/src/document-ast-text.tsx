@@ -1549,17 +1549,23 @@ const renderParagraphBlock = ({
         </span>
       )}
       {block.number !== undefined && (
-        <HighlightedText
-          activeMatchIndex={activeMatchIndex}
-          className="reader-chrome text-muted-foreground absolute start-0 text-[0.8em] select-none"
-          data-reader-chrome=""
-          pieceId={getParagraphNumberPieceId(block.id)}
-          ranges={rangesForPiece(
-            rangesByPieceId,
-            getParagraphNumberPieceId(block.id),
-          )}
-          text={String(block.number)}
-        />
+        // The hanging box keeps the paragraph's own face, size and line
+        // height, so its first line box, and with it its baseline, is the
+        // paragraph's first line's at every size and zoom; only the number
+        // inside it is set smaller in the chrome face, standing on that
+        // baseline.
+        <span className="absolute start-0 select-none" data-reader-chrome="">
+          <HighlightedText
+            activeMatchIndex={activeMatchIndex}
+            className="reader-chrome text-muted-foreground text-[0.8em]"
+            pieceId={getParagraphNumberPieceId(block.id)}
+            ranges={rangesForPiece(
+              rangesByPieceId,
+              getParagraphNumberPieceId(block.id),
+            )}
+            text={String(block.number)}
+          />
+        </span>
       )}
       {listMarker !== null && (
         <HighlightedText
