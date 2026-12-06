@@ -1,7 +1,4 @@
-import { panic } from "better-result";
-
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
-import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
 import type { UiLanguageCode } from "@stll/locales";
 
 export type QuotationMarks = { close: string; open: string };
@@ -235,38 +232,6 @@ const withoutOuterQuotationMarks = (passage: string): string => {
 /** A passage quoted in `marks`, once, whatever marks it was selected with. */
 export const quoteIn = (marks: QuotationMarks, passage: string): string =>
   `${marks.open}${withoutOuterQuotationMarks(passage)}${marks.close}`;
-
-export const citationCopyText = (
-  mode: ReaderCopyMode,
-  {
-    citation,
-    marks,
-    quote,
-  }: { citation: string; marks: QuotationMarks; quote: string },
-): string => {
-  const quoted = quoteIn(marks, quote);
-  switch (mode) {
-    case "quoteWithCitation": {
-      return `${quoted} ${citation}.`;
-    }
-    case "citationWithQuote": {
-      return `${citation} (${quoted}).`;
-    }
-    case "blockQuoteWithCitation": {
-      return `${quote}\n\n${citation}.`;
-    }
-    case "textOnly": {
-      return quote;
-    }
-    case "citationOnly": {
-      return `${citation}.`;
-    }
-    default: {
-      mode satisfies never;
-      return panic(`Unhandled citation copy mode: ${String(mode)}`);
-    }
-  }
-};
 
 /** How much of a long quotation a copy preview shows before trimming. */
 export const PREVIEW_QUOTE_CHARS = 220;

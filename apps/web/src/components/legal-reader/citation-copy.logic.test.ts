@@ -4,12 +4,15 @@ import { UI_LANGUAGES } from "@stll/locales";
 import type { UiLanguageCode } from "@stll/locales";
 
 import {
-  citationCopyText,
   PREVIEW_QUOTE_CHARS,
   previewQuotation,
   quotationMarksFor,
   quoteIn,
 } from "@/components/legal-reader/citation-copy.logic";
+import {
+  punctuateCitation,
+  selectionCopyText,
+} from "@/components/selection-toolbar-copy.logic";
 
 const CITATION =
   "nález Ústavního soudu ze dne 15. 4. 2026, sp. zn. III.ÚS 2429/24, bod 22";
@@ -35,18 +38,20 @@ describe("quotation marks follow the source's language", () => {
   test("a Czech decision is quoted „…“ whatever the interface language", () => {
     const marks = quotationMarksFor({ country: "CZE", language: "cs" });
     expect(
-      citationCopyText("quoteWithCitation", {
-        citation: CITATION,
+      selectionCopyText({
+        citation: punctuateCitation(CITATION),
         marks,
+        mode: "quoteWithCitation",
         quote: QUOTE,
-      }),
+      }).plain,
     ).toBe(`„${QUOTE}“ ${CITATION}.`);
     expect(
-      citationCopyText("citationWithQuote", {
-        citation: CITATION,
+      selectionCopyText({
+        citation: punctuateCitation(CITATION),
         marks,
+        mode: "citationWithQuote",
         quote: QUOTE,
-      }),
+      }).plain,
     ).toBe(`${CITATION} („${QUOTE}“).`);
   });
 
@@ -79,14 +84,20 @@ describe("quotation marks follow the source's language", () => {
   test("forms without a quotation carry no marks", () => {
     const marks = quotationMarksFor({ country: "CZE", language: "cs" });
     expect(
-      citationCopyText("blockQuoteWithCitation", {
-        citation: CITATION,
+      selectionCopyText({
+        citation: punctuateCitation(CITATION),
         marks,
+        mode: "blockQuoteWithCitation",
         quote: QUOTE,
-      }),
+      }).plain,
     ).toBe(`${QUOTE}\n\n${CITATION}.`);
     expect(
-      citationCopyText("textOnly", { citation: CITATION, marks, quote: QUOTE }),
+      selectionCopyText({
+        citation: punctuateCitation(CITATION),
+        marks,
+        mode: "textOnly",
+        quote: QUOTE,
+      }).plain,
     ).toBe(QUOTE);
   });
 });
