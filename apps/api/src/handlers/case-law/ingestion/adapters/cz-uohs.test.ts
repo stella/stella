@@ -600,6 +600,31 @@ describe("ÚOHS JSON-LD", () => {
     ).toBeUndefined();
   });
 
+  test.each([
+    ["2 0. 12. 2022", "2022-12-20"],
+    ["20. 1\u00a02. 2022", "2022-12-20"],
+    ["20. 12. 20\t2\u202f2", "2022-12-20"],
+    ["2 9. 0 2. 2 0 2 4", "2024-02-29"],
+  ])("reads horizontal digit gaps in the labelled date %s", (date, iso) => {
+    expect(czUohsLetterheadDate(`Datum, místo ${date}, Brno`)).toBe(iso);
+    expect(
+      czUohsLetterheadDate(`Číslo jednací: ÚOHS-40576/2022/162 Brno ${date}`),
+    ).toBe(iso);
+  });
+
+  test.each([
+    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2 9. 2. 2 0 2 3",
+    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2\n0. 12. 2022",
+    "Číslo jednací: ÚOHS-40576/2022/162 Brno 20. 1\n2. 2022",
+    "Číslo jednací: ÚOHS-40576/2022/162 Brno 20. 12. 20\n22",
+    "Číslo jednací: ÚOHS-40576/2022/162 Brno 20. 12. 2 0 2 2 3",
+    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2 0. 12. 2022/162",
+    "Číslo jednací: ÚOHS-40576/2022/162 Brno 2 0. prosince 2022",
+    "Podnět odkazuje na rozhodnutí ÚOHS-40576/2022/162 ze dne 2 0. 12. 2022 v Brně",
+  ])("does not promote %s to the issue date", (text) => {
+    expect(czUohsLetterheadDate(text)).toBeUndefined();
+  });
+
   test("the date of legal force is not the decision date", async () => {
     testFetchState.set(
       asFetchMock(async () => new Response("not found", { status: 404 })),
