@@ -101,7 +101,7 @@ if [[ -d "$WORKTREE_ROOT/node_modules" && -f "$ROOT_STAMP" && "$(cat "$ROOT_STAM
   printf '✓ root node_modules already matches bun.lock (%s)\n' "${ROOT_LOCK_HASH:0:12}"
 else
   CLONED_EXACT=0
-  if [[ -n "$PRIMARY_ROOT" && -d "$PRIMARY_ROOT/node_modules" && ! -d "$WORKTREE_ROOT/node_modules" ]]; then
+  if [[ "$(uname -s)" == "Darwin" && -n "$PRIMARY_ROOT" && -d "$PRIMARY_ROOT/node_modules" && ! -d "$WORKTREE_ROOT/node_modules" ]]; then
     printf '→ cloning node_modules via APFS from %s\n' "$PRIMARY_ROOT"
     if apfs_clone_dir "$PRIMARY_ROOT/node_modules" "$WORKTREE_ROOT/node_modules"; then
       if [[ -f "$PRIMARY_ROOT/bun.lock" && "$(lock_sha256 "$PRIMARY_ROOT/bun.lock")" == "$ROOT_LOCK_HASH" ]]; then
