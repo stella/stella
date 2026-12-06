@@ -10,7 +10,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { caseLawIngestionFailureEvidence as evidence } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
-import { transitionRetainedEvidenceRetry } from "@/api/lib/db/transitions";
+import { classifyRetainedEvidence } from "@/api/lib/db/transitions";
 import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -114,7 +114,7 @@ export const backfillLegacyFailureEvidenceRefusals = async (
       eq(evidence.errorType, row.errorType),
       eq(evidence.observationOrder, row.observationOrder),
     ) ?? panic("Legacy evidence classification has no predicate");
-  const changed = await transitionRetainedEvidenceRetry({
+  const changed = await classifyRetainedEvidence({
     tx,
     evidence,
     predicate,

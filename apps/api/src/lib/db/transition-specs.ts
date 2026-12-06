@@ -48,6 +48,7 @@ import type {
   WRITABLE_STATUS_COLUMNS,
 } from "@/api/lib/db/status-tables.gen";
 import {
+  CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS,
   defineFixedLifecycle,
   defineKeyedTransitions,
   defineLifecycle,
@@ -571,10 +572,7 @@ export const TRANSITIONS = {
   caseLawDecisions: { unmanaged: UNMANAGED_REASONS.projection },
   caseLawIndexJobs: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawIngestionEvents: { unmanaged: UNMANAGED_REASONS.workerRun },
-  caseLawIngestionFailureEvidence: {
-    unmanaged:
-      "Retry transitions fence the observation and update its lifetime record in the same transaction.",
-  },
+  caseLawIngestionFailureEvidence: CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS,
   caseLawCalendarSeedState: CASE_LAW_CALENDAR_SEED_TRANSITIONS,
   caseLawPopulationSeedState: CASE_LAW_POPULATION_SEED_TRANSITIONS,
   caseLawProvisionCitations: { unmanaged: UNMANAGED_REASONS.projection },

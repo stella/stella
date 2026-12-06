@@ -390,6 +390,7 @@ export const reserveFailureEvidenceRetry = async (
       tx,
       evidence,
       predicate,
+      from: row.retryState,
       values: next,
     }))
   ) {
@@ -521,6 +522,7 @@ export const settleFailureEvidenceRetry = async (
       tx,
       evidence,
       predicate: owned,
+      from: EVIDENCE_RETRY_STATE.RESERVED,
       values: next,
     }))
   ) {

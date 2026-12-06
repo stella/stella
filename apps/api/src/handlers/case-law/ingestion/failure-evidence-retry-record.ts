@@ -9,10 +9,12 @@ import {
   caseLawIngestionFailureEvidence as evidence,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { createSafeId } from "@/api/lib/branded-types";
 import { EVIDENCE_RETRY_HOLD_REASON } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawFailureEvidenceRetryBudget } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import type { FailureEvidenceIdentity } from "./failure-evidence-retry-types";
 import { BACKGROUND_REPLAY_LIMITS } from "./replay-enrolment";
@@ -44,11 +46,15 @@ export const writeFailureEvidenceRetryRecordTx = async (
   values: PgUpdateSetSource<typeof records>,
 ): Promise<void> => {
   const write = replayWrite(records, values);
-  // audit: skip — private ingestion retry bookkeeping without a workspace
-  await tx
+  const updated = await tx
     .update(records)
     .set(write.set)
-    .where(and(failureEvidenceRecordPredicate(observation), write.setWhere));
+    .where(and(failureEvidenceRecordPredicate(observation), write.setWhere))
+    .returning({ key: records.recordKey });
+  await recordSystemAudit(tx, "system:case-law-evidence-retry-accounting", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts: { initialized: 0, updated: updated.length },
+  });
 };
 
 export const newestFailureEvidence = async (
@@ -146,8 +152,7 @@ export const lockFailureEvidenceRetryRecord = async (
   }
   const prior = await newestFailureEvidence(tx, observation);
   const totalAttempts = await legacyAttemptTotal(tx, observation);
-  // audit: skip — private ingestion retry bookkeeping without a workspace
-  await tx
+  const initialized = await tx
     .insert(records)
     .values({
       sourceId: observation.sourceId,
@@ -160,7 +165,12 @@ export const lockFailureEvidenceRetryRecord = async (
           ? "exhausted"
           : null,
     })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ key: records.recordKey });
+  await recordSystemAudit(tx, "system:case-law-evidence-retry-accounting", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts: { initialized: initialized.length, updated: 0 },
+  });
   return (
     (await lockExistingFailureEvidenceRetryRecord(tx, observation)) ??
     panic("Cannot acquire failure evidence retry record")

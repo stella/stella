@@ -27,11 +27,11 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
   BILLING_STATUS,
+  caseLawIngestionFailureEvidence,
   expenses,
   INVOICE_ATTACHMENT,
   timeEntries,
 } from "@/api/db/schema";
-import type { caseLawIngestionFailureEvidence } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
@@ -1079,6 +1079,37 @@ export type TransitionTransaction = {
   execute: (query: SQLWrapper | string) => PromiseLike<unknown>;
 } & Pick<Transaction, "rollback">;
 
+const evidenceRetryTargets = [
+  EVIDENCE_RETRY_STATE.RESERVED,
+  EVIDENCE_RETRY_STATE.WAITING,
+  EVIDENCE_RETRY_STATE.HELD,
+] as const;
+
+export const CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS = defineScopedTransitions({
+  table: caseLawIngestionFailureEvidence,
+  key: "sourceId",
+  scope: ["recordIdentity", "payloadHash", "errorType"],
+  stateColumn: "retryState",
+  edges: {
+    pending: evidenceRetryTargets,
+    reserved: evidenceRetryTargets,
+    waiting: evidenceRetryTargets,
+    held: evidenceRetryTargets,
+  },
+  initial: [
+    EVIDENCE_RETRY_STATE.PENDING,
+    EVIDENCE_RETRY_STATE.WAITING,
+    EVIDENCE_RETRY_STATE.HELD,
+  ],
+});
+
+type EvidenceRetryState =
+  typeof caseLawIngestionFailureEvidence.$inferSelect.retryState;
+type EvidenceRetryMetadata = Omit<
+  PgUpdateSetSource<typeof caseLawIngestionFailureEvidence>,
+  "retryState"
+>;
+
 type RetainedEvidenceObservation = Pick<
   typeof caseLawIngestionFailureEvidence.$inferInsert,
   | "sourceId"
@@ -1092,7 +1123,9 @@ type RetainedEvidenceTransitionOptions = {
   tx: TransitionTransaction;
   evidence: typeof caseLawIngestionFailureEvidence;
   observation: RetainedEvidenceObservation;
-  values: PgUpdateSetSource<typeof caseLawIngestionFailureEvidence>;
+  values: EvidenceRetryMetadata & {
+    retryState: Exclude<EvidenceRetryState, "reserved">;
+  };
 };
 
 /** The locked record may advance only older observations and their claim fences. */
@@ -1102,6 +1135,13 @@ export const transitionRetainedEvidenceObservation = async ({
   observation,
   values,
 }: RetainedEvidenceTransitionOptions): Promise<void> => {
+  // A new observation starts a generation. It may inherit a scheduled retry,
+  // but it never inherits the preceding generation's reserved claim.
+  if (
+    !CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS.initial.includes(values.retryState)
+  ) {
+    panic("Illegal initial retained evidence state");
+  }
   const priorObservations = sql`${evidence.sourceId} = ${observation.sourceId}
     AND ${evidence.recordIdentity} = ${observation.recordIdentity}
     AND ${evidence.observationOrder} < ${observation.observationOrder}`;
@@ -1130,20 +1170,20 @@ export const transitionRetainedEvidenceObservation = async ({
   }).execute({ kind: "drizzle", connection: tx });
 };
 
-type RetainedEvidenceRetryTransitionOptions = Omit<
+type RetainedEvidenceFencedWrite = Omit<
   RetainedEvidenceTransitionOptions,
-  "observation"
+  "observation" | "values"
 > & {
   predicate: SQL;
+  values: PgUpdateSetSource<typeof caseLawIngestionFailureEvidence>;
 };
 
-/** Apply one exact claim or classification fence, returning stale on a miss. */
-export const transitionRetainedEvidenceRetry = async ({
+const writeRetainedEvidenceWithFence = async ({
   tx,
   evidence,
   predicate,
   values,
-}: RetainedEvidenceRetryTransitionOptions): Promise<boolean> => {
+}: RetainedEvidenceFencedWrite): Promise<boolean> => {
   const changed = executedRows(
     await replayRawWrite({
       table: evidence,
@@ -1158,6 +1198,43 @@ export const transitionRetainedEvidenceRetry = async ({
   }
   return changed.length === 1;
 };
+
+type RetainedEvidenceRetryMove = Omit<RetainedEvidenceFencedWrite, "values"> & {
+  from: EvidenceRetryState;
+  values: EvidenceRetryMetadata & {
+    retryState: (typeof evidenceRetryTargets)[number];
+  };
+};
+
+/** Apply one exact claim fence within the current observation generation. */
+export const transitionRetainedEvidenceRetry = async ({
+  tx,
+  evidence,
+  predicate,
+  from,
+  values,
+}: RetainedEvidenceRetryMove): Promise<boolean> => {
+  if (
+    !CASE_LAW_RETAINED_EVIDENCE_TRANSITIONS.edges[from].includes(
+      values.retryState,
+    )
+  ) {
+    return panic("Illegal retained evidence retry transition");
+  }
+  return await writeRetainedEvidenceWithFence({
+    tx,
+    evidence,
+    predicate: sql`${predicate} AND ${evidence.retryState} = ${from}`,
+    values,
+  });
+};
+
+/** Classifying an older refusal leaves its retry state and claim untouched. */
+export const classifyRetainedEvidence = async (
+  options: Omit<RetainedEvidenceFencedWrite, "values"> & {
+    values: EvidenceRetryMetadata & { retryState?: never };
+  },
+): Promise<boolean> => await writeRetainedEvidenceWithFence(options);
 
 type InvoiceEffectArgs<
   TTx extends TransitionTransaction,
