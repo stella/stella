@@ -37,6 +37,7 @@ import path from "node:path";
 import { compareCodeUnit } from "@stll/collation";
 import { isPathStrictlyInside } from "@stll/portable-path";
 
+import { trackedPolicyFiles } from "./dated-waiver-tracked-files";
 import {
   collectLintDirectives,
   directiveReason,
@@ -458,8 +459,9 @@ const readLedger = (): Ledger => {
 };
 
 const observeRepo = (root: string): Observation =>
-  observeSecurityDirectives(scanSourceFiles(root), (file) =>
-    readWalkedSource(root, file),
+  observeSecurityDirectives(
+    scanSourceFiles(root, new Set(trackedPolicyFiles())),
+    (file) => readWalkedSource(root, file),
   );
 
 const runCheck = (): number => {
