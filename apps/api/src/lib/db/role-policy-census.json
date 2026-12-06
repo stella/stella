@@ -2491,6 +2491,36 @@
   },
   {
     "schema": "public",
+    "table": "case_law_reconciliation_walk_pages",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_reconciliation_walks",
+    "policy": "case_law_global_access",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "case_law_reconciliation_walks",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
     "table": "case_law_removal_reconciliation_items",
     "policy": "case_law_global_access",
     "command": "SELECT",
@@ -2982,6 +3012,16 @@
   {
     "schema": "public",
     "table": "case_law_statute_citation_memberships",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_whole_source_rollover_charges",
     "policy": "case_law_ingestion_access",
     "command": "ALL",
     "roles": ["stella_ingestion"],

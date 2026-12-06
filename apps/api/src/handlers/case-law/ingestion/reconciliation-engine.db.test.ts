@@ -42,11 +42,15 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  caseLawCompletenessCensus,
   caseLawCoverageSlices,
   caseLawDecisions,
   caseLawDecisionSupplements,
   caseLawReconciliationItems,
+  caseLawReconciliationWalkPages,
+  caseLawReconciliationWalks,
   caseLawSources,
+  caseLawWholeSourceRolloverCharges,
   RECONCILIATION_ITEM_STATUS,
   relations,
 } from "@/api/db/schema";
@@ -54,12 +58,12 @@ import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-slee
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
 import { HUDOC_RAW_PART } from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
-import { recordSliceWalkFailure } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import {
   countParkedItem,
+  expireReconciliationContinuations,
   MAX_SLICE_INGEST_BUDGET,
   RECONCILIATION_INGEST_BUDGET_MS,
   runReconciliationWorkUnit,
@@ -107,16 +111,8 @@ import {
 
 const testFetchState = createTestFetch();
 
-// A settled short slice is short forever — that is what settled means — so it
-// is never re-walked and its `checkedAt` never moves on its own. The candidate
-// read is a bounded oldest-first window, so without a deliberate touch enough
-// settled rows fill that window permanently and every slice behind them stops
-// being reachable: priority 3 dies while the loop still reports itself busy.
-//
-// Neither half of that is visible in a unit test of the selection, because the
-// starvation is a property of the ledger read plus the window size. It is
-// asserted here against real rows: a full window of settled slices hiding one
-// that still owes decisions, and the owed one surfacing on the next unit.
+// A full window of slices settled through retirement must not hide a genuinely
+// short slice. The real planner filters the settled rows before it takes its window.
 
 const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
   drizzle({ client, relations: { ...relations, ...authRelationsPart } });
@@ -415,6 +411,7 @@ type RunUnitOptions = {
   sliceRetries?: SliceRetrySchedule;
   /** Frozen unless a test is about the unit's own wall-clock budget. */
   now?: () => Date;
+  fetchDelayMs?: number;
   /** Instant unless a test needs the politeness pause to consume the budget. */
   sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal | undefined;
@@ -424,6 +421,7 @@ type RunUnitOptions = {
 const runUnitWith = async ({
   now = () => NOW,
   reconciliation = stubReconciliation,
+  fetchDelayMs = 0,
   sleep = async () => {
     await Promise.resolve();
   },
@@ -440,12 +438,341 @@ const runUnitWith = async ({
     reparseStoredRaw: undefined,
     scopedDb: scope,
     now,
-    fetchDelayMs: 0,
+    fetchDelayMs,
     sleep,
     sliceIngestBudget,
     sliceRetries,
     signal,
   });
+
+test("the maintenance sweep discards expired pages for a disabled source", async () => {
+  const sourceId = await seedSource();
+  await db
+    .update(caseLawSources)
+    .set({ enabled: false })
+    .where(eq(caseLawSources.id, sourceId));
+  const walkId = createSafeId<"caseLawReconciliationWalk">();
+  await db.insert(caseLawReconciliationWalks).values({
+    id: walkId,
+    sourceId,
+    slice: "2025",
+    reason: "retry",
+    readerRevision: "1:0",
+    observedAt: new Date(NOW.getTime() - DAY_IN_MS),
+    expiresAt: NOW,
+    phase: "listing",
+    pagesDone: 1,
+    totalPages: 2,
+    appliedThrough: 0,
+  });
+  await db.insert(caseLawReconciliationWalkPages).values({
+    walkId,
+    pass: "listing",
+    page: 0,
+    payload: { totalPages: 2, items: [] },
+  });
+  await expireReconciliationContinuations(createIngestionRoleScopedDb(db), NOW);
+  expect(
+    await db
+      .select()
+      .from(caseLawReconciliationWalks)
+      .where(eq(caseLawReconciliationWalks.id, walkId))
+      .limit(1),
+  ).toEqual([]);
+  expect(
+    await db
+      .select()
+      .from(caseLawReconciliationWalkPages)
+      .where(eq(caseLawReconciliationWalkPages.walkId, walkId))
+      .limit(1),
+  ).toEqual([]);
+  expect(
+    logs.records.some(
+      ({ message, attributes }) =>
+        message === "case_law.reconciliation.continuation_discarded" &&
+        attributes?.["sourceId"] === sourceId &&
+        attributes["reason"] === "expired",
+    ),
+  ).toBe(true);
+});
+
+test("an unsurveyed slice whose first walk wedges moves to durable retry", async () => {
+  const sourceId = await seedSource();
+  const startedAt = new Date("2026-01-10T12:00:00Z");
+  await seedFreshTip(sourceId, startedAt);
+  const refused = toUtcDateString(addUtcDays(startedAt, -TIP_WINDOW_DAYS));
+  const scope = createIngestionRoleScopedDb(db);
+  let nowMs = startedAt.getTime();
+  const nextSlice = {
+    ...stubReconciliation,
+    firstSlice: "2026-01-01",
+    previousSlice: (slice: string) =>
+      slice === "2026-01-01" ? null : stepDay(slice, -1),
+    nextSlice: (slice: string) =>
+      slice === "2026-01-10" ? null : stepDay(slice, 1),
+  } satisfies SourceReconciliation;
+  const request = Promise.withResolvers<undefined>();
+  const timers = new Map<() => void, number>();
+  const turn = runReconciliationWorkUnit({
+    adapterKey: "engine-fixture",
+    sourceId,
+    scopedDb: scope,
+    now: () => new Date(nowMs),
+    fetchDelayMs: 0,
+    sleep: async () => {},
+    reparseStoredRaw: undefined,
+    sliceRetries: new Map(),
+    waitForTurnTimer: async (delay, signal) => {
+      await new Promise<void>((resolve) => {
+        const wake = () => {
+          timers.delete(wake);
+          signal.removeEventListener("abort", wake);
+          resolve();
+        };
+        timers.set(wake, nowMs + delay);
+        signal.addEventListener("abort", wake, { once: true });
+      });
+    },
+    reconciliation: {
+      ...nextSlice,
+      listSlicePage: async ({ slice, signal }) => {
+        expect(slice).toBe(refused);
+        await new Promise<void>((resolve) => {
+          signal?.addEventListener(
+            "abort",
+            () => {
+              resolve();
+            },
+            { once: true },
+          );
+          request.resolve(undefined);
+        });
+        signal?.throwIfAborted();
+        return { totalPages: 1, items: [] };
+      },
+    },
+  });
+  await request.promise;
+  nowMs += 5 * 60_000;
+  for (const [wake, at] of [...timers]) {
+    if (at <= nowMs) {
+      wake();
+    }
+  }
+  expect(await turn).toMatchObject({
+    type: "aborted",
+    cause: { type: "phase-wedge", slice: refused },
+  });
+  expect(await ledgerRow(sourceId, refused)).toEqual({
+    reported: null,
+    collected: null,
+    walkError: "phase-wedge:listing",
+  });
+  expect(
+    await runUnitWith({
+      sourceId,
+      scope,
+      now: () => new Date(nowMs),
+      reconciliation: nextSlice,
+    }),
+  ).toMatchObject({
+    type: "worked",
+    summary: { slice: stepDay(refused, -1) },
+  });
+});
+
+test.each(["stable", "changed"] as const)(
+  "a slow annual listing resumes across source turns and certifies only %s evidence",
+  async (edition) => {
+    const sourceId = await seedSource();
+    const peerId = await seedSource();
+    const scope = createIngestionRoleScopedDb(db);
+    const year = "2025";
+    const tip = "2026";
+    const totalPages = 20;
+    const elapsedPerPageMs = 4 * 60_000;
+    let clockMs = NOW.getTime();
+    const now = () => new Date(clockMs);
+    spyOn(Temporal.Now, "instant").mockImplementation(() =>
+      Temporal.Instant.fromEpochMilliseconds(clockMs),
+    );
+    await seedSlice({
+      sourceId,
+      slice: tip,
+      reported: 0,
+      collected: 0,
+      checkedAt: NOW,
+    });
+    await db.insert(caseLawCoverageSlices).values({
+      sourceId,
+      slice: year,
+      walkError: "previous-attempt",
+      checkedAt: new Date(clockMs - 2 * DAY_IN_MS),
+    });
+    const requests: number[] = [];
+    const reconciliation = {
+      ...stubReconciliation,
+      firstSlice: year,
+      sliceOf: () => tip,
+      previousSlice: (slice) => (slice === tip ? year : null),
+      nextSlice: (slice) => (slice === year ? tip : null),
+      listSlicePage: async ({ page, slice }) => {
+        expect(slice).toBe(year);
+        const replacement =
+          edition === "changed" && requests.length === totalPages;
+        requests.push(page);
+        clockMs += elapsedPerPageMs;
+        return {
+          totalPages,
+          publisherCount: totalPages,
+          items: [
+            {
+              identity: {
+                type: "document",
+                sourceDocumentId: `annual-${replacement ? "replacement" : page}`,
+              },
+              payload: { page },
+            },
+          ],
+        };
+      },
+    } satisfies SourceReconciliation;
+    const peer = {
+      ...stubReconciliation,
+      listSlicePage: async () => ({
+        items: [],
+        totalPages: 1,
+        publisherCount: 0,
+      }),
+    };
+    const run = async () =>
+      await runUnitWith({
+        sourceId,
+        reconciliation,
+        scope,
+        now,
+      });
+    for (let turn = 0; turn < 5; turn += 1) {
+      // db-await-in-loop: each real lease turn must yield and a different source can run before it resumes
+      expect(await run()).toMatchObject({ type: "yielded" });
+      expect(requests).toHaveLength((turn + 1) * 7);
+      // db-await-in-loop: compare the persisted rows between turns rather than accepting a final count alone
+      const [progress] = await db
+        .select()
+        .from(caseLawReconciliationWalks)
+        .where(eq(caseLawReconciliationWalks.sourceId, sourceId))
+        .limit(1);
+      expect(progress).toMatchObject({
+        slice: year,
+        pagesDone: (((turn + 1) * 7 - 1) % totalPages) + 1,
+        totalPages,
+      });
+      // db-await-in-loop: confirm a separate source actually takes its turn
+      expect(
+        (
+          await runUnitWith({
+            sourceId: peerId,
+            reconciliation: peer,
+            scope,
+            now,
+          })
+        ).type,
+      ).not.toBe("leased");
+      // db-await-in-loop: no partial listing may certify completeness
+      expect(
+        await db
+          .select()
+          .from(caseLawCompletenessCensus)
+          .where(eq(caseLawCompletenessCensus.sourceId, sourceId))
+          .limit(1),
+      ).toEqual([]);
+    }
+    if (edition === "changed") {
+      expect(await rejectionOf(run())).toBeInstanceOf(AdapterFetchError);
+      expect(
+        await db
+          .select()
+          .from(caseLawCompletenessCensus)
+          .where(eq(caseLawCompletenessCensus.sourceId, sourceId))
+          .limit(1),
+      ).toEqual([]);
+    } else {
+      expect(await run()).toMatchObject({
+        type: "worked",
+        summary: { listed: totalPages, keyable: totalPages },
+      });
+    }
+    expect(requests).toEqual(
+      Array.from({ length: totalPages * 2 }, (_, index) => index % totalPages),
+    );
+    expect(
+      await db
+        .select()
+        .from(caseLawReconciliationWalks)
+        .where(eq(caseLawReconciliationWalks.sourceId, sourceId))
+        .limit(1),
+    ).toEqual([]);
+    expect(
+      await db
+        .select({ walk: caseLawReconciliationWalkPages.walkId })
+        .from(caseLawReconciliationWalkPages)
+        .limit(1),
+    ).toEqual([]);
+  },
+);
+
+test("a planned continuation that expires while taking the lease is discarded", async () => {
+  const sourceId = await seedSource();
+  const expiresAt = new Date(NOW.getTime() + 1000);
+  const scope = createIngestionRoleScopedDb(db);
+  const continuationId = createSafeId<"caseLawReconciliationWalk">();
+  await db.insert(caseLawReconciliationWalks).values({
+    id: continuationId,
+    sourceId,
+    slice: OWED_SLICE,
+    reason: "retry",
+    readerRevision: "engine-fixture",
+    observedAt: NOW,
+    expiresAt,
+    phase: "listing",
+    pagesDone: 1,
+    totalPages: 2,
+    appliedThrough: 0,
+  });
+  await db.insert(caseLawReconciliationWalkPages).values({
+    walkId: continuationId,
+    pass: "listing",
+    page: 0,
+    payload: { totalPages: 2, items: [] },
+  });
+  let observedAt = NOW;
+  const leaseClock = Temporal.Now.instant();
+  spyOn(Temporal.Now, "instant").mockImplementation(() => {
+    observedAt = expiresAt;
+    return leaseClock;
+  });
+
+  expect(await runUnitWith({ sourceId, scope, now: () => observedAt })).toEqual(
+    {
+      type: "idle",
+    },
+  );
+  expect(listed).toEqual([]);
+  expect(
+    await db
+      .select()
+      .from(caseLawReconciliationWalks)
+      .where(eq(caseLawReconciliationWalks.id, continuationId))
+      .limit(1),
+  ).toEqual([]);
+  expect(
+    await db
+      .select()
+      .from(caseLawReconciliationWalkPages)
+      .where(eq(caseLawReconciliationWalkPages.walkId, continuationId))
+      .limit(1),
+  ).toEqual([]);
+});
 
 test("an aborted unit stops a pending publisher fetch without another request", async () => {
   const sourceId = await seedSource();
@@ -651,7 +978,7 @@ test.each([
   },
 );
 
-test("a settled slice is touched out of the window so the one behind it is reached", async () => {
+test("settled slices do not fill the short window or change their check times", async () => {
   const sourceId = await seedSource();
 
   // The tip is already fresh, so priority 2 never fires and the short-slice
@@ -681,7 +1008,7 @@ test("a settled slice is touched out of the window so the one behind it is reach
   }
 
   // Stale, but newer than all of them, so it sorts 26th in an oldest-first
-  // read of 25 rows: invisible until the settled ones move.
+  // read of 25 rows unless it filters out the settled slices first.
   await seedSlice({
     sourceId,
     slice: OWED_SLICE,
@@ -692,22 +1019,12 @@ test("a settled slice is touched out of the window so the one behind it is reach
 
   const before = await checkedAtBySlice(sourceId, SETTLED_SLICES);
 
-  // The first unit sees nothing but settled rows. It must not walk one, and
-  // must not report work it did not do.
   const first = await runUnit(sourceId);
-  expect(first).toEqual({ type: "idle" });
-  expect(listed).toEqual([]);
-
-  // …but it did move every one of them out of the stale window.
-  const after = await checkedAtBySlice(sourceId, SETTLED_SLICES);
-  expect(after.size).toBe(WINDOW);
-  for (const slice of SETTLED_SLICES) {
-    const advanced =
-      (after.get(slice)?.getTime() ?? 0) > (before.get(slice)?.getTime() ?? 0);
-    expect({ slice, advanced }).toEqual({ slice, advanced: true });
-  }
-  // Touching is bookkeeping, not a rewrite: the counts are unchanged, so the
-  // rows still read as short and are re-examined once they age again.
+  expect(first).toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE, reason: SLICE_WALK_REASON.SHORT },
+  });
+  expect(await checkedAtBySlice(sourceId, SETTLED_SLICES)).toEqual(before);
   const [untouchedCounts] = await db
     .select({
       reported: caseLawCoverageSlices.reported,
@@ -723,17 +1040,6 @@ test("a settled slice is touched out of the window so the one behind it is reach
     .limit(1);
   expect(untouchedCounts).toEqual({ reported: 2, collected: 1 });
 
-  // The next unit's window is no longer full of settled rows, so the slice
-  // that actually owes decisions is finally selected and walked.
-  const second = await runUnit(sourceId);
-  expect(second).toMatchObject({
-    type: "worked",
-    summary: {
-      unit: "slice",
-      slice: OWED_SLICE,
-      reason: SLICE_WALK_REASON.SHORT,
-    },
-  });
   expect(listed.map(({ slice }) => slice)).toEqual([OWED_SLICE, OWED_SLICE]);
 });
 
@@ -939,6 +1245,15 @@ const recoveryReconciliation: SourceReconciliation = {
   },
 };
 
+const seedWholeSourceFailure = async (sourceId: SafeId<"caseLawSource">) => {
+  await db.insert(caseLawCoverageSlices).values({
+    sourceId,
+    slice: "all",
+    walkError: "unread listing",
+    checkedAt: new Date(NOW.getTime() - 60_000),
+  });
+};
+
 const commitRecoveryCheckpoint = async (
   sourceId: SafeId<"caseLawSource">,
   publisherCheck: PublisherCheck,
@@ -976,11 +1291,7 @@ test("a failed whole-source slice releases once after a committed listing observ
   const sourceId = await seedSource();
   const run = async () =>
     await runUnitWith({ sourceId, reconciliation: recoveryReconciliation });
-  await recordSliceWalkFailure(scopedDb, {
-    sourceId,
-    slice: "all",
-    walkError: "unread listing",
-  });
+  await seedWholeSourceFailure(sourceId);
 
   expect(await run()).toEqual({ type: "idle" });
   await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.NOT_ASKED_OR_FAILED);
@@ -1000,11 +1311,7 @@ test("a failed whole-source slice releases once after a committed listing observ
 
 test("a failed recovery restamps the slice and the same checkpoint cannot retry it", async () => {
   const sourceId = await seedSource();
-  await recordSliceWalkFailure(scopedDb, {
-    sourceId,
-    slice: "all",
-    walkError: "unread listing",
-  });
+  await seedWholeSourceFailure(sourceId);
   const before = await checkedAtBySlice(sourceId, ["all"]);
   await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
   const failingWalk: SourceReconciliation = {
@@ -1030,11 +1337,7 @@ test("a failed recovery restamps the slice and the same checkpoint cannot retry 
 
 test("a recovery planned before the day's last request was spent cannot fetch under the lease", async () => {
   const sourceId = await seedSource();
-  await recordSliceWalkFailure(scopedDb, {
-    sourceId,
-    slice: "all",
-    walkError: "unread listing",
-  });
+  await seedWholeSourceFailure(sourceId);
   const before = await checkedAtBySlice(sourceId, ["all"]);
   await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
 
@@ -1092,11 +1395,7 @@ test.each(["abort", "lease loss"] as const)(
   "a recovery stopped by %s cannot reuse its committed crawl proof",
   async (stop) => {
     const sourceId = await seedSource();
-    await recordSliceWalkFailure(scopedDb, {
-      sourceId,
-      slice: "all",
-      walkError: "unread listing",
-    });
+    await seedWholeSourceFailure(sourceId);
     const before = await checkedAtBySlice(sourceId, ["all"]);
     await commitRecoveryCheckpoint(sourceId, PUBLISHER_CHECK.COMPLETE_LISTING);
     const controller = new AbortController();
@@ -1264,6 +1563,16 @@ test("a backlog walk that stores nothing is not due again before the next UTC da
   });
 });
 
+const readRollover = async (sourceId: SafeId<"caseLawSource">) =>
+  await db
+    .select({
+      day: caseLawWholeSourceRolloverCharges.day,
+      cost: caseLawWholeSourceRolloverCharges.cost,
+    })
+    .from(caseLawWholeSourceRolloverCharges)
+    .where(eq(caseLawWholeSourceRolloverCharges.sourceId, sourceId))
+    .limit(2);
+
 test("a build whose requests run past UTC midnight counts on the new day too", async () => {
   // The first item's two requests are reserved a millisecond before midnight
   // and answered after it, so they also count on the new day. The second
@@ -1332,9 +1641,71 @@ test("a build aborted after its requests ran past UTC midnight still counts on t
   expect(outcome).toEqual({ type: "aborted" });
   expect(builds).toHaveLength(1);
   expect(await wholeSourceSpend(sourceId, day(0))).toEqual({
-    day: toUtcDateString(addUtcDays(NOW, 1)),
+    day: toUtcDateString(NOW),
     requests: 2,
   });
+  expect(await readRollover(sourceId)).toEqual([{ day: day(1), cost: 2 }]);
+});
+
+test("two attempts abandoned at midnight leave one next-day charge per source", async () => {
+  const sourceId = await seedSource();
+  const scope = createIngestionRoleScopedDb(db);
+  await seedOwingTip(sourceId);
+  const beforeMidnight = new Date(`${day(0)}T23:59:59.999Z`);
+  const firstStop = new AbortController();
+  const secondStop = new AbortController();
+  let dispatched = 0;
+  const wholeSource = {
+    slice: day(0),
+    ingestBudget: 50,
+    dailyDocumentRequests: 4,
+    documentRequestsOf: () => 2,
+  };
+  const start = async (stop: AbortController) =>
+    await runUnitWith({
+      sourceId,
+      scope,
+      signal: stop.signal,
+      now: () => beforeMidnight,
+      reconciliation: {
+        ...stubReconciliation,
+        wholeSource,
+        buildDecision: async () => {
+          dispatched += 1;
+          stop.abort();
+          return { type: "detail-unavailable" };
+        },
+      },
+    });
+  expect(await start(firstStop)).toMatchObject({ type: "aborted" });
+  expect(await readRollover(sourceId)).toEqual([{ day: day(1), cost: 2 }]);
+  // The following lease holder sees the abandoned reservation. It cannot
+  // dispatch a second request in the same crossing window, even while the
+  // current day still has space for its cost.
+  expect(await start(secondStop)).toMatchObject({
+    type: "worked",
+    summary: { deferred: 2 },
+  });
+  expect(dispatched).toBe(1);
+  expect(await readRollover(sourceId)).toEqual([{ day: day(1), cost: 2 }]);
+  expect(
+    await reserveWholeSourceDocumentRequests(scope, {
+      sourceId,
+      slice: day(0),
+      day: day(1),
+      ceiling: 4,
+      cost: 3,
+    }),
+  ).toBe(false);
+  expect(
+    await reserveWholeSourceDocumentRequests(scope, {
+      sourceId,
+      slice: day(0),
+      day: day(1),
+      ceiling: 4,
+      cost: 2,
+    }),
+  ).toBe(true);
 });
 
 test("an item that alone needs more than the daily ceiling is charged an untouched day", async () => {
@@ -1482,8 +1853,11 @@ test("the politeness pause cannot carry a fetch past the budget", async () => {
     now: clock.now,
     // Only the pause moves the clock here. The first document is fetched
     // inside the budget; the pause before the second exhausts it.
-    sleep: async () => {
-      clock.age();
+    fetchDelayMs: 773,
+    sleep: async (ms) => {
+      if (ms === 773) {
+        clock.age();
+      }
       await Promise.resolve();
     },
   });
@@ -1495,13 +1869,7 @@ test("the politeness pause cannot carry a fetch past the budget", async () => {
   expect(builds).toHaveLength(1);
 });
 
-test("a slow multi-page listing still completes instead of restarting forever", async () => {
-  // The budget deliberately does NOT cut listing off. A listing has nowhere to
-  // resume from -- `walkSlice` always starts at page 0 and no page cursor is
-  // persisted -- so refusing one on a clock would make a slice that merely
-  // lists slowly restart, fail at the same page, and never reconcile at all.
-  // Regression guard: this walk spends the whole ingest budget before its
-  // second page and must still finish the listing and write coverage.
+test("a slow two-pass listing with time left applies and settles in one turn", async () => {
   const sourceId = await seedSource();
   // Seeded counts differ from what the stub lists, so a coverage row matching
   // the listing proves this walk wrote it rather than leaving the old one.
@@ -1523,7 +1891,7 @@ test("a slow multi-page listing still completes instead of restarting forever", 
   }
   listing.totalPages = 2;
 
-  const clock = publisherPacedClock(RECONCILIATION_INGEST_BUDGET_MS + 1);
+  const clock = publisherPacedClock(4 * 60_000);
   const outcome = await runUnitWith({
     sourceId,
     now: clock.now,
@@ -1539,9 +1907,7 @@ test("a slow multi-page listing still completes instead of restarting forever", 
     },
   });
 
-  // Both pages walk, twice with the verification pass, then ingestion gets
-  // its own full phase budget. Starting that clock before listing would defer
-  // both misses and repeat the same listing forever.
+  // Sixteen minutes of verified listing still leaves work time to apply both items.
   expect(listed).toHaveLength(4);
   expect(outcome).toMatchObject({
     type: "worked",
@@ -1644,14 +2010,15 @@ test("a slice the publisher will not serve parks its items rather than storing t
 /** A fresh tip, so priority 2 never fires and the short arm is exercised. */
 const seedFreshTip = async (
   sourceId: SafeId<"caseLawSource">,
+  checkedAt = NOW,
 ): Promise<void> => {
   for (const offset of [0, -1]) {
     await seedSlice({
       sourceId,
-      slice: day(offset),
+      slice: toUtcDateString(addUtcDays(checkedAt, offset)),
       reported: 0,
       collected: 0,
-      checkedAt: NOW,
+      checkedAt,
     });
   }
 };
@@ -2110,9 +2477,8 @@ test("a publisher claiming an absurd page count is refused, not walked", async (
   );
   expect(rejection).toBeInstanceOf(AdapterFetchError);
 
-  // It stopped at the ceiling instead of running to the hard deadline.
-  expect(listed.length).toBeLessThan(1000);
-  expect(listed.length).toBeGreaterThan(1);
+  // The declared total exceeds the cap on the first page, so no next page is requested.
+  expect(listed).toHaveLength(1);
 
   // Nothing was recorded for a listing that was never fully read: the slice
   // keeps its previous row rather than banking a truncated one as complete.
@@ -2195,13 +2561,9 @@ test("a slice the publisher will not list is recorded, and the sweep moves past 
   await seedFreshTip(sourceId);
   const refused = day(-TIP_WINDOW_DAYS);
   const behind = stepDay(refused, -1);
-  let clockReads = 0;
   const options = {
     sourceId,
-    now: () => {
-      clockReads += 1;
-      return NOW;
-    },
+    now: () => NOW,
     reconciliation: refusingSlice(refused),
     sliceRetries: new Map(),
   };
@@ -2211,9 +2573,6 @@ test("a slice the publisher will not list is recorded, and the sweep moves past 
     (error: unknown) => error,
   );
   expect(rejection).toBeInstanceOf(AdapterFetchError);
-  // The legacy walk samples time at unit start, at its first listing request
-  // (the listing's observation time) and when scheduling its retry.
-  expect(clockReads).toBe(3);
   expect(await ledgerRow(sourceId, refused)).toEqual({
     reported: null,
     collected: null,
@@ -3485,7 +3844,7 @@ test.each(["fails", "changes"])(
   },
 );
 
-test("a parked HUDOC retry gets a document budget after slow verification", async () => {
+test("a parked HUDOC retry applies with time remaining after slow verification", async () => {
   const sourceId = await seedSource();
   await seedFreshTip(sourceId);
   const row = hudocListing("001-181821");
@@ -3496,7 +3855,7 @@ test("a parked HUDOC retry gets a document budget after slow verification", asyn
     payload: row,
   });
   const walk = hudocReviewWalk([row]);
-  const clock = publisherPacedClock(RECONCILIATION_INGEST_BUDGET_MS + 1);
+  const clock = publisherPacedClock(4 * 60_000);
   const listSlicePage = mock(walk.listSlicePage).mockImplementationOnce(
     async (options) => {
       clock.age();
@@ -3580,7 +3939,7 @@ test("parked HUDOC retries pause once for each build and skip pauses for held or
   });
 });
 
-test("a parked HUDOC retry keeps its lease through both listing passes", async () => {
+test("a parked HUDOC retry resumes both listing passes before rebuilding", async () => {
   const sourceId = await seedSource();
   await seedFreshTip(sourceId);
   const row = hudocListing("001-181821");
@@ -3641,22 +4000,24 @@ test("a parked HUDOC retry keeps its lease through both listing passes", async (
     },
   );
   try {
-    expect(
+    const run = async () =>
       await runReconciliationWorkUnit({
         adapterKey: "engine-fixture",
         sourceId,
         reconciliation: { ...walk, listSlicePage },
         reparseStoredRaw: undefined,
         scopedDb,
-        now: () => NOW,
+        now: () => new Date(nowMs),
         fetchDelayMs: 0,
-        sleep: async () => {
-          await Promise.resolve();
-        },
+        sleep: async () => await Promise.resolve(),
         sliceRetries: new Map(),
         waitForLeaseTimer,
-      }),
-    ).toMatchObject({
+      });
+    expect(await run()).toMatchObject({ type: "yielded" });
+    expect(listSlicePage).toHaveBeenCalledTimes(7);
+    expect(await run()).toMatchObject({ type: "yielded" });
+    expect(listSlicePage).toHaveBeenCalledTimes(14);
+    expect(await run()).toMatchObject({
       type: "worked",
       summary: { unit: "parked-retries", parked: 1, deferred: 0 },
     });

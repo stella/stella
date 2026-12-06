@@ -25,6 +25,7 @@ import {
   VERSION_EVIDENCE_KINDS,
 } from "@stll/api-contract/provision-applied-version";
 import { DECISION_SUPPLEMENT_KINDS } from "@stll/case-law-ingestion-core/decision-supplement-kind";
+import type { ReconciliationSlicePage } from "@stll/case-law-ingestion-core/ingestion-types";
 import { PORTRAIT_SOURCES } from "@stll/case-law-ingestion-core/judges-consts";
 import type { JudgeExternalRefs } from "@stll/case-law-ingestion-core/judges-consts";
 import type { SourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
@@ -69,6 +70,7 @@ import {
 } from "@/api/handlers/case-law/citation-resolution-status";
 import { CITATION_SHEET_NUMBER_MAX_LENGTH } from "@/api/handlers/case-law/citation-sheet-number";
 import type { CitationKey } from "@/api/handlers/case-law/citations/decision-references";
+import type { SliceWalkReason } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import {
   AI_CITATION_REVIEW_ORIGINS,
   CITATION_REVIEW_ORIGIN,
@@ -501,6 +503,8 @@ export const caseLawSources = p.pgTable(
       .notNull(),
     ingestionLeaseToken: p.uuid("ingestion_lease_token"),
     ingestionLeaseExpiresAt: timestamptz("ingestion_lease_expires_at"),
+    /** A reconciliation owner holds the same source lease as the ordinary crawl. */
+    ingestionLeaseReconciliation: p.boolean("ingestion_lease_reconciliation"),
     ingestionLeasePurpose: p
       .text("ingestion_lease_purpose", { enum: CASE_LAW_SOURCE_LEASE_PURPOSES })
       .default("ingestion")
@@ -2687,6 +2691,106 @@ export const caseLawCoverageSlices = p.pgTable(
     ),
     ...globalCaseLawPolicies(),
     ...publicLawReaderPolicies(),
+  ],
+);
+
+const RECONCILIATION_WALK_PHASES = [
+  "listing",
+  "verification",
+  "applying",
+] as const;
+const RECONCILIATION_WALK_PASSES = ["listing", "verification"] as const;
+
+/** A source can hold one unfinished walk alongside its committed coverage. */
+export const caseLawReconciliationWalks = p.pgTable(
+  "case_law_reconciliation_walks",
+  {
+    id: pUuid<"caseLawReconciliationWalk">().primaryKey(),
+    sourceId: safeUuid<"caseLawSource">("source_id")
+      .notNull()
+      .unique()
+      .references(() => caseLawSources.id, { onDelete: "cascade" }),
+    slice: p.varchar({ length: 64 }).notNull(),
+    reason: p.text().$type<SliceWalkReason | "parked-retries">().notNull(),
+    /** Adapter parser and source fingerprint revision used by this walk. */
+    readerRevision: p.text("reader_revision").notNull(),
+    /** Original first-page observation fence, retained through verification and application. */
+    observedAt: timestamptz("observed_at").notNull(),
+    /** Absolute expiry from the slice's ordinary freshness or retry window. */
+    expiresAt: timestamptz("expires_at").notNull(),
+    /** Phase the walk will next resume. The page counters describe this phase. */
+    phase: p.text({ enum: RECONCILIATION_WALK_PHASES }).notNull(),
+    pagesDone: p.integer("pages_done").notNull(),
+    totalPages: p.integer("total_pages"),
+    /** Application is ordered by the verified listing's first occurrence of each identity. */
+    appliedThrough: p.integer("applied_through").notNull(),
+  },
+  (t) => [
+    p.index("case_law_reconciliation_walks_expiry_idx").on(t.expiresAt),
+    p.check(
+      "case_law_reconciliation_walks_position",
+      sql`${t.phase} IN (${sql.join(
+        RECONCILIATION_WALK_PHASES.map((phase) => sql.raw(`'${phase}'`)),
+        sql`, `,
+      )}) AND ${t.pagesDone} >= 0 AND (${t.totalPages} IS NULL OR ${t.totalPages} >= ${t.pagesDone}) AND ${t.appliedThrough} >= 0`,
+    ),
+    ...globalCaseLawPolicies(),
+  ],
+);
+
+/** Validated listing pages, dropped with their parent at settlement or discard. */
+export const caseLawReconciliationWalkPages = p.pgTable(
+  "case_law_reconciliation_walk_pages",
+  {
+    walkId: safeUuid<"caseLawReconciliationWalk">("walk_id").notNull(),
+    pass: p.text({ enum: RECONCILIATION_WALK_PASSES }).notNull(),
+    page: p.integer().notNull(),
+    payload: jsonb().$type<ReconciliationSlicePage>().notNull(),
+  },
+  (t) => [
+    p.primaryKey({ columns: [t.walkId, t.pass, t.page] }),
+    p
+      .foreignKey({
+        name: "case_law_reconciliation_walk_pages_walk_fk",
+        columns: [t.walkId],
+        foreignColumns: [caseLawReconciliationWalks.id],
+      })
+      .onDelete("cascade"),
+    p.check(
+      "case_law_reconciliation_walk_pages_position",
+      sql`${t.pass} IN (${sql.join(
+        RECONCILIATION_WALK_PASSES.map((pass) => sql.raw(`'${pass}'`)),
+        sql`, `,
+      )}) AND ${t.page} >= 0`,
+    ),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
+);
+
+/** A request that may cross midnight reserves its next-day charge before dispatch. */
+export const caseLawWholeSourceRolloverCharges = p.pgTable(
+  "case_law_whole_source_rollover_charges",
+  {
+    id: pUuid<"caseLawWholeSourceRolloverCharge">().primaryKey(),
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    /** The next UTC request day is reserved at most once per source. */
+    day: p.date().notNull(),
+    cost: p.integer().notNull(),
+  },
+  (t) => [
+    p
+      .foreignKey({
+        name: "case_law_whole_source_rollover_source_fk",
+        columns: [t.sourceId],
+        foreignColumns: [caseLawSources.id],
+      })
+      .onDelete("cascade"),
+    p
+      .unique("case_law_whole_source_rollover_source_day_uniq")
+      .on(t.sourceId, t.day),
+    p.index("case_law_whole_source_rollover_day_idx").on(t.day),
+    p.check("case_law_whole_source_rollover_cost_positive", sql`${t.cost} > 0`),
+    ...caseLawIngestionOnlyPolicies(),
   ],
 );
 

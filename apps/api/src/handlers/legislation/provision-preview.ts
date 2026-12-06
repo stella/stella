@@ -79,7 +79,7 @@ export const readProvisionPreviewHandler = async ({
   const [version] = await legislationDb(
     async (tx) =>
       await tx
-        .select({ ...previewVersionColumns, ...versionAstColumns })
+        .select({ ...previewVersionColumns, ...versionAstColumns() })
         .from(legislationDocuments)
         .innerJoin(
           legislationSources,

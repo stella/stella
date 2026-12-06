@@ -2425,7 +2425,7 @@ export const installPgliteCaseLawSourceAttempts = async (
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261206044048_case_law_source_reported_total_read",
+      "20261206070848_case_law_source_reported_total_read",
       "migration.sql",
     ),
   ).filter((statement) => {

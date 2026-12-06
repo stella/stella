@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-uohs] Declare the reconciliation listing's existing one-page bound without changing reads or parsed records.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [cz-uohs] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -1889,6 +1890,7 @@ export const czUohsAdapter = defineSourceAdapter({
     wholeSource: {
       slice: "all",
       ingestBudget: CZ_UOHS_WHOLE_SOURCE_INGEST_BUDGET,
+      listingPageLimit: 1,
       crawlRecovery: "same-complete-listing",
       dailyDocumentRequests: CZ_UOHS_DAILY_DOCUMENT_REQUESTS,
       documentRequestsOf: czUohsDocumentRequestsOf,

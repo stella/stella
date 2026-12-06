@@ -1073,7 +1073,7 @@ const isCompaniesHouseDeployAvailable = (credential?: string): boolean =>
     credential?.trim() || process.env[COMPANIES_HOUSE_API_KEY_ENV_VAR]?.trim(),
   );
 
-const requireCompaniesHouseApiKey = (credential?: string): string => {
+export const requireCompaniesHouseApiKey = (credential?: string): string => {
   const apiKey =
     credential?.trim() || process.env[COMPANIES_HOUSE_API_KEY_ENV_VAR]?.trim();
   if (!apiKey) {
@@ -1492,7 +1492,7 @@ const isDenueDeployAvailable = (credential?: string): boolean =>
     credential?.trim() || process.env[INEGI_DENUE_API_TOKEN_ENV_VAR]?.trim(),
   );
 
-const requireDenueApiToken = (credential?: string): string => {
+export const requireDenueApiToken = (credential?: string): string => {
   const token =
     credential?.trim() || process.env[INEGI_DENUE_API_TOKEN_ENV_VAR]?.trim();
   if (!token) {
@@ -1607,7 +1607,7 @@ const EDGAR_USER_AGENT_ENV_VAR = "EDGAR_USER_AGENT";
 const isEdgarDeployAvailable = (credential?: string): boolean =>
   Boolean(credential?.trim() || process.env[EDGAR_USER_AGENT_ENV_VAR]?.trim());
 
-const requireEdgarUserAgent = (credential?: string): string => {
+export const requireEdgarUserAgent = (credential?: string): string => {
   const userAgent =
     credential?.trim() || process.env[EDGAR_USER_AGENT_ENV_VAR]?.trim();
   if (!userAgent) {

@@ -29,6 +29,7 @@ import {
   caseLawIngestionEvents,
   caseLawIngestionFailures,
   caseLawReconciliationItems,
+  caseLawReconciliationWalks,
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
   relations,
@@ -83,6 +84,49 @@ const minutesAgo = (minutes: number) =>
   new Date(FIXED_NOW.getTime() - minutes * 60 * 1000);
 const readStatus = async () =>
   await getIngestionStatus(scopedDb, { now: FIXED_NOW });
+
+test("the source census shows continuation progress before any slice settles", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const adapterKey = "continuing-annual-listing";
+  await db
+    .insert(caseLawSources)
+    .values({ id: sourceId, adapterKey, name: "Annual listing" });
+  try {
+    await db.insert(caseLawReconciliationWalks).values({
+      sourceId,
+      slice: "2025",
+      reason: "sweep",
+      readerRevision: "1:0",
+      observedAt: minutesAgo(16),
+      expiresAt: new Date(FIXED_NOW.getTime() + 60_000),
+      phase: "verification",
+      pagesDone: 3,
+      totalPages: 12,
+      appliedThrough: 0,
+    });
+    const progress = (await readStatus()).sources.find(
+      (source) => source.adapterKey === adapterKey,
+    )?.reconciliation;
+    expect(progress).toMatchObject({
+      slices: 0,
+      inProgress: {
+        slice: "2025",
+        phase: "verification",
+        pagesDone: 3,
+        totalPages: 12,
+      },
+    });
+    const expired = await getIngestionStatus(scopedDb, {
+      now: new Date(FIXED_NOW.getTime() + 60_000),
+    });
+    expect(
+      expired.sources.find((source) => source.adapterKey === adapterKey)
+        ?.reconciliation,
+    ).toBeNull();
+  } finally {
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
 
 const planLines = (explained: unknown): string[] => {
   const rows =
