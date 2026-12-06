@@ -191,9 +191,12 @@ export const unredactedErrorFields = (
  */
 export type ErrorFingerprint = Record<string, string>;
 
-export const errorFingerprint = (error: unknown): ErrorFingerprint => ({
+export const errorFingerprint = (
+  error: unknown,
+  domain?: "case-law",
+): ErrorFingerprint => ({
   ...identityFields(readEvidence(error)),
-  ...shadowGradeFields(error),
+  ...shadowGradeFields(error, domain),
 });
 
 /**

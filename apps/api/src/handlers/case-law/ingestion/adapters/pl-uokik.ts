@@ -1,3 +1,4 @@
+// parser-output-unchanged: Carry the existing view's observed byte count and transport failure facts without changing the parsed view or document.
 // parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
 // parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
 // parser-output-unchanged: Only quarantined attachment inputs gain a replay envelope part.
@@ -64,6 +65,10 @@ import type {
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  observePublisherBody,
+  rememberPublisherFailure,
+} from "@stll/case-law-ingestion-core/publisher-failure-evidence";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import {
@@ -409,6 +414,7 @@ const request = async ({
     );
   }
   const { body, headers, status } = outcome.value;
+  const observation = observePublisherBody(outcome.value, maxBytes);
   if (body === null) {
     return Result.ok({
       type: "body",
@@ -419,7 +425,7 @@ const request = async ({
     });
   }
   const read = await Result.tryPromise({
-    try: async () => await readCappedBytes(body, maxBytes),
+    try: async () => await readCappedBytes(body, maxBytes, observation.onChunk),
     catch: (error: unknown) => error,
   });
   if (Result.isError(read)) {
@@ -431,7 +437,10 @@ const request = async ({
       unreadPublisherError({
         outcome: {
           type: "unavailable",
-          cause: { kind: "thrown", error: read.error },
+          cause: rememberPublisherFailure(
+            { kind: "thrown", error: read.error },
+            observation.evidence(read.error),
+          ),
         },
         message: "decyzje.uokik.gov.pl: request failed",
         adapterKey: ADAPTER_KEYS.PL_UOKIK,
@@ -714,6 +723,7 @@ const readView = async ({
   }
   return readPublisherTextPage({
     body: new TextDecoder().decode(answer.bytes),
+    bytesRead: answer.bytes.byteLength,
     headers: answer.headers,
     httpStatus: answer.status,
     adapterKey: ADAPTER_KEYS.PL_UOKIK,
