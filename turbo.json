@@ -923,6 +923,23 @@
       "dependsOn": ["transit"],
       "inputs": ["$TURBO_DEFAULT$"]
     },
+    // These test scripts run the shared cargo test runner.
+    "@stll/heic-decoder#test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/cargo-test.sh"]
+    },
+    "@stll/pst-reader#test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/cargo-test.sh"]
+    },
+    "@stll/recording-wasm#test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/cargo-test.sh"]
+    },
+    "@stll/scan-engine#test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/cargo-test.sh"]
+    },
     // The WebView baseline scans every bundled package; the pre-paint colours
     // are pinned to the resolved theme and to the web's pre-paint script.
     "@stll/desktop#test": {
@@ -1105,6 +1122,7 @@
       "dependsOn": ["transit", "codegen:runtime"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/scripts/src/prepare-cli-runtime.ts",
         "$TURBO_ROOT$/apps/landing/public/install.sh",
         "$TURBO_ROOT$/apps/landing/public/install.ps1",
         "$TURBO_ROOT$/packages/api-contract/src/mcp-tool-name.ts",
@@ -2067,6 +2085,7 @@
         "$TURBO_ROOT$/apps/**",
         "$TURBO_ROOT$/packages/**",
         "$TURBO_ROOT$/oxlint.config.ts",
+        "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
         "$TURBO_ROOT$/scripts/product-frontend-files.ts"
       ]
     },
