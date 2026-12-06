@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
-import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  type DecisionIdentifier,
+} from "@stll/legal-ast/decision-identifier";
 
 import {
   caseLawDecisionIdentifiers,
@@ -277,6 +280,7 @@ const readCaseLawMaterials = async ({
       contentHash: caseLawDecisions.contentHash,
       redactedAt: caseLawDecisions.redactedAt,
       caseNumber: caseLawDecisions.caseNumber,
+      caseNumberType: caseLawDecisions.caseNumberType,
       court: caseLawDecisions.court,
       courtId: caseLawDecisions.courtId,
       decisionDate: caseLawDecisions.decisionDate,
@@ -306,21 +310,23 @@ const readCaseLawMaterials = async ({
       asc(caseLawDecisionIdentifiers.type),
       asc(caseLawDecisionIdentifiers.value),
     )
-    .limit(entityIds.length * DECISION_IDENTIFIER_MAX_COUNT + 1);
-  if (identifiers.length > entityIds.length * DECISION_IDENTIFIER_MAX_COUNT) {
+    .limit(entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT + 1);
+  if (
+    identifiers.length >
+    entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT
+  ) {
     return panic(
-      `Corpus projection material identifier count exceeds ${DECISION_IDENTIFIER_MAX_COUNT} per decision`,
+      `Corpus projection material identifier count exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} per decision`,
     );
   }
-  const identifiersByDecision = new Map<
-    string,
-    { type: string; value: string }[]
-  >(entityIds.map((entityId) => [String(entityId), []]));
+  const identifiersByDecision = new Map<string, DecisionIdentifier[]>(
+    entityIds.map((entityId) => [String(entityId), []]),
+  );
   for (const identifier of identifiers) {
     const values = identifiersByDecision.get(identifier.decisionId);
     if (
       values === undefined ||
-      values.length >= DECISION_IDENTIFIER_MAX_COUNT
+      values.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT
     ) {
       return panic(
         `Corpus projection material identifier invariant failed: ${identifier.decisionId}`,

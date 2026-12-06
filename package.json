@@ -202,6 +202,7 @@
     "@atlaskit/pragmatic-drag-and-drop": "4.0.0",
     "@atlaskit/pragmatic-drag-and-drop-auto-scroll": "3.2.1",
     "@expo/cli": "58.1.21",
+    "@expo/metro-file-map": "58.0.6",
     "@expo/router-server": "58.0.23",
     "@expo/ui": "58.0.29",
     "@modelcontextprotocol/sdk": "1.32.2",

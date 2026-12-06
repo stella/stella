@@ -37,6 +37,10 @@ import {
 } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { observeDocumentStageSafely } from "@stll/legal-atlas/document-stage-observer";
 import {
+  type FailureRun,
+  NO_FAILURE_RUN,
+} from "@stll/legal-atlas/failure-backoff";
+import {
   CYCLE_OUTCOME,
   PUBLISHER_HELD_OUTCOME,
 } from "@stll/legal-atlas/ingestion-cycle";
@@ -127,10 +131,8 @@ import {
   CYCLE_CADENCE_DELAY_MS,
   type CycleCadence,
   cycleMadeProgress,
-  type FailureRun,
   INITIAL_CADENCE_STREAKS,
   type LoopPass,
-  NO_FAILURE_RUN,
   type RecordableCycleResult,
   stepCadence,
   stepLoopWait,

@@ -28,6 +28,7 @@ const defaultCaseLawSourceRow = () =>
     lastSyncAt: null,
     lastCompleteListingAt: null,
     importSnapshotDate: null,
+    decisionIdentifierBackfillVersion: null,
     observationOrder: 0n,
     checkpointObservationOrder: 0n,
     removalCheckpoint: null,

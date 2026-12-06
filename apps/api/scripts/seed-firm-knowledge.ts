@@ -23,6 +23,7 @@ import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
+import { SESSION_COOKIE_SUFFIX } from "@stll/api-contract/session-cookie";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { printError } from "@stll/errors";
 import { repoRelativePath } from "@stll/portable-path";
@@ -52,9 +53,6 @@ const WORKSPACES_QUERY_KEY = ["workspaces"] as const;
 
 /** What the web client names a new matter's file property. */
 const FILE_PROPERTY_NAME = "Documents";
-
-/** Better-auth names the session cookie `<prefix>.session_token`. */
-const SESSION_COOKIE_SUFFIX = ".session_token";
 
 /** Extensions the corpus actually contains, mapped to what the browser sends. */
 const MIME_TYPES: Record<string, string> = {

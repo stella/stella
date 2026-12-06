@@ -78,6 +78,7 @@ import {
   reviewMayReplaceSql,
 } from "@/api/scripts/apply-reviewed-citation-labels-plan";
 import type { ReviewedCitationLabelEntry } from "@/api/scripts/apply-reviewed-citation-labels-plan";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const connect = (pglite: Awaited<ReturnType<typeof createTestPglite>>) =>
@@ -239,7 +240,10 @@ const tupleHeader = async (id: SafeId<"caseLawCitation">): Promise<unknown> =>
   ).rows;
 
 const labelFor = (
-  row: LabelledRow,
+  row: {
+    citingDecisionId: LabelledRow["citingDecisionId"];
+    citationKey: string | null;
+  },
   polarity: ReviewedCitationLabelEntry["polarity"],
 ): ReviewedCitationLabelEntry => ({
   citingDecisionId: row.citingDecisionId,
@@ -793,7 +797,7 @@ describe("reviewed citation labels", () => {
       expect(citationKey.length).toBeGreaterThan(CITATION_STORAGE_WIDTHS.key);
       await db
         .update(caseLawCitations)
-        .set({ citationKey })
+        .set({ citationKey: citationFixtureKeyOf(citationKey) })
         .where(eq(caseLawCitations.id, labelled.id));
       const entry = {
         ...labelFor({ ...labelled, citationKey }, POLARITY.POSITIVE),
@@ -1517,7 +1521,7 @@ describe("reviewed citation labels", () => {
       );
       expect(currentRevision).not.toBe(oldRevision);
       const revisedCitation = await readCitation(cited);
-      expect(revisedCitation.citationKey).toBe(ids.citationKey);
+      expect<string | null>(revisedCitation.citationKey).toBe(ids.citationKey);
       const annotation = {
         ...labelFor(revisedCitation, POLARITY.NEUTRAL),
         ...provenanceFor(

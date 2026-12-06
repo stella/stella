@@ -9,7 +9,9 @@ import type { DecisionDocketGrammar } from "./decision-docket-grammar";
 import {
   type DecisionIdentifierIntent,
   exactDecisionMatches,
+  isWholeEntryIdentifier,
   parseDecisionQuery,
+  resolveDecisionIdentity,
   storedDecisionReferenceIntent,
 } from "./decision-query-intent";
 import { decisionReporterGrammarForJurisdiction } from "./decision-reporter-grammar";
@@ -401,6 +403,92 @@ describe("the hits that are the named decision", () => {
     expect(
       parseDecisionQuery("2079", { grammar: DECISION_DOCKET_GRAMMARS.USA }),
     ).toEqual({ type: "text", text: "2079" });
+  });
+
+  test.each([
+    "bankruptcy 13",
+    "civil action 1983",
+    "November-5",
+    "b747",
+    "b747-8",
+    "PA28-181",
+    "r134a",
+    "B782431",
+  ])("the USA scope keeps prose %j as text", (text) => {
+    expect(
+      parseDecisionQuery(text, { grammar: DECISION_DOCKET_GRAMMARS.USA }),
+    ).toEqual({
+      type: "text",
+      text,
+    });
+  });
+
+  test.each([
+    "No. B782431",
+    "Case No. C86-4217",
+    "P84-637-915",
+    "no.21‑123",
+    "No.1",
+    "no.8",
+  ])("the USA scope reads a state number %j as a docket", (text) => {
+    expect(
+      parseDecisionQuery(text, { grammar: DECISION_DOCKET_GRAMMARS.USA }),
+    ).toMatchObject({
+      type: "identifier",
+      kind: "docket",
+      jurisdiction: "USA",
+    });
+  });
+
+  test("a consolidated US docket list is not a whole-entry identity", () => {
+    const options = { grammar: DECISION_DOCKET_GRAMMARS.USA };
+    expect(
+      isWholeEntryIdentifier(parseDecisionQuery("No. 21-123,21-456", options)),
+    ).toBe(false);
+    expect(
+      isWholeEntryIdentifier(parseDecisionQuery("No. 6,783", options)),
+    ).toBe(true);
+  });
+
+  test("an unmatched US part keeps its docket family candidate", () => {
+    const identity = identityOf(
+      "No. 21-123 - II.",
+      DECISION_DOCKET_GRAMMARS.USA,
+    );
+    const decision = { ...hit("No. 21-123"), country: "USA" };
+    expect(resolveDecisionIdentity(identity, [decision])).toEqual({
+      status: "ambiguous",
+      reason: "selector_unmatched",
+      candidates: [decision],
+    });
+  });
+
+  test("a stored US reporter reference matches its punctuation variant", () => {
+    const decision = { ...hit("410 US 113"), country: "USA" };
+    expect(
+      exactDecisionMatches(storedDecisionReferenceIntent("410 U.S. 113"), [
+        decision,
+      ]),
+    ).toEqual([decision]);
+  });
+
+  test("an unlabelled stored reference uses the hit's individual country", () => {
+    const decision = { ...hit("Tax Ct. Nos. 74-8632"), country: "USA" };
+    expect(
+      exactDecisionMatches(storedDecisionReferenceIntent("74-8632"), [
+        { ...decision, country: "CZE" },
+        decision,
+      ]),
+    ).toEqual([decision]);
+  });
+
+  test("a stored US reference compares punctuation as it always has", () => {
+    const decision = { ...hit("No. 74-82651"), country: "USA" };
+    expect(
+      exactDecisionMatches(storedDecisionReferenceIntent("74.82651"), [
+        decision,
+      ]),
+    ).toEqual([decision]);
   });
 
   test("a CNJ number without a slash is read within prose", () => {

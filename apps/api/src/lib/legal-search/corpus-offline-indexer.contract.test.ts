@@ -171,6 +171,7 @@ const caseLawDecisions = ({
         },
         vacatedFrom: null,
         caseNumber: `I CSK ${String(serial + 1)}/2021`,
+        identifiersOmitted: 0,
         identifiers: [],
         court: usCourt?.canonicalName ?? "Sąd Najwyższy",
         courtId: usCourt?.id ?? null,

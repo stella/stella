@@ -9,7 +9,7 @@ import {
   type CaseLawPagePhases,
 } from "@stll/api-contract/search";
 import type { DecisionHeadnoteMaxChars } from "@stll/case-law-ingestion-core/decision-headnote";
-import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
+import { shownDecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 
 import { CORPUS_SEARCH_CURSOR_WITH_GROUPS_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
 import { LIMITS } from "@/api/lib/limits";
@@ -26,6 +26,14 @@ type SearchResponse = v.InferOutput<
   typeof searchDecisionsSuccessResponseSchema
 >;
 type SearchHit = SearchResponse["hits"][number];
+/**
+ * A hit before projection: it holds every identifier the decision stores, and
+ * only the projection counts what it does not show.
+ */
+type SearchAnswerHit = Omit<
+  SearchHit,
+  "identifiersOmitted" | "identifiersOmittedByType"
+>;
 // The headnote's keywords branch is the readonly contract type; the
 // standalone field reads the same shape mutably, so accept the wider one.
 const projectKeywords = (
@@ -64,31 +72,44 @@ const projectHeadnote = (
   }
 };
 
-const projectIdentifiers = ([
-  first,
-  ...remaining
-]: SearchHit["identifiers"]): SearchHit["identifiers"] => [
-  { type: first.type, value: truncateTextBytes(first.value, bytes.identifier) },
-  ...remaining
-    .slice(0, DECISION_IDENTIFIER_MAX_COUNT - 1)
-    .map((identifier) => ({
-      type: identifier.type,
-      value: truncateTextBytes(identifier.value, bytes.identifier),
-    })),
-];
+const projectIdentifiers = (
+  hit: SearchAnswerHit,
+): Pick<
+  SearchHit,
+  "identifiers" | "identifiersOmitted" | "identifiersOmittedByType"
+> => {
+  const shown = shownDecisionIdentifiers(hit.identifiers, hit);
+  const [first, ...rest] = shown.identifiers;
+  return {
+    ...shown,
+    identifiers: [
+      {
+        type: first.type,
+        value: truncateTextBytes(first.value, bytes.identifier),
+      },
+      ...rest.map((identifier) => ({
+        type: identifier.type,
+        value: truncateTextBytes(identifier.value, bytes.identifier),
+      })),
+    ],
+  };
+};
 
 const projectTerms = (terms: readonly string[]): string[] =>
   terms
     .slice(0, LIMITS.caseLawSearchTermsMax)
     .map((term) => truncateTextBytes(term, bytes.queryUsed));
 
-const projectHit = (hit: SearchHit, headnoteMaxChars: number): SearchHit => ({
+const projectHit = (
+  hit: SearchAnswerHit,
+  headnoteMaxChars: number,
+): SearchHit => ({
   decisionId: truncateTextBytes(hit.decisionId, bytes.id),
   caseNumber: truncateTextBytes(hit.caseNumber, bytes.caseNumber),
   caseNumberType: hit.caseNumberType,
   slug: nullableText(hit.slug, bytes.slug),
   ecli: nullableText(hit.ecli, bytes.identifier),
-  identifiers: projectIdentifiers(hit.identifiers),
+  ...projectIdentifiers(hit),
   court: truncateTextBytes(hit.court, bytes.court),
   courtAbbreviation: nullableText(
     hit.courtAbbreviation,
@@ -144,7 +165,11 @@ const projectBucket = (bucket: FacetBucket) => ({
  * ran. No producer states `complete` itself; a page is complete only when
  * `caseLawPageOutcome` says every phase let it be.
  */
-export type CaseLawSearchAnswer = Omit<SearchResponse, "paginationOutcome"> & {
+export type CaseLawSearchAnswer = Omit<
+  SearchResponse,
+  "paginationOutcome" | "hits"
+> & {
+  hits: readonly SearchAnswerHit[];
   phases: CaseLawPagePhases;
 };
 
