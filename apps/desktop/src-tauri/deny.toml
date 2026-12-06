@@ -1,9 +1,6 @@
 [advisories]
 unused-ignored-advisory = "deny"
 ignore = [
-  # Pulled through the GTK3 macro stack; no safe upgrade is available in the
-  # current Tauri graph.
-  "RUSTSEC-2024-0370",
   # chrono is marked unmaintained with no successor release. It reaches the
   # graph through tauri-utils (serde_with) as well as the app's own date
   # handling, so replacing the app's use alone would not remove it.

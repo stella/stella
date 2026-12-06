@@ -1345,6 +1345,11 @@ const SEEDS = {
     },
     writerLock: { id: ID, table: "case_law_sources" },
   },
+  case_law_sources_reported_total_unreadable_pair: noRowSeed(
+    "case_law_sources",
+    "case_law_sources_reported_total_unreadable_pair",
+    `INSERT INTO case_law_sources (id, adapter_key, name, reported_total_read_at, reported_total_unreadable_since, reported_total_error_tag) VALUES ('${ID}', 'cz-regional', 'Source', now(), now(), 'SourceTotalReadError')`,
+  ),
   correspondence_direction_check: correspondenceSeed(
     "correspondence_direction_check",
     CORRESPONDENCE_EMAIL,

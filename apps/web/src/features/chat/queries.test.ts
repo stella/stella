@@ -40,6 +40,7 @@ import {
 import {
   __resetChatRequestStateForTests,
   acquireChatRuntime,
+  showReadChatMessages,
 } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import {
@@ -55,6 +56,7 @@ import {
   matchesChatThread,
   matchesChatThreadAcrossScopes,
   mergeGroupedChatThreadPages,
+  nextChatThreadTick,
 } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
@@ -138,7 +140,7 @@ test("retains answer revisions when hydrating and refreshing the live runtime", 
     revision: 1,
     edited: true,
   } as const satisfies PersistedChatMessage;
-  runtime.setMessages([editedAnswer]);
+  showReadChatMessages(runtime, [editedAnswer], nextChatThreadTick());
   expect(runtime.getSnapshot().messages).toEqual([editedAnswer]);
   runtime.leave();
 });
@@ -3326,6 +3328,8 @@ describe("acquireChatRuntime reconcile", () => {
     olderCursor: null,
     contextMatterIds: [],
     lastActivityAt: null,
+    // Each thread read the test builds sets out after the ones before it.
+    readAt: nextChatThreadTick(),
     threadRevision: null,
     activeSkill: null,
     threadExists: true,

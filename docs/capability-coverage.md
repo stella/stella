@@ -874,7 +874,7 @@ mechanics, and similar), not gaps in coverage.
 | public_indexing | 13 |
 | realtime_stream | 11 |
 | search_ui | 23 |
-| session_token_exchange | 23 |
+| session_token_exchange | 25 |
 | ui_navigation_state | 14 |
 | upload_mechanics | 39 |
 | url_preview | 2 |

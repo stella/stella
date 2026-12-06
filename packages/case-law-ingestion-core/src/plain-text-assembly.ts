@@ -1,4 +1,5 @@
 // parser-output-unchanged: threads an optional static metadata URL schema; ordinary source assembly is unchanged
+// parser-output-unchanged: the existing quarantine identity pattern is shared with stored replay.
 import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
@@ -11,10 +12,14 @@ import {
 } from "./ingestion-types";
 
 const PLAIN_TEXT_QUARANTINE_ID_PREFIX = "plaintext-quarantine:";
+export const PLAIN_TEXT_QUARANTINE_ID_PATTERN = `^${PLAIN_TEXT_QUARANTINE_ID_PREFIX}[0-9a-f]{64}$`;
+const plainTextQuarantineIdentity = new RegExp(
+  PLAIN_TEXT_QUARANTINE_ID_PATTERN,
+  "u",
+);
 
 export const isPlainTextQuarantineSourceDocumentId = (value: string): boolean =>
-  value.startsWith(PLAIN_TEXT_QUARANTINE_ID_PREFIX) &&
-  /^[0-9a-f]{64}$/u.test(value.slice(PLAIN_TEXT_QUARANTINE_ID_PREFIX.length));
+  plainTextQuarantineIdentity.test(value);
 
 const persistableIdentity = (value: string) =>
   isPersistableSourceDocumentId(value) && stripDangerousChars(value) === value;

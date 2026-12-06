@@ -1,4 +1,4 @@
-import { STORED_RAW_REPARSE_REJECTION } from "@stll/case-law-ingestion-core/ingestion-types";
+import { STORED_RAW_REPARSE_REJECTION } from "@stll/case-law-ingestion-core/stored-raw-reparse-rejection";
 import type { Verdict } from "@stll/db-load-gate/health";
 
 import {
@@ -54,6 +54,10 @@ export const caseLawReplayBatches = p.pgTable.withRLS(
     lastDecisionId: safeUuid<"caseLawDecision">("last_decision_id").notNull(),
     parserVersionFrom: p.integer("parser_version_from"),
     parserVersionTo: p.integer("parser_version_to").notNull(),
+    sharedTextRuleEpoch: p
+      .integer("shared_text_rule_epoch")
+      .default(0)
+      .notNull(),
     /** Immutable raw generation captured when this reservation was created; null for legacy reservations. */
     sourceRawS3Key: p.varchar("source_raw_s3_key", { length: 512 }),
     budgetDay: p.date("budget_day").notNull(),
@@ -164,6 +168,10 @@ export const caseLawReplayBlocked = p.pgTable.withRLS(
     sourceRawS3Key: p.varchar("source_raw_s3_key", { length: 512 }),
     parserVersionFrom: p.integer("parser_version_from"),
     parserVersionTo: p.integer("parser_version_to").notNull(),
+    sharedTextRuleEpoch: p
+      .integer("shared_text_rule_epoch")
+      .default(0)
+      .notNull(),
     outcome: p.text({ enum: REPLAY_TERMINAL_OUTCOMES }).notNull(),
     reason: p.text({ enum: REPLAY_BLOCKED_REASONS }),
     detail: p.text(),
@@ -224,6 +232,36 @@ export const caseLawReplayDailyRows = p.pgTable.withRLS(
       to: "public",
       using: sql`(SELECT current_user = pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_replay_daily_rows'::regclass)`,
       withCheck: sql`(SELECT current_user = pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_replay_daily_rows'::regclass)`,
+    }),
+  ],
+);
+
+/** Evidence erasure leaves its spent allowance charged for the day. */
+export const caseLawReplayEvidenceDailyRows = p.pgTable.withRLS(
+  "case_law_replay_evidence_daily_rows",
+  {
+    sourceId: safeUuid<"caseLawSource">("source_id").notNull(),
+    budgetDay: p.date("budget_day").notNull(),
+    claimId: p.varchar("claim_id", { length: 64 }).notNull(),
+    createdAt: timestamptz("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      name: "case_law_replay_evidence_daily_rows_pkey",
+      columns: [t.sourceId, t.budgetDay, t.claimId],
+    }),
+    p
+      .foreignKey({
+        name: "case_law_replay_evidence_daily_rows_source_fk",
+        columns: [t.sourceId],
+        foreignColumns: [caseLawSources.id],
+      })
+      .onDelete("restrict"),
+    p.pgPolicy("case_law_replay_evidence_daily_rows_owner_access", {
+      for: "all",
+      to: "public",
+      using: sql`(SELECT current_user = pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_replay_evidence_daily_rows'::regclass)`,
+      withCheck: sql`(SELECT current_user = pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.case_law_replay_evidence_daily_rows'::regclass)`,
     }),
   ],
 );
@@ -297,6 +335,7 @@ export type ReplayMaintenanceAuditDetails = {
   ticksWithoutProgress?: number;
   compactedReceipts?: number;
   compactedAuditEvents?: number;
+  compactedEvidenceCharges?: number;
 };
 
 // Independent of receipt FKs: audit history survives bounded receipt compaction.

@@ -382,9 +382,9 @@ const chatMessageUpdateCheck = sql`(
 
 // Deleting a stored message: the thread's owner, whose history edits rewrite
 // every later message whoever wrote it; or a writer of the thread, of their
-// own message, or of anyone's once their rewrite has kept it
-// (`chat_message_rewrites`, written in the same transaction), so a co-worker's
-// edit removes nothing it did not keep.
+// own message, or of anyone's once their rewrite has kept it in this same
+// transaction (`chat_message_rewrites.kept_in_transaction`), so a co-worker's
+// edit removes nothing it did not keep as it stands now.
 // sql-perf-allow: bounded by one message row; the probes seek its thread by chat_threads_pkey, its shares by chat_thread_shares_target_key and its kept copies by chat_message_rewrites_thread_message_idx
 const chatMessageChangeCheck = sql`(
   (workspace_id IS NULL OR ${workspaceCheck}) AND
@@ -409,6 +409,7 @@ const chatMessageChangeCheck = sql`(
                 AND kept.editor_user_id = (SELECT current_setting(
                   '${sql.raw(SETTING_USER_ID)}', true
                 ))
+                AND kept.kept_in_transaction = (SELECT pg_catalog.pg_current_xact_id())
             )
           )
         )
@@ -458,15 +459,39 @@ const chatMessageRevisionScopeCheck = sql`EXISTS (
 )`;
 
 // The parent message is readable by the thread's participants too, so a
-// revision write also proves the writer owns the thread.
+// revision write also proves the writer may edit that answer: in a shared
+// thread the sender of its turn (who asked for it) while they may write the
+// thread, the owner included only for their own turns; in a thread shared
+// with no one its owner. The revision names its writer.
+// sql-perf-allow: bounded by one revision row; the probes seek its message by chat_messages_pkey, its thread by chat_threads_pkey and its shares by chat_thread_shares_target_key
 const chatMessageRevisionWriteCheck = sql`(
   ${chatMessageRevisionScopeCheck} AND
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  chat_message_revisions.created_by = (SELECT current_setting(
+    '${sql.raw(SETTING_USER_ID)}', true
+  )) AND
   EXISTS (
     SELECT 1 FROM chat_threads ct
+    JOIN chat_messages cm ON cm.thread_id = ct.id
     WHERE ct.id = chat_message_revisions.thread_id
-      AND ct.user_id = (SELECT current_setting(
-        '${sql.raw(SETTING_USER_ID)}', true
-      ))
+      AND cm.id = chat_message_revisions.message_id
+      AND (
+        (
+          cm.user_id = (SELECT current_setting(
+            '${sql.raw(SETTING_USER_ID)}', true
+          ))
+          AND ${chatThreadWriterCheck}
+        )
+        OR (
+          ct.user_id = (SELECT current_setting(
+            '${sql.raw(SETTING_USER_ID)}', true
+          ))
+          AND NOT EXISTS (
+            SELECT 1 FROM chat_thread_shares shared
+            WHERE shared.thread_id = ct.id
+          )
+        )
+      )
   )
 )`;
 

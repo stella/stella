@@ -280,14 +280,18 @@ export const answerAttributionOf = ({
 
 /**
  * Whether the member may act on one turn of a thread: answer its prompts
- * (approvals, questions, secrets, connectors), continue it when paused,
- * edit its answer's text or restore a revision of it. In a shared thread
- * these are its sender's alone; nobody acts on another person's turn, the
- * owner included (Stop excepted, which is not per turn). Rewriting a
- * message, editing, resending or answering it again, is any writer's
- * ({@link viewerRewritesMessages}).
- * A turn the page does not name yet is one streaming into the member's own
- * session, since the API sends a turn's prompts to its sender alone.
+ * (approvals, questions, secrets, connectors), continue it when paused, edit
+ * its answer or restore a revision of it. In a shared thread a turn is its
+ * sender's alone; nobody acts on another person's turn, the owner included
+ * (Stop excepted, which is not per turn). In a thread shared with no one its
+ * owner acts on every turn. A turn the page does not name yet is one
+ * streaming into the member's own session, since the API sends a turn's
+ * prompts to its sender alone.
+ *
+ * Editing or resending a message and retrying an answer rewrite the thread
+ * from that message instead: whoever sends into the thread may, on anyone's
+ * message ({@link viewerRewritesMessages}), and a shared thread keeps what the
+ * rewrite replaced.
  */
 export const viewerActsOnTurn = ({
   authorship,

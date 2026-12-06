@@ -106,8 +106,11 @@ jobs:
           # Rates owns acquisition of both shared inputs; capabilities stays offline.
           bun --filter @stll/ai-catalog gen:rates --refresh
           bun --filter @stll/ai-catalog gen:capabilities --from-snapshot
+          # The published API follows the generated types, so the proposal
+          # carries its own report instead of failing the stale-report check.
+          bun scripts/package-api-report-write.ts
 
-          unexpected="$(git status --porcelain --untracked-files=all -- . ":(exclude,literal)packages/ai-catalog/upstream/models.dev.gen.json" ":(exclude,literal)packages/ai-catalog/upstream/openrouter.gen.json" ":(exclude,literal)packages/ai-catalog/src/model-rates.gen.ts" ":(exclude,literal)packages/ai-catalog/src/capabilities.gen.ts" ":(exclude).benchmark-state")"
+          unexpected="$(git status --porcelain --untracked-files=all -- . ":(exclude,literal)packages/ai-catalog/upstream/models.dev.gen.json" ":(exclude,literal)packages/ai-catalog/upstream/openrouter.gen.json" ":(exclude,literal)packages/ai-catalog/src/model-rates.gen.ts" ":(exclude,literal)packages/ai-catalog/src/capabilities.gen.ts" ":(exclude,literal)packages/ai-catalog/api-report.json" ":(exclude).benchmark-state")"
           if [[ -n "$unexpected" ]]; then
             echo '::error::The refresh changed files outside the catalog snapshots.'
             echo "$unexpected"
@@ -125,20 +128,28 @@ jobs:
           refresh_summary='Refresh upstream model rates and request capabilities.'
           empty_changeset_text=$'---\n---'
           patch_changeset_text=$'---\n"@stll/ai-catalog": patch\n---\n'"$refresh_summary"
+          minor_changeset_text=$'---\n"@stll/ai-catalog": minor\n---\n'"$refresh_summary"
           if [[ -e "$REFRESH_CHANGESET" ]]; then
             existing="$(tr -d '\r' < "$REFRESH_CHANGESET" | sed '/^[[:space:]]*$/d')"
-            if [[ "$existing" != "$empty_changeset_text" && "$existing" != "$patch_changeset_text" ]]; then
+            if [[ "$existing" != "$empty_changeset_text" && "$existing" != "$patch_changeset_text" && "$existing" != "$minor_changeset_text" ]]; then
               echo "::error file=$REFRESH_CHANGESET::$REFRESH_CHANGESET holds a changeset the refresh did not write; move it to its own changeset file."
               exit 1
             fi
           fi
           runtime_changed="$(git status --porcelain --untracked-files=all -- packages/ai-catalog/src/model-rates.gen.ts packages/ai-catalog/src/capabilities.gen.ts)"
+          # A changed public API is a minor release of this 0.x package; rates
+          # and capabilities behind an unchanged API stay a patch.
+          api_changed="$(git status --porcelain --untracked-files=all -- packages/ai-catalog/api-report.json)"
+          release_type="patch"
+          if [[ -n "$api_changed" ]]; then
+            release_type="minor"
+          fi
           if [[ -z "$runtime_changed" ]]; then
             printf '%s\n' '---' '---' > "$REFRESH_CHANGESET"
           else
             cat > "$REFRESH_CHANGESET" <<CHANGESET
           ---
-          "@stll/ai-catalog": patch
+          "@stll/ai-catalog": $release_type
           ---
 
           $refresh_summary
@@ -203,7 +214,8 @@ jobs:
             packages/ai-catalog/upstream/openrouter.gen.json
             packages/ai-catalog/src/model-rates.gen.ts
             packages/ai-catalog/src/capabilities.gen.ts
+            packages/ai-catalog/api-report.json
             .changeset/model-catalog-refresh.md
           commit-message: "chore: refresh model catalog snapshots"
           pr-title: "chore: refresh model catalog snapshots"
-          pr-body: "Refreshes committed upstream inputs, generated model rates, and request capabilities together. Includes a patch changeset when published catalog outputs change."
+          pr-body: "Refreshes committed upstream inputs, generated model rates, and request capabilities together. Includes a changeset when published catalog outputs change: a minor when the public API changes, otherwise a patch."

@@ -67,6 +67,23 @@ const governingText = {
 } as const;
 
 /**
+ * Where a found provision sits in its act. Source of truth:
+ * `provisionHeadingPathFields` (`legislation-tools.ts`).
+ */
+const provisionHeadingPath = {
+  headingPath: v.optional(
+    v.pipe(
+      v.array(v.string()),
+      v.description(
+        "Verbatim headings enclosing the provision, outermost first (part, title, division...), ending with its own designation and caption. First text window only.",
+      ),
+    ),
+  ),
+  // Present when middle headings past the bound were left out.
+  headingPathTruncated: v.optional(v.literal(true)),
+} as const;
+
+/**
  * read_statute_provisions. Source of truth:
  * `handleReadStatuteProvisionsTool` (`legislation-tools.ts`). One entry per
  * requested item, in input order: a batch read reports per entry rather than
@@ -87,6 +104,7 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
           status: v.literal(PROVISION_STATUS.found),
           text: v.string(),
           ...governingText,
+          ...provisionHeadingPath,
           nextTextCursor: v.nullable(passthroughId()),
           truncated: v.boolean(),
           versionValidFrom: v.nullable(v.string()),

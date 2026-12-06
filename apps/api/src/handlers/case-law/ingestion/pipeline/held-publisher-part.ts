@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { publisherGateFixtureGeneration } from "@stll/case-law-adapters/publisher-gate-fixture-state";
+import { publisherGateTestRunner } from "@stll/case-law-adapters/publisher-gate-fixture-state";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import {
   type CanaryPublisherPart,
@@ -77,12 +77,9 @@ export const sendPublisherPart = async <T>(
   send: () => Promise<Result<T, AdapterFetchError>>,
 ): Promise<Result<T, AdapterFetchError>> => {
   const source = sourceScope.getStore();
-  // An HTTP-only adapter fixture has no corpus row. Bound engine fixtures still use their real database.
-  if (
-    source === undefined &&
-    isLocalTestRun() &&
-    publisherGateFixtureGeneration() !== 0
-  ) {
+  // An HTTP-only adapter fixture has no corpus row, in a test or in its
+  // hooks. Bound engine fixtures still use their real database.
+  if (source === undefined && isLocalTestRun() && publisherGateTestRunner()) {
     return await send();
   }
   if (source === undefined) {

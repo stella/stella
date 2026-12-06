@@ -3,11 +3,15 @@ import { and, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
+  CHAT_MESSAGE_REWRITE_KIND,
   CHAT_MESSAGE_REWRITE_KINDS,
   CHAT_MESSAGE_REWRITE_REMOVED_MAX,
+  CHAT_THREAD_CONTEXT_MODE,
   CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatMessageEditMark,
   type ChatMessageRewriteKind,
   type ChatMessageRewriteMark,
+  type ChatThreadContextMode,
   type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
 
@@ -34,7 +38,36 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 // regeneration of its answer) keeps what it replaced and removed, with the
 // person who sent the rewrite: whoever may write the thread may rewrite
 // anyone's message, and nothing anyone wrote or was answered is lost. A
-// thread shared with no one keeps none: its owner rewrites their own history.
+// thread keeps them from its first shared rewrite on, and once it holds any,
+// every later rewrite keeps too, so the latest edit it names stays true and
+// its data scope keeps every matter the kept content draws on. A thread never
+// shared keeps none: its owner rewrites their own history.
+
+/**
+ * Whether a rewrite of the thread keeps what it replaces: in a shared
+ * thread, or one that already keeps rewrites. Takes the thread lock, under
+ * which rewrites are kept.
+ */
+export const rewriteKeepsHistoryOnTx = async ({
+  contextMode,
+  threadId,
+  tx,
+}: {
+  contextMode: ChatThreadContextMode;
+  threadId: SafeId<"chatThread">;
+  tx: Transaction;
+}): Promise<boolean> => {
+  await lockChatThreadForTurnOnTx({ threadId, tx });
+  if (contextMode === CHAT_THREAD_CONTEXT_MODE.shared) {
+    return true;
+  }
+  const kept = await tx
+    .select({ id: chatMessageRewrites.id })
+    .from(chatMessageRewrites)
+    .where(eq(chatMessageRewrites.threadId, threadId))
+    .limit(1);
+  return kept.length > 0;
+};
 
 /**
  * What a rewrite of a shared thread by `userId` waits for: another person's
@@ -86,7 +119,7 @@ export const rewriteWhileOthersQueuedError = () =>
     status: 409,
     code: CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteWhileQueued,
     message:
-      "Someone else's messages are waiting in this chat's queue. Wait until they are sent, or ask them to remove theirs, then edit again.",
+      "Someone else's messages are waiting in this chat's queue. Try again once they have been answered or removed.",
   });
 
 /**
@@ -218,8 +251,11 @@ export const readChatThreadPeopleOnTx = async ({
   };
 };
 
-/** The latest rewrite of each message, as one JSON column per page row. */
-export const latestRewriteColumn = (threadId: SafeId<"chatThread">) =>
+/** The latest rewrite of each message, of `kinds`, as one JSON column per page row. */
+const latestReplacedColumn = (
+  threadId: SafeId<"chatThread">,
+  kinds: readonly ChatMessageRewriteKind[],
+) =>
   sql<unknown>`(
     SELECT json_build_object(
       'rewriteId', r.rewrite_id,
@@ -231,9 +267,21 @@ export const latestRewriteColumn = (threadId: SafeId<"chatThread">) =>
     WHERE r.thread_id = ${threadId}
       AND r.message_id = ${chatMessages.id}
       AND r.fate = ${CHAT_MESSAGE_REWRITE_FATE.replaced}
+      AND r.kind IN (${sql.join(
+        kinds.map((kind) => sql`${kind}`),
+        sql`, `,
+      )})
     ORDER BY r.created_at DESC, r.id DESC
     LIMIT 1
   )`;
+
+/** The latest rewrite of each message, of either kind. */
+export const latestRewriteColumn = (threadId: SafeId<"chatThread">) =>
+  latestReplacedColumn(threadId, CHAT_MESSAGE_REWRITE_KINDS);
+
+/** The latest edit of each message's text: who changed the text it shows. */
+export const latestEditColumn = (threadId: SafeId<"chatThread">) =>
+  latestReplacedColumn(threadId, [CHAT_MESSAGE_REWRITE_KIND.edit]);
 
 const latestRewriteSchema = v.nullable(
   v.object({
@@ -252,7 +300,7 @@ type LatestRewrite = {
   editedAt: string;
 };
 
-/** The latest rewrite a page row read with {@link latestRewriteColumn}. */
+/** The latest rewrite a page row read with {@link latestRewriteColumn} or {@link latestEditColumn}. */
 export const latestRewriteOf = (value: unknown): LatestRewrite | null => {
   const parsed = v.safeParse(latestRewriteSchema, value);
   if (!parsed.success) {
@@ -271,6 +319,16 @@ export const latestRewriteOf = (value: unknown): LatestRewrite | null => {
         editedAt: new Date(rewrite.editedAt).toISOString(),
       };
 };
+
+/** A latest edit as the page names it. */
+export const editMarkOf = (
+  edit: LatestRewrite,
+  personOf: (id: SafeId<"user">) => ChatThreadPerson,
+): ChatMessageEditMark => ({
+  rewriteId: edit.rewriteId,
+  editor: edit.editorId === null ? null : personOf(edit.editorId),
+  editedAt: edit.editedAt,
+});
 
 /** A latest rewrite as the page names it. */
 export const rewriteMarkOf = (
@@ -351,7 +409,7 @@ export const readChatMessageRewriteOnTx = async ({
           // Resolved in the database, at the column's own precision.
           lt(
             chatMessageRewrites.createdAt,
-            sql`(SELECT r.created_at FROM ${chatMessageRewrites} r WHERE r.thread_id = ${threadId} AND r.rewrite_id = ${rewriteId} LIMIT 1)`,
+            sql`(SELECT r.created_at FROM ${chatMessageRewrites} r WHERE r.thread_id = ${threadId} AND r.rewrite_id = ${rewriteId} AND r.message_id = ${messageId} AND r.fate = ${CHAT_MESSAGE_REWRITE_FATE.replaced} LIMIT 1)`,
           ),
         ),
       )
@@ -373,5 +431,5 @@ export const rewriteTooLongError = () =>
   new HandlerError({
     status: 409,
     code: CHAT_THREAD_SHARE_REFUSAL_CODE.rewriteTooLong,
-    message: `This would replace more than ${String(CHAT_MESSAGE_REWRITE_REMOVED_MAX)} later messages of this shared chat. Edit a later message, or continue in your own chat.`,
+    message: `This would replace more than ${String(CHAT_MESSAGE_REWRITE_REMOVED_MAX)} later messages of this shared chat. Start from a later message, or continue in your own chat.`,
   });

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-nss] extracted cz-nss helpers and metadata-url modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Rich document checks and held-row checkpoints leave parsed document fields unchanged.
 // parser-output-unchanged: [cz-nss] checked search responses hold the saved day when the listing is unusable.
 // parser-output-unchanged: [cz-nss] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -22,6 +23,19 @@ import {
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
+import { nssDocumentReferenceMatches } from "@stll/case-law-adapters/cz-nss-document-identity";
+import {
+  decodeNssDocument,
+  isNssDocumentPlaceholder,
+  listNssRegistryFields,
+  NSS_REGISTRY_FIELDS,
+  nssRegistryDocumentUrl,
+  nssRegistryUrl,
+  parseNssPdf,
+  readNssRegistryMetadata,
+} from "@stll/case-law-adapters/cz-nss-documents";
+import { extractNssPublisherMetadata } from "@stll/case-law-adapters/cz-nss-publisher-metadata";
+import { CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/cz-nss.metadata-urls";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   PublisherPageError,
@@ -110,17 +124,6 @@ import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { Temporal } from "@stll/time";
 
-import { nssDocumentReferenceMatches } from "@/api/handlers/case-law/ingestion/adapters/cz-nss-document-identity";
-import {
-  decodeNssDocument,
-  isNssDocumentPlaceholder,
-  listNssRegistryFields,
-  NSS_REGISTRY_FIELDS,
-  nssRegistryDocumentUrl,
-  nssRegistryUrl,
-  parseNssPdf,
-  readNssRegistryMetadata,
-} from "@/api/handlers/case-law/ingestion/adapters/cz-nss-documents";
 import { parseCzNssPublisherReviewMetadata } from "@/api/handlers/case-law/ingestion/adapters/cz-nss-review-metadata";
 import type { CzNssPublisherReviewMetadata } from "@/api/handlers/case-law/ingestion/adapters/cz-nss-review-metadata";
 import { czechReporterIdentifiersFromCitationLabel } from "@/api/handlers/case-law/ingestion/citation-extractor";
@@ -148,9 +151,6 @@ import type { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { isRecord } from "@/api/lib/type-guards";
 import { isLocalTestRun } from "@/api/runtime-mode";
-
-import { extractNssPublisherMetadata } from "./cz-nss-publisher-metadata";
-import { CZ_NSS_PUBLISHER_METADATA_URL_SCHEMA } from "./cz-nss.metadata-urls";
 
 /**
  * Czech Supreme Administrative Court adapter.

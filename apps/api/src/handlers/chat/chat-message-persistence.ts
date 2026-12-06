@@ -12,7 +12,6 @@ import {
 } from "@stll/api-contract/chat-queue";
 import {
   CHAT_MESSAGE_REWRITE_REMOVED_MAX,
-  CHAT_THREAD_CONTEXT_MODE,
   type ChatMessageRewriteKind,
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
@@ -74,6 +73,7 @@ import { shouldMarkThreadUsedAnonymization } from "@/api/handlers/chat/thread-an
 import { lockedChatThreadContextModeOnTx } from "@/api/handlers/chat/thread-shares/access";
 import {
   keepChatMessageRewriteOnTx,
+  rewriteKeepsHistoryOnTx,
   rewriteTooLongError,
   rewriteWhileOthersQueuedError,
   sharedRewriteWaitsForOnTx,
@@ -329,12 +329,18 @@ const applyThreadNamesOnTx = async ({
 };
 
 const applyChatDataScopeReplacementOnTx = async ({
+  keepsHistory,
   recordAuditEvent,
   replacement,
   threadId,
   tx,
   workspaceId,
 }: {
+  /**
+   * The rewrite keeps what it replaces (`chat_message_rewrites`), so the
+   * scope only widens: the kept content still draws on every matter it did.
+   */
+  keepsHistory: boolean;
   recordAuditEvent: AuditRecorder;
   replacement: ChatDataScopeReplacement | undefined;
   threadId: SafeId<"chatThread">;
@@ -342,6 +348,16 @@ const applyChatDataScopeReplacementOnTx = async ({
   workspaceId: SafeId<"workspace"> | null;
 }): Promise<void> => {
   if (replacement === undefined) {
+    return;
+  }
+  if (keepsHistory) {
+    await expandThreadDataScopeOnTx({
+      newWorkspaceIds: replacement.newDataWorkspaceIds,
+      recordAuditEvent,
+      threadId,
+      threadWorkspaceId: workspaceId,
+      tx,
+    });
     return;
   }
   await replaceThreadDataScopeOnTx({
@@ -1122,11 +1138,11 @@ const runPersistMessage = async ({
   persistencePlan,
   deleteMessageIds = [],
   dataScopeReplacement,
-  sharedRewrite,
+  keptRewrite,
 }: PersistMessageProps & {
   pings: ChatRunPings;
-  /** A rewrite of a shared thread: what it replaces and removes is kept. */
-  sharedRewrite?: { kind: ChatMessageRewriteKind } | undefined;
+  /** A rewrite that keeps what it replaces and removes. */
+  keptRewrite?: { kind: ChatMessageRewriteKind } | undefined;
 }) => {
   if (persistencePlan.type === "insert") {
     return await insertMessages({
@@ -1171,6 +1187,7 @@ const runPersistMessage = async ({
         workspaceId,
       });
       await applyChatDataScopeReplacementOnTx({
+        keepsHistory: keptRewrite !== undefined,
         recordAuditEvent,
         replacement: dataScopeReplacement,
         threadId,
@@ -1179,10 +1196,10 @@ const runPersistMessage = async ({
       });
       await applyThreadNamesOnTx({ names: threadNames, threadId, tx });
       // Before anything is replaced or removed, so it is kept as it stood.
-      if (sharedRewrite !== undefined) {
+      if (keptRewrite !== undefined) {
         await keepChatMessageRewriteOnTx({
           editorUserId: userId,
-          kind: sharedRewrite.kind,
+          kind: keptRewrite.kind,
           recordAuditEvent,
           removedMessageIds: deleteMessageIds,
           replacedMessageId: persistencePlan.messageId,
@@ -1621,23 +1638,28 @@ export const persistAcceptedMessageWithClaim = async ({
                 threadId: turnAcceptance.threadId,
                 tx,
               });
-        // A rewrite of a shared thread is decided under the thread lock before
-        // the reservation, which supersedes a turn waiting on its sender: it
-        // waits for other people's unsettled turn and for their queued
-        // messages, which were written after the history it replaces.
-        const sharedRewrite =
+        // A rewrite that keeps what it replaces (in a shared thread, or one
+        // that already keeps rewrites) is decided under the thread lock
+        // before the reservation, which supersedes a turn waiting on its
+        // sender: it waits for other people's unsettled turn and for their
+        // queued messages, which were written after the history it replaces.
+        const keptRewrite =
           placement.type === CHAT_MEMBER_MESSAGE_PLACEMENT.rewrite &&
-          plannedContextMode === CHAT_THREAD_CONTEXT_MODE.shared
+          (await rewriteKeepsHistoryOnTx({
+            contextMode: plannedContextMode,
+            threadId: turnAcceptance.threadId,
+            tx,
+          }))
             ? { kind: placement.kind }
             : undefined;
         if (
-          sharedRewrite !== undefined &&
+          keptRewrite !== undefined &&
           (persistenceProps.deleteMessageIds?.length ?? 0) >
             CHAT_MESSAGE_REWRITE_REMOVED_MAX
         ) {
           return Result.err((await receipted()) ?? rewriteTooLongError());
         }
-        if (sharedRewrite !== undefined) {
+        if (keptRewrite !== undefined) {
           const waitsFor = await sharedRewriteWaitsForOnTx({
             threadId: turnAcceptance.threadId,
             tx,
@@ -1713,7 +1735,7 @@ export const persistAcceptedMessageWithClaim = async ({
           ...persistenceProps,
           pings,
           safeDb: safeDbOnTransaction(tx),
-          sharedRewrite,
+          keptRewrite,
           turnAcceptance,
         });
         if (Result.isError(persistenceResult)) {

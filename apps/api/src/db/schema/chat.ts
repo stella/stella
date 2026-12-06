@@ -72,6 +72,7 @@ import {
   timestamptz,
   tsvector,
   user,
+  xid8,
 } from "./common";
 import type {
   AnyPgColumn,
@@ -671,7 +672,7 @@ type ChatMessageRewriteFate = (typeof CHAT_MESSAGE_REWRITE_FATES)[number];
  * `rewriteId`, so nothing anyone wrote or was answered is lost. The editor
  * is the person whose send made the rewrite, written by the server. Rows are
  * inserted and read, never changed; they go with their thread. A thread
- * shared with no one keeps none: its owner rewrites their own history.
+ * keeps them from its first shared rewrite on; one never shared keeps none.
  */
 export const chatMessageRewrites = p.pgTable(
   "chat_message_rewrites",
@@ -696,7 +697,20 @@ export const chatMessageRewrites = p.pgTable(
       .references(() => user.id, { onDelete: "set null" }),
     content: chatContentJsonb().notNull().$type<PersistedChatMessageContent>(),
     messageCreatedAt: timestamptz("message_created_at").notNull(),
-    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    /**
+     * When the rewrite was kept: the start of the statement that kept it,
+     * taken under the thread lock, so rewrites order as they were made.
+     */
+    createdAt: timestamptz("created_at")
+      .notNull()
+      .default(sql`statement_timestamp()`),
+    /**
+     * The transaction that kept the row: a writer deletes a message their
+     * rewrite kept only in that same transaction (`chat_message_delete`).
+     */
+    keptInTransaction: xid8("kept_in_transaction")
+      .notNull()
+      .default(sql`pg_current_xact_id()`),
   },
   (table) => [
     p

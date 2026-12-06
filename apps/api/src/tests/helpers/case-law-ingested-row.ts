@@ -18,7 +18,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { insertedIdentifierRows } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import { describeDecisionRow } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
-import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { SafeId } from "@/api/lib/branded-types";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 
@@ -99,7 +99,7 @@ export const storeIngestedProjection = async ({
     result: projection.preparedResult,
     existing,
     decisionId: id,
-    corpus: CASE_LAW_CORPUS_DEPENDENCIES,
+    corpus: caseLawCorpusDependencies(),
     preserveStoredDocument: !shape.incomingCarriesDocument && holdsDocument,
     pendingMirrorPayload: null,
     sourceId,

@@ -9,6 +9,8 @@ import { member, user as authUser } from "@/api/db/auth-schema";
 import { chatMessages } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
+  editMarkOf,
+  latestEditColumn,
   latestRewriteColumn,
   latestRewriteOf,
   readChatThreadPeopleOnTx,
@@ -32,9 +34,10 @@ type Identity = { id: string; name: string; image: string | null };
  * Who wrote a page of a shared thread: its owner and each message's author
  * (an answer's author is who asked), resolved through membership of the
  * thread's organization. One statement bounded by the page reads the authors
- * with their identities and each message's latest rewrite, and a second the
- * owner and the editors who rewrote the page, only those who wrote none of it. Callers read it for a shared
- * thread only, so a private thread's page costs nothing.
+ * with their identities and each message's latest edit and latest rewrite,
+ * and a second the owner and the editors who rewrote the page, only those who
+ * wrote none of it. Callers read it for a shared thread only, so a private
+ * thread's page costs nothing.
  */
 export const readChatThreadAuthorshipOnTx = async ({
   tx,
@@ -58,6 +61,7 @@ export const readChatThreadAuthorshipOnTx = async ({
             name: authUser.name,
             image: authUser.image,
             memberId: member.id,
+            edit: latestEditColumn(threadId),
             rewrite: latestRewriteColumn(threadId),
           })
           .from(chatMessages)
@@ -80,12 +84,15 @@ export const readChatThreadAuthorshipOnTx = async ({
   const rewriteOf = new Map(
     written.map((row) => [row.messageId, latestRewriteOf(row.rewrite)]),
   );
+  const editOf = new Map(
+    written.map((row) => [row.messageId, latestRewriteOf(row.edit)]),
+  );
   // The owner and editors this page names who wrote none of it: one more
   // statement, only when there are any.
   const writtenBy = new Set(written.map((row) => row.authorId));
   const unread = [
     ownerUserId,
-    ...[...rewriteOf.values()]
+    ...[...rewriteOf.values(), ...editOf.values()]
       .map((rewrite) => rewrite?.editorId)
       .filter(
         (editorId): editorId is SafeId<"user"> =>
@@ -116,11 +123,13 @@ export const readChatThreadAuthorshipOnTx = async ({
       if (authorId === undefined) {
         return [];
       }
+      const edit = editOf.get(messageId) ?? null;
       const rewrite = rewriteOf.get(messageId) ?? null;
       return [
         {
           messageId,
           author: personOf(authorId),
+          edit: edit === null ? null : editMarkOf(edit, personOf),
           rewrite: rewrite === null ? null : rewriteMarkOf(rewrite, personOf),
         },
       ];

@@ -3,6 +3,7 @@
     "scripts/api-dockerfile-entrypoints.test.ts": ["**"],
     "scripts/api-test-durations-workflow.test.ts": ["**"],
     "scripts/api-test-impact.test.ts": ["**"],
+    "scripts/api-test-preloads.test.ts": ["**"],
     "scripts/api-test-timeout-guard.test.ts": ["**"],
     "scripts/audit-mutation-ledger.test.ts": ["**"],
     "scripts/autofix-baseline-prune.test.ts": ["**"],
@@ -238,7 +239,6 @@
     "scripts/detect-route-smoke-changes.test.ts": ["**"],
     "scripts/detect-security-workflow-changes.test.ts": ["**"],
     "scripts/detect-service-suite-changes.test.ts": ["**"],
-    "scripts/detect-tauri-rust-changes.test.sh": ["**"],
     "scripts/dev-compose-contract.test.ts": ["**"],
     "scripts/dev-seeded-e2e-guard.test.ts": ["**"],
     "scripts/diff-scoped-steps.test.ts": ["**"],
@@ -473,6 +473,7 @@
     "scripts/sha256-storage-parity.test.ts": ["**"],
     "scripts/shared-json-ledgers.test.ts": ["**"],
     "scripts/source-fingerprint-baseline.test.ts": ["**"],
+    "scripts/source-globs.test.ts": ["**"],
     "scripts/sparse-checkout-dependencies.test.ts": ["**"],
     "scripts/sql-perf-baseline.test.ts": ["**"],
     "scripts/sql-perf-detector.test.ts": ["**"],
@@ -493,6 +494,7 @@
     "scripts/stylelint.test.ts": ["**"],
     "scripts/suppression-waivers.test.ts": ["**"],
     "scripts/tanstack-drift.test.ts": [
+      "apps/api/src/tests/helpers/provider-request-schema-shards.ts",
       "apps/api/src/tests/helpers/recorded-conversation-suites.ts",
       "packages/fetch/src/body-reader.ts",
       "packages/fetch/src/connection-failure.ts",
@@ -558,6 +560,7 @@
     "scripts/bundle-startup-gates.test.ts": "Evaluates in-memory startup graphs and ledgers; reads no files.",
     "scripts/bundle-startup-sourcemap.test.ts": "Builds its chunk and sourcemap from modules written to a temporary fixture; uses only its static import closure.",
     "scripts/check-mcp-surface-compat.test.ts": "Compares in-memory surface fixtures through the pure comparison; reads no files.",
+    "scripts/env-dependency-readers.test.ts": "Builds Cargo.lock files and crate sources in temporary fixtures; uses only its static import closure.",
     "scripts/oxlint-rule-ids.test.ts": "Exercises plugin aliases and canonicalization with in-memory rule fixtures; does not invoke the filesystem-backed rule catalog.",
     "scripts/query-perf-baseline.test.ts": "Uses only temporary fixtures and its static import closure."
   }

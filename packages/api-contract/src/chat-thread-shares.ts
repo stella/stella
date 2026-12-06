@@ -163,16 +163,21 @@ export const CHAT_THREAD_SHARE_REFUSAL_CODE = {
   notQueuedMessageSender: "chat_share_not_queued_message_sender",
   /**
    * Someone else's messages wait in the thread's queue, written after the
-   * history an edit or regeneration would replace. Send or remove them
-   * (theirs to edit, or the owner's to remove) first.
+   * history an edit or regeneration would replace. Try again once they are
+   * answered or removed (theirs to remove, or the owner's).
    */
   rewriteWhileQueued: "chat_share_rewrite_while_queued",
   /**
    * The edit or regeneration would replace more than
    * `CHAT_MESSAGE_REWRITE_REMOVED_MAX` later messages of a shared chat, which
-   * it keeps. Edit a later message, or continue in a private copy.
+   * it keeps. Start from a later message, or continue in a private copy.
    */
   rewriteTooLong: "chat_share_rewrite_too_long",
+  /**
+   * Someone else asked for this answer, so only they may edit it or restore
+   * an earlier revision of it.
+   */
+  notTurnSender: "chat_share_not_turn_sender",
 } as const;
 
 /**
@@ -228,10 +233,23 @@ export type ChatMessageRewriteMark = {
 };
 
 /**
+ * The latest edit of a message's text in a shared thread: who changed the
+ * text it shows now, and when, whoever asked for an answer to it since. Its
+ * rewrite is read like any other (`ChatMessageRewriteMark`).
+ */
+export type ChatMessageEditMark = {
+  rewriteId: string;
+  /** Null once the editor's account is deleted. */
+  editor: ChatThreadPerson | null;
+  editedAt: string;
+};
+
+/**
  * Who wrote a page of a thread. A thread shared with no one is `private`
  * and names no one; a shared thread names its owner and each message's
  * author (an answer's author is who asked for it), in page order, with the
- * message's latest rewrite, if any.
+ * latest edit of the message's text and its latest rewrite of either kind,
+ * each null when the thread kept none.
  */
 export type ChatThreadAuthorship =
   | { type: "private" }
@@ -241,6 +259,7 @@ export type ChatThreadAuthorship =
       authors: {
         messageId: string;
         author: ChatThreadPerson;
+        edit: ChatMessageEditMark | null;
         rewrite: ChatMessageRewriteMark | null;
       }[];
     };

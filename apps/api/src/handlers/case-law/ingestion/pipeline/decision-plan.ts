@@ -1010,6 +1010,7 @@ export const planDecisionWrite = async ({
     : await planDecisionCitations({
         citations,
         citingDecisionId: existing?.id ?? decisionId,
+        citingJurisdiction: result.country,
         language: result.language,
         polarityRules,
         proceduralKeys,
