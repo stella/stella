@@ -41,6 +41,10 @@ import type { DefinedTermScope } from "@/api/lib/legal-search/legislation-provis
  * Only languages with a grammar here answer; any other act yields nothing,
  * which is the absence of a claim, never a claim that the act defines
  * nothing.
+ *
+ * Every pattern here is linear: a means clause is found by walking the
+ * block's words rather than by one pattern spanning the clause, since a
+ * statute block runs to thousands of characters.
  */
 
 const DEFINITION_LANGUAGES = ["cs", "sk"] as const;
@@ -55,16 +59,17 @@ const isDefinitionLanguage = (
 type ScopeUnit = { word: RegExp; heading: RegExp };
 
 type DefinitionGrammar = {
-  /** The hereinafter clause; group 1 is what follows the marker. */
+  /** The hereinafter marker's opening; the term follows up to `)`. */
   hereinafter: RegExp;
-  /** A means clause with its term before the reflexive (`X se rozumí`). */
-  meansBefore: RegExp;
-  /** A means clause with its term inside (`se X rozumí`). */
-  meansInside: RegExp;
-  /** A block that ends by announcing lettered definitions. */
-  meansLeadIn: RegExp;
+  /** A leading `jako` the hereinafter clause may carry before its term. */
+  hereinafterLead: RegExp;
+  /** The reflexive and the verb of a means clause (`se`, `rozumí`). */
+  reflexive: string;
+  means: string;
   /** The opening of any purpose qualifier (`pro účely`). */
   purpose: RegExp;
+  /** The same opening at the start of a span. */
+  purposeOpening: RegExp;
   /** A purpose qualifier naming the provision it stands in. */
   provisionPurpose: RegExp;
   /** Qualifiers naming a unit; `heading` finds it among the ancestors. */
@@ -76,23 +81,26 @@ type DefinitionGrammar = {
 };
 
 const QUOTED_TERM = /[„"“”‚'](?<term>[^„"“”]{1,80})[“"”‘']/gu;
-const LETTER_ITEM = /^\(?[a-z]{1,2}\)\s+/u;
-const POINT_ITEM = /^\d{1,3}[.)]\s+/u;
+const LETTER_ITEM = /^\(?[a-z]{1,2}\)\s/u;
+const POINT_ITEM = /^\d{1,3}[.)]\s/u;
+/** A word, or one mark of punctuation: what the means walk reads. */
+const WORD_OR_MARK = /[\p{L}-]+|[^\p{L}\s-]/gu;
+const WORD = /^[\p{L}-]+$/u;
+/** Marks that end a sentence or open a numbered unit before a term. */
+const CLAUSE_BREAK = new Set([".", ";", ":", ")"]);
 
 const GRAMMARS = {
   cs: {
-    hereinafter:
-      /\(\s*dále\s+(?:jen|též)\s+(?:jako\s+)?(?<body>[^()]{1,160}?)\s*\)/gu,
-    meansBefore:
-      /(?:^|[.;:]\s+|\(\d{1,3}[a-z]?\)\s*)(?<term>\p{Lu}[\p{L}-]*(?:\s+[\p{L}-]+){0,3})\s+se\s+(?:pro\s+účely\s+[^,.;:()]{1,60}?\s+)?rozumí(?![\p{L}])/gu,
-    meansInside:
-      /(?<![\p{L}])se\s+(?<term>[\p{L}-]+(?:\s+[\p{L}-]+){0,3})\s+rozumí(?![\p{L}])/gu,
-    meansLeadIn: /(?:se\s+rozumí|rozumí\s+se)\s*:?\s*$/u,
-    purpose: /pro\s+účely\s+/giu,
+    hereinafter: /\(\s*dále\s+(?:jen|též)(?<body>[^()]{1,160})\)/gu,
+    hereinafterLead: /^jako\s/u,
+    reflexive: "se",
+    means: "rozumí",
+    purpose: /pro\s+účely\s/giu,
+    purposeOpening: /^pro\s+účely\s/iu,
     provisionPurpose:
       /^pro\s+účely\s+(?:tohoto\s+(?:paragrafu|ustanovení|odstavce|písmene)|této\s+věty)/iu,
     localUnits: [
-      { word: /^pro\s+účely\s+(?:této|teto)\s+části/iu, heading: /^část/iu },
+      { word: /^pro\s+účely\s+této\s+části/iu, heading: /^část/iu },
       { word: /^pro\s+účely\s+této\s+hlavy/iu, heading: /^hlava/iu },
       { word: /^pro\s+účely\s+tohoto\s+dílu/iu, heading: /^díl/iu },
       { word: /^pro\s+účely\s+tohoto\s+oddílu/iu, heading: /^oddíl/iu },
@@ -102,14 +110,12 @@ const GRAMMARS = {
     instrumentalSoft: ["í"],
   },
   sk: {
-    hereinafter:
-      /\(\s*ďalej\s+(?:len|aj)\s+(?:ako\s+)?(?<body>[^()]{1,160}?)\s*\)/gu,
-    meansBefore:
-      /(?:^|[.;:]\s+|\(\d{1,3}[a-z]?\)\s*)(?<term>\p{Lu}[\p{L}-]*(?:\s+[\p{L}-]+){0,3})\s+sa\s+(?:na\s+účely\s+[^,.;:()]{1,60}?\s+)?rozumie(?![\p{L}])/gu,
-    meansInside:
-      /(?<![\p{L}])sa\s+(?<term>[\p{L}-]+(?:\s+[\p{L}-]+){0,3})\s+rozumie(?![\p{L}])/gu,
-    meansLeadIn: /(?:sa\s+rozumie|rozumie\s+sa)\s*:?\s*$/u,
-    purpose: /na\s+účely\s+/giu,
+    hereinafter: /\(\s*ďalej\s+(?:len|aj)(?<body>[^()]{1,160})\)/gu,
+    hereinafterLead: /^ako\s/u,
+    reflexive: "sa",
+    means: "rozumie",
+    purpose: /na\s+účely\s/giu,
+    purposeOpening: /^na\s+účely\s/iu,
     provisionPurpose:
       /^na\s+účely\s+(?:tohto\s+(?:paragrafu|ustanovenia|odseku|písmena)|tejto\s+vety)/iu,
     localUnits: [
@@ -126,6 +132,10 @@ const GRAMMARS = {
 
 /** Words a term may have; a longer span is a clause, not a name. */
 const TERM_WORDS_MAX = 6;
+/** Words a means clause's term may have. */
+const MEANS_TERM_WORDS_MAX = 4;
+/** Words a purpose qualifier inside a means clause may have. */
+const MEANS_QUALIFIER_WORDS_MAX = 8;
 
 /** Heading levels a usage group is named by, outermost first. */
 const USAGE_GROUP_DEPTH = 2;
@@ -133,7 +143,6 @@ const USAGE_GROUP_DEPTH = 2;
 type Definition = {
   term: string;
   key: string;
-  stems: readonly string[];
   scope: DefinedTermScope;
   /** The block the definition stands in. */
   blockIndex: number;
@@ -141,6 +150,9 @@ type Definition = {
   /** Block range a local definition binds, end exclusive. */
   container: { start: number; end: number } | null;
 };
+
+/** Every definition of one term, in document order, and the term's stems. */
+type TermEntry = { stems: readonly string[]; definitions: Definition[] };
 
 /** A heading and the wording it owns directly, as stems. */
 type Unit = {
@@ -154,16 +166,14 @@ type ActTermIndex = {
   language: DefinitionLanguage;
   units: readonly Unit[];
   definitions: readonly Definition[];
-  definitionsByKey: ReadonlyMap<string, readonly Definition[]>;
+  terms: ReadonlyMap<string, TermEntry>;
   /** Units carrying a stem, in document order, each once. */
   unitsByStem: ReadonlyMap<string, readonly number[]>;
-  /** Definition keys by their first stem. */
-  keysByFirstStem: ReadonlyMap<string, readonly string[]>;
   /** Heading block index by anchor, first occurrence. */
   headingIndexByAnchor: ReadonlyMap<string, number>;
   /** The nearest heading at or above each block, -1 before the first. */
   headingOf: readonly number[];
-  /** Units using each key, attributed to a definition; filled on demand. */
+  /** Units using each key, per definition; filled on demand. */
   usageByKey: Map<string, ReadonlyMap<Definition, readonly Unit[]>>;
 };
 
@@ -171,25 +181,27 @@ const endsWithAny = (word: string, endings: readonly string[]): boolean =>
   endings.some((ending) => word.endsWith(ending));
 
 /**
- * A means clause's term: every word instrumental, the last one with a
+ * A means clause's term: every word instrumental and the last one with a
  * strong ending, so `obchodním závodem` is a term and `vlastníkem pozemku`
- * is not.
+ * is not. A function word (`pro`, `tím`) makes no term.
  */
-const instrumentalTerm = (
+const isInstrumentalTerm = (
   words: readonly string[],
   grammar: DefinitionGrammar,
+  functionWords: ReadonlySet<string>,
 ): boolean => {
-  const last = words.at(-1);
-  if (last === undefined) {
-    return false;
-  }
   const lower = words.map((word) => word.toLowerCase());
+  const last = lower.at(-1);
   return (
-    endsWithAny(last.toLowerCase(), grammar.instrumental) &&
+    last !== undefined &&
+    lower.length <= MEANS_TERM_WORDS_MAX &&
+    endsWithAny(last, grammar.instrumental) &&
     lower.every(
       (word) =>
-        endsWithAny(word, grammar.instrumental) ||
-        endsWithAny(word, grammar.instrumentalSoft),
+        WORD.test(word) &&
+        !functionWords.has(functionWordKey(word)) &&
+        (endsWithAny(word, grammar.instrumental) ||
+          endsWithAny(word, grammar.instrumentalSoft)),
     )
   );
 };
@@ -199,11 +211,14 @@ const leadingInstrumentalTerm = (
   item: string,
   grammar: DefinitionGrammar,
 ): string | null => {
-  const words = item.replace(LETTER_ITEM, "").split(/\s+/u).slice(0, 4);
+  const words = item
+    .replace(LETTER_ITEM, "")
+    .split(/\s/u)
+    .slice(0, MEANS_TERM_WORDS_MAX);
   let end = 0;
   for (const [index, raw] of words.entries()) {
     const word = raw.toLowerCase();
-    if (!/^[\p{L}-]+$/u.test(raw)) {
+    if (!WORD.test(raw)) {
       break;
     }
     if (endsWithAny(word, grammar.instrumental)) {
@@ -217,45 +232,141 @@ const leadingInstrumentalTerm = (
   return end === 0 ? null : words.slice(0, end).join(" ");
 };
 
-type TermCandidate = { surface: string; at: number };
+/** A term a block defines, and the wording before it that may scope it. */
+type TermCandidate = { surface: string; context: string };
 
 const hereinafterTerms = (
   text: string,
   grammar: DefinitionGrammar,
 ): TermCandidate[] =>
   [...text.matchAll(grammar.hereinafter)].flatMap((match) => {
-    const body = match.groups?.["body"] ?? "";
+    const body = (
+      match.groups?.["body"] ??
+      panic("The hereinafter pattern captures its body")
+    )
+      .trim()
+      .replace(grammar.hereinafterLead, "");
     const quoted = [...body.matchAll(QUOTED_TERM)].map(
-      (quote) => quote.groups?.["term"] ?? "",
+      (quote) =>
+        quote.groups?.["term"] ?? panic("The quote pattern captures its term"),
     );
-    const surfaces = quoted.length > 0 ? quoted : [body];
-    return surfaces.map((surface) => ({
+    const context = text.slice(0, match.index);
+    return (quoted.length > 0 ? quoted : [body]).map((surface) => ({
       surface,
-      at: match.index,
+      context,
     }));
   });
 
+type Token = { value: string; end: number };
+
+/** The verb closing a means clause opened by the reflexive at `at`. */
+const meansVerbAfter = (
+  tokens: readonly Token[],
+  at: number,
+  grammar: DefinitionGrammar,
+): number | null => {
+  const last = Math.min(tokens.length, at + MEANS_QUALIFIER_WORDS_MAX + 2);
+  for (let index = at + 1; index < last; index += 1) {
+    const value = (tokens[index] ?? panic("A token index left the block"))
+      .value;
+    if (value.toLowerCase() === grammar.means) {
+      return index;
+    }
+    if (!WORD.test(value)) {
+      return null;
+    }
+  }
+  return null;
+};
+
+/** Where the clause before the reflexive at `at` opens, if close enough. */
+const clauseOpeningBefore = (
+  tokens: readonly Token[],
+  at: number,
+): number | null => {
+  const first = Math.max(0, at - MEANS_TERM_WORDS_MAX - 1);
+  for (let index = at - 1; index >= first; index -= 1) {
+    const value = (tokens[index] ?? panic("A token index left the block"))
+      .value;
+    if (CLAUSE_BREAK.has(value)) {
+      return index + 1;
+    }
+  }
+  return first === 0 ? 0 : null;
+};
+
 /**
- * A means clause's term never holds a function word: `se pro účely tohoto
- * zákona rozumí` and `tím se rozumí` name no term.
+ * Means clauses, read word by word: `X se rozumí` with X opening its
+ * clause, `X se pro účely … rozumí`, and `se X rozumí`. The context runs
+ * to the verb, so a qualifier inside the clause scopes it.
  */
 const meansTerms = (
   text: string,
   grammar: DefinitionGrammar,
-  functionWords: ReadonlySet<string> | null,
-): TermCandidate[] =>
-  [grammar.meansBefore, grammar.meansInside].flatMap((pattern) =>
-    [...text.matchAll(pattern)].flatMap((match) => {
-      const surface = match.groups?.["term"] ?? "";
-      const words = surface.split(/\s+/u);
-      return instrumentalTerm(words, grammar) &&
-        !words.some(
-          (word) => functionWords?.has(functionWordKey(word)) ?? false,
-        )
-        ? [{ surface, at: match.index }]
-        : [];
-    }),
+  functionWords: ReadonlySet<string>,
+): TermCandidate[] => {
+  const tokens: Token[] = [...text.matchAll(WORD_OR_MARK)].map((match) => ({
+    value: match[0],
+    end: match.index + match[0].length,
+  }));
+  const words = (from: number, to: number) =>
+    tokens.slice(from, to).map(({ value }) => value);
+  const candidates: TermCandidate[] = [];
+  for (const [at, token] of tokens.entries()) {
+    if (token.value.toLowerCase() !== grammar.reflexive) {
+      continue;
+    }
+    const verb = meansVerbAfter(tokens, at, grammar);
+    if (verb === null) {
+      continue;
+    }
+    const context = text.slice(
+      0,
+      (tokens[verb] ?? panic("The verb token was just found")).end,
+    );
+    const inside = words(at + 1, verb);
+    if (
+      inside.length > 0 &&
+      isInstrumentalTerm(inside, grammar, functionWords)
+    ) {
+      candidates.push({ surface: inside.join(" "), context });
+      continue;
+    }
+    const opening = clauseOpeningBefore(tokens, at);
+    if (
+      opening === null ||
+      (inside.length > 0 && !grammar.purposeOpening.test(inside.join(" ")))
+    ) {
+      continue;
+    }
+    const term = words(opening, at);
+    const first = term.at(0);
+    if (
+      first !== undefined &&
+      first !== first.toLowerCase() &&
+      isInstrumentalTerm(term, grammar, functionWords)
+    ) {
+      candidates.push({ surface: term.join(" "), context });
+    }
+  }
+  return candidates;
+};
+
+/** Whether a block's last words announce lettered definitions. */
+const announcesMeansList = (
+  text: string,
+  grammar: DefinitionGrammar,
+): boolean => {
+  const last = [...text.matchAll(WORD_OR_MARK)]
+    .map((match) => match[0].toLowerCase())
+    .filter((value) => value !== ":")
+    .slice(-2);
+  return (
+    last.length === 2 &&
+    last.includes(grammar.reflexive) &&
+    last.includes(grammar.means)
   );
+};
 
 type ScopeReading =
   | { scope: typeof DEFINED_TERM_SCOPE.act }
@@ -300,26 +411,16 @@ type BuildContext = {
   blocks: readonly Block[];
   grammar: DefinitionGrammar;
   language: DefinitionLanguage;
+  functionWords: ReadonlySet<string>;
   headingOf: readonly number[];
   headingIndexByAnchor: ReadonlyMap<string, number>;
   paths: ReturnType<typeof headingPathsByAnchor>;
 };
 
-const termStems = (
-  surface: string,
-  language: DefinitionLanguage,
-): string[] | null => {
-  const tokens = corpusTokens(surface);
-  const functionWords = functionWordsFor(language);
-  if (
-    tokens.length === 0 ||
-    tokens.length > TERM_WORDS_MAX ||
-    tokens.every((token) => functionWords?.has(functionWordKey(token)) ?? false)
-  ) {
-    return null;
-  }
-  return tokens.map((token) => stemLegalTerm(token, language));
-};
+const headingPathOf = (
+  paths: ReturnType<typeof headingPathsByAnchor>,
+  anchor: string,
+) => paths.get(anchor) ?? panic("Every AST anchor has a heading path");
 
 /** The block range a local definition binds, from its provision upward. */
 const localContainer = (
@@ -327,27 +428,32 @@ const localContainer = (
   blockIndex: number,
   heading: RegExp | null,
 ): { start: number; end: number } => {
-  const provision = context.headingOf[blockIndex] ?? -1;
+  const provision =
+    context.headingOf[blockIndex] ?? panic("Every block has a heading slot");
   if (provision === -1) {
     return { start: blockIndex, end: blockIndex + 1 };
   }
   const provisionBlock =
     context.blocks[provision] ?? panic("A heading index left the act");
-  const ancestors = context.paths.get(provisionBlock.anchorId) ?? [];
   const enclosing =
     heading === null
       ? undefined
-      : ancestors.findLast((entry) => heading.test(entry.title.trim()));
+      : headingPathOf(context.paths, provisionBlock.anchorId).findLast(
+          (entry) => heading.test(entry.title.trim()),
+        );
   const start =
     enclosing === undefined
       ? provision
-      : (context.headingIndexByAnchor.get(enclosing.anchorId) ?? provision);
+      : (context.headingIndexByAnchor.get(enclosing.anchorId) ??
+        panic("An enclosing heading has an index"));
   return { start, end: blockRangeEnd(context.blocks, start) };
 };
 
-const definitionsOf = (context: BuildContext): Definition[] => {
-  const { blocks, grammar, language } = context;
-  const definitions: Definition[] = [];
+type DefinitionCandidate = Definition & { stems: readonly string[] };
+
+const definitionsOf = (context: BuildContext): DefinitionCandidate[] => {
+  const { blocks, grammar, language, functionWords } = context;
+  const definitions: DefinitionCandidate[] = [];
   let leadIn: string | null = null;
   for (const [blockIndex, block] of blocks.entries()) {
     if (block.type === "heading") {
@@ -355,34 +461,33 @@ const definitionsOf = (context: BuildContext): Definition[] => {
       continue;
     }
     const text = block.plainText.trim();
-    const candidates: { candidate: TermCandidate; context: string }[] = [
+    const candidates = [
       ...hereinafterTerms(text, grammar),
-      ...meansTerms(text, grammar, functionWordsFor(language)),
-    ].map((candidate) => ({
-      candidate,
-      context: text.slice(0, candidate.at),
-    }));
+      ...meansTerms(text, grammar, functionWords),
+    ];
     if (leadIn !== null && LETTER_ITEM.test(text)) {
       const surface = leadingInstrumentalTerm(text, grammar);
       if (surface !== null) {
-        candidates.push({
-          candidate: { surface, at: 0 },
-          context: leadIn,
-        });
+        candidates.push({ surface, context: leadIn });
       }
     } else if (!POINT_ITEM.test(text)) {
       leadIn = null;
     }
-    if (grammar.meansLeadIn.test(text)) {
+    if (announcesMeansList(text, grammar)) {
       leadIn = text;
     }
-    for (const { candidate, context: before } of candidates) {
+    for (const candidate of candidates) {
       const term = candidate.surface.replaceAll(/\s+/gu, " ").trim();
-      const stems = termStems(term, language);
-      if (stems === null) {
+      const tokens = corpusTokens(term);
+      if (
+        tokens.length === 0 ||
+        tokens.length > TERM_WORDS_MAX ||
+        tokens.every((token) => functionWords.has(functionWordKey(token)))
+      ) {
         continue;
       }
-      const reading = scopeBefore(before, grammar);
+      const stems = tokens.map((token) => stemLegalTerm(token, language));
+      const reading = scopeBefore(candidate.context, grammar);
       definitions.push({
         term,
         key: stems.join(" "),
@@ -400,11 +505,24 @@ const definitionsOf = (context: BuildContext): Definition[] => {
   return definitions;
 };
 
+/** Appends to a list kept in a map, opening the list on first use. */
+const appendTo = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
+  const list = map.get(key);
+  if (list === undefined) {
+    map.set(key, [value]);
+  } else {
+    list.push(value);
+  }
+};
+
 const buildIndex = (
   blocks: readonly Block[],
   language: DefinitionLanguage,
 ): ActTermIndex => {
   const grammar = GRAMMARS[language];
+  const functionWords =
+    functionWordsFor(language) ??
+    panic("Every definition language has function words");
   const paths = headingPathsByAnchor(blocks);
   const headingIndexByAnchor = new Map<string, number>();
   const headingOf: number[] = [];
@@ -420,7 +538,7 @@ const buildIndex = (
     units.push({
       anchor: opening.anchorId,
       blockIndex: pending.blockIndex,
-      group: (paths.get(opening.anchorId) ?? [])
+      group: headingPathOf(paths, opening.anchorId)
         .slice(0, USAGE_GROUP_DEPTH)
         .map((entry) => entry.title.trim()),
       stems: corpusTokens(pending.texts.join("\n")).map((token) =>
@@ -445,46 +563,36 @@ const buildIndex = (
 
   const unitsByStem = new Map<string, number[]>();
   for (const [ordinal, unit] of units.entries()) {
-    for (const stem of unit.stems) {
-      const list = unitsByStem.get(stem);
-      if (list === undefined) {
-        unitsByStem.set(stem, [ordinal]);
-      } else if (list.at(-1) !== ordinal) {
-        list.push(ordinal);
-      }
+    for (const stem of new Set(unit.stems)) {
+      appendTo(unitsByStem, stem, ordinal);
     }
   }
 
-  const definitions = definitionsOf({
+  const candidates = definitionsOf({
     blocks,
     grammar,
     language,
+    functionWords,
     headingOf,
     headingIndexByAnchor,
     paths,
   });
-  const definitionsByKey = new Map<string, Definition[]>();
-  const keysByFirstStem = new Map<string, string[]>();
-  for (const definition of definitions) {
-    const existing = definitionsByKey.get(definition.key);
-    if (existing !== undefined) {
-      existing.push(definition);
-      continue;
+  const terms = new Map<string, TermEntry>();
+  const definitions = candidates.map(({ stems, ...definition }) => {
+    const entry = terms.get(definition.key);
+    if (entry === undefined) {
+      terms.set(definition.key, { stems, definitions: [definition] });
+    } else {
+      entry.definitions.push(definition);
     }
-    definitionsByKey.set(definition.key, [definition]);
-    const first = definition.stems.at(0) ?? panic("A term has no stem");
-    keysByFirstStem.set(first, [
-      ...(keysByFirstStem.get(first) ?? []),
-      definition.key,
-    ]);
-  }
+    return definition;
+  });
   return {
     language,
     units,
     definitions,
-    definitionsByKey,
+    terms,
     unitsByStem,
-    keysByFirstStem,
     headingIndexByAnchor,
     headingOf,
     usageByKey: new Map(),
@@ -511,6 +619,9 @@ const actTermIndex = (
   return built;
 };
 
+const termOf = (index: ActTermIndex, key: string): TermEntry =>
+  index.terms.get(key) ?? panic("A term key names an indexed term");
+
 const startsAt = (
   haystack: readonly string[],
   at: number,
@@ -520,16 +631,10 @@ const startsAt = (
 const containsSequence = (
   haystack: readonly string[],
   needle: readonly string[],
-): boolean => {
-  const first = needle.at(0);
-  for (let at = haystack.indexOf(first ?? ""); at !== -1;) {
-    if (startsAt(haystack, at, needle)) {
-      return true;
-    }
-    at = haystack.indexOf(first ?? "", at + 1);
-  }
-  return false;
-};
+): boolean =>
+  haystack.some(
+    (stem, at) => stem === needle.at(0) && startsAt(haystack, at, needle),
+  );
 
 const covers = (definition: Definition, blockIndex: number): boolean =>
   definition.container === null ||
@@ -558,20 +663,27 @@ const usageOf = (
   if (cached !== undefined) {
     return cached;
   }
-  const definitions = index.definitionsByKey.get(key) ?? [];
-  const stems = definitions.at(0)?.stems ?? [];
+  const { stems, definitions } = termOf(index, key);
   const defining = new Set(
     definitions.map((definition) => index.headingOf[definition.blockIndex]),
   );
-  const usage = new Map<Definition, Unit[]>();
-  for (const ordinal of index.unitsByStem.get(stems.at(0) ?? "") ?? []) {
+  const usage = new Map<Definition, Unit[]>(
+    definitions.map((definition) => [definition, []]),
+  );
+  // Absent when the term is defined only outside any provision.
+  const postings = index.unitsByStem.get(
+    stems.at(0) ?? panic("A term has a stem"),
+  );
+  for (const ordinal of postings === undefined ? [] : postings) {
     const unit = index.units[ordinal] ?? panic("A posting left the act");
     if (defining.has(unit.blockIndex) || !containsSequence(unit.stems, stems)) {
       continue;
     }
     const governing = governingDefinition(definitions, unit.blockIndex);
     if (governing !== undefined) {
-      usage.set(governing, [...(usage.get(governing) ?? []), unit]);
+      (usage.get(governing) ?? panic("Every definition has a usage list")).push(
+        unit,
+      );
     }
   }
   index.usageByKey.set(key, usage);
@@ -619,7 +731,7 @@ const groupedUsage = (units: readonly Unit[]): DefinedTermUsage[] => {
       if (unit === undefined || remaining === 0) {
         continue;
       }
-      picked.set(key, [...(picked.get(key) ?? []), unit.anchor]);
+      appendTo(picked, key, unit.anchor);
       remaining -= 1;
       added = true;
     }
@@ -685,7 +797,9 @@ export const statuteTermFields = ({
     if (definesTerms.length === DEFINES_TERMS_MAX) {
       continue;
     }
-    const units = usageOf(index, definition.key).get(definition) ?? [];
+    const units =
+      usageOf(index, definition.key).get(definition) ??
+      panic("Every definition has a usage list");
     definesTerms.push({
       term: definition.term,
       scope: definition.scope,
@@ -699,33 +813,27 @@ export const statuteTermFields = ({
   const stems = corpusTokens(text).map((token) =>
     stemLegalTerm(token, normalizedLanguage),
   );
-  const usesTerms: UsedTerm[] = [];
-  const seen = new Set<string>();
-  for (const [at, stem] of stems.entries()) {
-    if (usesTerms.length === USES_TERMS_MAX) {
-      break;
-    }
-    for (const key of index.keysByFirstStem.get(stem) ?? []) {
-      if (ownKeys.has(key) || seen.has(key)) {
-        continue;
+  const present = new Set(stems);
+  const usesTerms = [...index.terms]
+    .flatMap(([key, term]) => {
+      const first = term.stems.at(0) ?? panic("A term has a stem");
+      if (ownKeys.has(key) || !present.has(first)) {
+        return [];
       }
-      const definitions = index.definitionsByKey.get(key) ?? [];
-      const termStemsOfKey = definitions.at(0)?.stems ?? [];
-      if (!startsAt(stems, at, termStemsOfKey)) {
-        continue;
-      }
-      seen.add(key);
-      const governing = governingDefinition(definitions, start);
-      if (
+      const at = stems.findIndex(
+        (stem, position) =>
+          stem === first && startsAt(stems, position, term.stems),
+      );
+      const governing = governingDefinition(term.definitions, start);
+      return at === -1 ||
         governing === undefined ||
-        (governing.blockIndex >= start && governing.blockIndex < end) ||
-        usesTerms.length === USES_TERMS_MAX
-      ) {
-        continue;
-      }
-      usesTerms.push({ term: governing.term, definedIn: governing.anchor });
-    }
-  }
+        (governing.blockIndex >= start && governing.blockIndex < end)
+        ? []
+        : [{ at, used: { term: governing.term, definedIn: governing.anchor } }];
+    })
+    .toSorted((left, right) => left.at - right.at)
+    .slice(0, USES_TERMS_MAX)
+    .map(({ used }): UsedTerm => used);
 
   return {
     ...(definesTerms.length === 0 ? {} : { definesTerms }),
