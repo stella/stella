@@ -26,6 +26,16 @@ export const SWITCH_ROOT_CLASS_NAME =
 export const SWITCH_THUMB_CLASS_NAME =
   "pointer-events-none block rounded-full bg-switch-thumb shadow-xs transition-transform";
 
+/**
+ * Where a switch's thumb sits: `--switch-thumb-offset` from the track's
+ * inline start, so on is the trailing side in both reading directions. Every
+ * switch face moves its thumb with this one class (./switch.tsx, the switch
+ * item in ./menu.tsx) and sets only the distance, so no face can slide
+ * toward the wrong side in a right-to-left locale.
+ */
+export const SWITCH_THUMB_POSITION_CLASS_NAME =
+  "ltr:translate-x-(--switch-thumb-offset) rtl:-translate-x-(--switch-thumb-offset)";
+
 export const SWITCH_ROOT_SIZE_CLASS_NAME = {
   default: "h-5 w-9",
   sm: "h-4 w-7",
