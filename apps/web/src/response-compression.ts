@@ -130,32 +130,51 @@ type CancellableTransformer = Transformer<Uint8Array, Uint8Array> & {
 };
 
 // The encoder's output, read chunk by chunk as each write is flushed.
-const encodingStream = (
+//
+// Output reaches the stream only from `transform` and `flush`, which run while
+// its readable side is open. zlib finishes a write on its thread pool, so its
+// output and errors can arrive after the viewer left and the stream closed;
+// they land in `pending` and on a listener, never on the closed controller.
+export const encodingStream = (
   encoder: Transform,
 ): TransformStream<Uint8Array, Uint8Array> => {
+  const pending: Uint8Array[] = [];
+  encoder.on("data", (chunk: Uint8Array) => {
+    pending.push(chunk);
+  });
+  // While a hook awaits the encoder, its error fails that hook and so the
+  // stream; this listener only keeps one that arrives after close from being
+  // thrown by the emitter.
+  encoder.on("error", () => undefined);
+  const forward = (
+    controller: TransformStreamDefaultController<Uint8Array>,
+  ) => {
+    for (const chunk of pending.splice(0)) {
+      controller.enqueue(chunk);
+    }
+  };
+  const written = async (chunk: Uint8Array) =>
+    await new Promise<void>((resolve, reject) => {
+      encoder.once("error", reject);
+      encoder.write(chunk, (error) => {
+        encoder.off("error", reject);
+        if (error === null || error === undefined) {
+          resolve();
+        } else {
+          reject(error);
+        }
+      });
+    });
   const transformer: CancellableTransformer = {
-    start: (controller) => {
-      encoder.on("data", (chunk: Uint8Array) => {
-        controller.enqueue(chunk);
-      });
-      encoder.on("error", (error) => {
-        controller.error(error);
-      });
+    transform: async (chunk, controller) => {
+      await written(chunk);
+      forward(controller);
     },
-    transform: async (chunk) =>
-      await new Promise<void>((resolve, reject) => {
-        encoder.write(chunk, (error) => {
-          if (error === null || error === undefined) {
-            resolve();
-          } else {
-            reject(error);
-          }
-        });
-      }),
-    flush: async () => {
+    flush: async (controller) => {
       const ended = once(encoder, "end");
       encoder.end();
       await ended;
+      forward(controller);
     },
     cancel: () => {
       encoder.destroy();

@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { PassThrough, Transform } from "node:stream";
 import { brotliDecompressSync, constants, gunzipSync } from "node:zlib";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { compressResponse } from "./response-compression";
+import { compressResponse, encodingStream } from "./response-compression";
 
 const HTML_TYPE = "text/html; charset=utf-8";
 const encoder = new TextEncoder();
@@ -356,6 +357,49 @@ describe("streaming", () => {
     expect(response.headers.get("Content-Encoding")).toBe("gzip");
     expect(await rejectionOf(response.arrayBuffer())).toMatchObject({
       message: "render broke mid-document",
+    });
+  });
+
+  test("output and errors the encoder emits after the viewer left never reach the closed stream", async () => {
+    // zlib finishes a write on its thread pool, so both can land after the
+    // stream closed; this encoder emits them on demand.
+    const late = new PassThrough();
+    const reader = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode("<html><body>"));
+      },
+    })
+      .pipeThrough(encodingStream(late))
+      .getReader();
+    await reader.read();
+    await reader.cancel("viewer left");
+
+    expect(() =>
+      late.emit("data", encoder.encode("<main>late</main>")),
+    ).not.toThrow();
+    expect(() => late.emit("error", new Error("late failure"))).not.toThrow();
+  });
+
+  test("an encoder that fails mid-write fails the encoded body instead of hanging", async () => {
+    // Never completes a write on its own, as an encoder that errored instead.
+    const writing = Promise.withResolvers<undefined>();
+    const stuck = new Transform({
+      transform: () => {
+        writing.resolve(undefined);
+      },
+    });
+    const encoded = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode("<html><body>"));
+          controller.close();
+        },
+      }).pipeThrough(encodingStream(stuck)),
+    ).arrayBuffer();
+    await writing.promise;
+    stuck.emit("error", new Error("encoder failed"));
+    expect(await rejectionOf(encoded)).toMatchObject({
+      message: "encoder failed",
     });
   });
 
