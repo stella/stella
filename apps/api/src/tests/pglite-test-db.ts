@@ -458,6 +458,10 @@ const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
   getTableName(schema.caseLawCalendarCounts),
   getTableName(schema.caseLawCalendarDeltas),
   getViewConfig(schema.caseLawCalendarCountsLive).name,
+  getTableName(schema.caseLawIngestionFailureEvidence),
+  getTableName(schema.caseLawIngestionFailures),
+  getTableName(schema.caseLawReconciliationItems),
+  getTableName(schema.euCompletionReceipts),
 ]);
 
 /**
