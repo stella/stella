@@ -180,7 +180,7 @@ const contractFor = (
 });
 
 const createSource = async (label: string) => {
-  const adapterKey = `owner-${label}-${Bun.randomUUIDv7()}`;
+  const adapterKey = `owner-${Bun.randomUUIDv7()}`;
   const [source] = await db
     .insert(caseLawSources)
     .values({ adapterKey, name: `Owner ${label}`, enabled: false })
