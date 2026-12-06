@@ -2435,6 +2435,28 @@ const GENERATOR_DECLARATIONS = [
     after: ["capability-catalog"],
   },
   {
+    id: "ui-api-snapshot",
+    outputKind: "committed",
+    outputs: ["scripts/ui-api-snapshot.json"],
+    inputs: [
+      "packages/ui/package.json",
+      "packages/ui/src/**",
+      "packages/collation/src/**",
+      "packages/scripts/src/syntax-tree.ts",
+      "scripts/oxlint-config-scopes.ts",
+      "scripts/ui-api-snapshot.ts",
+    ],
+    checkInputs: [
+      ".oxlint-plugins/__tests__/ui-api-snapshot.test.ts",
+      "DESIGN.md",
+    ],
+    write: ["bun", "scripts/ui-api-snapshot.ts", "--write"],
+    check: ["bun", "test", ".oxlint-plugins/__tests__/ui-api-snapshot.test.ts"],
+    // Public UI exports and closed prop unions require explicit review and DESIGN.md intent.
+    autofix: false,
+    after: [],
+  },
+  {
     id: "route-tree",
     outputKind: "derived",
     outputs: CI_GENERATED_OUTPUTS.routeTree,
