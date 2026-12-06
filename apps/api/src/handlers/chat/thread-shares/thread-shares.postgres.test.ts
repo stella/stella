@@ -212,7 +212,10 @@ const withFixture = async (run: (fixture: Fixture) => Promise<void>) => {
     panic("DATABASE_URL required for chat thread share tests");
   }
   await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-    const { db } = openClient();
+    // A handler may check a matter's access (`getWorkspaceAccess`, which
+    // reads it here through this client) inside its own transaction, as the
+    // server does on a connection of its own, so the client holds two.
+    const { db } = openClient({ max: 2 });
     const fixture = await seedFixture(db);
     try {
       await run(fixture);
