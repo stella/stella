@@ -102,6 +102,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "cross-fades a feature preview's stages; HTML has no element for it",
   ),
   "application-rail": noNative("app navigation chrome built from Button"),
+  "auth-sky.logic": notComponent("sign-in sky phases by local hour"),
   avatar: owned(AVATAR_RULE, "user avatars render through UserIdentity"),
   badge: noNative(
     "HTML has no badge element or role; a hand-styled pill is a span no " +
