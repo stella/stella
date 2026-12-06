@@ -75,6 +75,7 @@ import {
   type PlainTextMetadataValue,
   toPlainText,
   toPlainTextMetadataObject,
+  validatePlainTextControls,
 } from "./plain-text";
 import {
   type HeldDocumentMarker,
@@ -89,6 +90,7 @@ import {
 import {
   captureSharedTextRuleEvidence,
   type SharedTextRuleEvidenceVector,
+  type SharedTextRuleId,
 } from "./shared-text-rule-identity";
 import type { SkCollectionConnector } from "./sk-collection-enrichment";
 import {
@@ -540,6 +542,14 @@ export const toPlainTextIngestionResult = <T extends RawIngestionResult>(
     }
     const sharedTextRuleEvidence = sharedRuleEvidenceBeforeProjection(raw);
     const identifiers = raw.identifiers;
+    yield* validatePlainTextControls(raw.fulltext);
+    if ("blocks" in raw.documentAst) {
+      for (const block of raw.documentAst.blocks) {
+        if ("plainText" in block) {
+          yield* validatePlainTextControls(block.plainText);
+        }
+      }
+    }
     const plainIdentifiers =
       identifiers === undefined
         ? undefined
@@ -1150,6 +1160,7 @@ export type StoredRawReparseOutcome =
       type: "rejected";
       rejection: StoredRawReparseRejection;
       status?: never;
+      refusedTextRule?: SharedTextRuleId;
       /** Row-specific context for the operator; safe to print. */
       detail: string;
     }

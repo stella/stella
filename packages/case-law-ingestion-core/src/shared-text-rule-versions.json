@@ -1,7 +1,7 @@
 {
   "rtf-residue": {
     "baseline": 1,
-    "version": 1,
+    "version": 2,
     "sources": [
       {
         "path": "packages/case-law-ingestion-core/src/plain-text.ts",
@@ -11,7 +11,7 @@
             "until": "const MARKUP_SECTION ="
           },
           {
-            "from": "  if (RTF_SYNTAX.test(text)) {",
+            "from": "  if (containsRtfResidueEvidence(text)) {",
             "until": "  return Result.ok(v.parse(plainTextSchema, text));"
           },
           {
@@ -30,7 +30,10 @@
           },
           {
             "specifier": "./plain-text-controls",
-            "names": ["containsPlainTextControlCharacter"]
+            "names": [
+              "containsPlainTextControlCharacter",
+              "PLAIN_TEXT_CONTROL_CHARACTER_REASON"
+            ]
           }
         ]
       },
@@ -114,6 +117,9 @@
             "names": ["validatePlainTextControls"]
           }
         ]
+      },
+      {
+        "path": "packages/case-law-ingestion-core/src/plain-text-controls.ts"
       }
     ],
     "replay": [
@@ -159,6 +165,50 @@
           "uk-fcl",
           "us-courtlistener"
         ]
+      },
+      {
+        "type": "pending-enrolment-wave",
+        "version": 2,
+        "sources": [
+          "at-asylgh",
+          "at-bks",
+          "at-bvwg",
+          "at-courts",
+          "at-findok",
+          "at-lvwg",
+          "at-ubas",
+          "at-umse",
+          "at-uvs",
+          "at-verg",
+          "at-vfgh",
+          "at-vwgh",
+          "br-tjdft",
+          "br-tst",
+          "coe-echr",
+          "cz-isir",
+          "cz-ns",
+          "cz-ns-sbirka",
+          "cz-nss",
+          "cz-regional",
+          "cz-uohs",
+          "cz-us",
+          "eu-ecj",
+          "hu-bhgy",
+          "pl-courts",
+          "pl-kio",
+          "pl-kis",
+          "pl-ncourt",
+          "pl-nsa",
+          "pl-sn",
+          "pl-tk",
+          "pl-uodo",
+          "pl-uokik",
+          "sk-courts",
+          "sk-us",
+          "uk-fcl",
+          "us-courtlistener"
+        ],
+        "wave": "shared-plain-text-v2"
       }
     ]
   }

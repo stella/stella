@@ -3,6 +3,12 @@ import { eq, type SQL, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  RTF_RESIDUE_RULE_ID,
+  SHARED_TEXT_RULE_BASELINE_VERSIONS,
+  SHARED_TEXT_RULE_CURRENT_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import {
   PROVISION_EXTRACTION_ADMISSION_REVISION,
@@ -21,6 +27,12 @@ import { servableCandidateRevisionsStatement } from "@/api/handlers/case-law/dec
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import {
+  EVIDENCE_RETRY_CLASS,
+  EVIDENCE_RETRY_HOLD_REASON,
+  EVIDENCE_RETRY_STATE,
+} from "@/api/lib/case-law/failure-evidence-retry-values";
+import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import {
   CASE_LAW_POPULATION_FOLD_BATCH_LIMIT,
   CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER,
@@ -71,10 +83,10 @@ const COMPLETION_SOURCE_ID = toSafeId<"caseLawSource">(
 const COMPLETION_ROWS = 100_000;
 /**
  * A source the background replay has caught up with: every decision stored
- * with its raw input and parsed by the current parser, so the lag probe finds
- * nothing. That is its worst case: the answer is known only once every row
- * has been ruled out. Its id sits outside the 00c2 range the coverage
- * scenario sources take by index, so their cleanup never walks these rows.
+ * with its raw input, current parser version, and current shared-rule
+ * identity, so the lag probe must rule out all work. Its id sits outside
+ * the 00c2 range the coverage sources take by index, so their cleanup
+ * never walks these rows.
  * The rows are listing-only, outside the published views: a published
  * decision carries search documents, and these carry none, so published they
  * would distort every per-country read of the views. The probe reads the
@@ -83,8 +95,21 @@ const COMPLETION_ROWS = 100_000;
 const REPLAY_SOURCE_ID = toSafeId<"caseLawSource">(
   "01990000-00c4-7000-8000-000000000001",
 );
+const REPLAY_FIXTURE_ADAPTER_KEY = ADAPTER_KEYS.PL_UOKIK;
 const REPLAY_ROWS = 100_000;
 export const REPLAY_PARSER_VERSION = 3;
+const FIXTURE_REFUSAL_PAYLOAD = JSON.stringify({
+  record: {
+    type: "decision",
+    decision: {
+      plainTextOutcome: {
+        type: "item_build_failed",
+        error: { reason: "rtf-syntax" },
+      },
+    },
+  },
+  version: 1,
+});
 const LISTING_ONLY_METADATA = JSON.stringify({
   _stellaPartialObservation: { isListingOnly: true },
 });
@@ -741,23 +766,57 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
       });
     }
     await database.execute(sql`INSERT INTO case_law_sources (id, adapter_key, name, enabled)
-      VALUES (${REPLAY_SOURCE_ID}, 'query-perf-replay', 'Replay probe fixture', false)`);
+      VALUES (${REPLAY_SOURCE_ID}, ${REPLAY_FIXTURE_ADAPTER_KEY}, 'Replay probe fixture', false)`);
     for (const chunk of chunks(REPLAY_ROWS)) {
       // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
       await withoutTriggers(database, async (tx) => {
         await tx.execute(sql`INSERT INTO case_law_decisions
-          (id, source_id, case_number, country, court, language, parser_version,
+          (id, source_id, source_document_id, case_number, country, court, language, parser_version,
             source_hash, source_hash_version, source_raw_s3_key,
             parsed_source_hash, parsed_source_hash_version, parsed_source_raw_s3_key,
-            metadata)
+            shared_text_rule_epoch, shared_text_rule_versions, metadata)
           SELECT md5(${REPLAY_SOURCE_ID}::text || '-' || n::text)::uuid,
-            ${REPLAY_SOURCE_ID}, 'replay-' || n::text, 'POL', 'fixture', 'pl',
+            ${REPLAY_SOURCE_ID}, 'replay-' || n::text, 'replay-' || n::text, 'POL', 'fixture', 'pl',
             ${REPLAY_PARSER_VERSION}, 'stored-' || n::text, 1, 'case-law/raw/replay-' || n::text,
             'stored-' || n::text, 1, 'case-law/raw/replay-' || n::text,
+            ${SHARED_TEXT_RULE_CURRENT_EPOCH}, ${JSON.stringify(SHARED_TEXT_RULE_CURRENT_VERSIONS)}::text::jsonb,
             ${LISTING_ONLY_METADATA}::text::jsonb
           FROM generate_series(${chunk.first}, ${chunk.last}) AS n`);
       });
     }
+    // Keep evidence spread across sources to model a correlated read. These
+    // sources hold private evidence and have no public catalog entries.
+    await database.execute(sql`WITH other_sources AS (
+      INSERT INTO case_law_sources (id, adapter_key, name, enabled, descriptor)
+      SELECT md5('query-perf-evidence-' || n::text)::uuid,
+        'query-perf-evidence-' || n::text, 'Replay evidence fixture', false,
+        '{"license":"restricted","allowsDerivedAi":false,"attribution":null,"allowsRedistribution":false}'::jsonb
+      FROM generate_series(1, 32) AS n
+      RETURNING id AS source_id
+    ), fixture_evidence AS (
+      SELECT ${REPLAY_SOURCE_ID}::uuid AS source_id, n, 'replay-' || n::text AS document_id
+      FROM generate_series(1, 32) AS n
+      UNION ALL
+      SELECT ${REPLAY_SOURCE_ID}::uuid, 33, NULL
+      UNION ALL
+      SELECT other.source_id, n, 'other-replay-' || n::text
+      FROM other_sources AS other
+      CROSS JOIN generate_series(1, 128) AS n
+    )
+    INSERT INTO case_law_ingestion_failure_evidence (
+      source_id, record_identity, identity_kind, source_document_id, payload_hash,
+      observation_order, observed_at, payload, error_type, refused_text_rule,
+      refused_text_rule_version, retry_class, retry_state, retry_hold_reason, legacy_refusal_checked_at
+    )
+    SELECT source_id, coalesce(document_id, 'anonymous-refusal'),
+      CASE WHEN document_id IS NULL THEN ${INGESTION_FAILURE_IDENTITY_KIND.CAPTURED_INPUT}::text
+        ELSE ${INGESTION_FAILURE_IDENTITY_KIND.SOURCE_DOCUMENT}::text END,
+      document_id, encode(sha256(convert_to(${FIXTURE_REFUSAL_PAYLOAD}, 'UTF8')), 'hex'), n,
+      TIMESTAMPTZ '2026-01-01 00:00:00+00', ${FIXTURE_REFUSAL_PAYLOAD}, 'rtf-syntax',
+      ${RTF_RESIDUE_RULE_ID}, ${SHARED_TEXT_RULE_BASELINE_VERSIONS[RTF_RESIDUE_RULE_ID]},
+      ${EVIDENCE_RETRY_CLASS.PERMANENT}, ${EVIDENCE_RETRY_STATE.HELD},
+      ${EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL}, TIMESTAMPTZ '2026-01-01 00:00:00+00'
+    FROM fixture_evidence`);
     const [published] = v.parse(
       v.tuple([v.object({ rows: v.number() })]),
       executedRows(
@@ -862,6 +921,7 @@ export const seedCorpusReadBudgets = async (database: GatedTestDb) =>
       caseLawSearchCandidateIds,
       completionSourceId: COMPLETION_SOURCE_ID,
       quoteDecisionId,
+      replayAdapterKey: REPLAY_FIXTURE_ADAPTER_KEY,
       replaySourceId: REPLAY_SOURCE_ID,
     };
   });

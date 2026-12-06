@@ -86,26 +86,28 @@ if (!databaseUrl || !enabled) {
         ).at(0)?.id ?? panic("Missing rule consumer fixture");
       const freshId = () => createSafeId<"caseLawDecision">();
       const fulltext = freshId();
+      const encodedLayer = freshId();
       const metadata = freshId();
       const inline = freshId();
       const captured = freshId();
       const refusal = freshId();
       const unknown = freshId();
       const cleanInline = freshId();
-      const cleanCaptured = freshId();
+      const olderAbsence = freshId();
       const anonymous = freshId();
       const namedControl = freshId();
       const unrelatedA = freshId();
       const unrelatedB = freshId();
       const decisions = [
         fulltext,
+        encodedLayer,
         metadata,
         inline,
         captured,
         refusal,
         unknown,
         cleanInline,
-        cleanCaptured,
+        olderAbsence,
         anonymous,
         namedControl,
         unrelatedA,
@@ -148,6 +150,7 @@ if (!databaseUrl || !enabled) {
       };
       await db.insert(caseLawDecisions).values([
         { ...base, id: fulltext, fulltext: String.raw`Retained \marker` },
+        { ...base, id: encodedLayer, fulltext: "Encoded\u0003layer" },
         { ...base, id: metadata, metadata: { summary: "Retained {marker}" } },
         { ...base, id: inline, sourceRaw: "<!-- {marker} -->Clean body" },
         {
@@ -166,8 +169,9 @@ if (!databaseUrl || !enabled) {
         { ...base, id: cleanInline, sourceRaw: "Clean retained input" },
         {
           ...base,
-          id: cleanCaptured,
+          id: olderAbsence,
           sourceRaw: null,
+          sharedTextRuleVersions: SHARED_TEXT_RULE_BASELINE_VERSIONS,
           sharedTextRuleEvidence: { [RTF_RESIDUE_RULE_ID]: "absent" },
         },
         {
@@ -220,26 +224,29 @@ if (!databaseUrl || !enabled) {
       expect(
         await selected("metadata-only", SHARED_TEXT_RULE_BASELINE_VERSIONS),
       ).toEqual([]);
-      expect(await selected("replay")).toEqual(
-        [fulltext, metadata, inline, captured, refusal, unknown].toSorted(),
-      );
-      // The persisted rows are still at baseline. An earlier rejection
-      // does not consume this declaration; a rejection at its epoch does.
+      const candidates = [
+        fulltext,
+        encodedLayer,
+        metadata,
+        inline,
+        captured,
+        refusal,
+        unknown,
+        olderAbsence,
+      ].toSorted();
+      expect(await selected("replay")).toEqual(candidates);
+      // An earlier rejection does not consume work at the target epoch.
       expect(
         await selected(
           "replay",
           target,
           sharedTextRuleEpoch(SHARED_TEXT_RULE_BASELINE_VERSIONS),
         ),
-      ).toEqual(
-        [fulltext, metadata, inline, captured, refusal, unknown].toSorted(),
-      );
+      ).toEqual(candidates);
       expect(
         await selected("replay", target, sharedTextRuleEpoch(target)),
       ).toEqual([]);
-      expect(await selected("metadata-only")).toEqual(
-        [cleanInline, cleanCaptured].toSorted(),
-      );
+      expect(await selected("metadata-only")).toEqual([cleanInline]);
       expect(
         (
           await buildSharedTextRuleBacklogQuery(db, {
@@ -262,22 +269,29 @@ if (!databaseUrl || !enabled) {
           .where(
             inArray(caseLawDecisions.id, [
               cleanInline,
-              cleanCaptured,
+              olderAbsence,
               unrelatedB,
             ]),
           )
           .for("update");
-        for (const decisionId of [cleanInline, cleanCaptured]) {
-          expect(
-            await advanceStoredSharedTextRuleMetadata(tx, {
-              sourceId: consumer,
-              decisionId,
-              receiptId: decisionId,
-              completedAt,
-              target,
-            }),
-          ).toHaveLength(1);
-        }
+        expect(
+          await advanceStoredSharedTextRuleMetadata(tx, {
+            sourceId: consumer,
+            decisionId: cleanInline,
+            receiptId: cleanInline,
+            completedAt,
+            target,
+          }),
+        ).toHaveLength(1);
+        expect(
+          await advanceStoredSharedTextRuleMetadata(tx, {
+            sourceId: consumer,
+            decisionId: olderAbsence,
+            receiptId: olderAbsence,
+            completedAt,
+            target,
+          }),
+        ).toHaveLength(0);
         expect(
           await advanceStoredSharedTextRuleMetadata(tx, {
             sourceId: nonconsumerB,
@@ -359,9 +373,9 @@ if (!databaseUrl || !enabled) {
             inArray(caseLawReplayAuditEvents.resourceId, decisions),
           ),
         );
-      expect(audited.map(({ receiptId }) => receiptId).toSorted()).toEqual(
-        [cleanInline, cleanCaptured].toSorted(),
-      );
+      expect(audited.map(({ receiptId }) => receiptId).toSorted()).toEqual([
+        cleanInline,
+      ]);
       const current = await db
         .select({ id: caseLawDecisions.id })
         .from(caseLawDecisions)
@@ -374,9 +388,7 @@ if (!databaseUrl || !enabled) {
             ),
           ),
         );
-      expect(current.map(({ id }) => id).toSorted()).toEqual(
-        [cleanInline, cleanCaptured].toSorted(),
-      );
+      expect(current.map(({ id }) => id).toSorted()).toEqual([cleanInline]);
     });
   });
 }

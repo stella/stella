@@ -57,6 +57,7 @@ import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
+import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -382,10 +383,9 @@ export const parsedReplayInputPredicate = (
   ), false)`;
 
 /**
- * The rows the background replay has not read at the current parser, as
- * disjoint arms. Each arm is an equality or range on a prefix of the
- * replay-pending index (source, parser version, parsed-input state, id), so the
- * lag probe reads each from the index alone, whatever the planner estimates.
+ * The rows background replay has not brought current, as disjoint arms.
+ * Native parser arms use the replay-pending index. The shared-rule arm uses
+ * the epoch index to exclude current rows before checking its predicates.
  */
 const REGISTERED_BACKGROUND_REPLAY_ARMS = [
   "unversioned",
@@ -919,10 +919,9 @@ export const selectReplayPage = async ({
   });
 
 /**
- * Existence only: no aggregate, full-row projection, or corpus walk. One
- * read per arm, each ordered by the replay-pending index, so each is an index
- * read stopping at its first row: a plan that is stable by construction, not
- * one that depends on the planner's estimate of how many rows are behind.
+ * Each arm reads in its index order and stops at the first match. Native
+ * parser arms use the replay-pending index. Shared-rule work uses the
+ * source's stale epoch range.
  */
 export const buildBackgroundReplayProbe = (
   tx: Transaction,
@@ -966,13 +965,20 @@ export const buildBackgroundReplayProbe = (
           backgroundReplayExclusions(selection, tx),
         ),
       )
-      // Ordered by every index column, so an arm whose equalities fix the
-      // first three still asks for the index's order: a sequential scan would
-      // have to sort what it reads, whatever the planner estimates it finds.
       .orderBy(
         asc(caseLawDecisions.sourceId),
-        asc(caseLawDecisions.parserVersion),
-        asc(caseLawDecisions.parsedInputState),
+        ...(arm === "older-shared-text-rule"
+          ? [
+              asc(
+                storedDecisionSharedTextRuleEpoch(
+                  caseLawDecisions.sharedTextRuleEpoch,
+                ),
+              ),
+            ]
+          : [
+              asc(caseLawDecisions.parserVersion),
+              asc(caseLawDecisions.parsedInputState),
+            ]),
         asc(caseLawDecisions.id),
       )
       .limit(1),

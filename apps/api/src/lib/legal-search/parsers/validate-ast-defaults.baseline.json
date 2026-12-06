@@ -94,7 +94,7 @@
       }
     },
     {
-      "name": "historical backslashed prose diagnostic",
+      "name": "literal backslashed prose",
       "html": "<p>\\a\\ny finding in the record</p>",
       "headings": [],
       "paragraphs": [
@@ -104,17 +104,12 @@
         }
       ],
       "expected": {
-        "ok": false,
+        "ok": true,
         "issues": [
           {
             "code": "NO_HEADINGS",
             "message": "AST has no heading blocks",
             "severity": "warning"
-          },
-          {
-            "code": "MARKUP_RESIDUE",
-            "message": "1 block(s) carry source markup (RTF control words at invented-paragraph): \\a\\ny finding in the record",
-            "severity": "error"
           }
         ],
         "stats": {
@@ -130,14 +125,7 @@
           "tinyBlocks": 0,
           "hugeBlocks": 0,
           "duplicateBlocks": 0,
-          "markupResidue": [
-            {
-              "rule": "rtf-control",
-              "reason": "RTF control words",
-              "excerpt": "\\a\\ny finding in the record",
-              "anchorId": "invented-paragraph"
-            }
-          ],
+          "markupResidue": [],
           "work": {
             "textComputations": 1,
             "textCharacters": 27,

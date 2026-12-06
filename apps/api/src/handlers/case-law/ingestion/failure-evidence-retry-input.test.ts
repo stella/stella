@@ -350,6 +350,21 @@ test("refusal, missing capability, and unexpected errors are distinct", async ()
   expect(
     await rederiveFailureEvidenceFromStoredRaw({
       decoded,
+      registration: testRegistration(() => ({
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+        detail: "detail must not cross this boundary",
+        refusedTextRule: RTF_RESIDUE_RULE_ID,
+      })),
+    }),
+  ).toEqual({
+    type: "refused",
+    refusedTextRule: RTF_RESIDUE_RULE_ID,
+    reason: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+  });
+  expect(
+    await rederiveFailureEvidenceFromStoredRaw({
+      decoded,
       registration: testRegistration(() => {
         throw new PlainTextError({
           message: "reason only",

@@ -1987,7 +1987,7 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/AGENTS.md",
+        "$TURBO_ROOT$/apps/api/src/handlers/case-law/AGENTS.md",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/parsers/__fixtures__/**",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/**",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/parsers/courtlistener/__fixtures__/**"

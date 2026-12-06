@@ -8,6 +8,11 @@ import {
   MARKUP_RESIDUE_RULE_IDS,
 } from "@stll/api-contract/case-law-extraction-warnings";
 
+import {
+  RTF_RESIDUE_SQL_CANDIDATE_PATTERN,
+  rtfResidueEvidenceIn,
+} from "./rtf-reader";
+
 /**
  * Source markup that survived into a decision's text.
  *
@@ -98,12 +103,12 @@ const MARKUP_RESIDUE_RULE_BY_ID = {
   "rtf-control": {
     id: "rtf-control",
     reason: "RTF control words",
-    // Two control words in a row, or an ignorable destination. One alone is
-    // not enough: a decision can quote a Windows path, and a single
-    // backslashed word is what that looks like.
-    pattern: /\{\\\*|\\[a-zA-Z]{1,32}-?\d{0,10}[\s{}]{0,4}\\[a-zA-Z]{1,32}/gu,
-    sqlPattern:
-      "(\\{\\\\\\*|\\\\[a-zA-Z]{1,32}-?[0-9]{0,10}[[:space:]{}]{0,4}\\\\[a-zA-Z]{1,32})",
+    *findOffsets(text) {
+      for (const { index } of rtfResidueEvidenceIn(text)) {
+        yield index;
+      }
+    },
+    sqlPattern: RTF_RESIDUE_SQL_CANDIDATE_PATTERN,
   },
   "html-tag": {
     id: "html-tag",

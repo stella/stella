@@ -6,8 +6,8 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { isPlainTextQuarantineSourceDocumentId } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
-  RTF_RESIDUE_RULE_ID,
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  sharedTextRuleForPlainTextRefusal,
   type SharedTextRuleId,
   sharedTextRuleVersion,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
@@ -132,16 +132,17 @@ export const captureFailureEvidence = ({
         }
       })();
       const outcome = captured.plainTextOutcome;
-      const refusedRtf =
-        outcome?.type === "item_build_failed" &&
-        outcome.error.reason === "rtf-syntax";
+      const refusedTextRule =
+        outcome?.type === "item_build_failed"
+          ? sharedTextRuleForPlainTextRefusal(outcome.error.reason)
+          : undefined;
       return {
         ...encodeIngestionFailureEvidence(captured.record),
-        ...(refusedRtf
+        ...(refusedTextRule !== undefined
           ? {
-              refusedTextRule: RTF_RESIDUE_RULE_ID,
+              refusedTextRule,
               refusedTextRuleVersion: sharedTextRuleVersion(
-                RTF_RESIDUE_RULE_ID,
+                refusedTextRule,
                 SHARED_TEXT_RULE_CURRENT_VERSIONS,
               ),
             }

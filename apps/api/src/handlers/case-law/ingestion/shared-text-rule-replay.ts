@@ -12,6 +12,7 @@ import {
 
 import { PLAIN_TEXT_QUARANTINE_ID_PATTERN } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
+  PLAIN_TEXT_CONTROL_CHARACTER_RULE_VERSION,
   RTF_RESIDUE_RULE_ID,
   SHARED_TEXT_RULE_BASELINE_EPOCH,
   SHARED_TEXT_RULE_BASELINE_VERSIONS,
@@ -22,6 +23,7 @@ import {
   sharedTextRuleReplayAudiences,
   sharedTextRuleVersion,
   type SharedTextRuleVersionVector,
+  STORED_PLAIN_TEXT_CONTROL_CHARACTERS,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
@@ -36,9 +38,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { recordReplayMaintenanceAuditEvent } from "@/api/lib/legal-search/case-law-replay-audit";
 
-const hasRtfMarker = (text: SQLWrapper) =>
+const hasTextRuleMarker = (text: SQLWrapper) =>
   sql<boolean>`coalesce(
-    strpos(${text}, chr(92)) > 0 OR strpos(${text}, '{') > 0 OR strpos(${text}, '}') > 0,
+    strpos(${text}, chr(92)) > 0 OR strpos(${text}, '{') > 0 OR strpos(${text}, '}') > 0
+      OR length(translate(${text}, ${STORED_PLAIN_TEXT_CONTROL_CHARACTERS}, '')) < length(${text}),
     false
   )`;
 
@@ -47,38 +50,48 @@ const lacksPublisherIdentity = (id: SQLWrapper) =>
 
 const rtfCondition = () => {
   const recorded = sql`${caseLawDecisions.sharedTextRuleEvidence} ->> ${RTF_RESIDUE_RULE_ID}`;
-  const hasCoverage = sql<boolean>`coalesce(${recorded} IN ('present', 'absent'), false)`;
+  const capturedVersion = sql`${caseLawDecisions.sharedTextRuleVersions} ->> ${RTF_RESIDUE_RULE_ID}`;
+  // A v1 "absent" only covered braces and backslashes.
+  const hasCoverage = sql<boolean>`coalesce(
+    ${recorded} IN ('present', 'absent')
+    AND (${capturedVersion})::integer >= ${PLAIN_TEXT_CONTROL_CHARACTER_RULE_VERSION},
+    false
+  )`;
   const inlineInput = caseLawDecisions.sourceRaw;
   // A captured envelope digest and a decision's source fingerprint identify
   // different bytes. An anonymous refusal is uncertainty within its source,
   // so only decisions with no publisher identity need the conservative replay.
-  const unboundRefusal = sql<boolean>`${lacksPublisherIdentity(caseLawDecisions.sourceDocumentId)} AND EXISTS (
-    SELECT 1
+  // Scalar lookups retain their row keys. EXISTS can hash evidence across
+  // sources even when the enclosing replay probe needs at most one decision.
+  const unboundRefusal = sql<boolean>`${lacksPublisherIdentity(caseLawDecisions.sourceDocumentId)} AND coalesce((
+    SELECT true
     FROM ${caseLawIngestionFailureEvidence}
     WHERE ${caseLawIngestionFailureEvidence.sourceId} = ${caseLawDecisions.sourceId}
       AND ${lacksPublisherIdentity(caseLawIngestionFailureEvidence.sourceDocumentId)}
       AND ${caseLawIngestionFailureEvidence.refusedTextRule} = ${RTF_RESIDUE_RULE_ID}
-  )`;
+    LIMIT 1
+  ), false)`;
   const unknown = sql<boolean>`(NOT ${hasCoverage} AND ${inlineInput} IS NULL) OR (${unboundRefusal})`;
   const candidate = sql<boolean>`CASE
     WHEN (${unknown}) OR ${recorded} = 'present' THEN true
-    WHEN ${hasRtfMarker(sql`concat_ws(
+    WHEN ${hasTextRuleMarker(sql`concat_ws(
       ' ', ${caseLawDecisions.fulltext}, ${caseLawDecisions.caseNumber},
       ${caseLawDecisions.court}, ${caseLawDecisions.ecli}, ${caseLawDecisions.decisionType}
     )`)} THEN true
-    WHEN NOT ${hasCoverage} AND (${hasRtfMarker(inlineInput)} OR strpos(${inlineInput}, '&') > 0) THEN true
+    WHEN NOT ${hasCoverage} AND (${hasTextRuleMarker(inlineInput)} OR strpos(${inlineInput}, '&') > 0) THEN true
     WHEN EXISTS (
       SELECT 1
       FROM jsonb_path_query(${caseLawDecisions.metadata}, 'strict $.** ? (@.type() == "string")') AS metadata(value)
-      WHERE ${hasRtfMarker(sql`metadata.value #>> '{}'`)}
+      WHERE ${hasTextRuleMarker(sql`metadata.value #>> '{}'`)}
     ) THEN true
-    ELSE EXISTS (
-      SELECT 1
+    ELSE coalesce((
+      SELECT true
       FROM ${caseLawIngestionFailureEvidence}
       WHERE ${caseLawIngestionFailureEvidence.sourceId} = ${caseLawDecisions.sourceId}
         AND ${caseLawIngestionFailureEvidence.sourceDocumentId} = ${caseLawDecisions.sourceDocumentId}
         AND ${caseLawIngestionFailureEvidence.refusedTextRule} = ${RTF_RESIDUE_RULE_ID}
-    )
+      LIMIT 1
+    ), false)
   END`;
   return { candidate, unknown };
 };
