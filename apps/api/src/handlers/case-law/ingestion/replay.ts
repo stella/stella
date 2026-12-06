@@ -49,7 +49,6 @@ import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
 
-import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -435,6 +434,14 @@ export const backgroundReplayArmPredicate = (
   }
 };
 
+// The installed baseline is null. Keep this fence off the epoch expression
+// index so a native replay still reads through the parser-lag indexes.
+const sharedTextRuleEpochCanBeReplayed = (target: number) =>
+  or(
+    isNull(caseLawDecisions.sharedTextRuleEpoch),
+    lte(caseLawDecisions.sharedTextRuleEpoch, target),
+  );
+
 /** Old writers may restore an earlier parser, but replay never downgrades one. */
 export const replayReadmissionInputPredicate = (targetParserVersion: number) =>
   sql<boolean>`coalesce((${and(
@@ -448,10 +455,7 @@ export const replayReadmissionInputPredicate = (targetParserVersion: number) =>
       isNull(caseLawDecisions.parserVersion),
       lte(caseLawDecisions.parserVersion, targetParserVersion),
     ),
-    lte(
-      storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
-      SHARED_TEXT_RULE_CURRENT_EPOCH,
-    ),
+    sharedTextRuleEpochCanBeReplayed(SHARED_TEXT_RULE_CURRENT_EPOCH),
     not(parsedReplayInputPredicate(targetParserVersion)),
   )}), false)`;
 
@@ -529,8 +533,7 @@ const backgroundReplayExclusions = (
   tx: Pick<Transaction, "select">,
 ): SQL | undefined =>
   and(
-    lte(
-      storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
+    sharedTextRuleEpochCanBeReplayed(
       selection.targetSharedTextRuleEpoch ?? SHARED_TEXT_RULE_CURRENT_EPOCH,
     ),
     sharedOrAdapterReplayScope(selection.adapterKey),
