@@ -27,9 +27,10 @@
  * decision's document. Filings, claims, reports, delivery receipts and the
  * court's notes are never read. By default only the high courts' appellate
  * decisions, including those in incidental disputes; the source's
- * `decisionScope` config (`appellate-and-insolvency-court`) adds the
- * insolvency courts' own decisions. A document of an appellate event that
- * is not a high court's decision is skipped.
+ * `decisionScope` config can add the insolvency courts' own decisions. The
+ * `appellate-and-substantive-insolvency` scope adds selected INS orders and
+ * oddíl C decisions in incidental disputes. A document of an appellate event
+ * that is not a high court's decision is skipped.
  *
  * Text. A decision is stored as the register publishes it: the text read
  * from its PDF, without the register's signature stamp and running headers,
@@ -47,14 +48,12 @@
  * - a document the register states gone (410) is never stored, and the
  *   action is skipped; a 404, which the register also answers for its own
  *   errors, is asked for again;
- * - a decision of a proceeding the same page strikes off is skipped;
+ * - every feed page is checked for strike-off actions (event 636 or
+ *   `datumVyskrtnuti`), and decisions of those proceedings on that page are
+ *   skipped in every scope;
  * - a stored decision whose document the register stops serving is removed
  *   by the publisher-removal sweep, whose probe for this source asks the
- *   document's address (`cz-isir-removal.ts`);
- * - the strike-off actions (event 636, `datumVyskrtnuti`) published after a
- *   decision was stored name its proceeding; the reconciliation job that
- *   follows them removes every stored decision of that proceeding
- *   (`czIsirStruckOffProceedings`, `CZ_ISIR_METADATA_KEY`).
+ *   document's address (`cz-isir-removal.ts`).
  *
  * Identity. The register's document id is the document id. The docket,
  * court and date are the decision's own, read from its text (`parsers/
@@ -69,6 +68,7 @@
  * the end of the feed the cursor stays where it is, so a later cycle reads
  * only the actions published since.
  */
+// parser-output-unchanged: The opt-in scope admits new events without changing decisions stored under the existing scopes.
 import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
@@ -161,7 +161,11 @@ import {
   readCzIsirActionPage,
   readCzIsirLastId,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-feed";
-import { CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-insolvency-court-events";
+import {
+  CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
+  CZ_ISIR_SUBSTANTIVE_ICM_EVENTS,
+  CZ_ISIR_SUBSTANTIVE_INS_EVENTS,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-isir-insolvency-court-events";
 import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
@@ -205,6 +209,7 @@ const configSchema = v.object({
     v.picklist([
       CZ_ISIR_DECISION_SCOPE.APPELLATE,
       CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_INSOLVENCY_COURT,
+      CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_SUBSTANTIVE_INSOLVENCY,
     ]),
     CZ_ISIR_DECISION_SCOPE.APPELLATE,
   ),
@@ -632,7 +637,9 @@ export const buildCzIsirDecision = ({
   const { identity, documentAst, fulltext, sections } = parsed.value;
   if (
     identity.instance !== CZ_ISIR_INSTANCE.APPELLATE &&
-    !CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS.has(action.eventType)
+    !CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS.has(action.eventType) &&
+    !CZ_ISIR_SUBSTANTIVE_INS_EVENTS.has(action.eventType) &&
+    !CZ_ISIR_SUBSTANTIVE_ICM_EVENTS.has(action.eventType)
   ) {
     return { type: "unbuilt", reason: CZ_ISIR_UNBUILT.NOT_APPELLATE };
   }
@@ -865,11 +872,10 @@ const crawlPage = async ({
   const unreadItems: UnreadListedItem[] = [];
   let failed = 0;
   for (const action of page.value.actions) {
-    const selected = czIsirDecisionAction(
-      action,
-      config.value.decisionScope,
-      CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
-    );
+    if (isStruckOff(action)) {
+      continue;
+    }
+    const selected = czIsirDecisionAction(action, config.value.decisionScope);
     if (selected.type === "skip") {
       if (
         selected.reason === CZ_ISIR_ACTION_SKIP.MALFORMED_DOCUMENT_REFERENCE
@@ -885,9 +891,6 @@ const crawlPage = async ({
           },
         );
       }
-      continue;
-    }
-    if (isStruckOff(action)) {
       continue;
     }
     const read = await readCzIsirDecision({
@@ -1024,8 +1027,13 @@ const previousSlice = (slice: string): string | null => {
 const listSlicePage = async ({
   slice,
   page,
+  config: sourceConfig,
   signal,
 }: ReconciliationSlicePageOptions): Promise<ReconciliationSlicePage> => {
+  const config = parseConfig(sourceConfig ?? {}, slice);
+  if (Result.isError(config)) {
+    return await Promise.reject(config.error);
+  }
   const first = sliceIndexOf(slice) * SLICE_IDS + page * PAGE_IDS;
   const last = first + PAGE_IDS - 1;
   const read = await readActions(first - 1, slice, signal);
@@ -1039,11 +1047,7 @@ const listSlicePage = async ({
       if (action.id > last || isStruckOff(action)) {
         return [];
       }
-      const selected = czIsirDecisionAction(
-        action,
-        CZ_ISIR_DECISION_SCOPE.APPELLATE,
-        CZ_ISIR_INSOLVENCY_COURT_DECISION_EVENTS,
-      );
+      const selected = czIsirDecisionAction(action, config.value.decisionScope);
       return selected.type === "decision"
         ? [
             {
@@ -1252,6 +1256,12 @@ export const czIsirAdapter = defineSourceAdapter({
     previousSlice,
     tipWindowDays: 1,
     listSlicePage,
+    listingInScope: (payload, config) =>
+      parseConfig(config, null).map(
+        ({ decisionScope }) =>
+          !isStoredAction(payload) ||
+          czIsirDecisionAction(payload, decisionScope).type === "decision",
+      ),
     buildDecision: buildFromPayload,
   },
 });

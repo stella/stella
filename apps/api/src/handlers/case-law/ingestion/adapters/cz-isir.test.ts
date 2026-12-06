@@ -23,7 +23,11 @@ import {
   encodeCzIsirCursor,
   readCzIsirDocumentParagraphs,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-isir";
-import { CZ_ISIR_FEED_URL } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-feed";
+import {
+  CZ_ISIR_DECISION_SCOPE,
+  CZ_ISIR_FEED_URL,
+  czIsirDocumentUrl,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-isir-feed";
 import { probeCzIsirRemoval } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-removal";
 import {
   CZ_ISIR_FIXTURE_CURSOR,
@@ -290,6 +294,104 @@ describe("readCzIsirDocumentParagraphs", () => {
 });
 
 describe("reconciliation", () => {
+  test.each([
+    [CZ_ISIR_DECISION_SCOPE.APPELLATE, ["65350048"]],
+    [
+      CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_INSOLVENCY_COURT,
+      ["65350048", "301"],
+    ],
+    [
+      CZ_ISIR_DECISION_SCOPE.APPELLATE_AND_SUBSTANTIVE_INSOLVENCY,
+      ["65350048", "302", "303"],
+    ],
+  ] as const)(
+    "shares the %s scope with crawl and suppresses struck-off files",
+    async (decisionScope, expectedIds) => {
+      const config = { decisionScope };
+      // Synthetic actions in one ID band, using the recorded SOAP wire shape.
+      const actions = [
+        [65_000_500, 373, "B", "INS 1/2023", "65350048"],
+        [65_000_501, 190, "A", "INS 2/2023", "301"],
+        [65_000_502, 218, "B", "INS 3/2023", "302"],
+        [65_000_503, 753, "C42", "INS 4/2023", "303"],
+        [65_000_504, 373, "B", "INS 5/2023", "304"],
+        [65_000_505, 94, "B", "INS 5/2023", "305"],
+        [65_000_506, 183, "C43", "INS 5/2023", "306"],
+        [65_000_507, 636, "B", "INS 5/2023", null],
+      ] as const;
+      const rows = actions.map(
+        ([id, event, section, file, document]) => `
+      <data><id>${id}</id><typUdalosti>${event}</typUdalosti>
+      <spisovaZnacka>${file}</spisovaZnacka><oddil>${section}</oddil>
+      ${document === null ? "" : `<dokumentUrl>${czIsirDocumentUrl(document)}</dokumentUrl>`}</data>
+    `,
+      );
+      const feed = `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><typ:getIsirWsPublicDataResponse xmlns:typ="http://isirpublicws.cca.cz/types/">${rows.join("")}<status><stav>OK</stav></status></typ:getIsirWsPublicDataResponse></soap:Body></soap:Envelope>`;
+      const requested: string[] = [];
+      const firstInstancePdf = async (header: string, title: string) =>
+        await typesetCzIsirDocument([
+          { text: header, bold: false },
+          { text: title, bold: true },
+          { text: "Soud rozhodl o podaném návrhu.", bold: false },
+          { text: "V Praze dne 22. února 2024", bold: false },
+        ]);
+      testFetchState.set(
+        await czIsirTransport(
+          {
+            "65350048": await typesetCzIsirDocument(
+              await czIsirDecisionParagraphs("65350048"),
+            ),
+            "301": await firstInstancePdf(
+              "č. j. MSPH 60 INS 2/2023-A-7",
+              "USNESENÍ",
+            ),
+            "302": await firstInstancePdf(
+              "č. j. MSPH 60 INS 3/2023-B-7",
+              "USNESENÍ",
+            ),
+            "303": await firstInstancePdf(
+              "č. j. MSPH 60 INS 4/2023 24 ICm 73/2023-7",
+              "ROZSUDEK",
+            ),
+          },
+          requested,
+          feed,
+        ),
+      );
+
+      const listing = await czIsirAdapter.reconciliation.listSlicePage({
+        slice: "00650",
+        page: 0,
+        config,
+      });
+      expect(listing.items.map(({ identity }) => identity)).toEqual(
+        expectedIds.map((sourceDocumentId) => ({
+          type: "document",
+          sourceDocumentId,
+        })),
+      );
+      const page = (
+        await czIsirFetchPage(CZ_ISIR_FIXTURE_CURSOR, config)
+      ).unwrap();
+      expect(
+        page.decisions.map(({ sourceDocumentId, isListingOnly }) => ({
+          sourceDocumentId,
+          isListingOnly: isListingOnly === true,
+        })),
+      ).toEqual(
+        expectedIds.map((sourceDocumentId) => ({
+          sourceDocumentId,
+          isListingOnly: false,
+        })),
+      );
+      expect(requested).toEqual([
+        `POST ${CZ_ISIR_FEED_URL}`,
+        `POST ${CZ_ISIR_FEED_URL}`,
+        ...expectedIds.map((id) => `GET ${czIsirDocumentUrl(id)}`),
+      ]);
+    },
+  );
+
   test("walks to the tip the feed answers, past the estimate, and stops there", async () => {
     const feed = await Bun.file(
       new URL("__fixtures__/cz-isir-feed-page.xml", import.meta.url),
