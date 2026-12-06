@@ -1537,10 +1537,9 @@ const rewriteTests = () => {
         .from(chatMessages)
         .where(eq(chatMessages.threadId, thread.threadId))
         .orderBy(chatMessages.createdAt);
-      const [question, answer] = stored;
-      if (question === undefined || answer === undefined) {
-        return panic("The fixture thread has no question and answer");
-      }
+      const question =
+        stored.at(0) ?? panic("The fixture thread has no question");
+      const answer = stored.at(1) ?? panic("The fixture thread has no answer");
       const keep = async (
         person: Person,
         editor: Person,
