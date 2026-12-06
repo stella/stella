@@ -582,6 +582,11 @@ const buildIndex = (
     const entry = terms.get(definition.key);
     if (entry === undefined) {
       terms.set(definition.key, { stems, definitions: [definition] });
+      // A term defined before the act's first heading may occur in no unit.
+      const first = stems.at(0) ?? panic("A term has a stem");
+      if (!unitsByStem.has(first)) {
+        unitsByStem.set(first, []);
+      }
     } else {
       entry.definitions.push(definition);
     }
@@ -670,11 +675,10 @@ const usageOf = (
   const usage = new Map<Definition, Unit[]>(
     definitions.map((definition) => [definition, []]),
   );
-  // Absent when the term is defined only outside any provision.
-  const postings = index.unitsByStem.get(
-    stems.at(0) ?? panic("A term has a stem"),
-  );
-  for (const ordinal of postings === undefined ? [] : postings) {
+  const postings =
+    index.unitsByStem.get(stems.at(0) ?? panic("A term has a stem")) ??
+    panic("Every term's first stem has a posting list");
+  for (const ordinal of postings) {
     const unit = index.units[ordinal] ?? panic("A posting left the act");
     if (defining.has(unit.blockIndex) || !containsSequence(unit.stems, stems)) {
       continue;
