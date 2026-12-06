@@ -1,4 +1,5 @@
 // parser-output-unchanged: Retry timing leaves returned responses unchanged.
+// parser-output-unchanged: A jitter floor only lengthens waits; responses stay unchanged.
 import * as v from "valibot";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
