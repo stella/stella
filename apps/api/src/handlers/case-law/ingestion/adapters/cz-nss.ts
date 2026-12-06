@@ -1,3 +1,4 @@
+// parser-output-unchanged: [cz-nss] extracted cz-nss helpers and metadata-url modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Rich document checks and held-row checkpoints leave parsed document fields unchanged.
 // parser-output-unchanged: [cz-nss] checked search responses hold the saved day when the listing is unusable.
 // parser-output-unchanged: [cz-nss] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.

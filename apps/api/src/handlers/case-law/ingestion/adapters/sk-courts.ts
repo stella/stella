@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-courts] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: The shared listing validator passes the accepted envelope to the existing detail preparation.
 // parser-output-unchanged: Listing refusal transport retains its live evidence and does not change accepted records.

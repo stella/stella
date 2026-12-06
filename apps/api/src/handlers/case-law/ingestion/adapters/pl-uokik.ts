@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Carry the existing view's observed byte count and transport failure facts without changing the parsed view or document.
 // parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
 // parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
