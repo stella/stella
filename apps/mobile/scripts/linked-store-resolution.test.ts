@@ -65,7 +65,7 @@ const linkedStoreWorkspace = (root: string) => {
   );
   writeFile(
     path.join(workspace, "package.json"),
-    JSON.stringify({ private: true, workspaces: ["apps/mobile"] }),
+    JSON.stringify({ private: true, workspaces: ["apps/*"] }),
   );
   const projectRoot = path.join(workspace, "apps", "mobile");
   writeFile(
