@@ -1,5 +1,11 @@
 import { panic } from "better-result";
-import { readFileSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
@@ -104,20 +110,59 @@ export const updatingRequestPaths = (): boolean => {
   return true;
 };
 
+// The suite's shards run as concurrent processes, each rewriting its own
+// providers' entries: a lock keeps one shard's rewrite from dropping
+// another's.
+const INVENTORY_LOCK_FILE = `${INVENTORY_FILE}.lock`;
+const INVENTORY_LOCK_WAIT_MS = 10_000;
+const INVENTORY_LOCK_POLL_MS = 10;
+
+const isAlreadyLocked = (error: unknown) =>
+  isRecord(error) && error["code"] === "EEXIST";
+
+/** Runs `update` holding the inventory's lock file. */
+const withInventoryLock = (update: () => void) => {
+  const deadline = Date.now() + INVENTORY_LOCK_WAIT_MS;
+  let lock: number | undefined;
+  while (lock === undefined) {
+    try {
+      lock = openSync(INVENTORY_LOCK_FILE, "wx");
+    } catch (error) {
+      if (!isAlreadyLocked(error)) {
+        throw error;
+      }
+      if (Date.now() > deadline) {
+        return panic(
+          `${INVENTORY_LOCK_FILE} is still held: remove it if no inventory update is running`,
+        );
+      }
+      Bun.sleepSync(INVENTORY_LOCK_POLL_MS);
+    }
+  }
+  try {
+    update();
+  } finally {
+    closeSync(lock);
+    unlinkSync(INVENTORY_LOCK_FILE);
+  }
+};
+
 /** Replaces `provider`'s entry in the committed inventory. */
 export const writeRequestPaths = (
   provider: TanStackAIProvider,
   paths: ReadonlySet<string>,
 ) => {
-  const inventory = readRequestPathInventory();
-  const next: Inventory = { ...inventory, [provider]: [...paths].toSorted() };
-  const ordered = Object.fromEntries(
-    TANSTACK_AI_PROVIDERS.flatMap((key) => {
-      const entry = next[key];
-      return entry === undefined ? [] : [[key, entry]];
-    }),
-  );
-  writeFileSync(INVENTORY_FILE, `${JSON.stringify(ordered, null, 2)}\n`);
+  withInventoryLock(() => {
+    const inventory = readRequestPathInventory();
+    const next: Inventory = { ...inventory, [provider]: [...paths].toSorted() };
+    const ordered = Object.fromEntries(
+      TANSTACK_AI_PROVIDERS.flatMap((key) => {
+        const entry = next[key];
+        return entry === undefined ? [] : [[key, entry]];
+      }),
+    );
+    writeFileSync(INVENTORY_FILE, `${JSON.stringify(ordered, null, 2)}\n`);
+  });
 };
 
 /** How the paths a conversation sent differ from the inventory, one line
