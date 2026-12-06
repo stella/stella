@@ -99,6 +99,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_polarity_rules.surface_forms",
   "case_law_provision_extractions.unresolved_counts",
   "case_law_reconciliation_items.payload",
+  // Temporary listings hold public publisher identities and page metadata.
+  "case_law_reconciliation_walk_pages.payload",
   // Corpus removal evidence and retry state contain no member identifiers.
   "case_law_removal_reconciliation_items.payload",
   "case_law_replay_audit_events.details",

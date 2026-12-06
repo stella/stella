@@ -53,6 +53,7 @@ ALTER TABLE "case_law_reconciliation_walk_pages" FORCE ROW LEVEL SECURITY;--> st
 CREATE POLICY "case_law_ingestion_access" ON "case_law_reconciliation_walk_pages"
   FOR ALL TO stella_ingestion USING (true) WITH CHECK (true);--> statement-breakpoint
 GRANT SELECT, INSERT ON TABLE "case_law_reconciliation_walk_pages" TO stella_ingestion;--> statement-breakpoint
+REVOKE ALL PRIVILEGES ON TABLE "case_law_reconciliation_walk_pages" FROM stella;--> statement-breakpoint
 
 CREATE TABLE "case_law_whole_source_rollover_charges" (
   "id" uuid PRIMARY KEY NOT NULL,
@@ -69,4 +70,5 @@ ALTER TABLE "case_law_whole_source_rollover_charges" ENABLE ROW LEVEL SECURITY;-
 ALTER TABLE "case_law_whole_source_rollover_charges" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE POLICY "case_law_ingestion_access" ON "case_law_whole_source_rollover_charges"
   FOR ALL TO stella_ingestion USING (true) WITH CHECK (true);--> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_whole_source_rollover_charges" TO stella_ingestion;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_whole_source_rollover_charges" TO stella_ingestion;--> statement-breakpoint
+REVOKE ALL PRIVILEGES ON TABLE "case_law_whole_source_rollover_charges" FROM stella;
