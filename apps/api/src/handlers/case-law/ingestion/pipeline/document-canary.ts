@@ -7,6 +7,7 @@ import {
   isNull,
   ne,
   notExists,
+  or,
   sql,
   type SQLWrapper,
 } from "drizzle-orm";
@@ -60,10 +61,15 @@ import {
   readCorpusAtAuthoritativePointer,
   readCorpusText,
 } from "@/api/lib/legal-search/corpus-storage";
-import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import {
+  type CorpusTombstoneReader,
+  corpusTombstoneReaderForTx,
+  prefetchCorpusTombstones,
+} from "@/api/lib/legal-search/corpus-tombstones";
 import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -306,22 +312,33 @@ const classifyCanaryBuild = (
     : { type: "unavailable", reason: "publisher" };
 };
 
+type HistoricalPresenceStamp = {
+  candidate: CanaryCandidate;
+  presence: SourceRawPartPresence;
+};
+
 const stampHistoricalPartPresence = async ({
   scopedDb,
   sourceId,
   leaseToken,
-  candidate,
-  presence,
+  evidence,
 }: Pick<ReadCanaryOptions, "scopedDb" | "sourceId"> & {
   leaseToken: SafeId<"caseLawSourceIngestionLease">;
-  candidate: CanaryCandidate;
-  presence: SourceRawPartPresence;
-}): Promise<boolean> =>
+  evidence: readonly HistoricalPresenceStamp[];
+}) =>
   await scopedDb(async (tx) => {
     const row = caseLawDecisions;
     const lease = caseLawSources;
+    const presenceByDecision = sqlCaseFragment({
+      operand: sql`${row.id}`,
+      branches: evidence.map(
+        ({ candidate, presence }) =>
+          sql`WHEN ${candidate.id}::uuid THEN ${JSON.stringify(presence)}::text::jsonb`,
+      ),
+      fallback: sql`${row.sourceRawPartPresence}`,
+    });
     const plan = replayWrite(caseLawDecisions, {
-      sourceRawPartPresence: presence,
+      sourceRawPartPresence: presenceByDecision,
     });
     const stamped = await tx
       .update(caseLawDecisions)
@@ -329,12 +346,18 @@ const stampHistoricalPartPresence = async ({
       .where(
         and(
           plan.setWhere,
-          eq(row.id, candidate.id),
           eq(row.sourceId, sourceId),
           isNull(row.redactedAt),
           isNull(row.sourceRawPartPresence),
-          sql`${row.sourceRawS3Key} IS NOT DISTINCT FROM ${candidate.sourceRawS3Key}`,
-          sql`${row.sourceRaw} IS NOT DISTINCT FROM ${candidate.sourceRaw}`,
+          or(
+            ...evidence.map(({ candidate }) =>
+              and(
+                eq(row.id, candidate.id),
+                sql`${row.sourceRawS3Key} IS NOT DISTINCT FROM ${candidate.sourceRawS3Key}`,
+                sql`${row.sourceRaw} IS NOT DISTINCT FROM ${candidate.sourceRaw}`,
+              ),
+            ),
+          ),
           sql`EXISTS (SELECT 1 FROM ${lease} WHERE ${lease.id} = ${sourceId}
         AND ${lease.ingestionLeaseToken} = ${leaseToken}
         AND ${lease.ingestionLeaseExpiresAt} > now())`,
@@ -345,29 +368,8 @@ const stampHistoricalPartPresence = async ({
       subject: createSafeId<"systemScriptRun">(),
       counts: { stampedDecisions: stamped.length },
     });
-    return stamped.length === 1;
+    return new Set(stamped.map(({ id }) => id));
   });
-
-const removeHistoricalCandidate = async ({
-  reason,
-  part,
-  candidate,
-  stampPresence,
-}: {
-  reason: HistoricalPartSkipReason;
-  part: CanaryPublisherPart | undefined;
-  candidate: CanaryCandidate;
-  stampPresence: (presence: SourceRawPartPresence) => Promise<boolean>;
-}): Promise<CanaryRead> => {
-  if (
-    part !== undefined &&
-    candidate.partPresence === null &&
-    !(await stampPresence(skippedHistoricalPartPresence(reason)))
-  ) {
-    return { type: "unavailable", reason: "publisher" };
-  }
-  return REMOVED;
-};
 
 /**
  * A failure that stops the cycle rather than judging the canary: a passed
@@ -451,15 +453,18 @@ const currentTextKey = async (
 const readStoredText = async ({
   candidate,
   corpus,
-  scopedDb,
+  readTombstones,
+  rereadTextKey,
   signal,
   cycleSignal,
   withRemoteEffect,
 }: Pick<
   ReadCanaryOptions,
-  "corpus" | "scopedDb" | "signal" | "cycleSignal" | "withRemoteEffect"
+  "corpus" | "signal" | "cycleSignal" | "withRemoteEffect"
 > & {
   candidate: CanaryCandidate;
+  readTombstones: CorpusTombstoneReader;
+  rereadTextKey: (id: CanaryCandidate["id"]) => Promise<string | null>;
 }): Promise<CanaryRead | undefined> => {
   if (candidate.inlineText) {
     return undefined;
@@ -488,14 +493,10 @@ const readStoredText = async ({
                       await readCorpusText(storedKey, {
                         ...corpus.readBytes,
                         signal,
-                        readTombstones: async (locations) =>
-                          await scopedDb(
-                            async (tx) =>
-                              await corpusTombstoneReaderForTx(tx)(locations),
-                          ),
+                        readTombstones,
                       }),
                     rereadStoredKey: async () =>
-                      await currentTextKey(scopedDb, candidate.id),
+                      await rereadTextKey(candidate.id),
                   }),
             // The selection found no text in the row's own column.
             readRow: async () => await Promise.resolve(null),
@@ -516,47 +517,41 @@ const readStoredText = async ({
     : { type: "skipped", reason: "stored-text-empty" };
 };
 
-const readCandidate = async ({
+type CandidateListing = (
+  | CanaryRead
+  | { type: "publisher-probe"; payload: Record<string, unknown> }
+  | { type: "stored-listing-error"; error: unknown }
+) & { presence?: SourceRawPartPresence };
+
+const prepareCandidateListing = async ({
   candidate,
-  scopedDb,
-  sourceId,
   adapterKey,
-  buildDecision,
   requiredPart,
   identityOfStoredListing,
   signal,
-  cycleSignal,
   withRemoteEffect,
   readStoredRaw,
-  stampPresence,
 }: Pick<
   ReadCanaryOptions,
   | "adapterKey"
-  | "buildDecision"
   | "requiredPart"
   | "signal"
-  | "cycleSignal"
   | "readStoredRaw"
   | "withRemoteEffect"
-  | "scopedDb"
-  | "sourceId"
 > & {
   identityOfStoredListing: NonNullable<
     SourceReconciliation["identityOfStoredListing"]
   >;
-} & {
   candidate: CanaryCandidate;
-  stampPresence: (presence: SourceRawPartPresence) => Promise<boolean>;
-}): Promise<CanaryRead> => {
-  const remove = async (reason: HistoricalPartSkipReason) =>
-    await removeHistoricalCandidate({
-      reason,
-      part: requiredPart,
-      candidate,
-      stampPresence,
-    });
+}): Promise<CandidateListing> => {
+  const historical =
+    requiredPart !== undefined && candidate.partPresence === null;
+  const remove = (reason: HistoricalPartSkipReason): CandidateListing =>
+    historical
+      ? { ...REMOVED, presence: skippedHistoricalPartPresence(reason) }
+      : REMOVED;
   if (!candidate.eligible) {
-    return await remove("ineligible");
+    return remove("ineligible");
   }
   const recovery =
     adapterKey === undefined ? undefined : publisherPartRecoveryFor(adapterKey);
@@ -564,71 +559,64 @@ const readCandidate = async ({
   const storedRawKey = candidate.sourceRawS3Key;
   if (raw === null) {
     if (storedRawKey === null) {
-      return await remove("no-raw");
+      return remove("no-raw");
     }
     const read = await withRemoteEffect(
       async () => await readStoredRaw(storedRawKey, undefined, signal),
     );
     if (read.status === "error") {
-      return storedCopyUnreadable({
-        candidate,
-        copy: "listing",
-        error: read.error,
-        cycleSignal,
-      });
+      return { type: "stored-listing-error", error: read.error };
     }
     const bytes = read.value;
     if (bytes === null) {
-      return await remove("object-missing");
+      return remove("object-missing");
     }
     const decoded = Result.try(() =>
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     );
     if (decoded.status === "error") {
       if (requiredPart === undefined) {
-        return storedCopyUnreadable({
-          candidate,
-          copy: "listing",
+        return {
+          type: "stored-listing-error",
           error: new StoredRawReadError({
             message: "Stored canary listing is not valid UTF-8",
             key: storedRawKey,
             cause: decoded.error,
             permanent: true,
           }),
-          cycleSignal,
-        });
+        };
       }
       if (candidate.partPresence !== null || recovery === undefined) {
         return REMOVED;
       }
-      return (await stampPresence(recovery.evaluatePresence(null)))
-        ? { ...REMOVED, historical: "historical-not-an-envelope" }
-        : { type: "unavailable", reason: "publisher" };
+      return {
+        ...REMOVED,
+        historical: "historical-not-an-envelope",
+        presence: recovery.evaluatePresence(null),
+      };
     }
     raw = decoded.value;
   }
   const parts = decodeSourceRawEnvelope(raw);
-  if (
-    requiredPart !== undefined &&
-    candidate.partPresence === null &&
-    recovery !== undefined
-  ) {
-    if (!(await stampPresence(recovery.evaluatePresence(parts)))) {
-      return { type: "unavailable", reason: "publisher" };
-    }
-    if (parts === null) {
-      return { ...REMOVED, historical: "historical-not-an-envelope" };
-    }
-    if (!parts[requiredPart]) {
-      return { ...REMOVED, historical: "historical-part-absent" };
-    }
+  const presence =
+    historical && recovery !== undefined
+      ? { presence: recovery.evaluatePresence(parts) }
+      : {};
+  if (presence.presence !== undefined && parts === null) {
+    return {
+      ...REMOVED,
+      ...presence,
+      historical: "historical-not-an-envelope",
+    };
   }
   if (requiredPart !== undefined && !parts?.[requiredPart]) {
-    return REMOVED;
+    return presence.presence === undefined
+      ? REMOVED
+      : { ...REMOVED, ...presence, historical: "historical-part-absent" };
   }
   const listing = parts?.["listing"];
   if (listing === undefined) {
-    return REMOVED;
+    return { ...REMOVED, ...presence };
   }
   const payload = Result.try((): unknown => JSON.parse(listing));
   if (
@@ -636,19 +624,9 @@ const readCandidate = async ({
     !isRecord(payload.value) ||
     identityOfStoredListing(payload.value) !== candidate.documentId
   ) {
-    return REMOVED;
+    return { ...REMOVED, ...presence };
   }
-  return await buildCandidate({
-    buildDecision,
-    candidate,
-    cycleSignal,
-    payload: payload.value,
-    requiredPart,
-    scopedDb,
-    signal,
-    sourceId,
-    withRemoteEffect,
-  });
+  return { type: "publisher-probe", payload: payload.value, ...presence };
 };
 
 const buildCandidate = async ({
@@ -657,21 +635,23 @@ const buildCandidate = async ({
   cycleSignal,
   payload,
   requiredPart,
-  scopedDb,
+  probePublisherPart,
   signal,
-  sourceId,
   withRemoteEffect,
 }: Pick<
   ReadCanaryOptions,
   | "buildDecision"
   | "cycleSignal"
   | "requiredPart"
-  | "scopedDb"
   | "signal"
-  | "sourceId"
   | "withRemoteEffect"
 > & {
   candidate: CanaryCandidate;
+  probePublisherPart: <T>(
+    part: CanaryPublisherPart,
+    documentId: string,
+    operation: () => T,
+  ) => T;
   payload: Record<string, unknown>;
 }): Promise<CanaryRead> => {
   const read = await withRemoteEffect(
@@ -686,10 +666,9 @@ const buildCandidate = async ({
           const build = async () => await buildDecision(payload, signal);
           return requiredPart === undefined || candidate.documentId === null
             ? await build()
-            : await withPublisherPartProbe(
-                scopedDb,
-                sourceId,
-                { part: requiredPart, documentId: candidate.documentId },
+            : await probePublisherPart(
+                requiredPart,
+                candidate.documentId,
                 build,
               );
         },
@@ -712,6 +691,39 @@ const buildCandidate = async ({
     return read.value;
   }
   return classifyCanaryBuild(read.value, candidate.documentId, requiredPart);
+};
+
+const finishCanaryRead = async ({
+  candidate,
+  listing,
+  stampsAccepted,
+  ...options
+}: Omit<Parameters<typeof buildCandidate>[0], "payload"> & {
+  listing: CandidateListing;
+  stampsAccepted: boolean;
+}): Promise<CanaryRead> => {
+  if (listing.presence !== undefined && !stampsAccepted) {
+    return { type: "unavailable", reason: "publisher" };
+  }
+  switch (listing.type) {
+    case "stored-listing-error":
+      return storedCopyUnreadable({
+        candidate,
+        copy: "listing",
+        error: listing.error,
+        cycleSignal: options.cycleSignal,
+      });
+    case "publisher-probe":
+      return await buildCandidate({
+        ...options,
+        candidate,
+        payload: listing.payload,
+      });
+    default: {
+      const { presence: _presence, ...read } = listing;
+      return read;
+    }
+  }
 };
 
 const loadDocumentCanaryCandidates = async (
@@ -796,8 +808,68 @@ const readCanaryOutcome = async ({
         state: { ...state, skippedCanaries: retained },
       }),
   );
-  // The selection returns at most a cycle's skips, read one at a time: the
-  // first candidate that is not stepped over ends the search.
+  const loadTombstones: CorpusTombstoneReader = async (locations) =>
+    await scopedDb(
+      async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
+    );
+  const primedTombstones = await Result.tryPromise(
+    async () =>
+      await prefetchCorpusTombstones(
+        candidates.flatMap(({ inlineText, textS3Key }) =>
+          inlineText || textS3Key === null ? [] : [textS3Key],
+        ),
+        loadTombstones,
+      ),
+  );
+  // A failed prime leaves each actual read to obtain its own denial result.
+  const readTombstones = primedTombstones.unwrapOr(loadTombstones);
+  // Recovery after a confirmed missing object is a fresh lookup. Priming
+  // that pointer earlier would lose the very repoint the recovery handles.
+  const rereadTextKey = async (id: CanaryCandidate["id"]) =>
+    await currentTextKey(scopedDb, id);
+  const probePublisherPart = <T>(
+    part: CanaryPublisherPart,
+    documentId: string,
+    operation: () => T,
+  ) =>
+    withPublisherPartProbe(scopedDb, sourceId, { part, documentId }, operation);
+
+  // Historical part presence is evidence about the stored listing. Prepare
+  // the bounded set without publisher calls, then stamp it under one lease
+  // fence. A failed row fence still stops the ordered search at that row.
+  const historical = new Map<CanaryCandidate["id"], CandidateListing>();
+  const evidence: HistoricalPresenceStamp[] = [];
+  if (readOptions.requiredPart !== undefined) {
+    for (const candidate of candidates) {
+      if (readOptions.signal.aborted) {
+        break;
+      }
+      if (candidate.partPresence === null) {
+        const listing = await prepareCandidateListing({
+          candidate,
+          identityOfStoredListing,
+          ...readOptions,
+        });
+        historical.set(candidate.id, listing);
+        if (listing.presence !== undefined) {
+          evidence.push({ candidate, presence: listing.presence });
+        }
+      }
+    }
+  }
+  const stamped =
+    evidence.length === 0
+      ? new Set<CanaryCandidate["id"]>()
+      : await stampHistoricalPartPresence({
+          scopedDb,
+          sourceId,
+          leaseToken:
+            leaseToken ??
+            panic("A canary part probe requires the source lease"),
+          evidence,
+        });
+
+  // The first candidate that is not stepped over ends the publisher search.
   for (let index = 0; index < cycleCanaryLimit(state); index += 1) {
     const candidate = candidates.at(index);
     if (candidate === undefined) {
@@ -808,27 +880,29 @@ const readCanaryOutcome = async ({
       return { ...stop, retained, ...observations() };
     }
     const storedText = candidate.eligible
-      ? await readStoredText({ candidate, corpus, scopedDb, ...readOptions })
+      ? await readStoredText({
+          candidate,
+          corpus,
+          readTombstones,
+          rereadTextKey,
+          ...readOptions,
+        })
       : undefined;
-    const read =
+    const listing =
       storedText ??
-      (await readCandidate({
+      historical.get(candidate.id) ??
+      (await prepareCandidateListing({
         candidate,
         identityOfStoredListing,
-        scopedDb,
-        sourceId,
         ...readOptions,
-        stampPresence: async (presence) =>
-          await stampHistoricalPartPresence({
-            scopedDb,
-            sourceId,
-            leaseToken:
-              leaseToken ??
-              panic("A canary part probe requires the source lease"),
-            candidate,
-            presence,
-          }),
       }));
+    const read = await finishCanaryRead({
+      candidate,
+      listing,
+      probePublisherPart,
+      stampsAccepted: stamped.has(candidate.id),
+      ...readOptions,
+    });
     if (read.type !== "skipped") {
       return { ...read, retained, ...observations() };
     }

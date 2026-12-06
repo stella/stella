@@ -638,7 +638,10 @@ test("canary selection prefers proved presence and stamps historical absence onc
     panic("Expected the source lease");
   const asks: unknown[] = [];
   try {
-    const probe = async (skippedIds: string[]) =>
+    const probe = async (
+      skippedIds: string[],
+      origin: NonNullable<typeof held.state.origin> = "reconciliation",
+    ) =>
       await readDocumentCanary({
         adapterKey: ADAPTER_KEYS.EU_ECJ,
         scopedDb,
@@ -649,7 +652,7 @@ test("canary selection prefers proved presence and stamps historical absence onc
         cycleSignal: undefined,
         state: {
           ...held.state,
-          origin: "reconciliation",
+          origin,
           skippedCanaries: skippedIds.map((id) => ({ id, reason: "removed" })),
         },
         requiredPart: "formex",
@@ -759,6 +762,39 @@ test("canary selection prefers proved presence and stamps historical absence onc
       type: "none",
       skipped: [],
       historicalPartAbsences: [],
+    });
+    const ineligibleDocument = "62022CJ0133:en";
+    const ineligible = await insertCanary({
+      sourceId,
+      documentId: ineligibleDocument,
+      payload: { id: ineligibleDocument },
+      createdAt: new Date("2023-12-06"),
+      fulltext: "  ",
+    });
+    const absentDocument = "62022CJ0134:en";
+    const absentPart = await insertCanary({
+      sourceId,
+      documentId: absentDocument,
+      payload: { id: absentDocument },
+      createdAt: new Date("2023-12-07"),
+    });
+    expect(await probe([knownId], "crawl")).toMatchObject({
+      type: "none",
+      skipped: [
+        { id: absentPart, reason: "removed" },
+        { id: ineligible, reason: "removed" },
+      ],
+      historicalPartAbsences: [absentPart],
+    });
+    expect(
+      (await decisionRow(sourceId, absentDocument))?.sourceRawPartPresence,
+    ).toEqual({ notice: "absent", formex: "absent" });
+    expect(
+      (await decisionRow(sourceId, ineligibleDocument))?.sourceRawPartPresence,
+    ).toEqual({
+      notice: "not-applicable",
+      formex: "not-applicable",
+      historicalSkip: "ineligible",
     });
     expect(asks).toEqual([{ id: known }]);
   } finally {
