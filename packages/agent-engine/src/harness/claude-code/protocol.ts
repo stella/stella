@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import type { HarnessImageMediaType } from "../adapter";
+
 /**
  * The part of the Claude Code CLI's stream-json protocol (one JSON object per
  * line on stdin and stdout, `--input-format stream-json --output-format
@@ -439,6 +441,64 @@ export type ClaudeControlRequestSubtype = keyof typeof CLAUDE_CONTROL_REQUESTS;
  * message until the turn ends, so the turn would never take it.
  */
 export const CLAUDE_STEER_PRIORITY = "next";
+
+/** A user content block of the CLI's stream-json input, as the API takes it. */
+export type ClaudeUserContentBlock =
+  | { type: "text"; text: string }
+  | {
+      type: "image";
+      source: {
+        type: "base64";
+        media_type: HarnessImageMediaType;
+        data: string;
+      };
+    }
+  | {
+      type: "document";
+      source: { type: "base64"; media_type: "application/pdf"; data: string };
+    };
+
+/** What a user message written to stdin says, and where it goes. */
+export type ClaudeUserInput = {
+  content: string | readonly ClaudeUserContentBlock[];
+  sessionId: string;
+  /** Echoed back on the message, so the writer knows it when it comes. */
+  uuid: string;
+  /** Omitted: the CLI's own default, `later`. */
+  priority?: typeof CLAUDE_STEER_PRIORITY;
+};
+
+/**
+ * A user message as written to stdin. `client_composed` asks the CLI to take
+ * the text as written: it otherwise reads an `@/path` in it as a file to
+ * inline and a leading `/name` as a command, and a prompt carries text the
+ * member did not type (an earlier tool result, a page, a document). Every
+ * user message goes out in this shape, built by the CLI client alone.
+ */
+export type ClaudeUserFrame = {
+  type: "user";
+  message: { role: "user"; content: ClaudeUserInput["content"] };
+  parent_tool_use_id: null;
+  session_id: string;
+  uuid: string;
+  priority?: typeof CLAUDE_STEER_PRIORITY;
+  client_composed: true;
+};
+
+export const claudeUserFrame = ({
+  content,
+  sessionId,
+  uuid,
+  priority,
+}: ClaudeUserInput): ClaudeUserFrame => ({
+  type: "user",
+  message: { role: "user", content },
+  parent_tool_use_id: null,
+  session_id: sessionId,
+  uuid,
+  ...(priority === undefined ? {} : { priority }),
+  client_composed: true,
+});
 
 /** The control requests Stella sends the CLI. */
 export type ClaudeHostControlRequest =

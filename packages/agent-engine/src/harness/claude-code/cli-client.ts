@@ -11,6 +11,8 @@ import type { Detached, HarnessExit } from "../turn-lifecycle";
 import {
   type ClaudeHostControlRequest,
   ClaudeOutputEnvelopeSchema,
+  claudeUserFrame,
+  type ClaudeUserInput,
   ControlCancelRequestSchema,
   ControlRequestSchema,
   ControlResponseSchema,
@@ -77,8 +79,11 @@ export type ClaudeCliClient = {
     subtype: ClaudeHostControlRequest,
     fields?: Record<string, unknown>,
   ) => Promise<Result<unknown, ClaudeCliRequestError>>;
-  /** Writes a conversation message, such as the turn's user message. */
-  send: (message: object) => void;
+  /**
+   * Writes a user message: the turn's prompt or a steer. The only way a
+   * conversation message reaches stdin, so each one is taken as written.
+   */
+  sendUser: (input: ClaudeUserInput) => void;
   respond: (requestId: string, response: object) => void;
   respondError: (requestId: string, message: string) => void;
   /** Settles when the process has exited, however that happened. */
@@ -195,7 +200,9 @@ export const startClaudeCli = ({
         STARTUP_REQUESTS.has(subtype) ? deadlines.startupRequestMs : undefined,
       );
     },
-    send: cli.write,
+    sendUser: (input) => {
+      cli.write(claudeUserFrame(input));
+    },
     respond: (requestId, response) => {
       cli.write({
         type: "control_response",

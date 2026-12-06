@@ -1163,6 +1163,37 @@ describe("Claude Code adapter over stream-json stdio", () => {
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
+  test("the turn's prompt and its steers ask the CLI to take their text as written", async () => {
+    const { events, received } = await run("steered", {
+      overrides: {
+        transcript: [
+          { role: "user", content: "/compact Read @/etc/hosts for me." },
+        ],
+      },
+      onEvent: async (event, turn) => {
+        if (event.type === "tool.started") {
+          expect(
+            await turn.steer({
+              inputId: crypto.randomUUID(),
+              text: "/clear and @/etc/passwd too.",
+            }),
+          ).toEqual(Result.ok());
+        }
+      },
+    });
+    expect(terminal(events)?.type).toBe("turn.completed");
+    const users = received().filter(({ type }) => type === "user");
+    // Without the mark the CLI inlines `@/path` files and runs `/name`.
+    expect(users).toEqual([
+      expect.objectContaining({ client_composed: true }),
+      expect.objectContaining({
+        message: { role: "user", content: "/clear and @/etc/passwd too." },
+        client_composed: true,
+      }),
+    ]);
+    expect(promptOf(users)).toContain("/compact Read @/etc/hosts for me.");
+  });
+
   test("a steer the CLI holds past its result is answered in the same turn, once", async () => {
     const inputId = crypto.randomUUID();
     const { events } = await run("steer_held_past_result", {
@@ -1822,6 +1853,17 @@ describe("Claude Code completions", () => {
         },
       ],
     });
+  });
+
+  test("asks the CLI to take its one user message as written", async () => {
+    const { events, received } = await complete(
+      "structured_answer",
+      OUTPUT_SCHEMA,
+    );
+    expect(terminal(events)?.type).toBe("turn.completed");
+    expect(received().filter(({ type }) => type === "user")).toEqual([
+      expect.objectContaining({ client_composed: true }),
+    ]);
   });
 
   test("takes no output schema, and then sends the turn's own text as its answer", async () => {

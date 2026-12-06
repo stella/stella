@@ -1703,11 +1703,17 @@ const UserContentSchema = v.union([
   ),
 ]);
 
+/**
+ * A user message as the CLI takes it as written. Without `client_composed`,
+ * the CLI would read an `@/path` in the text as a file to inline and a
+ * leading `/name` as a command, so the fake refuses it.
+ */
 const UserInputSchema = v.looseObject({
   message: v.strictObject({
     role: v.literal("user"),
     content: UserContentSchema,
   }),
+  client_composed: v.literal(true),
 });
 
 /** Environment variables the adapter sets or must drop, as the CLI saw them. */

@@ -22,7 +22,6 @@ import {
   type HarnessCapability,
   type HarnessCompletionInput,
   type HarnessContinuationRequest,
-  type HarnessImageMediaType,
   type HarnessInputFile,
   type HarnessInputFileType,
   type HarnessLiveSession,
@@ -58,6 +57,7 @@ import {
 } from "./cli-client";
 import { usageLimitResetsAt } from "./errors";
 import {
+  type ClaudeUserContentBlock,
   GetUsageResponseSchema,
   InitializeResponseSchema,
   McpSetServersResponseSchema,
@@ -144,23 +144,7 @@ const CLAUDE_CODE_INPUT_FILE_TYPES = [
   "pdf",
 ] as const satisfies readonly HarnessInputFileType[];
 
-/** A user content block of the CLI's stream-json input, as the API takes it. */
-type UserContentBlock =
-  | { type: "text"; text: string }
-  | {
-      type: "image";
-      source: {
-        type: "base64";
-        media_type: HarnessImageMediaType;
-        data: string;
-      };
-    }
-  | {
-      type: "document";
-      source: { type: "base64"; media_type: "application/pdf"; data: string };
-    };
-
-const inputFileBlock = (file: HarnessInputFile): UserContentBlock => {
+const inputFileBlock = (file: HarnessInputFile): ClaudeUserContentBlock => {
   switch (file.type) {
     case "image":
       return {
@@ -193,7 +177,10 @@ const inputFileBlock = (file: HarnessInputFile): UserContentBlock => {
 const userContent = (
   files: readonly HarnessInputFile[],
   text: string,
-): UserContentBlock[] => [...files.map(inputFileBlock), { type: "text", text }];
+): ClaudeUserContentBlock[] => [
+  ...files.map(inputFileBlock),
+  { type: "text", text },
+];
 
 const capabilities = (): HarnessCapability[] =>
   Object.entries(CLAUDE_CODE_CAPABILITIES).flatMap(([capability, supported]) =>
@@ -1094,11 +1081,9 @@ const sendTurn = ({
   // By its uuid, the turn knows its prompt in work the CLI started itself.
   const uuid = crypto.randomUUID();
   session.promptWritten(uuid);
-  client.send({
-    type: "user",
-    message: { role: "user", content: userContent(input.inputFiles, told) },
-    parent_tool_use_id: null,
-    session_id: sessionId,
+  client.sendUser({
+    content: userContent(input.inputFiles, told),
+    sessionId,
     uuid,
   });
 };
@@ -1470,14 +1455,9 @@ const startCompletion = async (
   });
   const uuid = crypto.randomUUID();
   session.promptWritten(uuid);
-  client.send({
-    type: "user",
-    message: {
-      role: "user",
-      content: userContent(input.inputFiles, prompt.value),
-    },
-    parent_tool_use_id: null,
-    session_id: sessionId,
+  client.sendUser({
+    content: userContent(input.inputFiles, prompt.value),
+    sessionId,
     uuid,
   });
   const turn = session.turn();
