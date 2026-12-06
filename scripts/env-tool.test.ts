@@ -1230,7 +1230,7 @@ describe("catalog keys without a reader", () => {
   const sources = new Map([
     [
       "apps/api/src/lib/keys.ts",
-      'export const READ_KEY_NAME = "READ_KEY";\nexport const OTHER = "SDK_READ_KEY" as const;',
+      'export const READ_KEY_NAME = "READ_KEY";\nexport const OTHER = "SDK_READ_KEY" as const;\nexport const HIDDEN = "READ_KEY";',
     ],
   ]);
   const context = {
@@ -1284,6 +1284,10 @@ describe("catalog keys without a reader", () => {
     [
       "a createEnv export member keyed by an aliased constant import",
       'import { env } from "@/api/env";\nimport { READ_KEY_NAME as name } from "@/api/lib/keys";\nenv[name];',
+    ],
+    [
+      "an aliased import keyed by an aliased constant, never spelling the key",
+      'import { env as config } from "@/api/env";\nimport { HIDDEN as key } from "./keys";\nconfig[key];',
     ],
     [
       "a destructured computed key",

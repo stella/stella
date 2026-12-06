@@ -969,9 +969,6 @@ type FindEnvNameReadsOptions = {
   text: string;
 };
 
-// A lookup keyed by an imported constant spells no key in its own file.
-const COMPUTED_ENV_LOOKUP_PATTERN = /env\s*\[\s*[A-Za-z_$]/u;
-
 /**
  * Catalog names a source looks up: a `process.env`, `Bun.env` or
  * `import.meta.env` member or destructured entry, a member of a `createEnv`
@@ -987,12 +984,12 @@ export const findEnvNameReads = ({
   text,
 }: FindEnvNameReadsOptions): ReadonlySet<string> => {
   const script = SCRIPT_FILE_PATTERN.test(file);
+  // A script can read a key it never spells, through an imported constant
+  // and an aliased environment import, so only other files are skipped by
+  // text. Their lookups name the key in the file itself.
   if (
     ENV_SCHEMA_FILE_PATTERN.test(file) ||
-    !(
-      [...names].some((name) => text.includes(name)) ||
-      (script && COMPUTED_ENV_LOOKUP_PATTERN.test(text))
-    )
+    (!script && ![...names].some((name) => text.includes(name)))
   ) {
     return new Set();
   }

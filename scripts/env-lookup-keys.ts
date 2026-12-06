@@ -196,6 +196,12 @@ export type KeyResolver = (
   ancestors: readonly Node[],
 ) => string | undefined;
 
+/** Exported constants per module, per source set: each module parses once. */
+const exportedConstants = new WeakMap<
+  ReadonlyMap<string, string>,
+  Map<string, ReadonlyMap<string, string>>
+>();
+
 type KeyResolverOptions = {
   file: string;
   program: Program;
@@ -239,14 +245,18 @@ export const keyResolver = ({
     if (binding === undefined) {
       return undefined;
     }
+    const parsed = exportedConstants.get(sources) ?? new Map();
+    exportedConstants.set(sources, parsed);
     for (const candidate of importCandidates(file, binding.specifier)) {
       const text = sources.get(candidate);
-      if (text !== undefined) {
-        return moduleStringConstants(
-          parseSource(candidate, text).program,
-          true,
-        ).get(binding.name);
+      if (text === undefined) {
+        continue;
       }
+      const constants =
+        parsed.get(candidate) ??
+        moduleStringConstants(parseSource(candidate, text).program, true);
+      parsed.set(candidate, constants);
+      return constants.get(binding.name);
     }
     return undefined;
   };
