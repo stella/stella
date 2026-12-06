@@ -159,7 +159,7 @@ test("the stored candidate predicate covers both directions of RTF rule disagree
   const baselineOutput = (input: string) => {
     const result = toPlainText(input);
     return result.isOk()
-      ? { text: result.value }
+      ? { text: result.value.valueOf() }
       : { refusal: result.error.reason };
   };
   // Compare the full result with the parser's registered control detector
