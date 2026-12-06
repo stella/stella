@@ -10,6 +10,7 @@ import {
   caseLawCalendarSeedState,
   caseLawDecisionCitationStatsState,
   caseLawPopulationSeedState,
+  caseLawReconciliationWalks,
   caseLawReplayBatches,
   caseLawSitemapDrainProgress,
   desktopEditSessions,
@@ -548,6 +549,19 @@ const SCIM_MANAGED_CREDENTIAL_TRANSITIONS = defineTransitions(
   { terminal: ["decommissioned"] },
 );
 
+const CASE_LAW_RECONCILIATION_WALK_TRANSITIONS = defineScopedTransitions({
+  table: caseLawReconciliationWalks,
+  key: "id",
+  scope: [],
+  stateColumn: "phase",
+  edges: {
+    listing: ["listing", "verification", "applying"],
+    verification: ["verification", "applying"],
+    applying: ["applying"],
+  },
+  initial: ["listing"],
+});
+
 export const TRANSITIONS = {
   outboundActions: OUTBOUND_ACTION_TRANSITIONS,
   agentRegistration: { unmanaged: UNMANAGED_REASONS.authCeremony },
@@ -580,6 +594,7 @@ export const TRANSITIONS = {
   caseLawProvisionExtractions: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawProvisionExtractionScopes: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawReconciliationItems: { unmanaged: UNMANAGED_REASONS.projection },
+  caseLawReconciliationWalks: CASE_LAW_RECONCILIATION_WALK_TRANSITIONS,
   caseLawReplayBatches: CASE_LAW_REPLAY_BATCH_TRANSITIONS,
   caseLawResearchAnswers: { unmanaged: UNMANAGED_REASONS.workerRun },
   caseLawSearchBackfillFailures: { unmanaged: UNMANAGED_REASONS.workerRun },

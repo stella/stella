@@ -260,7 +260,22 @@ const POST_BOOTSTRAP_SCOPED_HANDOFF_TABLES = new Set([
   "template_deletion_cleanup_requests",
 ]);
 
-// Post-bootstrap control-plane auth tables that deny `stella` entirely
+// The authenticated census reads only continuation progress.
+const POST_BOOTSTRAP_COLUMN_SELECT_TABLES = new Map([
+  [
+    "case_law_reconciliation_walks",
+    new Set([
+      "source_id",
+      "slice",
+      "phase",
+      "pages_done",
+      "total_pages",
+      "expires_at",
+    ]),
+  ],
+]);
+
+// Post-bootstrap control-plane tables that deny `stella` entirely
 // (deny-all RLS policy + REVOKE ALL, like `oauth_client`). They
 // deliberately grant stella nothing, so the grant requirement does not
 // apply. Their migration must REVOKE ALL from stella instead.
@@ -420,6 +435,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // Retained inputs and their retry accounting are ingestion-only.
   "case_law_ingestion_failure_evidence",
   "case_law_failure_evidence_retry_records",
+  // Only ingestion may read or mutate the saved listing pages and charges.
+  "case_law_reconciliation_walk_pages",
+  "case_law_whole_source_rollover_charges",
   // Reviewed citation labels: read by ingestion, written by the operator
   // script on the owner connection, never read through the request role.
   "case_law_citation_reviews",
@@ -510,6 +528,7 @@ type GrantsRequiredPrivilegesOptions = {
   grantsTableDml: boolean;
   columnUpdates?: Set<string>;
   columnInserts?: Set<string>;
+  columnSelects?: Set<string>;
 };
 
 const TABLE_MUTATION_PRIVILEGES = new Set([
@@ -539,7 +558,22 @@ const grantsRequiredPrivileges = ({
   grantsTableDml,
   columnUpdates,
   columnInserts,
+  columnSelects,
 }: GrantsRequiredPrivilegesOptions): boolean => {
+  const scopedSelect = POST_BOOTSTRAP_COLUMN_SELECT_TABLES.get(table);
+  if (scopedSelect !== undefined) {
+    return (
+      privileges.size === 0 &&
+      columnInserts === undefined &&
+      columnUpdates === undefined &&
+      columnSelects !== undefined &&
+      columnSelects.isSupersetOf(scopedSelect) &&
+      columnSelects.isSubsetOf(scopedSelect)
+    );
+  }
+  if (columnSelects !== undefined) {
+    return false;
+  }
   const scopedWrites = POST_BOOTSTRAP_COLUMN_SCOPED_WRITE_TABLES.get(table);
   if (scopedWrites !== undefined) {
     return (
@@ -646,6 +680,7 @@ type StellaTableGrant =
       tables: string[];
       columnUpdates?: Set<string>;
       columnInserts?: Set<string>;
+      columnSelects?: Set<string>;
     }
   | {
       type: "all_tables_in_schema";
@@ -765,7 +800,14 @@ const stellaTableGrant = (statement: string): StellaTableGrant | null => {
 
   const columnUpdates = new Set<string>();
   const columnInserts = new Set<string>();
+  const columnSelects = new Set<string>();
   const tablePrivilegesSql = privilegesSql
+    .replace(/\bSELECT\s*\(([^)]*)\)/giu, (_match, columns: string) => {
+      for (const column of identifierNamesFromSql(columns)) {
+        columnSelects.add(column);
+      }
+      return "";
+    })
     .replace(/\bUPDATE\s*\(([^)]*)\)/giu, (_match, columns: string) => {
       for (const column of identifierNamesFromSql(columns)) {
         columnUpdates.add(column);
@@ -797,6 +839,7 @@ const stellaTableGrant = (statement: string): StellaTableGrant | null => {
     tables,
     ...(columnUpdates.size === 0 ? {} : { columnUpdates }),
     ...(columnInserts.size === 0 ? {} : { columnInserts }),
+    ...(columnSelects.size === 0 ? {} : { columnSelects }),
   };
 };
 
@@ -824,6 +867,9 @@ const explicitStellaGrantTables = (statement: string): string[] => {
       ...(grant.columnInserts === undefined
         ? {}
         : { columnInserts: grant.columnInserts }),
+      ...(grant.columnSelects === undefined
+        ? {}
+        : { columnSelects: grant.columnSelects }),
     }),
   );
 };
@@ -901,6 +947,25 @@ const selectOnlyMutationTargets = (grant: StellaTableGrant): string[] => {
   );
 };
 
+const columnSelectExcessGrantTargets = (grant: StellaTableGrant): string[] => {
+  if (grant.type === "all_tables_in_schema") {
+    return grant.schemas.includes("public")
+      ? ["all tables in schema public"]
+      : [];
+  }
+  return grant.tables.filter((table) => {
+    const allowed = POST_BOOTSTRAP_COLUMN_SELECT_TABLES.get(table);
+    return (
+      allowed !== undefined &&
+      (grant.privileges.size !== 0 ||
+        grant.columnInserts !== undefined ||
+        grant.columnUpdates !== undefined ||
+        (grant.columnSelects !== undefined &&
+          !grant.columnSelects.isSubsetOf(allowed)))
+    );
+  });
+};
+
 const appendOnlyMutationTargets = (grant: StellaTableGrant): string[] => {
   if (
     mutationPrivileges(grant).isDisjointFrom(APPEND_ONLY_FORBIDDEN_PRIVILEGES)
@@ -943,6 +1008,7 @@ const collectRlsGrantState = () => {
   const mutableProjectionExcessGrants: string[] = [];
   const columnMutableExcessGrants: string[] = [];
   const columnScopedWriteExcessGrants: string[] = [];
+  const columnSelectExcessGrants: string[] = [];
 
   for (const path of migrationSqlFiles()) {
     const migration = nodePath.basename(nodePath.resolve(path, ".."));
@@ -1003,6 +1069,9 @@ const collectRlsGrantState = () => {
       for (const target of columnScopedWriteExcessGrantTargets(grant)) {
         columnScopedWriteExcessGrants.push(`${migration}: ${target}`);
       }
+      for (const target of columnSelectExcessGrantTargets(grant)) {
+        columnSelectExcessGrants.push(`${migration}: ${target}`);
+      }
     }
   }
 
@@ -1016,6 +1085,7 @@ const collectRlsGrantState = () => {
     mutableProjectionExcessGrants,
     columnMutableExcessGrants,
     columnScopedWriteExcessGrants,
+    columnSelectExcessGrants,
   };
 };
 
@@ -1203,6 +1273,30 @@ describe("RLS table grants", () => {
     expect(missingGrants).toEqual([]);
   });
 
+  test("the request role can read only the named continuation progress columns", () => {
+    const table = "case_law_reconciliation_walks";
+    const target = `ON TABLE "${table}" TO stella`;
+    const columns =
+      "source_id, slice, phase, pages_done, total_pages, expires_at";
+    expect(
+      explicitStellaGrantTables(`GRANT SELECT (${columns}) ${target}`),
+    ).toEqual([table]);
+    expect(
+      explicitStellaGrantTables(`GRANT SELECT (source_id) ${target}`),
+    ).toEqual([]);
+    for (const privileges of [
+      "SELECT",
+      "SELECT (reader_revision)",
+      `SELECT (${columns}), UPDATE (phase)`,
+    ]) {
+      const grant = stellaTableGrant(`GRANT ${privileges} ${target}`);
+      expect(
+        grant === null ? [] : columnSelectExcessGrantTargets(grant),
+      ).toEqual([table]);
+    }
+    expect(collectRlsGrantState().columnSelectExcessGrants).toEqual([]);
+  });
+
   test("column-scoped delivery writers cannot gain credential or access-stamp updates", () => {
     expect(collectRlsGrantState().columnMutableExcessGrants).toEqual([]);
     const limited =
@@ -1262,6 +1356,7 @@ describe("RLS table grants", () => {
         ...POST_BOOTSTRAP_MUTABLE_PROJECTION_TABLES,
         ...POST_BOOTSTRAP_COLUMN_MUTABLE_TABLES.keys(),
         ...POST_BOOTSTRAP_COLUMN_SCOPED_WRITE_TABLES.keys(),
+        ...POST_BOOTSTRAP_COLUMN_SELECT_TABLES.keys(),
         ...POST_BOOTSTRAP_DENY_STELLA_TABLES,
       ].filter((table) => droppedTables.has(table)),
     ).toEqual([]);

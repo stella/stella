@@ -133,6 +133,12 @@ test("state-column ownership covers every scoped runtime transition", () => {
         scope: ["recordIdentity", "payloadHash", "errorType"],
         stateColumn: "retryState",
       },
+      {
+        tableName: "caseLawReconciliationWalks",
+        key: "id",
+        scope: [],
+        stateColumn: "phase",
+      },
       outboundAction,
       // A provider event receipt moves by its event id.
       {
