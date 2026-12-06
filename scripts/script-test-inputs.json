@@ -474,6 +474,7 @@
     "scripts/sha256-storage-parity.test.ts": ["**"],
     "scripts/shared-json-ledgers.test.ts": ["**"],
     "scripts/source-fingerprint-baseline.test.ts": ["**"],
+    "scripts/source-globs.test.ts": ["**"],
     "scripts/sparse-checkout-dependencies.test.ts": ["**"],
     "scripts/sql-perf-baseline.test.ts": ["**"],
     "scripts/sql-perf-detector.test.ts": ["**"],

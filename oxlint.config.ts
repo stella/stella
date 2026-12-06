@@ -1,7 +1,7 @@
 import { defineConfig } from "oxlint";
 import type { OxlintOverride } from "oxlint";
 
-import { libraryIgnorePatterns, libraryOverrides } from "@stll/oxlint-config";
+import { libraryOverrides } from "@stll/oxlint-config";
 
 import concurrencyExceptions from "./.oxlint-plugins/no-hand-rolled-concurrency-exceptions.json" with { type: "json" };
 import {
@@ -33,6 +33,7 @@ import {
 } from "./scripts/design-lint-policy.ts";
 import { OWNERSHIP, STATUS_TRANSITION_OWNERSHIP } from "./scripts/ownership.ts";
 import { withCanonicalDisableRuleIds } from "./scripts/oxlint-disable-rule-ids.ts";
+import { OXLINT_IGNORE_PATTERNS } from "./scripts/oxlint-ignore-patterns.ts";
 import core from "./scripts/oxlint-presets/core.mjs";
 import react from "./scripts/oxlint-presets/react.mjs";
 import shadcn from "./scripts/oxlint-presets/shadcn.mjs";
@@ -2164,52 +2165,7 @@ const config = defineConfig({
     // not reach.
     "react/jsx-no-constructed-context-values": "off",
   },
-  ignorePatterns: [
-    ...libraryIgnorePatterns,
-    "**/routeTree.gen.ts",
-    "apps/web/src/route-templates.gen.ts",
-    // Printed API types, bound to the API by the generator's identity check.
-    "apps/web/src/generated/api-routes.gen.ts",
-    // Bundled API-owned schemas: validate their source and regenerate this artifact.
-    "packages/mcp-apps/src/shared/generated/contracts.js",
-    // The outcome page rendered from `@stll/ui/outcome-screen`; the
-    // generated-files check rebuilds it from the component and the theme.
-    "packages/cli/src/auth/outcome-page.gen.ts",
-    "**/*.config.js",
-    "**/*.config.cjs",
-    // Module-augmentation files must use `interface` for declaration
-    // merging; oxlint's --fix would rewrite it to `type` and break it.
-    "types/**/*.d.ts",
-    // Static browser assets (e.g. the CSP-strict dark-mode bootstrap) are
-    // untyped JS; type-aware rules flag their DOM globals as `error`.
-    "apps/web/public/**",
-    // Declaration files carry no runtime code; skip product-code rules.
-    "**/*.d.ts",
-    // wasm-bindgen glue is committed verbatim and checked by rebuilding it;
-    // product-code rewrites would be replaced by the next generation.
-    "packages/scan-engine/generated/scan_engine.js",
-    "packages/heic-decoder/generated/heic_decoder.js",
-    "packages/pst-reader/generated/pst_reader.js",
-    "packages/recording-wasm/generated/recording.js",
-    // Snowball stemmers: generated output plus the upstream JS runtime,
-    // transcribed verbatim. Product-code rules would rewrite the algorithm
-    // (prefer-code-point changes UTF-16 semantics; no-bitwise has no
-    // equivalent for the grouping bitsets) and every --fix would be undone
-    // by the next regeneration. Bound instead by the conformance fixtures
-    // in snowball/__fixtures__ and by
-    // scripts/generate-snowball-stemmers.ts.
-    "packages/legal-morphology/src/snowball/*.gen.ts",
-    "packages/legal-morphology/src/snowball/base-stemmer.ts",
-    // The template-pack content repository is a submodule with its own
-    // toolchain and lint setup; this repo neither authors nor formats it.
-    "packages/template-packs/content/**",
-    // Template-pack manifests: generated verbatim from the content
-    // repository, down to author names and descriptions. Prose rules would
-    // rewrite quoted upstream text, and every --fix would be undone by the
-    // next regeneration. Bound instead by scripts/generate-manifest.ts
-    // --check and the per-template content hashes.
-    "packages/template-packs/src/**/packs.gen.ts",
-  ],
+  ignorePatterns: OXLINT_IGNORE_PATTERNS,
 
   jsPlugins: [
     { name: "gdp-ts", specifier: "./scripts/oxlint-presets/gdp-plugin.mjs" },
