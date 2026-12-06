@@ -6389,7 +6389,7 @@ describe("OpenAI-compatible MCP tools", () => {
         outline: [
           { anchorId: PROVISION_ANCHOR, level: 3, text: "\u00a7 1729" },
         ],
-        outlineTruncated: false,
+        outlineOmitted: null,
         resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
         status: "in_force",
         text: expectedText.slice(0, 8000),
@@ -6634,7 +6634,10 @@ describe("OpenAI-compatible MCP tools", () => {
               : [],
           )
         : [];
-    expect(isRecord(statute) && statute["outlineTruncated"]).toBe(true);
+    expect(isRecord(statute) && statute["outlineOmitted"]).toEqual({
+      divisions: 0,
+      provisions: 43,
+    });
     expect(outline).toHaveLength(LIMITS.legislationOutlineHeadingsMax);
     expect(outline.slice(-3)).toEqual(["pril_1", "pril_2", "pril_3"]);
     expect(outline.at(0)).toBe("par_1");
@@ -6685,7 +6688,7 @@ describe("OpenAI-compatible MCP tools", () => {
       statute: {
         text: string | null;
         outline?: unknown;
-        outlineTruncated?: unknown;
+        outlineOmitted?: unknown;
         versions?: unknown;
       };
     };
@@ -6715,7 +6718,7 @@ describe("OpenAI-compatible MCP tools", () => {
         .every(
           ({ statute }) =>
             !("outline" in statute) &&
-            !("outlineTruncated" in statute) &&
+            !("outlineOmitted" in statute) &&
             !("versions" in statute),
         ),
     ).toBe(true);
