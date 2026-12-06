@@ -34,6 +34,14 @@ import {
   plUodoBodyFrom,
   plUodoRawPartsOf,
 } from "@stll/case-law-adapters/pl-uodo";
+import {
+  assemblePlUokikDecision,
+  assemblePlUokikRuling,
+  parsePlUokikDetail,
+  PL_UOKIK_FILE_STATUS,
+  PL_UOKIK_LABEL,
+  plUokikRawPartsOf,
+} from "@stll/case-law-adapters/pl-uokik";
 import type {
   DecisionSupplement,
   IngestionResult,
@@ -48,14 +56,6 @@ import {
   assemblePlKioDecision,
   readPlKioListing,
 } from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-kio";
-import {
-  assemblePlUokikDecision,
-  assemblePlUokikRuling,
-  parsePlUokikDetail,
-  PL_UOKIK_FILE_STATUS,
-  PL_UOKIK_LABEL,
-  plUokikRawPartsOf,
-} from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-uokik";
 import { isRecord } from "../apps/api/src/lib/type-guards";
 
 /** Replay recorded responses through the same pure builders as ingestion. */

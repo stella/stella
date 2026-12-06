@@ -67,6 +67,15 @@ import {
 } from "@stll/case-law-adapters/pl-tk";
 import type { PlTkListingRow } from "@stll/case-law-adapters/pl-tk";
 import { plUodoAdapter } from "@stll/case-law-adapters/pl-uodo";
+import {
+  assemblePlUokikRuling,
+  buildPlUokikDecision,
+  parsePlUokikDetail,
+  PL_UOKIK_FILE_STATUS,
+  PL_UOKIK_LABEL,
+  plUokikDetailUrl,
+  plUokikFileUrl,
+} from "@stll/case-law-adapters/pl-uokik";
 import { PublisherPageError } from "@stll/case-law-adapters/publisher-page";
 import {
   unreadPublisherError,
@@ -125,15 +134,6 @@ import { euEcjAdapter } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj"
 import type { EcjSparqlBinding } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { huBhgyAdapter } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
 import { fetchPlKioDecision } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
-import {
-  assemblePlUokikRuling,
-  buildPlUokikDecision,
-  parsePlUokikDetail,
-  PL_UOKIK_FILE_STATUS,
-  PL_UOKIK_LABEL,
-  plUokikDetailUrl,
-  plUokikFileUrl,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import { buildSkCourtsDecision } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
 import {
   buildSkUsDecision,

@@ -183,6 +183,10 @@
       "types": "./src/pl-uodo.ts",
       "import": "./src/pl-uodo.ts"
     },
+    "./pl-uokik": {
+      "types": "./src/pl-uokik.ts",
+      "import": "./src/pl-uokik.ts"
+    },
     "./pl-uokik.metadata-urls": {
       "types": "./src/pl-uokik.metadata-urls.ts",
       "import": "./src/pl-uokik.metadata-urls.ts"

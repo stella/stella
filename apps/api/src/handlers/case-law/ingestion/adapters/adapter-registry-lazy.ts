@@ -1,6 +1,7 @@
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 import "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import "@/api/lib/case-law/citation-storage-bounds";
 import "@/api/lib/case-law/ingestion-user-agent";
 /**
  * Lazy adapter module registry.
@@ -81,7 +82,7 @@ export const ADAPTER_MODULES = {
   [ADAPTER_KEYS.PL_UODO]: async () =>
     (await import("@stll/case-law-adapters/pl-uodo")).plUodoAdapter,
   [ADAPTER_KEYS.PL_UOKIK]: async () =>
-    (await import("./pl-uokik")).plUokikAdapter,
+    (await import("@stll/case-law-adapters/pl-uokik")).plUokikAdapter,
   [ADAPTER_KEYS.BR_TJDFT]: async () =>
     (await import("./br-tjdft")).brTjdftAdapter,
   [ADAPTER_KEYS.CZ_NS_SBIRKA]: async () =>
