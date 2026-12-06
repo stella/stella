@@ -140,6 +140,20 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "each names its own next call.",
   },
   {
+    title: "Find every provision that uses a term",
+    detail:
+      `${READ_STATUTE} with the \`eli\`, the same \`as_of\` and a \`query\` ` +
+      "(a term or phrase, matched in any inflection with its words " +
+      "consecutive) answers `matches` in place of the text, outline and " +
+      "versions: each provision of that consolidation holding it, in " +
+      "document order, with its `anchor`, its own `heading`, `headingPath` " +
+      "(the verbatim titles of the part, title and chapter it sits in) and a " +
+      "`snippet`. `hitCount` counts the provisions in the whole act; pass " +
+      "the returned `nextCursor` back as `cursor` with the same query for " +
+      `the next ${LIMITS.legislationQueryProvisionsMax}. Where the source ` +
+      "bars AI use of its wording, matches carry no snippet.",
+  },
+  {
     title: "Read the provisions you need, batched",
     detail:
       `${READ_STATUTE_PROVISIONS} with \`items\`, up to ` +
