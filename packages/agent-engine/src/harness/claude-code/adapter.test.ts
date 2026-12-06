@@ -1310,7 +1310,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
   });
 
   test("a typed missing resume target falls back to the transcript, however the CLI words it", async () => {
-    const { events, startups } = await run("resume_missing_typed", {
+    const { events, startups, received } = await run("resume_missing_typed", {
       overrides: {
         continuation: {
           type: "resume",
@@ -1318,7 +1318,9 @@ describe("Claude Code adapter over stream-json stdio", () => {
         },
       },
     });
-    expect(startups()).toHaveLength(2);
+    const [refused, fresh] = startups();
+    expect(refused?.args).toContain("--resume");
+    expect(fresh?.args).not.toContain("--resume");
     expect(events[0]).toMatchObject({
       type: "session.started",
       continuation: {
@@ -1327,6 +1329,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
         message: FAKE_REWORDED_RESUME_REFUSAL,
       },
     });
+    // The transcript travels with the fresh start.
+    expect(promptOf(received())).toContain("Find the leases.");
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 
@@ -1474,6 +1478,26 @@ describe("Claude Code adapter over stream-json stdio", () => {
     const prompt = promptOf(received());
     expect(prompt).toContain("Find the leases.");
     expect(prompt).toContain("Search both.");
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("a fork whose source session the CLI no longer has reports it typed and falls back to the transcript", async () => {
+    const { events, startups, received } = await run(
+      "fork_source_missing_typed",
+      { overrides: { continuation: forkRequest } },
+    );
+    const [refused, fresh] = startups();
+    expect(refused?.args).toContain("--fork-session");
+    expect(fresh?.args).not.toContain("--resume");
+    expect(events[0]).toMatchObject({
+      type: "session.started",
+      continuation: {
+        type: "resume_unavailable",
+        reason: "session_not_found",
+        message: FAKE_REWORDED_RESUME_REFUSAL,
+      },
+    });
+    expect(promptOf(received())).toContain("Find the leases.");
     expect(terminal(events)?.type).toBe("turn.completed");
   });
 

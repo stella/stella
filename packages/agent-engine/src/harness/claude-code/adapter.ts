@@ -459,22 +459,44 @@ type Initialized = v.InferOutput<typeof InitializeResponseSchema>;
 type Connection = { client: ClaudeCliClient; init: Initialized };
 type ConnectFailure = {
   /**
-   * `start_rejected`: the CLI started and reported why it cannot run;
-   * `sandbox_unavailable`: the reason was the sandbox it was told to require.
+   * The CLI started and reported why it cannot run
+   * (`ClaudeStartupRefusal`), or it never got that far.
    */
   reason:
     | "harness_unavailable"
     | "protocol_violation"
-    | "start_rejected"
-    | "sandbox_unavailable";
+    | ClaudeStartupRefusal["reason"];
   message: string;
   /** The CLI did not answer a startup request in time: a slow start. */
   timedOut?: true;
-  /**
-   * A `start_rejected` because the session to resume, or the entry a fork
-   * keeps through, is not there.
-   */
-  sessionMissing?: true;
+};
+
+/** A connect failure as the turn's start error: a missing session is a refused start. */
+const startErrorReason = (
+  reason: ConnectFailure["reason"],
+): HarnessStartError["reason"] =>
+  reason === "session_not_found" ? "start_rejected" : reason;
+
+/**
+ * Why a resume or fork the CLI refused starts fresh from the transcript
+ * instead; `null` for a failure a fresh start would meet again.
+ */
+const resumeFallbackReason = (
+  reason: ConnectFailure["reason"],
+): "session_not_found" | "resume_rejected" | null => {
+  switch (reason) {
+    case "session_not_found":
+      return "session_not_found";
+    case "start_rejected":
+      return "resume_rejected";
+    case "harness_unavailable":
+    case "protocol_violation":
+    case "sandbox_unavailable":
+      return null;
+    default:
+      reason satisfies never;
+      return panic("Claude Code adapter: unknown connect failure");
+  }
 };
 
 type ConnectOptions = {
@@ -548,15 +570,7 @@ const connect = async ({
   }
   await client.kill();
   if (startup.refusal !== null) {
-    const { cause, message } = startup.refusal;
-    return Result.err({
-      reason:
-        cause === "sandbox_unavailable"
-          ? "sandbox_unavailable"
-          : "start_rejected",
-      message,
-      ...(cause === "session_missing" ? { sessionMissing: true as const } : {}),
-    });
+    return Result.err(startup.refusal);
   }
   return Result.err(
     Result.isError(initialized)
@@ -950,7 +964,7 @@ const startError = (failure: OpenFailure): HarnessStartError =>
   failure.type === "start"
     ? failure.error
     : new HarnessStartError({
-        reason: failure.failure.reason,
+        reason: startErrorReason(failure.failure.reason),
         message: failure.failure.message,
       });
 
@@ -1010,20 +1024,15 @@ const openTurn = async (
   if (
     Result.isError(opened) &&
     target.type !== "fresh" &&
-    opened.error.type === "connect" &&
-    opened.error.failure.reason === "start_rejected"
+    opened.error.type === "connect"
   ) {
-    const { message } = opened.error.failure;
-    target = fresh();
-    continuation = {
-      type: "resume_unavailable",
-      reason:
-        opened.error.failure.sessionMissing === true
-          ? "session_not_found"
-          : "resume_rejected",
-      message,
-    };
-    opened = await openSession(options, input, target, skills);
+    const { reason, message } = opened.error.failure;
+    const fallback = resumeFallbackReason(reason);
+    if (fallback !== null) {
+      target = fresh();
+      continuation = { type: "resume_unavailable", reason: fallback, message };
+      opened = await openSession(options, input, target, skills);
+    }
   }
   if (Result.isError(opened)) {
     return Result.err(startError(opened.error));
@@ -1446,7 +1455,9 @@ const startCompletion = async (
   if (Result.isError(connected)) {
     session.abandon();
     const { reason, message } = connected.error;
-    return Result.err(new HarnessStartError({ reason, message }));
+    return Result.err(
+      new HarnessStartError({ reason: startErrorReason(reason), message }),
+    );
   }
   const { client, init } = connected.value;
   cli.attach(client);

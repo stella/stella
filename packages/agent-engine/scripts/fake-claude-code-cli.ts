@@ -1343,6 +1343,24 @@ export const FAKE_SCENARIOS = {
     ],
     fresh: [...freshTurn(), result()],
   },
+  /** A fork whose source session the CLI no longer has, typed. */
+  fork_source_missing_typed: {
+    resume: [
+      {
+        emit: {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          num_turns: 0,
+          session_id: FAKE_RESUMED_SESSION_ID,
+          errors: [FAKE_REWORDED_RESUME_REFUSAL],
+          startup_failure_reason: "resume_target_not_found",
+        },
+      },
+      { exit: 1 },
+    ],
+    fresh: [...freshTurn(), result()],
+  },
   /** A typed cause other than a missing session, in missing-session words. */
   resume_refused_typed: {
     resume: [

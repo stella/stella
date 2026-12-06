@@ -187,22 +187,23 @@ export const classifyResultFailure = ({
 };
 
 /**
- * Why the CLI refused to start. `session_missing`: the session to resume, or
- * the entry a fork keeps through, is not there, so the turn starts fresh
- * from the portable transcript; `sandbox_unavailable`: the sandbox it was
- * told to require cannot run.
+ * Why the CLI refused to start. `session_not_found`: the session to resume,
+ * or the entry a fork keeps through, is not there, so the turn starts fresh
+ * from the portable transcript and says why; `sandbox_unavailable`: the
+ * sandbox it was told to require cannot run; `start_rejected`: any other
+ * refusal.
  */
 export type ClaudeStartupRefusal = {
-  cause: "session_missing" | "sandbox_unavailable" | "rejected";
+  reason: "session_not_found" | "sandbox_unavailable" | "start_rejected";
   message: string;
 };
 
 /** The typed startup reasons stella acts on; any other is a refusal. */
-const STARTUP_FAILURE_CAUSES: ReadonlyMap<
+const STARTUP_FAILURE_REASONS: ReadonlyMap<
   string,
-  ClaudeStartupRefusal["cause"]
-> = new Map<string, ClaudeStartupRefusal["cause"]>([
-  ["resume_target_not_found", "session_missing"],
+  ClaudeStartupRefusal["reason"]
+> = new Map<string, ClaudeStartupRefusal["reason"]>([
+  ["resume_target_not_found", "session_not_found"],
   ["sandbox_required_unavailable", "sandbox_unavailable"],
 ]);
 
@@ -218,18 +219,21 @@ const SESSION_MISSING =
  */
 export const classifyStartupRefusal = ({
   errors,
-  startup_failure_reason: reason,
+  startup_failure_reason: typed,
 }: ClaudeStartupResult): ClaudeStartupRefusal => {
   const message =
     errors.join("\n").trim() || "The harness could not start the session.";
-  if (reason !== undefined) {
-    return { cause: STARTUP_FAILURE_CAUSES.get(reason) ?? "rejected", message };
+  if (typed !== undefined) {
+    return {
+      reason: STARTUP_FAILURE_REASONS.get(typed) ?? "start_rejected",
+      message,
+    };
   }
   if (message.startsWith(SANDBOX_REFUSAL)) {
-    return { cause: "sandbox_unavailable", message };
+    return { reason: "sandbox_unavailable", message };
   }
   if (SESSION_MISSING.test(message)) {
-    return { cause: "session_missing", message };
+    return { reason: "session_not_found", message };
   }
-  return { cause: "rejected", message };
+  return { reason: "start_rejected", message };
 };
