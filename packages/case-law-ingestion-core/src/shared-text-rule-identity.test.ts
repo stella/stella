@@ -20,10 +20,37 @@ import {
   SHARED_TEXT_RULE_CURRENT_VERSIONS,
   SHARED_TEXT_RULE_MAX_EPOCH,
   sharedTextRuleEpoch,
+  sharedTextRuleReplayAudiences,
   sharedTextRuleVersion,
 } from "./shared-text-rule-identity";
 
 const baseline = sharedTextRuleVersion(RTF_RESIDUE_RULE_ID, null);
+
+test("a row owes every intervening audience even after a source leaves the latest one", () => {
+  const declarations = [
+    { version: 1, sources: ["test-a", "test-b"] },
+    { version: 2, sources: ["test-a"] },
+    { version: 3, sources: ["test-b"] },
+    { version: 4, sources: ["test-c"] },
+  ];
+  const audiences = sharedTextRuleReplayAudiences(
+    RTF_RESIDUE_RULE_ID,
+    3,
+    declarations,
+  );
+  const owesReplay = (source: string, stored: number) =>
+    audiences.some(
+      ({ version, sources }) => stored < version && sources.includes(source),
+    );
+  expect(owesReplay("test-a", 1)).toBe(true);
+  expect(owesReplay("test-a", 2)).toBe(false);
+  expect(owesReplay("test-b", 2)).toBe(true);
+  expect(owesReplay("test-b", 3)).toBe(false);
+  expect(owesReplay("test-c", 1)).toBe(false);
+  expect(
+    sharedTextRuleReplayAudiences(RTF_RESIDUE_RULE_ID, 5, declarations),
+  ).toEqual([...declarations, { version: 5, sources: ["test-c"] }]);
+});
 
 test("installing the baseline registry leaves legacy rows current", () => {
   expect(sharedTextRuleEpoch(null)).toBe(SHARED_TEXT_RULE_BASELINE_EPOCH);

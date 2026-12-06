@@ -1,3 +1,4 @@
+// parser-output-unchanged: The full-read text check is named for reuse with an identical result; parsed documents are unchanged.
 // parser-output-unchanged: Switching a held secondary surface resets its canary history without changing decision projections.
 // parser-output-unchanged: A held document records the page reader's unusable classification on its marker; parsed documents are unchanged.
 // parser-output-unchanged: Ordered document holds only annotate listing-only observations.
@@ -26,6 +27,9 @@ import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "./read-outcome";
 export type { OrderedDocumentHold } from "./ingestion-types";
 export {
   type CanaryPublisherPart,
+  DOCUMENT_CANARY_SKIP_REASONS,
+  type DocumentCanarySkip,
+  type DocumentCanarySkipReason,
   MAX_DOCUMENT_CANARY_SKIPS,
   ORDERED_DOCUMENT_HOLD_KEY,
   orderedDocumentHoldState,
@@ -110,8 +114,8 @@ export const heldDocumentFailureState = ({
     canaryPart !== undefined
       ? { canaryAttempted: true }
       : {}),
-    ...(sameSurface && prior.removedCanaryIds !== undefined
-      ? { removedCanaryIds: prior.removedCanaryIds }
+    ...(sameSurface && prior.skippedCanaries !== undefined
+      ? { skippedCanaries: prior.skippedCanaries }
       : {}),
     marker: {
       type: "document-held",
@@ -182,8 +186,15 @@ export const mayReadDocumentCanary = (
     : marker.consecutiveCycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING &&
       canaryAttempted !== true);
 
+/**
+ * Whether a decision text holds anything once trimmed: the text test of
+ * {@link hasFullyReadDocument}, and of a stored text read back for it.
+ */
+export const hasDocumentText = (text: string | null | undefined): boolean =>
+  Boolean(text?.trim());
+
 /** These document walks require usable decision text beyond the listing and detail. */
 export const hasFullyReadDocument = (decision: IngestionResult): boolean =>
   decision.isListingOnly !== true &&
   decision.plainTextOutcome.type === "accepted" &&
-  Boolean(decision.fulltext?.trim());
+  hasDocumentText(decision.fulltext);

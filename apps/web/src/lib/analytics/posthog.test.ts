@@ -1,7 +1,7 @@
 import { TaggedError } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
-import * as posthogSdk from "posthog-js";
+import * as posthogSdk from "posthog-js/dist/module.slim";
 
 import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
@@ -14,7 +14,13 @@ import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { assertProperty } from "@stll/property-testing";
 
 import { env } from "@/env";
+import { createDeferredAnalytics } from "@/lib/analytics/deferred-analytics";
+import type {
+  CaptureContext,
+  LoadedAnalytics,
+} from "@/lib/analytics/deferred-analytics";
 import { capturedExceptionIdentity } from "@/lib/analytics/exception-fingerprint";
+import { noopAnalytics } from "@/lib/analytics/noop";
 import { sanitizeHangDiagnosticEvent } from "@/lib/analytics/posthog-hang-diagnostics";
 import { INGESTION_REQUIRED_KEYS } from "@/lib/analytics/posthog-ingestion";
 import { WEB_ANALYTICS_EVENTS } from "@/lib/analytics/types";
@@ -26,6 +32,7 @@ beforeEach(() => {
   captureExceptionMock.mockReset();
   captureMock.mockReset();
   getDistinctIdMock.mockReset();
+  getSessionIdMock.mockReset();
   groupMock.mockReset();
   identifyMock.mockReset();
   initMock.mockReset();
@@ -36,10 +43,13 @@ beforeEach(() => {
 
 type CapturedBrowserEvent = {
   event: string;
+  uuid?: string;
+  timestamp?: Date;
   properties?: Record<string, unknown>;
 };
 
 type PostHogInitOptions = {
+  __extensionClasses: Record<string, unknown>;
   advanced_disable_feature_flags: boolean;
   advanced_disable_flags: boolean;
   autocapture: boolean;
@@ -65,7 +75,9 @@ let initOptions: PostHogInitOptions | null = null;
 let distinctId = "anonymous";
 let identified = false;
 
-const captureMock = mock((_event: string, _properties?: unknown) => undefined);
+const captureMock = mock(
+  (_event: string, _properties?: unknown, _options?: unknown) => undefined,
+);
 const captureExceptionMock = mock(
   (_error: unknown, _properties?: Record<string, unknown>) => undefined,
 );
@@ -87,6 +99,7 @@ const initMock = mock((_key: string, options: PostHogInitOptions) => {
 });
 const registerMock = mock((_properties: Record<string, unknown>) => undefined);
 const getDistinctIdMock = mock(() => distinctId);
+const getSessionIdMock = mock(() => "");
 const isIdentifiedMock = mock(() => identified);
 type ResetOptions = {
   bootstrap?: { distinctID?: string; isIdentifiedID?: boolean };
@@ -103,6 +116,7 @@ const posthogMock = Object.assign(new posthogSdk.PostHog(), {
   capture: captureMock,
   captureException: captureExceptionMock,
   get_distinct_id: getDistinctIdMock,
+  get_session_id: getSessionIdMock,
   group: groupMock,
   identify: identifyMock,
   init: initMock,
@@ -120,7 +134,7 @@ Object.defineProperty(globalThis, "__APP_COMMIT_SHA__", {
   value: "abc123",
 });
 
-void mock.module("posthog-js", () => ({
+void mock.module("posthog-js/dist/module.slim", () => ({
   ...posthogSdk,
   posthog: posthogMock,
 }));
@@ -138,6 +152,34 @@ const { sanitizeRouteErrorLifecycleEvent } =
 
 const BROWSER_RUNTIME = { type: "browser" } as const;
 
+const PAGE_ORIGIN = "https://app.example.test";
+
+const pageAt = (pathname: string) => ({
+  href: `${PAGE_ORIGIN}${pathname}`,
+  origin: PAGE_ORIGIN,
+  pathname,
+});
+
+// A call made while the SDK is ready.
+const contextAt = (pathname: string): CaptureContext => ({
+  page: pageAt(pathname),
+  time: { type: "live" },
+});
+
+// A call queued before the SDK loaded, replayed with the time it was made at.
+const replayedAt = (pathname: string, timestamp: number): CaptureContext => ({
+  page: pageAt(pathname),
+  time: { type: "replayed", timestamp: new Date(timestamp) },
+});
+
+const TEST_CONTEXT = contextAt("/chat");
+// What every capture made in `TEST_CONTEXT` carries from it.
+const CONTEXT_PROPERTIES = {
+  $current_url: `${PAGE_ORIGIN}/chat`,
+  $pathname: "/chat",
+};
+const CONTEXT_EXCEPTION_PROPERTIES = CONTEXT_PROPERTIES;
+
 describe("PostHog browser analytics adapter", () => {
   beforeEach(() => {
     distinctId = "anonymous";
@@ -147,6 +189,7 @@ describe("PostHog browser analytics adapter", () => {
     captureMock.mockClear();
     captureExceptionMock.mockClear();
     getDistinctIdMock.mockClear();
+    getSessionIdMock.mockReset();
     isIdentifiedMock.mockClear();
     identifyMock.mockClear();
     initMock.mockClear();
@@ -154,12 +197,13 @@ describe("PostHog browser analytics adapter", () => {
     resetMock.mockClear();
     groupMock.mockClear();
     captureMock.mockImplementation(
-      (_event: string, _properties?: unknown) => undefined,
+      (_event: string, _properties?: unknown, _options?: unknown) => undefined,
     );
     captureExceptionMock.mockImplementation(
       (_error: unknown, _properties?: Record<string, unknown>) => undefined,
     );
     getDistinctIdMock.mockImplementation(() => distinctId);
+    getSessionIdMock.mockImplementation(() => "");
     isIdentifiedMock.mockImplementation(() => identified);
     identifyMock.mockImplementation((id: string) => {
       if (!identified && id !== distinctId) {
@@ -187,7 +231,7 @@ describe("PostHog browser analytics adapter", () => {
       host: "https://posthog.test",
       key: "phc_test",
       routeTemplates: ["/chat/$threadId"],
-    });
+    }).at(TEST_CONTEXT);
     const diagnostic = {
       routeTemplate: "/chat/$threadId",
       phase: "boot",
@@ -197,7 +241,7 @@ describe("PostHog browser analytics adapter", () => {
     analytics.capturePageHangSuspected(diagnostic);
     expect(captureMock).toHaveBeenCalledWith(
       WEB_ANALYTICS_EVENTS.pageHangSuspected,
-      diagnostic,
+      { ...CONTEXT_PROPERTIES, ...diagnostic },
     );
     const result = initOptions?.before_send({
       event: WEB_ANALYTICS_EVENTS.pageHangSuspected,
@@ -275,7 +319,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const diagnostic = {
       duration: 1200,
       scripts: [
@@ -289,7 +333,7 @@ describe("PostHog browser analytics adapter", () => {
     analytics.captureLongAnimationFrame(diagnostic);
     expect(captureMock).toHaveBeenCalledWith(
       WEB_ANALYTICS_EVENTS.longAnimationFrame,
-      diagnostic,
+      { ...CONTEXT_PROPERTIES, ...diagnostic },
     );
     const event = {
       event: WEB_ANALYTICS_EVENTS.longAnimationFrame,
@@ -413,16 +457,93 @@ describe("PostHog browser analytics adapter", () => {
   test("initialises the shared SDK once across analytics values", () => {
     posthogMock.__loaded = true;
     try {
-      const { client } = createPostHogAnalytics({
+      const { analytics } = createPostHogAnalytics({
         host: "https://posthog.test",
         key: "phc_test",
+      }).at(TEST_CONTEXT);
+      analytics.captureFollowupShown({
+        count: 2,
+        source: "generated",
+        surface: "chat-thread",
       });
 
       expect(initMock).not.toHaveBeenCalled();
-      expect(client).toBe(posthogMock);
+      expect(captureMock).toHaveBeenCalledWith(
+        WEB_ANALYTICS_EVENTS.followupShown,
+        {
+          ...CONTEXT_PROPERTIES,
+          count: 2,
+          source: "generated",
+          surface: "chat-thread",
+        },
+      );
     } finally {
       posthogMock.__loaded = false;
     }
+  });
+
+  test("loads only the exception capture and web vitals extensions", () => {
+    createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" });
+
+    expect(
+      Object.keys(initOptions?.__extensionClasses ?? {}).toSorted(),
+    ).toEqual(["exceptionObserver", "exceptions", "webVitalsAutocapture"]);
+  });
+
+  test("sends an uncaught error raw and unowned, as the SDK's autocapture does", () => {
+    const loaded = createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    });
+    const error = new TypeError("Cannot read properties of undefined");
+
+    const { captureUncaughtError } = loaded.at(TEST_CONTEXT);
+    captureUncaughtError(error);
+    captureUncaughtError("Script error.");
+    captureUncaughtError(undefined);
+    captureUncaughtError(null);
+
+    // No declared owner: `before_send` keys it from first-party frames and
+    // still sees the message its noise filters match.
+    expect(captureExceptionMock.mock.calls).toEqual([
+      [error, CONTEXT_EXCEPTION_PROPERTIES],
+      ["Script error.", CONTEXT_EXCEPTION_PROPERTIES],
+    ]);
+  });
+
+  test("reports queue overflow as an allowlisted event", () => {
+    const loaded = createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    });
+
+    loaded.at(TEST_CONTEXT).captureQueueOverflow(3);
+
+    expect(captureMock).toHaveBeenCalledWith(
+      WEB_ANALYTICS_EVENTS.queueOverflow,
+      { ...CONTEXT_PROPERTIES, dropped: 3 },
+    );
+    expect(
+      initOptions?.before_send({
+        event: WEB_ANALYTICS_EVENTS.queueOverflow,
+        properties: { dropped: 3 },
+      }),
+    ).toEqual({
+      event: WEB_ANALYTICS_EVENTS.queueOverflow,
+      properties: { dropped: 3 },
+    });
+  });
+
+  test("reads the session id only when the SDK has one", () => {
+    const loaded = createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    });
+
+    getSessionIdMock.mockImplementation(() => "");
+    expect(loaded.readSessionId()).toBeUndefined();
+    getSessionIdMock.mockImplementation(() => "0190-session");
+    expect(loaded.readSessionId()).toBe("0190-session");
   });
 
   test("points UI links at the PostHog origin when ingesting via a proxy", () => {
@@ -470,15 +591,16 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(contextAt("/workspaces/ws_1"));
 
-    Object.defineProperty(globalThis, "location", {
-      configurable: true,
-      value: new URL("https://app.example.test/workspaces/ws_1"),
-    });
     // Records resolved pathname -> route template in the history the
     // scrubber maps through.
     analytics.capturePageViewed({ path: "/workspaces/$workspaceId" });
+    initOptions?.before_send({
+      event: WEB_ANALYTICS_EVENTS.pageViewed,
+      uuid: "pageview-1",
+      properties: { $pathname: "/workspaces/$workspaceId" },
+    });
 
     const sanitized = initOptions?.before_send({
       event: WEB_ANALYTICS_EVENTS.pageLeft,
@@ -486,6 +608,7 @@ describe("PostHog browser analytics adapter", () => {
         $current_url: "https://app.example.test/workspaces/ws_1#sh=sh1_sample",
         $pathname: "/workspaces/ws_1",
         $host: "app.example.test",
+        $prev_pageview_id: "pageview-1",
         $prev_pageview_pathname: "/workspaces/ws_1",
         $session_entry_url:
           "https://app.example.test/workspaces/ws_1#sh=sh1_sample",
@@ -503,6 +626,7 @@ describe("PostHog browser analytics adapter", () => {
       $current_url: "https://app.example.test/workspaces/$workspaceId",
       $pathname: "/workspaces/$workspaceId",
       $host: "app.example.test",
+      $prev_pageview_id: "pageview-1",
       $prev_pageview_pathname: "/workspaces/$workspaceId",
       $session_entry_url: "https://app.example.test/workspaces/$workspaceId",
       $session_entry_pathname: "/workspaces/$workspaceId",
@@ -1039,11 +1163,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
-    Object.defineProperty(globalThis, "location", {
-      configurable: true,
-      value: new URL("https://app.example.test/law/cze/cases/nss/a-1"),
-    });
+    }).at(contextAt("/law/cze/cases/nss/a-1"));
     analytics.capturePageViewed({ path: "/law/$country/cases/$court/$slug" });
 
     const exception = (url: string) =>
@@ -1075,7 +1195,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
 
     analytics.captureProvisionPlacementGaps({
       surface: "full-reader",
@@ -1087,6 +1207,7 @@ describe("PostHog browser analytics adapter", () => {
     expect(captureMock).toHaveBeenCalledWith(
       WEB_ANALYTICS_EVENTS.provisionPlacementGaps,
       {
+        ...CONTEXT_PROPERTIES,
         surface: "full-reader",
         kind: "expected",
         reason: "work-unresolved",
@@ -1100,7 +1221,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
 
     analytics.captureKeyActionTiming({
       action: "search-results",
@@ -1111,6 +1232,7 @@ describe("PostHog browser analytics adapter", () => {
     expect(captureMock).toHaveBeenCalledWith(
       WEB_ANALYTICS_EVENTS.keyActionTimed,
       {
+        ...CONTEXT_PROPERTIES,
         action: "search-results",
         durationBucketMs: 750,
         surface: "case-law",
@@ -1137,7 +1259,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     analytics.captureError(null, {
       fingerprintKey: "posthog:failure",
       scope: { type: "handler", handlerId: "posthog:failure" },
@@ -1155,7 +1277,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     analytics.captureError(
       new APIError({
         status: 0,
@@ -1171,6 +1293,7 @@ describe("PostHog browser analytics adapter", () => {
     expect(captureExceptionMock).not.toHaveBeenCalled();
     expect(captureMock).toHaveBeenCalledTimes(1);
     expect(captureMock).toHaveBeenLastCalledWith("client_transient", {
+      ...CONTEXT_PROPERTIES,
       query_owner: "desktop-presence:query",
       transport_kind: transportKind,
     });
@@ -1198,7 +1321,7 @@ describe("PostHog browser analytics adapter", () => {
       const { analytics } = createPostHogAnalytics({
         host: "https://posthog.test",
         key: "phc_test",
-      });
+      }).at(TEST_CONTEXT);
       analytics.captureError(new TypeError(message), {
         fingerprintKey: "auth.role:query",
         scope: { type: "handler", handlerId: "auth.role" },
@@ -1206,6 +1329,7 @@ describe("PostHog browser analytics adapter", () => {
 
       expect(captureExceptionMock).not.toHaveBeenCalled();
       expect(captureMock).toHaveBeenLastCalledWith("client_transient", {
+        ...CONTEXT_PROPERTIES,
         query_owner: "auth.role:query",
         transport_kind: "network",
       });
@@ -1233,7 +1357,7 @@ describe("PostHog browser analytics adapter", () => {
       const { analytics } = createPostHogAnalytics({
         host: "https://posthog.test",
         key: "phc_test",
-      });
+      }).at(TEST_CONTEXT);
       analytics.captureError(
         new WrappedFeatureFailure({ message: "Feature request failed", cause }),
         {
@@ -1244,6 +1368,7 @@ describe("PostHog browser analytics adapter", () => {
 
       expect(captureExceptionMock).not.toHaveBeenCalled();
       expect(captureMock).toHaveBeenLastCalledWith("client_transient", {
+        ...CONTEXT_PROPERTIES,
         query_owner: "feature:query",
         transport_kind: transportKind,
       });
@@ -1263,7 +1388,7 @@ describe("PostHog browser analytics adapter", () => {
       const { analytics } = createPostHogAnalytics({
         host: "https://posthog.test",
         key: "phc_test",
-      });
+      }).at(TEST_CONTEXT);
       analytics.captureError(
         new WrappedFeatureFailure({ message: "Feature request failed", cause }),
         {
@@ -1280,7 +1405,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     analytics.captureError(
       new DOMException("signal timed out", "TimeoutError"),
       {
@@ -1291,6 +1416,7 @@ describe("PostHog browser analytics adapter", () => {
 
     expect(captureExceptionMock).not.toHaveBeenCalled();
     expect(captureMock).toHaveBeenLastCalledWith("client_transient", {
+      ...CONTEXT_PROPERTIES,
       query_owner: "auth.role:query",
       transport_kind: "timeout",
     });
@@ -1308,7 +1434,7 @@ describe("PostHog browser analytics adapter", () => {
       const { analytics } = createPostHogAnalytics({
         host: "https://posthog.test",
         key: "phc_test",
-      });
+      }).at(TEST_CONTEXT);
       analytics.captureError(error, {
         fingerprintKey: "reportUserVisibleError:failure",
         scope: { type: "request", method: "GET", routeTemplate: "/law" },
@@ -1321,6 +1447,7 @@ describe("PostHog browser analytics adapter", () => {
 
       expect(captureExceptionMock).not.toHaveBeenCalled();
       expect(captureMock).toHaveBeenLastCalledWith("client_transient", {
+        ...CONTEXT_PROPERTIES,
         query_owner: "reportUserVisibleError:failure",
         transport_kind: transportKind,
       });
@@ -1338,7 +1465,7 @@ describe("PostHog browser analytics adapter", () => {
       const { analytics } = createPostHogAnalytics({
         host: "https://posthog.test",
         key: "phc_test",
-      });
+      }).at(TEST_CONTEXT);
       const refusal = {
         code,
         message: "Refused",
@@ -1370,7 +1497,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     analytics.captureError(
       toAuthClientError({
         code: "FAILED_TO_CREATE_SESSION",
@@ -1394,7 +1521,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     analytics.captureError(new TypeError(message), {
       fingerprintKey: "posthog:type-error",
       scope: { type: "handler", handlerId: "posthog:type-error" },
@@ -1411,7 +1538,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     analytics.captureError(new DOMException("Cancelled", "AbortError"), {
       fingerprintKey: "posthog:abort-error",
       scope: { type: "handler", handlerId: "posthog:abort-error" },
@@ -1424,7 +1551,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const error = new TypeError("Privileged document name and server payload");
     error.stack = [
       `TypeError: ${error.message}`,
@@ -1452,7 +1579,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const error = new TypeError("Privileged document name");
     error.stack = [
       `TypeError: ${error.message}`,
@@ -1479,7 +1606,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const error = new TypeError("Privileged document name");
     error.stack = [
       `TypeError: ${error.message}`,
@@ -1794,7 +1921,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const injectedFrame =
       "clientName@https://stella.test/assets/private.js:20:5";
     const actualFrame =
@@ -1818,7 +1945,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const injectedFrame =
       "clientName@https://stella.test/assets/private.js:20:5";
     const actualFrame =
@@ -1846,7 +1973,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const injectedFrame =
       "clientName@https://stella.test/assets/private.js:20:5";
     const error = new Error(`Public summary\n${injectedFrame}`);
@@ -1869,7 +1996,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const injectedFrame =
       "clientName@https://stella.test/assets/private.js:20:5";
     const actualFrame =
@@ -1895,7 +2022,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const injectedFrame =
       "clientName@https://stella.test/assets/private.js:20:5";
     const actualFrame =
@@ -1920,7 +2047,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const error = new Error("Privileged message");
     error.name = "";
     error.stack = [
@@ -1944,7 +2071,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const first = new Error("Privileged first");
     const second = new Error("Privileged second", { cause: first });
     first.cause = second;
@@ -2010,7 +2137,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const original = new RangeError("Privileged original message");
     const wrapper = new Error("Privileged wrapper message", {
       cause: original,
@@ -2042,7 +2169,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const boundaryError = new Error("Privileged message");
     Object.assign(boundaryError, { area: "pdf-viewer" });
     analytics.captureError(boundaryError, {
@@ -2050,6 +2177,7 @@ describe("PostHog browser analytics adapter", () => {
       scope: { type: "handler", handlerId: "posthog:boundaryError" },
     });
     expect(captureExceptionMock.mock.calls.at(-1)?.[1]).toEqual({
+      ...CONTEXT_EXCEPTION_PROPERTIES,
       area: "pdf-viewer",
       exception_scope: expect.stringMatching(/^scope:[0-9a-f]+$/u),
       exception_key: "posthog:boundaryError",
@@ -2064,6 +2192,7 @@ describe("PostHog browser analytics adapter", () => {
       scope: { type: "handler", handlerId: "posthog:freeFormError" },
     });
     expect(captureExceptionMock.mock.calls.at(-1)?.[1]).toEqual({
+      ...CONTEXT_EXCEPTION_PROPERTIES,
       exception_scope: expect.stringMatching(/^scope:[0-9a-f]+$/u),
       exception_key: "posthog:freeFormError",
       exception_error_types: ["Error"],
@@ -2075,7 +2204,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     class MetadataError extends Error {
       override readonly name = "MetadataError";
       static readonly stellaExceptionFingerprintFields = new Proxy(["reason"], {
@@ -2272,7 +2401,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     analytics.captureError(new TypeError("Privileged document name"), {
       fingerprintKey: "posthog:TypeError",
       scope: { type: "handler", handlerId: "posthog:TypeError" },
@@ -2283,6 +2412,7 @@ describe("PostHog browser analytics adapter", () => {
     });
 
     expect(captureExceptionMock.mock.calls.at(-1)?.[1]).toEqual({
+      ...CONTEXT_EXCEPTION_PROPERTIES,
       error_reference: "ERR-DEAD-BEEF-1234",
       exception_scope: expect.stringMatching(/^scope:[0-9a-f]+$/u),
       exception_key: "posthog:TypeError",
@@ -2295,7 +2425,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     await analytics.captureRouteErrorLifecycle({
       errorFingerprint: "ERRFP-1234ABCD",
       incidentReference: "ERR-DEAD-BEEF-1234",
@@ -2308,6 +2438,7 @@ describe("PostHog browser analytics adapter", () => {
     expect(captureMock).toHaveBeenCalledWith(
       WEB_ANALYTICS_EVENTS.routeErrorRecovery,
       {
+        ...CONTEXT_PROPERTIES,
         error_reference: "ERR-DEAD-BEEF-1234",
         error_fingerprint: "ERRFP-1234ABCD",
         incident_reference: "ERR-DEAD-BEEF-1234",
@@ -2586,13 +2717,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
-    Object.defineProperty(globalThis, "location", {
-      configurable: true,
-      value: new URL(
-        "https://app.example.test/workspaces/private-matter-018f9f0e",
-      ),
-    });
+    }).at(contextAt("/workspaces/private-matter-018f9f0e"));
     analytics.capturePageViewed({ path: "/workspaces/$workspaceId" });
 
     const sanitized = initOptions?.before_send({
@@ -2636,20 +2761,16 @@ describe("PostHog browser analytics adapter", () => {
   // Vitals can flush after the next navigation resolves, so attribution
   // must follow the metric's originating URL, not the latest route.
   test("web vitals flushed after a navigation keep their originating route", () => {
-    const { analytics } = createPostHogAnalytics({
+    const loaded = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
     });
-    Object.defineProperty(globalThis, "location", {
-      configurable: true,
-      value: new URL("https://app.example.test/workspaces/private-matter-a"),
-    });
-    analytics.capturePageViewed({ path: "/workspaces/$workspaceId" });
-    Object.defineProperty(globalThis, "location", {
-      configurable: true,
-      value: new URL("https://app.example.test/contacts"),
-    });
-    analytics.capturePageViewed({ path: "/contacts" });
+    loaded
+      .at(contextAt("/workspaces/private-matter-a"))
+      .analytics.capturePageViewed({ path: "/workspaces/$workspaceId" });
+    loaded
+      .at(contextAt("/contacts"))
+      .analytics.capturePageViewed({ path: "/contacts" });
 
     // Measured on the workspace route, delivered while /contacts is
     // current: the label must stay the workspace template.
@@ -2715,12 +2836,8 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
 
-    Object.defineProperty(globalThis, "location", {
-      configurable: true,
-      value: new URL("https://app.example.test"),
-    });
     analytics.capturePageViewed({
       path: "/workspaces/$workspaceId",
     });
@@ -2735,9 +2852,164 @@ describe("PostHog browser analytics adapter", () => {
     });
   });
 
+  test("page views replayed after a navigation keep their own path, template and time; later calls leave the time to the SDK", async () => {
+    let current = {
+      page: pageAt("/workspaces/ws_a"),
+      timestamp: new Date(1000),
+    };
+    const sdkModule = Promise.withResolvers<() => LoadedAnalytics>();
+    const deferred = createDeferredAnalytics({
+      loadSdk: async () => sdkModule.promise,
+      fallback: {
+        at: () => ({
+          analytics: noopAnalytics,
+          captureUncaughtError: () => undefined,
+          captureQueueOverflow: () => undefined,
+        }),
+        readSessionId: () => undefined,
+      },
+      errorEvents: Object.assign(new EventTarget(), {
+        reportError: () => undefined,
+      }),
+      readSnapshot: () => current,
+    });
+
+    deferred.analytics.capturePageViewed({ path: "/workspaces/$workspaceId" });
+    current = { page: pageAt("/law/cz"), timestamp: new Date(2000) };
+    deferred.analytics.capturePageViewed({ path: "/law/$country" });
+    current = { page: pageAt("/settings"), timestamp: new Date(9000) };
+    deferred.start();
+    sdkModule.resolve(() =>
+      createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" }),
+    );
+    for (let turn = 0; turn < 5; turn += 1) {
+      await Promise.resolve();
+    }
+    deferred.analytics.capturePageViewed({ path: "/settings" });
+    deferred.dispose();
+
+    expect(captureMock.mock.calls).toEqual([
+      [
+        WEB_ANALYTICS_EVENTS.pageViewed,
+        {
+          $current_url: `${PAGE_ORIGIN}/workspaces/$workspaceId`,
+          $pathname: "/workspaces/$workspaceId",
+          path: "/workspaces/$workspaceId",
+        },
+        { timestamp: new Date(1000) },
+      ],
+      [
+        WEB_ANALYTICS_EVENTS.pageViewed,
+        {
+          $current_url: `${PAGE_ORIGIN}/law/$country`,
+          $pathname: "/law/$country",
+          path: "/law/$country",
+        },
+        { timestamp: new Date(2000) },
+      ],
+      [
+        WEB_ANALYTICS_EVENTS.pageViewed,
+        {
+          $current_url: `${PAGE_ORIGIN}/settings`,
+          $pathname: "/settings",
+          path: "/settings",
+        },
+      ],
+    ]);
+
+    // The SDK names the previous page view by id, and by the pathname that
+    // was live when it replayed A: /settings, not A's own.
+    initOptions?.before_send({
+      event: WEB_ANALYTICS_EVENTS.pageViewed,
+      uuid: "pageview-a",
+      properties: { $pathname: "/workspaces/$workspaceId" },
+    });
+    const pageViewB = initOptions?.before_send({
+      event: WEB_ANALYTICS_EVENTS.pageViewed,
+      uuid: "pageview-b",
+      properties: {
+        $pathname: "/law/$country",
+        $prev_pageview_id: "pageview-a",
+        $prev_pageview_pathname: "/settings",
+      },
+    });
+    expect(pageViewB?.properties?.["$prev_pageview_pathname"]).toBe(
+      "/workspaces/$workspaceId",
+    );
+
+    // Each resolved path maps to the template of the page view made on it.
+    const leaving = (pathname: string) =>
+      initOptions?.before_send({
+        event: WEB_ANALYTICS_EVENTS.pageLeft,
+        properties: { $current_url: `${PAGE_ORIGIN}${pathname}` },
+      })?.properties?.["$pathname"];
+    expect(leaving("/workspaces/ws_a")).toBe("/workspaces/$workspaceId");
+    expect(leaving("/law/cz")).toBe("/law/$country");
+  });
+
+  test("a replayed exception keeps the time it was captured at; a live one keeps the SDK's", () => {
+    const loaded = createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    });
+    const sentAt = (captureContext: CaptureContext) => {
+      loaded
+        .at(captureContext)
+        .analytics.captureError(new TypeError("captured"), {
+          fingerprintKey: "capture-time:test",
+          scope: { type: "handler", handlerId: "capture-time:test" },
+        });
+      const properties = captureExceptionMock.mock.calls.at(-1)?.[1];
+      return initOptions?.before_send({
+        event: WEB_ANALYTICS_EVENTS.exception,
+        timestamp: new Date(9000),
+        properties: {
+          ...properties,
+          $exception_list: [{ type: "TypeError", value: "captured" }],
+        },
+      });
+    };
+
+    const replayed = sentAt(replayedAt("/chat", 1234));
+    expect(replayed?.timestamp).toEqual(new Date(1234));
+    expect(replayed?.properties).not.toHaveProperty("captured_at");
+
+    const live = sentAt(contextAt("/chat"));
+    expect(captureExceptionMock.mock.calls.at(-1)?.[1]).not.toHaveProperty(
+      "captured_at",
+    );
+    expect(live?.timestamp).toEqual(new Date(9000));
+  });
+
+  test("only a replayed capture passes an explicit timestamp to the SDK", () => {
+    const loaded = createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    });
+    const shown = {
+      count: 1,
+      source: "generated",
+      surface: "chat-thread",
+    } as const;
+
+    loaded.at(contextAt("/chat")).analytics.captureFollowupShown(shown);
+    loaded.at(replayedAt("/chat", 1234)).analytics.captureFollowupShown(shown);
+
+    expect(captureMock.mock.calls).toEqual([
+      [WEB_ANALYTICS_EVENTS.followupShown, { ...CONTEXT_PROPERTIES, ...shown }],
+      [
+        WEB_ANALYTICS_EVENTS.followupShown,
+        { ...CONTEXT_PROPERTIES, ...shown },
+        { timestamp: new Date(1234) },
+      ],
+    ]);
+  });
+
   const newAdapter = () =>
-    createPostHogAnalytics({ host: "https://posthog.test", key: "phc_test" })
-      .analytics;
+    createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    }).at(TEST_CONTEXT).analytics;
 
   // A new page load: persistence is off, so it starts anonymous.
   const pageLoad = (anonymousId: string) => {
@@ -3076,7 +3348,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     analytics.captureError(
       new APIError({
         code: "usage_limit_exceeded",
@@ -3090,6 +3362,7 @@ describe("PostHog browser analytics adapter", () => {
     );
 
     expect(captureExceptionMock.mock.calls.at(-1)?.[1]).toEqual({
+      ...CONTEXT_EXCEPTION_PROPERTIES,
       error_code: "usage_limit_exceeded",
       error_status: 402,
       exception_scope: expect.stringMatching(/^scope:[0-9a-f]+$/u),
@@ -3103,7 +3376,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     analytics.captureError(
       new ClientTelemetryError({
         area: "pdf-viewer",
@@ -3121,6 +3394,7 @@ describe("PostHog browser analytics adapter", () => {
     );
 
     expect(captureExceptionMock.mock.calls.at(-1)?.[1]).toEqual({
+      ...CONTEXT_EXCEPTION_PROPERTIES,
       area: "pdf-viewer",
       exception_scope: expect.stringMatching(/^scope:[0-9a-f]+$/u),
       exception_key: "posthog:ClientTelemetryError",
@@ -3136,7 +3410,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const error = new TypeError("Private text");
     analytics.captureError(error, {
       fingerprintKey: "scopeTest:request",
@@ -3177,7 +3451,7 @@ describe("PostHog browser analytics adapter", () => {
     const { analytics } = createPostHogAnalytics({
       host: "https://posthog.test",
       key: "phc_test",
-    });
+    }).at(TEST_CONTEXT);
     const manualIdentities = [];
     const sdkIdentities = [];
     for (const cause of [

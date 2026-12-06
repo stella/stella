@@ -4,6 +4,7 @@ import path from "node:path";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { API_TEST_TIMEOUT_MS } from "../src/tests/test-timeouts";
+import { API_TEST_PRELOADS } from "./test-preloads";
 
 let timingSequence = 0;
 
@@ -37,9 +38,9 @@ export const buildApiTestCommand = ({
     `--timings=${timingPath}`,
     "--update-timings",
     "--preload",
-    path.join(import.meta.dirname, "../src/tests/publisher-gate-preload.ts"),
+    path.join(import.meta.dirname, "..", API_TEST_PRELOADS.publisherGate),
     "--preload",
-    path.join(import.meta.dirname, "../src/tests/fetch-global-guard.ts"),
+    path.join(import.meta.dirname, "..", API_TEST_PRELOADS.fetchGlobalGuard),
     ...testArguments,
     ...testFiles,
   ];

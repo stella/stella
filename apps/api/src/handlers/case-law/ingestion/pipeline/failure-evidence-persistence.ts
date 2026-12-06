@@ -46,6 +46,8 @@ import {
   lockFailureEvidenceRetryRecord,
   MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS,
   newestFailureEvidence,
+  type RecordFailureEvidenceAuditEvent,
+  withFailureEvidenceRetryAudit,
   writeFailureEvidenceRetryRecordTx,
 } from "../failure-evidence-retry-record";
 
@@ -281,15 +283,14 @@ type PlanFailureEvidenceObservationOptions = {
 
 const refusalOfObservation = ({
   row,
-  record,
   prior,
-}: Omit<PlanFailureEvidenceObservationOptions, "withdrawn">) => {
+}: Pick<PlanFailureEvidenceObservationOptions, "row" | "prior">) => {
   const rule = row.refusedTextRule ?? null;
   if (rule === null) {
     return { refusedTextRule: null, refusedTextRuleVersion: null };
   }
   const earlierVersion =
-    record.payloadHash === row.payloadHash && prior?.refusedTextRule === rule
+    prior?.payloadHash === row.payloadHash && prior.refusedTextRule === rule
       ? prior.refusedTextRuleVersion
       : null;
   return {
@@ -298,6 +299,49 @@ const refusalOfObservation = ({
       row.refusedTextRuleVersion ?? 0,
       earlierVersion ?? 0,
     ),
+  };
+};
+
+const activeFailureEvidence = ({
+  record,
+  prior,
+}: Pick<PlanFailureEvidenceObservationOptions, "record" | "prior">) =>
+  prior?.observationOrder === record.observationOrder &&
+  prior.payloadHash === record.payloadHash &&
+  prior.retryHoldReason !== EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED
+    ? prior
+    : undefined;
+
+const inheritFailureEvidenceRetry = ({
+  row,
+  prior,
+}: Pick<PlanFailureEvidenceObservationOptions, "row" | "prior">) => {
+  const previousRule = prior?.refusedTextRule ?? null;
+  const currentRule = row.refusedTextRule ?? null;
+  const changedRefusal =
+    prior?.retryHoldReason === EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL &&
+    (prior.retryClass !== row.retryClass || previousRule !== currentRule);
+  const differentNamedRule =
+    previousRule !== currentRule &&
+    previousRule !== null &&
+    currentRule !== null;
+  // The replacement can use the remaining ladder, but a hold on earlier bytes
+  // is not evidence against it. Only a permitted reset clears the counters.
+  const changedHeldPayload =
+    prior !== undefined &&
+    prior.retryHoldReason !== null &&
+    prior.retryHoldReason !== EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED &&
+    prior.payloadHash !== row.payloadHash;
+  const schedule = changedRefusal || changedHeldPayload ? undefined : prior;
+  return {
+    retryState: schedule?.retryState ?? EVIDENCE_RETRY_STATE.PENDING,
+    retryHoldReason: schedule?.retryHoldReason ?? null,
+    retryAt: schedule?.retryAt ?? null,
+    retryRuleVersion: differentNamedRule
+      ? null
+      : (prior?.retryRuleVersion ?? null),
+    retryAttempts: prior?.retryAttempts ?? 0,
+    retryReadmissions: prior?.retryReadmissions ?? 0,
   };
 };
 
@@ -312,14 +356,18 @@ const planFailureEvidenceObservation = ({
   const exhausted =
     record.totalAttempts >= MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS ||
     (record.holdReason === "exhausted" && !reset);
-  const previous = reset ? undefined : prior;
-  let hold = previous?.retryHoldReason ?? null;
+  const active = activeFailureEvidence({ record, prior });
+  const inherited = inheritFailureEvidenceRetry({
+    row,
+    prior: reset ? undefined : active,
+  });
+  let hold = inherited.retryHoldReason;
   if (withdrawn) {
     hold = EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED;
   } else if (exhausted) {
     hold = EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED;
   }
-  let retryState = previous?.retryState ?? EVIDENCE_RETRY_STATE.PENDING;
+  let retryState = inherited.retryState;
   if (hold !== null) {
     retryState = EVIDENCE_RETRY_STATE.HELD;
   } else if (retryState === EVIDENCE_RETRY_STATE.RESERVED) {
@@ -335,15 +383,15 @@ const planFailureEvidenceObservation = ({
     observationOrder: row.observationOrder,
     observedAt: row.observedAt,
     identityKind: row.identityKind,
-    ...refusalOfObservation({ row, record, prior }),
+    ...refusalOfObservation({ row, prior: active }),
     retryClass: row.retryClass,
     retryState,
     retryHoldReason: hold,
-    retryAt: hold === null ? (previous?.retryAt ?? null) : null,
+    retryAt: hold === null ? inherited.retryAt : null,
     retryClaimOrder: null,
-    retryRuleVersion: previous?.retryRuleVersion ?? null,
-    retryAttempts: previous?.retryAttempts ?? 0,
-    retryReadmissions: previous?.retryReadmissions ?? 0,
+    retryRuleVersion: inherited.retryRuleVersion,
+    retryAttempts: inherited.retryAttempts,
+    retryReadmissions: inherited.retryReadmissions,
     legacyRefusalCheckedAt: row.observedAt,
   };
   const budget = {
@@ -352,7 +400,7 @@ const planFailureEvidenceObservation = ({
         ? record.observationOrder
         : row.observationOrder,
     payloadHash: withdrawn ? null : row.payloadHash,
-    payloadResets: record.payloadResets + Number(reset),
+    payloadResets: record.payloadResets + (reset ? 1 : 0),
     holdReason: recordHold,
   };
   return { observation, budget };
@@ -362,6 +410,7 @@ const planFailureEvidenceObservation = ({
 const writeFailureEvidenceTx = async (
   tx: Transaction,
   row: FailureEvidenceRow,
+  recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent,
 ): Promise<void> => {
   const evidence = caseLawIngestionFailureEvidence;
   const withdrawn =
@@ -385,7 +434,11 @@ const writeFailureEvidenceTx = async (
       .onConflictDoNothing();
     return;
   }
-  const record = await lockFailureEvidenceRetryRecord(tx, row);
+  const record = await lockFailureEvidenceRetryRecord(
+    tx,
+    row,
+    recordFailureEvidenceAuditEvent,
+  );
   // The reserve path locks the record first, then its evidence tuple.
   if (withdrawn && typeof row.sourceDocumentId === "string") {
     await clearIngestionFailureEvidenceTx(tx, {
@@ -397,20 +450,36 @@ const writeFailureEvidenceTx = async (
     return;
   }
   const prior = await newestFailureEvidence(tx, row);
+  // The record lock serializes inserts for the tuple. An already-retained
+  // tuple needs no INSERT, even when its observation watermark advances.
+  const [retained] = await tx
+    .select({ payloadHash: evidence.payloadHash })
+    .from(evidence)
+    .where(
+      and(
+        eq(evidence.sourceId, row.sourceId),
+        eq(evidence.recordIdentity, row.recordIdentity),
+        eq(evidence.payloadHash, row.payloadHash),
+        eq(evidence.errorType, row.errorType),
+      ),
+    )
+    .limit(1);
   if (
     !withdrawn &&
     (record.observationOrder > row.observationOrder ||
       (prior !== undefined && prior.observationOrder >= row.observationOrder))
   ) {
-    await tx
-      .insert(evidence)
-      .values({
-        ...row,
-        retryState: EVIDENCE_RETRY_STATE.HELD,
-        retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
-        legacyRefusalCheckedAt: row.observedAt,
-      })
-      .onConflictDoNothing();
+    if (retained === undefined) {
+      await tx
+        .insert(evidence)
+        .values({
+          ...row,
+          retryState: EVIDENCE_RETRY_STATE.HELD,
+          retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
+          legacyRefusalCheckedAt: row.observedAt,
+        })
+        .onConflictDoNothing();
+    }
     return;
   }
   const { observation, budget } = planFailureEvidenceObservation({
@@ -419,11 +488,18 @@ const writeFailureEvidenceTx = async (
     prior,
     withdrawn,
   });
-  await writeFailureEvidenceRetryRecordTx(tx, row, budget);
-  await tx
-    .insert(evidence)
-    .values({ ...row, ...observation })
-    .onConflictDoNothing();
+  await writeFailureEvidenceRetryRecordTx(
+    tx,
+    row,
+    budget,
+    recordFailureEvidenceAuditEvent,
+  );
+  if (retained === undefined) {
+    await tx
+      .insert(evidence)
+      .values({ ...row, ...observation })
+      .onConflictDoNothing();
+  }
   await transitionRetainedEvidenceObservation({
     tx,
     evidence,
@@ -521,18 +597,27 @@ export const writeIngestionFailureRowsTx = async (
   // Erasure takes the same source and digest order before deleting its input.
   const orderedEvidence = protectedRows
     .map((row) => ({ row, recordKey: sha256Hex(row.recordIdentity) }))
-    .toSorted(
-      (left, right) =>
+    .toSorted((left, right) => {
+      const recordOrder =
         compareCodeUnit(left.row.sourceId, right.row.sourceId) ||
-        compareCodeUnit(left.recordKey, right.recordKey) ||
-        (left.row.observationOrder < right.row.observationOrder
-          ? -1
-          : Number(left.row.observationOrder > right.row.observationOrder)),
-    );
-  for (const { row } of orderedEvidence) {
-    // db-await-in-loop: persist observations in stable record lock order
-    await writeFailureEvidenceTx(tx, row);
-  }
+        compareCodeUnit(left.recordKey, right.recordKey);
+      if (
+        recordOrder !== 0 ||
+        left.row.observationOrder === right.row.observationOrder
+      ) {
+        return recordOrder;
+      }
+      return left.row.observationOrder < right.row.observationOrder ? -1 : 1;
+    });
+  await withFailureEvidenceRetryAudit(
+    tx,
+    async (recordFailureEvidenceAuditEvent) => {
+      for (const { row } of orderedEvidence) {
+        // db-await-in-loop: persist observations in stable record lock order
+        await writeFailureEvidenceTx(tx, row, recordFailureEvidenceAuditEvent);
+      }
+    },
+  );
   return Result.ok(
     evidenceRows.length === failures.length
       ? { type: "written" }

@@ -702,9 +702,11 @@ describe("policy coverage", () => {
     "library_usage_events",
     "template_deletion_cleanup_requests",
   ]);
-  // History tables written only by a SECURITY DEFINER trigger: the app role
-  // reads them and has no write policy at all.
-  const SELECT_ONLY = new Set(["agent_skill_revisions"]);
+  // History tables whose writes belong to a privileged operation.
+  const SELECT_ONLY = new Set([
+    "agent_skill_revisions",
+    "folio_collab_room_records",
+  ]);
   const GLOBAL_CASE_LAW_TABLES = [
     "case_law_citations",
     "case_law_court_weights",
@@ -914,10 +916,20 @@ describe("policy coverage", () => {
     for (const table of wsTables) {
       const tablePolicies = policies.filter((p) => p.table_name === table);
       const cmds = new Set(tablePolicies.map((p) => p.command));
-      expect(cmds).toContain("a"); // INSERT
-      if (INSERT_ONLY.has(table)) {
+      if (SELECT_ONLY.has(table)) {
+        // A restrictive policy only narrows access, so the permissive set
+        // alone decides which commands the application role may run.
+        expect(
+          new Set(
+            tablePolicies
+              .filter((policy) => policy.permissive)
+              .map((policy) => policy.command),
+          ),
+        ).toEqual(new Set(["r"]));
+      } else if (INSERT_ONLY.has(table)) {
         expect(cmds).toEqual(new Set(["a"]));
       } else {
+        expect(cmds).toContain("a"); // INSERT
         expect(cmds).toContain("r"); // SELECT
         if (!APPEND_ONLY.has(table)) {
           expect(cmds).toContain("w"); // UPDATE
@@ -1187,7 +1199,15 @@ describe("policy coverage", () => {
       const tablePolicies = policies.filter((p) => p.table_name === table);
       const cmds = new Set(tablePolicies.map((p) => p.command));
       if (SELECT_ONLY.has(table)) {
-        expect(cmds).toEqual(new Set(["r"]));
+        // A restrictive policy only narrows access, so the permissive set
+        // alone decides which commands the application role may run.
+        expect(
+          new Set(
+            tablePolicies
+              .filter((policy) => policy.permissive)
+              .map((policy) => policy.command),
+          ),
+        ).toEqual(new Set(["r"]));
       } else if (INSERT_ONLY.has(table)) {
         expect(cmds).toEqual(new Set(["a"]));
       } else {

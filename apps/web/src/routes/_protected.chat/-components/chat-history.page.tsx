@@ -15,6 +15,11 @@ import {
   CHAT_THREAD_PIN_STATE,
   CHAT_THREAD_READ_STATE,
 } from "@stll/api-contract/chat";
+import {
+  canLeaveThread,
+  readerAccessOf,
+  splitSharedWithMe,
+} from "@stll/api-contract/chat-thread-seat";
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Temporal } from "@stll/time";
 import {
@@ -98,11 +103,6 @@ import {
   THREAD_SHARE_ENTRY,
   threadShareEntry,
 } from "@/features/chat/thread-shares/thread-share-dialog.logic";
-import {
-  canLeaveThread,
-  readerAccessOf,
-  splitSharedWithMe,
-} from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useContinueInOwnChat } from "@/features/chat/thread-shares/use-continue-in-own-chat";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";

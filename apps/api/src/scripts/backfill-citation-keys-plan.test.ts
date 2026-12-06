@@ -32,7 +32,7 @@ describe("decisionKeysToWrite", () => {
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: "CZE",
       });
-      expect(decisionKeysToWrite(unkeyed(caseNumber), "missing")).toEqual({
+      expect(decisionKeysToWrite(unkeyed(caseNumber))).toEqual({
         citationKey: written.citationKey,
         docketFamilyKey: written.docketFamilyKey,
       });
@@ -43,8 +43,7 @@ describe("decisionKeysToWrite", () => {
     const family = docketFamilyKeyOf("4 As 50/2012", "CZE");
     expect(family).not.toBeNull();
     expect(
-      decisionKeysToWrite(unkeyed("4 As 50/2012 - 33"), "missing")
-        .docketFamilyKey,
+      decisionKeysToWrite(unkeyed("4 As 50/2012 - 33")).docketFamilyKey,
     ).toBe(family);
   });
 
@@ -53,26 +52,21 @@ describe("decisionKeysToWrite", () => {
       ...unkeyed("6 Ads 21/2026"),
       storedCitationKey: "stored-key",
     };
-    expect(decisionKeysToWrite(row, "missing")).toEqual({
+    expect(decisionKeysToWrite(row)).toEqual({
       citationKey: "stored-key",
       docketFamilyKey: docketFamilyKeyOf("6 Ads 21/2026", "CZE"),
     });
   });
 
-  test("a recanonicalization rewrites both keys from the docket", () => {
+  test("the refill preserves both existing keys for reconciliation", () => {
     const row = {
       ...unkeyed("6 Ads 21/2026"),
       storedCitationKey: "old-key",
       storedDocketFamilyKey: "old-family",
     };
-    const written = decisionDocketColumns({
-      caseNumber: "6 Ads 21/2026",
-      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-      country: "CZE",
-    });
-    expect(decisionKeysToWrite(row, "stale")).toEqual({
-      citationKey: written.citationKey,
-      docketFamilyKey: written.docketFamilyKey,
+    expect(decisionKeysToWrite(row)).toEqual({
+      citationKey: "old-key",
+      docketFamilyKey: "old-family",
     });
   });
 
@@ -83,7 +77,6 @@ describe("decisionKeysToWrite", () => {
           "123/2026 Sb. NSS",
           DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
         ),
-        "missing",
       ).docketFamilyKey,
     ).toBeNull();
   });

@@ -22,7 +22,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/batch-types";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { planDecisionOrdering } from "@/api/handlers/case-law/ingestion/pipeline/decision-ordering";
-import { CASE_LAW_CORPUS_DEPENDENCIES } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { caseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
   captureFailureEvidence,
@@ -166,6 +166,8 @@ const RETRY_FAILURE = {
   [PROCESS_DECISION_RETRY_REASON.FALLBACK_IDENTITY]:
     CASE_LAW_BATCH_FAILURE.FALLBACK_IDENTITY,
   [PROCESS_DECISION_RETRY_REASON.CONTENTION]: CASE_LAW_BATCH_FAILURE.CONTENTION,
+  [PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH]:
+    CASE_LAW_BATCH_FAILURE.CONTENTION,
   [PROCESS_DECISION_RETRY_REASON.CORPUS_WRITE]:
     CASE_LAW_BATCH_FAILURE.PACK_WRITE,
   [PROCESS_DECISION_RETRY_REASON.SOURCE_RAW_WRITE]:
@@ -249,6 +251,7 @@ const settleDecision = (
           tally.corpusWriteFailures++;
           break;
         case PROCESS_DECISION_RETRY_REASON.CONTENTION:
+        case PROCESS_DECISION_RETRY_REASON.NEWER_RULE_EPOCH:
         case PROCESS_DECISION_RETRY_REASON.FALLBACK_IDENTITY:
           break;
         default:
@@ -1047,7 +1050,7 @@ export const applyCaseLawIngestionBatch = async ({
   scopedDb,
   signal,
   refresh,
-  corpus = CASE_LAW_CORPUS_DEPENDENCIES,
+  corpus = caseLawCorpusDependencies(),
 }: ApplyCaseLawIngestionBatchOptions): Promise<
   Result<CaseLawBatchReceipt, CaseLawBatchApplyError>
 > => {

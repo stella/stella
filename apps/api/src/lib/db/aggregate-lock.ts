@@ -29,7 +29,7 @@ import * as v from "valibot";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { compareCodeUnit } from "@stll/collation";
 import { declareFingerprintFields } from "@stll/errors";
-import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
+import { DECISION_IDENTIFIER_STORED_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
 
 import { member, organization } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
@@ -49,6 +49,7 @@ import {
   billingArrangements,
   billingCodes,
   caseLawDecisionIdentifiers,
+  caseLawReconciliationWalks,
   caseLawReplayBatches,
   caseLawSources,
   chatThreads,
@@ -3154,6 +3155,20 @@ export const lockLegislationVersionRows = async (
     .for("update");
 };
 
+/**
+ * Fence replay's shared source/day ledgers after the generation checkpoint
+ * and before any reservation row, decision lock, or allowance read.
+ */
+export const lockCaseLawReplayDailyBudget = async (
+  tx: ExecuteTransaction,
+  { sourceId, utcDay }: { sourceId: SafeId<"caseLawSource">; utcDay: string },
+): Promise<void> => {
+  const identity = `case-law-replay-daily-budget:${sourceId}:${utcDay}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${identity}, 0))`,
+  );
+};
+
 /** Acquire one replay reservation after its checkpoint and before its decision. */
 export const lockCaseLawReplayBatch = async ({
   tx,
@@ -4131,6 +4146,49 @@ export const lockCaseLawSourceIngestionLease = async ({
   return owned.length > 0;
 };
 
+/** A stopped turn can settle its bookkeeping once the source has no owner. */
+export const lockUnleasedCaseLawSourceForReconciliation = async (
+  tx: Transaction,
+  sourceId: SafeId<"caseLawSource">,
+): Promise<boolean> => {
+  const rows = await tx
+    .select({ id: caseLawSources.id })
+    .from(caseLawSources)
+    .where(
+      and(
+        eq(caseLawSources.id, sourceId),
+        isNull(caseLawSources.ingestionLeaseToken),
+      ),
+    )
+    .limit(1)
+    .for("update", { skipLocked: true });
+  return rows.length === 1;
+};
+
+/** Select one expired continuation while excluding a live source owner. */
+export const lockExpiredCaseLawReconciliationWalk = async (
+  tx: Transaction,
+  cutoff: Date,
+) =>
+  (
+    await tx
+      .select({ id: caseLawReconciliationWalks.id })
+      .from(caseLawReconciliationWalks)
+      .innerJoin(
+        caseLawSources,
+        eq(caseLawSources.id, caseLawReconciliationWalks.sourceId),
+      )
+      .where(
+        and(
+          sql`${caseLawReconciliationWalks.expiresAt} <= ${cutoff.toISOString()}::timestamptz`,
+          sql`(${caseLawSources.ingestionLeaseToken} IS NULL OR ${caseLawSources.ingestionLeaseExpiresAt} <= now())`,
+        ),
+      )
+      .orderBy(caseLawReconciliationWalks.expiresAt)
+      .limit(1)
+      .for("update", { of: caseLawSources, skipLocked: true })
+  ).at(0)?.id;
+
 /** Fence snapshot writers before removal discards their inputs. */
 export const lockCaseLawRemovalSnapshots = async (
   tx: ExecuteTransaction,
@@ -4660,6 +4718,7 @@ const caseLawProjectionCanonicalColumns = (
   contentHash: decisions.contentHash,
   redactedAt: decisions.redactedAt,
   caseNumber: decisions.caseNumber,
+  caseNumberType: decisions.caseNumberType,
   court: decisions.court,
   courtId: decisions.courtId,
   decisionDate: decisions.decisionDate,
@@ -4796,7 +4855,7 @@ export const lockCaseLawProjectionRepairIdentifiers = async (
       asc(caseLawDecisionIdentifiers.type),
       asc(caseLawDecisionIdentifiers.value),
     )
-    .limit(decisionIds.length * DECISION_IDENTIFIER_MAX_COUNT + 1)
+    .limit(decisionIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT + 1)
     .for("share");
 
 type CorpusProjectionRepairStatesOptions = {

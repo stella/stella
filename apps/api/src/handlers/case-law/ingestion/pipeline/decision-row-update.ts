@@ -2,13 +2,17 @@ import { panic } from "better-result";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import {
+  SHARED_TEXT_RULE_BASELINE_EPOCH,
+  SHARED_TEXT_RULE_CURRENT_EPOCH,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import {
   CITATION_SCOPE_METADATA_KEY,
   preserveCitationScopeEnvelope,
 } from "@stll/case-law-parsers/citation-scopes";
 import { isDocumentAstInAnyBlockOrder } from "@stll/legal-ast/document-ast";
 
+import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisionIdentifiers,
@@ -27,6 +31,10 @@ import {
   payloadChangedSql,
   storedRowDiffers,
 } from "@/api/handlers/case-law/ingestion/pipeline/corpus-mirror";
+import {
+  classifyObservation,
+  publisherDetailsMatch,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { DecisionWritePlan } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { sweepRawWriteLostToErasureTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-raw";
@@ -38,12 +46,14 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
+import { sourceDatePolicyNeedsWrite } from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
 import {
   observationStillOwns,
   storedObservationPrecedes,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_ROW_WRITE_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { DecisionRowWriteStatus } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberKeysMatch } from "@/api/lib/case-law/case-number-match-key";
 import { writeDecisionAnchorRedirectsTx } from "@/api/lib/case-law/decision-anchor-redirects";
@@ -267,23 +277,81 @@ export const identifiersRewritten = (
   );
 };
 
+type WinnerPublisherInput = Parameters<
+  typeof publisherDetailsMatch
+>[0]["existing"] &
+  Pick<
+    ExistingDecision,
+    | "metadata"
+    | "sourceHash"
+    | "sourceHashVersion"
+    | "sourceRawContentType"
+    | "sourceRawS3Key"
+  >;
+
+const publisherInputChanged = (
+  {
+    result,
+    rawArtifact,
+    sourceFingerprintVersion,
+    datePolicyBasis,
+  }: DecisionRowWrite,
+  winner: WinnerPublisherInput,
+): boolean => {
+  const shape = classifyObservation({ result, existing: winner });
+  return (
+    !publisherDetailsMatch({ existing: winner, result, shape }) ||
+    sourceDatePolicyNeedsWrite({
+      metadataKeys: datePolicyBasis?.metadataKeys,
+      incomingMetadata: result.metadata,
+      storedMetadata: winner.metadata,
+    }) ||
+    (rawArtifact.sourceRawS3Key !== null &&
+      rawArtifact.sourceRawS3Key !== winner.sourceRawS3Key) ||
+    !shouldSkipRefresh({
+      existingMetadata: winner.metadata,
+      existingSourceRawContentType: winner.sourceRawContentType,
+      existingSourceHash:
+        winner.sourceHashVersion === sourceFingerprintVersion
+          ? winner.sourceHash
+          : null,
+      incomingMetadata: result.metadata,
+      incomingRawHash: result.rawHash,
+      incomingSourceRawContentType: result.sourceRawContentType ?? "text/plain",
+      incomingUsesSourceRawBytes: result.sourceRawBytes !== undefined,
+    })
+  );
+};
+
 // The status of a write that another writer's row state turned away. The
 // payload fence is this observation's only when it still owns the row.
 export const lostRowWriteStatus = async (
   tx: CitationGraphTransaction<Transaction>,
-  { observationOrder, rawWrites, sourceId }: DecisionRowWrite,
+  write: DecisionRowWrite,
   id: SafeId<"caseLawDecision">,
   { payloadFenced }: { payloadFenced: boolean },
 ): Promise<DecisionRowWriteStatus> => {
+  const { inputProvenance, observationOrder, rawWrites, sourceId } = write;
   const winner = await tx.query.caseLawDecisions.findFirst({
     where: { id: { eq: id } },
     columns: {
+      caseNumber: true,
+      caseNumberType: true,
+      contentHash: true,
       corpusMirrorStatus: true,
+      ecli: true,
+      metadata: true,
+      sheetNumber: true,
       redactedAt: true,
       sourceId: true,
+      sourceHash: true,
+      sourceHashVersion: true,
       sourceObservationOrder: true,
+      sourceRawContentType: true,
+      sourceRawS3Key: true,
       sharedTextRuleEpoch: true,
     },
+    extras: { hasStoredDocument: rowHoldsDocumentFor },
   });
   if (winner !== undefined && winner.sourceId !== sourceId) {
     // The update's source predicate turned it away: neither this
@@ -295,11 +363,19 @@ export const lostRowWriteStatus = async (
     await sweepRawWriteLostToErasureTx(tx, { rawWrites, id, sourceId });
     return DECISION_ROW_WRITE_STATUS.WINNER_REDACTED;
   }
-  if (winner && winner.sharedTextRuleEpoch > SHARED_TEXT_RULE_CURRENT_EPOCH) {
-    return DECISION_ROW_WRITE_STATUS.WINNER_SETTLED;
-  }
-  if (payloadFenced && observationStillOwns(winner, observationOrder)) {
-    return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
+  const winnerEpoch =
+    winner?.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH;
+  if (winner !== undefined && observationStillOwns(winner, observationOrder)) {
+    if (
+      winnerEpoch > SHARED_TEXT_RULE_CURRENT_EPOCH &&
+      inputProvenance.type === "observation" &&
+      publisherInputChanged(write, winner)
+    ) {
+      return DECISION_ROW_WRITE_STATUS.NEWER_RULE_EPOCH;
+    }
+    if (payloadFenced && winnerEpoch <= SHARED_TEXT_RULE_CURRENT_EPOCH) {
+      return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
+    }
   }
   return winner?.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING
     ? DECISION_ROW_WRITE_STATUS.WINNER_PENDING
@@ -534,6 +610,11 @@ export const describeRowUpdateTx = async (
     OR ${caseLawDecisions.metadata} IS DISTINCT FROM ${comparedMetadata}
   )`;
 
+  const retainedInputChanged = sql`(
+    ${caseLawDecisions.sourceRawS3Key} IS DISTINCT FROM ${sourceRawS3Key}
+    OR ${caseLawDecisions.sourceHash} IS DISTINCT FROM ${result.rawHash}
+    OR ${caseLawDecisions.sourceHashVersion} IS DISTINCT FROM ${write.sourceFingerprintVersion}
+  )`;
   const set = {
     ...describedColumns,
     ...(preservesExistingDetail ? {} : { docketFamilyKey }),
@@ -552,6 +633,10 @@ export const describeRowUpdateTx = async (
                 sourceRawS3Key,
                 sourceRawContentType,
                 sourceRawPartPresence: partPresence,
+                // The parsed-generation CAS restores proof only after this input settles.
+                sharedTextRuleEpoch: sql`CASE WHEN ${retainedInputChanged} THEN NULL ELSE ${caseLawDecisions.sharedTextRuleEpoch} END`,
+                sharedTextRuleVersions: sql`CASE WHEN ${retainedInputChanged} THEN NULL ELSE ${caseLawDecisions.sharedTextRuleVersions} END`,
+                sharedTextRuleEvidence: sql`CASE WHEN ${retainedInputChanged} THEN NULL ELSE ${caseLawDecisions.sharedTextRuleEvidence} END`,
               }),
         }),
     ...writtenPayload,
@@ -580,7 +665,10 @@ export const describeRowUpdateTx = async (
     // fence its row.
     eq(caseLawDecisions.sourceId, write.sourceId),
     // A previous deployment cannot replace content proved by a newer rule.
-    lte(caseLawDecisions.sharedTextRuleEpoch, SHARED_TEXT_RULE_CURRENT_EPOCH),
+    lte(
+      storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
+      SHARED_TEXT_RULE_CURRENT_EPOCH,
+    ),
     write.inputProvenance.type === "stored"
       ? and(
           eq(

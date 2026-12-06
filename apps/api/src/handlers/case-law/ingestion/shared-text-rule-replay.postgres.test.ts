@@ -2,7 +2,12 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
+import {
+  absentDecisionTextFields,
+  TEXT_ABSENCE_REASON,
+} from "@stll/case-law-ingestion-core/decision-text";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   RTF_RESIDUE_RULE_ID,
   SHARED_TEXT_RULE_BASELINE_VERSIONS,
@@ -21,7 +26,11 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { INGESTION_FAILURE_IDENTITY_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 
-import { encodeIngestionFailureEvidence } from "./pipeline/failure-evidence";
+import {
+  captureFailureEvidence,
+  encodeIngestionFailureEvidence,
+  ingestionFailureRecordIdentity,
+} from "./pipeline/failure-evidence";
 import {
   advanceStoredSharedTextRuleMetadata,
   buildSharedTextRuleBacklogQuery,
@@ -85,6 +94,8 @@ if (!databaseUrl || !enabled) {
       const unknown = freshId();
       const cleanInline = freshId();
       const olderAbsence = freshId();
+      const anonymous = freshId();
+      const namedControl = freshId();
       const unrelatedA = freshId();
       const unrelatedB = freshId();
       const decisions = [
@@ -97,10 +108,13 @@ if (!databaseUrl || !enabled) {
         unknown,
         cleanInline,
         olderAbsence,
+        anonymous,
+        namedControl,
         unrelatedA,
         unrelatedB,
       ];
       const document = "shared-rule-refusal-fixture";
+      const orphan = "shared-rule-anonymous-fixture";
       cleanUp(async () => {
         await db
           .delete(caseLawReplayAuditEvents)
@@ -110,7 +124,10 @@ if (!databaseUrl || !enabled) {
           .where(
             and(
               eq(caseLawIngestionFailureEvidence.sourceId, consumer),
-              eq(caseLawIngestionFailureEvidence.sourceDocumentId, document),
+              inArray(caseLawIngestionFailureEvidence.recordIdentity, [
+                document,
+                orphan,
+              ]),
             ),
           );
         await db
@@ -185,6 +202,7 @@ if (!databaseUrl || !enabled) {
       const selected = async (
         kind: "replay" | "metadata-only",
         versions: SharedTextRuleVersionVector = target,
+        rejectionEpoch?: number,
       ) =>
         (
           await db
@@ -193,7 +211,7 @@ if (!databaseUrl || !enabled) {
             .where(
               and(
                 inArray(caseLawDecisions.id, decisions),
-                olderSharedTextRule(kind, versions),
+                olderSharedTextRule(kind, versions, rejectionEpoch),
               ),
             )
         )
@@ -206,18 +224,28 @@ if (!databaseUrl || !enabled) {
       expect(
         await selected("metadata-only", SHARED_TEXT_RULE_BASELINE_VERSIONS),
       ).toEqual([]);
-      expect(await selected("replay")).toEqual(
-        [
-          fulltext,
-          encodedLayer,
-          metadata,
-          inline,
-          captured,
-          refusal,
-          unknown,
-          olderAbsence,
-        ].toSorted(),
-      );
+      const candidates = [
+        fulltext,
+        encodedLayer,
+        metadata,
+        inline,
+        captured,
+        refusal,
+        unknown,
+        olderAbsence,
+      ].toSorted();
+      expect(await selected("replay")).toEqual(candidates);
+      // An earlier rejection does not consume work at the target epoch.
+      expect(
+        await selected(
+          "replay",
+          target,
+          sharedTextRuleEpoch(SHARED_TEXT_RULE_BASELINE_VERSIONS),
+        ),
+      ).toEqual(candidates);
+      expect(
+        await selected("replay", target, sharedTextRuleEpoch(target)),
+      ).toEqual([]);
       expect(await selected("metadata-only")).toEqual([cleanInline]);
       expect(
         (
@@ -275,6 +303,67 @@ if (!databaseUrl || !enabled) {
         ).toHaveLength(0);
       });
       expect(await selected("metadata-only")).toEqual([]);
+      const anonymousRows = [anonymous, namedControl];
+      await db.insert(caseLawDecisions).values([
+        {
+          ...base,
+          id: anonymous,
+          sharedTextRuleEvidence: { [RTF_RESIDUE_RULE_ID]: "absent" },
+        },
+        {
+          ...base,
+          id: namedControl,
+          sourceDocumentId: "shared-rule-named-control",
+          sharedTextRuleEvidence: { [RTF_RESIDUE_RULE_ID]: "absent" },
+        },
+      ]);
+      const quarantined = plainTextIngestionResult({
+        caseNumber: String.raw`{\rtf1 label}`,
+        country: base.country,
+        language: base.language,
+        court: base.court,
+        metadata: {},
+        rawHash: "synthetic-input",
+        sourceRaw: base.sourceRaw,
+        documentAst: {},
+        textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+      });
+      const capture = captureFailureEvidence({
+        record: { type: "decision", decision: quarantined },
+        observation: { order: 2n, observedAt: completedAt },
+      }).unwrap();
+      expect(capture.refusedTextRule).toBe(RTF_RESIDUE_RULE_ID);
+      expect(capture.sourceDocumentId).toBeString();
+      const identity = ingestionFailureRecordIdentity({
+        sourceDocumentId: quarantined.sourceDocumentId,
+        recordIdentity: orphan,
+        replayEvidence: capture,
+      });
+      if (identity === undefined) {
+        panic("Expected the fixture's retained input identity");
+      }
+      await db.insert(caseLawIngestionFailureEvidence).values({
+        ...capture,
+        ...identity,
+        sourceId: consumer,
+        errorType: "fixture-refusal",
+      });
+      const amongNewRows = (ids: typeof decisions) =>
+        ids.filter((id) => anonymousRows.includes(id));
+      expect(amongNewRows(await selected("replay"))).toEqual([anonymous]);
+      expect(amongNewRows(await selected("metadata-only"))).toEqual([
+        namedControl,
+      ]);
+      await db
+        .update(caseLawIngestionFailureEvidence)
+        .set({ sourceDocumentId: null })
+        .where(
+          and(
+            eq(caseLawIngestionFailureEvidence.sourceId, consumer),
+            eq(caseLawIngestionFailureEvidence.recordIdentity, orphan),
+          ),
+        );
+      expect(amongNewRows(await selected("replay"))).toEqual([anonymous]);
       const audited = await db
         .select({ receiptId: caseLawReplayAuditEvents.resourceId })
         .from(caseLawReplayAuditEvents)

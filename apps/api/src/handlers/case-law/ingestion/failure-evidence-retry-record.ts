@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, desc, eq, gt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { sha256Hex } from "@stll/sha256/bun";
@@ -9,10 +9,12 @@ import {
   caseLawIngestionFailureEvidence as evidence,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { createSafeId } from "@/api/lib/branded-types";
 import { EVIDENCE_RETRY_HOLD_REASON } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawFailureEvidenceRetryBudget } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
 import type { FailureEvidenceIdentity } from "./failure-evidence-retry-types";
 import { BACKGROUND_REPLAY_LIMITS } from "./replay-enrolment";
@@ -22,6 +24,31 @@ export const MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS =
   (MAX_PAYLOAD_RESETS + 1) *
   BACKGROUND_REPLAY_LIMITS.maxRowAttempts *
   (BACKGROUND_REPLAY_LIMITS.maxRowReadmissions + 1);
+
+const emptyFailureEvidenceAccounting = () => ({ initialized: 0, updated: 0 });
+
+export type RecordFailureEvidenceAuditEvent = (
+  operation: keyof ReturnType<typeof emptyFailureEvidenceAccounting>,
+  count: number,
+) => void;
+
+/** Record one counts-only event for the batch or retry operation in its transaction. */
+export const withFailureEvidenceRetryAudit = async <T>(
+  tx: Transaction,
+  work: (
+    recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent,
+  ) => Promise<T>,
+): Promise<T> => {
+  const counts = emptyFailureEvidenceAccounting();
+  const result = await work((operation, count) => {
+    counts[operation] += count;
+  });
+  await recordSystemAudit(tx, "system:case-law-evidence-retry-accounting", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts,
+  });
+  return result;
+};
 
 type RecordIdentity = Pick<
   FailureEvidenceIdentity,
@@ -42,14 +69,30 @@ export const writeFailureEvidenceRetryRecordTx = async (
   tx: Transaction,
   observation: RecordIdentity,
   values: PgUpdateSetSource<typeof records>,
+  recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent,
 ): Promise<void> => {
   const write = replayWrite(records, values);
-  // audit: skip — private ingestion retry bookkeeping without a workspace
-  await tx
+  const updated = await tx
     .update(records)
     .set(write.set)
-    .where(and(failureEvidenceRecordPredicate(observation), write.setWhere));
+    .where(and(failureEvidenceRecordPredicate(observation), write.setWhere))
+    .returning({ key: records.recordKey });
+  recordFailureEvidenceAuditEvent("updated", updated.length);
 };
+
+type NewestEvidenceOrderColumns = Record<
+  "observationOrder" | "retryHoldReason" | "errorType" | "payloadHash",
+  SQLWrapper
+>;
+
+export const newestFailureEvidenceOrder = (
+  columns: NewestEvidenceOrderColumns,
+) => [
+  desc(columns.observationOrder),
+  sql`${columns.retryHoldReason} IS NOT DISTINCT FROM ${EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED}`,
+  asc(columns.errorType),
+  asc(columns.payloadHash),
+];
 
 export const newestFailureEvidence = async (
   tx: Transaction,
@@ -77,11 +120,7 @@ export const newestFailureEvidence = async (
           eq(evidence.recordIdentity, recordIdentity),
         ),
       )
-      .orderBy(
-        desc(evidence.observationOrder),
-        sql`${evidence.retryHoldReason} IS NOT DISTINCT FROM ${EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED}`,
-        evidence.errorType,
-      )
+      .orderBy(...newestFailureEvidenceOrder(evidence))
       .limit(1)
   ).at(0);
 
@@ -136,6 +175,7 @@ export const lockExistingFailureEvidenceRetryRecord = async (
 export const lockFailureEvidenceRetryRecord = async (
   tx: Transaction,
   observation: ObservedRecord,
+  recordFailureEvidenceAuditEvent: RecordFailureEvidenceAuditEvent,
 ) => {
   const existing = await lockExistingFailureEvidenceRetryRecord(
     tx,
@@ -146,8 +186,7 @@ export const lockFailureEvidenceRetryRecord = async (
   }
   const prior = await newestFailureEvidence(tx, observation);
   const totalAttempts = await legacyAttemptTotal(tx, observation);
-  // audit: skip — private ingestion retry bookkeeping without a workspace
-  await tx
+  const initialized = await tx
     .insert(records)
     .values({
       sourceId: observation.sourceId,
@@ -160,16 +199,22 @@ export const lockFailureEvidenceRetryRecord = async (
           ? "exhausted"
           : null,
     })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ key: records.recordKey });
+  recordFailureEvidenceAuditEvent("initialized", initialized.length);
   return (
     (await lockExistingFailureEvidenceRetryRecord(tx, observation)) ??
     panic("Cannot acquire failure evidence retry record")
   );
 };
 
+type RetryRecord = NonNullable<
+  Awaited<ReturnType<typeof lockExistingFailureEvidenceRetryRecord>>
+>;
+
 export const canResetFailureEvidencePayload = (
   record: Pick<
-    typeof records.$inferSelect,
+    RetryRecord,
     "payloadResets" | "payloadHash" | "totalAttempts" | "holdReason"
   >,
   payloadHash: string,

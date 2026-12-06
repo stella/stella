@@ -13,8 +13,10 @@ import type { ReplayRunReport } from "@/api/handlers/case-law/ingestion/replay";
 import type { SafeId } from "@/api/lib/branded-types";
 
 import type {
-  FailureEvidenceClaim,
+  FailureEvidenceDispatchStop,
   FailureEvidenceReplayOutcome,
+  FailureEvidenceReplayResult,
+  FailureEvidenceReservation,
 } from "./failure-evidence-retry-types";
 import { replayHealthConfig } from "./replay-enrolment";
 import {
@@ -41,8 +43,7 @@ export type BackgroundReplayBatch = {
 
 export type BackgroundReplayReservation =
   | { type: "reserved"; batch: BackgroundReplayBatch }
-  | { type: "reserved-evidence"; claim: FailureEvidenceClaim }
-  | { type: "settled-evidence"; outcome: FailureEvidenceReplayOutcome }
+  | { type: "reserved-evidence"; reservation: FailureEvidenceReservation }
   | { type: "advanced-rule-metadata" }
   | { type: "budget-exhausted" }
   | { type: "empty" };
@@ -112,8 +113,9 @@ export type BackgroundReplayDependencies = {
   ) => Promise<ReplayRunReport>;
   replayFailureEvidence?: (
     source: BackgroundReplaySource,
-    claim: FailureEvidenceClaim,
-  ) => Promise<FailureEvidenceReplayOutcome>;
+    reservation: FailureEvidenceReservation,
+    beforeDispatch: () => Promise<FailureEvidenceDispatchStop | null>,
+  ) => Promise<FailureEvidenceReplayResult>;
   /** Receipt completion and cursor advancement share one short transaction. */
   completeBatch: (
     batch: BackgroundReplayBatch,
@@ -196,7 +198,6 @@ const admitReplayBatch = async ({
   switch (pending.type) {
     case "reserved":
     case "reserved-evidence":
-    case "settled-evidence":
     case "advanced-rule-metadata":
     case "budget-exhausted":
       return pending;
@@ -465,29 +466,43 @@ const countEvidenceOutcome = (
   }
 };
 
-const runNonDecisionReplay = async (
-  source: BackgroundReplaySource,
+type NonDecisionReplayOptions = {
+  source: BackgroundReplaySource;
   admission: Extract<
     BackgroundReplayReservation,
-    {
-      type: "advanced-rule-metadata" | "reserved-evidence" | "settled-evidence";
-    }
-  >,
-  dependencies: Pick<BackgroundReplayDependencies, "replayFailureEvidence">,
-  report: BackgroundReplayTickReport,
-): Promise<void> => {
+    { type: "advanced-rule-metadata" | "reserved-evidence" }
+  >;
+  replayFailureEvidence: BackgroundReplayDependencies["replayFailureEvidence"];
+  report: BackgroundReplayTickReport;
+  beforeDispatch: () => Promise<FailureEvidenceDispatchStop | null>;
+};
+
+const runNonDecisionReplay = async ({
+  source,
+  admission,
+  replayFailureEvidence,
+  report,
+  beforeDispatch,
+}: NonDecisionReplayOptions) => {
   if (admission.type === "advanced-rule-metadata") {
     report.attempted += 1;
-    return;
+    return null;
   }
-  const outcome =
-    admission.type === "settled-evidence"
-      ? admission.outcome
-      : await (
-          dependencies.replayFailureEvidence ??
-          panic("The retained evidence replay owner is unavailable")
-        )(source, admission.claim);
+  const result = await (
+    replayFailureEvidence ??
+    panic("The retained evidence replay owner is unavailable")
+  )(source, admission.reservation, beforeDispatch);
+  if ("stopped" in result) {
+    return result.stopped;
+  }
+  const { outcome, failure } = result;
   countEvidenceOutcome(outcome, report);
+  if (failure !== undefined && outcome !== "retryable") {
+    report.errors += 1;
+  }
+  return failure === undefined
+    ? null
+    : replayFailureStop({ mode: source.mode, ...failure });
 };
 
 /** Each batch owns a session slot across remote I/O and yields it before pacing. */
@@ -504,6 +519,10 @@ const runReplayLoop = async ({
   signal,
 }: ReplayLoopOptions): Promise<BackgroundReplayTickReport> => {
   let releaseSlot: (() => Promise<void>) | null = null;
+  const releaseCurrentSlot = async () => {
+    await releaseSlot?.();
+    releaseSlot = null;
+  };
   try {
     const config = { ...healthConfig, minSize: 1, maxSize: 1 };
     let state = await loadReplayGate({ dependencies, source, config });
@@ -609,10 +628,18 @@ const runReplayLoop = async ({
       }
       if (admission.type !== "reserved") {
         const startedAt = dependencies.now();
-        await runNonDecisionReplay(source, admission, dependencies, report);
+        const stop = await runNonDecisionReplay({
+          source,
+          admission,
+          replayFailureEvidence: dependencies.replayFailureEvidence,
+          report,
+          beforeDispatch: stopRequested,
+        });
         lastDurationMs = dependencies.now() - startedAt;
-        await releaseSlot?.();
-        releaseSlot = null;
+        await releaseCurrentSlot();
+        if (stop !== null) {
+          return finish(stop);
+        }
         const paced = await afterRow(plan.sleepMs);
         if (paced !== null) {
           return finish(paced);
@@ -635,8 +662,7 @@ const runReplayLoop = async ({
           report.attempted += 1;
           countFailedOutcome(pickedUp.outcome, report);
           report.errors += 1;
-          await releaseSlot?.();
-          releaseSlot = null;
+          await releaseCurrentSlot();
           after = batch.decisionId;
           continue;
         }
@@ -650,8 +676,7 @@ const runReplayLoop = async ({
         signal,
       });
       lastDurationMs = replayResult.durationMs;
-      await releaseSlot?.();
-      releaseSlot = null;
+      await releaseCurrentSlot();
       if (replayResult.stop !== null) {
         return finish(replayResult.stop);
       }
@@ -667,7 +692,7 @@ const runReplayLoop = async ({
     }
     return finish("row-limit");
   } finally {
-    await releaseSlot?.();
+    await releaseCurrentSlot();
   }
 };
 

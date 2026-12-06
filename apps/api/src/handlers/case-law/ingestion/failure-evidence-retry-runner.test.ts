@@ -1,5 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { expect, test } from "bun:test";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 import {
   ADAPTER_KEYS,
@@ -13,6 +15,8 @@ import {
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import type { ScopedDb } from "@/api/db/safe-db-types";
+import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   EVIDENCE_RETRY_CLASS,
@@ -21,7 +25,10 @@ import {
 import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
 
 import { courtListenerRecord } from "./adapters/courtlistener/test-records";
-import { runRetainedFailureEvidence } from "./failure-evidence-retry-runner";
+import {
+  guardRetainedFailureEvidenceDb,
+  runRetainedFailureEvidence,
+} from "./failure-evidence-retry-runner";
 import type { FailureEvidenceSettlement } from "./failure-evidence-retry-types";
 import { encodeIngestionFailureEvidence } from "./pipeline/failure-evidence";
 import { PROCESS_DECISION_STATUS } from "./pipeline/outcomes";
@@ -46,6 +53,7 @@ const claim = {
   errorType: "InternalWrite",
   observationOrder: 41n,
   targetRuleVersion: null,
+  retryRuleVersion: null,
   attempt: 2,
   readmissions: 0,
   retryClass: EVIDENCE_RETRY_CLASS.INTERNAL,
@@ -103,7 +111,7 @@ test("retained evidence reaches canonical apply once under the original observat
           },
         },
       );
-      expect(result).toBe("superseded");
+      expect(result).toEqual({ outcome: "superseded" });
       expect(reads).toBe(1);
       expect(writes).toBe(1);
     },
@@ -119,7 +127,7 @@ test("an absent exact claim leaves the newer observation alone", async () => {
         read: async () => undefined,
       },
     ),
-  ).toBe("superseded");
+  ).toEqual({ outcome: "superseded" });
 });
 
 test("a claim for another rule version cannot parse or write", async () => {
@@ -141,7 +149,7 @@ test("a claim for another rule version cannot parse or write", async () => {
         }),
       },
     ),
-  ).toBe("superseded");
+  ).toEqual({ outcome: "superseded" });
 });
 
 test("a source with an unfenced attachment path is held before the capture is read", async () => {
@@ -163,7 +171,7 @@ test("a source with an unfenced attachment path is held before the capture is re
         },
       },
     ),
-  ).toBe("blocked");
+  ).toEqual({ outcome: "blocked" });
 });
 
 test("a bounded claim with no retained raw is held without handing data to the writer", async () => {
@@ -200,13 +208,96 @@ test("a bounded claim with no retained raw is held without handing data to the w
         },
       },
     );
-    expect(result).toBe("blocked");
+    expect(result).toEqual({ outcome: "blocked" });
   }
 });
 
 class InternalWriterFailure extends TaggedError("InternalWriterFailure")<{
   message: string;
 }> {}
+
+test.each([
+  "during raw upload",
+  "during graph lock",
+  "during source lock",
+  "during canonical write",
+] as const)("slot loss %s prevents commit", async (when) => {
+  const lostSlot = new InternalWriterFailure({
+    message: "Heavy slot replaced",
+  });
+  const committed: string[] = [];
+  const locks: string[] = [];
+  const transact: ScopedDb<{
+    changes: string[];
+    execute: (query: SQL) => Promise<unknown>;
+  }> = async (work) => {
+    const changes: string[] = [];
+    const result = await work({
+      changes,
+      execute: async (query) => {
+        expect(new PgDialect().sqlToQuery(query).sql).toContain(
+          "pg_advisory_xact_lock",
+        );
+        locks.push("graph");
+        active = when !== "during graph lock";
+        return [];
+      },
+    });
+    committed.push(...changes);
+    return result;
+  };
+  let active = when !== "during raw upload";
+  const fencedDb = guardRetainedFailureEvidenceDb(transact, {
+    assertSlot: async () => {
+      if (!active) {
+        throw lostSlot;
+      }
+    },
+    lockSourceLease: async ({ changes }) => {
+      expect(locks).toEqual(["graph"]);
+      locks.push("source");
+      expect(changes).toEqual([]);
+      active = when !== "during source lock";
+    },
+  });
+  const attempt = fencedDb(async ({ changes }) => {
+    expect(active).toBe(true);
+    changes.push("canonical row and exact evidence claim");
+    active = false;
+  });
+  expect(await rejectionOf(attempt)).toBe(lostSlot);
+  expect(committed).toEqual([]);
+});
+
+test("retained writes admit the graph before the source and reuse the same transaction", async () => {
+  const order: string[] = [];
+  const tx = {
+    execute: async (query: SQL) => {
+      expect(new PgDialect().sqlToQuery(query).sql).toContain(
+        "pg_advisory_xact_lock",
+      );
+      order.push("graph");
+      return [];
+    },
+  };
+  const transact: ScopedDb<typeof tx> = async (work) => {
+    const result = await work(tx);
+    order.push("commit");
+    return result;
+  };
+  const guarded = guardRetainedFailureEvidenceDb(transact, {
+    assertSlot: async () => await Promise.resolve(),
+    lockSourceLease: async (locked) => {
+      expect(locked).toBe(tx);
+      order.push("source");
+    },
+  });
+  await runCitationGraphTransaction(guarded, async (admitted) => {
+    expect(Object.is(admitted, tx)).toBe(true);
+    order.push("write");
+  });
+  expect(order).toEqual(["graph", "source", "graph", "write", "commit"]);
+});
 
 test("losing the source fence after parsing leaves the claim for recovery", async () => {
   const failure = new InternalWriterFailure({
@@ -251,7 +342,14 @@ test("internal writer errors use the charged attempt and the existing retry sett
       },
     },
   );
-  expect(result).toBe("retry-exhausted");
+  expect(result).toEqual({
+    outcome: "retry-exhausted",
+    failure: {
+      code: "unexpected",
+      scope: "systemic",
+      messageClass: "unexpected",
+    },
+  });
   expect(settlements).toEqual([{ type: "retry" }]);
   expect(logs).toEqual([
     {

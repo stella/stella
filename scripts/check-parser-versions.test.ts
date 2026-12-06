@@ -2078,6 +2078,7 @@ type RuleFixtureOptions = {
   ruleVersion?: number;
   replaySources?: readonly string[];
   baselineSources?: readonly string[];
+  priorReplay?: readonly { version: number; sources: readonly string[] }[];
   adapterVersions?: FixtureOptions["versions"];
   independent?: true;
   ownsImports?: true;
@@ -2090,6 +2091,7 @@ const sharedRuleFixture = ({
   ruleVersion,
   replaySources,
   baselineSources,
+  priorReplay = [],
   adapterVersions,
   independent,
   ownsImports,
@@ -2138,6 +2140,11 @@ const sharedRuleFixture = ({
             ...(baselineSources === undefined
               ? []
               : [{ type: "baseline", version: 1, sources: baselineSources }]),
+            ...priorReplay.map((entry) => ({
+              type: "pending-enrolment-wave",
+              ...entry,
+              wave: "fixture",
+            })),
             ...(replaySources === undefined
               ? []
               : [
@@ -2232,6 +2239,75 @@ test("shared output changes require a separate version and an exact replay audie
   }
 });
 
+test("published shared-rule audiences survive unchanged versions and later bumps", () => {
+  const sources = ["test-a", "test-b"];
+  const base = sharedRuleFixture({ ruleVersion: 2, replaySources: sources });
+  for (const replaySources of [undefined, ["test-a"], ["test-a", "test-c"]]) {
+    expect(
+      checkParserVersions({
+        base,
+        head: sharedRuleFixture({
+          ruleVersion: 2,
+          ...(replaySources === undefined ? {} : { replaySources }),
+        }),
+      }),
+    ).toContain(
+      "Shared text rule rtf-residue must preserve the published replay audience for version 2",
+    );
+  }
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({
+        ruleVersion: 2,
+        replaySources: sources.toReversed(),
+      }),
+    }),
+  ).toEqual([]);
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({ ruleVersion: 3, replaySources: sources }),
+    }),
+  ).toContain(
+    "Shared text rule rtf-residue must preserve the published replay audience for version 2",
+  );
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({
+        ruleVersion: 3,
+        replaySources: sources,
+        priorReplay: [{ version: 2, sources: sources.toReversed() }],
+      }),
+    }),
+  ).toEqual([]);
+});
+
+test("shared-rule boundaries match transpiled loop layout, not raw source layout", () => {
+  const base = sharedRuleFixture({ ruleVersion: 1 });
+  base.set(
+    SHARED_RULE_FILE,
+    'export function helper() {\n  for (;;) {\n    return "old";\n  }\n}\nexport const other = () => "unchanged";\n',
+  );
+  const registry = base.get(SHARED_TEXT_RULE_VERSIONS_PATH) ?? "";
+  const normalized = registry.replace(
+    '"from":"export const helper ="',
+    '"after":"  for (;; ) {"',
+  );
+  expect(normalized).not.toBe(registry);
+  base.set(SHARED_TEXT_RULE_VERSIONS_PATH, normalized);
+  expect(checkParserVersions({ base, head: base })).toEqual([]);
+  const rawBoundary = new Map(base);
+  rawBoundary.set(
+    SHARED_TEXT_RULE_VERSIONS_PATH,
+    normalized.replace('"after":"  for (;; ) {"', '"after":"  for (;;) {"'),
+  );
+  expect(checkParserVersions({ base, head: rawBoundary })).toContainEqual(
+    expect.stringContaining("missing, repeated or reversed source boundary"),
+  );
+});
+
 test("a shared rule replay cannot cover independent parser code in the same file", () => {
   const base = sharedRuleFixture({ ruleVersion: 1 });
   const changing = {
@@ -2320,13 +2396,16 @@ test("a shared lexer change keeps its independent parser version requirement", (
   );
 });
 
-test("registered shared output changes reject an unchanged-output marker", () => {
+test.each([
+  "// parser-output-unchanged: claims this behavior is unchanged\n",
+  "// parser-output-unchanged: [test-a] claims this behavior is unchanged\n",
+])("registered shared output changes reject marker %s", (marker) => {
   const base = sharedRuleFixture({ ruleVersion: 1 });
   const head = sharedRuleFixture({
     ruleVersion: 2,
     gate: "changed",
     replaySources: ["test-a", "test-b"],
-    marker: "// parser-output-unchanged: claims this behavior is unchanged\n",
+    marker,
     adapterVersions: { A: 2, B: 2 },
   });
   expect(checkParserVersions({ base, head })).toEqual([

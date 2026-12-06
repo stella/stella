@@ -26,9 +26,9 @@ describe("converted backfill entrypoints wire operator input to the gated runtim
     },
     {
       entrypoint: "citation-keys",
-      args: ["--recanonicalize"],
+      args: [],
       expected: {
-        name: "citation-keys:stale",
+        name: "citation-keys:missing",
         tableName: "case_law_decisions",
         initialSize: 5000,
       },
@@ -135,6 +135,12 @@ describe("converted backfill entrypoints wire operator input to the gated runtim
         .toSorted()
         .join("\n"),
     ).toBe(Object.keys(backfillEntrypoints).toSorted().join("\n"));
+  });
+
+  test("citation key refill rejects recanonicalization before opening a runtime", () => {
+    expect(() =>
+      backfillEntrypoints["citation-keys"]({ args: ["--recanonicalize"] }),
+    ).toThrow("Unsupported argument: --recanonicalize");
   });
 
   for (const { entrypoint, args, expected } of fixtures) {

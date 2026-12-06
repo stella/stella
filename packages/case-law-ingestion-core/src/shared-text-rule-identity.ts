@@ -1,5 +1,5 @@
-// parser-output-unchanged: Rule identities and evidence schedule replay without changing the installed baseline's admitted text or refusals.
-// parser-output-unchanged: Expands the persisted replay candidate evidence to cover encoded text layers.
+// parser-output-unchanged: Replay audience history changes scheduling only.
+// parser-output-unchanged: Stored evidence selects candidates without altering parsed text.
 import { panic } from "better-result";
 import { decodeHTMLStrict } from "entities";
 import { isStringObject } from "node:util/types";
@@ -55,19 +55,26 @@ export const SHARED_TEXT_RULE_BASELINE_VERSIONS =
 export const SHARED_TEXT_RULE_CURRENT_VERSIONS =
   manifestVersionVector("version");
 
-/** Source keys from the replay declaration that the parser graph validates. */
-export const sharedTextRuleConsumerKeys = (
+type SharedTextRuleAudience = { version: number; sources: readonly string[] };
+
+/** Historical obligations survive until a row has passed their version. */
+export const sharedTextRuleReplayAudiences = (
   rule: SharedTextRuleId,
   version: number,
-): readonly string[] => {
-  const declaration = manifest[rule].replay
+  declarations: readonly SharedTextRuleAudience[] = manifest[rule].replay,
+): readonly SharedTextRuleAudience[] => {
+  const audiences = declarations
     .filter((entry) => entry.version <= version)
-    .toSorted((left, right) => right.version - left.version)
-    .at(0);
-  if (declaration === undefined) {
+    .toSorted((left, right) => left.version - right.version);
+  const latest = audiences.at(-1);
+  if (latest === undefined) {
     return panic(`Missing consumer declaration for shared text rule ${rule}`);
   }
-  return declaration.sources;
+  // The read-only census projects the next version before its declaration
+  // exists. Installed versions have an exact declaration enforced by the guard.
+  return latest.version < version
+    ? [...audiences, { version, sources: latest.sources }]
+    : audiences;
 };
 
 /** The stored epoch must fit a signed PostgreSQL integer. */

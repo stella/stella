@@ -4,14 +4,22 @@ import { and, eq } from "drizzle-orm";
 import type { StoredRawReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
+import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
-import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import {
+  lockCaseLawSourceIngestionLease,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
+import {
+  assertCaseLawSourceLeaseOwned,
+  type CaseLawSourceIngestionLease,
+} from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import type { CorpusTransfer } from "@/api/lib/legal-search/corpus-pack-batch";
 import { LIMITS } from "@/api/lib/limits";
 import { readS3ObjectBoundedIfPresent } from "@/api/lib/s3";
 
@@ -19,10 +27,12 @@ import { getAdapter } from "./adapters/adapter-registry";
 import type { BackgroundReplayDependencies } from "./background-replay";
 import type { createBackgroundReplayStore } from "./background-replay-store";
 import {
+  guardRetainedFailureEvidenceDb,
   readReservedFailureEvidence,
   runRetainedFailureEvidence,
 } from "./failure-evidence-retry-runner";
 import { processDecision } from "./pipeline/decision";
+import { caseLawCorpusDependencies } from "./pipeline/dependencies";
 import { DECISION_REFRESH } from "./pipeline/types";
 import {
   parsedReplayInputPredicate,
@@ -83,7 +93,9 @@ const readReservedReplayInput = async (
           .select({
             id: caseLawDecisions.id,
             parserVersion: caseLawDecisions.parserVersion,
-            sharedTextRuleEpoch: caseLawDecisions.sharedTextRuleEpoch,
+            sharedTextRuleEpoch: storedDecisionSharedTextRuleEpoch(
+              caseLawDecisions.sharedTextRuleEpoch,
+            ),
             redactedAt: caseLawDecisions.redactedAt,
             rawKey: caseLawDecisions.sourceRawS3Key,
             corpusMirrorStatus: caseLawDecisions.corpusMirrorStatus,
@@ -172,6 +184,7 @@ const guardReplaySourceLease = ({
     signal?.throwIfAborted();
     await assertSlot();
     return await claimed.beforeRemoteEffect(async () => {
+      await assertSlot();
       signal?.throwIfAborted();
       return await effect();
     });
@@ -184,6 +197,31 @@ type RetainedEvidenceReplayOptions = Pick<
 > &
   ForwardedReplaySignal;
 
+const guardRetainedCorpusTransfer = (
+  transfer: CorpusTransfer,
+  withEffect: CaseLawSourceIngestionLease["beforeRemoteEffect"],
+): CorpusTransfer => {
+  switch (transfer.layout) {
+    case "packs":
+      return {
+        layout: "packs",
+        putPacks: async (options) =>
+          await withEffect(async () => await transfer.putPacks(options)),
+      };
+    case "objects":
+      return {
+        layout: "objects",
+        writeObjects: async (input, options) =>
+          await withEffect(
+            async () => await transfer.writeObjects(input, options),
+          ),
+      };
+    default:
+      transfer satisfies never;
+      return panic("Unhandled retained evidence corpus transfer");
+  }
+};
+
 const createRetainedEvidenceReplay =
   ({
     ingestionDb,
@@ -195,37 +233,88 @@ const createRetainedEvidenceReplay =
   }: RetainedEvidenceReplayOptions): NonNullable<
     BackgroundReplayDependencies["replayFailureEvidence"]
   > =>
-  async (source, claim) =>
-    await runRetainedFailureEvidence(
+  async (source, reservation, beforeDispatch) => {
+    const fence = async () =>
+      await fenceReplayCompletion({ signal, assertSlot, getLease, source });
+    await fence();
+    const liveSlot = async () => {
+      signal?.throwIfAborted();
+      await assertSlot();
+      signal?.throwIfAborted();
+    };
+    const pickedUp = await store.pickUpFailureEvidence(
+      source,
+      reservation,
+      async () => {
+        await assertSlot();
+        return await beforeDispatch();
+      },
+    );
+    if (pickedUp.type === "stopped") {
+      return { stopped: pickedUp.status };
+    }
+    if (pickedUp.type !== "ready") {
+      return {
+        outcome: pickedUp.type === "held" ? pickedUp.outcome : "superseded",
+      };
+    }
+    const { claim } = pickedUp;
+    const claimed =
+      getLease() ?? panic("Retained replay apply lost its source lease");
+    const lease = guardReplaySourceLease({ signal, assertSlot, claimed });
+    const scopedDb = guardRetainedFailureEvidenceDb(ingestionDb, {
+      assertSlot: liveSlot,
+      lockSourceLease: async (tx) => {
+        const owned = await lockCaseLawSourceIngestionLease({
+          tx,
+          sourceId: source.id,
+          leaseToken: claimed.leaseToken,
+          strength: "no key update",
+        });
+        assertCaseLawSourceLeaseOwned(owned);
+      },
+    });
+    return await runRetainedFailureEvidence(
       { source, claim, ...(signal === undefined ? {} : { signal }) },
       {
         read: async (reserved) =>
           await readReservedFailureEvidence(ingestionDb, reserved),
-        apply: async ({ input, observedAt, claim: reserved }) =>
-          await processDecision({
+        apply: async ({ input, observedAt, claim: reserved }) => {
+          const corpus = caseLawCorpusDependencies();
+          return await processDecision({
             input,
             sourceId: reserved.sourceId,
-            scopedDb: ingestionDb,
+            scopedDb,
             observedAt,
             observationOrder: reserved.observationOrder,
             recordIdentity: reserved.recordIdentity,
             refresh: DECISION_REFRESH.ALWAYS,
             retainedEvidenceClaim: reserved,
+            rawUploadAdmission: {
+              beforeUpload: async () => {
+                await claimed.beforeDatabaseMark();
+                await liveSlot();
+              },
+              onCreated: () => undefined,
+            },
+            corpus: {
+              ...corpus,
+              transfer: guardRetainedCorpusTransfer(
+                corpus.transfer,
+                lease.beforeRemoteEffect,
+              ),
+            },
             ...(signal === undefined
               ? {}
               : { signal, s3Policy: { mode: "replay-strict", signal } }),
-          }),
+          });
+        },
         settle: store.settleFailureEvidence,
-        fence: async (selected) =>
-          await fenceReplayCompletion({
-            signal,
-            assertSlot,
-            getLease,
-            source: selected,
-          }),
+        fence,
         log,
       },
     );
+  };
 
 /** Every successful real parse reaches the canonical provenance writer in apply mode. */
 export const createBackgroundReplayRunner = ({

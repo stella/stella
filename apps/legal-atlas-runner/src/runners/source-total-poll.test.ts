@@ -12,6 +12,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  COVERAGE_COUNT_FRESH_WITHIN_MS,
+  UNDECLARED_TOTAL_BASIS,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   defineSourceAdapter,
@@ -26,7 +30,9 @@ import type { SourceReportedTotal } from "@/api/handlers/case-law/ingestion/sour
 import {
   probeSourceTotalUnderPublisherHold,
   type RecordSourceTotalOptions,
+  type RecordUnreadableTotalOptions,
   runSourceTotalPoll,
+  SOURCE_TOTAL_POLL_TIMING,
   type SourceTotalPollOptions,
   type SourceTotalPollSummary,
   type SourceTotalPollTiming,
@@ -116,6 +122,7 @@ type HarnessResult = {
   reports: SourceTotalPollSummary[];
   slept: number[];
   written: RecordSourceTotalOptions[];
+  unreadable: RecordUnreadableTotalOptions[];
 };
 
 /**
@@ -137,6 +144,7 @@ const runHarness = async ({
   const reports: SourceTotalPollSummary[] = [];
   const slept: number[] = [];
   const written: RecordSourceTotalOptions[] = [];
+  const unreadable: RecordUnreadableTotalOptions[] = [];
   const drainAt = NOW + sweeps * TIMING.wakeIntervalMs;
   let clock = NOW;
 
@@ -152,6 +160,9 @@ const runHarness = async ({
         written.push(options);
         return true;
       }),
+    recordUnreadable: async (options) => {
+      unreadable.push(options);
+    },
     report: (summary) => {
       reports.push(summary);
     },
@@ -162,10 +173,68 @@ const runHarness = async ({
     timing: TIMING,
   });
 
-  return { reports, slept, written };
+  return { reports, slept, written, unreadable };
 };
 
+test("a healthy poll refreshes a total before coverage reads it stale", () => {
+  // The oldest a total gets while every ask succeeds: it falls due, the
+  // next wake finds it, and the probe takes its whole budget.
+  const worstAgeMs =
+    SOURCE_TOTAL_POLL_TIMING.staleAfterMs +
+    SOURCE_TOTAL_POLL_TIMING.wakeIntervalMs +
+    SOURCE_TOTAL_POLL_TIMING.probeTimeoutMs;
+  expect(worstAgeMs).toBeLessThan(COVERAGE_COUNT_FRESH_WITHIN_MS);
+  // Room for a failed ask to be retried on later wakes before then.
+  expect(COVERAGE_COUNT_FRESH_WITHIN_MS - worstAgeMs).toBeGreaterThanOrEqual(
+    2 * SOURCE_TOTAL_POLL_TIMING.wakeIntervalMs,
+  );
+});
+
 describe("runSourceTotalPoll", () => {
+  test("a read that fails records since when, and leaves the total as it is", async () => {
+    const { written, unreadable } = await runHarness({
+      adapters: [
+        adapter(ADAPTER_KEYS.CZ_US, async () => ({
+          type: "probe-failed",
+          errorTag: "HttpStatus",
+        })),
+      ],
+      sweeps: 1,
+      totals: [unmeasured(ADAPTER_KEYS.CZ_US)],
+    });
+    expect(written).toEqual([]);
+    expect(unreadable).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.CZ_US,
+        at: new Date(NOW),
+        errorTag: "HttpStatus",
+      },
+    ]);
+  });
+
+  test("a count on a basis the manifest does not declare is not used", async () => {
+    const { written, unreadable } = await runHarness({
+      adapters: [
+        // The manifest declares the publisher's own count for this source.
+        adapter(ADAPTER_KEYS.CZ_US, async () => ({
+          type: "count",
+          total: 8000,
+          basis: "own-listing",
+        })),
+      ],
+      sweeps: 1,
+      totals: [unmeasured(ADAPTER_KEYS.CZ_US)],
+    });
+    expect(written).toEqual([]);
+    expect(unreadable).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.CZ_US,
+        at: new Date(NOW),
+        errorTag: UNDECLARED_TOTAL_BASIS,
+      },
+    ]);
+  });
+
   test("a lease failure before a publisher request stays due and does not count as a failed poll", async () => {
     let leaseAttempts = 0;
     let requests = 0;
@@ -527,11 +596,75 @@ describe("runSourceTotalPoll", () => {
         return [];
       },
       recordTotal: async () => true,
+      recordUnreadable: async () => undefined,
       report: () => undefined,
       sleep: async () => undefined,
       timing: TIMING,
     });
 
     expect(reads).toBe(0);
+  });
+
+  test("each publisher's answer is dated when it arrived, not by the slowest", async () => {
+    let clock = NOW;
+    let fastAnswered = false;
+    // The slow publisher answers a minute later, once the fast answer's time
+    // has been read.
+    const fastDated = Promise.withResolvers<undefined>();
+    const written: RecordSourceTotalOptions[] = [];
+    const unreadable: RecordUnreadableTotalOptions[] = [];
+    await runSourceTotalPoll({
+      adapters: [
+        adapter(ADAPTER_KEYS.CZ_NSS, async () => {
+          fastAnswered = true;
+          return { type: "probe-failed", errorTag: "http-status" };
+        }),
+        adapter(ADAPTER_KEYS.CZ_US, async () => {
+          await fastDated.promise;
+          clock += 60_000;
+          return { type: "count", total: 8000, basis: "publisher-stated" };
+        }),
+      ],
+      isDraining: () => clock > NOW + 60_000,
+      probeHeldTotal: async () => null,
+      now: () => {
+        if (fastAnswered) {
+          fastDated.resolve(undefined);
+        }
+        return clock;
+      },
+      readTotals: async () => [
+        unmeasured(ADAPTER_KEYS.CZ_NSS),
+        unmeasured(ADAPTER_KEYS.CZ_US),
+      ],
+      recordTotal: async (options) => {
+        written.push(options);
+        return true;
+      },
+      recordUnreadable: async (options) => {
+        unreadable.push(options);
+      },
+      report: () => undefined,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      timing: TIMING,
+    });
+
+    expect(unreadable).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.CZ_NSS,
+        at: new Date(NOW),
+        errorTag: "http-status",
+      },
+    ]);
+    expect(written).toEqual([
+      {
+        adapterKey: ADAPTER_KEYS.CZ_US,
+        asOf: new Date(NOW + 60_000),
+        total: 8000,
+        basis: "publisher-stated",
+      },
+    ]);
   });
 });

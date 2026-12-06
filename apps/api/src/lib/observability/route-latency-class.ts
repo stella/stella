@@ -798,6 +798,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/flows": "crud",
   "POST /v1/folio-collab-rooms/authorize": "crud",
   "POST /v1/folio-collab-rooms/heartbeat": "crud",
+  "POST /v1/folio-collab-rooms/records/append": "crud",
+  "POST /v1/folio-collab-rooms/records/take-over": "crud",
   "POST /v1/folio-collab-rooms/refresh-token": "crud",
   "POST /v1/folio-collab-rooms/snapshot/load": "crud",
   "POST /v1/folio-collab-rooms/snapshot/seed": "crud",

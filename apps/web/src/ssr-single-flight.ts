@@ -3,7 +3,12 @@ import { isbot } from "isbot";
 import { isAnonymousRequest } from "@/anonymous-request";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
 import { ANONYMOUS_DOCUMENT_CACHE_CONTROL } from "@/route-response-policy";
-import { refusedRenderResponse } from "@/ssr-admission";
+import {
+  coalesceSsrRefusalLog,
+  refusedRenderResponse,
+  type ScheduleTimeout,
+} from "@/ssr-admission";
+import { SSR_BUSY_CAUSE } from "@/ssr-busy";
 import { isSsrDocumentRequest } from "@/ssr-request";
 
 /**
@@ -162,6 +167,61 @@ type CreateSingleFlightOptions = {
   limits?: SingleFlightLimits | undefined;
   /** Milliseconds on a monotonic clock. */
   now: () => number;
+  onRefused?: (reason: SharedRenderRefusal) => void;
+};
+
+const SHARED_RENDER_REFUSAL = {
+  OUTCOME_UNSHAREABLE: "outcome-unshareable",
+  WAITER_LIMIT: "waiter-limit",
+} as const;
+type SharedRenderRefusal =
+  (typeof SHARED_RENDER_REFUSAL)[keyof typeof SHARED_RENDER_REFUSAL];
+
+type SharedRenderRefusalLogOptions = {
+  intervalMs: number;
+  schedule: ScheduleTimeout;
+  writeDiagnostic: (line: string) => void;
+};
+
+/** Counts refusals without retaining request keys or viewer information. */
+export const createSharedRenderRefusalLog = ({
+  intervalMs,
+  schedule,
+  writeDiagnostic,
+}: SharedRenderRefusalLogOptions) => {
+  let unshareableOutcomes = 0;
+  let waiterLimit = 0;
+  const record = coalesceSsrRefusalLog({
+    intervalMs,
+    schedule,
+    flush: () => {
+      const refused = unshareableOutcomes + waiterLimit;
+      if (refused === 0) {
+        return false;
+      }
+      writeDiagnostic(
+        `${JSON.stringify({
+          severity: "WARNING",
+          message: "ssr.shared_render_refused",
+          cause: SSR_BUSY_CAUSE.SHARED_RENDER,
+          refused,
+          unshareableOutcomes,
+          waiterLimit,
+        })}\n`,
+      );
+      unshareableOutcomes = 0;
+      waiterLimit = 0;
+      return true;
+    },
+  });
+  return (reason: SharedRenderRefusal) => {
+    if (reason === SHARED_RENDER_REFUSAL.WAITER_LIMIT) {
+      waiterLimit += 1;
+    } else {
+      unshareableOutcomes += 1;
+    }
+    record();
+  };
 };
 
 const responseFrom = (
@@ -253,11 +313,16 @@ const createCompletedDocuments = (
 export const createSingleFlight = ({
   limits = DEFAULT_SINGLE_FLIGHT_LIMITS,
   now,
+  onRefused,
 }: CreateSingleFlightOptions): SingleFlight => {
   const flights = new Map<string, Flight>();
   // Each flight's check that ends its render once nobody is left.
   const flightControls = new WeakMap<Flight, () => void>();
   const tail = createCompletedDocuments(limits, now);
+  const refuse = (reason: SharedRenderRefusal) => {
+    onRefused?.(reason);
+    return refusedRenderResponse(SSR_BUSY_CAUSE.SHARED_RENDER);
+  };
 
   // Reads the flight's copy of the body for its waiters, up to the cap; a
   // document over it is never handed out in part.
@@ -402,7 +467,7 @@ export const createSingleFlight = ({
     leave();
     return outcome.type === "shared"
       ? responseFrom(outcome.document, 0)
-      : refusedRenderResponse();
+      : refuse(SHARED_RENDER_REFUSAL.OUTCOME_UNSHAREABLE);
   };
 
   return {
@@ -433,7 +498,7 @@ export const createSingleFlight = ({
         return await lead(key, request, render);
       }
       if (flight.waiters >= limits.maxWaiters) {
-        return refusedRenderResponse();
+        return refuse(SHARED_RENDER_REFUSAL.WAITER_LIMIT);
       }
       return await wait(flight, request);
     },

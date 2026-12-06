@@ -29,11 +29,14 @@ import {
   backfillLegacyFailureEvidenceRefusals,
   buildFailureEvidenceRetryBacklogQuery,
   MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS,
+  pickUpFailureEvidenceRetry,
   reserveFailureEvidenceRetry,
   settleFailureEvidenceRetry,
 } from "./failure-evidence-retry-store";
 import type {
   FailureEvidenceClaim,
+  FailureEvidenceDispatchStop,
+  FailureEvidenceReservation,
   FailureEvidenceSettlement,
 } from "./failure-evidence-retry-types";
 import {
@@ -97,12 +100,39 @@ if (!databaseUrl || !enabled) {
 
       let now = START_AT;
       let observationOrder = 0n;
+      const charge = async (versions = SHARED_TEXT_RULE_BASELINE_VERSIONS) =>
+        await db.transaction(
+          async (tx) =>
+            await reserveFailureEvidenceRetry(tx, {
+              sourceId,
+              now,
+              versions,
+              utcDay: new Date(now).toISOString().slice(0, 10),
+              budgetAvailable: true,
+            }),
+        );
+      const pickUp = async (
+        reservation: FailureEvidenceReservation,
+        versions = SHARED_TEXT_RULE_BASELINE_VERSIONS,
+        beforeDispatch: () => Promise<FailureEvidenceDispatchStop | null> = async () =>
+          null,
+      ) =>
+        await db.transaction(
+          async (tx) =>
+            await pickUpFailureEvidenceRetry(tx, {
+              reservation,
+              versions,
+              now: () => now,
+              beforeDispatch,
+            }),
+        );
       return {
         sourceId,
         seedLegacy: async (recordIdentity: string, record: unknown) => {
           observationOrder += 1n;
+          const capture = encodeIngestionFailureEvidence(record);
           await db.insert(caseLawIngestionFailureEvidence).values({
-            ...encodeIngestionFailureEvidence(record),
+            ...capture,
             sourceId,
             recordIdentity,
             sourceDocumentId: recordIdentity,
@@ -111,6 +141,7 @@ if (!databaseUrl || !enabled) {
             observationOrder,
             observedAt: new Date(now),
           });
+          return capture.payloadHash;
         },
         observe: async ({
           recordIdentity,
@@ -157,17 +188,18 @@ if (!databaseUrl || !enabled) {
           expect(written.unwrap()).toEqual({ type: "written" });
           return observation.payloadHash;
         },
-        reserve: async (versions = SHARED_TEXT_RULE_BASELINE_VERSIONS) =>
-          await db.transaction(
-            async (tx) =>
-              await reserveFailureEvidenceRetry(tx, {
-                sourceId,
-                now,
-                versions,
-                utcDay: new Date(now).toISOString().slice(0, 10),
-                budgetAvailable: true,
-              }),
-          ),
+        charge,
+        pickUp,
+        reserve: async (versions = SHARED_TEXT_RULE_BASELINE_VERSIONS) => {
+          const reserved = await charge(versions);
+          if (reserved.type !== "reserved") {
+            return reserved;
+          }
+          const pickedUp = await pickUp(reserved.reservation, versions);
+          return pickedUp.type === "ready"
+            ? ({ type: "reserved", claim: pickedUp.claim } as const)
+            : pickedUp;
+        },
         census: async (versions = SHARED_TEXT_RULE_BASELINE_VERSIONS) =>
           await db.transaction(
             async (tx) =>
@@ -192,6 +224,7 @@ if (!databaseUrl || !enabled) {
               BACKGROUND_REPLAY_LIMITS.rowRetryMaxMs,
               BACKGROUND_REPLAY_LIMITS.rowReadmissionDelayMs,
             );
+          return now;
         },
         retained: async (recordIdentity: string) =>
           await db
@@ -201,6 +234,9 @@ if (!databaseUrl || !enabled) {
               holdReason: caseLawIngestionFailureEvidence.retryHoldReason,
               attempts: caseLawIngestionFailureEvidence.retryAttempts,
               readmissions: caseLawIngestionFailureEvidence.retryReadmissions,
+              retryAt: caseLawIngestionFailureEvidence.retryAt,
+              retryRuleVersion:
+                caseLawIngestionFailureEvidence.retryRuleVersion,
               retryState: caseLawIngestionFailureEvidence.retryState,
               rule: caseLawIngestionFailureEvidence.refusedTextRule,
               version: caseLawIngestionFailureEvidence.refusedTextRuleVersion,
@@ -218,6 +254,142 @@ if (!databaseUrl || !enabled) {
             ),
       };
     };
+
+    test("a new failure can retry after its active input was applied and removed", async () => {
+      const { observe, reserve, settle, retained } = await fixture();
+      const recordIdentity = "reobserved-fixture";
+      await observe({ recordIdentity, payload: "earlier input" });
+      const payload = "current input";
+      const payloadHash = await observe({ recordIdentity, payload });
+      const winner = await reserve();
+      if (winner.type !== "reserved") {
+        panic("Expected the active input to be reserved");
+      }
+      expect(winner.claim.payloadHash).toBe(payloadHash);
+      expect(await settle(winner.claim, { type: "applied" })).toBe("applied");
+      expect(await retained(recordIdentity)).toEqual([
+        expect.objectContaining({
+          holdReason: EVIDENCE_RETRY_HOLD_REASON.SUPERSEDED,
+        }),
+      ]);
+      await observe({ recordIdentity, payload });
+      const reobserved = await reserve();
+      expect(reobserved).toMatchObject({
+        type: "reserved",
+        claim: { recordIdentity, payloadHash },
+      });
+    });
+
+    test("an internal failure releases the prior refusal hold and carries its spent attempt", async () => {
+      const { observe, reserve, settle } = await fixture();
+      const recordIdentity = "changed-refusal-fixture";
+      const payload = "unchanged input";
+      const payloadHash = await observe({
+        recordIdentity,
+        payload,
+        refusedVersion: BASELINE,
+      });
+      const version = BASELINE + 1;
+      const refused = await reserve(ruleVersion(version));
+      if (refused.type !== "reserved") {
+        panic("Expected a retry at the new rule version");
+      }
+      expect(
+        await settle(refused.claim, {
+          type: "held",
+          reason: EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL,
+          refusal: { ruleId: RTF_RESIDUE_RULE_ID, version },
+        }),
+      ).toBe("blocked");
+      await observe({ recordIdentity, payload });
+      expect(await reserve()).toMatchObject({
+        type: "reserved",
+        claim: {
+          recordIdentity,
+          payloadHash,
+          retryClass: EVIDENCE_RETRY_CLASS.INTERNAL,
+          targetRuleVersion: null,
+          attempt: 2,
+        },
+      });
+    });
+
+    test("a charged reservation spends no attempt until pickup dispatches it", async () => {
+      const { sourceId, charge, pickUp, observe, retained } = await fixture();
+      const recordIdentity = "predispatch-receipt-fixture";
+      await observe({ recordIdentity, payload: "retained input for dispatch" });
+      const admitted = await charge();
+      if (admitted.type !== "reserved") {
+        panic("Expected the dispatch candidate to be charged");
+      }
+      expect(
+        await pickUp(
+          admitted.reservation,
+          SHARED_TEXT_RULE_BASELINE_VERSIONS,
+          async () => "time-limit",
+        ),
+      ).toEqual({ type: "stopped", status: "time-limit" });
+      expect(await retained(recordIdentity)).toEqual([
+        expect.objectContaining({
+          retryState: EVIDENCE_RETRY_STATE.PENDING,
+          attempts: 0,
+        }),
+      ]);
+      expect(
+        (
+          await db
+            .select({
+              attempts: caseLawFailureEvidenceRetryRecords.totalAttempts,
+            })
+            .from(caseLawFailureEvidenceRetryRecords)
+            .where(eq(caseLawFailureEvidenceRetryRecords.sourceId, sourceId))
+        ).at(0)?.attempts,
+      ).toBe(0);
+      expect(await charge()).toEqual(admitted);
+      expect(await pickUp(admitted.reservation)).toMatchObject({
+        type: "ready",
+        claim: { attempt: 1 },
+      });
+      expect(await pickUp(admitted.reservation)).toEqual({ type: "empty" });
+      expect(
+        await db
+          .select({ id: caseLawReplayEvidenceDailyRows.claimId })
+          .from(caseLawReplayEvidenceDailyRows)
+          .where(eq(caseLawReplayEvidenceDailyRows.sourceId, sourceId)),
+      ).toEqual([{ id: admitted.reservation.claimId }]);
+    });
+
+    test("a slow pre-dispatch check does not shorten the pickup recovery delay", async () => {
+      const { charge, pickUp, observe, retained, advancePastBackoff } =
+        await fixture();
+      const recordIdentity = "slow-pickup-fixture";
+      await observe({
+        recordIdentity,
+        payload: "retained input waiting to dispatch",
+      });
+      const admitted = await charge();
+      if (admitted.type !== "reserved") {
+        panic("Expected the dispatch candidate to be charged");
+      }
+      let dispatchedAt = START_AT;
+      const ready = await pickUp(
+        admitted.reservation,
+        SHARED_TEXT_RULE_BASELINE_VERSIONS,
+        async () => {
+          dispatchedAt = advancePastBackoff();
+          return null;
+        },
+      );
+      expect(ready).toMatchObject({ type: "ready", claim: { attempt: 1 } });
+      expect(await retained(recordIdentity)).toEqual([
+        expect.objectContaining({
+          retryAt: new Date(
+            dispatchedAt + BACKGROUND_REPLAY_LIMITS.rowRetryBaseMs,
+          ),
+        }),
+      ]);
+      expect(await charge()).toEqual({ type: "empty" });
+    });
 
     test("a rule refusal resumes once per version while ambiguous and incomplete inputs stay parked", async () => {
       const { observe, reserve, settle, retained } = await fixture();
@@ -321,6 +493,36 @@ if (!databaseUrl || !enabled) {
       ]);
     });
 
+    test("an unnamed permanent refusal does not inherit the previous rule target", async () => {
+      const { observe, reserve, settle, retained } = await fixture();
+      const recordIdentity = "unnamed-permanent-refusal-fixture";
+      await observe({
+        recordIdentity,
+        payload: "typed earlier refusal",
+        refusedVersion: BASELINE,
+      });
+      const first = await reserve(ruleVersion(BASELINE + 1));
+      if (first.type !== "reserved") {
+        panic("Expected the typed baseline refusal to dispatch");
+      }
+      expect(
+        await settle(first.claim, {
+          type: "held",
+          reason: EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL,
+        }),
+      ).toBe("blocked");
+      expect(await retained(recordIdentity)).toEqual([
+        expect.objectContaining({
+          rule: null,
+          version: null,
+          holdReason: EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL,
+        }),
+      ]);
+      expect(await reserve(ruleVersion(BASELINE + 2))).toEqual({
+        type: "empty",
+      });
+    });
+
     test("legacy refusal classification checks one source row per pass and releases only typed evidence", async () => {
       const { sourceId, seedLegacy, reserve, settle, retained, census } =
         await fixture();
@@ -416,6 +618,225 @@ if (!databaseUrl || !enabled) {
       expect(await reserve(advanced)).toEqual({ type: "empty" });
     });
 
+    test("legacy retries charge and count only the latest observation before a ledger exists", async () => {
+      const { sourceId, seedLegacy, census, reserve } = await fixture();
+      const recordIdentity = "multiple-legacy-observations-fixture";
+      const typedRefusal = (sourceRaw: string) => ({
+        type: "decision",
+        decision: {
+          sourceRaw,
+          plainTextOutcome: {
+            type: "item_build_failed",
+            error: { reason: "rtf-syntax" },
+          },
+        },
+      });
+      await seedLegacy(recordIdentity, typedRefusal("older bytes"));
+      const newestHash = await seedLegacy(
+        recordIdentity,
+        typedRefusal("newer bytes"),
+      );
+      for (let index = 0; index < 2; index += 1) {
+        // db-await-in-loop: one stored legacy observation is classified per pass
+        const classified = await db.transaction(
+          async (tx) =>
+            await backfillLegacyFailureEvidenceRefusals(tx, {
+              sourceId,
+              now: START_AT,
+            }),
+        );
+        expect(classified).toEqual({ checked: 1, classified: 1 });
+      }
+      const advanced = ruleVersion(BASELINE + 1);
+      expect(await census(advanced)).toContainEqual(
+        expect.objectContaining({ count: 2, dueCount: 1 }),
+      );
+      const newest = await reserve(advanced);
+      if (newest.type !== "reserved") {
+        panic("Expected the current legacy observation to dispatch");
+      }
+      expect(newest.claim).toMatchObject({
+        observationOrder: 2n,
+        payloadHash: newestHash,
+      });
+      expect(
+        await db
+          .select({ id: caseLawReplayEvidenceDailyRows.claimId })
+          .from(caseLawReplayEvidenceDailyRows)
+          .where(eq(caseLawReplayEvidenceDailyRows.sourceId, sourceId)),
+      ).toEqual([{ id: newest.claim.claimId }]);
+    });
+
+    test("oversized legacy evidence is blocked while an existing terminal hold is preserved", async () => {
+      const { sourceId, seedLegacy, retained, census } = await fixture();
+      const active = "active-oversized-legacy-fixture";
+      const terminal = "held-oversized-legacy-fixture";
+      await seedLegacy(active, {
+        type: "rejected",
+        payload: "oversized legacy input",
+      });
+      await seedLegacy(terminal, {
+        type: "rejected",
+        payload: "held legacy input",
+      });
+      await db
+        .update(caseLawIngestionFailureEvidence)
+        .set({
+          retryState: EVIDENCE_RETRY_STATE.HELD,
+          retryHoldReason: EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED,
+        })
+        .where(
+          and(
+            eq(caseLawIngestionFailureEvidence.sourceId, sourceId),
+            eq(caseLawIngestionFailureEvidence.recordIdentity, terminal),
+          ),
+        );
+      const backfill = async () =>
+        await db.transaction(
+          async (tx) =>
+            await backfillLegacyFailureEvidenceRefusals(tx, {
+              sourceId,
+              now: START_AT,
+              maxPayloadBytes: 16,
+            }),
+        );
+      expect(await backfill()).toEqual({ checked: 1, classified: 0 });
+      expect(await backfill()).toEqual({ checked: 1, classified: 0 });
+      expect(await retained(active)).toEqual([
+        expect.objectContaining({
+          classification: EVIDENCE_RETRY_CLASS.UNCLASSIFIED,
+          retryState: EVIDENCE_RETRY_STATE.HELD,
+          holdReason: EVIDENCE_RETRY_HOLD_REASON.INVALID_EVIDENCE,
+          checkedAt: new Date(START_AT),
+        }),
+      ]);
+      expect(await retained(terminal)).toEqual([
+        expect.objectContaining({
+          retryState: EVIDENCE_RETRY_STATE.HELD,
+          holdReason: EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED,
+          checkedAt: new Date(START_AT),
+        }),
+      ]);
+      expect(await census()).toContainEqual(
+        expect.objectContaining({
+          holdReason: EVIDENCE_RETRY_HOLD_REASON.INVALID_EVIDENCE,
+          dueCount: 0,
+          legacyUncheckedCount: 0,
+        }),
+      );
+    });
+
+    test("changed bytes can use the remaining ladder after the payload reset was spent", async () => {
+      const { observe, reserve, settle, retained } = await fixture();
+      const recordIdentity = "remaining-retry-ladder-fixture";
+      for (const payload of ["original input", "first replacement input"]) {
+        // db-await-in-loop: settle each observed input before the next arrives
+        await observe({ recordIdentity, payload });
+        // db-await-in-loop: each input must go through its own charged pickup
+        const selected = await reserve();
+        if (selected.type !== "reserved") {
+          panic("Expected the retained input to dispatch");
+        }
+        expect(selected.claim.attempt).toBe(1);
+        // db-await-in-loop: establish an input-specific hold before it is replaced
+        await settle(selected.claim, {
+          type: "held",
+          reason: EVIDENCE_RETRY_HOLD_REASON.INVALID_EVIDENCE,
+        });
+      }
+      const replacementHash = await observe({
+        recordIdentity,
+        payload: "second replacement input",
+      });
+      expect(await retained(recordIdentity)).toContainEqual(
+        expect.objectContaining({
+          payloadHash: replacementHash,
+          retryState: EVIDENCE_RETRY_STATE.PENDING,
+          holdReason: null,
+          attempts: 1,
+          readmissions: 0,
+        }),
+      );
+      expect(await reserve()).toMatchObject({
+        type: "reserved",
+        claim: { payloadHash: replacementHash, attempt: 2, readmissions: 0 },
+      });
+    });
+
+    test("replacing bytes and changing a diagnostic keep the already-used rule ladder", async () => {
+      const { observe, reserve, settle, retained } = await fixture();
+      const recordIdentity = "retained-rule-ladder-fixture";
+      const installed = BASELINE + 1;
+      const versions = ruleVersion(installed);
+      for (const [payload, refusedVersion, errorType, attempt] of [
+        ["original typed input", BASELINE, "fixture-rule-refusal", 1],
+        [
+          "replacement with its paid reset",
+          BASELINE,
+          "fixture-rule-refusal",
+          1,
+        ],
+        [
+          "replacement using the existing ladder",
+          BASELINE,
+          "fixture-rule-refusal",
+          2,
+        ],
+        [
+          "replacement reporting an internal failure",
+          undefined,
+          "fixture-internal",
+          3,
+        ],
+        [
+          "replacement reporting the same rule again",
+          BASELINE,
+          "fixture-rule-refusal",
+          4,
+        ],
+      ] as const) {
+        // db-await-in-loop: each input must replace the preceding held observation
+        const payloadHash = await observe({
+          recordIdentity,
+          payload,
+          errorType,
+          ...(refusedVersion === undefined ? {} : { refusedVersion }),
+        });
+        if (attempt > 1) {
+          // db-await-in-loop: inspect the stored target before pickup can change it
+          expect(await retained(recordIdentity)).toContainEqual(
+            expect.objectContaining({
+              payloadHash,
+              retryState: EVIDENCE_RETRY_STATE.PENDING,
+              retryRuleVersion: installed,
+              holdReason: null,
+              attempts: attempt - 1,
+              readmissions: 0,
+            }),
+          );
+        }
+        // db-await-in-loop: exercise the exact claim created for each observation
+        const picked = await reserve(versions);
+        if (picked.type !== "reserved") {
+          panic("Expected the retained input to continue its retry ladder");
+        }
+        expect(picked.claim).toMatchObject({
+          payloadHash,
+          targetRuleVersion: refusedVersion === undefined ? null : installed,
+          retryRuleVersion: installed,
+          attempt,
+          readmissions: 0,
+        });
+        // db-await-in-loop: a content-specific hold must not stick to replacement bytes
+        expect(
+          await settle(picked.claim, {
+            type: "held",
+            reason: EVIDENCE_RETRY_HOLD_REASON.INVALID_EVIDENCE,
+          }),
+        ).toBe("blocked");
+      }
+    });
+
     test("a record exhausts its ladder and a re-observation of the same payload cannot reopen it", async () => {
       const { observe, reserve, settle, advancePastBackoff, retained } =
         await fixture();
@@ -508,6 +929,71 @@ if (!databaseUrl || !enabled) {
       expect(await reserve()).toEqual({ type: "empty" });
     });
 
+    test.each(["permanent refusal", "crash"] as const)(
+      "the final attempt ends at the record cap after %s",
+      async (ending) => {
+        const {
+          sourceId,
+          observe,
+          reserve,
+          settle,
+          census,
+          advancePastBackoff,
+          retained,
+        } = await fixture();
+        const recordIdentity = "final-retained-attempt-fixture";
+        await observe({
+          recordIdentity,
+          payload: "retained input on its final attempt",
+          refusedVersion: BASELINE,
+        });
+        await db
+          .update(caseLawFailureEvidenceRetryRecords)
+          .set({ totalAttempts: MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS - 1 })
+          .where(eq(caseLawFailureEvidenceRetryRecords.sourceId, sourceId));
+        const newer = BASELINE + 1;
+        const last = await reserve(ruleVersion(newer));
+        if (last.type !== "reserved") {
+          panic("Expected the remaining record attempt to dispatch");
+        }
+        if (ending === "permanent refusal") {
+          expect(
+            await settle(last.claim, {
+              type: "held",
+              reason: EVIDENCE_RETRY_HOLD_REASON.PERMANENT_REFUSAL,
+              refusal: { ruleId: RTF_RESIDUE_RULE_ID, version: newer },
+            }),
+          ).toBe("retry-exhausted");
+          expect(await retained(recordIdentity)).toContainEqual(
+            expect.objectContaining({ version: newer }),
+          );
+        } else {
+          advancePastBackoff();
+          expect(await reserve(ruleVersion(newer))).toEqual({
+            type: "held",
+            outcome: "retry-exhausted",
+          });
+        }
+        const next = ruleVersion(newer + 1);
+        expect(await reserve(next)).toEqual({ type: "empty" });
+        expect(await census(next)).toContainEqual(
+          expect.objectContaining({
+            retryState: EVIDENCE_RETRY_STATE.HELD,
+            holdReason: EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED,
+            dueCount: 0,
+          }),
+        );
+        expect(
+          await db
+            .select({
+              attempts: caseLawFailureEvidenceRetryRecords.totalAttempts,
+            })
+            .from(caseLawFailureEvidenceRetryRecords)
+            .where(eq(caseLawFailureEvidenceRetryRecords.sourceId, sourceId)),
+        ).toEqual([{ attempts: MAX_FAILURE_EVIDENCE_RECORD_ATTEMPTS }]);
+      },
+    );
+
     test("alternating error types and payloads share the same bounded record budget", async () => {
       const {
         sourceId,
@@ -561,6 +1047,7 @@ if (!databaseUrl || !enabled) {
         recordIdentity,
         payload: "third synthetic input",
         errorType: "fixture-third-diagnostic",
+        refusedVersion: BASELINE,
       });
       expect(await reserve()).toEqual({ type: "empty" });
       expect(await retained(recordIdentity)).toContainEqual(
@@ -575,6 +1062,17 @@ if (!databaseUrl || !enabled) {
           holdReason: EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED,
           dueCount: 0,
         }),
+      );
+      const bumped = ruleVersion(BASELINE + 1);
+      type CensusRow = Awaited<ReturnType<typeof census>>[number];
+      const exhaustedRefusal = {
+        retryClass: EVIDENCE_RETRY_CLASS.PERMANENT,
+        retryState: EVIDENCE_RETRY_STATE.HELD,
+        holdReason: EVIDENCE_RETRY_HOLD_REASON.EXHAUSTED,
+        dueCount: 0,
+      } satisfies Partial<CensusRow>;
+      expect(await census(bumped)).toContainEqual(
+        expect.objectContaining(exhaustedRefusal),
       );
       expect(
         await db
@@ -592,6 +1090,19 @@ if (!databaseUrl || !enabled) {
           holdReason: "exhausted",
         },
       ]);
+      const uncappedIdentity = "another-rule-refusal-fixture";
+      await observe({
+        recordIdentity: uncappedIdentity,
+        payload: "another typed refusal",
+        refusedVersion: BASELINE,
+      });
+      expect(await reserve(bumped)).toMatchObject({
+        type: "reserved",
+        claim: {
+          recordIdentity: uncappedIdentity,
+          targetRuleVersion: BASELINE + 1,
+        },
+      });
     });
   });
 }

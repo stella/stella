@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
+import { exactDecisionMatches } from "@stll/api-contract/decision-query-intent";
 import {
   decodeSourceRawEnvelope,
   type IngestionResult,
@@ -11,9 +12,12 @@ import {
 import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { OPINION_TYPES } from "@stll/case-law-parsers/courtlistener/vocabulary";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { documentAstSchema } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
+import { decisionIdentityReadKeys } from "@/api/handlers/case-law/decisions/lookup-by-identity";
+import { normalizeDecisionIdentifierIn } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { toPlainTextMetadata } from "@/api/lib/case-law/plain-text";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { readSourceRawField } from "@/api/lib/legal-search/source-raw-field";
@@ -58,6 +62,109 @@ const stored = (result: IngestionResult): StoredRawReparseInput => ({
 });
 
 describe("complete CourtListener import mapping", () => {
+  test("keeps a grouped solo primary and stores its published docket remarks", () => {
+    const result = mapCourtListenerRecord(
+      courtListenerRecord({
+        citations: [],
+        docket: docketRow({
+          docket_number: "No. 6,871; August Term, 2017; Filed July 3, 2018",
+        }),
+      }),
+    ).unwrap();
+    expect(result.caseNumber.toString()).toBe("No. 6,871");
+    expect(
+      result.identifiers?.map(({ type, value }) => ({
+        type,
+        value: value.toString(),
+      })),
+    ).toEqual([{ type: "case-number", value: "No. 6,871" }]);
+    expect(result.metadata["docketRemarks"]).toEqual(
+      toPlainTextMetadata([
+        { type: "term", value: "August Term, 2017" },
+        { type: "date", value: "Filed July 3, 2018" },
+      ]).unwrap(),
+    );
+  });
+
+  test("keeps court labels and suffixes as typed publisher aliases of bare indexed keys", () => {
+    const result = mapCourtListenerRecord(
+      courtListenerRecord({
+        citations: [],
+        docket: docketRow({
+          docket_number: "No. 74-82651. Tax Ct. Nos. 8574-76 (CON)",
+        }),
+      }),
+    ).unwrap();
+    expect(
+      result.identifiers?.map((identifier) =>
+        normalizeDecisionIdentifierIn("USA", identifier),
+      ),
+    ).toEqual(["74-82651", "8574-76"]);
+    expect(result.metadata["docketAliases"]).toEqual(
+      toPlainTextMetadata([
+        {
+          original: "No. 74-82651.",
+          number: "74-82651",
+          key: "74-82651",
+          suffixQualifiers: [],
+          qualifier: { type: "docket-label", value: "No." },
+        },
+        {
+          original: "Tax Ct. Nos. 8574-76 (CON)",
+          number: "8574-76",
+          key: "8574-76",
+          suffixQualifiers: [{ type: "docket-suffix", value: "(CON)" }],
+          qualifier: { type: "docket-label", value: "Tax Ct. Nos." },
+        },
+      ]).unwrap(),
+    );
+  });
+
+  test("finds every split docket by its bare indexed key", () => {
+    const caseNumberType = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+    const country = "USA";
+    const numbers = ["92-1502", "92-1512", "92-1517"];
+    const result = mapCourtListenerRecord(
+      courtListenerRecord({
+        citations: [],
+        docket: docketRow({
+          docket_number: "Docket No. 92-1502, 92-1512 and 92-1517",
+        }),
+      }),
+    ).unwrap();
+    expect(result.caseNumber.toString()).toBe("Docket No. 92-1502");
+    expect(result.metadata).not.toHaveProperty("docketRemarks");
+    const storedKeys = result.identifiers?.map((identifier) =>
+      normalizeDecisionIdentifierIn(country, identifier),
+    );
+    expect(storedKeys).toEqual(numbers);
+
+    const hit = {
+      caseNumber: result.caseNumber,
+      country,
+      ecli: null,
+      identifiers: result.identifiers,
+    };
+    for (const value of numbers) {
+      for (const spelling of [value, `No. ${value}`]) {
+        const keys = decisionIdentityReadKeys({
+          country,
+          locator: { kind: "reference", value: spelling },
+        });
+        expect(
+          keys.identifierRows.find(({ type }) => type === caseNumberType)?.keys,
+        ).toEqual([value]);
+        expect(keys.ownColumn?.keys).toEqual([value]);
+        expect(
+          exactDecisionMatches(
+            { type: "identifier", kind: "reference", value: spelling },
+            [hit],
+          ),
+        ).toEqual([hit]);
+      }
+    }
+  });
+
   test.each([
     {
       text: "Unable to extract document content",
