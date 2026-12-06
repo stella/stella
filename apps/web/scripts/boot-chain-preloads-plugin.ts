@@ -27,6 +27,8 @@ type ClientChunk = {
   isDynamicEntry: boolean;
   /** The module whose exports the chunk serves, when it is an entry. */
   facadeModuleId: string | null;
+  /** Every module the chunk carries. */
+  moduleIds: readonly string[];
   imports: readonly string[];
 };
 
@@ -53,7 +55,8 @@ const staticClosure = (
  * may be a facade re-exporting code the bundler placed in another chunk (so
  * the module's code chunk alone would miss it), with its static imports,
  * less the chunks the entry already loads (Start links those itself). A
- * module with no dynamic entry chunk is a build bug.
+ * module the entry already loads may have no dynamic entry chunk, and its
+ * `import()` loads nothing new; any other module without one is a build bug.
  */
 export const lazyImportChunks = (chunks: readonly ClientChunk[]) => {
   const byFileName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
@@ -68,14 +71,23 @@ export const lazyImportChunks = (chunks: readonly ClientChunk[]) => {
         : [],
     ),
   );
+  const eagerModules = new Set(
+    chunks.flatMap((chunk) =>
+      eager.has(chunk.fileName) ? chunk.moduleIds : [],
+    ),
+  );
   return (moduleIds: readonly string[]): string[] =>
     [
       ...staticClosure(
-        moduleIds.map(
-          (id) =>
-            importedChunk.get(id) ??
-            panic(`No client chunk is the dynamic import of ${id}`),
-        ),
+        moduleIds.flatMap((id) => {
+          const imported = importedChunk.get(id);
+          if (imported !== undefined) {
+            return [imported];
+          }
+          return eagerModules.has(id)
+            ? []
+            : panic(`No client chunk is the dynamic import of ${id}`);
+        }),
         byFileName,
       ),
     ]

@@ -16,17 +16,20 @@ type ChunkShape = {
   isEntry?: boolean;
   /** The module a lazy chunk serves to `import()`. */
   facadeOf?: string;
+  /** Modules the chunk carries besides its facade. */
+  carries?: string[];
 };
 
 const chunk = (
   fileName: string,
-  { imports = [], isEntry = false, facadeOf }: ChunkShape = {},
+  { imports = [], isEntry = false, facadeOf, carries = [] }: ChunkShape = {},
 ) => ({
   fileName,
   imports,
   isEntry,
   isDynamicEntry: facadeOf !== undefined,
   facadeModuleId: isEntry ? "/app/src/client.tsx" : (facadeOf ?? null),
+  moduleIds: facadeOf === undefined ? carries : [facadeOf, ...carries],
 });
 
 const moduleIds = {
@@ -48,7 +51,11 @@ const chunks = [
     isEntry: true,
   }),
   chunk("assets/vendor-react.js"),
-  chunk("assets/vendor-tanstack.js"),
+  // The shell's own catalogue: imported statically too, so the bundler emits
+  // no chunk of its own for its `import()`.
+  chunk("assets/vendor-tanstack.js", {
+    carries: ["/app/src/i18n/en/shell.json"],
+  }),
   chunk("assets/client-runtime.js", {
     imports: ["assets/vendor-react.js", "assets/router.js"],
     facadeOf: moduleIds["client-runtime"],
@@ -109,6 +116,15 @@ describe("boot chain chunks", () => {
       "assets/core-en.js",
       "assets/router.js",
     ]);
+  });
+
+  test("a module the entry already loads adds no chunk", () => {
+    expect(
+      lazyImportChunks(chunks)([
+        "/app/src/i18n/en/shell.json",
+        "/app/src/i18n/en/auth.json",
+      ]),
+    ).toEqual(["assets/auth-en.js"]);
   });
 
   test("a boot chain module no chunk serves to import() fails the build", () => {
