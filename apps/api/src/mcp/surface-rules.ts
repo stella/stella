@@ -1,3 +1,6 @@
+import { stableStringify } from "@stll/stable-stringify";
+
+import { toJsonValue } from "@/api/lib/json-value";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
 /**
@@ -28,6 +31,14 @@ export type SchemaProperty = {
 };
 
 const SCHEMA_BRANCH_KEYWORDS = ["allOf", "anyOf", "oneOf"] as const;
+
+/**
+ * One JSON value's identity: two values are the same value when they read
+ * alike with each object's keys in one order, whatever order they were
+ * written in. An array's order is its own.
+ */
+const jsonIdentity = (value: unknown): string =>
+  stableStringify(toJsonValue(value));
 
 /**
  * What reading a schema found: every property it declares, and every place
@@ -143,9 +154,10 @@ const inspect = (
     ),
     ...(isRecord(dependent) ? Object.values(dependent) : []),
   ];
-  for (const nested of [...values, ...branches]) {
-    inspect(nested, at, context);
-  }
+  const openAlternative = readNested(schema, [...values, ...branches], {
+    at,
+    context,
+  });
   // A keyword that holds a schema this reading does not follow.
   for (const keyword of UNREAD_SCHEMA_KEYWORDS) {
     if (keyword in schema) {
@@ -163,7 +175,16 @@ const inspect = (
     !refusesOtherKeys(schema, context.documents, REFERENCE_HOPS)
   ) {
     found.blind.push(`${path}${OPEN_OBJECT}`);
-    found.openObjects.push({ place: withoutRepeatedLevels(path), schema });
+    // An object whose only opening is an alternative of its union takes the
+    // keys that alternative takes: it is the alternative counted above, not
+    // another open object. A map of its own opens it in its own right.
+    if (
+      "additionalProperties" in schema ||
+      namesAPattern(schema) ||
+      !openAlternative
+    ) {
+      found.openObjects.push({ place: withoutRepeatedLevels(path), schema });
+    }
   }
   // Likewise the items past the ones an array spells out.
   const rest: unknown = schema["items"];
@@ -179,6 +200,46 @@ const inspect = (
   ) {
     found.blind.push(`${path} (any value)`);
   }
+};
+
+/**
+ * Reads what a schema holds at its own place, and says whether an
+ * alternative of its union was met there as an open object.
+ */
+const readNested = (
+  schema: Record<string, unknown>,
+  nested: readonly unknown[],
+  {
+    at,
+    context,
+  }: {
+    at: { path: string; depth: number };
+    context: Parameters<typeof inspect>[2];
+  },
+): boolean => {
+  const alternatives = new Set([
+    ...listAt(schema, "anyOf"),
+    ...listAt(schema, "oneOf"),
+  ]);
+  const place = withoutRepeatedLevels(at.path);
+  const { openObjects } = context.found;
+  let openAlternative = false;
+  for (const held of nested) {
+    const counted = openObjects.length;
+    inspect(held, at, context);
+    openAlternative ||=
+      alternatives.has(held) &&
+      openObjects.slice(counted).some((open) => open.place === place);
+  }
+  return openAlternative;
+};
+
+/** Whether a pattern map names a pattern; one that names none matches no key. */
+const namesAPattern = (schema: Record<string, unknown>): boolean => {
+  const patterned: unknown = schema["patternProperties"];
+  return isRecord(patterned)
+    ? Object.keys(patterned).length > 0
+    : patterned !== undefined;
 };
 
 /** Each property an object names, read at the depth below the object. */
@@ -205,12 +266,14 @@ const readProperties = (
 
 /**
  * What may stand beside a `$ref` and be read: the reference, the properties
- * read above, and words about the place that hold no schema. Extension
+ * read above, a `format` the date rules read with the reference, and words
+ * about the place that hold no schema. Extension
  * keywords (`x-…`) are metadata too.
  */
 const READ_BESIDE_A_REFERENCE: ReadonlySet<string> = new Set([
   "$ref",
   "properties",
+  "format",
   "$comment",
   "$defs",
   "$id",
@@ -263,13 +326,7 @@ const refusesOtherKeys = (
       hops - 1,
     );
   }
-  // A pattern map that names no pattern matches no key.
-  const patterned: unknown = schema["patternProperties"];
-  if (
-    isRecord(patterned)
-      ? Object.keys(patterned).length > 0
-      : patterned !== undefined
-  ) {
+  if (namesAPattern(schema)) {
     return false;
   }
   if (schema["additionalProperties"] === false) {
@@ -644,7 +701,7 @@ export const misnamedPagingInputs = (
     inputs
       .filter(
         ({ name }) =>
-          /cursor|token$/u.test(name) &&
+          /cursor|token$/iu.test(name) &&
           !NON_PAGING_TOKENS.has(name) &&
           !INPUT_CURSOR_NAME.test(name),
       )
@@ -801,7 +858,7 @@ const readCapabilityInputs = (catalog: readonly unknown[]): Reading => {
 const openObjectAtPlace = (place: string, schema: object): string => {
   const level = place.slice(place.lastIndexOf(".") + 1);
   const properties: unknown = Reflect.get(schema, "properties");
-  return JSON.stringify(
+  return jsonIdentity(
     isRecord(properties) && Object.hasOwn(properties, level)
       ? { ...schema, properties: { ...properties, [level]: "the same place" } }
       : schema,
@@ -1162,9 +1219,9 @@ const namedValues = (schema: SchemaNode): readonly unknown[] | undefined => {
     return listed;
   }
   // Both keywords hold, so the one value is named only if the list has it.
-  const only = JSON.stringify(schema["const"]);
+  const only = jsonIdentity(schema["const"]);
   return listed === undefined ||
-    listed.some((value) => JSON.stringify(value) === only)
+    listed.some((value) => jsonIdentity(value) === only)
     ? [schema["const"]]
     : [];
 };
@@ -1305,8 +1362,8 @@ const narrowed = (
       return isUnknownArray(value) ? value : undefined;
     },
     (left: readonly unknown[], right: readonly unknown[]) => {
-      const known = new Set(right.map((value) => JSON.stringify(value)));
-      return left.filter((value) => known.has(JSON.stringify(value)));
+      const known = new Set(right.map((value) => jsonIdentity(value)));
+      return left.filter((value) => known.has(jsonIdentity(value)));
     },
   );
   const declaredBy = (node: SchemaNode): Record<string, unknown> => {
@@ -1349,7 +1406,9 @@ const narrowed = (
 
 /**
  * Whether no value can meet both schemas: they admit different types, or
- * both require a key and name values for it that do not overlap.
+ * both admit only objects, require a key and name values for it that do
+ * not overlap. A required key binds only an object, so it sets apart no
+ * other value either schema admits.
  */
 const apart = (echo: SchemaNode, other: SchemaNode | undefined): boolean => {
   if (other === undefined) {
@@ -1365,6 +1424,11 @@ const apart = (echo: SchemaNode, other: SchemaNode | undefined): boolean => {
   ) {
     return true;
   }
+  const onlyObjects = (types: readonly string[]) =>
+    types.length > 0 && types.every((type) => type === "object");
+  if (!onlyObjects(echoTypes) || !onlyObjects(otherTypes)) {
+    return false;
+  }
   const echoed = isRecord(echo["properties"]) ? echo["properties"] : {};
   const taken = isRecord(other["properties"]) ? other["properties"] : {};
   const always = new Set(requiredOf(echo));
@@ -1379,8 +1443,8 @@ const apart = (echo: SchemaNode, other: SchemaNode | undefined): boolean => {
     if (sent === undefined || allowed === undefined) {
       return false;
     }
-    const known = new Set(allowed.map((value) => JSON.stringify(value)));
-    return !sent.some((value) => known.has(JSON.stringify(value)));
+    const known = new Set(allowed.map((value) => jsonIdentity(value)));
+    return !sent.some((value) => known.has(jsonIdentity(value)));
   });
 };
 
@@ -1621,9 +1685,9 @@ const shapeRefusals = (
         `echoed as any ${echoType}; the input names its values`,
       );
     }
-    const known = new Set(allowed.map((value) => JSON.stringify(value)));
+    const known = new Set(allowed.map((value) => jsonIdentity(value)));
     const unnamed = sent
-      .filter((value) => !known.has(JSON.stringify(value)))
+      .filter((value) => !known.has(jsonIdentity(value)))
       .flatMap((value) =>
         gap(at, keyword, `the input does not take ${JSON.stringify(value)}`),
       );
@@ -1987,8 +2051,9 @@ const schemasAt = (
 /**
  * Whether every value of a schema holds the path of property names: each
  * key on it required where it is declared, by the schema itself, a member
- * of its `allOf`, or every alternative of its union, and no object on the
- * way admitted as `null`.
+ * of its `allOf`, or every alternative of its union, on a schema that
+ * admits only objects. A required key binds only an object, so a step that
+ * also admits `null`, a string or any other value holds nothing.
  */
 const alwaysHolds = (
   schema: unknown,
@@ -2008,9 +2073,11 @@ const alwaysHolds = (
     alwaysHolds(nested, along, documents, hops - 1);
   const properties: unknown = node["properties"];
   const alternatives = alternativesOf(node);
+  const types = typesOf(node);
   return (
     (isRecord(properties) &&
-      !typesOf(node).includes("null") &&
+      types.length > 0 &&
+      types.every((type) => type === "object") &&
       Object.hasOwn(properties, name) &&
       requiredOf(node).includes(name) &&
       holds(properties[name], rest)) ||

@@ -294,12 +294,17 @@ describe("paging names", () => {
       inputSchema: object({
         page_token: text,
         cursorAfter: text,
+        // An output's spelling sent back as an input.
+        nextCursor: text,
+        pageToken: text,
         items: { type: "array", items: object({ next_cursor_id: text }) },
       }),
     };
     expect(misnamedPagingInputs(inputsOf(tool))).toEqual([
       "list_things.cursorAfter",
       "list_things.items.next_cursor_id",
+      "list_things.nextCursor",
+      "list_things.pageToken",
       "list_things.page_token",
     ]);
   });
@@ -532,6 +537,28 @@ describe("capability inputs", () => {
         { open: open("one") },
       ),
     ).toEqual({ "things.create": 1 });
+    // A typed union is open through its open alternative alone; a map of
+    // its own opens it once more.
+    const union = (...alternatives: unknown[]) => ({
+      type: "object",
+      anyOf: alternatives,
+    });
+    expect(
+      counted(closed({ value: union(closed({ one: text }), open("other")) })),
+    ).toEqual({ "things.create": 1 });
+    expect(
+      counted(closed({ value: union(open("one"), open("other")) })),
+    ).toEqual({ "things.create": 2 });
+    expect(
+      counted(
+        closed({
+          value: {
+            ...union(closed({ one: text }), open("other")),
+            additionalProperties: true,
+          },
+        }),
+      ),
+    ).toEqual({ "things.create": 2 });
     // A tree written out level by level is one schema at every depth.
     const level = (depth: number): Record<string, unknown> =>
       object({
@@ -610,8 +637,10 @@ describe("reading a schema", () => {
           properties: { extra_id: text },
         },
         narrowed: { $ref: "#/$defs/Base", allOf: [closed({ kind: text })] },
+        // The date rules read a format beside a reference.
+        dated: { $ref: "#/$defs/Word", format: "date" },
       }),
-      ...defs,
+      $defs: { ...defs.$defs, Word: text },
     };
     expect(paths(beside)).toEqual(
       expect.arrayContaining(["thing.widened.label", "thing.widened.extra_id"]),
@@ -926,6 +955,20 @@ describe("echoed inputs", () => {
   const withKeyword = (base: object, keyword: string, value: unknown) => ({
     ...base,
     ...Object.fromEntries([[keyword, value]]),
+  });
+
+  test("a named value is one value whatever order its keys were written in", () => {
+    const written = { kind: "a", size: 2 };
+    const reordered = { size: 2, kind: "a" };
+    expect(sent({ enum: [written] }, { enum: [reordered] })).toEqual([]);
+    // Where two members of an `allOf` name it, it stays named, so an input
+    // that takes only strings is found refusing it.
+    expect(
+      sent(
+        { allOf: [{ enum: [written, "ok"] }, { enum: [reordered, "ok"] }] },
+        text,
+      ),
+    ).not.toEqual([]);
   });
 
   describe("what the comparison does not decide", () => {
@@ -1564,6 +1607,20 @@ describe("echoed inputs", () => {
       expect(sent(number, { oneOf: [file, link] })).toEqual([
         "make_thing.value (no alternative of the input takes it; the closest refuses make_thing.value (echoed as number; the input takes object))",
       ]);
+      // A required key binds only an object: a non-empty string meets both
+      // alternatives whatever the key would have to hold.
+      const tagged = (tag: string, base: object) => ({
+        ...base,
+        properties: { tag: { const: tag } },
+        required: ["tag"],
+      });
+      expect(
+        sent(tagged("a", text), {
+          oneOf: [text, withKeyword(tagged("b", text), "minLength", 1)],
+        }),
+      ).toEqual([
+        "make_thing.value (cannot compare which one alternative of the input takes it)",
+      ]);
     });
   });
 
@@ -1594,6 +1651,22 @@ describe("echoed inputs", () => {
     expect(gaps(output, echoes, ["next", "thing_id"])).toEqual([]);
     // A result that may leave the other echo out supplies nothing beside.
     expect(gaps(output, echoes, ["next"])).toEqual([
+      "make_thing.next.thing_id (the input requires it; the echo may leave it out)",
+    ]);
+    // A key required of a value that may be a string is not always there.
+    const ticketed = (ticket: unknown) =>
+      gaps(
+        { next: output.next, ticket },
+        {
+          ...whole,
+          "make_thing.ticket.id": { tool: "save_thing", at: "thing_id" },
+        },
+        ["next", "ticket"],
+      );
+    expect(ticketed(closed({ id: text }, ["id"]))).toEqual([]);
+    expect(
+      ticketed({ ...closed({ id: text }, ["id"]), type: ["object", "string"] }),
+    ).toEqual([
       "make_thing.next.thing_id (the input requires it; the echo may leave it out)",
     ]);
   });
