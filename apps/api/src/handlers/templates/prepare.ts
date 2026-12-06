@@ -1,9 +1,15 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { AIRanOn } from "@stll/api-contract/ai-execution";
+
 import { prepareTemplateFromDocument } from "@/api/handlers/templates/prepare-template";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import {
+  customerCompletionDeps,
+  ranOnOf,
+} from "@/api/lib/ai-execution/customer-completion";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import {
   ACCOUNT_ACCESS,
@@ -15,7 +21,10 @@ import { fileSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { scanTemplateUpload } from "@/api/lib/templates/scan-template-upload";
-import { suggestTemplateFieldsOrEmpty } from "@/api/lib/templates/suggest-template-fields";
+import {
+  suggestTemplateFieldsOrEmpty,
+  type TemplateFieldsCompletionDeps,
+} from "@/api/lib/templates/suggest-template-fields";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 
 const prepareBodySchema = v.object({
@@ -63,93 +72,110 @@ const config = {
  * suggestions that could not be applied in an `X-Unapplied-Count` header) for
  * the client to review and save as a template.
  */
-const prepareTemplate = createSafeRootHandler(
-  config,
-  async function* ({
-    orgAIConfigStatus,
-    modelAdmission,
-    session,
-    body,
-    safeDb,
-    orgAIConfig,
-    managedAIResidency,
-    user,
-  }) {
-    if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
-      return Result.err(storedAIConfigUnreadableError());
-    }
+/**
+ * The handler, with where its completion runs supplied: the running service
+ * passes `customerCompletionDeps`; a proof passes a fake computer.
+ */
+export const createPrepareTemplate = (
+  completionDeps: TemplateFieldsCompletionDeps = customerCompletionDeps,
+) =>
+  createSafeRootHandler(
+    config,
+    async function* ({
+      orgAIConfigStatus,
+      modelAdmission,
+      session,
+      body,
+      safeDb,
+      orgAIConfig,
+      managedAIResidency,
+      user,
+    }) {
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
 
-    const organizationId = session.activeOrganizationId;
-    const { file } = body;
-    if (file.type !== DOCX_MIME_TYPE) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Invalid file type. Expected a DOCX file.",
+      const organizationId = session.activeOrganizationId;
+      const { file } = body;
+      if (file.type !== DOCX_MIME_TYPE) {
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            code: "document_format_unsupported",
+            message: "Invalid file type. Expected a DOCX file.",
+          }),
+        );
+      }
+
+      const aiAnalytics = createTanStackAIAnalyticsCallbacks({
+        dataClass: "customer",
+        usageMetering: {
+          actionType: "chat",
+          organizationId,
+          safeDb,
+          serviceTier: "standard",
+          userId: user.id,
+          workspaceId: null,
+        },
+        feature: "templates.prepare",
+        modelTask: "short-text",
+        orgAIConfig,
+        modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
+        properties: { organization_id: organizationId },
+        traceId: Bun.randomUUIDv7(),
+      });
+
+      const scanned = yield* Result.await(scanTemplateUpload(file));
+      // Where the field suggestions were written, when the model answered.
+      const suggested: { ranOn: AIRanOn | null } = { ranOn: null };
+
+      const prepared = yield* Result.await(
+        Result.tryPromise({
+          try: async () =>
+            await prepareTemplateFromDocument({
+              file: scanned,
+              // suggestTemplateFieldsOrEmpty degrades a call failure (BYOK
+              // misconfiguration, provider outage, timeout) to the documented
+              // empty-suggestions fallback — instead of failing the whole
+              // prepare request — capturing it first so it isn't silent.
+              suggest: async (documentText) => {
+                const outcome = await suggestTemplateFieldsOrEmpty({
+                  completion: completionDeps(safeDb),
+                  admission: configuredModelAdmission({ modelAdmission }),
+                  documentText,
+                  orgAIConfig,
+                  managedAIResidency,
+                  organizationId,
+                  aiAnalytics,
+                });
+                if (outcome.status !== "ok") {
+                  return [];
+                }
+                suggested.ranOn = ranOnOf(outcome.execution);
+                return outcome.suggestions;
+              },
+            }),
+          catch: (cause) => {
+            aiAnalytics.captureError(cause);
+            return new HandlerError({
+              status: 500,
+              message: "Failed to prepare template from document",
+              cause,
+            });
+          },
         }),
       );
-    }
 
-    const aiAnalytics = createTanStackAIAnalyticsCallbacks({
-      dataClass: "customer",
-      usageMetering: {
-        actionType: "chat",
-        organizationId,
-        safeDb,
-        serviceTier: "standard",
-        userId: user.id,
-        workspaceId: null,
-      },
-      feature: "templates.prepare",
-      modelTask: "short-text",
-      orgAIConfig,
-      modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-      properties: { organization_id: organizationId },
-      traceId: Bun.randomUUIDv7(),
-    });
+      // Return the prepared docx as base64 in JSON rather than a binary
+      // Response. The client decodes this back to bytes.
+      return Result.ok({
+        docxBase64: Buffer.from(prepared.file.bytes).toBase64(),
+        fieldCount: prepared.fields.length,
+        unappliedCount: prepared.unapplied.length,
+        // Where the fields were suggested; absent when no model answered.
+        ...(suggested.ranOn === null ? {} : { ranOn: suggested.ranOn }),
+      });
+    },
+  );
 
-    const scanned = yield* Result.await(scanTemplateUpload(file));
-
-    const prepared = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await prepareTemplateFromDocument({
-            file: scanned,
-            // suggestTemplateFieldsOrEmpty degrades a call failure (BYOK
-            // misconfiguration, provider outage, timeout) to the documented
-            // empty-suggestions fallback — instead of failing the whole
-            // prepare request — capturing it first so it isn't silent.
-            suggest: async (documentText) => {
-              const outcome = await suggestTemplateFieldsOrEmpty({
-                admission: configuredModelAdmission({ modelAdmission }),
-                documentText,
-                orgAIConfig,
-                managedAIResidency,
-                organizationId,
-                aiAnalytics,
-              });
-              return outcome.status === "ok" ? outcome.suggestions : [];
-            },
-          }),
-        catch: (cause) => {
-          aiAnalytics.captureError(cause);
-          return new HandlerError({
-            status: 500,
-            message: "Failed to prepare template from document",
-            cause,
-          });
-        },
-      }),
-    );
-
-    // Return the prepared docx as base64 in JSON rather than a binary
-    // Response. The client decodes this back to bytes.
-    return Result.ok({
-      docxBase64: Buffer.from(prepared.file.bytes).toBase64(),
-      fieldCount: prepared.fields.length,
-      unappliedCount: prepared.unapplied.length,
-    });
-  },
-);
-
-export default prepareTemplate;
+export default createPrepareTemplate();

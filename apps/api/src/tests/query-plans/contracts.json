@@ -937,10 +937,10 @@
   "case-law.source-arrivals-refresh": {
     "scans": [
       {
-        "position": "root/1/0",
+        "position": "root/1/0/0",
         "relation": "case_law_decisions",
-        "nodeType": "Index Only Scan",
-        "index": "case_law_decisions_source_arrivals_published_idx"
+        "nodeType": "Index Scan",
+        "index": "case_law_decisions_created_at_idx"
       }
     ]
   },

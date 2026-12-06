@@ -40,6 +40,7 @@
       "title": "Connect AI provider"
     },
     "ranOnYourComputer": "Ran on your computer · {harness}",
+    "ranPartlyOnYourComputer": "Ran partly on your computer · {harness} ({desktop}/{total})",
     "refinePlaceholder": "How should the AI adjust the wording?",
     "rewriteDisabled": "Wait until the text is ready to edit.",
     "rewriteDraftChanged": "The draft changed, so the rewrite wasn't applied.",

@@ -8,8 +8,13 @@ import {
 import type { GoverningWordingPosition } from "@stll/legal-ast/provision-preview";
 
 import {
+  DEFINED_TERM_GENERIC_PROVISIONS,
+  DEFINED_TERM_SCOPES,
+  DEFINED_TERM_USED_IN_MAX,
+  DEFINES_TERMS_MAX,
   PROVISION_ABSENCE_STATUSES,
   PROVISION_STATUS,
+  USES_TERMS_MAX,
 } from "../legal-search/legislation-provision-vocabulary";
 import {
   passthroughId,
@@ -84,6 +89,46 @@ const provisionHeadingPath = {
 } as const;
 
 /**
+ * Terms a found provision defines and uses, read off its act. Source of
+ * truth: `statuteTermFields` (`statute-defined-terms.ts`). Only a source
+ * cleared for AI use answers with them, since they are derived from the
+ * act's wording.
+ */
+const provisionTerms = {
+  definesTerms: v.optional(
+    v.pipe(
+      v.array(
+        v.strictObject({
+          term: v.string(),
+          scope: v.picklist(DEFINED_TERM_SCOPES),
+          usedIn: v.optional(
+            v.array(
+              v.strictObject({
+                headingPath: v.array(v.string()),
+                // Publisher anchors, as read_statute's outline spells them.
+                anchors: v.array(v.string()),
+              }),
+            ),
+          ),
+          usedInTotal: v.number(),
+        }),
+      ),
+      v.description(
+        `Terms this wording defines (dále jen, se rozumí; cs and sk acts), at most ${String(DEFINES_TERMS_MAX)}. scope local: confined to the title or unit its qualifier names. usedIn: other provisions using the term, by their top two headings, at most ${String(DEFINED_TERM_USED_IN_MAX)}; omitted past ${String(DEFINED_TERM_GENERIC_PROVISIONS)} (generic), usedInTotal still counts them. First text window only.`,
+      ),
+    ),
+  ),
+  usesTerms: v.optional(
+    v.pipe(
+      v.array(v.strictObject({ term: v.string(), definedIn: passthroughId() })),
+      v.description(
+        `Terms this wording uses that the act defines elsewhere, with the anchor of the governing definition, at most ${String(USES_TERMS_MAX)}. First text window only.`,
+      ),
+    ),
+  ),
+} as const;
+
+/**
  * read_statute_provisions. Source of truth:
  * `handleReadStatuteProvisionsTool` (`legislation-tools.ts`). One entry per
  * requested item, in input order: a batch read reports per entry rather than
@@ -105,6 +150,7 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
           text: v.string(),
           ...governingText,
           ...provisionHeadingPath,
+          ...provisionTerms,
           nextTextCursor: v.nullable(passthroughId()),
           truncated: v.boolean(),
           versionValidFrom: v.nullable(v.string()),

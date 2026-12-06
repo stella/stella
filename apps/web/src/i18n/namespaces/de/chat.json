@@ -40,6 +40,7 @@
       "title": "KI-Anbieter verbinden"
     },
     "ranOnYourComputer": "Auf Ihrem Computer ausgeführt · {harness}",
+    "ranPartlyOnYourComputer": "Teilweise auf Ihrem Computer ausgeführt · {harness} ({desktop}/{total})",
     "refinePlaceholder": "Wie soll die KI den Wortlaut anpassen?",
     "rewriteDisabled": "Warten Sie, bis der Text bearbeitet werden kann.",
     "rewriteDraftChanged": "Der Entwurf wurde geändert, daher wurde die Überarbeitung nicht angewendet.",
