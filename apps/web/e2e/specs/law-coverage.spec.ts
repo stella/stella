@@ -143,7 +143,9 @@ for (const { locale, label } of [
     await page.goto(`/law/coverage?locale=${locale}&dated-status#country-cze`, {
       waitUntil: "domcontentloaded",
     });
-    const source = page.getByRole("rowheader", { name: /Ústavní soud/u });
+    const source = page
+      .locator("#country-cze")
+      .getByRole("rowheader", { name: /Ústavní soud/u });
     const status = source.getByText(label);
     const dot = source.locator('[data-slot="review-status-dot"]');
     for (const width of [1280, 390]) {

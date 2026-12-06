@@ -45,6 +45,11 @@ const withDatedStatus = {
   ),
 };
 const czechia = params.has("dated-status") ? withDatedStatus : CZECHIA;
+const countryPlaceholder = {
+  ...IN_PREPARATION,
+  completeness: { ...IN_PREPARATION.completeness, notMeasuredSources: 0 },
+  sources: [],
+};
 document.documentElement.lang = locale;
 document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
 const rootRoute = createRootRoute();
@@ -60,7 +65,7 @@ const router = createRouter({
           coverage={{
             ...COVERAGE,
             countries: CASE_LAW_JURISDICTIONS.map((country) =>
-              country === "CZE" ? czechia : { ...IN_PREPARATION, country },
+              country === "CZE" ? czechia : { ...countryPlaceholder, country },
             ),
           }}
         />
