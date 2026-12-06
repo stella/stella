@@ -1,9 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
+
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { CODE_MODE_EXECUTE_TOOL_NAME } from "@/api/handlers/chat/tools/execute/chat-code-mode";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import type { ChatPart } from "@/api/handlers/chat/types";
@@ -15,6 +18,7 @@ import {
 } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import type { ScriptedTurn } from "@/api/tests/helpers/chat-round-trip";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import type { WebChatClient } from "@/api/tests/helpers/chat-web-client";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -24,6 +28,8 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // A document ref the model was shown in a thread resolves on every later
 // request of that thread, whichever way it was shown (a direct tool's result
@@ -36,7 +42,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -229,6 +235,7 @@ describe("a ref shown in a thread resolves for the rest of it", () => {
     "listed by a %s result, read in the request after the %s",
     async (listedBy, readIn) => {
       const harness = createApprovalHarness({
+        model: installScriptedProvider({ testState }),
         ids,
         safeDb,
         scopedDb,

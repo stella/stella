@@ -94,11 +94,10 @@ describe("computeRawUsageMicroUnits", () => {
   // the threshold stays on the standard rate, one token past it reprices the
   // whole request.
   const TIER_BOUNDARY_UNITS = {
-    "gemini-2.5-pro": [200_000, 26_000, 51_501],
     "gemini-3.1-pro-preview": [200_000, 41_200, 81_801],
     "gpt-5.4": [272_000, 69_500, 138_251],
     "gpt-5.5": [272_000, 139_000, 276_501],
-    "gpt-5.6": [272_000, 110_800, 220_601],
+    "gpt-5.6": [272_000, 139_000, 276_501],
     "gpt-5.6-luna": [272_000, 5560, 11_061],
     "gpt-5.6-terra": [272_000, 55_600, 110_601],
     "gpt-6.2-astra": [272_000, 221_600, 441_202],
@@ -155,7 +154,7 @@ describe("computeRawUsageMicroUnits", () => {
         outputTokens: 0,
         cacheReadTokens: 300_000,
       }),
-    ).toBe(24_000);
+    ).toBe(30_000);
   });
 
   test("GPT-5.6 Sol canonical ID shares the alias rate schedule", () => {
@@ -366,15 +365,15 @@ describe("normalizeProviderPromptTokens", () => {
     });
     expect(analytics.exceptions()).toEqual([]);
 
-    // 768 uncached at 400_000/MTok (308) + 31_744 cached at 40_000/MTok
-    // (1270) + 2048 output at 2_000_000/MTok (4096).
+    // 768 uncached at 500_000/MTok (384) + 31_744 cached at 50_000/MTok
+    // (1588) + 2048 output at 3_000_000/MTok (6144).
     expect(
       computeRawUsageMicroUnits({
         modelId: "gpt-5.6",
         outputTokens: 2048,
         ...normalized,
       }),
-    ).toBe(308 + 1270 + 4096);
+    ).toBe(384 + 1588 + 6144);
   });
 
   test("subset-semantics disagreement meters the full prompt and reports", () => {

@@ -2,6 +2,11 @@ import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { isAnonymousRequest } from "./anonymous-request";
+import {
+  SSR_BUSY_CAUSE,
+  SSR_BUSY_CAUSE_HEADER,
+  type SsrBusyCause,
+} from "./ssr-busy";
 
 /**
  * The one owner of server-render admission: how many renders run at once, how
@@ -337,11 +342,12 @@ export const createSsrAdmission = ({
     admit: async (request, render) => {
       const anonymous = isAnonymousRequest(request);
       const outcome = await waitForSlot(request, anonymous);
+      if (outcome === "abandoned") {
+        return refusedRenderResponse(null);
+      }
       if (outcome !== "granted") {
-        if (outcome !== "abandoned") {
-          onRefused?.(outcome, state());
-        }
-        return refusedRenderResponse();
+        onRefused?.(outcome, state());
+        return refusedRenderResponse(SSR_BUSY_CAUSE.ADMISSION);
       }
       const slot = openSlot(request, anonymous);
       const rendering = render(slot.hold);
@@ -360,13 +366,14 @@ export const createSsrAdmission = ({
 };
 
 /** The answer to a request the server will not render now. */
-export const refusedRenderResponse = (): Response =>
+export const refusedRenderResponse = (cause: SsrBusyCause | null): Response =>
   new Response("Busy, retry shortly.\n", {
     status: 503,
     headers: {
       "Cache-Control": "no-store",
       "Content-Type": "text/plain; charset=utf-8",
       "Retry-After": String(SSR_REFUSAL_RETRY_AFTER_SECONDS),
+      ...(cause === null ? {} : { [SSR_BUSY_CAUSE_HEADER]: cause }),
     },
   });
 
@@ -463,10 +470,35 @@ const releaseWithBody = (
   });
 };
 
-type RefusalLogOptions = {
-  limits: SsrAdmissionLimits;
+type CoalescedRefusalOptions = {
   intervalMs: number;
   schedule: ScheduleTimeout;
+  /** Emit buffered events and return whether any were recorded. */
+  flush: () => boolean;
+};
+
+/** Emits the first refusal immediately and batches further refusals. */
+export const coalesceSsrRefusalLog = ({
+  intervalMs,
+  schedule,
+  flush,
+}: CoalescedRefusalOptions) => {
+  let open = false;
+  const flushWindow = () => {
+    open = flush();
+    if (open) {
+      schedule(flushWindow, intervalMs);
+    }
+  };
+  return () => {
+    if (!open) {
+      flushWindow();
+    }
+  };
+};
+
+type RefusalLogOptions = Omit<CoalescedRefusalOptions, "flush"> & {
+  limits: SsrAdmissionLimits;
   writeDiagnostic: (line: string) => void;
 };
 
@@ -484,32 +516,35 @@ export const createSsrRefusalLog = ({
   let queueFull = 0;
   let queueDeadline = 0;
   let latest: SsrAdmissionState | undefined;
-  let open = false;
-  const flush = () => {
-    const refused = queueFull + queueDeadline;
-    if (refused === 0 || latest === undefined) {
-      open = false;
-      return;
-    }
-    writeDiagnostic(
-      `${JSON.stringify({
-        severity: "WARNING",
-        message: "ssr.admission_refused",
-        refused,
-        queueFull,
-        queueDeadline,
-        running: latest.running,
-        anonymousRunning: latest.anonymousRunning,
-        queued: latest.queued,
-        limit: limits.total,
-        anonymousLimit: limits.anonymous,
-        queueLimit: limits.queue,
-      })}\n`,
-    );
-    queueFull = 0;
-    queueDeadline = 0;
-    schedule(flush, intervalMs);
-  };
+  const record = coalesceSsrRefusalLog({
+    intervalMs,
+    schedule,
+    flush: () => {
+      const refused = queueFull + queueDeadline;
+      if (refused === 0 || latest === undefined) {
+        return false;
+      }
+      writeDiagnostic(
+        `${JSON.stringify({
+          severity: "WARNING",
+          message: "ssr.admission_refused",
+          cause: SSR_BUSY_CAUSE.ADMISSION,
+          refused,
+          queueFull,
+          queueDeadline,
+          running: latest.running,
+          anonymousRunning: latest.anonymousRunning,
+          queued: latest.queued,
+          limit: limits.total,
+          anonymousLimit: limits.anonymous,
+          queueLimit: limits.queue,
+        })}\n`,
+      );
+      queueFull = 0;
+      queueDeadline = 0;
+      return true;
+    },
+  });
   return (reason: SsrRefusalReason, state: SsrAdmissionState) => {
     if (reason === "queue-full") {
       queueFull += 1;
@@ -517,10 +552,7 @@ export const createSsrRefusalLog = ({
       queueDeadline += 1;
     }
     latest = state;
-    if (!open) {
-      open = true;
-      flush();
-    }
+    record();
   };
 };
 

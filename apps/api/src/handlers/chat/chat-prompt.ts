@@ -2615,7 +2615,11 @@ type ActiveDecisionAstPointers = {
  */
 const readActiveDecisionAst = async (row: ActiveDecisionAstPointers) => {
   const read = await Result.tryPromise(
-    async () => await readDecisionAnalysisAst(row, readCorpusTombstones),
+    async () =>
+      await readDecisionAnalysisAst(row, {
+        storageMode: corpusStorageMode(),
+        readTombstones: readCorpusTombstones,
+      }),
   );
   if (Result.isOk(read)) {
     return read.value;
@@ -2659,7 +2663,7 @@ const readActiveDecisionFulltext = async ({
   id,
   textS3Key,
 }: ActiveDecisionTextPointers): Promise<string> => {
-  if (corpusStorageMode === "off" || textS3Key === null) {
+  if (corpusStorageMode() === "off" || textS3Key === null) {
     return fulltext ?? "";
   }
   return (
@@ -3104,7 +3108,7 @@ const readActiveStatuteFulltext = async (
     return { status: "withheld" } as const;
   }
   const { fulltext } = version;
-  const source = canonicalLegislationTextSource(version, corpusStorageMode);
+  const source = canonicalLegislationTextSource(version, corpusStorageMode());
   if (source.type === "database") {
     return { status: "available", fulltext: fulltext ?? "" } as const;
   }
@@ -3168,7 +3172,7 @@ export const buildActiveStatuteSection = async ({
                   versionValidTo: legislationDocuments.versionValidTo,
                   expressionKind: legislationDocuments.expressionKind,
                   windowDisposition: legislationDocuments.windowDisposition,
-                  ...versionAstColumns,
+                  ...versionAstColumns(),
                 })
                 .from(legislationDocuments)
                 .innerJoin(

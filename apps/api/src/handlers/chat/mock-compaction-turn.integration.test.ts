@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { withTimeout } from "@stll/concurrency/with-timeout";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
@@ -12,6 +13,7 @@ import {
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { createMockTextAdapter } from "@/api/dev/register-mock-ai";
+import { env } from "@/api/env";
 import {
   chatMessageContentFromMessage,
   toPersistableChatMessage,
@@ -23,6 +25,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { resolveChatCompactionBudget } from "@/api/lib/chat/compaction-budget";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { createApprovalHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import {
   SKILL_SUMMARY_SECRET,
   skillSummaryMessage,
@@ -36,6 +39,8 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { withQueryLogger } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 const organizationAIConfig = {
   providers: [{ provider: "openai", apiKey: "mock-compaction-test-key" }],
@@ -54,7 +59,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const threadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -129,7 +134,10 @@ test("accepted matter scope is resolved once and filters historical skills befor
     sources: { contextMatterIds: [ids.wsA2] },
     workspaceId: ids.wsA1,
     testDb,
-    textAdapterFactory: createMockTextAdapter,
+    model: installScriptedProvider({
+      testState,
+      textAdapterFactory: createMockTextAdapter,
+    }),
     compactMessages: async ({ messages }) => {
       compactions += 1;
       const serialized = JSON.stringify(messages);
@@ -190,33 +198,36 @@ test.each(["completed", "stalled"] as const)(
       safeDb,
       scopedDb,
       testDb,
-      textAdapterFactory: (modelId) => {
-        const adapter = createMockTextAdapter(modelId);
-        return {
-          ...adapter,
-          async *chatStream(options) {
-            if (
-              JSON.stringify(options.messages).includes(
-                "Compact the earlier model-step transcript below.",
-              )
-            ) {
-              modelStepSummaries += 1;
-            }
-            if (
-              JSON.stringify(options.messages).includes(
-                "Compact the earlier conversation transcript below.",
-              )
-            ) {
-              summaries += 1;
-              if (summary === "stalled") {
-                // Ignore cancellation as an uncooperative provider can.
-                await stalledSummary.promise;
+      model: installScriptedProvider({
+        testState,
+        textAdapterFactory: (modelId) => {
+          const adapter = createMockTextAdapter(modelId);
+          return {
+            ...adapter,
+            async *chatStream(options) {
+              if (
+                JSON.stringify(options.messages).includes(
+                  "Compact the earlier model-step transcript below.",
+                )
+              ) {
+                modelStepSummaries += 1;
               }
-            }
-            yield* adapter.chatStream(options);
-          },
-        };
-      },
+              if (
+                JSON.stringify(options.messages).includes(
+                  "Compact the earlier conversation transcript below.",
+                )
+              ) {
+                summaries += 1;
+                if (summary === "stalled") {
+                  // Ignore cancellation as an uncooperative provider can.
+                  await stalledSummary.promise;
+                }
+              }
+              yield* adapter.chatStream(options);
+            },
+          };
+        },
+      }),
     });
     const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
     threadIds.push(threadId);

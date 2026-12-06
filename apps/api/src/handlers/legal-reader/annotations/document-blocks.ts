@@ -121,13 +121,16 @@ const resolveDecision = async (
   }
   // Outside the gate's transaction: the payloads live in object storage.
   const readAst = async () =>
-    await readDecisionAnalysisAst(row, readCorpusTombstones);
+    await readDecisionAnalysisAst(row, {
+      storageMode: corpusStorageMode(),
+      readTombstones: readCorpusTombstones,
+    });
   // The read route serves the plain text only where the AST has nothing to
   // show, and the reader then draws its paragraphs.
   const readFulltext = async (): Promise<string | null> => {
     const { contentHash, textS3Key } = row;
     if (
-      corpusStorageMode === "off" ||
+      corpusStorageMode() === "off" ||
       textS3Key === null ||
       contentHash === null
     ) {
@@ -223,7 +226,7 @@ const resolveStatute = async (
       await tx
         .select({
           descriptor: legislationSources.descriptor,
-          ...versionAstColumns,
+          ...versionAstColumns(),
         })
         .from(legislationDocuments)
         .innerJoin(

@@ -16,8 +16,9 @@ import {
   workerDatabaseName,
 } from "./postgres-test-workers";
 import { runTestBatches } from "./run-gated-tests";
+import { API_TEST_PRELOADS } from "./test-preloads";
 
-test.each([undefined, "./src/tests/setup-postgres.ts"])(
+test.each([undefined, "postgres"] as const)(
   "each process batch loads the optional %s setup after its environment",
   async (preload) => {
     const commands: string[][] = [];
@@ -41,11 +42,11 @@ test.each([undefined, "./src/tests/setup-postgres.ts"])(
       const environmentIndex = command.indexOf("./src/tests/setup-env.ts");
       expect(environmentIndex).toBeGreaterThan(0);
       if (preload === undefined) {
-        expect(command).not.toContain("./src/tests/setup-postgres.ts");
+        expect(command).not.toContain(API_TEST_PRELOADS.postgres);
         continue;
       }
       expect(command.slice(environmentIndex + 1, environmentIndex + 3)).toEqual(
-        ["--preload", preload],
+        ["--preload", API_TEST_PRELOADS[preload]],
       );
     }
   },

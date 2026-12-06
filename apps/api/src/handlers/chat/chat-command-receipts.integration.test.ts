@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { CHAT_TURN_ID_HEADER } from "@stll/api-contract";
@@ -7,6 +7,7 @@ import {
   CHAT_COMMAND_ERROR_CODE,
   CHAT_COMMAND_ID_HEADER,
 } from "@stll/api-contract/chat-command";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
@@ -16,6 +17,7 @@ import {
   chatTurns,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
@@ -28,6 +30,7 @@ import {
   pendingApprovalCallOf,
 } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -35,6 +38,8 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // A client resends a send whose response it lost, under the command id it
 // minted for it. The retry must be answered with the turn the first attempt
@@ -46,7 +51,7 @@ let safeDb: SafeDb;
 let scopedDb: ScopedDb;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -135,7 +140,13 @@ const replayed = {
 
 describe("a send retried under its command id", () => {
   test("is answered with the first attempt's turn and starts no other", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     const commandId = Bun.randomUUIDv7();
     const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
@@ -162,7 +173,13 @@ describe("a send retried under its command id", () => {
   });
 
   test("racing its first attempt on a new thread, exactly one runs and the other is answered with its turn", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     const commandId = Bun.randomUUIDv7();
     const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
@@ -191,7 +208,13 @@ describe("a send retried under its command id", () => {
   });
 
   test("racing its first attempt, which takes the turn between its read and its claim, is answered with that turn", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     const commandId = Bun.randomUUIDv7();
     const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
@@ -238,7 +261,13 @@ describe("a send retried under its command id", () => {
   });
 
   test("after an edit removed its first attempt's turn, starts nothing and names no turn", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     const commandId = Bun.randomUUIDv7();
     const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
@@ -272,7 +301,13 @@ describe("a send retried under its command id", () => {
   });
 
   test("under an id another thread's receipt holds is refused and changes nothing", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     const otherThreadId = newThreadId();
     const commandId = Bun.randomUUIDv7();
@@ -314,7 +349,13 @@ describe("a send retried under its command id", () => {
   });
 
   test("a send without a command id leaves no receipt", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     try {
       harness.script(threadId, [
@@ -342,7 +383,13 @@ describe("a send retried under its command id", () => {
 
 describe("an answer retried under its command id", () => {
   test("is answered with the turn it continued and runs the approved tool once", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const threadId = newThreadId();
     const commandId = Bun.randomUUIDv7();
     const runId = `run-${Bun.randomUUIDv7()}`;
@@ -409,7 +456,13 @@ describe("an answer retried under its command id", () => {
 
 describe("the receipt sweep", () => {
   test("deletes receipts older than a day and keeps newer ones", async () => {
-    const harness = createApprovalHarness({ ids, safeDb, scopedDb, testDb });
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      ids,
+      safeDb,
+      scopedDb,
+      testDb,
+    });
     const expiredId = Bun.randomUUIDv7();
     const keptId = Bun.randomUUIDv7();
     try {

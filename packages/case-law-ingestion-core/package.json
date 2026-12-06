@@ -103,6 +103,10 @@
       "types": "./src/public-read-io-hook.ts",
       "import": "./src/public-read-io-hook.ts"
     },
+    "./publisher-failure-evidence": {
+      "types": "./src/publisher-failure-evidence.ts",
+      "import": "./src/publisher-failure-evidence.ts"
+    },
     "./publisher-field-coverage": {
       "types": "./src/publisher-field-coverage.ts",
       "import": "./src/publisher-field-coverage.ts"

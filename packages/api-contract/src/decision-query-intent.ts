@@ -1,5 +1,7 @@
+// parser-output-unchanged: the USA docket prefix is stripped during exact read-side matching only.
 import { panic } from "better-result";
 
+import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { normalizeUnicode } from "@stll/text-normalize";
 
@@ -26,6 +28,7 @@ import type {
   DecisionDocketReference,
   DecisionDocketSelector,
 } from "./decision-docket-reference";
+import { US_REPORTER_JURISDICTION } from "./us-reporter-citation";
 
 /**
  * Where an identifier sat in the entry. Absent when the entry was the
@@ -51,6 +54,8 @@ export type DecisionIdentifierIntent =
       kind: "docket";
       jurisdiction: DecisionDocketJurisdiction;
       value: string;
+      /** The US spelling a legacy key was derived from, when formatting changes it. */
+      printedValue?: string;
       family: string;
       selector: DecisionDocketSelector;
     } & EmbeddedIn)
@@ -125,14 +130,22 @@ type ParseDecisionQueryOptions = {
 
 const docketIntentOf = (
   reference: DecisionDocketReference,
-): Extract<DecisionIdentifierIntent, { kind: "docket" }> => ({
-  type: "identifier",
-  kind: "docket",
-  jurisdiction: reference.family.jurisdiction,
-  value: formatDecisionDocketReference(reference),
-  family: reference.family.formatted,
-  selector: reference.selector,
-});
+  printedValue: string,
+): Extract<DecisionIdentifierIntent, { kind: "docket" }> => {
+  const value = formatDecisionDocketReference(reference);
+  return {
+    type: "identifier",
+    kind: "docket",
+    jurisdiction: reference.family.jurisdiction,
+    value,
+    ...(reference.family.jurisdiction === US_REPORTER_JURISDICTION &&
+    printedValue !== value
+      ? { printedValue }
+      : {}),
+    family: reference.family.formatted,
+    selector: reference.selector,
+  };
+};
 
 const ecliIntentOf = (
   text: string,
@@ -234,7 +247,7 @@ const readingOfWindow = ({
       docket.family.canonical,
     ]),
     selector: docket.selector,
-    intent: docketIntentOf(docket),
+    intent: docketIntentOf(docket, window),
   };
 };
 
@@ -412,10 +425,23 @@ export const parseDecisionQuery = (
   }
   const docket = readDecisionDocketReference(text, { grammar });
   if (docket !== null) {
-    return docketIntentOf(docket);
+    return docketIntentOf(docket, text);
   }
   const embedded = identifierWithin(text, grammar);
   if (embedded !== null) {
+    if (
+      embedded.kind === "docket" &&
+      embedded.jurisdiction === US_REPORTER_JURISDICTION
+    ) {
+      const [printedKey, ...otherKeys] = normalizeUsDocketKeys(text);
+      if (
+        otherKeys.length === 0 &&
+        printedKey !== undefined &&
+        printedKey === normalizeUsDocketKeys(embedded.value, "reference").at(0)
+      ) {
+        return { ...embedded, printedValue: text, embeddedIn: text };
+      }
+    }
     return { ...embedded, embeddedIn: text };
   }
   return { type: "text", text };
@@ -553,6 +579,7 @@ type ExactDecisionMatchesOptions = {
 
 type DecisionHitIdentity = {
   caseNumber: string;
+  country?: string | undefined;
   ecli: string | null;
   /** Every identifier the publisher supplied, parallel case numbers included. */
   identifiers?: readonly { type: string; value: string }[] | undefined;
@@ -599,13 +626,27 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
           ? storedReferenceMatchKey(value)
           : caseNumberMatchKey(decisionIdentifierComparisonKey(value, grammar));
       const wanted = keyOf(identifier.value);
-      return hits.filter(
-        (hit) =>
-          keyOf(hit.caseNumber) === wanted ||
-          (hit.ecli !== null && keyOf(hit.ecli) === wanted) ||
-          hit.identifiers?.some(({ value }) => keyOf(value) === wanted) ===
-            true,
+      const wantedUs = new Set(
+        normalizeUsDocketKeys(
+          identifier.kind === "docket" ? identifier.family : identifier.value,
+        ).map(storedReferenceMatchKey),
       );
+      return hits.filter((hit) => {
+        const matchesUsDocket = (value: string) =>
+          normalizeUsDocketKeys(value).some((key) =>
+            wantedUs.has(storedReferenceMatchKey(key)),
+          );
+        const matches = (value: string) =>
+          keyOf(value) === wanted ||
+          (hit.country === US_REPORTER_JURISDICTION &&
+            (identifier.kind === "reference" || identifier.kind === "docket") &&
+            matchesUsDocket(value));
+        return (
+          matches(hit.caseNumber) ||
+          (hit.ecli !== null && matches(hit.ecli)) ||
+          hit.identifiers?.some(({ value }) => matches(value)) === true
+        );
+      });
     }
     case "neutral":
     case "reporter": {

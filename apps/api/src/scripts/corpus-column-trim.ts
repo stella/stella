@@ -406,7 +406,7 @@ const runCorpusColumnTrim = async (): Promise<void> => {
 
   const ranges = columnTrimRanges({ args: parsed.args, fileRanges });
 
-  const gate = columnTrimGate({ mode: corpusStorageMode, force });
+  const gate = columnTrimGate({ mode: corpusStorageMode(), force });
   if (gate.type === "refused") {
     console.error(gate.reason);
     process.exit(2);
