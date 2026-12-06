@@ -576,4 +576,59 @@ describe("rewriting a thread shared to co-work", () => {
       [ids.userA1, "removed", "regenerate"],
     ]);
   });
+
+  test("a thread that keeps rewrites keeps every later one once no one shares it, and its data scope keeps the matters the kept answers drew on", async () => {
+    const { question, threadId } = await sharedQuestion();
+    expect(
+      await rewriteAs({
+        intent: "edit",
+        messageId: question.id,
+        text: "Jak dlouho běží promlčecí lhůta?",
+        threadId,
+        userId: ids.userA2,
+        workspaceIds: [ids.wsA2],
+      }),
+    ).toEqual({ status: "streamed" });
+    // Nobody shares it any more, and an answer it kept drew on a matter
+    // nothing left in the thread names.
+    await testDb
+      .delete(chatThreadShares)
+      .where(eq(chatThreadShares.threadId, threadId));
+    await testDb
+      .update(chatThreads)
+      .set({ dataWorkspaceIds: [ids.wsA2, ids.wsA1] })
+      .where(eq(chatThreads.id, threadId));
+
+    expect(
+      await rewriteAs({
+        intent: "regenerate",
+        messageId: question.id,
+        text: "Jak dlouho běží promlčecí lhůta?",
+        threadId,
+        userId: ids.userA1,
+        workspaceIds: [ids.wsA1, ids.wsA2],
+      }),
+    ).toEqual({ status: "streamed" });
+    expect(
+      (await rewritesOf(threadId))
+        .map(
+          ({ editorUserId, fate, kind }) => `${fate} ${kind} ${editorUserId}`,
+        )
+        .toSorted(),
+    ).toEqual(
+      [
+        `replaced edit ${ids.userA2}`,
+        `removed edit ${ids.userA2}`,
+        `replaced regenerate ${ids.userA1}`,
+        `removed regenerate ${ids.userA1}`,
+      ].toSorted(),
+    );
+    const [scope] = await testDb
+      .select({ dataWorkspaceIds: chatThreads.dataWorkspaceIds })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, threadId));
+    expect(scope?.dataWorkspaceIds).toEqual(
+      expect.arrayContaining([ids.wsA2, ids.wsA1]),
+    );
+  });
 });

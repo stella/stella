@@ -123,8 +123,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.noUserContent,
   },
-  // What a rewrite of a shared thread replaced, kept with that thread: work
-  // shared in the organization, never a thread personal to the member.
+  // What a rewrite of a shared thread replaced, kept with that thread as its
+  // record for everyone it is shared with: work shared in the organization.
+  // A personal-thread export carries the thread's messages as they stand,
+  // not the rewrite history its sharing kept, even when the member owns it.
   chat_message_rewrites: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
