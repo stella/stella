@@ -10,8 +10,8 @@ import { createRandomValue } from "@/lib/uuid";
  * It travels by `BroadcastChannel`, or through storage where a browser has
  * no channels.
  */
-const SESSION_CHANNEL_NAME = "stella.session";
-const SESSION_SIGNAL_KEY = "stella.session-signal";
+export const SESSION_CHANNEL_NAME = "stella.session";
+export const SESSION_SIGNAL_KEY = "stella.session-signal";
 
 type SessionSignal = { type: "session-changed"; sender: string; nonce: string };
 
