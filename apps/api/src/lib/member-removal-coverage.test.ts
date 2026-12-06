@@ -87,6 +87,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_decisions.extraction_warnings",
   "case_law_decisions.analysis",
   "case_law_decisions.metadata",
+  "case_law_decisions.shared_text_rule_versions",
+  "case_law_decisions.shared_text_rule_evidence",
   // Source raw part presence stores only typed flags and skip reasons.
   "case_law_decisions.source_raw_part_presence",
   // A publisher's typed metadata of a public decision and the identifiers it
@@ -102,6 +104,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_polarity_rules.surface_forms",
   "case_law_provision_extractions.unresolved_counts",
   "case_law_reconciliation_items.payload",
+  // Temporary listings hold public publisher identities and page metadata.
+  "case_law_reconciliation_walk_pages.payload",
   // Corpus removal evidence and retry state contain no member identifiers.
   "case_law_removal_reconciliation_items.payload",
   "case_law_replay_audit_events.details",

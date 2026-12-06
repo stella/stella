@@ -9,7 +9,15 @@ import {
   TransactionRollbackError,
 } from "drizzle-orm";
 
-import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
+import { canonicalizePublicCountry } from "@stll/api-contract/public-country-capability";
+import {
+  compareDecisionIdentifierKeys,
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  type DecisionIdentifier,
+  type DecisionPrimaryReferenceType,
+  shownDecisionIdentifiers,
+} from "@stll/legal-ast/decision-identifier";
 
 import {
   caseLawDecisionIdentifiers,
@@ -141,7 +149,9 @@ export type CaseLawProjectionCanonicalInput = {
   contentHash: string | null;
   redactedAt: Date | null;
   caseNumber: string;
-  identifiers: readonly { type: string; value: string }[];
+  caseNumberType: DecisionPrimaryReferenceType;
+  /** Every identifier the decision stores, in any order. */
+  identifiers: readonly DecisionIdentifier[];
   court: string;
   courtId: string | null;
   decisionDate: string | null;
@@ -153,6 +163,34 @@ export type CaseLawProjectionCanonicalInput = {
   sourceDescriptor: Parameters<typeof isRedistributable>[0];
 };
 
+const caseLawProjectionIdentifiers = ({
+  jurisdiction,
+  caseNumber,
+  caseNumberType,
+  identifiers,
+}: Pick<
+  CaseLawProjectionCanonicalInput,
+  "jurisdiction" | "caseNumber" | "caseNumberType" | "identifiers"
+>): Pick<
+  CaseLawProjectionInput,
+  "identifiers" | "identifiersOmitted" | "identifiersOmittedByType"
+> => {
+  // Preserve the material fingerprint for every already-projected non-US
+  // decision, and for US titles that already start with the primary.
+  if (identifiers.length <= DECISION_IDENTIFIER_SHOWN_MAX_COUNT) {
+    const storedOrder = identifiers.toSorted(compareDecisionIdentifierKeys);
+    const first = storedOrder.at(0);
+    if (
+      first === undefined ||
+      canonicalizePublicCountry(jurisdiction) !== "USA" ||
+      (first.type === caseNumberType && first.value === caseNumber)
+    ) {
+      return { identifiers: storedOrder, identifiersOmitted: 0 };
+    }
+  }
+  return shownDecisionIdentifiers(identifiers, { caseNumber, caseNumberType });
+};
+
 export const caseLawProjectionInputFromCanonical = ({
   documentId,
   sourceId,
@@ -162,6 +200,7 @@ export const caseLawProjectionInputFromCanonical = ({
   contentHash,
   redactedAt,
   caseNumber,
+  caseNumberType,
   identifiers,
   court,
   courtId,
@@ -186,7 +225,12 @@ export const caseLawProjectionInputFromCanonical = ({
     partialObservationFromMetadata(metadata).detail ===
     OBSERVATION_DETAIL.LISTING_ONLY,
   caseNumber,
-  identifiers,
+  ...caseLawProjectionIdentifiers({
+    jurisdiction,
+    caseNumber,
+    caseNumberType,
+    identifiers,
+  }),
   court,
   courtId,
   decisionDate,
@@ -462,11 +506,11 @@ const lockCaseLawProjectionInput = async (
       asc(caseLawDecisionIdentifiers.type),
       asc(caseLawDecisionIdentifiers.value),
     )
-    .limit(DECISION_IDENTIFIER_MAX_COUNT + 1)
+    .limit(DECISION_IDENTIFIER_STORED_MAX_COUNT + 1)
     .for("share");
-  if (identifiers.length > DECISION_IDENTIFIER_MAX_COUNT) {
+  if (identifiers.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
     return panic(
-      `Case-law projection subject exceeds ${DECISION_IDENTIFIER_MAX_COUNT} identifiers: ${subject.entityId}`,
+      `Case-law projection subject exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers: ${subject.entityId}`,
     );
   }
   const provisionKeys = (
@@ -2047,7 +2091,7 @@ export const synchronizeLockedCaseLawProjectionBatchTx = async (
     return panic("Projection repair subject disappeared");
   }
   const identifiers = await lockCaseLawProjectionRepairIdentifiers(tx, ids);
-  const byDecision = new Map<string, { type: string; value: string }[]>(
+  const byDecision = new Map<string, DecisionIdentifier[]>(
     ids.map((id) => [id, []]),
   );
   for (const identifier of identifiers) {
@@ -2055,7 +2099,7 @@ export const synchronizeLockedCaseLawProjectionBatchTx = async (
       byDecision.get(identifier.decisionId) ??
       panic("Unrequested projection identifier");
     values.push({ type: identifier.type, value: identifier.value });
-    if (values.length > DECISION_IDENTIFIER_MAX_COUNT) {
+    if (values.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
       return panic("Projection repair identifier limit exceeded");
     }
   }
@@ -2181,7 +2225,7 @@ const lockCaseLawProjectionInputsTx = async (
     return [];
   }
   const ids = rows.map(({ documentId }) => documentId);
-  const identifiers = new Map<string, { type: string; value: string }[]>(
+  const identifiers = new Map<string, DecisionIdentifier[]>(
     ids.map((id) => [id, []]),
   );
   for (const identifier of await lockCaseLawProjectionRepairIdentifiers(
@@ -2192,9 +2236,9 @@ const lockCaseLawProjectionInputsTx = async (
       identifiers.get(identifier.decisionId) ??
       panic("Unrequested projection identifier");
     values.push({ type: identifier.type, value: identifier.value });
-    if (values.length > DECISION_IDENTIFIER_MAX_COUNT) {
+    if (values.length > DECISION_IDENTIFIER_STORED_MAX_COUNT) {
       return panic(
-        `Case-law projection subject exceeds ${DECISION_IDENTIFIER_MAX_COUNT} identifiers: ${identifier.decisionId}`,
+        `Case-law projection subject exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers: ${identifier.decisionId}`,
       );
     }
   }

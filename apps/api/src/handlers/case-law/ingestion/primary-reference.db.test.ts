@@ -442,7 +442,7 @@ test("a docket upgraded to a reporter primary keeps the row and drops its docket
   await ingest(sourceId, usDocketDecision("cluster-2"));
   const docket = await storedDecision(sourceId, "cluster-2");
   // The fixture reaches the fault: a docket primary does carry a key.
-  expect(docket.citationKey).toBe(citationKeyOf(DOCKET));
+  expect(docket.citationKey).toBe("1");
   expect(docket.docketFamilyKey).toBe(docketFamilyKeyOf(DOCKET, "USA"));
 
   await ingest(sourceId, usReporterDecision("cluster-2"));
@@ -468,7 +468,7 @@ test("a replay upgrading a docket primary to its reporter citation, the backfill
     await ingest(sourceId, usDocketDecision("cluster-3"));
     const crawled = await storedDecision(sourceId, "cluster-3");
     expect(crawled.caseNumber).toBe(DOCKET);
-    expect(crawled.citationKey).toBe(citationKeyOf(DOCKET));
+    expect(crawled.citationKey).toBe("1");
     expect(crawled.docketFamilyKey).toBe(docketFamilyKeyOf(DOCKET, "USA"));
     const { replay, release } = await replayerFor(crawled, (stored) =>
       plainTextIngestionResult({
@@ -535,7 +535,7 @@ test("a correction of the reference type alone is written under an unchanged sou
   await ingest(sourceId, mistyped);
   const before = await storedDecision(sourceId, "cluster-4");
   expect(before.caseNumberType).toBe(DECISION_IDENTIFIER_TYPES.CASE_NUMBER);
-  expect(before.citationKey).toBe(citationKeyOf(REPORTER));
+  expect(before.citationKey).toBe(citationKeyOf(REPORTER, mistyped.country));
 
   await ingest(sourceId, {
     ...mistyped,

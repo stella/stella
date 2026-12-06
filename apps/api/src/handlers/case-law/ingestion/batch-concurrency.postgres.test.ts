@@ -536,6 +536,7 @@ if (!databaseUrl || !enabled) {
           case_law_decisions: ["source_observation_order"],
           case_law_decision_source_identities: ["source_observation_order"],
           case_law_ingestion_failure_evidence: ["observation_order"],
+          case_law_failure_evidence_retry_records: ["observation_order"],
         };
         try {
           await withGatedTestClients(databaseUrl, async ({ openClient }) => {

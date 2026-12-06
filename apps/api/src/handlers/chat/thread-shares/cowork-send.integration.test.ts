@@ -1,9 +1,10 @@
 import { panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat";
 import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
@@ -15,6 +16,7 @@ import {
   chatTurns,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -24,6 +26,7 @@ import {
   pendingApprovalCallOf,
 } from "@/api/tests/helpers/chat-approval-harness";
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
+import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -31,6 +34,8 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 // A colleague a thread is shared with to co-work sends into it through the
 // real send handler and its scripted model: their turn and both its messages
@@ -41,7 +46,7 @@ let testDb: TestDatabase;
 let ids: TestIds;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
@@ -68,6 +73,7 @@ const harnessOf = (
     createSafeDb(testDb, workspaceIds, ids.orgA, userId),
   );
   return createApprovalHarness({
+    model: installScriptedProvider({ testState }),
     ids,
     safeDb,
     scopedDb,

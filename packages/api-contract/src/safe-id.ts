@@ -66,6 +66,8 @@ export type SafeIdType =
   | "caseLawPolarityRule"
   | "caseLawProvisionCitation"
   | "caseLawReconciliationItem"
+  | "caseLawReconciliationWalk"
+  | "caseLawWholeSourceRolloverCharge"
   | "caseLawRemovalReconciliationItem"
   | "caseLawResearchAnswerClaim"
   | "caseLawResearchColumn"

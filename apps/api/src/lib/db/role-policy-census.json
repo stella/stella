@@ -1941,6 +1941,16 @@
   },
   {
     "schema": "public",
+    "table": "case_law_failure_evidence_retry_records",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
     "table": "case_law_fts_configs",
     "policy": "case_law_global_access",
     "command": "SELECT",
@@ -2048,6 +2058,46 @@
     "permissive": "PERMISSIVE",
     "using": "true",
     "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_isir_attachment_raw",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_isir_attachment_raw_scans",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_isir_struck_off_proceedings",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_isir_struck_off_proceedings",
+    "policy": "case_law_isir_struck_off_owner_read",
+    "command": "SELECT",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_isir_struck_off_proceedings'::regclass)::oid)))",
+    "withCheck": null
   },
   {
     "schema": "public",
@@ -2491,6 +2541,36 @@
   },
   {
     "schema": "public",
+    "table": "case_law_reconciliation_walk_pages",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_reconciliation_walks",
+    "policy": "case_law_global_access",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "case_law_reconciliation_walks",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
     "table": "case_law_removal_reconciliation_items",
     "policy": "case_law_global_access",
     "command": "SELECT",
@@ -2548,6 +2628,16 @@
     "permissive": "PERMISSIVE",
     "using": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_daily_rows'::regclass)::oid))",
     "withCheck": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_daily_rows'::regclass)::oid))"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_replay_evidence_daily_rows",
+    "policy": "case_law_replay_evidence_daily_rows_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_evidence_daily_rows'::regclass)::oid))",
+    "withCheck": "( SELECT (CURRENT_USER = pg_get_userbyid(pg_class.relowner))\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_replay_evidence_daily_rows'::regclass)::oid))"
   },
   {
     "schema": "public",
@@ -2982,6 +3072,16 @@
   {
     "schema": "public",
     "table": "case_law_statute_citation_memberships",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_whole_source_rollover_charges",
     "policy": "case_law_ingestion_access",
     "command": "ALL",
     "roles": ["stella_ingestion"],

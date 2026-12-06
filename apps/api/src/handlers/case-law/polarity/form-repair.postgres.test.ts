@@ -16,6 +16,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { applyFormRepairs, previewFormRepairs } from "./form-repair";
@@ -115,9 +116,15 @@ describe.skipIf(!enabled)(
                 sections,
                 contentHash: "a".repeat(64),
               });
-              await tx.execute(sql`INSERT INTO case_law_citations
-            (id, citing_decision_id, citation_key, citation_text, section_index, polarity, polarity_rule_id)
-            VALUES (${fixture.id}, ${fixture.decisionId}, ${fixture.name}, 'A 12/2020', 0, 'supportive', ${fixture.name === "stance" ? stanceId : formId})`);
+              await tx.insert(caseLawCitations).values({
+                id: fixture.id,
+                citingDecisionId: fixture.decisionId,
+                citationKey: citationFixtureKeyOf(fixture.name),
+                citationText: "A 12/2020",
+                sectionIndex: 0,
+                polarity: "supportive",
+                polarityRuleId: fixture.name === "stance" ? stanceId : formId,
+              });
               if (fixture.name === "reviewed") {
                 await tx.insert(caseLawCitationReviews).values({
                   citingDecisionId: fixture.decisionId,

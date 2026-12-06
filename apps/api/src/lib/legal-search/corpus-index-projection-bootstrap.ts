@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 import { and, asc, eq, gt, inArray, isNull, not } from "drizzle-orm";
 
-import { DECISION_IDENTIFIER_MAX_COUNT } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
+  type DecisionIdentifier,
+} from "@stll/legal-ast/decision-identifier";
 
 import {
   caseLawDecisionIdentifiers,
@@ -605,6 +608,7 @@ const bootstrapCaseLaw = async ({
           contentHash: caseLawDecisions.contentHash,
           redactedAt: caseLawDecisions.redactedAt,
           caseNumber: caseLawDecisions.caseNumber,
+          caseNumberType: caseLawDecisions.caseNumberType,
           court: caseLawDecisions.court,
           courtId: caseLawDecisions.courtId,
           decisionDate: caseLawDecisions.decisionDate,
@@ -644,20 +648,19 @@ const bootstrapCaseLaw = async ({
           asc(caseLawDecisionIdentifiers.type),
           asc(caseLawDecisionIdentifiers.value),
         )
-        .limit(entityIds.length * DECISION_IDENTIFIER_MAX_COUNT + 1)
+        .limit(entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT + 1)
         .for("share");
       if (
         identifiers.length >
-        entityIds.length * DECISION_IDENTIFIER_MAX_COUNT
+        entityIds.length * DECISION_IDENTIFIER_STORED_MAX_COUNT
       ) {
         return panic(
-          `Corpus projection bootstrap identifier count exceeds ${DECISION_IDENTIFIER_MAX_COUNT} per decision`,
+          `Corpus projection bootstrap identifier count exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} per decision`,
         );
       }
-      const identifiersByDecision = new Map<
-        string,
-        { type: string; value: string }[]
-      >(entityIds.map((entityId) => [entityId, []]));
+      const identifiersByDecision = new Map<string, DecisionIdentifier[]>(
+        entityIds.map((entityId) => [entityId, []]),
+      );
       for (const identifier of identifiers) {
         const values = identifiersByDecision.get(identifier.decisionId);
         if (values === undefined) {
@@ -665,9 +668,9 @@ const bootstrapCaseLaw = async ({
             `Corpus projection bootstrap loaded an identifier for unclaimed decision ${identifier.decisionId}`,
           );
         }
-        if (values.length >= DECISION_IDENTIFIER_MAX_COUNT) {
+        if (values.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT) {
           return panic(
-            `Corpus projection bootstrap decision exceeds ${DECISION_IDENTIFIER_MAX_COUNT} identifiers: ${identifier.decisionId}`,
+            `Corpus projection bootstrap decision exceeds ${DECISION_IDENTIFIER_STORED_MAX_COUNT} identifiers: ${identifier.decisionId}`,
           );
         }
         values.push({ type: identifier.type, value: identifier.value });
@@ -707,6 +710,7 @@ const bootstrapCaseLaw = async ({
               contentHash: row.contentHash,
               redactedAt: row.redactedAt,
               caseNumber: row.caseNumber,
+              caseNumberType: row.caseNumberType,
               identifiers:
                 identifiersByDecision.get(row.documentId) ??
                 panic(

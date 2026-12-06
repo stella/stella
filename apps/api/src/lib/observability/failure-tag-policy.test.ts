@@ -2,14 +2,14 @@ import { Panic, TaggedError, UnhandledException } from "better-result";
 import { expect, test } from "bun:test";
 
 import { InvalidNumericTokenError } from "@stll/agent-input/numeric-token";
+import {
+  PL_KIO_DOCUMENT_REJECTION,
+  PlKioHtmlBudgetError,
+} from "@stll/case-law-adapters/pl-kio-response-budget";
 import { compareCodeUnit } from "@stll/collation";
 import type { FailureGrade, FailureReason } from "@stll/errors";
 import { failureGradeOf } from "@stll/errors";
 
-import {
-  PL_KIO_DOCUMENT_REJECTION,
-  PlKioHtmlBudgetError,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-kio-response-budget";
 import {
   VatRateCurrencyError,
   VatRateMalformedError,

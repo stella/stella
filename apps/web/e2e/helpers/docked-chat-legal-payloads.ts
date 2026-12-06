@@ -44,6 +44,7 @@ const decision = {
     "Synthetic decision text for docked composer geometry.\n\nThe court considered the contract and resolved the claim.",
   headnote: absentText,
   id: toSafeId<"caseLawDecision">("019a0000-0000-7000-8000-000000000101"),
+  identifiersOmitted: 0,
   identifiers: [
     { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "SYN 1/2026" },
   ],
@@ -91,6 +92,7 @@ const bilingualDecision = {
   ...decision,
   caseNumber: "SYN 2/2026",
   id: toSafeId<"caseLawDecision">("019a0000-0000-7000-8000-000000000104"),
+  identifiersOmitted: 0,
   identifiers: [
     { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "SYN 2/2026" },
   ],

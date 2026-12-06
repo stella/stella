@@ -3,7 +3,9 @@ import { createElement } from "react";
 import type * as StartServerExports from "@tanstack/react-start/server";
 import type { ServerEntry } from "@tanstack/react-start/server-entry";
 import { expect, mock, test } from "bun:test";
+import { gunzipSync } from "node:zlib";
 
+import { PRODUCTION_SESSION_COOKIE_NAME } from "@stll/api-contract/session-cookie";
 import { assertSsrDocument } from "@stll/ssr-testkit";
 
 import {
@@ -68,7 +70,51 @@ await mock.module(
       "createStartHandler" | "StartServer"
     >,
 );
-const { default: server } = await import("@/server");
+const { createServerFetch, default: server } = await import("@/server");
+const { ssrAdmission } = await import("@/ssr-admission.server");
+const { createSingleFlight } = await import("@/ssr-single-flight");
+
+test("the root is redirected before rendering, never cached", async () => {
+  const serverFetch = createServerFetch(
+    ssrAdmission,
+    // A redirect never renders, so the shared-render clock never advances.
+    createSingleFlight({ now: () => 0 }),
+    { type: "server", sessionCookieName: PRODUCTION_SESSION_COOKIE_NAME },
+  );
+  for (const [method, cookie, location] of [
+    ["GET", `${PRODUCTION_SESSION_COOKIE_NAME}=fixture`, "/chat?x=1"],
+    ["HEAD", `${PRODUCTION_SESSION_COOKIE_NAME}=fixture`, "/chat?x=1"],
+    ["GET", null, "/auth?x=1"],
+    ["HEAD", null, "/auth?x=1"],
+  ] as const) {
+    const response = await serverFetch(
+      new Request("https://stella.test/?x=1", {
+        method,
+        headers: cookie === null ? {} : { Cookie: cookie },
+      }),
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe(location);
+    expect(response.headers.get("Cache-Control")).toBe(DOCUMENT_POLICY);
+    expect(response.headers.get("Vary")).toBe("Cookie");
+    expect(await response.text()).toBe("");
+  }
+  // Another method or path reaches the start handler.
+  for (const [method, path] of [
+    ["POST", "/?type=text/html"],
+    ["GET", "/chat?type=text/html"],
+  ] as const) {
+    const response = await serverFetch(
+      new Request(`https://stella.test${path}`, {
+        method,
+        headers: { Cookie: `${PRODUCTION_SESSION_COOKIE_NAME}=fixture` },
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Location")).toBeNull();
+    expect(await response.text()).toBe(HTML);
+  }
+});
 
 test("invoice link documents are not cached and never send a referrer", async () => {
   const response = await server.fetch(
@@ -137,9 +183,12 @@ for (const cacheClass of [null, ...cacheClasses]) {
           expect(response.headers.get("Cache-Control")).toBe(
             expectedCacheControl({ sharedDocument, sharedResource }),
           );
-          expect(response.headers.get("Vary")).toBe(
-            sharedDocument ? "Accept-Language, Cookie" : null,
-          );
+          // A typed fixture body is text, so it varies by its encoding too.
+          const vary = [
+            ...(sharedDocument ? ["Accept-Language", "Cookie"] : []),
+            ...(contentType === null ? [] : ["Accept-Encoding"]),
+          ].join(", ");
+          expect(response.headers.get("Vary")).toBe(vary === "" ? null : vary);
           expect(response.headers.get("X-Robots-Tag")).toBe(
             cacheClass === "public-indexable" && successful && html
               ? null
@@ -202,9 +251,29 @@ test("a response that sets a cookie is never shared", async () => {
     url.searchParams.set("cookie", "set");
     const response = await server.fetch(new Request(url));
     expect(response.headers.get("Cache-Control")).toBe(DOCUMENT_POLICY);
-    expect(response.headers.get("Vary")).toBeNull();
+    expect(response.headers.get("Vary")).toBe("Accept-Encoding");
     await response.text();
   }
+});
+
+test("a document is encoded for a viewer that accepts gzip", async () => {
+  const response = await server.fetch(
+    new Request(
+      "https://stella.test/law?class=public-indexable&type=text/html",
+      { headers: { "Accept-Encoding": "gzip, deflate" } },
+    ),
+  );
+  expect(response.headers.get("Content-Encoding")).toBe("gzip");
+  expect(response.headers.get("Cache-Control")).toBe(
+    ANONYMOUS_DOCUMENT_CACHE_CONTROL,
+  );
+  expect(response.headers.get("Vary")).toBe(
+    "Accept-Language, Cookie, Accept-Encoding",
+  );
+  const document = new TextDecoder().decode(
+    gunzipSync(new Uint8Array(await response.arrayBuffer())),
+  );
+  expect(document).toBe(HTML);
 });
 
 test("document status determines the final response policy", async () => {

@@ -1,3 +1,4 @@
+// parser-output-unchanged: the docket range bound keeps its value 32 under its own name.
 // parser-output-unchanged: Declaring the reconciliation detail policy explicitly preserves the previous false setting and parser output.
 // parser-output-unchanged: [pl-nsa] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -55,7 +56,7 @@ import {
   PUBLISHER_REQUEST,
   readStoredRawListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  sourceTotalRead,
+  sourceTotalListed,
   STORED_RAW_REPARSE_REJECTION,
   storedSourceSurface,
 } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -85,10 +86,7 @@ import type {
   PlNsaTextSection,
 } from "@stll/case-law-parsers/pl-nsa";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
-import {
-  DECISION_IDENTIFIER_MAX_COUNT,
-  DECISION_IDENTIFIER_TYPES,
-} from "@stll/legal-ast/decision-identifier";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
@@ -483,6 +481,13 @@ export const plNsaDocket = (published: string | null): PlNsaDocket | null => {
     : { caseNumber: recognised, recognised: true };
 };
 
+/**
+ * The most identifiers a docket and its expanded range may make. A range is
+ * synthesised from its two ends, not printed, so it keeps the limit it was
+ * built under rather than the stored cap.
+ */
+const PL_NSA_DOCKET_RANGE_IDENTIFIER_LIMIT = 32;
+
 /** "I SA 1234-1236/98": one docket naming several joined cases. */
 const DOCKET_RANGE = new RegExp(
   String.raw`^(?<prefix>.*?)(?<from>\d{1,6})[${DECISION_DASH_CLASS_SOURCE}](?<to>\d{1,6})(?<suffix>\/\d{2}(?:\d{2})?)$`,
@@ -505,7 +510,7 @@ export const plNsaDocketRangeMembers = (
   if (
     groups === undefined ||
     !(to > from) ||
-    to - from + 2 > DECISION_IDENTIFIER_MAX_COUNT
+    to - from + 2 > PL_NSA_DOCKET_RANGE_IDENTIFIER_LIMIT
   ) {
     return [];
   }
@@ -1801,10 +1806,11 @@ export const plNsaAdapter = defineSourceAdapter({
   },
 
   // parser-output-unchanged: [pl-nsa] the source total now states its basis; no decision it builds changes.
+  // parser-output-unchanged: [pl-nsa] the total is stated as counted from the listing; parsed output is unchanged.
   /** Every shard's footer states its rows; the pinned revision is their sum. */
   async getTotalCount(_signal) {
     return await Promise.resolve(
-      sourceTotalRead(plNsaSnapshotRows(PL_NSA_SNAPSHOT)),
+      sourceTotalListed(plNsaSnapshotRows(PL_NSA_SNAPSHOT)),
     );
   },
 

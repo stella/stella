@@ -1,13 +1,6 @@
 import { EventType } from "@tanstack/ai";
 import { Result } from "better-result";
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { harnessEventsToChunks } from "@stll/agent-engine";
@@ -17,10 +10,12 @@ import {
   DESKTOP_RUNNER_OUTPUT_EVENT,
 } from "@stll/api-contract/desktop-runner";
 import { UNSCANNED_CONTENT_WARNING } from "@stll/api-contract/file-scan-warnings";
+import { createTestState } from "@stll/test-state";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatThreads, chatTurns, userFiles } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
 import {
   createLocalChatRun,
   LOCAL_RUN_OUTPUTS_INSTRUCTIONS,
@@ -48,6 +43,8 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+const testState = createTestState({ file: import.meta.path, config: env });
+
 /**
  * A turn on the member's computer that hands a file back, through the real
  * send, stream pipeline, store and web client. The computer's messages are
@@ -64,7 +61,7 @@ let safeDb: SafeDb;
 let fake: FakeS3;
 const seededThreadIds: SafeId<"chatThread">[] = [];
 
-beforeAll(async () => {
+testState.beforeAll(async () => {
   fake = startFakeS3();
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
@@ -276,7 +273,7 @@ const openThread = async () => {
   const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
   seededThreadIds.push(threadId);
   const local: { run: LocalChatRun | undefined } = { run: undefined };
-  const model = installScriptedProvider();
+  const model = installScriptedProvider({ testState });
   const harness = createApprovalHarness({
     ids,
     localRunOf: () => local.run,

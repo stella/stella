@@ -34,11 +34,6 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
 
-testState.setEnvIfAbsent("REDIS_URL", "redis://localhost:6379");
-testState.setEnvIfAbsent("GOTENBERG_URL", "http://localhost:3003");
-testState.setEnvIfAbsent("GOTENBERG_USERNAME", "test");
-testState.setEnvIfAbsent("GOTENBERG_PASSWORD", "test");
-
 const { searchLegislationHandler } =
   await import("@/api/handlers/legislation/search");
 

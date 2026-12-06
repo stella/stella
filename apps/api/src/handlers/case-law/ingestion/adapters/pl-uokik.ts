@@ -1,5 +1,9 @@
+// parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
+// parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: Carry the existing view's observed byte count and transport failure facts without changing the parsed view or document.
 // parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
 // parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
+// parser-output-unchanged: Only quarantined attachment inputs gain a replay envelope part.
 import { panic, Result } from "better-result";
 
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
@@ -7,6 +11,7 @@ import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import { plCommonCourtRulingKeys } from "@stll/case-law-adapters/pl-common-court-ruling-keys";
 import { plSupremeCourtRulingKeys } from "@stll/case-law-adapters/pl-sn-ruling-keys";
+import { PL_UOKIK_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-uokik.metadata-urls";
 import {
   readPublisherBytesPage,
   readPublisherTextPage,
@@ -63,6 +68,10 @@ import type {
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  observePublisherBody,
+  rememberPublisherFailure,
+} from "@stll/case-law-ingestion-core/publisher-failure-evidence";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import {
@@ -180,8 +189,6 @@ import {
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { isRecord } from "@/api/lib/type-guards";
-
-import { PL_UOKIK_METADATA_URL_SCHEMA } from "./pl-uokik.metadata-urls";
 
 // ── Publisher boundary ───────────────────────────────────
 
@@ -408,6 +415,7 @@ const request = async ({
     );
   }
   const { body, headers, status } = outcome.value;
+  const observation = observePublisherBody(outcome.value, maxBytes);
   if (body === null) {
     return Result.ok({
       type: "body",
@@ -418,7 +426,7 @@ const request = async ({
     });
   }
   const read = await Result.tryPromise({
-    try: async () => await readCappedBytes(body, maxBytes),
+    try: async () => await readCappedBytes(body, maxBytes, observation.onChunk),
     catch: (error: unknown) => error,
   });
   if (Result.isError(read)) {
@@ -430,7 +438,10 @@ const request = async ({
       unreadPublisherError({
         outcome: {
           type: "unavailable",
-          cause: { kind: "thrown", error: read.error },
+          cause: rememberPublisherFailure(
+            { kind: "thrown", error: read.error },
+            observation.evidence(read.error),
+          ),
         },
         message: "decyzje.uokik.gov.pl: request failed",
         adapterKey: ADAPTER_KEYS.PL_UOKIK,
@@ -713,6 +724,7 @@ const readView = async ({
   }
   return readPublisherTextPage({
     body: new TextDecoder().decode(answer.bytes),
+    bytesRead: answer.bytes.byteLength,
     headers: answer.headers,
     httpStatus: answer.status,
     adapterKey: ADAPTER_KEYS.PL_UOKIK,
@@ -1063,6 +1075,7 @@ const fetchDetail = async ({
           readPublisherTextPage({
             ...context,
             body: new TextDecoder().decode(answer.bytes),
+            bytesRead: answer.bytes.byteLength,
             headers: answer.headers,
             httpStatus: answer.status,
             refusalScope: "document",
@@ -1252,6 +1265,7 @@ const RAW_PART = {
 } as const;
 
 const FILE_OBJECT = "decision-file";
+const QUARANTINED_FILE_STATUSES_PART = "decision-file-statuses";
 
 /** `decision-file`, then `decision-file-2` and on for a decision of several. */
 export const plUokikFileObjectName = (index: number): string =>
@@ -1355,6 +1369,39 @@ const keptFilesOf = (files: readonly PlUokikFetchedFile[]): KeptFile[] =>
 
 const sha256 = (bytes: Uint8Array): string =>
   createSha256().update(bytes).digest("hex");
+
+const decisionRawFingerprint = (raw: string, kept: readonly KeptFile[]) =>
+  hashContent([raw, ...kept.map(({ bytes }) => sha256(bytes))].join("\n"));
+
+type QuarantinedAttachments = {
+  rawParts: SourceRawParts;
+  files: readonly PlUokikFetchedFile[];
+  kept: readonly KeptFile[];
+};
+
+/** Keep sidecar order with the raw input when quarantine drops the row metadata. */
+const retainQuarantinedAttachmentStatuses = (
+  decision: IngestionResult,
+  { rawParts, files, kept }: QuarantinedAttachments,
+): IngestionResult => {
+  if (
+    decision.plainTextOutcome.type !== "item_build_failed" ||
+    files.length === 0
+  ) {
+    return decision;
+  }
+  const sourceRaw = encodeSourceRawEnvelope({
+    ...rawParts,
+    [QUARANTINED_FILE_STATUSES_PART]: JSON.stringify(
+      files.map(({ status }) => status),
+    ),
+  });
+  return {
+    ...decision,
+    sourceRaw,
+    rawHash: decisionRawFingerprint(sourceRaw, kept),
+  };
+};
 
 type DocumentRead =
   | { type: "read"; output: ParsePlUokikDocumentOutput }
@@ -1703,7 +1750,7 @@ export const assemblePlUokikDecision = async ({
   // never published under no authority.
   const courtUnknown = detail !== undefined && court === undefined;
   const listingOnly = missing !== undefined || courtUnknown;
-  const decision: IngestionResult = plainTextIngestionResult(
+  const assembled: IngestionResult = plainTextIngestionResult(
     {
       caseNumber,
       ...(placeholder ? { caseNumberIsPlaceholder: true } : {}),
@@ -1758,9 +1805,7 @@ export const assemblePlUokikDecision = async ({
       ),
       // The files are stored beside the envelope rather than in it, so a
       // corrected file under an unchanged page has to change the hash too.
-      rawHash: hashContent(
-        [sourceRaw, ...kept.map(({ bytes }) => sha256(bytes))].join("\n"),
-      ),
+      rawHash: decisionRawFingerprint(sourceRaw, kept),
       parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.PL_UOKIK],
       documentAst,
       sourceRaw,
@@ -1775,6 +1820,11 @@ export const assemblePlUokikDecision = async ({
     },
     PL_UOKIK_METADATA_URL_SCHEMA,
   );
+  const decision = retainQuarantinedAttachmentStatuses(assembled, {
+    rawParts,
+    files,
+    kept,
+  });
   return listingOnly
     ? { type: "detail-unavailable", decision }
     : { type: "built", decision };
@@ -2066,6 +2116,26 @@ export const buildPlUokikDecision = async ({
 const isFileStatus = (value: unknown): value is PlUokikFileStatus =>
   Object.values(PL_UOKIK_FILE_STATUS).some((status) => status === value);
 
+const readStoredFileStatuses = (
+  retained: string | undefined,
+  metadata: unknown,
+): readonly unknown[] | undefined => {
+  if (retained !== undefined) {
+    const parsed = Result.try({
+      try: (): unknown => JSON.parse(retained),
+      catch: (error) => error,
+    });
+    return parsed.isOk() && Array.isArray(parsed.value)
+      ? parsed.value
+      : undefined;
+  }
+  return Array.isArray(metadata)
+    ? metadata.map((file: unknown) =>
+        isRecord(file) ? file["status"] : undefined,
+      )
+    : undefined;
+};
+
 const metadataOnlyPlUokikReplay = (): StoredRawReparseOutcome => ({
   type: "rejected",
   rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
@@ -2186,9 +2256,9 @@ const reparsePlUokikStoredRaw = async (
     };
   }
 
-  // A decision stored without attachment objects replays from its listing
-  // and decision page, as it did before attachments were captured.
-  if (objects[FILE_OBJECT] === undefined) {
+  // Legacy captures without attachment inputs replay from the listing and decision page.
+  const retainedStatuses = read.parts[QUARANTINED_FILE_STATUSES_PART];
+  if (objects[FILE_OBJECT] === undefined && retainedStatuses === undefined) {
     return plUokikReplayOutcome(
       await assemblePlUokikDecision({
         entry: read.listing,
@@ -2197,8 +2267,11 @@ const reparsePlUokikStoredRaw = async (
       }),
     );
   }
-  const storedFiles = stored.metadata["decisionFiles"];
-  if (!Array.isArray(storedFiles) || storedFiles.length !== listed.length) {
+  const storedFiles = readStoredFileStatuses(
+    retainedStatuses,
+    stored.metadata["decisionFiles"],
+  );
+  if (storedFiles?.length !== listed.length) {
     return {
       type: "rejected",
       rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
@@ -2208,8 +2281,7 @@ const reparsePlUokikStoredRaw = async (
   const files: PlUokikFetchedFile[] = [];
   let objectIndex = 0;
   for (const [index, file] of listed.entries()) {
-    const metadata: unknown = storedFiles[index];
-    const status = isRecord(metadata) ? metadata["status"] : undefined;
+    const status = storedFiles.at(index);
     if (!isFileStatus(status)) {
       return {
         type: "rejected",

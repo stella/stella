@@ -32,7 +32,7 @@ const sends: unknown[] = [];
 const unexpected: string[] = [];
 
 const testing = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, notifyManager } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
@@ -40,6 +40,11 @@ const { default: messages } = await import("@/i18n/langs/en.json");
 const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
 const { CHAT_THREAD_SHARE_REFUSAL_CODE } =
   await import("@stll/api-contract/chat-thread-shares");
+const { CHAT_TOOL_EXECUTOR_METADATA_KEY } =
+  await import("@stll/api-contract/chat");
+const { CHAT_CONTINUATION_REJECTED_ERROR_CODE } =
+  await import("@stll/api-contract");
+const { detached } = await import("@/lib/detached");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -56,6 +61,8 @@ const { getChatThreadKey, toChatThreadId } =
   await import("@/lib/chat-thread-ref");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
+const { propertiesOptions } =
+  await import("@/lib/workspaces/queries/properties");
 const { chatThreadOptions } = await import("@/features/chat/queries");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
@@ -63,6 +70,8 @@ const { setThreadActiveSkill, useThreadActiveSkillStore } =
   await import("@/features/chat/thread-active-skill-store");
 const { toSafeId } = await import("@/lib/safe-id");
 const { skillsOptions } = await import("@/lib/knowledge/queries");
+const { entityReferenceHref } =
+  await import("@/components/references/reference.logic");
 const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
 const { ChatThreadPage } = await import("./chat-thread.page");
 
@@ -1182,5 +1191,1258 @@ test("a reader whose share ends is told so in place of the chat", async () => {
   await ui.findByText(messages.chat.share.noLongerShared);
   expect(ui.queryAllByRole("textbox").length).toBe(0);
   expect(ui.queryByText(ANSWER)).toBeNull();
+  expect(unexpected).toEqual([]);
+});
+
+// The page waits on the AI's availability (and a model being picked, and the
+// draft) before it sends. A thread read landing in that wait rebuilds the
+// idle runtime the send began on; the turn must still run in the chat the
+// page shows, not in the runtime the read replaced.
+test("a send a thread refresh overtakes runs its turn in the chat the page shows", async () => {
+  serveSavedBuilder();
+  const served = globalThis.fetch;
+  let stored: ThreadResponse = savedThread;
+  let holdAvailability = false;
+  const availability = Promise.withResolvers<undefined>();
+  const encoder = new TextEncoder();
+  const answers: {
+    controller: ReadableStreamDefaultController<Uint8Array>;
+    runId: string;
+  }[] = [];
+  const event = (payload: Record<string, unknown>) =>
+    encoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith(`/chat/threads/${threadRef.threadId}/messages`)) {
+        requests.push(request);
+        return Response.json(stored);
+      }
+      if (
+        holdAvailability &&
+        pathname.endsWith("/organization-settings/ai-availability")
+      ) {
+        await availability.promise;
+      }
+      if (pathname.endsWith("/chat") && request.method === "POST") {
+        const body: unknown = await request.json();
+        sends.push(body);
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("runId" in body) ||
+          typeof body.runId !== "string"
+        ) {
+          throw new TypeError("Expected the page to send a chat runId");
+        }
+        const { runId } = body;
+        // The answer starts and runs on until the test ends it.
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              answers.push({ controller, runId });
+              controller.enqueue(
+                event({
+                  type: EventType.RUN_STARTED,
+                  runId,
+                  threadId: threadRef.threadId,
+                  timestamp: 1_791_633_600_000,
+                }),
+              );
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } },
+        );
+      }
+      return await served(request);
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+  const client = createClient();
+  const prompt = "Keep answering until I stop you";
+  draftPrompt(prompt);
+  const ui = await openThreadPage(client);
+  const sendButton = ui.getByRole("button", { name: messages.chat.sendPrompt });
+  await testing.waitFor(() =>
+    expect(isDisabledControl(sendButton)).toBe(false),
+  );
+
+  // The availability the send checks is due for a read, which the server
+  // has yet to answer when the thread's refresh lands.
+  await client.invalidateQueries({
+    queryKey: aiAvailabilityOptions({
+      organizationId: user.activeOrganizationId,
+    }).queryKey,
+    refetchType: "none",
+  });
+  holdAvailability = true;
+  await testing.act(async () => {
+    testing.fireEvent.click(sendButton);
+  });
+  expect(sends).toEqual([]);
+  stored = {
+    ...savedThread,
+    lastActivityAt: "2026-10-10T12:00:05.000Z",
+    threadRevision: "2026-10-10T12:00:05.000Z",
+  };
+  await testing.act(async () => {
+    await client.refetchQueries({ queryKey: pageThreadKey, exact: true });
+  });
+  await testing.act(async () => {
+    availability.resolve(undefined);
+  });
+
+  await testing.waitFor(() => expect(sends).toHaveLength(1));
+  await ui.findByRole("button", { name: messages.chat.stopResponse });
+  expect(ui.getByRole("log").textContent).toContain(prompt);
+
+  // The answer ends, and the chat that showed the turn settles it.
+  await testing.act(async () => {
+    for (const { controller, runId } of answers) {
+      controller.enqueue(
+        event({
+          type: EventType.RUN_FINISHED,
+          runId,
+          threadId: threadRef.threadId,
+          timestamp: 1_791_633_600_000,
+          finishReason: "stop",
+        }),
+      );
+      controller.close();
+    }
+  });
+  await testing.waitFor(() =>
+    expect(
+      ui.queryByRole("button", { name: messages.chat.stopResponse }) === null,
+    ).toBe(true),
+  );
+  expect(unexpected).toEqual([]);
+});
+
+/** The run a turn that waits on the member's approval paused. */
+const ASKING_RUN_ID = "run-asking";
+const ASKED_QUESTION_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000d1",
+);
+const FIRST_ASK_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000d2",
+);
+const NEXT_ASK_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000d3",
+);
+
+/** An answer whose search, run by the turn's agent harness, waits on the
+ *  member's approval, as the server stores it: the call asks, and the
+ *  answer's resume snapshot holds it. */
+const askingAnswer = (id: typeof FIRST_ASK_ID, toolCallId: string) => {
+  const approvalId = `approval_${toolCallId}`;
+  return {
+    createdAt: "2026-10-10T12:00:01.000Z",
+    edited: false,
+    id,
+    revision: 0,
+    role: "assistant" as const,
+    parts: [
+      {
+        type: "tool-call" as const,
+        id: toolCallId,
+        name: "web_search" as const,
+        arguments: "{}",
+        state: "approval-requested" as const,
+        input: {},
+        approval: { id: approvalId, needsApproval: true },
+        metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" as const },
+      },
+    ],
+    metadata: {
+      resumeSnapshot: {
+        resumeState: { threadId: threadRef.threadId, runId: ASKING_RUN_ID },
+        pendingInterrupts: [
+          {
+            id: approvalId,
+            reason: "tool_call",
+            toolCallId,
+            metadata: {
+              kind: "approval",
+              toolName: "web_search",
+              input: {},
+              "tanstack:interruptBinding": {
+                v: 1,
+                kind: "tool-approval",
+                interruptId: approvalId,
+                interruptedRunId: ASKING_RUN_ID,
+                generation: 0,
+                toolName: "web_search",
+                toolCallId,
+                originalArgs: {},
+                inputSchemaHash: "server-owned",
+                approvalSchemaHash: "server-owned",
+                responseSchemaHash: "server-owned",
+              },
+            },
+          },
+        ],
+      },
+    },
+  };
+};
+
+/** The question the asking turns answer. */
+const askedQuestion = {
+  createdAt: "2026-10-10T12:00:00.000Z",
+  edited: false,
+  id: ASKED_QUESTION_ID,
+  revision: 0,
+  parts: [
+    { content: "Find the latest rulings on the lease", type: "text" as const },
+  ],
+  role: "user" as const,
+};
+
+/** The chat while its turn waits on the member to approve its first search. */
+const waitingOnFirstSearch = {
+  ...savedThread,
+  activeSkill: null,
+  // The paused turn is the thread's active one, and takes a message mid-turn.
+  activeTurnId: toSafeId<"chatTurn">("00000000-0000-7000-8000-0000000000f1"),
+  activeTurnSteering: "steerable",
+  lastActivityAt: "2026-10-10T12:00:01.000Z",
+  threadRevision: "2026-10-10T12:00:01.000Z",
+  messages: [askedQuestion, askingAnswer(FIRST_ASK_ID, "search-first")],
+} satisfies ThreadResponse;
+
+/** The same chat once its first search was approved elsewhere: the turn went
+ *  on and now waits on the member to approve its next one. */
+const waitingOnNextSearch = {
+  ...waitingOnFirstSearch,
+  lastActivityAt: "2026-10-10T12:00:05.000Z",
+  threadRevision: "2026-10-10T12:00:05.000Z",
+  messages: [
+    askedQuestion,
+    {
+      ...askingAnswer(FIRST_ASK_ID, "search-first"),
+      metadata: {},
+      parts: [
+        {
+          type: "tool-call" as const,
+          id: "search-first",
+          name: "web_search" as const,
+          arguments: "{}",
+          state: "approval-responded" as const,
+          input: {},
+          approval: {
+            id: "approval_search-first",
+            needsApproval: true,
+            approved: true,
+          },
+          metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" as const },
+        },
+      ],
+    },
+    askingAnswer(NEXT_ASK_ID, "search-next"),
+  ],
+} satisfies ThreadResponse;
+
+/** The approvals the continuations the page posted answer, and how. */
+const answeredApprovals = () =>
+  sends.flatMap((body) =>
+    typeof body === "object" &&
+    body !== null &&
+    "resume" in body &&
+    Array.isArray(body.resume)
+      ? body.resume.map((answer: unknown) => answer)
+      : [],
+  );
+
+/**
+ * The page's server, the thread read as `stored()` answers it, and the
+ * writes `held` answers kept unanswered until the test releases them. A
+ * thread read answers what was stored when it arrived; `readAnswered` holds
+ * that answer back until it settles.
+ */
+const serveHeld = ({
+  held,
+  readAnswered,
+  stored,
+}: {
+  held: (request: Request, pathname: string) => Promise<Response | null>;
+  readAnswered?: () => Promise<unknown>;
+  stored: () => ThreadResponse;
+}) => {
+  serveSavedBuilder();
+  const served = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith(`/chat/threads/${threadRef.threadId}/messages`)) {
+        requests.push(request);
+        const answer = stored();
+        await readAnswered?.();
+        return Response.json(answer);
+      }
+      // A page that opens on the paused turn reads where it stands: its
+      // transcript, which waits on the member.
+      if (pathname.endsWith("/resume")) {
+        const { activeTurnId, messages: shown } = stored();
+        const paused = shown.at(-1)?.metadata;
+        return Response.json({
+          type: "transcript",
+          turnId: activeTurnId,
+          ...(paused !== undefined && "resumeSnapshot" in paused
+            ? { resumeSnapshot: paused.resumeSnapshot }
+            : {}),
+        });
+      }
+      return (await held(request, pathname)) ?? (await served(request));
+    },
+    { preconnect: previousFetch.preconnect },
+  );
+};
+
+/** The thread's refresh landing: the page reads it again. */
+const refreshThread = async (client: InstanceType<typeof QueryClient>) => {
+  await testing.act(async () => {
+    await client.refetchQueries({ queryKey: pageThreadKey, exact: true });
+  });
+};
+
+/** Once the page shows the message `id`. */
+const showsMessage = async (
+  ui: ReturnType<typeof testing.render>,
+  id: string,
+) => {
+  await testing.waitFor(() =>
+    expect(
+      ui.container.querySelector(`[data-chat-message-id="${id}"]`) !== null,
+    ).toBe(true),
+  );
+};
+
+// A message sent while the turn waits on an approval is queued, and the shown
+// approval is declined so the turn goes on and takes it. The queue write is
+// awaited first; a thread read landing in it may rebuild the runtime with an
+// approval the replaced one never held. The page declines the approval it
+// shows, through the runtime that holds it.
+test("a steer a thread refresh overtakes declines the approval the page shows", async () => {
+  let stored: ThreadResponse = waitingOnFirstSearch;
+  const queueWrite = Promise.withResolvers<undefined>();
+  const steered: unknown[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      // The message handed to the turn once declining the wait resumed it.
+      if (pathname.endsWith("/steer") && request.method === "POST") {
+        steered.push(await request.json());
+        return Response.json({ steer: { type: "queued" } });
+      }
+      if (
+        !pathname.endsWith(`/chat/threads/${threadRef.threadId}/queue`) ||
+        request.method !== "POST"
+      ) {
+        return null;
+      }
+      await queueWrite.promise;
+      return Response.json({
+        item: {
+          attachmentCount: 0,
+          createdAt: "2026-10-10T12:00:06.000Z",
+          id: "00000000-0000-7000-8000-0000000000e9",
+          position: 1,
+          preview: "Only rulings from this year",
+          revision: 0,
+          runTarget: null,
+          senderUserId: user.id,
+          sendMode: "raw-override",
+        },
+      });
+    },
+  });
+  const client = createClient();
+  draftPrompt("Only rulings from this year");
+  const ui = await openThreadPage(client);
+  await ui.findByRole("button", { name: messages.chat.approval.deny });
+  const sendButton = ui.getByRole("button", { name: messages.chat.sendPrompt });
+  await testing.waitFor(() =>
+    expect(isDisabledControl(sendButton)).toBe(false),
+  );
+
+  await testing.act(async () => {
+    testing.fireEvent.click(sendButton);
+  });
+  stored = waitingOnNextSearch;
+  await refreshThread(client);
+  await showsMessage(ui, NEXT_ASK_ID);
+  await testing.act(async () => {
+    queueWrite.resolve(undefined);
+  });
+
+  // The approval the page shows is declined, and only it.
+  await testing.waitFor(() =>
+    expect(answeredApprovals()).toEqual([
+      {
+        interruptId: "approval_search-next",
+        payload: { approved: false },
+        status: "resolved",
+      },
+    ]),
+  );
+  // The turn it resumed is handed the message.
+  await testing.waitFor(() =>
+    expect(steered).toMatchObject([
+      {
+        inputId: "00000000-0000-7000-8000-0000000000e9",
+        source: { type: "queued", revision: 0 },
+      },
+    ]),
+  );
+  expect(unexpected).toEqual([]);
+});
+
+/**
+ * What a click on `control` runs as the page last rendered it: a click that
+ * lands before the page renders a newer state runs this handler, and so does
+ * any action the page kept from that render.
+ */
+const renderedClick = (control: HTMLElement): (() => void) => {
+  const props: unknown = Object.entries(control).find(([key]) =>
+    key.startsWith("__reactProps$"),
+  )?.[1];
+  if (
+    typeof props !== "object" ||
+    props === null ||
+    !("onClick" in props) ||
+    typeof props.onClick !== "function"
+  ) {
+    throw new Error("Expected a control the page handles clicks on");
+  }
+  const { onClick } = props;
+  return () => {
+    Reflect.apply(onClick, control, []);
+  };
+};
+
+const NEXT_QUESTION_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000c3",
+);
+const NEXT_ANSWER_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000c4",
+);
+const NEXT_ANSWER = "The second lease runs until 2030.";
+
+/** The member's chat: a question and its answer. */
+const answeredOnce = {
+  ...savedThread,
+  activeSkill: null,
+  lastActivityAt: "2026-10-10T12:00:01.000Z",
+  threadRevision: "2026-10-10T12:00:01.000Z",
+  messages: sharedThread("member").messages,
+} satisfies ThreadResponse;
+
+/** The same chat after the member asked again from another device. */
+const answeredTwice = {
+  ...answeredOnce,
+  lastActivityAt: "2026-10-10T12:00:05.000Z",
+  threadRevision: "2026-10-10T12:00:05.000Z",
+  messages: [
+    ...answeredOnce.messages,
+    {
+      createdAt: "2026-10-10T12:00:04.000Z",
+      edited: false,
+      id: NEXT_QUESTION_ID,
+      revision: 0,
+      parts: [{ content: "And the second lease?", type: "text" }],
+      role: "user",
+    },
+    {
+      createdAt: "2026-10-10T12:00:05.000Z",
+      edited: false,
+      id: NEXT_ANSWER_ID,
+      revision: 0,
+      parts: [{ content: NEXT_ANSWER, type: "text" }],
+      role: "assistant",
+    },
+  ],
+} satisfies ThreadResponse;
+
+// Retry regenerates the latest answer of the chat it runs on. A retry of an
+// answer a thread refresh has since followed with a newer one retries
+// nothing: it never regenerates the newer answer in its place.
+test("a retry of an answer a thread refresh followed regenerates nothing", async () => {
+  let stored: ThreadResponse = answeredOnce;
+  serveHeld({ stored: () => stored, held: async () => null });
+  const client = createClient();
+  const ui = await openThreadPage(client);
+  await ui.findByText(ANSWER);
+  const retryFirst = renderedClick(
+    ui.getByRole("button", { name: messages.common.retry }),
+  );
+
+  stored = answeredTwice;
+  await refreshThread(client);
+  await ui.findByText(NEXT_ANSWER);
+  await testing.act(async () => {
+    retryFirst();
+  });
+  expect(sends).toEqual([]);
+  expect(ui.getByRole("log").textContent).toContain(NEXT_ANSWER);
+
+  // The newer answer's own retry regenerates it.
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.common.retry }),
+    );
+  });
+  await testing.waitFor(() => expect(sends).toHaveLength(1));
+  expect(unexpected).toEqual([]);
+});
+
+// Allowing a tool for the rest of the chat stores the grant before the step
+// is approved. A thread read landing in that write may show the step already
+// answered elsewhere and the turn waiting on its next one: the chat the page
+// shows no longer asks that step, so the approval is not sent anywhere, no
+// turn goes on where the page does not show it, and the chat shows no error.
+test("an approval a thread refresh overtakes goes to the chat the page shows", async () => {
+  let stored: ThreadResponse = waitingOnFirstSearch;
+  const grantWrite = Promise.withResolvers<undefined>();
+  const grants: unknown[] = [];
+  let grantReads = 0;
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      if (!pathname.endsWith("/chat/tool-grants")) {
+        return null;
+      }
+      if (request.method === "GET") {
+        grantReads += 1;
+        return Response.json({ grants: [] });
+      }
+      grants.push(await request.json());
+      await grantWrite.promise;
+      return Response.json({ grants: [] });
+    },
+  });
+  const client = createClient();
+  const ui = await openThreadPage(client);
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      await ui.findByRole("button", {
+        name: messages.chat.approval.allowInConversation,
+      }),
+    );
+  });
+  await testing.waitFor(() => expect(grants).toHaveLength(1));
+
+  stored = waitingOnNextSearch;
+  await refreshThread(client);
+  await showsMessage(ui, NEXT_ASK_ID);
+  // Every chat error the page shows from here on, however briefly.
+  let showedError = false;
+  const errors = new MutationObserver(() => {
+    showedError ||= ui.container.textContent.includes(messages.chat.sendError);
+  });
+  errors.observe(ui.container, {
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  const readsBefore = grantReads;
+  await testing.act(async () => {
+    grantWrite.resolve(undefined);
+  });
+  // The page reads the stored grants again, then answers the step.
+  await testing.waitFor(() => expect(grantReads).toBe(readsBefore + 1));
+
+  // The step the turn waits on now still asks the member, and their answer
+  // to it is the only one any turn hears.
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.chat.approval.deny }),
+    );
+  });
+  await testing.waitFor(() => expect(answeredApprovals()).not.toEqual([]));
+  expect(answeredApprovals()).toEqual([
+    {
+      interruptId: "approval_search-next",
+      payload: { approved: false },
+      status: "resolved",
+    },
+  ]);
+  errors.disconnect();
+  expect(showedError).toBe(false);
+  expect(unexpected).toEqual([]);
+});
+
+const CARD_ASK_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000d4",
+);
+
+/** The interrupt a call the browser answers pauses its turn with, as the
+ *  answer's resume snapshot stores it. */
+const clientToolPause = (
+  toolName: string,
+  toolCallId: string,
+  input: Record<string, unknown>,
+) => {
+  const interruptId = `client_tool_${toolCallId}`;
+  return {
+    resumeSnapshot: {
+      resumeState: { threadId: threadRef.threadId, runId: ASKING_RUN_ID },
+      pendingInterrupts: [
+        {
+          id: interruptId,
+          reason: "tanstack:client_tool_execution",
+          message: `Client tool ${toolName} is ready to run`,
+          toolCallId,
+          responseSchema: {},
+          metadata: {
+            kind: "client_tool",
+            toolName,
+            input,
+            "tanstack:interruptBinding": {
+              v: 1,
+              kind: "client-tool-execution",
+              interruptId,
+              interruptedRunId: ASKING_RUN_ID,
+              generation: 0,
+              toolName,
+              toolCallId,
+              outputSchemaHash: "server-owned",
+              responseSchemaHash: "server-owned",
+            },
+          },
+        },
+      ],
+    },
+  };
+};
+
+/** The chat whose turn waits on the member to answer `call` in its card. */
+const waitingOnCard = (
+  call: ThreadResponse["messages"][number]["parts"][number],
+  pause: NonNullable<ThreadResponse["messages"][number]["metadata"]>,
+) =>
+  ({
+    ...savedThread,
+    activeSkill: null,
+    lastActivityAt: "2026-10-10T12:00:01.000Z",
+    threadRevision: "2026-10-10T12:00:01.000Z",
+    messages: [
+      askedQuestion,
+      {
+        createdAt: "2026-10-10T12:00:01.000Z",
+        edited: false,
+        id: CARD_ASK_ID,
+        revision: 0,
+        role: "assistant",
+        parts: [call],
+        metadata: pause,
+      },
+    ],
+  }) satisfies ThreadResponse;
+
+/** The same chat once the server stored the member's decision as the call's
+ *  output: the turn waits on the page to continue it. */
+const decidedOnCard = (
+  call: ThreadResponse["messages"][number]["parts"][number],
+  pause: NonNullable<ThreadResponse["messages"][number]["metadata"]>,
+) =>
+  ({
+    ...waitingOnCard(call, pause),
+    lastActivityAt: "2026-10-10T12:00:05.000Z",
+    threadRevision: "2026-10-10T12:00:05.000Z",
+  }) satisfies ThreadResponse;
+
+/** The continuations the page posted that carry `toolCallId`'s result. */
+const continuationsOf = (toolCallId: string) =>
+  sends.filter((body) =>
+    JSON.stringify(body).includes(`"toolCallId":"${toolCallId}"`),
+  );
+
+const SECRET_CALL_ID = "secret-call";
+const secretInput = {
+  purpose: "Authenticate the sample connector",
+  kind: "token",
+  target: { type: "mcp-connector", connectorSlug: "sample-connector" },
+} as const;
+const secretDeclined = {
+  status: "declined",
+  target: secretInput.target,
+} as const;
+const secretPause = clientToolPause(
+  "request_secret",
+  SECRET_CALL_ID,
+  secretInput,
+);
+
+// Private input is two steps: the server stores the member's decision and
+// answers a receipt, then the page continues the turn with it. A thread read
+// landing in the first step shows the decision stored and rebuilds the
+// runtime; the turn goes on in the chat the page shows.
+test("private input a thread refresh overtakes continues in the chat the page shows", async () => {
+  let stored: ThreadResponse = waitingOnCard(
+    {
+      type: "tool-call",
+      id: SECRET_CALL_ID,
+      name: "request_secret",
+      arguments: JSON.stringify(secretInput),
+      state: "input-complete",
+      input: secretInput,
+    },
+    secretPause,
+  );
+  const decisionWrite = Promise.withResolvers<undefined>();
+  const decisions: unknown[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      if (pathname.endsWith("/saved-secret")) {
+        return Response.json({
+          available: false,
+          connector: {
+            connectionId: "sample-connection",
+            displayName: "Sample connector",
+            host: "sample.test",
+            responseDisposition: "normal",
+          },
+        });
+      }
+      if (
+        !pathname.endsWith(`/secrets/${SECRET_CALL_ID}`) ||
+        request.method !== "POST"
+      ) {
+        return null;
+      }
+      decisions.push(await request.json());
+      await decisionWrite.promise;
+      return Response.json(secretDeclined);
+    },
+  });
+  const client = createClient();
+  const ui = await openThreadPage(client);
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      await ui.findByRole("button", { name: messages.common.decline }),
+    );
+  });
+  await testing.waitFor(() => expect(decisions).toHaveLength(1));
+
+  stored = decidedOnCard(
+    {
+      type: "tool-call",
+      id: SECRET_CALL_ID,
+      name: "request_secret",
+      arguments: JSON.stringify(secretInput),
+      state: "complete",
+      input: secretInput,
+      output: secretDeclined,
+    },
+    secretPause,
+  );
+  await refreshThread(client);
+  await ui.findByText(messages.chat.requestSecret.declined);
+  await testing.act(async () => {
+    decisionWrite.resolve(undefined);
+  });
+
+  await testing.waitFor(() =>
+    expect(continuationsOf(SECRET_CALL_ID)).toHaveLength(1),
+  );
+  await ui.findByText(ANSWER);
+  expect(unexpected).toEqual([]);
+});
+
+const CONNECTOR_CALL_ID = "connector-call";
+const connectorInput = {
+  connectorSlug: "sample-connector",
+  purpose: "Search the sample source for the cited decision",
+} as const;
+const connectorDeclined = {
+  status: "declined",
+  connectorSlug: connectorInput.connectorSlug,
+} as const;
+const connectorPause = clientToolPause(
+  "connect_connector",
+  CONNECTOR_CALL_ID,
+  connectorInput,
+);
+
+// Connecting a connector is two steps the same way: the server stores the
+// decision and answers a receipt, then the page continues the turn with it.
+test("a connector decision a thread refresh overtakes continues in the chat the page shows", async () => {
+  let stored: ThreadResponse = waitingOnCard(
+    {
+      type: "tool-call",
+      id: CONNECTOR_CALL_ID,
+      name: "connect_connector",
+      arguments: JSON.stringify(connectorInput),
+      state: "input-complete",
+      input: connectorInput,
+    },
+    connectorPause,
+  );
+  const decisionWrite = Promise.withResolvers<undefined>();
+  const decisions: unknown[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      if (
+        !pathname.endsWith(`/connectors/${CONNECTOR_CALL_ID}`) ||
+        request.method !== "POST"
+      ) {
+        return null;
+      }
+      decisions.push(await request.json());
+      await decisionWrite.promise;
+      return Response.json(connectorDeclined);
+    },
+  });
+  const client = createClient();
+  const ui = await openThreadPage(client);
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      await ui.findByRole("button", { name: messages.common.notNow }),
+    );
+  });
+  await testing.waitFor(() => expect(decisions).toHaveLength(1));
+
+  stored = decidedOnCard(
+    {
+      type: "tool-call",
+      id: CONNECTOR_CALL_ID,
+      name: "connect_connector",
+      arguments: JSON.stringify(connectorInput),
+      state: "complete",
+      input: connectorInput,
+      output: connectorDeclined,
+    },
+    connectorPause,
+  );
+  await refreshThread(client);
+  await ui.findByText(messages.common.notConnected);
+  await testing.act(async () => {
+    decisionWrite.resolve(undefined);
+  });
+
+  await testing.waitFor(() =>
+    expect(continuationsOf(CONNECTOR_CALL_ID)).toHaveLength(1),
+  );
+  await ui.findByText(ANSWER);
+  expect(unexpected).toEqual([]);
+});
+
+const DRAFT_CALL_ID = "draft-call";
+const draftInput = {
+  name: "Lease summary",
+  source: "# Lease summary\n\nThe lease runs until 2030.",
+} as const;
+const draftCall = {
+  type: "tool-call",
+  id: DRAFT_CALL_ID,
+  name: "create-document",
+  arguments: JSON.stringify(draftInput),
+  state: "input-complete",
+  input: draftInput,
+} as const;
+/** A draft the turn ended on: the page compiles it and continues the turn
+ *  with its result. */
+const draftPause = {};
+
+// A document draft the turn waits on is compiled on the page and its result
+// continues the turn; a refused continuation is tried again after a pause. A
+// thread read landing in that pause rebuilds the idle runtime, and the next
+// try goes on in the chat the page shows.
+test("a document draft a thread refresh overtakes goes on in the chat the page shows", async () => {
+  let stored: ThreadResponse = waitingOnCard(draftCall, draftPause);
+  const client = createClient();
+  const tries: unknown[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      if (
+        !pathname.endsWith("/v1/chat") ||
+        request.method !== "POST" ||
+        tries.length > 0
+      ) {
+        return null;
+      }
+      tries.push(await request.json());
+      // The thread is read again as the first try is refused.
+      stored = {
+        ...waitingOnCard(draftCall, draftPause),
+        lastActivityAt: "2026-10-10T12:00:05.000Z",
+        threadRevision: "2026-10-10T12:00:05.000Z",
+      };
+      detached(
+        client.refetchQueries({ queryKey: pageThreadKey, exact: true }),
+        "chat-thread-page.draft-refresh",
+      );
+      return Response.json(
+        {
+          code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+          message: "Chat continuation does not match its awaited interaction",
+        },
+        { status: 400 },
+      );
+    },
+  });
+  const ui = await openThreadPage(client);
+  await testing.waitFor(() => expect(tries).toHaveLength(1));
+
+  // The next try continues the turn where the page shows it.
+  await ui.findByText(ANSWER);
+  expect(continuationsOf(DRAFT_CALL_ID)).toHaveLength(1);
+  expect(unexpected).toEqual([]);
+});
+
+const SAVE_MATTER_ID = toSafeId<"workspace">(
+  "00000000-0000-7000-8000-0000000000f1",
+);
+const SAVED_FILE_NAME = "Lease summary (filed).docx";
+const DRAFT_NOTE = "The summary is ready to file.";
+const readyDraftCall = {
+  ...draftCall,
+  state: "complete",
+  output: {
+    success: true,
+    destination: "draft",
+    fileName: "Lease summary.docx",
+  },
+} as const;
+
+// A draft is saved to a matter in steps: the page compiles it, reads the
+// matter's file column and uploads it, then shows the call saved. A thread
+// read landing during the upload rebuilds the idle runtime; the page shows
+// the saved document in the chat it shows then.
+test("a document saved while a thread refresh overtakes it shows saved in the chat the page shows", async () => {
+  let stored: ThreadResponse = waitingOnCard(readyDraftCall, {});
+  const upload = Promise.withResolvers<undefined>();
+  const uploads: string[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (_request, pathname) => {
+      // The saved file's bytes, which the page reads ahead for its editor.
+      if (pathname.startsWith(`/v1/files/${SAVE_MATTER_ID}/`)) {
+        return Response.json({ message: "Not read here" }, { status: 404 });
+      }
+      if (!pathname.endsWith("/upload-generated-document")) {
+        return null;
+      }
+      uploads.push(pathname);
+      await upload.promise;
+      return Response.json({
+        entityId: "00000000-0000-7000-8000-0000000000f2",
+        fieldId: "00000000-0000-7000-8000-0000000000f3",
+        fileName: SAVED_FILE_NAME,
+      });
+    },
+  });
+  const client = createClient();
+  client.setQueryData(
+    workspacesNavigationOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    {
+      workspaces: [
+        {
+          client: null,
+          clientId: null,
+          color: null,
+          defaultViewId: null,
+          id: SAVE_MATTER_ID,
+          lastActivityAt: new Date("2026-10-10T12:00:00.000Z"),
+          name: "Lease review",
+          reference: "M-0001",
+          status: "active",
+        },
+      ],
+      features: { timeBilling: false },
+    },
+  );
+  client.setQueryData(propertiesOptions(SAVE_MATTER_ID).queryKey, [
+    {
+      id: toSafeId<"property">("00000000-0000-7000-8000-0000000000f4"),
+      name: "Document",
+      createdAt: "2026-10-10T12:00:00.000Z",
+      workspaceId: SAVE_MATTER_ID,
+      status: "fresh",
+      kinds: null,
+      content: { version: 1, type: "file" },
+      tool: { version: 1, type: "manual-input" },
+    },
+  ]);
+  const ui = await openThreadPage(client);
+  testing.fireEvent.click(
+    await ui.findByRole("button", { name: "Lease review" }),
+  );
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.chat.createDocument.continue }),
+    );
+  });
+  await testing.waitFor(() => expect(uploads).toHaveLength(1));
+
+  // The answer as stored now leads its draft with a note.
+  const waiting = waitingOnCard(readyDraftCall, {});
+  stored = {
+    ...waiting,
+    lastActivityAt: "2026-10-10T12:00:05.000Z",
+    threadRevision: "2026-10-10T12:00:05.000Z",
+    messages: waiting.messages.map((message) =>
+      message.id === CARD_ASK_ID
+        ? {
+            ...message,
+            parts: [
+              { type: "text" as const, content: DRAFT_NOTE },
+              ...message.parts,
+            ],
+          }
+        : message,
+    ),
+  };
+  await refreshThread(client);
+  await ui.findByText(DRAFT_NOTE);
+  await testing.act(async () => {
+    upload.resolve(undefined);
+  });
+
+  await ui.findByText(SAVED_FILE_NAME);
+  expect(unexpected).toEqual([]);
+});
+
+const SAVED_ENTITY_ID = "00000000-0000-7000-8000-0000000000f2";
+const savedHref = entityReferenceHref({
+  entityId: SAVED_ENTITY_ID,
+  matterId: SAVE_MATTER_ID,
+});
+/** The draft once saved to the matter, as the server stores its output. */
+const savedDraftCall = {
+  ...draftCall,
+  state: "complete",
+  output: {
+    success: true,
+    fileName: SAVED_FILE_NAME,
+    entityId: SAVED_ENTITY_ID,
+    fieldId: "00000000-0000-7000-8000-0000000000f3",
+    workspaceId: SAVE_MATTER_ID,
+    entityRef: SAVED_ENTITY_ID,
+    matterRef: SAVE_MATTER_ID,
+    href: savedHref,
+    mention: `[${SAVED_FILE_NAME}](${savedHref})`,
+  },
+} as const;
+
+/** The chat as stored once its answer leads `call` with a note, at `at`. */
+const withDraftNote = (
+  call: ThreadResponse["messages"][number]["parts"][number],
+  at: string,
+): ThreadResponse => {
+  const waiting = waitingOnCard(call, {});
+  return {
+    ...waiting,
+    lastActivityAt: at,
+    threadRevision: at,
+    messages: waiting.messages.map((message) =>
+      message.id === CARD_ASK_ID
+        ? {
+            ...message,
+            parts: [
+              { type: "text" as const, content: DRAFT_NOTE },
+              ...message.parts,
+            ],
+          }
+        : message,
+    ),
+  };
+};
+
+/** The page with a matter to save the draft to, the draft's card open. */
+const openSaveableDraft = async (client: InstanceType<typeof QueryClient>) => {
+  client.setQueryData(
+    workspacesNavigationOptions({
+      organizationId: user.activeOrganizationId,
+      userId: user.id,
+    }).queryKey,
+    {
+      workspaces: [
+        {
+          client: null,
+          clientId: null,
+          color: null,
+          defaultViewId: null,
+          id: SAVE_MATTER_ID,
+          lastActivityAt: new Date("2026-10-10T12:00:00.000Z"),
+          name: "Lease review",
+          reference: "M-0001",
+          status: "active",
+        },
+      ],
+      features: { timeBilling: false },
+    },
+  );
+  client.setQueryData(propertiesOptions(SAVE_MATTER_ID).queryKey, [
+    {
+      id: toSafeId<"property">("00000000-0000-7000-8000-0000000000f4"),
+      name: "Document",
+      createdAt: "2026-10-10T12:00:00.000Z",
+      workspaceId: SAVE_MATTER_ID,
+      status: "fresh",
+      kinds: null,
+      content: { version: 1, type: "file" },
+      tool: { version: 1, type: "manual-input" },
+    },
+  ]);
+  const ui = await openThreadPage(client);
+  testing.fireEvent.click(
+    await ui.findByRole("button", { name: "Lease review" }),
+  );
+  return ui;
+};
+
+/**
+ * Settles once the page's thread read holding `revision` has been handed to
+ * the page: the cache hears of the read first and queues the page's update,
+ * so this settles from the same queue, after it.
+ */
+const pageDelivered = async (
+  client: InstanceType<typeof QueryClient>,
+  revision: string,
+) =>
+  await new Promise<void>((resolve) => {
+    const stop = client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "success" &&
+        JSON.stringify(event.query.queryKey) ===
+          JSON.stringify(pageThreadKey) &&
+        client.getQueryData(pageThreadKey)?.threadRevision === revision
+      ) {
+        stop();
+        notifyManager.schedule(resolve);
+      }
+    });
+  });
+
+/** Whether the answer that made the draft shows it saved, as its file. */
+const answerShowsSaved = (ui: ReturnType<typeof testing.render>) => {
+  const answer = ui.container.querySelector(
+    `[data-chat-message-id="${CARD_ASK_ID}"]`,
+  );
+  return (
+    answer instanceof HTMLElement &&
+    testing.within(answer).queryByText(SAVED_FILE_NAME) !== null
+  );
+};
+
+// The save above, with a thread read that set out before the upload ended
+// and lands after it: that read holds the answer as stored before the save.
+// It never takes the saved document off the page, and a read after the save
+// shows the thread as stored then.
+test("a thread read older than a saved document never takes it off the page", async () => {
+  let stored: ThreadResponse = waitingOnCard(readyDraftCall, {});
+  const upload = Promise.withResolvers<undefined>();
+  const uploads: string[] = [];
+  let heldRead: Promise<undefined> | null = null;
+  serveHeld({
+    stored: () => stored,
+    readAnswered: async () => await heldRead,
+    held: async (_request, pathname) => {
+      if (pathname.startsWith(`/v1/files/${SAVE_MATTER_ID}/`)) {
+        return Response.json({ message: "Not read here" }, { status: 404 });
+      }
+      if (!pathname.endsWith("/upload-generated-document")) {
+        return null;
+      }
+      uploads.push(pathname);
+      await upload.promise;
+      return Response.json({
+        entityId: SAVED_ENTITY_ID,
+        fieldId: "00000000-0000-7000-8000-0000000000f3",
+        fileName: SAVED_FILE_NAME,
+      });
+    },
+  });
+  const client = createClient();
+  const ui = await openSaveableDraft(client);
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      ui.getByRole("button", { name: messages.chat.createDocument.continue }),
+    );
+  });
+  await testing.waitFor(() => expect(uploads).toHaveLength(1));
+
+  // The answer as stored now leads its draft with a note, and a thread read
+  // sets out while the upload still runs.
+  stored = withDraftNote(readyDraftCall, "2026-10-10T12:00:05.000Z");
+  const read = Promise.withResolvers<undefined>();
+  heldRead = read.promise;
+  const readsBefore = requests.length;
+  const olderRead = client.refetchQueries({
+    queryKey: pageThreadKey,
+    exact: true,
+  });
+  await testing.waitFor(() =>
+    expect(requests.length).toBeGreaterThan(readsBefore),
+  );
+  heldRead = null;
+
+  await testing.act(async () => {
+    upload.resolve(undefined);
+  });
+  await testing.waitFor(() => expect(answerShowsSaved(ui)).toBe(true));
+
+  // The older read lands after the save, and the page renders it.
+  await testing.act(async () => {
+    const delivered = pageDelivered(client, "2026-10-10T12:00:05.000Z");
+    read.resolve(undefined);
+    await olderRead;
+    await delivered;
+  });
+  expect(answerShowsSaved(ui)).toBe(true);
+
+  // A read after the save shows the note and the saved document.
+  stored = withDraftNote(savedDraftCall, "2026-10-10T12:00:06.000Z");
+  await refreshThread(client);
+  await ui.findByText(DRAFT_NOTE);
+  expect(answerShowsSaved(ui)).toBe(true);
+  expect(unexpected).toEqual([]);
+});
+
+// A draft its turn paused on is compiled on the page and its result resumes
+// the turn. The server refuses the first continuation; the page tries again
+// and the turn goes on.
+test("a paused draft whose continuation the server refuses is tried again", async () => {
+  const stored = waitingOnCard(
+    draftCall,
+    clientToolPause("create-document", DRAFT_CALL_ID, { ...draftInput }),
+  );
+  const tries: unknown[] = [];
+  serveHeld({
+    stored: () => stored,
+    held: async (request, pathname) => {
+      if (
+        !pathname.endsWith("/v1/chat") ||
+        request.method !== "POST" ||
+        tries.length > 0
+      ) {
+        return null;
+      }
+      tries.push(await request.json());
+      return Response.json(
+        {
+          code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+          message: "Chat continuation does not match its awaited interaction",
+        },
+        { status: 400 },
+      );
+    },
+  });
+  const ui = await openThreadPage(createClient());
+  await testing.waitFor(() => expect(tries).toHaveLength(1));
+
+  await ui.findByText(ANSWER);
+  expect(continuationsOf(DRAFT_CALL_ID)).toHaveLength(1);
   expect(unexpected).toEqual([]);
 });
