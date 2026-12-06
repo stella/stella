@@ -8,6 +8,7 @@ import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import { plCommonCourtRulingKeys } from "@stll/case-law-adapters/pl-common-court-ruling-keys";
 import { plSupremeCourtRulingKeys } from "@stll/case-law-adapters/pl-sn-ruling-keys";
+import { PL_UOKIK_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-uokik.metadata-urls";
 import {
   readPublisherBytesPage,
   readPublisherTextPage,
@@ -185,8 +186,6 @@ import {
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { isRecord } from "@/api/lib/type-guards";
-
-import { PL_UOKIK_METADATA_URL_SCHEMA } from "./pl-uokik.metadata-urls";
 
 // ── Publisher boundary ───────────────────────────────────
 

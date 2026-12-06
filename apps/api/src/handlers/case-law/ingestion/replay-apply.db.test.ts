@@ -20,6 +20,8 @@ import {
   TEXT_ABSENCE_REASONS,
 } from "@stll/api-contract/case-law-text-field";
 import { DECISION_DOCUMENT_ROLE } from "@stll/api-contract/decision-document-role";
+import { EU_ECJ_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/eu-ecj.metadata-urls";
+import { PL_KIO_DOCUMENT_REJECTION } from "@stll/case-law-adapters/pl-kio-response-budget";
 import {
   ADAPTER_KEYS,
   PARSER_VERSIONS,
@@ -59,12 +61,10 @@ import {
   relations,
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
-import { EU_ECJ_METADATA_URL_SCHEMA } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj.metadata-urls";
 import {
   assemblePlKioDecision as uncheckedAssemblePlKioDecision,
   plKioAdapter,
 } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
-import { PL_KIO_DOCUMENT_REJECTION } from "@/api/handlers/case-law/ingestion/adapters/pl-kio-response-budget";
 import {
   assembleSkCourtsDecision,
   skCourtsAdapter,

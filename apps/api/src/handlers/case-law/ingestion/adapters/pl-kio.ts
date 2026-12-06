@@ -21,6 +21,15 @@ import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day
 import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
+  loadPlKioHtml,
+  PL_KIO_DOCUMENT_REJECTION,
+  PL_KIO_HTML_BUDGET,
+  PL_KIO_RESPONSE_BYTE_CAP,
+  PlKioHtmlBudgetError,
+  type PlKioResponseKind,
+  readPlKioHtml,
+} from "@stll/case-law-adapters/pl-kio-response-budget";
+import {
   type PublisherPageError,
   type PublisherPageEvidence,
   readPublisherTextPage,
@@ -165,16 +174,6 @@ import {
   storedCaseNumberOf,
 } from "@/api/lib/legal-search/ingestion-normalization";
 import { isRecord } from "@/api/lib/type-guards";
-
-import {
-  loadPlKioHtml,
-  PL_KIO_DOCUMENT_REJECTION,
-  PL_KIO_HTML_BUDGET,
-  PL_KIO_RESPONSE_BYTE_CAP,
-  PlKioHtmlBudgetError,
-  type PlKioResponseKind,
-  readPlKioHtml,
-} from "./pl-kio-response-budget";
 
 const diagnostics = getIngestionDiagnosticsSink();
 

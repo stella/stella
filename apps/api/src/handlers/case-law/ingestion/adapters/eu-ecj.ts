@@ -27,6 +27,7 @@ import {
   CASE_LAW_WORK_EXPRESSIONS_METADATA_KEY,
   type CaseLawWorkExpression,
 } from "@stll/api-contract/case-law-source-languages";
+import { EU_ECJ_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/eu-ecj.metadata-urls";
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
 import {
   inspectPublisherJson,
@@ -194,8 +195,6 @@ import { errorTag } from "@/api/lib/errors/utils";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isRecord } from "@/api/lib/type-guards";
-
-import { EU_ECJ_METADATA_URL_SCHEMA } from "./eu-ecj.metadata-urls";
 
 const readEcjResponseBytes = async (
   response: Pick<Response, "body" | "status">,

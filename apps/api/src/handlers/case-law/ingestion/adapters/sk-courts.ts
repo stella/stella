@@ -36,6 +36,7 @@ import {
   unreadPublisherError,
 } from "@stll/case-law-adapters/publisher-read";
 import { publisherTarget } from "@stll/case-law-adapters/publisher-target";
+import { SK_COURTS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/sk-courts.metadata-urls";
 import {
   adapterCatch,
   isNullishArrayOf,
@@ -143,8 +144,6 @@ import type { SkDocumentFetch } from "@/api/lib/legal-search/sk-document-backfil
 import { parsePendingDocument } from "@/api/lib/legal-search/sk-document-parser";
 import type { SourceRecordPaths } from "@/api/lib/legal-search/source-record-fields";
 import { isRecord } from "@/api/lib/type-guards";
-
-import { SK_COURTS_METADATA_URL_SCHEMA } from "./sk-courts.metadata-urls";
 
 /**
  * Slovak Courts adapter.
