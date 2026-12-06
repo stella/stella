@@ -1,5 +1,37 @@
 # @stll/cli
 
+## 8.14.0
+
+### Minor Changes
+
+- [#10163](https://github.com/stella/stella/pull/10163) [`426b2f9`](https://github.com/stella/stella/commit/426b2f9c301a9c6a7a85516fc2fc58c38b0e108c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `@stll/business-registries/eru`: request builders and parsers for the Czech Energy Regulatory Office licence register. They plan a search by licence number, holder IČO or name, or facility location, licence type, status and installed capacity; build the filter, list and detail requests of one call; and read the answers into typed holder, capacity and facility data, reporting a natural-person holder as withheld. The package performs no requests.
+  The CLI lists Czech energy licences through the registry tools.
+
+- [#10086](https://github.com/stella/stella/pull/10086) [`f2b66ce`](https://github.com/stella/stella/commit/f2b66ce26c53f9742c335a5a0c86ab6496936048) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Tool commands use one name per concept: a document is `document_id`, a search string is `query`, a date range is `date_from` and `date_to`. The command options are renamed to match, and the earlier option names are removed.
+
+- [#10101](https://github.com/stella/stella/pull/10101) [`f23e9bb`](https://github.com/stella/stella/commit/f23e9bb48f5b06ae4de99c5bc456af5e5e2638b5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Recognize `COE` as the Council of Europe corpus jurisdiction in country normalization and CLI case-law filters. For a corpus jurisdiction without a region code, `CountryValue.alpha2` and the alpha-2 result of `countryCodeIn` can be `null`.
+
+- [#10174](https://github.com/stella/stella/pull/10174) [`cff5466`](https://github.com/stella/stella/commit/cff54660fc217e898f24b2895d14acec4e6a90ef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add requests and readers for Czech collection of deeds filing lists and PDF and XHTML downloads, and CLI commands that list a company's filings and fetch one.
+
+- [#10082](https://github.com/stella/stella/pull/10082) [`fc0b73b`](https://github.com/stella/stella/commit/fc0b73b42e4c639067e950a6d9fccd552ca70fc5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add read-only commands for downloading document comparisons and reformatted documents. Read more text from a delivered file without generating it again, and save a delivered file into a matter with the document save command. Existing comparison and template commands remain available.
+
+- [#10048](https://github.com/stella/stella/pull/10048) [`35a2c01`](https://github.com/stella/stella/commit/35a2c011fceeae08705a3879b1f87002d79a28b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add Companies House request builders and parsers for officer, reported control, statement, and charge lists.
+  Enable UK company-number sanctions checks and Companies House full details through the registry tools.
+
+- [#10165](https://github.com/stella/stella/pull/10165) [`acca825`](https://github.com/stella/stella/commit/acca8255ed4c55b53baa15146bfbf2262658ade1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List commands that also read one record take `--ids` to keep a page to the records named and `--detail full` to read one of them whole, shown as that record's fields. These replace the per-record id options on those commands.
+
+- [#10040](https://github.com/stella/stella/pull/10040) [`238bb7b`](https://github.com/stella/stella/commit/238bb7bea71cd2d90d8703ce1e74c2fab3c15952) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add GLEIF legal-entity and FDIC BankFind lookups, name searches, and optional source-specific details. Add built-in document formats for both registries.
+
+- [#10035](https://github.com/stella/stella/pull/10035) [`84737be`](https://github.com/stella/stella/commit/84737be6cd042bfa855b1ecf3b31f0eefb92457f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add optional Czech trade register enrichment to ARES company lookups. The CLI displays licence dates and status in table output and preserves the full register details in JSON.
+
+### Patch Changes
+
+- [#9967](https://github.com/stella/stella/pull/9967) [`4421eaf`](https://github.com/stella/stella/commit/4421eaf7a0a192bf9bd530a60f5e7859a9bc5cb2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe how `entities.organize-suggestions` reads files: it requests a description, as the caller, of each eligible file that lacks one (each description one metered AI action), waits briefly for them, and the response's `coverage` says which files were judged by name alone.
+
+- [#10155](https://github.com/stella/stella/pull/10155) [`68a7d1e`](https://github.com/stella/stella/commit/68a7d1ec2ca6cc137abc3ec6e4a378bb56fd4f19) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Clarify that the case-law coverage tool groups publication-month coverage by the year the court published each decision.
+- Updated dependencies [[`f23e9bb`](https://github.com/stella/stella/commit/f23e9bb48f5b06ae4de99c5bc456af5e5e2638b5)]:
+  - @stll/agent-input@0.6.0
+
 ## 8.13.0
 
 ### Minor Changes

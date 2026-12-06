@@ -1,5 +1,11 @@
 # @stll/start-runtime
 
+## 0.2.3
+
+### Patch Changes
+
+- [#9782](https://github.com/stella/stella/pull/9782) [`45b674c`](https://github.com/stella/stella/commit/45b674c629061f313f5c499d9c04e222dd97f584) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Require @tanstack/react-start 1.169.7 or later.
+
 ## 0.2.2
 
 ### Patch Changes

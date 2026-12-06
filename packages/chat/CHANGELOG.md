@@ -1,5 +1,14 @@
 # @stll/chat
 
+## 0.6.31
+
+### Patch Changes
+
+- [#9782](https://github.com/stella/stella/pull/9782) [`45b674c`](https://github.com/stella/stella/commit/45b674c629061f313f5c499d9c04e222dd97f584) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Install tldts 7.5.6.
+- Updated dependencies [[`9d59f48`](https://github.com/stella/stella/commit/9d59f4830ec30c7765b10c1624852e3320f4848c), [`1074ab7`](https://github.com/stella/stella/commit/1074ab73335a8bc9931f90afaafadd17521e3987), [`2836e2c`](https://github.com/stella/stella/commit/2836e2c155d11d5ecd4d780cc9fdfdab930bd54b), [`45b674c`](https://github.com/stella/stella/commit/45b674c629061f313f5c499d9c04e222dd97f584), [`1b87efd`](https://github.com/stella/stella/commit/1b87efdc44a8b9138cd2c0dd1257012de345d040)]:
+  - @stll/ai-catalog@0.19.0
+  - @stll/ui@0.105.0
+
 ## 0.6.30
 
 ### Patch Changes
