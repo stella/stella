@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { Duplex } from "node:stream";
 import { constants, createBrotliCompress, createGzip } from "node:zlib";
 
@@ -131,6 +132,28 @@ const varies = (headers: Headers, name: string): boolean =>
     .some((member) => member === VARY_ANY || member === name) ?? false;
 
 /**
+ * `encoder` as the stream pair a response body pipes through.
+ *
+ * `@types/node` declares `Duplex.toWeb` with its own `node:stream/web`
+ * classes, which the TypeScript DOM library treats as unrelated to the global
+ * streams a `Response` uses (their reader signatures differ). The runtime has
+ * one implementation: the check proves the pair is the global classes, and
+ * the encoder, in byte mode, only ever yields bytes.
+ */
+const encoderStreams = (
+  encoder: Duplex,
+): ReadableWritablePair<Uint8Array, Uint8Array> => {
+  const { readable, writable } = Duplex.toWeb(encoder);
+  if (
+    !(readable instanceof ReadableStream) ||
+    !(writable instanceof WritableStream)
+  ) {
+    return panic("Duplex.toWeb returned streams of another implementation");
+  }
+  return { readable, writable };
+};
+
+/**
  * `response` encoded for `request`. A body is encoded only when it is a
  * compressible text type, not already encoded, and the request names a
  * supported coding; such a response always varies by `Accept-Encoding`,
@@ -168,7 +191,7 @@ export const compressResponse = (
   headers.set("Content-Encoding", coding.name);
   headers.delete("Content-Length");
   return new Response(
-    body.pipeThrough(Duplex.toWeb(coding.createEncoder())),
+    body.pipeThrough(encoderStreams(coding.createEncoder())),
     init,
   );
 };

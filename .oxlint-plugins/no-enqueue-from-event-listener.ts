@@ -10,7 +10,8 @@
 //
 // The runtime's adapters own both halves: `Readable.toWeb`, `Writable.toWeb`
 // and `Duplex.toWeb` end the web stream only with the Node stream, destroy the
-// Node stream on cancel, and pause it while the reader is behind.
+// Node stream on cancel, and pause it while the reader is behind. A source
+// whose `pull` reads the Node stream's async iterator does the same.
 
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
@@ -78,7 +79,8 @@ export default eslintCompatPlugin({
             "Do not enqueue into a web stream from an event listener: it " +
             "throws once the stream has closed, which ends the process, and " +
             "it ignores backpressure. Bridge the Node stream with " +
-            "Readable.toWeb or Duplex.toWeb from node:stream instead.",
+            "Readable.toWeb or Duplex.toWeb from node:stream, or read it " +
+            "from a pull-based source, instead.",
         },
       },
       createOnce(context) {
