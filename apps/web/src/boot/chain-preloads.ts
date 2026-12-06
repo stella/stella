@@ -135,9 +135,7 @@ export const bootChainPreloadHrefs = ({
 
 /** Start's client manifest entry of a route (`router.ssr.manifest`). */
 type ManifestRoute = { preloads?: (string | { href: string })[] };
-export type ManifestRoutes = Readonly<
-  Record<string, ManifestRoute | undefined>
->;
+type ManifestRoutes = Readonly<Record<string, ManifestRoute | undefined>>;
 
 /** A route's chunks; a route without its own has none listed. */
 const routePreloadHrefs = (route: ManifestRoute | undefined): string[] =>
