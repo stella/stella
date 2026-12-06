@@ -1,0 +1,4 @@
+{
+  "drop-index": "The sweep's partial index on ai_execution_records is replaced in the same transaction; the table holds metadata rows only, so the brief exclusive lock waits at most the one-second lock timeout.",
+  "create-index": "ai_execution_records is small metadata; building its write-time index stays within the migration's five-second statement timeout."
+}
