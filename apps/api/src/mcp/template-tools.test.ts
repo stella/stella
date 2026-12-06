@@ -908,7 +908,7 @@ describe("MCP template tools", () => {
       fields: [
         expect.objectContaining({
           hint: "Enter the KRS number",
-          visibleWhen: null,
+          visible_when: null,
           // The whole lookup, registry included, in the shape the `fields`
           // overlay accepts: read, edit, send back.
           source: {
@@ -919,7 +919,7 @@ describe("MCP template tools", () => {
           validation: { required: true },
         }),
         expect.objectContaining({
-          visibleWhen: "signed",
+          visible_when: "signed",
           source: {
             type: "ai",
             prompt: "Draft the scope of this power of attorney",
@@ -928,7 +928,7 @@ describe("MCP template tools", () => {
         }),
         expect.objectContaining({
           options: ["director", "proxy"],
-          visibleWhen: null,
+          visible_when: null,
           options_from: "parties",
           source: {
             type: "party",
@@ -964,6 +964,7 @@ describe("MCP template tools", () => {
       throw new TypeError("Expected a configure field skeleton");
     }
     for (const field of payload["configure"]["fields"]) {
+      expect(field).not.toHaveProperty("visible_when");
       expect(field).not.toHaveProperty("visibleWhen");
       expect(field).not.toHaveProperty("itemAliases");
     }
@@ -4682,6 +4683,152 @@ describe("MCP template tools", () => {
     });
     expect(describeStoredTemplateMock).toHaveBeenCalledWith(
       expect.objectContaining({ templateId: TEMPLATE_ID }),
+    );
+  });
+
+  describe("configure_template_fields compares a stated condition with the document", () => {
+    const conditionedField = (
+      path: string,
+      visibleWhen: string | null,
+    ): DescribedTemplateSuccess["fields"][number] => ({
+      path,
+      label: null,
+      inputType: "text",
+      visibleWhen,
+      required: false,
+      hint: null,
+      options: null,
+      lookup: null,
+      validation: null,
+      source: null,
+      aiSeesDocument: false,
+      aiPrompt: null,
+      aiAdapt: false,
+      optionsFrom: null,
+      dateFormat: null,
+    });
+
+    const configureConditions = async (
+      fields: readonly Record<string, unknown>[],
+    ) => {
+      configureTemplateFieldsMock.mockImplementation(async function* () {
+        yield* [];
+        return Result.ok({ issues: [], manifest: { version: 1, fields: [] } });
+      });
+      describeStoredTemplateMock.mockResolvedValue(
+        describedTemplate({
+          fields: [
+            conditionedField("company", "type == 'corp'"),
+            conditionedField("signed_on", null),
+          ],
+        }),
+      );
+      return await handleMcpToolCall({
+        args: { template_id: TEMPLATE_ID, fields },
+        context: createContext(),
+        toolName: "configure_template_fields",
+      });
+    };
+
+    const configuredPaths = (): unknown => {
+      const input: unknown = configureTemplateFieldsMock.mock.lastCall?.[0];
+      const fields = isRecord(input) ? input["fields"] : undefined;
+      return Array.isArray(fields)
+        ? fields.map((field: unknown) =>
+            isRecord(field) ? field["path"] : undefined,
+          )
+        : undefined;
+    };
+
+    test("an entry stating the document's condition, or none for a field under none, is applied", async () => {
+      const result = await configureConditions([
+        { path: "company", label: "Company", visible_when: "type == 'corp'" },
+        { path: "signed_on", label: "Signed on", visible_when: null },
+      ]);
+
+      expect(result.isError).toBeFalsy();
+      expect(configuredPaths()).toEqual(["company", "signed_on"]);
+      expect(parseToolPayload(result)).toEqual(
+        expect.objectContaining({ issues: [] }),
+      );
+    });
+
+    test("a described field sent back under the previous release's key is applied", async () => {
+      const result = await configureConditions([
+        { path: "company", label: "Company", visibleWhen: "type == 'corp'" },
+        {
+          path: "signed_on",
+          label: "Signed on",
+          visible_when: null,
+          visibleWhen: null,
+        },
+      ]);
+
+      expect(result.isError).toBeFalsy();
+      expect(configuredPaths()).toEqual(["company", "signed_on"]);
+    });
+
+    test("a path the description does not list is left to the configuration to report", async () => {
+      const result = await configureConditions([
+        { path: "compnay", label: "Company", visible_when: "type == 'corp'" },
+      ]);
+
+      expect(result.isError).toBeFalsy();
+      expect(configuredPaths()).toEqual(["compnay"]);
+      expect(parseToolPayload(result)).toEqual(
+        expect.objectContaining({ issues: [] }),
+      );
+    });
+
+    test.each([
+      {
+        change: "a changed condition",
+        entry: {
+          path: "company",
+          label: "Company",
+          visible_when: "type == 'llc'",
+        },
+        stated: "the document puts this field under `type == 'corp'`",
+      },
+      {
+        // A strict client sends every declared key, so its null states "no
+        // condition" and is compared like any other.
+        change: "a strict client's null on a conditioned field",
+        entry: { path: "company", label: "Company", visible_when: null },
+        stated: "the document puts this field under `type == 'corp'`",
+      },
+      {
+        change: "a condition added to a field under none",
+        entry: {
+          path: "signed_on",
+          label: "Signed on",
+          visible_when: "signed",
+        },
+        stated: "the document puts this field under no condition",
+      },
+    ])(
+      "$change is reported and the entry is not applied",
+      async ({ entry, stated }) => {
+        const result = await configureConditions([
+          { path: "other", label: "Other" },
+          entry,
+        ]);
+
+        expect(result.isError).toBeFalsy();
+        expect(configuredPaths()).toEqual(["other"]);
+        expect(parseToolPayload(result)).toEqual(
+          expect.objectContaining({
+            issues: [
+              {
+                path: "fields.1.visible_when",
+                index: 1,
+                message: `The entry was not applied: ${stated}.`,
+                hint: "A field's condition is the `{% if %}` around its marker: edit it in the template document. To configure the rest of the entry, send the described condition.",
+              },
+            ],
+          }),
+        );
+      },
     );
   });
 

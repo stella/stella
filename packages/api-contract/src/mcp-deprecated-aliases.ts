@@ -43,12 +43,15 @@ import type { STELLA_MCP_TOOL_NAMES } from "./mcp-tool-names.gen";
  *   the either-name requirement sooner needs that comparison to read an
  *   `anyOf` of required alternatives over unchanged properties as a
  *   widening.
- * The exception lists in the API's `surface-consistency.test.ts` are meant
- * to only shrink; comparing them, the output-casing debt among them, with
- * the merge base belongs with the repository's other shrink-only lists, as
- * does checking each echoed subtree against the input that receives it.
  * Each of these removes or tightens something a listed client may still
- * send, which is why none of them ships beside the aliases.
+ * send, which is why none of them ships beside the aliases. Until then the
+ * names they leave are listed under `exceptions` in the API's
+ * `surface-vocabulary.json`, which only shrinks.
+ *
+ * One check follows on its own, once file-returning tools share one
+ * delivery schema: the census then walks each tool's output schema and
+ * requires every file it returns to be that schema itself, by identity, so
+ * no tool describes a download in a shape of its own.
  *
  * Removing an alias is deleting its row. Nothing else names an old spelling:
  * that test refuses a superseded name anywhere on the wire unless a row here
@@ -64,6 +67,12 @@ export type McpDeprecatedAlias = {
   within: readonly string[];
   old: string;
   new: string;
+  /**
+   * What a client sends under the name it is not setting: `null` or `""`
+   * for an id, a filter, a date or a cursor, which never take either as a
+   * value; only `""` for a condition, whose `null` states there is none.
+   */
+  placeholders: "null or empty" | "empty";
   removeAfter: "next stable release";
 };
 
@@ -82,6 +91,7 @@ const inputAlias = (
   within,
   old,
   new: replacement,
+  placeholders: "null or empty",
   removeAfter: "next stable release",
 });
 
@@ -96,6 +106,7 @@ const outputAlias = (
   within,
   old,
   new: replacement,
+  placeholders: "null or empty",
   removeAfter: "next stable release",
 });
 
@@ -147,6 +158,37 @@ export const MCP_DEPRECATED_ALIASES: readonly McpDeprecatedAlias[] = [
   ]),
   inputAlias("read_statute_provisions", "document_id", "consolidation_id", [
     "items",
+    "[]",
+  ]),
+  // A described field echoes its configure entry, so its condition is
+  // `visible_when` on both sides.
+  // Its `null` states a field under no condition, so it is a value.
+  {
+    ...inputAlias("configure_template_fields", "visibleWhen", "visible_when", [
+      "fields",
+      "[]",
+    ]),
+    placeholders: "empty",
+  },
+  outputAlias("create_template", "visibleWhen", "visible_when", [
+    "fields",
+    "[]",
+  ]),
+  outputAlias("configure_template_fields", "visibleWhen", "visible_when", [
+    "fields",
+    "[]",
+  ]),
+  // A full read's template detail, and the earlier one-template answer's
+  // own `fields`, which are cloned from that detail apart from it.
+  outputAlias("list_templates", "visibleWhen", "visible_when", [
+    "templates",
+    "[]",
+    "detail",
+    "fields",
+    "[]",
+  ]),
+  outputAlias("list_templates", "visibleWhen", "visible_when", [
+    "fields",
     "[]",
   ]),
   // Filters.
@@ -316,13 +358,17 @@ export const mcpItemAliasConflict = (
     : undefined;
 
 /**
- * What a client sends under a name it is not setting. Every aliased input is
- * an id, a filter, a date or a cursor, for which the empty string is never a
- * value; the handler's own schema decides about a placeholder that arrives
+ * What a client sends under a name it is not setting, as the alias states
+ * it; the handler's own schema decides about a placeholder that arrives
  * alone, under whichever name.
  */
-const isUnset = (value: unknown): boolean =>
-  value === undefined || value === null || value === "";
+const isUnset = (
+  value: unknown,
+  placeholders: McpDeprecatedAlias["placeholders"] = "null or empty",
+): boolean =>
+  value === undefined ||
+  value === "" ||
+  (value === null && placeholders === "null or empty");
 
 /** Arguments are JSON, so two of them agree when they serialize alike. */
 const agree = (left: unknown, right: unknown): boolean =>
@@ -411,12 +457,16 @@ export const resolveDeprecatedInputAliases = (
       const current = record[alias.new];
       // The record is this call's own clone of the arguments.
       Reflect.deleteProperty(record, alias.old);
-      if (isUnset(old) && alias.new in record) {
+      if (isUnset(old, alias.placeholders) && alias.new in record) {
         // A client that fills every declared input sends the name it is
         // not using as a placeholder; the other name carries the value.
         continue;
       }
-      if (alias.new in record && !isUnset(current) && !agree(current, old)) {
+      if (
+        alias.new in record &&
+        !isUnset(current, alias.placeholders) &&
+        !agree(current, old)
+      ) {
         if (alias.within.includes(MCP_ALIAS_ARRAY_ITEMS)) {
           // A batch answers each item on its own, so a disagreement inside
           // one item stays with it: the item keeps both names as sent and

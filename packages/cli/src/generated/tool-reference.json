@@ -345,7 +345,7 @@
   {
     "access": "destructive",
     "command": ["template", "configure-fields"],
-    "description": "Configure an existing template's field owner, input control, options and validation. This rewrites its field markers and affected {% if %} or registry markers, then publishes the result. Pass template_id and entries for existing field paths; omitted properties keep their marker settings. Read stella://reference/template-fields first. Returns the full configuration and entries that could not be applied.",
+    "description": "Configure template_id's field owner, input control, options and validation. Rewrites its field markers and affected {% if %} or registry markers, then publishes. Entries name existing field paths; omitted keys are unchanged. Read stella://reference/template-fields first. Returns the configuration and unapplied entries.",
     "name": "configure_template_fields",
     "title": "Configure template fields"
   },
@@ -520,14 +520,14 @@
   {
     "access": "read",
     "command": ["feedback", "prepare"],
-    "description": "Draft a bug, idea, missing-capability or docs report for the stella maintainers and get it back sanitized. Sends nothing: emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted server-side, and the result is the report for you to show the human verbatim. Once they approve it, call submit_feedback with that same report, its approval_token and confirm: true. Describe the problem, then what you expected against what happened, then the steps. Refer to people by role, never by name. Never paste document text, matter or client names, or ids. Put the requestId of a failed call in context.request_id. The reporter's identity is stored privately and is never published.",
+    "description": "Draft a bug, idea, missing-capability or docs report for the stella maintainers and get it back sanitized. Sends nothing: emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted, and the result is the report for you to show the human verbatim. Once they approve it, call submit_feedback with that same report, its approval_token and confirm: true. Describe the problem, what you expected against what happened, and the steps. Refer to people by role, never by name. Never paste document text, matter or client names, or ids. Put the requestId of a failed call in context.request_id. The reporter's identity is stored privately and is never published.",
     "name": "prepare_feedback",
     "title": "Prepare feedback"
   },
   {
     "access": "write",
     "command": ["feedback", "submit"],
-    "description": "File the report prepared by prepare_feedback with the stella maintainers. This sends the content out of the workspace: it is stored, emailed to the maintainers, and may be posted as a public issue, so it is refused without confirm: true and the report's approval_token. emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted server-side again here, and the reporter's identity is stored privately and never published. Returns a receipt to give the human. Re-sending identical content within a day returns the original receipt and sends nothing.",
+    "description": "File the report prepared by prepare_feedback with the stella maintainers. This sends the content out of the workspace: it is stored, emailed to the maintainers, and may be posted as a public issue, so it is refused without confirm: true and the report's approval_token. emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted again here, and the reporter's identity is stored privately and never published. Returns a receipt to give the human. Re-sending identical content within a day returns the original receipt and sends nothing.",
     "name": "submit_feedback",
     "title": "Submit feedback"
   },
@@ -716,7 +716,7 @@
   {
     "access": "write",
     "command": ["capability", "chat", "export-create"],
-    "description": "Export one assistant chat message as a DOCX document with the selected citation style. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
+    "description": "Export one assistant chat message as a DOCX document with the selected citation style. Returns file metadata and a short-lived download URL. Use includeText for bounded extracted text.",
     "name": "capability:chat.export.create",
     "title": "chat.export.create"
   },
@@ -1000,7 +1000,7 @@
   {
     "access": "read",
     "command": ["capability", "contacts", "business-registries-filings-list"],
-    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in q, optionally filtered by filing type and year; continue with cursor and the same filters. Fetch a listed filing's original file with contacts.business-registries.filings.deliveries.create.",
+    "description": "List a Czech company's Collection of Deeds (Sbírka listin) by IČO in query, optionally filtered by filing type and year; continue with cursor and the same filters. Fetch a listed filing's original file with contacts.business-registries.filings.deliveries.create.",
     "name": "capability:contacts.business-registries.filings.list",
     "title": "contacts.business-registries.filings.list"
   },
@@ -1672,7 +1672,7 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "pdf-export"],
-    "description": "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
+    "description": "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns file metadata and a short-lived download URL. Use includeText for bounded extracted text.",
     "name": "capability:invoices.pdf.export",
     "title": "invoices.pdf.export"
   },

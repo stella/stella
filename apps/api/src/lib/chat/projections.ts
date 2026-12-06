@@ -2970,7 +2970,7 @@ export const TEMPLATE_DESCRIBE_PROJECTION = v.strictObject({
   fields: v.array(
     v.strictObject({
       path: v.string(),
-      visibleWhen: v.nullable(v.string()),
+      visible_when: v.nullable(v.string()),
       label: v.optional(v.string()),
       input_type: v.string(),
       required: v.boolean(),

@@ -48,10 +48,10 @@
     {
       "name": "configure_template_fields",
       "nameChars": 25,
-      "descriptionChars": 405,
-      "inputSchemaChars": 5236,
-      "totalChars": 5666,
-      "estimatedTokens": 2326
+      "descriptionChars": 320,
+      "inputSchemaChars": 5276,
+      "totalChars": 5621,
+      "estimatedTokens": 2314
     },
     {
       "name": "create_organization",
@@ -336,10 +336,10 @@
     {
       "name": "prepare_feedback",
       "nameChars": 16,
-      "descriptionChars": 711,
+      "descriptionChars": 693,
       "inputSchemaChars": 2079,
-      "totalChars": 2806,
-      "estimatedTokens": 1109
+      "totalChars": 2788,
+      "estimatedTokens": 1103
     },
     {
       "name": "prepare_file_comparison",
@@ -672,10 +672,10 @@
     {
       "name": "submit_feedback",
       "nameChars": 15,
-      "descriptionChars": 588,
+      "descriptionChars": 576,
       "inputSchemaChars": 2374,
-      "totalChars": 2977,
-      "estimatedTokens": 1191
+      "totalChars": 2965,
+      "estimatedTokens": 1187
     },
     {
       "name": "update_organization_settings",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157514,
-    "estimatedTokens": 62701
+    "characters": 157439,
+    "estimatedTokens": 62679
   }
 }
