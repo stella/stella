@@ -2041,6 +2041,16 @@
   },
   {
     "schema": "public",
+    "table": "case_law_ingestion_failure_evidence",
+    "policy": "public_law_reader_access",
+    "command": "SELECT",
+    "roles": ["stella_public_law_reader"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
     "table": "case_law_ingestion_failures",
     "policy": "case_law_global_access",
     "command": "SELECT",
@@ -2058,6 +2068,16 @@
     "permissive": "PERMISSIVE",
     "using": "true",
     "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_ingestion_failures",
+    "policy": "public_law_reader_access",
+    "command": "SELECT",
+    "roles": ["stella_public_law_reader"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
   },
   {
     "schema": "public",
@@ -2518,6 +2538,16 @@
     "permissive": "PERMISSIVE",
     "using": "true",
     "withCheck": "true"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_reconciliation_items",
+    "policy": "public_law_reader_access",
+    "command": "SELECT",
+    "roles": ["stella_public_law_reader"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
   },
   {
     "schema": "public",
@@ -7238,6 +7268,16 @@
     "permissive": "PERMISSIVE",
     "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('eu_completion_receipts'::regclass)::oid)))",
     "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('eu_completion_receipts'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "eu_completion_receipts",
+    "policy": "public_law_reader_access",
+    "command": "SELECT",
+    "roles": ["stella_public_law_reader"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": null
   },
   {
     "schema": "public",

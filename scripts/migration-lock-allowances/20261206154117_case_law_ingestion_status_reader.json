@@ -1,0 +1,3 @@
+{
+  "create-policy": "Installs SELECT policies on the four existing ingestion status tables without reading or rewriting rows. The transaction bounds lock waits to one second and statement duration to five seconds."
+}
