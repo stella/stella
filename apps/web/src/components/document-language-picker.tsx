@@ -74,6 +74,7 @@ const LanguagePicker = ({
         <ComboboxInput
           id={id}
           placeholder={t("translate.dialog.selectPlaceholder")}
+          triggerLabel={t("common.showOptions")}
         />
         <ComboboxPopup>
           <ComboboxList>

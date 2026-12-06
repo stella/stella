@@ -84,7 +84,7 @@ test.each([PROVIDER_SETUP_ERROR_CODE.openaiInsufficientQuota, null])(
     });
     render(
       <IntlProvider locale="en" messages={en}>
-        <ToastProvider />
+        <ToastProvider closeLabel="Close notification" />
       </IntlProvider>,
     );
     await act(async () => {

@@ -122,7 +122,7 @@ const mount = (
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <AuthenticatedUserProvider user={user}>
-            <ToastProvider>
+            <ToastProvider closeLabel="Close notification">
               <RouterProvider router={router} />
             </ToastProvider>
           </AuthenticatedUserProvider>

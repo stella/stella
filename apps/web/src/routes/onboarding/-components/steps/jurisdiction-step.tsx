@@ -148,10 +148,10 @@ export const JurisdictionGlobePreview = ({
               )}
               {onChange && (
                 <Tooltip
-                  content={t("onboarding.jurisdictionRemove", { name })}
+                  content={t("common.removeNamed", { name })}
                   render={
                     <Button
-                      aria-label={t("onboarding.jurisdictionRemove", {
+                      aria-label={t("common.removeNamed", {
                         name,
                       })}
                       onClick={() =>

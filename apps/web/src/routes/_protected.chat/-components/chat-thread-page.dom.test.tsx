@@ -498,7 +498,7 @@ const openThreadPage = async (
                 <router.RouterProvider router={appRouter} />
               </AIAvailabilityProvider>
               {/* Where a refused send says why, with its way out. */}
-              <ToastProvider />
+              <ToastProvider closeLabel="Close notification" />
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>

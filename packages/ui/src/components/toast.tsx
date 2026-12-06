@@ -117,6 +117,8 @@ type ToastPosition =
   | "bottom-right";
 
 type ToastProviderProps = {
+  /** Names every toast's close button in the consumer's language. */
+  closeLabel: string;
   position?: ToastPosition;
 } & Toast.Provider.Props;
 
@@ -184,16 +186,23 @@ const stellaToast: ToastApi = Object.assign(
 
 const ToastProvider = ({
   children,
+  closeLabel,
   position = "bottom-right",
   ...props
 }: ToastProviderProps) => (
   <Toast.Provider toastManager={toastManager} {...props}>
     {children}
-    <Toasts position={position} />
+    <Toasts closeLabel={closeLabel} position={position} />
   </Toast.Provider>
 );
 
-const Toasts = ({ position }: { position: ToastPosition }) => {
+const Toasts = ({
+  closeLabel,
+  position,
+}: {
+  closeLabel: string;
+  position: ToastPosition;
+}) => {
   const { toasts } = Toast.useToastManager<ToastData>();
   const isTop = position.startsWith("top");
   const windowFocused = React.useSyncExternalStore(
@@ -313,7 +322,7 @@ const Toasts = ({ position }: { position: ToastPosition }) => {
                 <Toast.Close
                   className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer rounded-sm p-0.5 select-none"
                   data-slot="toast-close"
-                  aria-label="Close notification"
+                  aria-label={closeLabel}
                 >
                   <XIcon className="size-4" />
                 </Toast.Close>

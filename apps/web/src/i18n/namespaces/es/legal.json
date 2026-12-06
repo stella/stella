@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Sobre este pasaje de {citation}:\n\n«{quote}»\n\n",
-      "colorGreen": "Verde",
-      "colorRed": "Rojo",
-      "colorSky": "Azul",
-      "colorViolet": "Violeta",
-      "colorYellow": "Amarillo",
       "commentPlaceholder": "Escribe un comentario…",
       "commentText": "Texto del comentario",
       "commentedPassage": "Pasaje comentado",
