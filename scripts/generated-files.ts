@@ -2451,7 +2451,11 @@ const GENERATOR_DECLARATIONS = [
       "DESIGN.md",
     ],
     write: ["bun", "scripts/ui-api-snapshot.ts", "--write"],
-    check: ["bun", "test", ".oxlint-plugins/__tests__/ui-api-snapshot.test.ts"],
+    check: [
+      "bun",
+      "test",
+      "./.oxlint-plugins/__tests__/ui-api-snapshot.test.ts",
+    ],
     // Public UI exports and closed prop unions require explicit review and DESIGN.md intent.
     autofix: false,
     after: [],
