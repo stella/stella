@@ -981,7 +981,7 @@ export const errorFields = (evidence: FailureEvidence): Fields => {
 };
 
 /** Publisher diagnostics for case-law failures graded by the shared owner. */
-export const upstreamPublisherFailureFields = (
+const upstreamPublisherFailureFields = (
   reason: FailureReason,
   error: unknown,
 ): Fields =>
