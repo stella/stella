@@ -304,8 +304,9 @@ export type EnvReceiver = (node: Node, key: string | undefined) => boolean;
  * Whether an expression is the environment: `process.env`, `Bun.env`,
  * `import.meta.env`, an export of a `createEnv` module imported statically
  * or dynamically, or, inside such a module, its own `createEnv` result. A
- * module-level `const X = { ...env, OWN: value }` is the environment for
- * every known key it does not declare itself.
+ * module-level `const X = { ...env, OWN: value }` whose every spread is the
+ * environment is the environment for every known key it does not declare
+ * itself.
  */
 export const envObjects = ({
   file,
@@ -362,7 +363,7 @@ export const envObjects = ({
   const isEnv = (node: Node) =>
     isRuntimeEnvObject(node) ||
     (node.type === "Identifier" && bindings.has(node.name));
-  const spreads = new Map<string, ReadonlySet<string>>();
+  const copies = new Map<string, ReadonlySet<string>>();
   for (const statement of program.body) {
     const declaration =
       statement.type === "ExportNamedDeclaration"
@@ -382,18 +383,21 @@ export const envObjects = ({
       const own = object.properties.map((property) =>
         property.type === "Property" ? staticPropertyName(property) : "",
       );
-      const spreadsEnv = object.properties.some(
-        (property) =>
-          property.type === "SpreadElement" && isEnv(property.argument),
+      const spreads = object.properties.filter(
+        (property) => property.type === "SpreadElement",
       );
-      // A computed own key could shadow any variable.
-      if (spreadsEnv && !own.includes(undefined)) {
-        spreads.set(id.name, new Set(own.filter((key) => key !== undefined)));
+      // Another spread or a computed own key could shadow any variable.
+      if (
+        spreads.length > 0 &&
+        spreads.every(({ argument }) => isEnv(argument)) &&
+        !own.includes(undefined)
+      ) {
+        copies.set(id.name, new Set(own.filter((key) => key !== undefined)));
       }
     }
   }
   const receiver: EnvReceiver = (node, key) => {
-    const own = node.type === "Identifier" ? spreads.get(node.name) : undefined;
+    const own = node.type === "Identifier" ? copies.get(node.name) : undefined;
     return (
       isEnv(node) || (own !== undefined && key !== undefined && !own.has(key))
     );

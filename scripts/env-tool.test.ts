@@ -1406,11 +1406,15 @@ describe("catalog keys without a reader", () => {
     expect(readsIn("apps/api/src/env.ts", text)).toEqual(["READ_KEY"]);
   });
 
-  test("ignores a key a copy of the createEnv result declares itself", () => {
+  test.each([
+    ["declares itself", 'READ_KEY: "x"'],
+    ["takes from an inline object spread", '...{ READ_KEY: "x" }'],
+    ["takes from another spread", "...overrides"],
+  ])("ignores a key a copy of the createEnv result %s", (_label, entry) => {
     expect(
       readsIn(
         "apps/api/src/env.ts",
-        'const envApi = createEnv({ runtimeEnv: process.env });\nconst validated = { ...envApi, READ_KEY: "x" };\nvalidated.READ_KEY;',
+        `const envApi = createEnv({ runtimeEnv: process.env });\nconst validated = { ...envApi, ${entry} };\nvalidated.READ_KEY;`,
       ),
     ).toEqual([]);
   });

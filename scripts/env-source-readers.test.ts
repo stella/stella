@@ -33,6 +33,7 @@ const ENV_MODULES = new Set([
   "src/env-module.ts",
   "src/env.ts",
   "src/override-env.ts",
+  "src/spread-env.ts",
 ]);
 
 const SOURCES = new Map(
@@ -217,6 +218,12 @@ const SOURCES = new Map(
       'import { bindFlagReader } from "./binding";',
       "const envApi = createEnv({});",
       "const validated = { ...envApi, FLAG_B: true };",
+      "bindFlagReader((flag) => validated[flag]);",
+    ].join("\n"),
+    "src/spread-env.ts": [
+      'import { bindFlagReader } from "./binding";',
+      "const envApi = createEnv({});",
+      "const validated = { ...envApi, ...overrides };",
       "bindFlagReader((flag) => validated[flag]);",
     ].join("\n"),
     "src/constant-reader.ts": [
@@ -543,6 +550,15 @@ describe("source environment readers", () => {
         record: "FLAGS",
       }),
       "src/override-env.ts hands bindFlagReader a reader that reads FLAG_B from something other than the environment.",
+    ],
+    [
+      "a typed reader on an environment copy with another spread",
+      typed({
+        file: "src/spread-env.ts",
+        binding: "bindFlagReader",
+        record: "FLAGS",
+      }),
+      "src/spread-env.ts hands bindFlagReader a reader that reads FLAG_A, FLAG_B from something other than the environment.",
     ],
     [
       "a routed write",
