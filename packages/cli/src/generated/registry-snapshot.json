@@ -3578,6 +3578,17 @@
                 "examples": [true],
                 "type": "boolean"
               },
+              "headingPath": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Verbatim headings enclosing the provision, outermost first (part, title, division...), ending with its own designation and caption. First text window only."
+              },
+              "headingPathTruncated": {
+                "examples": [true],
+                "type": "boolean"
+              },
               "nextTextCursor": {
                 "type": ["string", "null"]
               },
