@@ -1,3 +1,4 @@
+// parser-output-unchanged: Declaring the reconciliation detail policy explicitly preserves the previous false setting and parser output.
 // parser-output-unchanged: [pl-nsa] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -1809,6 +1810,7 @@ export const plNsaAdapter = defineSourceAdapter({
 
   reconciliation: {
     // Only the listed identity is a row signal; dataset revision and shard/row coordinates describe the snapshot.
+    heldRequiresDetail: false,
     revisionOf: (payload) =>
       isRecord(payload)
         ? {

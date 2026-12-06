@@ -1379,6 +1379,35 @@ describe("shard download failures", () => {
     expect(requests.length).toBeGreaterThan(asked);
   });
 
+  test("a byte range naming a different total does not reach the shard parser", async () => {
+    const { requests } = serve((range) => {
+      const match = /^bytes=(?<start>\d+)-(?<end>\d+)$/u.exec(range);
+      const start = match?.groups?.["start"];
+      const end = match?.groups?.["end"];
+      if (start !== "0" || end !== String(bytes.length - 1)) {
+        return panic("Expected the complete range of the recorded shard");
+      }
+      return new Response(bytes.slice(), {
+        status: 206,
+        headers: { "Content-Range": `bytes ${start}-${end}/0` },
+      });
+    });
+    const snapshot = snapshotOf(sha256());
+    const source = huggingFaceShardSource({
+      snapshot,
+      cacheDirectory: directory,
+    });
+    const read = await source.local(shardOf(sha256()));
+    expect(read.status).toBe("error");
+    if (read.status === "error") {
+      expect(read.error).toMatchObject({
+        classification: "unusable",
+        reason: "invalid-shape",
+      });
+    }
+    expect(requests).toEqual(["HEAD ", `GET bytes=0-${bytes.length - 1}`]);
+  });
+
   test("a short read is transient and a later attempt completes", async () => {
     let short = true;
     serve((range) => {

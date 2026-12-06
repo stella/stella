@@ -447,6 +447,7 @@ if (!databaseUrl || !enabled) {
           nextSlice: () => null,
           previousSlice: () => null,
           tipWindowDays: 1,
+          heldRequiresDetail: false,
           revisionOf: (payload) => payload,
           listSlicePage: async () => panic("Fixture replay listed publisher"),
           buildDecision: async () =>

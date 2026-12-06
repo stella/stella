@@ -28,6 +28,7 @@ import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
   buildSkUsDecision,
+  fetchSkUsListing,
   SK_US_FIRST_SLICE,
   skUsAdapter,
   skUsListingIdentity,
@@ -292,6 +293,7 @@ type MockOptions = {
   /** Answers derived from the window asked for; takes precedence over `search`. */
   searchFor?: (body: SearchBody) => SearchStub;
   download?: DownloadStub;
+  contentBody?: string;
   onSearch?: (body: SearchBody, headers: Headers) => void;
   /** Judges the per-docket facet query reports as dissenting. */
   dissenters?: readonly string[];
@@ -454,6 +456,9 @@ const mockFetch = ({
   supplementary = {},
   collection = { type: "page", documents: [], numFound: 0 },
   codelistBody = CODELIST_BODY,
+  contentBody = JSON.stringify({
+    content: Buffer.from(DOCUMENT_XHTML).toBase64(),
+  }),
 }: MockOptions): MockHandle => {
   let searchCall = 0;
   let downloadCall = 0;
@@ -490,13 +495,7 @@ const mockFetch = ({
       if (url.pathname === CONTENT_PATH) {
         return surfaceAnswer(
           supplementary.content,
-          () =>
-            new Response(
-              JSON.stringify({
-                content: Buffer.from(DOCUMENT_XHTML).toBase64(),
-              }),
-              { headers: JSON_HEADERS },
-            ),
+          () => new Response(contentBody, { headers: JSON_HEADERS }),
         );
       }
       if (url.pathname === CODELIST_PATH) {
@@ -1778,6 +1777,42 @@ describe("sk-us buildDecision", () => {
     expect(await reconciliation.buildDecision(CHAMBER_RESOLUTION)).toEqual({
       type: "detail-unavailable",
     });
+  });
+
+  test("an empty content string retains the PDF as the document", async () => {
+    const fetches = mockFetch({ search: [], contentBody: '{"content":""}' });
+    const outcome = await reconciliation.buildDecision(CHAMBER_RESOLUTION);
+    expect(outcome).toMatchObject({
+      type: "built",
+      decision: {
+        sourceDocumentId: CHAMBER_RESOLUTION.documentId,
+        sourceRawObjects: {
+          "document-file": { bytes: PDF_BYTES, contentType: "application/pdf" },
+        },
+      },
+    });
+    expect(fetches.downloads()).toBe(1);
+  });
+
+  test("the default identity listing read preserves a header-only refusal", async () => {
+    let requests = 0;
+    testFetchState.set(
+      asFetchMock(async () => {
+        requests++;
+        return new Response('{"numFound":0,"documents":[]}', {
+          headers: { ...JSON_HEADERS, "cf-mitigated": "challenge" },
+        });
+      }),
+    );
+    const outcome = await fetchSkUsListing({
+      documentId: CHAMBER_RESOLUTION.documentId,
+      caseNumber: CHAMBER_RESOLUTION.mkRSAPNumberOfFile,
+    });
+    expect(outcome).toMatchObject({
+      type: "retry_later",
+      error: { stopKind: "publisher_refusal" },
+    });
+    expect(requests).toBe(1);
   });
 
   test("a payload that no longer states an identity is unkeyable", async () => {

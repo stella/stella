@@ -1,5 +1,14 @@
-import { TaggedError } from "better-result";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { panic, TaggedError } from "better-result";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 
 import type { AIRanOn } from "@stll/api-contract/ai-execution";
 import { DAY_IN_MS } from "@stll/time";
@@ -16,24 +25,42 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 
 /** The stored result an execution record describes. */
-export type AIExecutionSubject = {
-  type: Extract<AIExecutionSubjectType, "chat_thread">;
-  id: SafeId<"chatThread">;
-  /** The matter the result lives in; null for an organization-level one. */
-  workspaceId: SafeId<"workspace"> | null;
-};
+export type AIExecutionSubject =
+  | {
+      type: Extract<AIExecutionSubjectType, "chat_thread">;
+      id: SafeId<"chatThread">;
+      /** The matter the result lives in; null outside a matter. */
+      workspaceId: SafeId<"workspace"> | null;
+    }
+  | {
+      type: Extract<AIExecutionSubjectType, "skill_proposal">;
+      id: SafeId<"agentSkillProposal">;
+      /** A skill belongs to the organization, not a matter. */
+      workspaceId: null;
+    };
 
 /**
  * The link that keeps a record alive while its subject exists; the subject's
  * deletion clears it. A subject type added to `AIExecutionSubject` names its
  * own link here.
  */
-const subjectLink = (subject: AIExecutionSubject) => ({
-  chatThreadId: subject.id,
-});
+const subjectLink = (subject: AIExecutionSubject) => {
+  switch (subject.type) {
+    case "chat_thread":
+      return { chatThreadId: subject.id };
+    case "skill_proposal":
+      return { agentSkillProposalId: subject.id };
+    default:
+      subject satisfies never;
+      return panic("Unhandled execution record subject");
+  }
+};
 
 /** A record whose subject is gone: every subject link is cleared. */
-const UNLINKED = isNull(aiExecutionRecords.chatThreadId);
+const UNLINKED = and(
+  isNull(aiExecutionRecords.chatThreadId),
+  isNull(aiExecutionRecords.agentSkillProposalId),
+);
 
 /**
  * Keep where one owned AI action's stored result was produced, in the
@@ -173,20 +200,34 @@ export const readStoredResultRanOn = async (
 };
 
 /**
- * Delete records whose subject is gone and that are older than the retention
- * window, one bounded batch at a time; the runner sweep calls it through the
- * owner connection.
+ * A record a newer one replaced: the same subject's result was produced again
+ * by the same action kind, so the record no longer describes a stored result.
  */
-export const pruneAIExecutionRecords = async (
-  database: {
-    transaction: <Value>(
-      run: (tx: Transaction) => Promise<Value>,
-    ) => Promise<Value>;
-  },
-  { now, limit }: { now: Date; limit: number },
-): Promise<number> => {
-  const cutoff = new Date(now.getTime() - AI_EXECUTION_RECORD_RETENTION_MS);
-  return await withSkipLockedBatch({
+const SUPERSEDED = sql`EXISTS (
+  SELECT 1 FROM ${aiExecutionRecords} AS newer
+  WHERE newer.organization_id = ${aiExecutionRecords.organizationId}
+    AND newer.subject_type = ${aiExecutionRecords.subjectType}
+    AND newer.subject_id = ${aiExecutionRecords.subjectId}
+    AND newer.action_kind = ${aiExecutionRecords.actionKind}
+    AND (newer.created_at, newer.id) > (${aiExecutionRecords.createdAt}, ${aiExecutionRecords.id})
+)`;
+
+type SweepDatabase = {
+  transaction: <Value>(
+    run: (tx: Transaction) => Promise<Value>,
+  ) => Promise<Value>;
+};
+
+/** One bounded batch of records past the window that `sweepable` admits. */
+const pruneBatch = async (
+  database: SweepDatabase,
+  {
+    cutoff,
+    limit,
+    sweepable,
+  }: { cutoff: Date; limit: number; sweepable: SQL | undefined },
+): Promise<number> =>
+  await withSkipLockedBatch({
     database,
     limit,
     select: (tx) =>
@@ -195,8 +236,8 @@ export const pruneAIExecutionRecords = async (
         .from(aiExecutionRecords)
         .where(
           and(
-            UNLINKED,
             sql`${aiExecutionRecords.createdAt} <= ${cutoff}::timestamptz`,
+            sweepable,
           ),
         )
         .orderBy(asc(aiExecutionRecords.createdAt))
@@ -211,7 +252,7 @@ export const pruneAIExecutionRecords = async (
         .delete(aiExecutionRecords)
         .where(
           and(
-            UNLINKED,
+            sweepable,
             inArray(
               aiExecutionRecords.id,
               rows.map(({ id }) => id),
@@ -222,4 +263,27 @@ export const pruneAIExecutionRecords = async (
       return deleted.length;
     },
   });
+
+/**
+ * Delete records that are older than the retention window and that nothing
+ * stored needs: their subject is gone, or a newer record replaced them. One
+ * bounded batch at a time; the runner sweep calls it through the owner
+ * connection.
+ */
+export const pruneAIExecutionRecords = async (
+  database: SweepDatabase,
+  { now, limit }: { now: Date; limit: number },
+): Promise<number> => {
+  const cutoff = new Date(now.getTime() - AI_EXECUTION_RECORD_RETENTION_MS);
+  const unlinked = await pruneBatch(database, {
+    cutoff,
+    limit,
+    sweepable: UNLINKED,
+  });
+  const superseded = await pruneBatch(database, {
+    cutoff,
+    limit,
+    sweepable: SUPERSEDED,
+  });
+  return unlinked + superseded;
 };

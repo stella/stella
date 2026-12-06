@@ -7432,14 +7432,6 @@
         "job": "measure-1"
       }
     },
-    "src/handlers/chat/provider-request-schemas.integration.test.ts": {
-      "peakMb": 1449,
-      "baselineMb": 204,
-      "source": {
-        "runId": "46216022301",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/chat/provider-wire-replay.integration.test.ts": {
       "peakMb": 1067,
       "baselineMb": 204,

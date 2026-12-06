@@ -310,6 +310,7 @@
       "earlier": "Wcześniej",
       "needsYou": "Czekają na Ciebie",
       "pinned": "Przypięte",
+      "sharedWithMe": "Udostępnione mi",
       "today": "Dzisiaj",
       "week": "Ostatnie 7 dni",
       "working": "W toku",
@@ -321,6 +322,16 @@
     "sendFileRefused": "Nie udało się wysłać pliku, więc wiadomość nie została wysłana. Usuń plik i spróbuj ponownie.",
     "sendLocalRunNotAnonymizable": "Ta rozmowa jest anonimizowana, a agent programistyczny na Twoim komputerze odczytuje Twoje dokumenty w oryginalnej postaci, więc nic do niego nie wysłano.",
     "sendWithoutAnonymization": "Wyślij bez anonimizacji",
+    "share": {
+      "answering": "odpowiedź dla: {name}",
+      "continueFailed": "Nie udało się utworzyć własnej kopii tego czatu. Spróbuj ponownie.",
+      "continueInOwnChat": "Kontynuuj we własnym czacie",
+      "formerMember": "Były członek",
+      "readerFooter": "Możesz czytać ten czat. Tylko {name} może w nim pisać wiadomości.",
+      "readerFooterFormerOwner": "Możesz czytać ten czat. Tylko jego właściciel może w nim pisać wiadomości.",
+      "sharedBy": "Udostępnia: {name}",
+      "sharedByFormerMember": "Udostępnia były członek"
+    },
     "steerPrompt": "Wyślij do agenta w trakcie pracy",
     "steerRefused": {
       "cannotSteer": "Ten agent nie przyjmuje wiadomości w trakcie pracy.",

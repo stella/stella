@@ -310,6 +310,7 @@
       "earlier": "Earlier",
       "needsYou": "Waiting for you",
       "pinned": "Pinned",
+      "sharedWithMe": "Shared with me",
       "today": "Today",
       "week": "Previous 7 days",
       "working": "Working",
@@ -321,6 +322,16 @@
     "sendFileRefused": "A file could not be sent, so the message was not sent. Remove the file and try again.",
     "sendLocalRunNotAnonymizable": "This conversation is anonymized, and the coding agent on your computer reads your documents as they are, so nothing was sent to it.",
     "sendWithoutAnonymization": "Send without anonymization",
+    "share": {
+      "answering": "answering {name}",
+      "continueFailed": "Your own copy of this chat could not be made. Try again.",
+      "continueInOwnChat": "Continue in my own chat",
+      "formerMember": "Former member",
+      "readerFooter": "You can read this chat. Only {name} can send messages in it.",
+      "readerFooterFormerOwner": "You can read this chat. Only its owner can send messages in it.",
+      "sharedBy": "Shared by {name}",
+      "sharedByFormerMember": "Shared by a former member"
+    },
     "steerPrompt": "Send to the agent while it works",
     "steerRefused": {
       "cannotSteer": "This agent cannot take messages while it works.",
