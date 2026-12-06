@@ -27,6 +27,11 @@ export default {
           "Forwards the model's raw tool input, which the tool's schema checks when it runs; the tool name is chosen by the model.",
       },
       {
+        path: "apps/api/evals/lib/statute-coverage-tools.ts",
+        reason:
+          "Forwards the model's raw read_statute input, which the tool's schema checks when it runs, so the eval sees the tool's own refusals.",
+      },
+      {
         path: "apps/api/evals/playbook-builder.ts",
         reason:
           "Forwards the model's raw tool input, which the tool's schema checks when it runs; the tool name is chosen by the model.",
