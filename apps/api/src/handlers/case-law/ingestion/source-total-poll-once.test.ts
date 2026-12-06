@@ -55,6 +55,7 @@ const adapter = (
       nextSlice: () => null,
       previousSlice: () => null,
       tipWindowDays: 1,
+      heldRequiresDetail: true,
       listSlicePage: async () => {
         throw new Error("the totals poll must never list a source");
       },

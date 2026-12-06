@@ -10,7 +10,6 @@ import { DAY_IN_MS } from "@stll/time";
 
 import { SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
 import {
-  CASE_LAW_COMPLETENESS_REASON,
   CASE_LAW_COVERAGE_HEALTH,
   CASE_LAW_TOTAL_REPORTER,
   type CaseLawCompletenessReason,
@@ -35,6 +34,7 @@ import {
   ADAPTER_PARK_MIN_DURATION_MS,
   type SourceFailureRuns,
 } from "@/api/handlers/case-law/ingestion/adapter-park";
+import { CASE_LAW_COMPLETENESS_REASON } from "@/api/lib/case-law/coverage-verdict-contract";
 
 const NOW = new Date("2026-09-19T12:00:00.000Z");
 const ago = (ms: number): Date => new Date(NOW.getTime() - ms);

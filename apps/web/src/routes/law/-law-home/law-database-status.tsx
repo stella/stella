@@ -184,12 +184,11 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
                       </TruncatedText>
                     </span>
                     <span className="text-muted-foreground shrink-0 tabular-nums">
-                      {/* A failing, paused or unscheduled source says so
+                      {/* A failing or unscheduled source says so
                           and since when; the others say how long ago they
                           synced. */}
                       {lastSyncAt === null ||
                       health.state === "failing" ||
-                      health.state === "parked" ||
                       health.state === "not-run" ? (
                         <CaseLawSourceHealthLabel health={health} />
                       ) : (

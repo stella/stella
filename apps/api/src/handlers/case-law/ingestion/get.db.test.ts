@@ -960,7 +960,6 @@ test(
       name: "generated history source",
     });
     const seen = new Set<string>();
-    const parameters = propertyConfig({ numRuns: 200 });
     const event = fc.record({
       status: fc.constantFrom(...CYCLE_OUTCOMES),
       stored: fc.boolean(),
@@ -1032,10 +1031,10 @@ test(
           }
         },
       ),
-      parameters,
+      { numRuns: 200 },
     );
     // Every status was generated, the timeout included.
-    if (parameters.path === undefined) {
+    if (propertyConfig().path === undefined) {
       expect([...seen].toSorted()).toEqual([...CYCLE_OUTCOMES].toSorted());
     }
   },

@@ -43,7 +43,6 @@ import { DECISION_PARAGRAPH_NUMBERING } from "@stll/legal-ast/court-paragraph-nu
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { READER_TEXT_QUOTE_ORPHAN_REASONS } from "@stll/legal-ast/reader-text-quote";
 
-import { CASE_LAW_COMPLETENESS_REASON } from "@/api/handlers/case-law/decisions/coverage-health";
 import { TIME_ENTRY_VISIBILITY } from "@/api/lib/billing-constants";
 import {
   SANCTIONS_COMPANY_ID_COUNTRIES,
@@ -56,6 +55,7 @@ import {
   createPublisherCensusSchema,
 } from "@/api/lib/case-law/completeness-census-contract";
 import { CASE_LAW_COVERAGE_FRESHNESS } from "@/api/lib/case-law/coverage-freshness";
+import { CASE_LAW_COMPLETENESS_REASON } from "@/api/lib/case-law/coverage-verdict-contract";
 import {
   DECISION_READ_ABSENCE_STATUSES,
   DECISION_READ_STATUS,
@@ -1571,7 +1571,7 @@ const caseLawSourceHealthProjection = v.variant("state", [
 ]);
 
 const caseLawPublishedCountUnreadableProjection = v.strictObject({
-  type: v.literal("published-count-unreadable"),
+  type: v.literal(CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE),
   since: v.string(),
 });
 
@@ -1579,20 +1579,23 @@ const caseLawCompletenessReasonProjection = v.variant("type", [
   projectionBranch(
     v.strictObject({
       type: v.picklist([
-        "self-measured",
-        "snapshot-denominator",
-        "operator-stated",
-        "window-suspect",
-        "held-exceeds-published",
-        "units-differ",
+        CASE_LAW_COMPLETENESS_REASON.SELF_MEASURED,
+        CASE_LAW_COMPLETENESS_REASON.SNAPSHOT_DENOMINATOR,
+        CASE_LAW_COMPLETENESS_REASON.OPERATOR_STATED,
+        CASE_LAW_COMPLETENESS_REASON.WINDOW_SUSPECT,
+        CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED,
+        CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
         CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED,
-        "updates-not-current",
+        CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT,
       ]),
     }),
   ),
   projectionBranch(
     v.strictObject({
-      type: v.picklist(["held-count-stale", "published-count-stale"]),
+      type: v.picklist([
+        CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE,
+        CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_STALE,
+      ]),
       asOf: v.string(),
     }),
   ),
