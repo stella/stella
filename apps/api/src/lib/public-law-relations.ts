@@ -181,6 +181,19 @@ export const DOCTRINE_COLUMN_GRANTS_BY_RELATION = {
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
+/**
+ * A source's publisher-total read times. Declared here one release before
+ * any migration grants them; until then the coverage read takes them from
+ * the attempts function. A later release grants them, marks them required
+ * and reads them directly.
+ */
+export const CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION = {
+  case_law_sources: {
+    reported_total_read_at: "permitted",
+    reported_total_unreadable_since: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
 export const CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION = {
   case_law_citations: {
     polarity_rule_id: "permitted",
@@ -730,6 +743,8 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     reported_total: "required",
     reported_total_as_of: "required",
     reported_total_origin: "required",
+    // Since when the publisher's total cannot be read; the error tag is not.
+    ...CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION.case_law_sources,
     stored_total: "required",
     stored_total_as_of: "required",
     import_snapshot_date: "required",

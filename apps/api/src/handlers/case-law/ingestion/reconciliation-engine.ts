@@ -2429,6 +2429,7 @@ const listSliceForReconciliation = async ({
     cause: PUBLICATION_LISTING_TIMEOUT,
   });
   let listingObservedAt = continuation?.observedAt();
+  let lastPageReadAt: Date | undefined;
   turn.enter("listing", LISTING_PROGRESS_WINDOW_MS);
   const listing = Result.flatten(
     await Result.tryPromise({
@@ -2458,10 +2459,11 @@ const listSliceForReconciliation = async ({
             continuation?.observe(requestAt);
             const page = await reconciliation.listSlicePage(options);
             options.signal?.throwIfAborted();
+            lastPageReadAt = now();
             turn.progress("page");
             if (
               listingEndsAt !== undefined &&
-              now().getTime() >= listingEndsAt
+              lastPageReadAt.getTime() >= listingEndsAt
             ) {
               stopListing.abort(timeoutError);
             }
@@ -2507,6 +2509,9 @@ const listSliceForReconciliation = async ({
   return Result.ok({
     listing: listing.value,
     listingObservedAt,
+    // Replayed pages contain no new publisher read. A fully staged listing
+    // retains its original observation fence when the walk resumes.
+    listedAt: lastPageReadAt ?? listingObservedAt,
     proofObservedAt:
       publicationTurnStartedAt === undefined ? undefined : listingObservedAt,
   });
@@ -2527,6 +2532,7 @@ const settleListedSlice = async ({
   wholeSource,
   proofObservedAt,
   listingObservedAt,
+  listedAt,
   accountedByOwner,
   turn,
   publicationTurnStartedAt,
@@ -2550,6 +2556,8 @@ const settleListedSlice = async ({
   wholeSource: WholeSourceSlice | undefined;
   proofObservedAt: Date | undefined;
   listingObservedAt: Date;
+  /** When the listing finished: the date of the total it states. */
+  listedAt: Date;
   accountedByOwner: number;
   walk: ReconciliationWalk | undefined;
 }): Promise<ReconciliationUnitSummary> => {
@@ -2608,8 +2616,9 @@ const settleListedSlice = async ({
       scopedDb: lease.fencedDb,
       adapterKey,
       total: summary.keyable,
-      asOf: now(),
+      asOf: listedAt,
       origin: sourceTotalOriginOf(SOURCE_TOTAL_BASIS.OWN_LISTING),
+      readAt: listedAt,
     });
     turn.progress();
   }
@@ -2851,7 +2860,7 @@ const walkSlice = async ({
       ? Result.ok({ type: "yielded", summary })
       : Result.err(proof.error);
   }
-  const { listing, listingObservedAt, proofObservedAt } = proof.value;
+  const { listing, listingObservedAt } = proof.value;
   const walk = continuation?.current();
   if (walk !== undefined && walk.phase !== "applying") {
     await updateReconciliationApplyPosition(lease.fencedDb, {
@@ -2988,10 +2997,10 @@ const walkSlice = async ({
   return Result.ok({
     type: "worked",
     summary: await settleListedSlice({
+      ...proof.value,
       publisherScope,
       adapterKey,
       lease,
-      listing,
       listedIdentityKeys: items.map(({ identityKey }) => identityKey),
       now,
       reason,
@@ -3000,8 +3009,6 @@ const walkSlice = async ({
       sourceId,
       summary,
       wholeSource,
-      proofObservedAt,
-      listingObservedAt,
       accountedByOwner,
       turn,
       publicationTurnStartedAt,

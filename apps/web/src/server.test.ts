@@ -3,6 +3,7 @@ import { createElement } from "react";
 import type * as StartServerExports from "@tanstack/react-start/server";
 import type { ServerEntry } from "@tanstack/react-start/server-entry";
 import { expect, mock, test } from "bun:test";
+import { gunzipSync } from "node:zlib";
 
 import { PRODUCTION_SESSION_COOKIE_NAME } from "@stll/api-contract/session-cookie";
 import { assertSsrDocument } from "@stll/ssr-testkit";
@@ -182,9 +183,12 @@ for (const cacheClass of [null, ...cacheClasses]) {
           expect(response.headers.get("Cache-Control")).toBe(
             expectedCacheControl({ sharedDocument, sharedResource }),
           );
-          expect(response.headers.get("Vary")).toBe(
-            sharedDocument ? "Accept-Language, Cookie" : null,
-          );
+          // A typed fixture body is text, so it varies by its encoding too.
+          const vary = [
+            ...(sharedDocument ? ["Accept-Language", "Cookie"] : []),
+            ...(contentType === null ? [] : ["Accept-Encoding"]),
+          ].join(", ");
+          expect(response.headers.get("Vary")).toBe(vary === "" ? null : vary);
           expect(response.headers.get("X-Robots-Tag")).toBe(
             cacheClass === "public-indexable" && successful && html
               ? null
@@ -247,9 +251,29 @@ test("a response that sets a cookie is never shared", async () => {
     url.searchParams.set("cookie", "set");
     const response = await server.fetch(new Request(url));
     expect(response.headers.get("Cache-Control")).toBe(DOCUMENT_POLICY);
-    expect(response.headers.get("Vary")).toBeNull();
+    expect(response.headers.get("Vary")).toBe("Accept-Encoding");
     await response.text();
   }
+});
+
+test("a document is encoded for a viewer that accepts gzip", async () => {
+  const response = await server.fetch(
+    new Request(
+      "https://stella.test/law?class=public-indexable&type=text/html",
+      { headers: { "Accept-Encoding": "gzip, deflate" } },
+    ),
+  );
+  expect(response.headers.get("Content-Encoding")).toBe("gzip");
+  expect(response.headers.get("Cache-Control")).toBe(
+    ANONYMOUS_DOCUMENT_CACHE_CONTROL,
+  );
+  expect(response.headers.get("Vary")).toBe(
+    "Accept-Language, Cookie, Accept-Encoding",
+  );
+  const document = new TextDecoder().decode(
+    gunzipSync(new Uint8Array(await response.arrayBuffer())),
+  );
+  expect(document).toBe(HTML);
 });
 
 test("document status determines the final response policy", async () => {

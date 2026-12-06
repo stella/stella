@@ -589,6 +589,21 @@ export const caseLawSources = p.pgTable(
     storedTotalHeldSince: timestamptz("stored_total_held_since"),
     storedTotalWarnedSlot: timestamptz("stored_total_warned_slot"),
     /**
+     * The publisher total's latest read, kept apart from the total itself:
+     * a failed read leaves the last good total standing and says since when
+     * the publisher's count cannot be read. Written by the total poll on
+     * every answer; null before the first one.
+     */
+    reportedTotalReadAt: timestamptz("reported_total_read_at"),
+    /** The first failed read of the current run; null after a good read. */
+    reportedTotalUnreadableSince: timestamptz(
+      "reported_total_unreadable_since",
+    ),
+    /** The latest failed read's error tag, for operators; never public. */
+    reportedTotalErrorTag: p.varchar("reported_total_error_tag", {
+      length: 64,
+    }),
+    /**
      * How the latest refresh that reached this source ended, and since when
      * every such refresh has ended so. Written only when the outcome changes,
      * so a refresh repeating its outcome costs no write.
@@ -620,6 +635,11 @@ export const caseLawSources = p.pgTable(
       "case_law_sources_reported_total_trio",
       sql`(${t.reportedTotal} IS NULL) = (${t.reportedTotalAsOf} IS NULL)
         AND (${t.reportedTotal} IS NULL) = (${t.reportedTotalOrigin} IS NULL)`,
+    ),
+    p.check(
+      "case_law_sources_reported_total_unreadable_pair",
+      sql`(${t.reportedTotalUnreadableSince} IS NULL) = (${t.reportedTotalErrorTag} IS NULL)
+        AND (${t.reportedTotalUnreadableSince} IS NULL OR ${t.reportedTotalReadAt} IS NOT NULL)`,
     ),
     p.check(
       "case_law_sources_reported_total_positive",
@@ -5406,6 +5426,21 @@ export const caseLawIngestionEvents = p.pgTable(
     p
       .index("case_law_ingestion_events_source_finished_idx")
       .on(t.sourceId, t.finishedAt.desc(), t.id.desc()),
+    // Keep paused cycles out of both ends of a bounded failure-run scan.
+    p
+      .index("case_law_ingestion_events_source_attempt_idx")
+      .on(
+        t.sourceId,
+        t.finishedAt.desc().nullsFirst(),
+        t.id.desc().nullsFirst(),
+      )
+      .where(sql`${t.status} <> '${sql.raw(CYCLE_OUTCOME.PAUSED)}'`),
+    // The latest completed attempt, so a run of attempts that did not
+    // complete is bounded without reading it (`case_law_source_failure_runs`).
+    p
+      .index("case_law_ingestion_events_source_completed_idx")
+      .on(t.sourceId, t.finishedAt.desc(), t.id.desc())
+      .where(sql`${t.status} = '${sql.raw(CYCLE_OUTCOME.COMPLETED)}'`),
     ...globalCaseLawPolicies(),
   ],
 );
