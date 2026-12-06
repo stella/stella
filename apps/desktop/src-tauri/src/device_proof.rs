@@ -2,7 +2,7 @@
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::{
   rand::SystemRandom,
-  signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair},
+  signature::{ECDSA_P256_SHA256_FIXED_SIGNING, KeyPair},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -14,7 +14,11 @@ pub(crate) const RECONNECT: &str =
   "Desktop device key is unavailable; disconnect and reconnect the desktop account";
 
 #[derive(Clone, Default)]
-pub(crate) struct DeviceKey(Option<Arc<EcdsaKeyPair>>);
+#[expect(
+  clippy::disallowed_types,
+  reason = "external-protocol: RFC 9449 DPoP proofs, which the stella API accepts only as ES256"
+)]
+pub(crate) struct DeviceKey(Option<Arc<ring::signature::EcdsaKeyPair>>);
 
 #[derive(Serialize)]
 struct PublicJwk {
@@ -25,8 +29,12 @@ struct PublicJwk {
 }
 
 impl DeviceKey {
+  #[expect(
+    clippy::disallowed_types,
+    reason = "external-protocol: RFC 9449 DPoP proofs, which the stella API accepts only as ES256"
+  )]
   pub(crate) fn from_pkcs8(value: &[u8]) -> Result<Self, String> {
-    EcdsaKeyPair::from_pkcs8(
+    ring::signature::EcdsaKeyPair::from_pkcs8(
       &ECDSA_P256_SHA256_FIXED_SIGNING,
       value,
       &SystemRandom::new(),
@@ -35,10 +43,17 @@ impl DeviceKey {
     .map_err(with_cause_logged(RECONNECT))
   }
 
+  #[expect(
+    clippy::disallowed_types,
+    reason = "external-protocol: RFC 9449 DPoP proofs, which the stella API accepts only as ES256"
+  )]
   pub(crate) fn generate() -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
-    EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new())
-      .map(|key| zeroize::Zeroizing::new(key.as_ref().to_vec()))
-      .map_err(with_cause_logged("Could not create desktop device key"))
+    ring::signature::EcdsaKeyPair::generate_pkcs8(
+      &ECDSA_P256_SHA256_FIXED_SIGNING,
+      &SystemRandom::new(),
+    )
+    .map(|key| zeroize::Zeroizing::new(key.as_ref().to_vec()))
+    .map_err(with_cause_logged("Could not create desktop device key"))
   }
 
   fn public_jwk(&self) -> Result<PublicJwk, String> {
@@ -237,7 +252,7 @@ pub(crate) mod tests {
   use crate::http_client::{
     DesktopHttpClient, HttpClientOptions, device_proof_request,
   };
-  use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+  use ring::signature::ECDSA_P256_SHA256_FIXED;
 
   #[derive(Default)]
   struct MemoryStorage {
@@ -445,6 +460,10 @@ pub(crate) mod tests {
     assert_eq!(restarted.writes, 1);
   }
 
+  #[expect(
+    clippy::disallowed_types,
+    reason = "external-protocol: RFC 9449 DPoP proofs, which the stella API accepts only as ES256"
+  )]
   pub(crate) fn verify_request(
     request: &reqwest::Request,
     expected_jkt: &str,
@@ -478,7 +497,7 @@ pub(crate) mod tests {
     public.extend(URL_SAFE_NO_PAD.decode(jwk["y"].as_str().unwrap()).unwrap());
     let signature = URL_SAFE_NO_PAD.decode(parts[2]).unwrap();
     assert_eq!(signature.len(), 64);
-    UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, public)
+    ring::signature::UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, public)
       .verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &signature)
       .unwrap();
     assert_eq!(claims["htm"], request.method().as_str());

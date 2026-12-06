@@ -10,24 +10,25 @@ import {
 } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty } from "@stll/property-testing";
 
-import type { CycleResult } from "./cycle-progress";
+import type { RecordableCycleResult } from "./cycle-progress";
 import { createIngestionAlertHealth } from "./ingestion-alert-health";
 
-const failure = (stopKind: IngestionStopKind): CycleResult => ({
-  outcome: CYCLE_OUTCOME.FAILED,
-  stopKind,
-  inserted: 0,
-  skipped: 0,
-  pagesProcessed: 0,
-  cursorAdvanced: false,
-});
+const failure = (stopKind: IngestionStopKind) =>
+  ({
+    outcome: CYCLE_OUTCOME.FAILED,
+    stopKind,
+    inserted: 0,
+    skipped: 0,
+    pagesProcessed: 0,
+    cursorAdvanced: false,
+  }) satisfies RecordableCycleResult;
 const recovery = {
   outcome: CYCLE_OUTCOME.COMPLETED,
   inserted: 0,
   skipped: 0,
   pagesProcessed: 0,
   cursorAdvanced: false,
-} satisfies CycleResult;
+} satisfies RecordableCycleResult;
 
 const harness = () => {
   let now = 0;

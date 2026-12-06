@@ -95,6 +95,7 @@ export const AUDIT_RESOURCE_TYPE = {
   RATE_TABLE: "rate_table",
   SAVED_SEARCH: "saved_search",
   SEARCH_HISTORY: "search_history",
+  LIBRARY_USAGE: "library_usage",
   SELLER_PROFILE: "seller_profile",
   SAVED_TIME_NARRATIVE: "saved_time_narrative",
   VAT_RATE: "vat_rate",

@@ -117,9 +117,14 @@ export const providerSearchPlan = ({
   const dateToFilter = query.dateTo
     ? sql`AND d.decision_date <= ${query.dateTo}`
     : sql``;
-  const typeFilter = query.documentType
-    ? sql`AND ${decisionTypeFilterSql(sql`d.decision_type`, query.documentType)}`
+  // The country facet omits the jurisdiction predicate and classifies each row by its country.
+  const countryFacetTypeFilter = query.documentType
+    ? sql`AND ${decisionTypeFilterSql(sql`d.decision_type`, query.documentType, sql`d.country`)}`
     : sql``;
+  const typeFilter =
+    query.documentType && query.jurisdiction !== undefined
+      ? sql`AND ${decisionTypeFilterSql(sql`d.decision_type`, query.documentType, query.jurisdiction)}`
+      : countryFacetTypeFilter;
   const sourceFilter = query.source
     ? sql`AND d.source_id = ${query.source}`
     : sql``;
@@ -216,7 +221,7 @@ export const providerSearchPlan = ({
       ${omit === "language" ? sql`` : languageFilter}
       ${dateFromFilter}
       ${dateToFilter}
-      ${typeFilter}
+      ${omit === "country" ? countryFacetTypeFilter : typeFilter}
       ${sourceFilter}
     GROUP BY d.${sql.raw(column)}
     ORDER BY count DESC

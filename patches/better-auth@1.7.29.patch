@@ -1,0 +1,13 @@
+diff --git a/dist/db/internal-adapter.mjs b/dist/db/internal-adapter.mjs
+index 1eb3fe182c42eda227b34e7448c796da6dfada22..ef598922f7151abba3ac5e7d7e25506c31a0f431 100644
+--- a/dist/db/internal-adapter.mjs
++++ b/dist/db/internal-adapter.mjs
+@@ -669,7 +669,7 @@ const createInternalAdapter = (adapter, ctx) => {
+ 		},
+ 		findUserById: async (userId) => {
+ 			if (!userId) return null;
+-			return findUser(userId);
++			return await findUser(userId);
+ 		},
+ 		linkAccount: async (account) => {
+ 			return await createWithHooks({

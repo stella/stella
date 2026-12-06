@@ -72,6 +72,8 @@ export const ADAPTER_MODULES = {
   [ADAPTER_KEYS.AT_FINDOK]: async () =>
     (await import("./at-findok")).atFindokAdapter,
   [ADAPTER_KEYS.EU_ECJ]: async () => (await import("./eu-ecj")).euEcjAdapter,
+  [ADAPTER_KEYS.COE_ECHR]: async () =>
+    (await import("./coe-echr")).coeEchrAdapter,
   [ADAPTER_KEYS.HU_BHGY]: async () => (await import("./hu-bhgy")).huBhgyAdapter,
   [ADAPTER_KEYS.UK_FCL]: async () => (await import("./uk-fcl")).ukFclAdapter,
   [ADAPTER_KEYS.PL_KIS]: async () =>

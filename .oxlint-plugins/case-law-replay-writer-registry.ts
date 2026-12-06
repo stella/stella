@@ -174,22 +174,22 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-context.ts",
-    line: 199,
+    line: 200,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 629,
+    line: 640,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 403,
+    line: 449,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row.ts",
-    line: 469,
+    line: 515,
     kind: "pending",
   },
   {
@@ -200,11 +200,6 @@ export const REPLAY_WRITER_REGISTRY = [
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
       test: "source observation allocation always advances a stored counter",
     },
-  },
-  {
-    file: "apps/api/src/handlers/case-law/ingestion/pipeline/unread-items.ts",
-    line: 214,
-    kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/polarity/rule-engine.ts",
@@ -236,17 +231,17 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 112,
+    line: 113,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 154,
+    line: 158,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/corpus-ingestion-checkpoint.ts",
-    line: 187,
+    line: 191,
     kind: "pending",
   },
   {
@@ -335,17 +330,17 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 108,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
-    line: 148,
+    line: 136,
     kind: "transition",
     invariant: {
       file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
       test: "lease acquisition and release change selected ownership",
     },
+  },
+  {
+    file: "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts",
+    line: 198,
+    kind: "pending",
   },
   {
     file: "apps/api/src/lib/legal-search/corpus-index-generation-store.ts",

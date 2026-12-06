@@ -26,8 +26,8 @@ import {
   compactModelMessagesForModel,
 } from "@/api/handlers/chat/compaction";
 import { generateThreadTitle } from "@/api/handlers/chat/generate-thread-title";
-import getSuggestedPrompts from "@/api/handlers/chat/get-suggested-prompts";
-import improvePrompt from "@/api/handlers/chat/improve-prompt";
+import { createGetSuggestedPrompts } from "@/api/handlers/chat/get-suggested-prompts";
+import { createImprovePrompt } from "@/api/handlers/chat/improve-prompt";
 import { runSubagent } from "@/api/handlers/chat/subagent-runner";
 import { createSuggestThreadTitle } from "@/api/handlers/chat/suggest-thread-title";
 import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
@@ -53,6 +53,7 @@ import {
   latestTestSkillRevisionId,
 } from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
+import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import {
   createTestHandlerContext,
   NO_DB,
@@ -96,10 +97,14 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+// The cloud answers: these tests drive what a call site sends to it.
+const getSuggestedPrompts = createGetSuggestedPrompts(cloudOnlyCompletionDeps);
+const improvePrompt = createImprovePrompt(cloudOnlyCompletionDeps);
+
 const testState = createTestState({ file: import.meta.path, config: env });
 
 // Every provider request the chat surface builds besides the chat turn
-// (`provider-request-schemas.integration.test.ts`), each through the
+// (`provider-request-schemas-shard.ts`), each through the
 // production function that builds it, with the organization's real adapter
 // and a `fetch` that captures the request and answers from a recorded
 // response. No request leaves the process.
@@ -327,6 +332,7 @@ const TASK_REQUESTS = {
     settings: { caching: true, sendMode: false },
     run: async (run) => {
       await generateThreadRecapText({
+        completion: cloudOnlyCompletionDeps(),
         messages: chatMessagesOf(TRANSCRIPT),
         organizationId: ids.orgA,
         admission: testModelAdmission(ids.orgA),

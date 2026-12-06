@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 /**
  * The cz-nss listing reconciliation capability, and the parser it keys on.
  *
@@ -30,6 +30,7 @@ import {
   PUBLISHER_REQUEST,
   SOURCE_DOCUMENT_ID_MAX_LENGTH,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ORDERED_DOCUMENT_HOLD_KEY } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import {
   inspectPublisherFieldCoverage,
   PUBLISHER_FIELD_COVERAGE_EVENT,
@@ -39,6 +40,7 @@ import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-ra
 import { parseNssDecisionHtml as uncheckedParseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { Temporal } from "@stll/time";
 
 import {
   buildCzNssDecision as uncheckedBuildCzNssDecision,
@@ -57,6 +59,7 @@ import {
   isNssDocumentPlaceholder,
   readNssRegistryMetadata,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-nss-documents";
+import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { tipWindowSlices } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import {
@@ -75,6 +78,7 @@ import {
 } from "@/api/lib/errors/read-outcome";
 import { isRecord } from "@/api/lib/type-guards";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
@@ -332,7 +336,7 @@ const SESSION_PAGE = `<html><body><form>
   <input type="text" name="vyhledavaciSekce[1].vyhledavaciPodminka[0].vyhledavaciPodminkaHodnota[0].HodnotaDatumACasOd" />
 </form></body></html>`;
 
-const DOCUMENT_HTML = `<html><body>
+const DOCUMENT_HTML = `<html><head><meta name="generator" content="Aspose.Words for .NET 18.9"></head><body>
   <p>Nejvyšší správní soud rozhodl v senátě složeném z předsedy JUDr. Karla Šimky
   a soudců JUDr. Jaroslava Vlašína a Mgr. Evy Šonkové v právní věci žalobce:
   A. B., proti žalovanému: Ministerstvo vnitra, o kasační stížnosti.</p>
@@ -401,6 +405,7 @@ type StubOptions = {
   documentStatus?: number;
   /** Status for the rich HTML document alone; defaults to `documentStatus`. */
   htmlDocumentStatus?: number;
+  htmlDocument?: (url: URL) => Response | undefined;
   /** Status for the detail page alone; defaults to `documentStatus`. */
   detailStatus?: number;
   /** The headnote the detail page states, if the court wrote one. */
@@ -429,6 +434,7 @@ const installStub = ({
   documentStatus = 200,
   detailStatus = documentStatus,
   htmlDocumentStatus = documentStatus,
+  htmlDocument,
   landing = () => htmlResponse(SESSION_PAGE),
   legalSentence,
   search = [],
@@ -476,9 +482,12 @@ const installStub = ({
             : htmlResponse("", detailStatus);
         }
         if (url.pathname.startsWith("/DokumentOriginal/Html/")) {
-          return htmlDocumentStatus === 200
-            ? htmlResponse(DOCUMENT_HTML)
-            : htmlResponse("", htmlDocumentStatus);
+          return (
+            htmlDocument?.(url) ??
+            (htmlDocumentStatus === 200
+              ? htmlResponse(DOCUMENT_HTML)
+              : htmlResponse("", htmlDocumentStatus))
+          );
         }
         if (url.pathname.startsWith("/DokumentOriginal/Text/")) {
           return documentStatus === 200
@@ -1333,6 +1342,257 @@ describe("cz-nss fetchPage", () => {
   afterAll(() => {
     setSystemTime();
   });
+
+  test.each(["stored", "failed write"])(
+    "a refused rich document keeps the settled prefix and honors its cooldown (%s)",
+    async (gateWrite) => {
+      installStub({
+        search: [
+          htmlResponse(
+            searchPage({
+              statedCount: 3,
+              rows: [MUNICIPAL_ROW, REGIONAL_ROW, OPTIONAL_CITATION_ROW],
+            }),
+          ),
+        ],
+      });
+      const served = globalThis.fetch;
+      const documents: string[] = [];
+      testFetchState.set(
+        asFetchMock(
+          async (input: string | URL | Request, init?: RequestInit) => {
+            const url = new URL(
+              input instanceof Request ? input.url : String(input),
+            );
+            if (url.pathname.startsWith("/DokumentOriginal/Html/")) {
+              documents.push(url.pathname);
+            }
+            if (
+              url.pathname ===
+              `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`
+            ) {
+              return new Response(null, { headers: { "Retry-After": "60" } });
+            }
+            return await served(input, init);
+          },
+        ),
+      );
+
+      let now = Temporal.Now.instant().epochMilliseconds;
+      const gate = publisherGateRedisFixture(() => now);
+      const dependencies = {
+        redis: () => ({
+          send: async (command: string, args: string[]) => {
+            if (
+              gateWrite === "failed write" &&
+              args[2]?.endsWith(":cooldown") &&
+              args[3] !== undefined
+            ) {
+              return await Promise.reject(
+                new Error("Fixture cooldown write failed"),
+              );
+            }
+            return await gate.redis.send(command, args);
+          },
+        }),
+        sleep: async (ms: number) => {
+          now += ms;
+        },
+      };
+      const page = (
+        await withPublisherGateFixture(
+          dependencies,
+          async () => await czNssAdapter.fetchPage(`${SLICE}:0`, {}),
+        )
+      ).unwrap();
+      expect(
+        page.decisions.map((decision) => decision.sourceDocumentId),
+      ).toEqual([MUNICIPAL_ROW.documentId]);
+      expect(page.nextCursor).toBe(
+        JSON.stringify({
+          date: SLICE,
+          page: 0,
+          heldDocumentId: REGIONAL_ROW.documentId,
+        }),
+      );
+      expect(page.orderedDocumentHold).toMatchObject({
+        state: {
+          documentId: REGIONAL_ROW.documentId,
+          marker: {
+            stopKind: "publisher_refusal",
+            retryAfter: "60",
+            consecutiveCycles: 1,
+          },
+        },
+        resumeCursor: JSON.stringify({
+          date: SLICE,
+          page: 0,
+          heldDocumentId: REGIONAL_ROW.documentId,
+          resumeAfterHeld: true,
+        }),
+      });
+      expect(documents).toEqual([
+        `/DokumentOriginal/Html/${MUNICIPAL_ROW.documentId}`,
+        `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`,
+      ]);
+      const hold = page.orderedDocumentHold?.state;
+      expect(gate.cooldownUntil() > now).toBe(gateWrite === "stored");
+      const cooling = await withPublisherGateFixture(
+        dependencies,
+        async () =>
+          await czNssAdapter.fetchPage(page.nextCursor, {
+            [ORDERED_DOCUMENT_HOLD_KEY]: hold,
+          }),
+      );
+      expect(cooling.isErr() && cooling.error.stopKind).toBe(
+        "publisher_refusal",
+      );
+      expect(documents).toEqual([
+        `/DokumentOriginal/Html/${MUNICIPAL_ROW.documentId}`,
+        `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`,
+      ]);
+    },
+  );
+
+  test.each(["still exists", "no longer exists"] as const)(
+    "reopens the first page when a held row moves back and its old page %s",
+    async (oldPage) => {
+      const inline = fullPageRows(CZ_NSS_FIRST_PAGE_ROWS);
+      const hadFollowingRow = oldPage === "still exists";
+      const following = hadFollowingRow ? [OPTIONAL_CITATION_ROW] : [];
+      const continuation = [REGIONAL_ROW, ...following];
+      const count = inline.length + continuation.length;
+      const { requests } = installStub({
+        search: [
+          htmlResponse(searchPage({ statedCount: count, rows: inline })),
+          htmlResponse(
+            searchPage({
+              statedCount: count - 1,
+              rows: [...inline.slice(1), REGIONAL_ROW],
+            }),
+          ),
+        ],
+        continuation: [
+          htmlResponse(continuation.map((row) => rowBlock(row)).join("\n")),
+        ],
+      });
+      const served = globalThis.fetch;
+      let heldReads = 0;
+      testFetchState.set(
+        asFetchMock(async (input, init) => {
+          const { pathname } = new URL(
+            input instanceof Request ? input.url : String(input),
+          );
+          if (
+            pathname === `/DokumentOriginal/Html/${REGIONAL_ROW.documentId}`
+          ) {
+            heldReads += 1;
+            if (heldReads === 1) {
+              return new Response(null, {
+                headers: { "cf-mitigated": "challenge" },
+              });
+            }
+          }
+          return await served(input, init);
+        }),
+      );
+
+      const held = (await czNssAdapter.fetchPage(`${SLICE}:1`, {})).unwrap();
+      const state = held.orderedDocumentHold?.state;
+      expect(state?.documentId).toBe(REGIONAL_ROW.documentId);
+      expect(held.nextCursor).toBe(
+        JSON.stringify({
+          date: SLICE,
+          page: 1,
+          heldDocumentId: REGIONAL_ROW.documentId,
+        }),
+      );
+      const deadline =
+        state?.marker.cooldownUntil ??
+        panic("Expected the publisher's cooldown");
+      setSystemTime(new Date(deadline));
+      const resumed = (
+        await czNssAdapter.fetchPage(held.nextCursor, {
+          [ORDERED_DOCUMENT_HOLD_KEY]: state,
+        })
+      ).unwrap();
+
+      expect(resumed.decisions.map((row) => row.sourceDocumentId)).toEqual([
+        REGIONAL_ROW.documentId,
+      ]);
+      expect(resumed.nextCursor).toBe(
+        hadFollowingRow ? `${SLICE}:1` : "2026-06-11:0",
+      );
+      expect(heldReads).toBe(2);
+      expect(
+        requests.filter(({ url }) => url.includes("/Home/MyResTRowsCont")),
+      ).toHaveLength(1);
+    },
+  );
+
+  test("restarts the day when an anchored continuation no longer contains the held row", async () => {
+    const inline = fullPageRows(CZ_NSS_FIRST_PAGE_ROWS);
+    const { requests } = installStub({
+      search: [
+        htmlResponse(
+          searchPage({
+            statedCount:
+              CZ_NSS_FIRST_PAGE_ROWS + CZ_NSS_CONTINUATION_PAGE_ROWS + 1,
+            rows: inline,
+          }),
+        ),
+      ],
+      continuation: [htmlResponse(rowBlock(OPTIONAL_CITATION_ROW))],
+    });
+    const cursor = JSON.stringify({
+      date: SLICE,
+      page: 2,
+      heldDocumentId: REGIONAL_ROW.documentId,
+    });
+
+    const rewound = (await czNssAdapter.fetchPage(cursor, {})).unwrap();
+    expect(rewound.nextCursor).toBe(`${SLICE}:1`);
+    expect(rewound.decisions.map((row) => row.sourceDocumentId)).toEqual(
+      inline.map((row) => row.documentId),
+    );
+    expect(
+      requests.filter(({ url }) => url.includes("/Home/MyResTRowsCont")),
+    ).toHaveLength(1);
+  }, 30_000);
+
+  test.each(["form only", "document with a form"] as const)(
+    "classifies a rich HTML response containing a %s",
+    async (format) => {
+      const form = '<form><input type="password"><div>Sign in</div></form>';
+      const html =
+        format === "form only"
+          ? `<html><body>${form}</body></html>`
+          : DOCUMENT_HTML.replace("</body>", () => `${form}</body>`);
+      const { requests } = installStub({
+        search: [
+          htmlResponse(searchPage({ statedCount: 1, rows: [MUNICIPAL_ROW] })),
+        ],
+        htmlDocument: () => htmlResponse(html),
+      });
+
+      const page = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
+      if (format === "form only") {
+        expect(page.decisions).toEqual([]);
+        expect(page.orderedDocumentHold?.state).toMatchObject({
+          documentId: MUNICIPAL_ROW.documentId,
+          marker: { stopKind: "publisher_refusal" },
+        });
+      } else {
+        expect(page.orderedDocumentHold).toBeUndefined();
+        expect(page.decisions.at(0)?.fulltext).toContain(
+          "Kasační stížnost se zamítá",
+        );
+      }
+      expect(
+        requests.some(({ url }) => url.includes("/DokumentOriginal/Text/")),
+      ).toBe(false);
+    },
+  );
 
   test("an uncounted search checkpoints a retry at the saved page and refreshes the session", async () => {
     const { requests } = installStub({
@@ -2537,7 +2797,8 @@ describe("cz-nss buildDecision", () => {
 
   test("a rich document with no parsed blocks remains stored beside the fallback text", async () => {
     const payload = await listedRow();
-    const html = "<html><body><p>pokračování</p></body></html>";
+    const html =
+      '<html><head><meta name="generator" content="Aspose.Words for .NET 18.9"></head><body><p>pokračování</p></body></html>';
     expect(isNssDocumentPlaceholder(html)).toBe(false);
     expect(
       parseNssDecisionHtml({
@@ -2911,6 +3172,54 @@ describe("cz-nss reads the portal did not answer", () => {
     });
   }, 30_000);
 
+  test.each([1, 2])(
+    "keeps the prior hold when detail attempt %i expires without an answer",
+    async (spendAt) => {
+      const search = () =>
+        htmlResponse(
+          searchPage({
+            statedCount: 3,
+            rows: [MUNICIPAL_ROW, REGIONAL_ROW, OPTIONAL_CITATION_ROW],
+          }),
+        );
+      installStub({
+        search: [search()],
+        htmlDocument: ({ pathname }) =>
+          pathname.endsWith(`/${REGIONAL_ROW.documentId}`)
+            ? htmlResponse("", 200, { "cf-mitigated": "challenge" })
+            : undefined,
+      });
+      const held = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
+      const state = held.orderedDocumentHold?.state;
+      expect(state).toMatchObject({
+        documentId: REGIONAL_ROW.documentId,
+        marker: { consecutiveCycles: 1, stopKind: "publisher_refusal" },
+      });
+      const deadline =
+        state?.marker.cooldownUntil ??
+        panic("Expected the publisher's cooldown");
+      setSystemTime(new Date(deadline));
+
+      await withPageBudget(async (spend) => {
+        const { detailReads } = spendBudgetAtDetailRead(spendAt, spend, {
+          search: [search()],
+        });
+        const retry = (
+          await czNssAdapter.fetchPage(`${SLICE}:0`, {
+            [ORDERED_DOCUMENT_HOLD_KEY]: state,
+          })
+        ).unwrap();
+
+        expect(retry.decisions.map((row) => row.sourceDocumentId)).toEqual([
+          MUNICIPAL_ROW.documentId,
+        ]);
+        expect(retry.nextCursor).toBe(held.nextCursor);
+        expect(retry.orderedDocumentHold?.state).toStrictEqual(state);
+        expect(detailReads()).toBe(spendAt);
+      });
+    },
+  );
+
   test("moves on across pages whose budget runs out on every read", async () => {
     const cursors: (string | null)[] = [];
     await withPageBudget(async (spend) => {
@@ -2967,7 +3276,7 @@ describe("cz-nss reads the portal did not answer", () => {
     // The cycle deadline or a cancellation is the pipeline's to handle: the
     // cursor stays on the page.
     expect(Result.isError(page)).toBe(true);
-  }, 30_000);
+  });
 
   test("holds a row whose text read fails", async () => {
     failRequestsUnder(

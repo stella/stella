@@ -864,6 +864,37 @@ if (!databaseUrl || !enabled) {
       expect(await state.store.pickup(state.receipt.id)).toBe("ready");
       expect((await state.store.getReceipt(state.receipt.id)).attempts).toBe(1);
     });
+    test("an incomplete publisher part backs off only its own receipt", async () => {
+      const state = await fixture();
+      const { store, receipt, sourceId, options } = state;
+      const before = await store.loadSourceGateState(sourceId);
+      expect(await store.pickup(receipt.id)).toBe("ready");
+      const failed = await store.recordFailure(receipt, {
+        scope: "row",
+        code: "publisher-part",
+        healthyEvidence: "none",
+      });
+      expect(failed).toBe("retryable");
+      const saved = await store.getReceipt(receipt.id);
+      expect(saved).toMatchObject({
+        status: "failed-backoff",
+        attempts: 1,
+        detail: "publisher-part",
+      });
+      expect(await store.pickup(receipt.id)).toBe("waiting");
+      const gate = await store.loadSourceGateState(sourceId);
+      expect({ count: gate.holdCount, until: gate.holdUntil }).toEqual({
+        count: before.holdCount,
+        until: before.holdUntil,
+      });
+      const adjacent = (await store.reserve(options)).at(0);
+      if (adjacent === undefined) {
+        throw new TypeError("Expected another eligible completion row");
+      }
+      expect(adjacent.id).not.toBe(receipt.id);
+      expect(await store.pickup(adjacent.id)).toBe("ready");
+    });
+
     test("publisher outages never exhaust rows; isolated storage failures retain a bounded attempt", async () => {
       const state = await fixture();
       const failure = {

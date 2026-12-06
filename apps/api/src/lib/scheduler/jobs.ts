@@ -91,6 +91,7 @@ import { INFO_SOUD_SYNC_TRACKED_CASES_TASK } from "@/api/lib/scheduler/tasks/inf
 import { DELETE_KEPT_TRANSCRIPTS_TASK } from "@/api/lib/scheduler/tasks/kept-transcript-deletion";
 import { BACKFILL_LEGISLATION_EXPRESSION_IDS_TASK } from "@/api/lib/scheduler/tasks/legislation-expression-id-backfill";
 import { REFRESH_LEGISLATION_FACETS_TASK } from "@/api/lib/scheduler/tasks/legislation-facet-refresh";
+import { RECOUNT_LIBRARY_USAGE_TASK } from "@/api/lib/scheduler/tasks/library-usage-recount";
 import { RECONCILE_LIST_VERIFICATION_RUNS_TASK } from "@/api/lib/scheduler/tasks/list-verification-run-reconcile";
 import { MEMORY_CURATOR_TASK } from "@/api/lib/scheduler/tasks/memory-curator";
 import { MEMORY_EXTRACTOR_TASK } from "@/api/lib/scheduler/tasks/memory-extractor";
@@ -810,6 +811,15 @@ export const DECLARED_SCHEDULER_JOBS = [
     task: DELETE_KEPT_TRANSCRIPTS_TASK,
     reads: { budget: "scheduled.dictation.deleteKeptTranscripts" },
     enabled: elevenLabsKeepsTranscripts(readElevenLabsDeployment()),
+  },
+  {
+    description:
+      "Recount library usage that is due and purge uses past ninety days",
+    id: "library.recountUsage.minute",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: RECOUNT_LIBRARY_USAGE_TASK,
+    reads: { budget: "scheduled.library.recountUsage" },
   },
   {
     description: "Delete expired action cost observations",

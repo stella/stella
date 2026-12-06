@@ -1,3 +1,4 @@
+// parser-output-unchanged: ConcurrentModificationError moves to the shared errors package with the same tag and payload.
 // parser-output-unchanged: AdapterFetchError moved to @stll/case-law-ingestion-core and re-exported unchanged; parsed records are identical.
 // parser-output-unchanged: registers typed error fingerprint dimensions without changing error payloads or parser results.
 // parser-output-unchanged: [pl-courts] ParseXmlError moved to its parser module; successful parser output is identical.
@@ -34,6 +35,7 @@ import type { ApiRefusalCode } from "@stll/api-contract/refusal-codes";
 import { declareFailureClass, declareFingerprintFields } from "@stll/errors";
 
 export { FetchBoundaryError } from "@stll/errors";
+export { ConcurrentModificationError } from "@stll/errors/concurrent-modification-error";
 export {
   AdapterFetchError,
   ingestionStopKindOf,
@@ -641,13 +643,6 @@ export class DocumentTooLargeError extends TaggedError(
 )<{
   message: string;
   budgetBytes: number;
-}> {}
-
-/** Optimistic-lock failure inside a transaction. */
-export class ConcurrentModificationError extends TaggedError(
-  "ConcurrentModificationError",
-)<{
-  message: string;
 }> {}
 
 /**

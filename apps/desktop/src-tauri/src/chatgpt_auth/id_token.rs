@@ -2,10 +2,6 @@
 //! ES256), then issuer, audience, expiry, nonce and subject.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use ring::signature::{
-  ECDSA_P256_SHA256_FIXED, RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents,
-  UnparsedPublicKey,
-};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -167,12 +163,20 @@ fn select_key<'a>(
   }
 }
 
+#[expect(
+  clippy::disallowed_types,
+  reason = "external-protocol: ID tokens the ChatGPT sign-in issuer signs with RS256 or ES256"
+)]
 fn verify_signature(
   algorithm: Algorithm,
   key: &Jwk,
   message: &[u8],
   signature: &[u8],
 ) -> Result<(), IdTokenError> {
+  use ring::signature::{
+    ECDSA_P256_SHA256_FIXED, RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents,
+    UnparsedPublicKey,
+  };
   let component = |value: &Option<String>| {
     value
       .as_deref()
@@ -282,6 +286,10 @@ fn check_claims(
 
 /// A local ES256 issuer for tests: its own key, JWKS and signed tokens.
 #[cfg(test)]
+#[expect(
+  clippy::disallowed_types,
+  reason = "external-protocol: stands in for the ChatGPT sign-in issuer's ES256 key"
+)]
 pub(crate) mod fake_issuer {
   use super::*;
   use ring::{

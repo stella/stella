@@ -40,6 +40,8 @@ const JSON_MEMBER_REFERENCE_COLUMNS = [
   "fields.content",
   "flow_run_steps.output",
   "flow_runs.trigger_source",
+  // Sequenced batches and id leases name their actor, which carries a user id.
+  "folio_collab_room_records.record",
   "legal_list_generation_candidates.suggested_assignee_user_ids",
   "saved_searches.criteria",
   "signal_events.payload",
@@ -84,6 +86,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_decisions.extraction_warnings",
   "case_law_decisions.analysis",
   "case_law_decisions.metadata",
+  // Source raw part presence stores only typed flags and skip reasons.
+  "case_law_decisions.source_raw_part_presence",
   // A publisher's typed metadata of a public decision and the identifiers it
   // declares on it; no member ids.
   "case_law_held_decision_attachments.declared_identifiers",
@@ -326,6 +330,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Account-owned export ledger; matter and organization removal do not erase the user account, and each archive rechecks current membership when built.",
   "entity_versions.collaboration_contributor_user_ids":
     "Contribution history, not membership or write authority.",
+  "folio_collab_room_records.record":
+    "A collaboration room's edit journal; actors attribute edits and id leases as they were and grant no access, while room tokens and current matter access gate every read and write.",
   "legal_list_generation_candidates.suggested_assignee_user_ids":
     "Assignment suggestions; accepting a suggestion validates current membership.",
   "sanctions_contact_matches.reviewed_by":
@@ -565,6 +571,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained billing records; current membership gates time APIs and timers are closed by offboarding.",
   "time_timers.user_id":
     "Retained billing records; current membership gates time APIs and timers are closed by offboarding.",
+  "library_usage_events.user_id":
+    "Insert-only use history of an organization's library item, counted for the organization and never readable through the API; it grants no membership and is purged after the 90-day window, and account deletion erases it.",
   "usage_allocations.allocated_by_user_id":
     "Retained attribution or request history; this column grants no matter membership.",
   "usage_events.user_id":

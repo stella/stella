@@ -22,11 +22,9 @@ import {
   CASE_LAW_SOURCE_ROWS_BOUND,
   CASE_LAW_SOURCE_ROWS_INVARIANT,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import type { SourceTotalCount } from "@stll/case-law-ingestion-core/ingestion-types";
 import { printError } from "@stll/errors";
 
 import { caseLawSources } from "@/api/db/schema";
-import { loadAdapterByKey } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry-lazy";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 import {
@@ -34,6 +32,7 @@ import {
   SOURCE_REPORT_FEATURE,
   sourceRegistryMembership,
 } from "@/api/lib/legal-search/source-registry-membership";
+import { getSourceTotal } from "@/api/scripts/adapter-health-publisher";
 import {
   CHECKED_FIELDS,
   readAdapterHealthMetrics,
@@ -143,13 +142,6 @@ type HealthReport = {
 /** Flag an issue when coverage drops below this percentage. */
 const COVERAGE_THRESHOLD_PCT = 80;
 
-/** Timeout for each remote total fetch (ms). */
-// The slowest total is the NSS full-range count, which the source itself
-// takes tens of seconds to produce; the budget must exceed the adapter's
-// own request timeout or the probe aborts first and reports a false blind
-// spot.
-const SOURCE_TOTAL_TIMEOUT = 120_000;
-
 // ── Helpers ─────────────────────────────────────────────
 
 const parseWindowArg = (args: readonly string[]): number => {
@@ -189,56 +181,6 @@ const parseReportScope = (args: readonly string[]): ReportScope => {
     : { type: "adapter", adapterKey };
 };
 
-// ── Source total fetchers ────────────────────────────────
-
-/**
- * The denominator this report prints beside a held count, or null where there
- * is none.
- *
- * Both non-count answers collapse here, and deliberately: a coverage
- * percentage needs a denominator, and neither a publisher that states no total
- * nor a probe that broke supplies one. The distinction is kept by the standing
- * totals sweep, which acts on it; this report only renders what it has.
- */
-const remoteTotalOf = (answer: SourceTotalCount): number | null => {
-  switch (answer.type) {
-    case "count":
-      return answer.total;
-    case "no-count-endpoint":
-    case "probe-failed":
-      return null;
-    default: {
-      answer satisfies never;
-      return panic(`Unhandled source total: ${JSON.stringify(answer)}`);
-    }
-  }
-};
-
-/**
- * Fetch the named adapter's publisher total with its own timeout.
- * A key with no registered adapter returns null.
- */
-type SourceTotalOutcome =
-  { status: "ok"; total: number | null } | { status: "failed" };
-
-const getSourceTotal = async (
-  adapterKey: string,
-): Promise<SourceTotalOutcome> => {
-  try {
-    const adapter = await loadAdapterByKey(adapterKey);
-    if (!adapter) {
-      return { status: "ok", total: null };
-    }
-    const signal = AbortSignal.timeout(SOURCE_TOTAL_TIMEOUT);
-    return {
-      status: "ok",
-      total: remoteTotalOf(await adapter.getTotalCount(signal)),
-    };
-  } catch {
-    return { status: "failed" };
-  }
-};
-
 // ── Queries ─────────────────────────────────────────────
 
 const SOURCE_SELECTION = {
@@ -248,6 +190,7 @@ const SOURCE_SELECTION = {
   enabled: caseLawSources.enabled,
   syncCursor: caseLawSources.syncCursor,
   lastSyncAt: caseLawSources.lastSyncAt,
+  reportedTotal: caseLawSources.reportedTotal,
 } as const;
 
 const getSource = async (adapterKey: string) => {
@@ -320,7 +263,11 @@ const buildReport = async (
       sourceId: source.id,
       sinceDate,
     });
-    const remoteTotalOutcome = await getSourceTotal(source.adapterKey);
+    const remoteTotalOutcome = await getSourceTotal(
+      source.adapterKey,
+      undefined,
+      source.reportedTotal,
+    );
     const remoteTotal =
       remoteTotalOutcome.status === "ok" ? remoteTotalOutcome.total : null;
     const total = metrics.total;

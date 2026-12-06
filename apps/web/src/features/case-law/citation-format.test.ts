@@ -37,6 +37,7 @@ const EXPECTED_JURISDICTION_QUOTATIONS = {
   ...EXPECTED_QUOTATIONS,
   AUT: "„text“",
   BRA: "“text”",
+  COE: "“text”",
   GBR: "“text”",
   USA: "“text”",
 } as const satisfies Record<CaseLawJurisdiction, string>;
@@ -239,8 +240,7 @@ describe("jurisdiction quotation marks", () => {
       for (const form of [
         jurisdiction,
         jurisdiction.toLowerCase(),
-        region,
-        region.toLowerCase(),
+        ...(region === null ? [] : [region, region.toLowerCase()]),
       ]) {
         const quoted = formatJurisdictionQuotation("text", form);
         expect(quoted).toBe(`${marks.open}text${marks.close}`);

@@ -1,4 +1,5 @@
 // parser-output-unchanged: The full-read text check is named for reuse with an identical result; parsed documents are unchanged.
+// parser-output-unchanged: Switching a held secondary surface resets its canary history without changing decision projections.
 // parser-output-unchanged: A held document records the page reader's unusable classification on its marker; parsed documents are unchanged.
 // parser-output-unchanged: Ordered document holds only annotate listing-only observations.
 import { Result } from "better-result";
@@ -11,7 +12,11 @@ import {
   relayAdapterFetchError,
 } from "./adapter-fetch-error";
 import type { IngestionResult, OrderedDocumentHold } from "./ingestion-types";
-import type { OrderedDocumentHoldState } from "./ordered-document-hold-state";
+import type {
+  CanaryPublisherPart,
+  DocumentHoldOrigin,
+  OrderedDocumentHoldState,
+} from "./ordered-document-hold-state";
 import {
   isUnusablePublisherAnswer,
   PublisherPageError,
@@ -21,13 +26,19 @@ import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "./read-outcome";
 
 export type { OrderedDocumentHold } from "./ingestion-types";
 export {
+  type CanaryPublisherPart,
   DOCUMENT_CANARY_SKIP_REASONS,
   type DocumentCanarySkip,
   type DocumentCanarySkipReason,
   MAX_DOCUMENT_CANARY_SKIPS,
   ORDERED_DOCUMENT_HOLD_KEY,
   orderedDocumentHoldState,
+  publisherPartHoldKey,
   type OrderedDocumentHoldState,
+} from "./ordered-document-hold-state";
+export type {
+  PartProbeTarget,
+  PublisherPartAbsence,
 } from "./ordered-document-hold-state";
 export { type HeldDocumentMarker } from "./read-outcome";
 
@@ -64,54 +75,85 @@ export const relayHeldDocument = (
         message: heldDocumentReason(state, error.message),
       });
 
-export const orderedDocumentFailure = ({
+export const heldDocumentFailureState = ({
   prior,
-  listing,
+  documentId,
+  origin = "crawl",
   error,
+  canaryPart,
 }: {
   prior: OrderedDocumentHoldState | undefined;
-  listing: IngestionResult;
+  documentId: string;
+  origin?: DocumentHoldOrigin;
   error: AdapterFetchError;
-}): OrderedDocumentHold | undefined => {
+  canaryPart?: CanaryPublisherPart | undefined;
+}): OrderedDocumentHoldState | undefined => {
   const { stopKind, httpStatus, retryAfter } = error;
-  const documentId = listing.sourceDocumentId;
   if (
-    documentId === undefined ||
     stopKind === INGESTION_STOP_KIND.INTERNAL_ERROR ||
     stopKind === INGESTION_STOP_KIND.DEADLINE
   ) {
     return undefined;
   }
-  const same =
-    prior?.documentId === documentId && prior.marker.stopKind === stopKind;
+  const sameSurface =
+    prior?.documentId === documentId &&
+    (prior.origin ?? "crawl") === origin &&
+    prior.canaryPart === canaryPart;
+  const same = sameSurface && prior.marker.stopKind === stopKind;
   const consecutiveCycles = Math.min(
     (same ? prior.marker.consecutiveCycles : 0) + 1,
     UNAVAILABLE_CYCLES_BEFORE_MARKING,
   );
   const cooldownUntil = cooldownOf(error);
   return {
-    listing,
-    state: {
-      documentId,
-      ...(prior?.documentId === documentId &&
-      prior.skippedCanaries !== undefined
-        ? { skippedCanaries: prior.skippedCanaries }
+    documentId,
+    origin,
+    ...(canaryPart === undefined ? {} : { canaryPart }),
+    ...(sameSurface &&
+    prior.canaryAttempted === true &&
+    canaryPart !== undefined
+      ? { canaryAttempted: true }
+      : {}),
+    ...(sameSurface && prior.skippedCanaries !== undefined
+      ? { skippedCanaries: prior.skippedCanaries }
+      : {}),
+    marker: {
+      type: "document-held",
+      scope: "document",
+      stopKind,
+      consecutiveCycles,
+      reason: error.message,
+      ...(httpStatus === undefined ? {} : { status: httpStatus }),
+      ...(retryAfter === undefined ? {} : { retryAfter }),
+      ...(cooldownUntil === undefined ? {} : { cooldownUntil }),
+      ...(isUnusablePublisherAnswer(error)
+        ? { answerClassification: "unusable" as const }
         : {}),
-      marker: {
-        type: "document-held",
-        scope: "document",
-        stopKind,
-        consecutiveCycles,
-        reason: error.message,
-        ...(httpStatus === undefined ? {} : { status: httpStatus }),
-        ...(retryAfter === undefined ? {} : { retryAfter }),
-        ...(cooldownUntil === undefined ? {} : { cooldownUntil }),
-        ...(isUnusablePublisherAnswer(error)
-          ? { answerClassification: "unusable" as const }
-          : {}),
-      },
     },
   };
+};
+
+export const orderedDocumentFailure = ({
+  prior,
+  listing,
+  error,
+  canaryPart,
+}: {
+  prior: OrderedDocumentHoldState | undefined;
+  listing: IngestionResult;
+  error: AdapterFetchError;
+  canaryPart?: CanaryPublisherPart | undefined;
+}): OrderedDocumentHold | undefined => {
+  if (listing.sourceDocumentId === undefined) {
+    return undefined;
+  }
+  const state = heldDocumentFailureState({
+    prior,
+    documentId: listing.sourceDocumentId,
+    error,
+    canaryPart,
+  });
+  return state === undefined ? undefined : { listing, state };
 };
 
 const cooldownElapsed = (value: string | undefined, now: number): boolean => {
@@ -135,12 +177,14 @@ export const isHeldRefusalDueForCanary = (
   mayReadDocumentCanary(prior, now);
 
 export const mayReadDocumentCanary = (
-  { marker, canaryAttempted }: OrderedDocumentHoldState,
+  { marker, canaryAttempted, origin, nextCanaryAt }: OrderedDocumentHoldState,
   now: number,
 ): boolean =>
-  marker.consecutiveCycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING &&
-  canaryAttempted !== true &&
-  cooldownElapsed(marker.cooldownUntil, now);
+  cooldownElapsed(marker.cooldownUntil, now) &&
+  (origin === "reconciliation"
+    ? cooldownElapsed(nextCanaryAt, now)
+    : marker.consecutiveCycles >= UNAVAILABLE_CYCLES_BEFORE_MARKING &&
+      canaryAttempted !== true);
 
 /**
  * Whether a decision text holds anything once trimmed: the text test of

@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import type { CaptureResult } from "posthog-js";
+import type { CaptureResult } from "posthog-js/dist/module.slim";
 
 import { pickIngestionRequired } from "@/lib/analytics/posthog-ingestion";
 import { WEB_ANALYTICS_EVENTS } from "@/lib/analytics/types";
