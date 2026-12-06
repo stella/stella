@@ -218,4 +218,4 @@ jobs:
             .changeset/model-catalog-refresh.md
           commit-message: "chore: refresh model catalog snapshots"
           pr-title: "chore: refresh model catalog snapshots"
-          pr-body: "Refreshes committed upstream inputs, generated model rates, and request capabilities together. Includes a patch changeset when published catalog outputs change."
+          pr-body: "Refreshes committed upstream inputs, generated model rates, and request capabilities together. Includes a changeset when published catalog outputs change: a minor when the public API changes, otherwise a patch."
