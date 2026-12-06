@@ -376,6 +376,7 @@
       "notParticipant": "This person no longer has access to this chat.",
       "notQueuedMessageSender": "Someone else queued this message, so only they can change it.",
       "notSharedWithMatter": "This chat is no longer shared with its matter.",
+      "notTurnSender": "Someone else asked for this answer, so only they can edit it or restore an earlier version.",
       "ownerOnly": "Only the person who owns this chat can do this.",
       "rewriteTooLong": "This would replace more than 100 later messages of this shared chat. Start from a later message, or continue in your own chat.",
       "rewriteWhileQueued": "Someone else's messages are waiting in this chat's queue. Try again once they have been answered or removed.",

@@ -376,6 +376,7 @@
       "notParticipant": "Ennek a személynek már nincs hozzáférése ehhez a csevegéshez.",
       "notQueuedMessageSender": "Ezt az üzenetet más tette sorba, ezért csak ő módosíthatja.",
       "notSharedWithMatter": "Ez a csevegés már nincs megosztva az ügyével.",
+      "notTurnSender": "Ezt a választ valaki más kérte, ezért csak ő szerkesztheti, vagy állíthatja vissza egy korábbi változatát.",
       "ownerOnly": "Ezt csak a csevegés tulajdonosa teheti meg.",
       "rewriteTooLong": "Ez több mint 100 későbbi üzenetet cserélne le ebben a megosztott csevegésben. Kezdje egy későbbi üzenettől, vagy folytassa a saját csevegésében.",
       "rewriteWhileQueued": "A csevegés sorában valaki más üzenetei várakoznak. Próbálja újra, amint megválaszolták vagy eltávolították őket.",

@@ -487,6 +487,7 @@
       "chatShareNotParticipant": "This person no longer has access to this chat.",
       "chatShareNotQueuedMessageSender": "Someone else queued this message, so only they can change it.",
       "chatShareNotSharedWithMatter": "This chat is no longer shared with its matter.",
+      "chatShareNotTurnSender": "Someone else asked for this answer, so only they can edit it or restore an earlier version.",
       "chatShareOwnerOnly": "Only the person who owns this chat can do this.",
       "chatShareRewriteTooLong": "This would replace more than 100 later messages of this shared chat. Start from a later message, or continue in your own chat.",
       "chatShareRewriteWhileQueued": "Someone else's messages are waiting in this chat's queue. Try again once they have been answered or removed.",

@@ -487,6 +487,7 @@
       "chatShareNotParticipant": "Cette personne n’a plus accès à cette conversation.",
       "chatShareNotQueuedMessageSender": "Une autre personne a mis ce message en file d'attente : elle seule peut le modifier.",
       "chatShareNotSharedWithMatter": "Cette conversation n’est plus partagée avec son dossier.",
+      "chatShareNotTurnSender": "Quelqu'un d'autre a demandé cette réponse : seule cette personne peut la modifier ou en restaurer une version antérieure.",
       "chatShareOwnerOnly": "Seule la personne à qui appartient cette conversation peut faire cela.",
       "chatShareRewriteTooLong": "Cela remplacerait plus de 100 messages ultérieurs de cette conversation partagée. Repartez d'un message ultérieur ou continuez dans votre propre conversation.",
       "chatShareRewriteWhileQueued": "Des messages d'une autre personne attendent dans la file de cette conversation. Réessayez une fois qu'ils ont reçu une réponse ou ont été retirés.",

@@ -376,6 +376,7 @@
       "notParticipant": "Táto osoba už k tomuto chatu nemá prístup.",
       "notQueuedMessageSender": "Túto správu zaradil do frontu niekto iný, takže ju môže zmeniť len on.",
       "notSharedWithMatter": "Tento chat už nie je zdieľaný so svojím spisom.",
+      "notTurnSender": "Túto odpoveď si vyžiadal niekto iný, takže ju môže upraviť alebo obnoviť jej staršiu verziu len on.",
       "ownerOnly": "Toto môže urobiť len vlastník tohto chatu.",
       "rewriteTooLong": "Tým by sa nahradilo viac ako 100 neskorších správ tohto zdieľaného chatu. Začnite od neskoršej správy alebo pokračujte vo vlastnom chate.",
       "rewriteWhileQueued": "V rade tohto chatu čakajú správy niekoho iného. Skúste to znova, keď budú zodpovedané alebo odstránené.",

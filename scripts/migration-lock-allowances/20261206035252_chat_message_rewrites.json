@@ -4,5 +4,5 @@
   "create-index": "The indexes are built on chat_message_rewrites created empty in the same migration, before any row or reader exists, under the 1s lock_timeout.",
   "row-level-security": "Row security is enabled and forced on the new empty table before application code can write it.",
   "create-policy": "Policies are catalog-only additions to the new empty table and run under the migration's one-second lock timeout.",
-  "alter-policy": "ALTER POLICY on chat_messages is a catalog-only change that rewrites no rows; its ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits."
+  "alter-policy": "ALTER POLICY on chat_messages and chat_message_revisions is a catalog-only change that rewrites no rows; each ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits."
 }

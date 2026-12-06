@@ -487,6 +487,7 @@
       "chatShareNotParticipant": "Esta pessoa não tem mais acesso a este chat.",
       "chatShareNotQueuedMessageSender": "Outra pessoa colocou esta mensagem na fila, então só ela pode alterá-la.",
       "chatShareNotSharedWithMatter": "Este chat não está mais compartilhado com o caso dele.",
+      "chatShareNotTurnSender": "Outra pessoa pediu esta resposta, então só ela pode editá-la ou restaurar uma versão anterior.",
       "chatShareOwnerOnly": "Só a pessoa proprietária deste chat pode fazer isso.",
       "chatShareRewriteTooLong": "Isso substituiria mais de 100 mensagens posteriores deste chat compartilhado. Comece por uma mensagem posterior ou continue no seu próprio chat.",
       "chatShareRewriteWhileQueued": "Há mensagens de outra pessoa aguardando na fila deste chat. Tente novamente quando forem respondidas ou removidas.",

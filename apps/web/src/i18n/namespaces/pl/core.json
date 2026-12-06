@@ -487,6 +487,7 @@
       "chatShareNotParticipant": "Ta osoba nie ma już dostępu do tego czatu.",
       "chatShareNotQueuedMessageSender": "Tę wiadomość dodała do kolejki inna osoba, więc tylko ona może ją zmienić.",
       "chatShareNotSharedWithMatter": "Ten czat nie jest już udostępniony swojej sprawie.",
+      "chatShareNotTurnSender": "O tę odpowiedź poprosił ktoś inny, więc tylko ta osoba może ją edytować lub przywrócić jej wcześniejszą wersję.",
       "chatShareOwnerOnly": "Tylko właściciel tego czatu może to zrobić.",
       "chatShareRewriteTooLong": "Spowodowałoby to zastąpienie ponad 100 późniejszych wiadomości tego udostępnionego czatu. Zacznij od późniejszej wiadomości lub kontynuuj we własnym czacie.",
       "chatShareRewriteWhileQueued": "W kolejce tego czatu czekają wiadomości innej osoby. Spróbuj ponownie, gdy otrzymają odpowiedź lub zostaną usunięte.",

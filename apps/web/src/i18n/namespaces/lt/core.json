@@ -487,6 +487,7 @@
       "chatShareNotParticipant": "Šis asmuo nebeturi prieigos prie šio pokalbio.",
       "chatShareNotQueuedMessageSender": "Šią žinutę į eilę įtraukė kitas asmuo, todėl tik jis gali ją keisti.",
       "chatShareNotSharedWithMatter": "Šis pokalbis nebebendrinamas su savo byla.",
+      "chatShareNotTurnSender": "Šio atsakymo paprašė kitas asmuo, todėl tik jis gali jį redaguoti arba atkurti ankstesnę versiją.",
       "chatShareOwnerOnly": "Tai gali padaryti tik šio pokalbio savininkas.",
       "chatShareRewriteTooLong": "Tai pakeistų daugiau nei 100 vėlesnių šio bendrinamo pokalbio žinučių. Pradėkite nuo vėlesnės žinutės arba tęskite savo pokalbyje.",
       "chatShareRewriteWhileQueued": "Šio pokalbio eilėje laukia kito asmens žinutės. Bandykite dar kartą, kai į jas bus atsakyta arba jos bus pašalintos.",

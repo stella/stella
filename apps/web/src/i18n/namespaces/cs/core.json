@@ -487,6 +487,7 @@
       "chatShareNotParticipant": "Tato osoba už k tomuto chatu nemá přístup.",
       "chatShareNotQueuedMessageSender": "Tuto zprávu zařadil do fronty někdo jiný, takže ji může změnit jen on.",
       "chatShareNotSharedWithMatter": "Tento chat už není sdílený se svým spisem.",
+      "chatShareNotTurnSender": "Tuto odpověď si vyžádal někdo jiný, takže ji může upravit nebo obnovit její dřívější verzi jen on.",
       "chatShareOwnerOnly": "To může udělat jen vlastník tohoto chatu.",
       "chatShareRewriteTooLong": "Tím by se nahradilo více než 100 pozdějších zpráv tohoto sdíleného chatu. Začněte od pozdější zprávy, nebo pokračujte ve vlastním chatu.",
       "chatShareRewriteWhileQueued": "Ve frontě tohoto chatu čekají zprávy někoho jiného. Zkuste to znovu, až budou zodpovězeny nebo odebrány.",

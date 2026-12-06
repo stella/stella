@@ -376,6 +376,7 @@
       "notParticipant": "Šis asmuo nebeturi prieigos prie šio pokalbio.",
       "notQueuedMessageSender": "Šią žinutę į eilę įtraukė kitas asmuo, todėl tik jis gali ją keisti.",
       "notSharedWithMatter": "Šis pokalbis nebebendrinamas su savo byla.",
+      "notTurnSender": "Šio atsakymo paprašė kitas asmuo, todėl tik jis gali jį redaguoti arba atkurti ankstesnę versiją.",
       "ownerOnly": "Tai gali padaryti tik šio pokalbio savininkas.",
       "rewriteTooLong": "Tai pakeistų daugiau nei 100 vėlesnių šio bendrinamo pokalbio žinučių. Pradėkite nuo vėlesnės žinutės arba tęskite savo pokalbyje.",
       "rewriteWhileQueued": "Šio pokalbio eilėje laukia kito asmens žinutės. Bandykite dar kartą, kai į jas bus atsakyta arba jos bus pašalintos.",

@@ -3416,6 +3416,7 @@
   "errors.apiCodes.chatShareNotParticipant": "This person no longer has access to this chat.",
   "errors.apiCodes.chatShareNotQueuedMessageSender": "Someone else queued this message, so only they can change it.",
   "errors.apiCodes.chatShareNotSharedWithMatter": "This chat is no longer shared with its matter.",
+  "errors.apiCodes.chatShareNotTurnSender": "Someone else asked for this answer, so only they can edit it or restore an earlier version.",
   "errors.apiCodes.chatShareOwnerOnly": "Only the person who owns this chat can do this.",
   "errors.apiCodes.chatShareRewriteTooLong": "This would replace more than 100 later messages of this shared chat. Start from a later message, or continue in your own chat.",
   "errors.apiCodes.chatShareRewriteWhileQueued": "Someone else's messages are waiting in this chat's queue. Try again once they have been answered or removed.",

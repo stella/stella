@@ -487,6 +487,7 @@
       "chatShareNotParticipant": "Sellel inimesel ei ole enam juurdepääsu sellele vestlusele.",
       "chatShareNotQueuedMessageSender": "Selle sõnumi pani järjekorda keegi teine, seega saab seda muuta ainult tema.",
       "chatShareNotSharedWithMatter": "See vestlus ei ole enam oma toimikuga jagatud.",
+      "chatShareNotTurnSender": "Selle vastuse küsis keegi teine, seega saab ainult tema seda muuta või varasema versiooni taastada.",
       "chatShareOwnerOnly": "Seda saab teha ainult selle vestluse omanik.",
       "chatShareRewriteTooLong": "See asendaks selle jagatud vestluse rohkem kui 100 hilisemat sõnumit. Alustage hilisemast sõnumist või jätkake oma vestluses.",
       "chatShareRewriteWhileQueued": "Selle vestluse järjekorras ootavad kellegi teise sõnumid. Proovige uuesti, kui neile on vastatud või need on eemaldatud.",
