@@ -8,7 +8,7 @@ import path from "node:path";
  * preloads from here, and `no-direct-test-state` exempts exactly these files
  * and bunfig's from its ban on writing the environment: a preload runs before
  * any module parses it. Commands that cannot import this (package scripts,
- * workflows) are held to it by `test-preloads.test.ts`.
+ * workflows) are held to it by `scripts/api-test-preloads.test.ts`.
  */
 export const API_TEST_PRELOADS = {
   /** Test environment defaults; every runner loads it first. */

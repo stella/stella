@@ -9,9 +9,9 @@ import {
   API_TEST_PRELOADS,
   apiTestPreloadFiles,
   bunfigTestPreloads,
-} from "./test-preloads";
+} from "../apps/api/scripts/test-preloads";
 
-const repoRoot = path.resolve(import.meta.dirname, "../../..");
+const repoRoot = path.resolve(import.meta.dirname, "..");
 const API_TEST_TREE = "apps/api/src/tests/";
 const MODULE = /\.[cm]?[jt]sx?$/u;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
