@@ -117,6 +117,7 @@ import {
   type ReplayRowResult,
   replayRowResult,
   selectScopeEnd,
+  type SharedRuleRejection,
 } from "./replay";
 import {
   BACKGROUND_REPLAY_LIMITS,
@@ -200,7 +201,7 @@ const lockReplayDecisionInput = async (
     BackgroundReplayBatch,
     "decisionId" | "source" | "targetParserVersion"
   >,
-  sharedRuleRejectionTarget?: SharedTextRuleVersionVector,
+  sharedRuleRejection?: SharedRuleRejection,
 ) => {
   await lockCaseLawDecisionRows({ tx, decisionIds: [batch.decisionId] });
   return (
@@ -215,7 +216,7 @@ const lockReplayDecisionInput = async (
         ),
         readmissionEligible: replayReadmissionInputPredicate(
           batch.targetParserVersion,
-          sharedRuleRejectionTarget,
+          sharedRuleRejection,
         ),
       })
       .from(caseLawDecisions)
@@ -321,7 +322,10 @@ const hasDailyAllowance = async ({
     );
     const joinedReadmission = hasPendingSharedTextRuleVersion
       ? sql<boolean>`CASE WHEN ${eq(caseLawReplayBatches.status, "blocked")}
-          THEN ${replayReadmissionInputPredicate(source.currentParserVersion, SHARED_TEXT_RULE_CURRENT_VERSIONS)}
+          THEN ${replayReadmissionInputPredicate(source.currentParserVersion, {
+            versions: SHARED_TEXT_RULE_CURRENT_VERSIONS,
+            epoch: caseLawReplayBatches.sharedTextRuleEpoch,
+          })}
           ELSE ${nativeReadmission} END`
       : nativeReadmission;
     const recoverable = await tx
@@ -1611,7 +1615,10 @@ const reserveBatch = async (
         tx,
         batch,
         previous.status === "blocked"
-          ? targetSharedTextRuleVersions
+          ? {
+              versions: targetSharedTextRuleVersions,
+              epoch: previous.sharedTextRuleEpoch,
+            }
           : undefined,
       );
       if (

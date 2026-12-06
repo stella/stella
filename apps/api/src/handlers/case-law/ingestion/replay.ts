@@ -16,6 +16,7 @@ import {
   or,
   type SQL,
   sql,
+  type SQLWrapper,
 } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
@@ -453,10 +454,15 @@ const sharedTextRuleEpochCanBeReplayed = (target: number) =>
     lte(caseLawDecisions.sharedTextRuleEpoch, target),
   );
 
+export type SharedRuleRejection = {
+  versions: SharedTextRuleVersionVector;
+  epoch: number | SQLWrapper;
+};
+
 /** Old writers may restore an earlier parser, but replay never downgrades one. */
 export const replayReadmissionInputPredicate = (
   targetParserVersion: number,
-  sharedRuleRejectionTarget?: SharedTextRuleVersionVector,
+  sharedRuleRejection?: SharedRuleRejection,
 ) =>
   sql<boolean>`coalesce((${and(
     isNotNull(caseLawDecisions.sourceRawS3Key),
@@ -470,11 +476,15 @@ export const replayReadmissionInputPredicate = (
       lte(caseLawDecisions.parserVersion, targetParserVersion),
     ),
     sharedTextRuleEpochCanBeReplayed(
-      targetRuleEpoch(sharedRuleRejectionTarget),
+      targetRuleEpoch(sharedRuleRejection?.versions),
     ),
-    sharedRuleRejectionTarget === undefined
+    sharedRuleRejection === undefined
       ? not(parsedReplayInputPredicate(targetParserVersion))
-      : olderSharedTextRule("replay", sharedRuleRejectionTarget),
+      : olderSharedTextRule(
+          "replay",
+          sharedRuleRejection.versions,
+          sharedRuleRejection.epoch,
+        ),
   )}), false)`;
 
 const REPLAY_READMISSION_DISPOSITIONS = [
@@ -539,7 +549,11 @@ export const replayBatchReadmissionPredicate = (
         rule.result === "older-shared-rule"
           ? and(
               lt(caseLawReplayBatches.sharedTextRuleEpoch, targetEpoch),
-              olderSharedTextRule("replay", target),
+              olderSharedTextRule(
+                "replay",
+                target,
+                caseLawReplayBatches.sharedTextRuleEpoch,
+              ),
             )
           : undefined,
       ),
@@ -592,7 +606,13 @@ const blockedReplayReceiptOutcome = ({
       rejected,
       or(
         gte(caseLawReplayBlocked.sharedTextRuleEpoch, targetEpoch),
-        not(olderSharedTextRule("replay", targetSharedTextRuleVersions)),
+        not(
+          olderSharedTextRule(
+            "replay",
+            targetSharedTextRuleVersions,
+            caseLawReplayBlocked.sharedTextRuleEpoch,
+          ),
+        ),
       ),
     ),
     and(ne(caseLawReplayBlocked.outcome, REPLAY_ROW_OUTCOME.REJECTED), parsed),

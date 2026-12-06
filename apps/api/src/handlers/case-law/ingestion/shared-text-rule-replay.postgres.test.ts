@@ -198,6 +198,7 @@ if (!databaseUrl || !enabled) {
       const selected = async (
         kind: "replay" | "metadata-only",
         versions: SharedTextRuleVersionVector = target,
+        rejectionEpoch?: number,
       ) =>
         (
           await db
@@ -206,7 +207,7 @@ if (!databaseUrl || !enabled) {
             .where(
               and(
                 inArray(caseLawDecisions.id, decisions),
-                olderSharedTextRule(kind, versions),
+                olderSharedTextRule(kind, versions, rejectionEpoch),
               ),
             )
         )
@@ -222,6 +223,20 @@ if (!databaseUrl || !enabled) {
       expect(await selected("replay")).toEqual(
         [fulltext, metadata, inline, captured, refusal, unknown].toSorted(),
       );
+      // The persisted rows are still at baseline. An earlier rejection
+      // does not consume this declaration; a rejection at its epoch does.
+      expect(
+        await selected(
+          "replay",
+          target,
+          sharedTextRuleEpoch(SHARED_TEXT_RULE_BASELINE_VERSIONS),
+        ),
+      ).toEqual(
+        [fulltext, metadata, inline, captured, refusal, unknown].toSorted(),
+      );
+      expect(
+        await selected("replay", target, sharedTextRuleEpoch(target)),
+      ).toEqual([]);
       expect(await selected("metadata-only")).toEqual(
         [cleanInline, cleanCaptured].toSorted(),
       );

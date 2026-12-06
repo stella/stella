@@ -99,7 +99,11 @@ export const sharedTextRuleReplayStrategy = (rule: SharedTextRuleId) =>
     ? "full-population"
     : "stored-condition";
 
-const sharedRuleWork = (target: SharedTextRuleVersionVector) => {
+const sharedRuleWork = (
+  target: SharedTextRuleVersionVector,
+  rejectionEpoch?: number | SQLWrapper,
+) => {
+  const targetEpoch = sharedTextRuleEpoch(target);
   const scopes = [];
   const candidates = [];
   const unknowns = [];
@@ -120,6 +124,14 @@ const sharedRuleWork = (target: SharedTextRuleVersionVector) => {
       ...sharedTextRuleReplayAudiences(rule, version).map((declaration) =>
         and(
           lt(storedVersion, declaration.version),
+          // At this floor or above, a monotonic historical target must have
+          // included this declaration, even if all other rules were current.
+          rejectionEpoch === undefined
+            ? undefined
+            : lt(
+                sql<number>`${rejectionEpoch}`,
+                targetEpoch - version + declaration.version,
+              ),
           inArray(caseLawSources.adapterKey, declaration.sources),
         ),
       ),
@@ -154,12 +166,13 @@ const ruleCondition = (rule: SharedTextRuleId) => {
 export const olderSharedTextRule = (
   kind: "replay" | "metadata-only",
   target = SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  rejectionEpoch?: number | SQLWrapper,
 ) => {
   const epoch = sharedTextRuleEpoch(target);
   if (epoch === SHARED_TEXT_RULE_BASELINE_EPOCH) {
     return sql`false`;
   }
-  const { pending, candidate } = sharedRuleWork(target);
+  const { pending, candidate } = sharedRuleWork(target, rejectionEpoch);
   return (
     and(
       lt(

@@ -2807,79 +2807,86 @@ if (!databaseUrl || !enabled) {
         .update(caseLawSources)
         .set({ adapterKey: source.adapterKey })
         .where(eq(caseLawSources.id, source.id));
-      expect(await selectedAt(apply.batch.decisionId, versions)).toBe(
-        apply.batch.decisionId,
-      );
-      expect(
-        await db
-          .select()
-          .from(caseLawReplayBlocked)
-          .where(eq(caseLawReplayBlocked.sourceId, source.id)),
-      ).toMatchObject([
-        {
-          decisionId: apply.batch.decisionId,
-          outcome: REPLAY_ROW_OUTCOME.REJECTED,
-          sharedTextRuleEpoch: SHARED_TEXT_RULE_BASELINE_EPOCH,
-        },
-      ]);
-
-      await initial.advancePreview(inFlight.batch);
-      const checkpoint = async () =>
-        (
+      try {
+        expect(await selectedAt(apply.batch.decisionId, versions)).toBe(
+          apply.batch.decisionId,
+        );
+        expect(
           await db
-            .select({ cursor: databaseBackfillStates.cursor })
-            .from(databaseBackfillStates)
-            .where(
-              eq(
-                databaseBackfillStates.name,
-                `case-law-replay:${source.id}:${source.currentParserVersion}:dry-run`,
-              ),
-            )
-        ).at(0)?.cursor;
-      expect(await checkpoint()).toBe(ids[0]);
-      await bumped.advancePreview(resumed.batch);
-      expect(await checkpoint()).toBe(ids[1]);
-      expect(
-        await db
-          .select({ id: caseLawReplayDailyRows.batchId })
-          .from(caseLawReplayDailyRows)
-          .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
-      ).toHaveLength(3);
+            .select()
+            .from(caseLawReplayBlocked)
+            .where(eq(caseLawReplayBlocked.sourceId, source.id)),
+        ).toMatchObject([
+          {
+            decisionId: apply.batch.decisionId,
+            outcome: REPLAY_ROW_OUTCOME.REJECTED,
+            sharedTextRuleEpoch: SHARED_TEXT_RULE_BASELINE_EPOCH,
+          },
+        ]);
 
-      const clean = await initial.reserveBatch(enrolled, utcDay, verdict());
-      if (clean.type !== "reserved") {
-        panic("Expected a second apply reservation");
+        await initial.advancePreview(inFlight.batch);
+        const checkpoint = async () =>
+          (
+            await db
+              .select({ cursor: databaseBackfillStates.cursor })
+              .from(databaseBackfillStates)
+              .where(
+                eq(
+                  databaseBackfillStates.name,
+                  `case-law-replay:${source.id}:${source.currentParserVersion}:dry-run`,
+                ),
+              )
+          ).at(0)?.cursor;
+        expect(await checkpoint()).toBe(ids[0]);
+        await bumped.advancePreview(resumed.batch);
+        expect(await checkpoint()).toBe(ids[1]);
+        expect(
+          await db
+            .select({ id: caseLawReplayDailyRows.batchId })
+            .from(caseLawReplayDailyRows)
+            .where(eq(caseLawReplayDailyRows.sourceId, source.id)),
+        ).toHaveLength(3);
+
+        const clean = await initial.reserveBatch(enrolled, utcDay, verdict());
+        if (clean.type !== "reserved") {
+          panic("Expected a second apply reservation");
+        }
+        expect(clean.batch.decisionId).toBe(ids[1]);
+        await initial.completeBatch(clean.batch, {
+          ...applied(clean.batch),
+          report: {
+            ...applied(clean.batch).report,
+            outcome: REPLAY_ROW_OUTCOME.REJECTED,
+            rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+            detail: "fixture identity changed",
+          },
+        });
+        // Keep native parser lag on the clean row. The old rejection must
+        // still exclude it because the shared rule cannot change its output.
+        await db
+          .update(caseLawDecisions)
+          .set({ sourceRaw: "Clean retained input" })
+          .where(eq(caseLawDecisions.id, clean.batch.decisionId));
+        expect(await selectedAt(clean.batch.decisionId, versions)).toBeNull();
+        await db
+          .update(caseLawDecisions)
+          .set({ parserVersion: source.currentParserVersion + 1 })
+          .where(eq(caseLawDecisions.id, ids[2]));
+        const reopened = await bumped.reserveBatch(enrolled, utcDay, verdict());
+        if (reopened.type !== "reserved") {
+          panic("Expected the older rejection to be readmitted");
+        }
+        expect(reopened.batch).toMatchObject({
+          id: apply.batch.id,
+          claimReadmission: apply.batch.claimReadmission + 1,
+          targetSharedTextRuleEpoch: newEpoch,
+        });
+      } finally {
+        await db
+          .update(caseLawSources)
+          .set({ adapterKey: `store-${source.id}` })
+          .where(eq(caseLawSources.id, source.id));
       }
-      expect(clean.batch.decisionId).toBe(ids[1]);
-      await initial.completeBatch(clean.batch, {
-        ...applied(clean.batch),
-        report: {
-          ...applied(clean.batch).report,
-          outcome: REPLAY_ROW_OUTCOME.REJECTED,
-          rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
-          detail: "fixture identity changed",
-        },
-      });
-      // Keep native parser lag on the clean row. The old rejection must
-      // still exclude it because the shared rule cannot change its output.
-      await db
-        .update(caseLawDecisions)
-        .set({ sourceRaw: "Clean retained input" })
-        .where(eq(caseLawDecisions.id, clean.batch.decisionId));
-      expect(await selectedAt(clean.batch.decisionId, versions)).toBeNull();
-      await db
-        .update(caseLawDecisions)
-        .set({ parserVersion: source.currentParserVersion + 1 })
-        .where(eq(caseLawDecisions.id, ids[2]));
-      const reopened = await bumped.reserveBatch(enrolled, utcDay, verdict());
-      if (reopened.type !== "reserved") {
-        panic("Expected the older rejection to be readmitted");
-      }
-      expect(reopened.batch).toMatchObject({
-        id: apply.batch.id,
-        claimReadmission: apply.batch.claimReadmission + 1,
-        targetSharedTextRuleEpoch: newEpoch,
-      });
     });
 
     test("a due apply reservation keeps its identity and spent attempt across a rule bump", async () => {
