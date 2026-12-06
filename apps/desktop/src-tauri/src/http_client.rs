@@ -7,7 +7,11 @@
   reason = "the desktop HTTP owner constructs identified clients; callers use DesktopHttpClient"
 )]
 
-use std::time::Duration;
+use std::{
+  collections::HashMap,
+  sync::{Arc, LazyLock, Mutex, PoisonError},
+  time::{Duration, Instant},
+};
 
 const DESKTOP_HTTP_USER_AGENT: &str = "stella-desktop";
 const LOCAL_CLIENT_IDENTITY_HEADER: &str = "x-stella-local-client";
@@ -16,6 +20,27 @@ const LOCAL_CLIENT_IDENTITY: &str = concat!("desktop/", env!("CARGO_PKG_VERSION"
 /// connection after this long, so no request waits on an unreachable host
 /// forever.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the proxy the system chose for a destination is reused. Choosing
+/// can mean fetching and running an auto-config script; a network change,
+/// such as a VPN connecting, reaches new connections within this long.
+const PROXY_ROUTE_TTL: Duration = Duration::from_secs(120);
+/// The variables reqwest reads a proxy from. When one is set, the
+/// environment is the whole proxy configuration, as before system routing.
+const PROXY_ENVIRONMENT: [&str; 6] = [
+  "ALL_PROXY",
+  "all_proxy",
+  "HTTPS_PROXY",
+  "https_proxy",
+  "HTTP_PROXY",
+  "http_proxy",
+];
+
+static SYSTEM_PROXY_ROUTES: LazyLock<Arc<ProxyRoutes>> = LazyLock::new(|| {
+  Arc::new(ProxyRoutes::new(
+    Box::new(system_proxy_for),
+    PROXY_ROUTE_TTL,
+  ))
+});
 
 /// The TLS provider of every desktop connection: aws-lc-rs, which with
 /// `prefer-post-quantum` offers the hybrid X25519MLKEM768 key share first.
@@ -80,8 +105,27 @@ impl DesktopHttpClient {
     Self::builder(options, true).no_proxy().build().map(Self)
   }
 
+  /// Like `new`, with proxies from `routes` instead of the system's.
+  #[cfg(test)]
+  fn new_with_routes(
+    options: HttpClientOptions,
+    routes: Arc<ProxyRoutes>,
+  ) -> reqwest::Result<Self> {
+    Self::builder(options, true)
+      .proxy(routes.into_proxy())
+      .build()
+      .map(Self)
+  }
+
   fn build(options: HttpClientOptions, referer: bool) -> reqwest::Result<Self> {
-    Self::builder(options, referer).build().map(Self)
+    let builder = Self::builder(options, referer);
+    let builder = if environment_names_a_proxy(std::env::var_os) {
+      // reqwest reads the environment itself when no proxy is added.
+      builder
+    } else {
+      builder.proxy(Arc::clone(&SYSTEM_PROXY_ROUTES).into_proxy())
+    };
+    builder.build().map(Self)
   }
 
   fn builder(options: HttpClientOptions, referer: bool) -> reqwest::ClientBuilder {
@@ -130,6 +174,92 @@ impl DesktopHttpClient {
   ) -> reqwest::RequestBuilder {
     self.0.request(method, url)
   }
+}
+
+fn environment_names_a_proxy(
+  read: impl Fn(&'static str) -> Option<std::ffi::OsString>,
+) -> bool {
+  PROXY_ENVIRONMENT
+    .into_iter()
+    .any(|name| read(name).is_some_and(|value| !value.is_empty()))
+}
+
+type ProxyResolver = Box<dyn Fn(&reqwest::Url) -> Option<reqwest::Url> + Send + Sync>;
+
+/// The proxy each destination (scheme, host and port) is reached through,
+/// as `resolve` chooses it, kept for `ttl`. reqwest asks for every new
+/// connection; only the first ask per destination in a `ttl` resolves.
+struct ProxyRoutes {
+  resolve: ProxyResolver,
+  ttl: Duration,
+  routes: Mutex<HashMap<String, (Instant, Option<reqwest::Url>)>>,
+}
+
+impl ProxyRoutes {
+  fn new(resolve: ProxyResolver, ttl: Duration) -> Self {
+    Self {
+      resolve,
+      ttl,
+      routes: Mutex::new(HashMap::new()),
+    }
+  }
+
+  fn into_proxy(self: Arc<Self>) -> reqwest::Proxy {
+    reqwest::Proxy::custom(move |destination| self.proxy_for(destination))
+  }
+
+  fn proxy_for(&self, destination: &reqwest::Url) -> Option<reqwest::Url> {
+    let key = destination.as_str();
+    let cached = self
+      .routes
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .get(key)
+      .filter(|(resolved_at, _)| resolved_at.elapsed() < self.ttl)
+      .map(|(_, proxy)| proxy.clone());
+    if let Some(proxy) = cached {
+      return proxy;
+    }
+    let proxy = blocking_on_runtime(|| (self.resolve)(destination));
+    let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+    routes.retain(|_, (resolved_at, _)| resolved_at.elapsed() < self.ttl);
+    routes.insert(key.to_owned(), (Instant::now(), proxy.clone()));
+    drop(routes);
+    proxy
+  }
+}
+
+/// Runs blocking `work` from an async context: on a multi-thread runtime
+/// the worker hands its other tasks off first, so waiting on an auto-config
+/// script stalls only the request that needs it.
+fn blocking_on_runtime<T>(work: impl FnOnce() -> T) -> T {
+  match tokio::runtime::Handle::try_current() {
+    Ok(runtime)
+      if runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread =>
+    {
+      tokio::task::block_in_place(work)
+    }
+    _ => work(),
+  }
+}
+
+/// The proxy the operating system routes `destination` through: its proxy
+/// settings, auto-config script and, on Windows, auto-detection and the
+/// machine-wide WinHTTP proxy.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn system_proxy_for(destination: &reqwest::Url) -> Option<reqwest::Url> {
+  let proxy = stella_desktop_macos::system_proxy_for(destination)?;
+  reqwest::Url::parse(&proxy.url())
+    .inspect_err(|error| {
+      tracing::warn!(%error, "the system proxy is not a URL; connecting directly");
+    })
+    .ok()
+}
+
+/// Elsewhere the environment is the only proxy configuration reqwest reads.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn system_proxy_for(_destination: &reqwest::Url) -> Option<reqwest::Url> {
+  None
 }
 
 // Building consumes the unsigned builder; callers cannot change method or URL
@@ -225,6 +355,85 @@ mod tests {
       }
     }
     server.abort();
+  }
+
+  fn counting_resolver(
+    lookups: &Arc<std::sync::atomic::AtomicUsize>,
+    route: impl Fn(&reqwest::Url) -> Option<reqwest::Url> + Send + Sync + 'static,
+  ) -> ProxyResolver {
+    let lookups = Arc::clone(lookups);
+    Box::new(move |destination| {
+      lookups.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+      route(destination)
+    })
+  }
+
+  #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+  async fn requests_take_the_proxy_chosen_for_their_destination() {
+    // A forward proxy answers with the request target it was sent: the full
+    // URL when a client proxies through it, only the path when it is the
+    // destination itself.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let router =
+      Router::new().fallback(|uri: axum::http::Uri| async move { uri.to_string() });
+    let server = tokio::spawn(async move {
+      axum::serve(listener, router).await.unwrap();
+    });
+    let proxy = reqwest::Url::parse(&origin).unwrap();
+    let lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let routes = Arc::new(ProxyRoutes::new(
+      counting_resolver(&lookups, move |destination| {
+        (destination.host_str() == Some("proxied.invalid")).then(|| proxy.clone())
+      }),
+      Duration::from_secs(60),
+    ));
+    let client = DesktopHttpClient::new_with_routes(
+      HttpClientOptions {
+        timeout: Some(Duration::from_secs(10)),
+        redirect: reqwest::redirect::Policy::none(),
+      },
+      routes,
+    )
+    .unwrap();
+    for path in ["/first", "/second"] {
+      let url = format!("http://proxied.invalid{path}");
+      let response = client.get(&url).send().await.unwrap();
+      assert_eq!(response.text().await.unwrap(), url);
+    }
+    let response = client.get(format!("{origin}/direct")).send().await.unwrap();
+    assert_eq!(response.text().await.unwrap(), "/direct");
+    // One lookup per destination, though reqwest asks on every request.
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 2);
+    server.abort();
+  }
+
+  #[test]
+  fn an_expired_route_is_chosen_again() {
+    let lookups = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let routes =
+      ProxyRoutes::new(counting_resolver(&lookups, |_| None), Duration::ZERO);
+    let destination = reqwest::Url::parse("https://api.stll.app").unwrap();
+    assert_eq!(routes.proxy_for(&destination), None);
+    assert_eq!(routes.proxy_for(&destination), None);
+    assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 2);
+  }
+
+  #[test]
+  fn a_proxy_named_in_the_environment_replaces_system_routing() {
+    let reading = |set: &'static str, value: &'static str| {
+      move |name: &str| (name == set).then(|| std::ffi::OsString::from(value))
+    };
+    assert!(environment_names_a_proxy(reading(
+      "https_proxy",
+      "http://proxy.test:3128"
+    )));
+    assert!(environment_names_a_proxy(reading(
+      "ALL_PROXY",
+      "http://proxy.test:3128"
+    )));
+    assert!(!environment_names_a_proxy(reading("HTTPS_PROXY", "")));
+    assert!(!environment_names_a_proxy(reading("NO_PROXY", "*")));
   }
 
   #[tokio::test]
