@@ -15,6 +15,7 @@
 
 import { Panic, panic } from "better-result";
 
+import { publisherFailureFields } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
 import type { FailureGrade, FailureReason } from "@stll/errors";
 import { failureGradeOf } from "@stll/errors";
 
@@ -979,16 +980,27 @@ export const errorFields = (evidence: FailureEvidence): Fields => {
   };
 };
 
+/** Publisher diagnostics for case-law failures graded by the shared owner. */
+export const upstreamPublisherFailureFields = (
+  reason: FailureReason,
+  error: unknown,
+): Fields =>
+  reason === "upstream_unavailable" ? publisherFailureFields(error) : {};
+
 /** The classifier's own fields; always present on an owned record. */
 export const failureFields = (
   grading: FailureGrading,
   sink: FailureSink,
+  subject?: { error: unknown },
 ): Fields => ({
   "failure.grade": grading.grade,
   "failure.reason": grading.reason,
   "failure.rule": grading.rule,
   "failure.evidence_depth": grading.evidenceDepth,
   "failure.sink": sink.event,
+  ...(subject !== undefined && sink.event.startsWith("case_law.")
+    ? upstreamPublisherFailureFields(grading.reason, subject.error)
+    : {}),
 });
 
 // --- Shadow grading for the record helpers ------------------------------------
@@ -1003,7 +1015,10 @@ const RECORD_HELPER_SINK = failureSink({
  * build. The helpers do not know their sink or the severity it logs at, so
  * the keys say "shadow": a record carrying them is still not an owned one.
  */
-export const shadowGradeFields = (error: unknown): Record<string, string> => {
+export const shadowGradeFields = (
+  error: unknown,
+  domain?: "case-law",
+): Record<string, string> => {
   const { grade, reason } = gradeFailure(
     readEvidence(error),
     RECORD_HELPER_SINK,
@@ -1011,5 +1026,12 @@ export const shadowGradeFields = (error: unknown): Record<string, string> => {
   return {
     "failure.shadow_grade": grade,
     "failure.shadow_reason": reason,
+    ...(domain === "case-law"
+      ? Object.fromEntries(
+          Object.entries(upstreamPublisherFailureFields(reason, error)).map(
+            ([key, value]) => [key, String(value)],
+          ),
+        )
+      : {}),
   };
 };

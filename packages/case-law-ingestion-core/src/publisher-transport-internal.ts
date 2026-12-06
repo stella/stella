@@ -15,6 +15,11 @@ import {
   ownedStatusErrors,
   OWNER_STOP_KIND,
 } from "./owned-adapter-failure";
+import {
+  publisherFailureEvidenceOf,
+  publisherResponseEvidence,
+  rememberPublisherFailure,
+} from "./publisher-failure-evidence";
 import type { PublisherGateId } from "./publisher-gates";
 import {
   type ReadOutcome,
@@ -176,6 +181,10 @@ export const readOutcomeOfStatus = (
     liveReadRefusals.add(outcome);
   } else if (outcome.type === "unavailable") {
     livePublisherStatuses.set(outcome.cause, response.status);
+    rememberPublisherFailure(
+      outcome.cause,
+      publisherResponseEvidence(response, 0),
+    );
   } else if (outcome.type === "absent") {
     livePublisherStatuses.set(outcome, response.status);
   }
@@ -192,7 +201,10 @@ export const publisherRequestStatusError = (
     httpStatus: response.status,
   });
   ownedStatusErrors.set(error, response.status);
-  return error;
+  return rememberPublisherFailure(
+    error,
+    publisherResponseEvidence(response, 0),
+  );
 };
 
 /** Preserve a transport status for telemetry and retry matching. */
@@ -207,7 +219,7 @@ export const publisherStatusBoundaryError = (
   if (status !== undefined) {
     ownedStatusErrors.set(error, status);
   }
-  return error;
+  return rememberPublisherFailure(error, publisherFailureEvidenceOf(evidence));
 };
 
 export const ownedPublisherStatusOf = (error: object): number | undefined =>

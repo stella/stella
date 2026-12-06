@@ -45,6 +45,10 @@ import { Result, TaggedError } from "better-result";
 
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
+  observePublisherBody,
+  rememberPublisherFailure,
+} from "@stll/case-law-ingestion-core/publisher-failure-evidence";
+import {
   checkPublisherPageRefusalHeader,
   type PublisherPageError,
   type PublisherPageEvidence,
@@ -62,6 +66,7 @@ import {
   readPresent,
   type ReadRefusalScope,
   readUnavailable,
+  type ReadUnavailableCause,
 } from "@stll/case-law-ingestion-core/read-outcome";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 import { readCappedBytes } from "@stll/skills/streaming";
@@ -157,11 +162,27 @@ export const readBodyBytes = async (
     return outcome;
   }
   const { body, status } = outcome.value;
+  const observation = observePublisherBody(
+    outcome.value,
+    PUBLISHER_BODY_MAX_BYTES,
+  );
+  const unavailable = (cause: ReadUnavailableCause): ReadOutcome<Uint8Array> =>
+    readUnavailable(
+      rememberPublisherFailure(
+        cause,
+        observation.evidence(cause.kind === "thrown" ? cause.error : undefined),
+      ),
+    );
   if (body === null) {
-    return readUnavailable({ kind: "empty-body", status });
+    return unavailable({ kind: "empty-body", status });
   }
   const bytes = await readStep(
-    async () => await readCappedBytes(body, PUBLISHER_BODY_MAX_BYTES),
+    async () =>
+      await readCappedBytes(
+        body,
+        PUBLISHER_BODY_MAX_BYTES,
+        observation.onChunk,
+      ),
     signal,
   );
   if (Result.isError(bytes)) {
@@ -170,25 +191,27 @@ export const readBodyBytes = async (
       bytes.error.cause.kind === "thrown" &&
       BodyByteLimitError.is(bytes.error.cause.error)
     ) {
-      return readUnavailable({
+      return unavailable({
         kind: "too-large",
         maxBytes: bytes.error.cause.error.limit,
       });
     }
-    return bytes.error;
+    return bytes.error.type === "unavailable"
+      ? unavailable(bytes.error.cause)
+      : bytes.error;
   }
   if (bytes.value === null) {
-    return readUnavailable({
+    return unavailable({
       kind: "too-large",
       maxBytes: PUBLISHER_BODY_MAX_BYTES,
     });
   }
   if (bytes.value.length === 0) {
-    return readUnavailable({ kind: "empty-body", status });
+    return unavailable({ kind: "empty-body", status });
   }
   const stated = statedBodyLength(outcome.value);
   if (stated !== undefined && stated !== bytes.value.length) {
-    return readUnavailable({
+    return unavailable({
       kind: "thrown",
       error: new BodyLengthMismatchError({
         message: `Body of ${bytes.value.length} bytes where the response states ${stated}`,

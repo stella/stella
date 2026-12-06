@@ -1550,7 +1550,7 @@ const reportItemFailure = ({
     // class of defect but not the site. `error.frame` is the top stack
     // frame as `file:line:col`: code identity, not row data, and so inside
     // the same policy as the codes.
-    ...errorFingerprint(error),
+    ...errorFingerprint(error, "case-law"),
     ...errorSystemFields(error),
     ...pgErrorFields(error),
   });
@@ -3480,7 +3480,7 @@ const executeSliceUnit = async (
       reason,
       // Same reason as the item sink above: a walk that throws
       // without a code is otherwise reported as a bare tag.
-      ...errorFingerprint(error),
+      ...errorFingerprint(error, "case-law"),
       ...errorSystemFields(error),
       ...pgErrorFields(error),
     });
