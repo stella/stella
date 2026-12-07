@@ -7,6 +7,7 @@ import type {
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { readerTextQuoteMatchesAt } from "@stll/legal-ast/reader-text-quote";
+import { ButtonTextRun } from "@stll/ui/button";
 import { TextMark } from "@stll/ui/text-mark";
 import type {
   TextMarkOptions,
@@ -73,12 +74,22 @@ const annotationMark = ({
  */
 const READER_HIGHLIGHT_WASH = "bg-(--text-mark)/18 dark:bg-(--text-mark)/14";
 
+/**
+ * Where a mark is drawn: as the run's one control (an answer the reader can
+ * open), or as a plain mark. Only one mark on a run may be the control, and
+ * none inside a link: a control holds no other. A plain mark still carries
+ * its id, so a press on it reaches the reader's handler, and every answer
+ * keeps its own button in the reader's list of annotations.
+ */
+type MarkRole = "control" | "mark";
+
 const renderAnnotation = (
   annotation: AnnotationAnchorSource,
   children: ReactNode,
+  role: MarkRole,
 ): ReactElement => {
   const mark = annotationMark(annotation);
-  return (
+  const drawn = (
     <TextMark
       {...mark}
       className={cn(
@@ -86,27 +97,24 @@ const renderAnnotation = (
         mark.variant === "fill" && READER_HIGHLIGHT_WASH,
       )}
       data-annotation-id={annotation.id}
-      aria-label={annotation.activationLabel}
-      // The one role="button" left in the backlog: an activatable mark is a
-      // run of the law's text that wraps across lines, and a button's box
-      // cannot break across lines the way inline text does.
-      role={annotation.activationLabel === undefined ? undefined : "button"}
-      tabIndex={annotation.activationLabel === undefined ? undefined : 0}
-      onKeyDown={
-        annotation.activationLabel === undefined
-          ? undefined
-          : (event) => {
-              if (event.key !== "Enter" && event.key !== " ") {
-                return;
-              }
-              event.preventDefault();
-              event.stopPropagation();
-              event.currentTarget.click();
-            }
-      }
     >
       {children}
     </TextMark>
+  );
+  if (role === "mark" || annotation.activationLabel === undefined) {
+    return drawn;
+  }
+  // A run of the law's text that wraps across lines: the label around it
+  // forwards a press to the button it holds, which the reader's handler
+  // finds by the same id.
+  return (
+    <ButtonTextRun
+      aria-label={annotation.activationLabel}
+      data-annotation-id={annotation.id}
+      variant="plain"
+    >
+      {drawn}
+    </ButtonTextRun>
   );
 };
 
@@ -236,11 +244,24 @@ export const annotationTextAnchors = (
       end: offset + end,
       key: `annotation:${annotation.id}:${String(start)}`,
       render: (children): ReactElement => {
+        // The innermost answer is the run's control; a press on the run
+        // reaches the innermost mark, as it always has.
+        const control = [annotation, ...overlays].findLast(
+          (mark) => mark.activationLabel !== undefined,
+        );
         let marked = children;
         for (const overlay of overlays.toReversed()) {
-          marked = renderAnnotation(overlay, marked);
+          marked = renderAnnotation(
+            overlay,
+            marked,
+            overlay === control ? "control" : "mark",
+          );
         }
-        return renderAnnotation(annotation, marked);
+        return renderAnnotation(
+          annotation,
+          marked,
+          annotation === control ? "control" : "mark",
+        );
       },
       start: offset + start,
     }),
@@ -301,7 +322,8 @@ export const renderLinkAnnotations = ({
   for (let index = annotations.length - 1; index >= 0; index -= 1) {
     const annotation = annotations.at(index);
     if (annotation !== undefined) {
-      marked = renderAnnotation(annotation, marked);
+      // Inside a link: the link is the control.
+      marked = renderAnnotation(annotation, marked, "mark");
     }
   }
   return marked;

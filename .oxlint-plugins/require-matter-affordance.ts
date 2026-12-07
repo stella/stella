@@ -39,8 +39,6 @@ const CUSTOM_LISTINGS = [
   "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx",
 ];
 const LISTING_WRAPPER = "MatterContextMenu";
-const CHAT_MATTER_PICKER =
-  "apps/web/src/components/chat/chat-matter-picker.tsx";
 
 // `<Navigate>` is a redirect, not a clickable affordance.
 const REDIRECT_ELEMENTS = new Set(["Navigate"]);
@@ -106,34 +104,6 @@ export default eslintCompatPlugin({
             if (
               isFileIn(context, CUSTOM_LISTINGS) &&
               hasListingWrapperAncestor(opening)
-            ) {
-              return;
-            }
-
-            // The picker already displays the tile and name in its checkbox row.
-            // Its sibling link item opens the same matter in a new tab.
-            const element = opening.parent;
-            const expression = isAstNode(element) ? element.parent : null;
-            const render = isAstNode(expression) ? expression.parent : null;
-            const owner = isAstNode(render) ? render.parent : null;
-            if (
-              tag === "Link" &&
-              opening.selfClosing &&
-              isFileIn(context, [CHAT_MATTER_PICKER]) &&
-              isAstNode(render) &&
-              render.type === "JSXAttribute" &&
-              jsxName(render.name) === "render" &&
-              isAstNode(owner) &&
-              owner.type === "JSXOpeningElement" &&
-              jsxName(owner.name) === "MenuLinkItem" &&
-              Array.isArray(opening.attributes) &&
-              opening.attributes.some(
-                (attr: unknown) =>
-                  isAstNode(attr) &&
-                  attr.type === "JSXAttribute" &&
-                  jsxName(attr.name) === "target" &&
-                  getStringAttrValue(attr.value) === "_blank",
-              )
             ) {
               return;
             }

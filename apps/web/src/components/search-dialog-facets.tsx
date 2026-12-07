@@ -101,7 +101,7 @@ export const TimeFacetGroup = ({
       {TIME_PRESETS.map((preset) => {
         const isActive = time?.mode === "preset" && time.preset === preset;
         return (
-          <Label key={preset} variant="choice">
+          <Label key={preset} variant="choice-row">
             <Checkbox
               checked={isActive}
               onCheckedChange={() => onPresetChange(preset)}
@@ -112,7 +112,7 @@ export const TimeFacetGroup = ({
           </Label>
         );
       })}
-      <Label variant="choice">
+      <Label variant="choice-row">
         <Checkbox
           checked={isCustom}
           onCheckedChange={() => {
@@ -173,7 +173,7 @@ const FacetBucketList = ({
   return (
     <>
       {buckets.map((bucket) => (
-        <Label key={bucket.value} variant="choice">
+        <Label key={bucket.value} variant="choice-row">
           <Checkbox
             checked={selected.includes(bucket.value)}
             onCheckedChange={() => onChange(bucket.value)}

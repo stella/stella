@@ -38,47 +38,47 @@ export const BottomRow = ({
       className={cn(bottomRowClassName)}
       {...guideAnchor(GUIDE_ANCHORS.documentsUpload)}
     >
+      {/* The row stays a grid row with one cell across every column, and
+          that cell's one control is this button: the whole row is the
+          target, and the label names it. Its content stays pinned to the
+          select column while the grid scrolls sideways. */}
       <WorkspaceGridCell
-        aria-hidden="true"
-        className="z-10 flex items-center justify-center border-t"
-        role="presentation"
-        style={{
-          insetInlineStart: table.getColumn(selectColId)?.getStart("start"),
-          position: "sticky",
-        }}
+        className="overflow-visible border-e-0 border-t p-0 text-sm"
+        style={{ gridColumn: "1 / -1" }}
       >
-        <PlusIcon className="size-3.5" />
-      </WorkspaceGridCell>
-      <WorkspaceGridCell
-        className="z-10 flex items-stretch border-e-0 border-t p-0 text-sm"
-        style={{
-          insetInlineStart: table.getColumn(selectColId)?.getSize(),
-          position: "sticky",
-        }}
-      >
-        {/* The row stays a grid row; its one control is this button, so the
-            label names it and the grid keeps its row semantics. */}
         <AddEntityMenu
           onFolderCreated={onFolderCreated}
           render={
             <Button
-              className="flex w-full min-w-0 items-center"
+              className="flex size-full min-w-0 items-stretch justify-start"
               focusRing="inside"
               variant="plain"
             >
-              <span className="px-2">{t("workspaces.uploadDocuments")}</span>
+              <span
+                className="sticky flex items-stretch"
+                style={{
+                  insetInlineStart: table
+                    .getColumn(selectColId)
+                    ?.getStart("start"),
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex shrink-0 items-center justify-center border-e"
+                  style={{ width: table.getColumn(selectColId)?.getSize() }}
+                >
+                  <PlusIcon className="size-3.5" />
+                </span>
+                <span className="flex items-center px-2">
+                  {t("workspaces.uploadDocuments")}
+                </span>
+              </span>
             </Button>
           }
           uploadOnly
           workspaceId={workspaceId}
         />
       </WorkspaceGridCell>
-      <WorkspaceGridCell
-        aria-hidden="true"
-        className="border-t"
-        role="presentation"
-        style={{ gridColumn: "3 / -1" }}
-      />
     </WorkspaceGridRow>
   );
 };

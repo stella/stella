@@ -77,32 +77,40 @@ test("overlapping answered selections keep the original highlight and activate e
     // A reader's highlight takes the lighter reading wash, not a find's.
     expect(highlight.classList.contains("bg-(--text-mark)/18")).toBe(true);
     expect(highlight.classList.contains("bg-(--text-mark)/30")).toBe(false);
-    for (const [id, label, key] of [
-      ["answer-one", "Open first answer", "Enter"],
-      ["answer-two", "Open second answer", " "],
-    ] as const) {
-      const mark = container.querySelector(`[data-annotation-id="${id}"]`);
+    // Two answers on one run: the innermost is the run's one control, a
+    // button its label forwards a press to; the other stays a mark, and
+    // keeps its own button in the reader's list of annotations.
+    const runs = container.querySelectorAll('[data-slot="button-text-run"]');
+    expect(runs.length).toBe(1);
+    const button =
+      container.querySelector<HTMLButtonElement>(
+        "button[data-annotation-id]",
+      ) ?? panic("Missing answer button");
+    expect(button.dataset["annotationId"]).toBe("answer-two");
+    expect(button.getAttribute("aria-label")).toBe("Open second answer");
+    expect(button.closest('[data-slot="button-text-run"]')).toBe(
+      runs[0] ?? null,
+    );
+    for (const id of ["answer-one", "answer-two"]) {
+      const mark = container.querySelector(
+        `[data-annotation-id="${id}"]:not(button)`,
+      );
       if (!(mark instanceof HTMLElement)) {
-        panic("Missing answer activation");
+        panic("Missing answer mark");
       }
-      expect(mark.getAttribute("role")).toBe("button");
-      expect(mark.getAttribute("aria-label")).toBe(label);
-      expect(mark.tabIndex).toBe(0);
+      expect(mark.getAttribute("role")).toBeNull();
+      expect(mark.hasAttribute("tabindex")).toBe(false);
       expect(mark.classList.contains("underline")).toBe(true);
-      mark.focus();
-      expect(document.activeElement).toBe(mark);
-      await act(async () => {
-        mark.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      });
-      expect(activations.at(-1)).toBe(id);
     }
-    expect(activations).toEqual(["answer-one", "answer-two"]);
+    expect(container.querySelectorAll("[role=button], [tabindex]").length).toBe(
+      0,
+    );
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    await act(async () => {
+      button.click();
+    });
+    expect(activations).toEqual(["answer-two"]);
     const commentAnchors = annotationTextAnchors(
       [
         {
@@ -134,7 +142,7 @@ test("overlapping answered selections keep the original highlight and activate e
       container.querySelector('[data-annotation-id="original-comment"]') ??
       panic("Missing original comment");
     expect(comment.classList.contains("decoration-dotted")).toBe(true);
-    expect(container.querySelectorAll('[role="button"]').length).toBe(2);
+    expect(container.querySelectorAll("button").length).toBe(1);
     expect(container.textContent).toBe(text);
   } finally {
     await act(async () => {

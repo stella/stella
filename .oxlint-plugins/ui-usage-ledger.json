@@ -134,6 +134,7 @@
     "apps/web/src/routes/law/-law-home/law-recent.tsx": 1,
     "apps/web/src/routes/onboarding/-components/catalogue-stack-preview.tsx": 1,
     "apps/web/src/routes/onboarding/-components/steps/download-step.tsx": 1,
+    "packages/decision-reader/src/annotation-anchors.tsx": 1,
     "packages/decision-reader/src/document-ast-text.tsx": 3,
     "packages/mcp-apps/src/citation-graph/app.tsx": 1
   },

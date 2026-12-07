@@ -523,9 +523,6 @@
     "scripts/sync-railway-template-source.ts": 1,
     "scripts/tanstack-drift.ts": 3
   },
-  "no-native-ui/no-native-button": {
-    "packages/decision-reader/src/annotation-anchors.tsx": 1
-  },
   "no-native-ui/no-native-dialog": {
     "apps/web/src/components/ai-suggestions/host.tsx": 1,
     "apps/web/src/features/chat/answer-edit/answer-edit-panel.tsx": 1

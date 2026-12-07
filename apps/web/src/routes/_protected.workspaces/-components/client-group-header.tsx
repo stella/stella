@@ -1,5 +1,3 @@
-import { useId } from "react";
-
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
@@ -22,6 +20,9 @@ type ClientGroupHeaderProps = {
   personalLabel: string;
   collapsed: boolean;
   onToggle: () => void;
+  /** The id of the element holding the group's matters, which the toggle
+   *  shows and hides. */
+  contentId: string;
 };
 
 export const ClientGroupHeader = ({
@@ -29,12 +30,17 @@ export const ClientGroupHeader = ({
   personalLabel,
   collapsed,
   onToggle,
+  contentId,
 }: ClientGroupHeaderProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const titleId = useId();
   const groupName =
     group.type === "personal" ? personalLabel : group.clientName;
+  // The toggle says what it does, so it never shares the client link's name.
+  const toggleLabel = t(
+    collapsed ? "common.outlineExpand" : "common.outlineCollapse",
+    { entry: groupName },
+  );
   const matterCount = group.workspaces.length;
 
   return (
@@ -47,16 +53,12 @@ export const ClientGroupHeader = ({
           (its ::after), and the link sits above it. */}
       <div className={cn(CLIENT_GROUP_BAND_CLASS, "relative")}>
         <Button
+          aria-controls={contentId}
           aria-expanded={!collapsed}
-          aria-labelledby={titleId}
+          aria-label={toggleLabel}
           className="static flex shrink-0 after:absolute after:inset-0"
           onClick={onToggle}
-          tooltip={t(
-            collapsed ? "common.outlineExpand" : "common.outlineCollapse",
-            {
-              entry: groupName,
-            },
-          )}
+          tooltip={toggleLabel}
           variant="plain"
         >
           <DirectionalIcon
@@ -68,7 +70,7 @@ export const ClientGroupHeader = ({
             icon={ChevronRightIcon}
           />
         </Button>
-        <h3 className={CLIENT_GROUP_TITLE_CLASS} id={titleId}>
+        <h3 className={CLIENT_GROUP_TITLE_CLASS}>
           {group.type === "personal" ? (
             <span>{personalLabel}</span>
           ) : (

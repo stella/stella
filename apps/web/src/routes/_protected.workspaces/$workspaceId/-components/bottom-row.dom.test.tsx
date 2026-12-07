@@ -3,6 +3,11 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type {
+  TableColumnDef,
+  TableTreeNode,
+} from "@/components/workspaces/table/types";
+
 GlobalRegistrator.register({ url: "https://app.example.test" });
 Object.assign(import.meta.env, { VITE_API_URL: "https://api.example.test" });
 const { QueryClient, QueryClientProvider } =
@@ -49,12 +54,18 @@ const USER = {
 };
 const UPLOAD_LABEL = messages.workspaces.uploadDocuments;
 
+const NO_ROWS: TableTreeNode[] = [];
+const COLUMNS: TableColumnDef[] = [
+  { id: getInternalColId("select") },
+  { id: "name" },
+];
+
 /** The table's add row, under a real table with the pinned select column. */
 const TableBottomRow = () => {
   const table = useTable({
     features: workspaceTableFeatures,
-    data: [],
-    columns: [{ id: getInternalColId("select") }, { id: "name" }],
+    data: NO_ROWS,
+    columns: COLUMNS,
   });
   return (
     <div role="grid">
@@ -112,7 +123,7 @@ const renderBottomRow = async () => {
 };
 
 describe("BottomRow", () => {
-  test("the upload control is one named button inside a grid row", async () => {
+  test("the upload row is one named button across the whole row", async () => {
     const upload = await renderBottomRow();
 
     // The row's one control: no ancestor or sibling takes a control's role or
@@ -124,6 +135,14 @@ describe("BottomRow", () => {
     ]).toEqual([upload]);
     expect(upload.tagName).toBe("BUTTON");
     expect(upload.closest("[role=row]")).not.toBeNull();
+    // The whole row is the target: the button fills the row's one cell,
+    // which spans every column, and holds the plus as well as the label.
+    const cell = upload.closest<HTMLElement>("[role=gridcell]");
+    expect(cell?.style.gridColumn).toBe("1 / -1");
+    expect(
+      cell?.parentElement?.querySelectorAll("[role=gridcell]"),
+    ).toHaveLength(1);
+    expect(upload.querySelector("svg")).not.toBeNull();
 
     fireEvent.click(upload);
     await waitFor(() => expect(screen.getByRole("menu")).toBeTruthy());

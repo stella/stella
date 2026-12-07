@@ -28,12 +28,16 @@ const loadDictationAudio = async () =>
   await import("@/components/chat/chat-dictation-audio");
 
 /**
- * The microphone an empty composer shows in place of send (`children`):
+ * The composer's trailing slot: the send control it is given (`children`),
+ * or in its place, while the composer is empty, a microphone. Never one
+ * around the other.
+ *
+ * The microphone an empty composer shows in place of send:
  * press to dictate, press again to transcribe into the draft. It stays while
  * a dictation is under way, and a recording stops itself at the
  * transcription route's limit.
  */
-export const ChatComposerDictateButton = ({
+export const ChatComposerDictation = ({
   blank,
   children,
   context,
@@ -128,7 +132,7 @@ export const ChatComposerDictateButton = ({
         activeSession.current.release(activeSession.current.recording);
         activeSession.current = null;
         setPhase("transcribing");
-        detached(transcribe(audio), "chat-composer-dictate-button.transcribe");
+        detached(transcribe(audio), "chat-composer-dictation.transcribe");
       },
     });
     acquiring.current = false;
@@ -189,7 +193,7 @@ export const ChatComposerDictateButton = ({
           activeSession.current?.recording.recorder.stop();
           return;
         }
-        detached(start(), "chat-composer-dictate-button.start");
+        detached(start(), "chat-composer-dictation.start");
       }}
       size="icon-round"
       tooltip={phase === "idle" ? undefined : false}

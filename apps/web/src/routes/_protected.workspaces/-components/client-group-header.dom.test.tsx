@@ -44,6 +44,7 @@ const renderHeader = async (group: WorkspaceGroup) => {
         <FormattingProvider locale="en" timeZone="UTC">
           <ClientGroupHeader
             collapsed={false}
+            contentId="group-matters"
             group={group}
             onToggle={() => {
               toggles.push(true);
@@ -86,13 +87,15 @@ describe("ClientGroupHeader", () => {
   test("a client group has a toggle and a separate link to the client", async () => {
     const { appRouter, toggles } = await renderHeader(CLIENT_GROUP);
 
+    // The toggle names what it does; the link names the client.
     const toggle = screen.getByRole("button", {
-      name: CLIENT_GROUP.clientName,
+      name: `Collapse ${CLIENT_GROUP.clientName}`,
     });
     const link = screen.getByRole("link", { name: CLIENT_GROUP.clientName });
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.getAllByRole("link")).toHaveLength(1);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.getAttribute("aria-controls")).toBe("group-matters");
     expect(link.tagName).toBe("A");
     expect(link.getAttribute("href")).toBe("/contacts/contact-dvorak");
     expect(toggle.contains(link) || link.contains(toggle)).toBe(false);
@@ -115,7 +118,7 @@ describe("ClientGroupHeader", () => {
   test("the personal group is one toggle and no link", async () => {
     const { toggles } = await renderHeader(PERSONAL_GROUP);
 
-    const toggle = screen.getByRole("button", { name: "Personal" });
+    const toggle = screen.getByRole("button", { name: "Collapse Personal" });
     expect(screen.queryAllByRole("link")).toEqual([]);
     expect(nestedControls()).toEqual([]);
     fireEvent.click(toggle);

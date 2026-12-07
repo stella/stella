@@ -58,6 +58,12 @@ const workspaces = Array.from({ length: MATTER_COUNT }, (_, index) => ({
   status: "active" as const,
 }));
 
+/** Every selection the picker reported, in order. */
+const changes: unknown[] = [];
+afterEach(() => {
+  changes.length = 0;
+});
+
 // The rows link to their matter through the router, so the picker mounts
 // inside one.
 const renderPicker = async () => {
@@ -75,7 +81,12 @@ const renderPicker = async () => {
         <IntlProvider locale="en" messages={en} timeZone="UTC">
           <FormattingProvider locale="en" timeZone="UTC">
             <AuthenticatedUserProvider user={USER}>
-              <ChatMatterPicker matterIds={[]} onChange={() => {}} />
+              <ChatMatterPicker
+                matterIds={[]}
+                onChange={(ids) => {
+                  changes.push(ids);
+                }}
+              />
             </AuthenticatedUserProvider>
           </FormattingProvider>
         </IntlProvider>
@@ -138,19 +149,45 @@ test("the title and search sit above the scrolling matters, never over them", as
   expect(header.nextElementSibling).toBe(viewport);
 });
 
-test("a matter's toggle and its open-in-new-tab link are sibling menu items", async () => {
-  await openPicker();
-  const toggle = screen.getByRole("menuitemcheckbox", { name: "Matter 0" });
-  const links = screen.getAllByRole("menuitem", {
-    name: en.common.openInNewTab,
-  });
-  expect(links).toHaveLength(MATTER_COUNT);
-  const [link] = links;
-  if (link === undefined) {
-    throw new Error("Expected an open-in-new-tab link per matter");
+test("a matter is one menu item that toggles it, or opens it in a new tab with the command key or from its icon", async () => {
+  const opened: (string | URL | undefined)[] = [];
+  const open = window.open;
+  window.open = (url?: string | URL) => {
+    opened.push(url);
+    return null;
+  };
+  try {
+    await openPicker();
+    // One item per matter, beside the list's own select-all rows.
+    expect(
+      screen.getAllByRole("menuitemcheckbox", { name: /^Matter \d+$/u }),
+    ).toHaveLength(MATTER_COUNT);
+    expect(screen.queryAllByRole("menuitem")).toEqual([]);
+    const item = screen.getByRole("menuitemcheckbox", { name: /Matter 0/u });
+    expect(
+      item.querySelector("a, button, [role=menuitem], [tabindex]"),
+    ).toBeNull();
+    expect(item.getAttribute("aria-keyshortcuts")).toBe(
+      "Control+Enter Meta+Enter",
+    );
+
+    fireEvent.click(item, { ctrlKey: true });
+    fireEvent.click(item, { metaKey: true });
+    const icon = item.querySelector('[data-slot="matter-open-in-new-tab"]');
+    if (icon === null) {
+      throw new Error("Expected the row's open-in-new-tab icon");
+    }
+    fireEvent.click(icon);
+    expect(opened).toEqual([
+      `/workspaces/${workspaces[0]?.id}`,
+      `/workspaces/${workspaces[0]?.id}`,
+      `/workspaces/${workspaces[0]?.id}`,
+    ]);
+    expect(changes).toEqual([]);
+
+    fireEvent.click(item);
+    expect(changes).toEqual([[workspaces[0]?.id]]);
+  } finally {
+    window.open = open;
   }
-  expect(link.tagName).toBe("A");
-  expect(toggle.contains(link)).toBe(false);
-  expect(toggle.parentElement?.contains(link)).toBe(true);
-  expect(toggle.querySelector("a, button, [role=menuitem]")).toBeNull();
 });

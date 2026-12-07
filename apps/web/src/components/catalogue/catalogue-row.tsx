@@ -130,8 +130,10 @@ export const CatalogueRow = ({
             </div>
           </div>
           {description.length > 0 && (
+            // Above the card's hit area, so a cut description still shows
+            // in full on hover; only the text's own width leaves it.
             <TruncatedText
-              className="text-muted-foreground text-xs"
+              className="text-muted-foreground relative z-10 w-fit max-w-full text-xs"
               dir="auto"
               render={<p />}
             >

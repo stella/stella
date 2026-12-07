@@ -357,6 +357,13 @@ export const AnnotationToolbar = ({
       if (event.key !== "Enter" && event.key !== " ") {
         return;
       }
+      // An answer's button presses itself: its click reaches onClick below.
+      if (
+        event.target instanceof HTMLButtonElement &&
+        event.target.dataset["annotationId"] !== undefined
+      ) {
+        return;
+      }
       const element = event.target instanceof Element ? event.target : null;
       const mark = element?.closest("[data-annotation-id]") ?? null;
       const id =
@@ -392,6 +399,15 @@ export const AnnotationToolbar = ({
         clicked.parentElement instanceof Element
       ) {
         element = clicked.parentElement;
+      }
+      // A press on an answer's text is forwarded by its label to the
+      // answer's button, whose own click is the one that counts.
+      const answerRun =
+        element
+          ?.closest('[data-slot="button-text-run"]')
+          ?.querySelector(":scope > button[data-annotation-id]") ?? null;
+      if (answerRun !== null && element !== answerRun) {
+        return;
       }
       const mark =
         element?.closest<HTMLElement>("[data-annotation-id]") ?? null;

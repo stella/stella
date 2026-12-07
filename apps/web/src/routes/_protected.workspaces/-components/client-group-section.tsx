@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -41,6 +41,7 @@ export const ClientGroupSection = ({
   children,
 }: ClientGroupSectionProps) => {
   const sectionRef = useRef<HTMLDivElement>(null);
+  const contentId = useId();
   const [isDropTarget, setIsDropTarget] = useState(false);
   const acceptsDrops = onMatterDrop !== null;
 
@@ -98,11 +99,16 @@ export const ClientGroupSection = ({
     >
       <ClientGroupHeader
         collapsed={collapsed}
+        contentId={contentId}
         group={group}
         onToggle={onToggle}
         personalLabel={personalLabel}
       />
-      {children}
+      {/* Lays out nothing: the cards stay items of the section's grid. It
+          names what the header's toggle shows and hides. */}
+      <div className="contents" id={contentId}>
+        {children}
+      </div>
     </div>
   );
 };

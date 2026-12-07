@@ -393,6 +393,11 @@ const MattersTableGroup = ({
     group.type === "personal"
       ? t("workspaces.parties.personalLabel")
       : group.clientName;
+  // The toggle says what it does, so it never shares the client link's name.
+  const toggleLabel = t(
+    collapsed ? "common.outlineExpand" : "common.outlineCollapse",
+    { entry: groupName },
+  );
 
   return (
     <>
@@ -409,13 +414,10 @@ const MattersTableGroup = ({
           <div className="flex items-center gap-2">
             <Button
               aria-expanded={!collapsed}
-              aria-label={groupName}
+              aria-label={toggleLabel}
               className="static flex shrink-0 after:absolute after:inset-0"
               onClick={onToggle}
-              tooltip={t(
-                collapsed ? "common.outlineExpand" : "common.outlineCollapse",
-                { entry: groupName },
-              )}
+              tooltip={toggleLabel}
               variant="plain"
             >
               <DirectionalIcon
@@ -459,7 +461,7 @@ const MattersTableGroup = ({
               {format.number(group.workspaces.length)}
             </span>
             {group.type === "client" && group.responsibleAttorneyName && (
-              <TruncatedText className="text-muted-foreground ms-auto text-xs font-normal">
+              <TruncatedText className="text-muted-foreground relative z-10 ms-auto text-xs font-normal">
                 {group.responsibleAttorneyName}
               </TruncatedText>
             )}

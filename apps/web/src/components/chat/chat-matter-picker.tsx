@@ -2,7 +2,6 @@ import { useDeferredValue, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -14,7 +13,6 @@ import {
   Menu,
   MenuCheckboxItem,
   MenuGroup,
-  MenuLinkItem,
   MenuPopup,
   MenuTrigger,
 } from "@stll/ui/menu";
@@ -32,6 +30,7 @@ import { filterMatterPickerItems } from "@/components/matter-picker-search.logic
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { coversAllMatters } from "@/lib/workspaces/all-matters.logic";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
@@ -190,8 +189,14 @@ const MatterPickerSearch = ({
   );
 };
 
-/** One matter in the picker: its toggle, and a link that opens it in a new
- *  tab without toggling it. */
+/** The keys that open a matter in a new tab from its row instead of toggling
+ *  it, as on a link: the platform's command key with Enter or a click. */
+const OPEN_IN_NEW_TAB_KEYS = "Control+Enter Meta+Enter";
+const OPEN_IN_NEW_TAB_SLOT = "matter-open-in-new-tab";
+
+/** One matter in the picker: one menu item, so a matter is one arrow-key
+ *  stop. A press toggles it; a press with the command key, or one on the
+ *  trailing icon, opens it in a new tab and leaves it as it was. */
 const MatterCheckboxItem = ({
   checked,
   matter,
@@ -200,44 +205,44 @@ const MatterCheckboxItem = ({
   checked: boolean;
   matter: Matter;
   onToggle: () => void;
-}) => {
-  const t = useTranslations();
-  // The toggle and the link are sibling menu items, never one inside the
-  // other. The link shows only on the row under the pointer or keyboard
-  // highlight (and on touch), so a long list reads as names rather than a
-  // column of buttons; it keeps its space so names never reflow.
-  return (
-    <div className="group/matter-row flex min-w-0 items-center" role="none">
-      <MenuCheckboxItem
-        checked={checked}
-        className={cn(TRUNCATING_ITEM_CLASS, "min-w-0 flex-1")}
-        closeOnClick={false}
-        onClick={onToggle}
+}) => (
+  <MenuCheckboxItem
+    aria-keyshortcuts={OPEN_IN_NEW_TAB_KEYS}
+    checked={checked}
+    className={cn(TRUNCATING_ITEM_CLASS, "group/matter-row")}
+    closeOnClick={false}
+    // A keyboard press reaches here as the key's event, so the command
+    // key counts on Enter as on a click.
+    onClick={(event) => {
+      const onIcon =
+        event.target instanceof Element &&
+        event.target.closest(`[data-slot="${OPEN_IN_NEW_TAB_SLOT}"]`) !== null;
+      if (onIcon || event.metaKey || event.ctrlKey) {
+        openIsolatedWindow(`/workspaces/${matter.id}`);
+        return;
+      }
+      onToggle();
+    }}
+  >
+    <span className="flex min-w-0 items-center gap-2">
+      <MatterIcon className="size-3.5 shrink-0" matter={matter} />
+      <TruncatedText className="flex-1 text-sm" dir="auto">
+        {matter.name}
+      </TruncatedText>
+      {/* Part of the row, not a second control: shown on the row under the
+          pointer or keyboard highlight (and on touch), so a long list reads
+          as names; it keeps its space so names never reflow. No tooltip: its
+          popup would portal pointer events through the item. The row's key
+          shortcut reaches it from the keyboard. */}
+      <span
+        className="text-muted-foreground hover:text-foreground ms-auto flex size-6 shrink-0 items-center justify-center rounded-sm opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-data-highlighted/matter-row:opacity-100 pointer-coarse:opacity-100"
+        data-slot={OPEN_IN_NEW_TAB_SLOT}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <MatterIcon className="size-3.5 shrink-0" matter={matter} />
-          <TruncatedText className="flex-1 text-sm" dir="auto">
-            {matter.name}
-          </TruncatedText>
-        </span>
-      </MenuCheckboxItem>
-      <MenuLinkItem
-        aria-label={t("common.openInNewTab")}
-        className="shrink-0 opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-has-data-highlighted/matter-row:opacity-100 pointer-coarse:opacity-100"
-        render={
-          <Link
-            params={{ workspaceId: matter.id }}
-            rel="noreferrer"
-            target="_blank"
-            to="/workspaces/$workspaceId"
-          />
-        }
-      >
-        <ExternalLinkIcon className="size-3.5" />
-      </MenuLinkItem>
-    </div>
-  );
-};
+        <ExternalLinkIcon aria-hidden className="size-3.5" />
+      </span>
+    </span>
+  </MenuCheckboxItem>
+);
 
 export const ChatMatterPicker = ({
   matterIds,
