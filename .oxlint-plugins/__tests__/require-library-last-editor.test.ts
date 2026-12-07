@@ -221,6 +221,39 @@ describe.serial("require-library-last-editor", () => {
     ).toEqual([5, 6, 7, 8, 14, 15].map((line) => lineAfterPreamble(line)));
   });
 
+  test("reads plain statements a connection queries", async () => {
+    expect(
+      await lint([
+        ...preamble,
+        'import { sql } from "drizzle-orm";',
+        'import { nonLibraryTableSql } from "@/api/lib/library/last-editor";',
+        "declare const connection: {",
+        "  query: (text: string, params?: unknown[]) => Promise<unknown[]>;",
+        "  unsafe: (text: string) => Promise<unknown[]>;",
+        "  execute: (query: unknown) => Promise<unknown>;",
+        "};",
+        "declare const tableName: string;",
+        "declare const stateTable: never;",
+        "const LIBRARY = 'style_sets';",
+        "const LEDGER = 'invoices';",
+        "export const h = async () => {",
+        "  await connection.query('UPDATE public.templates SET name = $1', ['x']);",
+        "  await connection.unsafe(\"INSERT INTO clauses (title) VALUES ('x')\");",
+        `  await connection.query(\`UPDATE public.\${tableName} SET name = $1\`, ['x']);`,
+        `  await connection.query(\`UPDATE public.\${LIBRARY} SET name = $1\`, ['x']);`,
+        `  await connection.query(\`UPDATE public.\${LEDGER} SET status = $1\`, ['x']);`,
+        "  await connection.query('SELECT 1 FROM public.templates WHERE updated_by IS NULL');",
+        "  await connection.query('UPDATE public.database_backfill_states SET cursor = NULL');",
+        `  await connection.execute(sql\`UPDATE \${nonLibraryTableSql(stateTable)} SET status = 'x'\`);`,
+        "  // last-editor: none - history names the editor; a repair, not an edit",
+        `  await connection.query(\`UPDATE public.\${tableName} SET updated_by = $1\`, ['x']);`,
+        "  // last-editor: none - history names the editor; a repair, not an edit",
+        `  await connection.query(\`UPDATE public.\${tableName} SET updated_by = $1, updated_at = now()\`, ['x']);`,
+        "};",
+      ]),
+    ).toEqual([13, 14, 15, 16, 24].map((line) => lineAfterPreamble(line)));
+  });
+
   test("ignores tables outside the library", async () => {
     expect(
       await lint([

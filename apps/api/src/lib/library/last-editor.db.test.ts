@@ -8,6 +8,7 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -18,6 +19,7 @@ import {
   styleSets,
   templates,
 } from "@/api/db/schema";
+import type { entities } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { createClauseHandler } from "@/api/handlers/clauses/create";
 import { listClausesHandler } from "@/api/handlers/clauses/read";
@@ -31,6 +33,7 @@ import { listTemplatesHandler } from "@/api/handlers/templates/list";
 import updateTemplate from "@/api/handlers/templates/update";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { NonLibraryTable } from "@/api/lib/library/last-editor";
 import {
   insertTestSkill,
   skillHandlerContext,
@@ -251,6 +254,21 @@ describe("a person's change records them as the last editor", () => {
     );
     expect((await editorOf(agentSkills, skillId))?.updatedBy).toBe(ids.userA1);
   });
+});
+
+/** Whether `NonLibraryTable` refuses `T`; decided by the compiler. */
+type Refused<T extends PgTable> = [NonLibraryTable<T>] extends [never]
+  ? true
+  : false;
+
+test("raw SQL may name a state table, never a library table, as no library table", () => {
+  const refused: [
+    Refused<typeof templates>,
+    Refused<typeof agentSkills>,
+    Refused<PgTable>,
+    Refused<typeof entities>,
+  ] = [true, true, true, false];
+  expect(refused).toEqual([true, true, true, false]);
 });
 
 describe("a write no person makes leaves the updated time alone", () => {

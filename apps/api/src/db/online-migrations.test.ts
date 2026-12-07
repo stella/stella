@@ -2917,11 +2917,7 @@ const createHarness = ({
           ) {
             return [{ installed: false }];
           }
-          // The newest applied migration; a repair probe that reads the
-          // ledger inside its own predicate falls through to its table.
-          if (
-            query.startsWith("SELECT name FROM drizzle.__drizzle_migrations")
-          ) {
+          if (query.includes("FROM drizzle.__drizzle_migrations")) {
             return [{ name: newestAppliedMigration }];
           }
           if (

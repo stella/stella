@@ -4,15 +4,19 @@
  * committed batch is never selected again, an interrupted pass resumes where
  * it stopped, and a pass over a table with none left changes nothing.
  *
- * A backfill whose pending predicate is costly to probe, or that later writes
- * may legitimately leave matching (a row no person changed), declares
- * `finishedOnce`: a finished pass records itself in its checkpoint, and from
- * then on the repair reads complete from that one row, without probing the
- * table again.
+ * A backfill whose pending predicate is costly to probe across the whole
+ * table declares `watermark`: each time the repair is seen complete (a pass
+ * ends, or a migrate run reads nothing owed), the time is recorded, and from
+ * then on only rows changed since it, less the backfill's own margin, are
+ * probed and walked. A row an older release writes after that time is still
+ * owed, so the next migrate run fills it.
  */
+
+import { panic } from "better-result";
 
 import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import type { Verdict } from "@stll/db-load-gate/health";
+import { initialBatchState } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
 import { isRecord } from "../lib/type-guards";
@@ -37,6 +41,8 @@ type PendingRowBatch = (options: {
   /** At most this many, never above the repair's own batch size. */
   size: number;
   cursor: string | null;
+  /** The rows this pass owes, a predicate over `tableName`. */
+  owed: string;
 }) => Promise<{ cursor: string | null; done: boolean; value: number }>;
 
 type PendingRowBackfill = {
@@ -50,31 +56,15 @@ type PendingRowBackfill = {
   batchSize: number;
   batch: PendingRowBatch;
   /**
-   * Finish once: the end of a pass is recorded and never reopened. `owed` is
-   * a cheap predicate over `tableName` that holds for every row a pass owes
-   * and that no later write can make hold, such as a row stored before the
-   * migration; it decides, before any pass has finished, whether the
-   * database owes one, so a database that owes none reads complete for good
-   * though no pass ever records it.
+   * Probe only rows changed since the repair was last seen complete:
+   * `changedSince(at)` is a predicate over `tableName` given `at`, a SQL
+   * `timestamptz` expression, and must hold for every row a writer can leave
+   * pending after `at`.
    */
-  finishedOnce?: { owed: string };
+  watermark?: { changedSince: (at: string) => string };
 };
 
-/** The checkpoint cursor of a `finishedOnce` backfill whose pass ended. */
-const PENDING_ROW_PASS_FINISHED = "finished";
-
-const readCheckpointCursor = async (
-  connection: Pick<OnlineMigrationConnection, "query">,
-  name: string,
-) => {
-  const row = (
-    await connection.query(
-      "SELECT cursor FROM public.database_backfill_states WHERE name = $1",
-      [name],
-    )
-  ).at(0);
-  return isRecord(row) ? { cursor: row["cursor"] } : undefined;
-};
+const SQL_NAME = /^[a-z0-9-]+$/u;
 
 export const createPendingRowBackfill = (
   {
@@ -85,31 +75,62 @@ export const createPendingRowBackfill = (
     reason,
     batchSize,
     batch,
-    finishedOnce,
+    watermark,
   }: PendingRowBackfill,
   { readVerdict, sleep = Bun.sleep, clock, log }: PendingRowBackfillOptions,
-) =>
-  ({
+) => {
+  if (!SQL_NAME.test(name)) {
+    panic(`Backfill name ${name} is not a plain SQL literal`);
+  }
+  /** The row recording when the repair was last seen complete. */
+  const watermarkName = `${name}-observed`;
+  const watermarkAt = `(SELECT observed.updated_at
+     FROM public.database_backfill_states AS observed
+    WHERE observed.name = '${watermarkName}')`;
+  const owed =
+    watermark === undefined
+      ? pending
+      : `${pending} AND (${watermarkAt} IS NULL OR ${watermark.changedSince(watermarkAt)})`;
+  /** Record `at` (the statement's time when null) as seen complete. */
+  const recordWatermark = async (
+    connection: Pick<OnlineMigrationConnection, "execute">,
+    at: string | null,
+  ) => {
+    if (watermark === undefined) {
+      return;
+    }
+    await connection.execute(
+      `INSERT INTO public.database_backfill_states (name, cursor, batch, updated_at)
+       VALUES ($1, $2, $3::text::jsonb, COALESCE($4::text::timestamptz, now()))
+       ON CONFLICT (name) DO UPDATE SET updated_at = excluded.updated_at`,
+      [
+        watermarkName,
+        null,
+        JSON.stringify(initialBatchState(loadGateHealthConfig())),
+        at,
+      ],
+    );
+  };
+  return {
     name,
     introducedBy,
     readCompletion: async (connection): Promise<OnlineRepairCompletion> => {
-      if (
-        finishedOnce !== undefined &&
-        (await readCheckpointCursor(connection, name))?.cursor ===
-          PENDING_ROW_PASS_FINISHED
-      ) {
-        return { type: "complete" };
-      }
       const left = await connection.query(
-        `SELECT 1 FROM public.${tableName} WHERE ${finishedOnce?.owed ?? pending} LIMIT 1`,
+        `SELECT 1 FROM public.${tableName} WHERE ${owed} LIMIT 1`,
       );
       if (left.length === 0) {
         return { type: "complete" };
       }
-      const checkpoint = await connection.query(
-        "SELECT 1 FROM public.database_backfill_states WHERE name = $1",
-        [name],
-      );
+      const checkpoint =
+        watermark === undefined
+          ? await connection.query(
+              "SELECT 1 FROM public.database_backfill_states WHERE name = $1",
+              [name],
+            )
+          : await connection.query(
+              "SELECT 1 FROM public.database_backfill_states WHERE name IN ($1, $2)",
+              [name, watermarkName],
+            );
       return checkpoint.length === 0
         ? { type: "incomplete", reason }
         : {
@@ -120,14 +141,20 @@ export const createPendingRowBackfill = (
             heldSince: null,
           };
     },
+    recordComplete: async (connection) => {
+      await recordWatermark(connection, null);
+    },
     repair: async (connection) => {
-      if (
-        finishedOnce !== undefined &&
-        (await readCheckpointCursor(connection, name))?.cursor ===
-          PENDING_ROW_PASS_FINISHED
-      ) {
-        return { type: "complete" };
-      }
+      // A row a writer leaves pending while the pass runs is owed from the
+      // pass's start, so the next run walks it.
+      const [started] =
+        watermark === undefined
+          ? []
+          : await connection.query("SELECT now()::text AS at");
+      const startedAt =
+        isRecord(started) && typeof started["at"] === "string"
+          ? started["at"]
+          : null;
       const runtime = createBackfillRuntime({
         name,
         tableName,
@@ -145,23 +172,22 @@ export const createPendingRowBackfill = (
           step: async () =>
             await runtime.step(
               async ({ tx, size, cursor }) =>
-                await batch({ tx, size: Math.min(size, batchSize), cursor }),
+                await batch({
+                  tx,
+                  size: Math.min(size, batchSize),
+                  cursor,
+                  owed,
+                }),
             ),
         });
         if (pass.isErr()) {
           throw pass.error;
         }
-        if (finishedOnce !== undefined) {
-          // The pass created the checkpoint with its first batch. A run
-          // stopped before this line passes again, which writes nothing twice.
-          await connection.execute(
-            "UPDATE public.database_backfill_states SET cursor = $2, updated_at = now() WHERE name = $1",
-            [name, PENDING_ROW_PASS_FINISHED],
-          );
-        }
+        await recordWatermark(connection, startedAt);
         return { type: "complete" };
       } finally {
         await runtime.close();
       }
     },
-  }) satisfies OnlineRepair;
+  } satisfies OnlineRepair;
+};

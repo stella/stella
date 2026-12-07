@@ -49,6 +49,10 @@ import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import type { AcquiredInvoiceMatterLocks } from "@/api/lib/db/aggregate-lock";
 import { lockedInvoiceTransitionSource } from "@/api/lib/db/aggregate-lock/invoice-transition-source";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import {
+  type NonLibraryTable,
+  nonLibraryTableSql,
+} from "@/api/lib/library/last-editor";
 import { isRecord } from "@/api/lib/type-guards";
 
 const TRANSITION_INSERT_BATCH_SIZE = 128;
@@ -95,7 +99,8 @@ export type ScopedTransitionSpec<
     Record<StateValue<TTable, TState>, readonly StateValue<TTable, TState>[]>
   >,
 > = ScopedTransitionDeclaration & {
-  readonly table: TTable;
+  /** A state table: a library item takes no transitions. */
+  readonly table: NonLibraryTable<TTable>;
   readonly key: TKey;
   readonly scope: TScope;
   readonly stateColumn: TState;
@@ -132,7 +137,7 @@ export const defineScopedTransitions = <
   initial,
   sameStateUpsert,
 }: {
-  table: TTable;
+  table: NonLibraryTable<TTable>;
   key: TKey;
   scope: TScope;
   stateColumn: TState;
@@ -355,9 +360,8 @@ const executeScopedUpsertWrites = async <
   const insertRows =
     spec.initial.length === 0
       ? []
-      : // oxlint-disable-next-line require-library-last-editor/require-library-last-editor -- a transition spec names a state table; no library table takes transitions
-        await tx.execute(sql`
-          INSERT INTO ${spec.table} (${sql.join(
+      : await tx.execute(sql`
+          INSERT INTO ${nonLibraryTableSql<TTable>(spec.table)} (${sql.join(
             insertColumns.map((column) => sql.identifier(column.name)),
             sql`, `,
           )})
@@ -401,9 +405,8 @@ const executeScopedUpsertWrites = async <
   const transitionRows =
     priorStates.length === 0
       ? []
-      : // oxlint-disable-next-line require-library-last-editor/require-library-last-editor -- a transition spec names a state table; no library table takes transitions
-        await tx.execute(sql`
-          UPDATE ${spec.table} AS current
+      : await tx.execute(sql`
+          UPDATE ${nonLibraryTableSql<TTable>(spec.table)} AS current
           SET ${sql.join(
             updateColumns.map(
               (column) =>
@@ -433,9 +436,8 @@ const executeScopedUpsertWrites = async <
           RETURNING ${returningUpdated}
         `);
   if (spec.sameStateUpsert === "update" && updateColumns.length > 0) {
-    // oxlint-disable-next-line require-library-last-editor/require-library-last-editor -- a transition spec names a state table; no library table takes transitions
     await tx.execute(sql`
-      UPDATE ${spec.table} AS current
+      UPDATE ${nonLibraryTableSql<TTable>(spec.table)} AS current
       SET ${sql.join(
         updateColumns.map(
           (column) =>
@@ -578,10 +580,9 @@ export const transitionScopedCount = async <
   recordTransitionAuditEvent: (tx: TTx, count: number) => void | Promise<void>;
 }) => {
   const { state, assignments } = scopedTransitionAssignments(spec, options);
-  // oxlint-disable-next-line require-library-last-editor/require-library-last-editor -- a transition spec names a state table; no library table takes transitions
   const rows = await tx.execute(sql`
     WITH changed AS (
-      UPDATE ${spec.table}
+      UPDATE ${nonLibraryTableSql<TTable>(spec.table)}
       SET ${sql.join(assignments, sql`, `)}
       WHERE ${where}
         AND ${state} IN (${sql.join(
@@ -670,9 +671,8 @@ export const transitionScopedBatch = async <
         sql` AND `,
       )})`,
   );
-  // oxlint-disable-next-line require-library-last-editor/require-library-last-editor -- a transition spec names a state table; no library table takes transitions
   const rows = await tx.execute(sql`
-    UPDATE ${table}
+    UPDATE ${nonLibraryTableSql<TTable>(table)}
     SET ${sql.join(assignments, sql`, `)}
     WHERE (${sql.join(identityPredicates, sql` OR `)})
       AND ${state} IN (${sql.join(

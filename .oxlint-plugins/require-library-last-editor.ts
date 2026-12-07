@@ -19,10 +19,12 @@
 //     above the write, with a reason of at least three words, and leaves
 //     `updatedAt` alone: the time a list shows belongs to the editor beside
 //     it;
-//   - raw SQL through `.execute(sql\`...\`)` that inserts into or updates
-//     these tables cannot show its editor and is reported, unless it is a
-//     write no person makes, carries the directive and leaves `updated_at`
-//     alone.
+//   - raw SQL (a `sql` template, a string or a template run through
+//     `.execute`, `.query` or `.unsafe`) that inserts into or updates these
+//     tables, or a table it names through an interpolation the rule cannot
+//     trace, cannot show its editor and is reported, unless it is a write no
+//     person makes, carries the directive and leaves `updated_at` alone. A
+//     table typed as no library table (`nonLibraryTableSql`) is traced.
 //
 // Anything the rule cannot see through (a payload built elsewhere, a table
 // held in a local or a parameter, a builder handed elsewhere) is reported:
@@ -69,11 +71,20 @@ const LIBRARY_SQL_TABLES: ReadonlySet<string> = new Set([
 // Each table a raw SQL statement inserts into or updates.
 const RAW_SQL_WRITE = /\b(?:INSERT\s+INTO|UPDATE(?:\s+ONLY)?)\s+([\w."]+)/giu;
 const RAW_SQL_SLOT = /^__slot_(\d+)__$/u;
-const RAW_SQL_TIME = /\bupdated_at\b/iu;
+// `updated_at` assigned or listed as a written column.
+const RAW_SQL_TIME = /\bupdated_at\s*(?:=(?!=)|,|\))/iu;
+// The calls that run a raw statement: Drizzle's `execute`, a migration
+// connection's `query` / `execute`, postgres.js's `unsafe`.
+const RAW_SQL_METHODS: ReadonlySet<string> = new Set([
+  "execute",
+  "query",
+  "unsafe",
+]);
+const NON_LIBRARY_TABLE_SQL = "nonLibraryTableSql";
 const EDITOR_KEY = "updatedBy";
 const TIME_KEY = "updatedAt";
 type StampKey = typeof EDITOR_KEY | typeof TIME_KEY;
-const NONE_DIRECTIVE = /^\s*last-editor:\s*none\s*-\s*(?<reason>.+)$/u;
+const NONE_DIRECTIVE = /^\s*last-editor:\s*none\s*-\s*(?<reason>\S.*)$/u;
 const MIN_REASON_WORDS = 3;
 const MAX_RESOLVE_DEPTH = 4;
 
@@ -116,7 +127,8 @@ const stableValue = (context: RuleContext, identifier: AstNode): unknown => {
   return variable === null ? null : stableInitializer(variable);
 };
 
-// The static text of a raw `sql\`...\`` statement, each interpolation as
+// The static text of a raw statement (a string, a template, or a tagged
+// `sql` template, directly or through a \`const\`), each interpolation as
 // `__slot_<n>__`, with the interpolated expressions.
 const rawSqlStatement = (
   context: RuleContext,
@@ -130,16 +142,22 @@ const rawSqlStatement = (
   if (isIdentifier(statement)) {
     return rawSqlStatement(context, stableValue(context, statement), depth + 1);
   }
-  const quasi = statement.quasi;
+  if (statement.type === "Literal") {
+    return typeof statement.value === "string"
+      ? { text: statement.value, slots: [] }
+      : null;
+  }
+  const template =
+    statement.type === "TaggedTemplateExpression" ? statement.quasi : statement;
   if (
-    statement.type !== "TaggedTemplateExpression" ||
-    !isAstNode(quasi) ||
-    !Array.isArray(quasi.quasis) ||
-    !Array.isArray(quasi.expressions)
+    !isAstNode(template) ||
+    template.type !== "TemplateLiteral" ||
+    !Array.isArray(template.quasis) ||
+    !Array.isArray(template.expressions)
   ) {
     return null;
   }
-  const text = quasi.quasis
+  const text = template.quasis
     .map((part: unknown, index: number) => {
       const value = isAstNode(part) ? part.value : null;
       const raw =
@@ -149,19 +167,50 @@ const rawSqlStatement = (
         typeof value.raw === "string"
           ? value.raw
           : "";
-      return index === 0 ? raw : ` __slot_${index - 1}__ ${raw}`;
+      return index === 0 ? raw : `__slot_${index - 1}__${raw}`;
     })
     .join("");
-  return { text, slots: quasi.expressions };
+  return { text, slots: template.expressions };
+};
+
+// The table an interpolation names: an imported schema table, a table typed
+// as no library table (`nonLibraryTableSql`), or a table name held in a
+// string constant. Anything else is unresolved.
+const slotTarget = (
+  context: RuleContext,
+  node: unknown,
+  depth = 0,
+): TableTarget => {
+  const slot = unwrapExpression(node);
+  if (slot === null || depth > MAX_RESOLVE_DEPTH) {
+    return "unresolved";
+  }
+  if (slot.type === "CallExpression") {
+    const callee = resolveImport(context, slot.callee);
+    return callee?.moduleId === STAMP_MODULE &&
+      callee.imported === NON_LIBRARY_TABLE_SQL
+      ? "other"
+      : "unresolved";
+  }
+  if (slot.type === "Literal" && typeof slot.value === "string") {
+    return LIBRARY_SQL_TABLES.has(slot.value) ? "library" : "other";
+  }
+  if (resolveImport(context, slot) !== null) {
+    return tableTarget(context, slot);
+  }
+  return isIdentifier(slot)
+    ? slotTarget(context, stableValue(context, slot), depth + 1)
+    : "unresolved";
 };
 
 // Which tables a raw write touches: a library table, only others, or one
-// neither its text nor an imported schema table names.
+// neither its text nor its interpolation names. `null` for a statement that
+// inserts into and updates nothing.
 const rawSqlTarget = (
   context: RuleContext,
   statement: { text: string; slots: unknown[] },
-): TableTarget => {
-  let target: TableTarget = "other";
+): TableTarget | null => {
+  let target: TableTarget | null = null;
   for (const match of statement.text.matchAll(RAW_SQL_WRITE)) {
     const table = (match[1] ?? "").replaceAll('"', "").split(".").at(-1) ?? "";
     const slot = RAW_SQL_SLOT.exec(table)?.[1];
@@ -170,12 +219,12 @@ const rawSqlTarget = (
         ? LIBRARY_SQL_TABLES.has(table)
           ? "library"
           : "other"
-        : tableTarget(context, statement.slots[Number(slot)]);
+        : slotTarget(context, statement.slots[Number(slot)]);
     if (named === "library") {
       return "library";
     }
-    if (named === "unresolved") {
-      target = "unresolved";
+    if (named === "unresolved" || target === null) {
+      target = named;
     }
   }
   return target;
@@ -671,22 +720,22 @@ export default eslintCompatPlugin({
                 ? memberPropertyName(callee)
                 : null;
             if (
-              method === "execute" &&
-              isAstNode(node) &&
-              isDatabaseWriteCall(context, node)
+              method !== null &&
+              RAW_SQL_METHODS.has(method) &&
+              isAstNode(node)
             ) {
               const statement = rawSqlStatement(context, node.arguments.at(0));
               const target =
-                statement === null
-                  ? "unresolved"
-                  : rawSqlTarget(context, statement);
-              if (target === "other") {
+                statement === null ? null : rawSqlTarget(context, statement);
+              if (statement === null || target === null || target === "other") {
                 return;
               }
               const line = context.sourceCode.getLocFromIndex(
                 node.range[0],
               ).line;
-              if (target === "unresolved" || !excused(line)) {
+              // An excused write may name its table through anything: it
+              // names no editor, so it only has to leave `updated_at` alone.
+              if (!excused(line)) {
                 context.report({
                   node,
                   messageId:
@@ -694,7 +743,7 @@ export default eslintCompatPlugin({
                       ? "unresolvedTable"
                       : "rawLibraryWrite",
                 });
-              } else if (RAW_SQL_TIME.test(statement?.text ?? "")) {
+              } else if (RAW_SQL_TIME.test(statement.text)) {
                 context.report({ node, messageId: "excusedMovesTime" });
               }
               return;

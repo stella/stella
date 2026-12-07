@@ -4,8 +4,9 @@
  * creator of an item never changed since it was created, else no one, and
  * never an erased account. It writes nothing else, keeps an editor already
  * recorded, a second pass changes nothing, and a finished pass stays finished.
- * Only items stored before the migration owe a pass, so a database that held
- * none reads complete for good.
+ * Only an item history can attribute is owed: a starter skill seeded later
+ * never reopens a complete repair, while an audited edit a writer leaves
+ * unstamped (the previous release, during a rollout) is owed and filled.
  */
 
 import { Result } from "better-result";
@@ -24,10 +25,7 @@ import type {
 } from "@/api/tests/security/test-utils";
 
 import { READ_COMMITTED_BEGIN } from "../lib/db/read-committed-unit";
-import {
-  createLibraryLastEditorBackfills,
-  LIBRARY_LAST_EDITOR_MIGRATION,
-} from "./library-last-editor-backfill";
+import { createLibraryLastEditorBackfills } from "./library-last-editor-backfill";
 
 type FixtureIds = Awaited<ReturnType<typeof getRlsFixture>>["ids"];
 let database: TestDatabase;
@@ -52,11 +50,8 @@ const LATE_EVENT = "2026-04-01T10:00:30.000Z";
 const AFTER_WINDOW_EVENT = "2026-04-01T10:01:30.000Z";
 /** An event a day before the last change: a later change went unrecorded. */
 const STALE_EVENT = "2026-03-31T10:00:00.000Z";
-/** When the migration that added `updated_by` ran, after every item above. */
-const MIGRATED = "2026-05-01T00:00:00.000Z";
-/** A starter skill stella seeded once the column existed. */
-const SEEDED = "2026-06-01T10:00:00.000Z";
-const SEEDED_TOGGLE = "2026-06-01T10:00:20.000Z";
+/** A change of a skill's setting alone, as `skills.update` records it. */
+const SETTING_CHANGE = '{"enabled":{"old":true,"new":false}}';
 
 const translateTransactionControl = (query: string) => {
   switch (query) {
@@ -105,19 +100,6 @@ const withFixture = async (
         await transaction.execute(
           sql`DELETE FROM database_backfill_states WHERE name LIKE 'library-last-editor-%'`,
         );
-        // The test database is pushed, not migrated: record the migration in
-        // a ledger as the migrate run does.
-        await transaction.execute(sql`CREATE SCHEMA IF NOT EXISTS drizzle`);
-        await transaction.execute(sql`
-          CREATE TABLE IF NOT EXISTS drizzle.__drizzle_migrations (
-            id serial PRIMARY KEY, hash text NOT NULL, created_at bigint,
-            name text, applied_at timestamptz DEFAULT now())`);
-        await transaction.execute(sql`
-          DELETE FROM drizzle.__drizzle_migrations
-           WHERE name = ${LIBRARY_LAST_EDITOR_MIGRATION}`);
-        await transaction.execute(sql`
-          INSERT INTO drizzle.__drizzle_migrations (hash, name, applied_at)
-          VALUES ('fixture', ${LIBRARY_LAST_EDITOR_MIGRATION}, ${MIGRATED})`);
         await work(transaction);
         transaction.rollback();
       }),
@@ -186,6 +168,7 @@ const insertEvent = async (
     at,
     action = "update",
     performerType = "user",
+    changes = null,
   }: {
     resourceType: string;
     resourceId: string;
@@ -193,11 +176,12 @@ const insertEvent = async (
     at: string;
     action?: string;
     performerType?: string;
+    changes?: string | null;
   },
 ) => {
   await transaction.execute(sql`
-    INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id, performer_type, created_at)
-    VALUES (${newId()}, ${ids.orgA}, ${userId}, ${action}, ${resourceType}, ${resourceId}, ${performerType}, ${at})`);
+    INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id, performer_type, changes, created_at)
+    VALUES (${newId()}, ${ids.orgA}, ${userId}, ${action}, ${resourceType}, ${resourceId}, ${performerType}, ${changes}::text::jsonb, ${at})`);
 };
 
 const editorsOf = async (
@@ -478,29 +462,44 @@ test("a finished pass stays finished when later items lack an editor", async () 
   });
 });
 
-test("a database with no item older than the column never owes a pass", async () => {
+test("a repair seen complete stays complete when a starter skill is seeded", async () => {
   await withFixture(async (transaction) => {
     const connection = onlineConnection(transaction);
-    // The phase reads complete and runs no pass, so none is ever recorded.
+    // Settle the fixture's own items, then forget it: the database owes
+    // nothing, the phase reads it complete and records that in place of a
+    // pass.
+    await runAll(transaction);
+    await forgetFinishedPasses(transaction);
     for (const backfill of backfills()) {
       expect((await backfill.readCompletion(connection)).type).toBe("complete");
+      await backfill.recordComplete(connection);
     }
-    // A starter skill seeded later names no one, and the member's change of
-    // a setting soon after leaves an event in the window of its seeding.
+    const observed = await transaction.execute(
+      sql`SELECT name FROM database_backfill_states WHERE name LIKE 'library-last-editor-%-observed'`,
+    );
+    expect(observed.rows).toHaveLength(5);
+    // A starter skill seeded now names no one, nor does the member's change
+    // of its setting right after.
     const starter = newId();
     await transaction.execute(sql`
-      INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body, created_at, updated_at)
-      VALUES (${starter}, ${ids.orgA}, ${ids.userA1}, 'private', 'default', 'starter-fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture', ${SEEDED}, ${SEEDED})`);
-    for (const [action, at] of [
-      ["create", SEEDED],
-      ["update", SEEDED_TOGGLE],
+      INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body)
+      VALUES (${starter}, ${ids.orgA}, ${ids.userA1}, 'private', 'default', 'starter-fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture')`);
+    const [seeded] = (
+      await transaction.execute(
+        sql`SELECT created_at::text AS at FROM agent_skills WHERE id = ${starter}`,
+      )
+    ).rows as { at: string }[];
+    for (const [action, changes] of [
+      ["create", null],
+      ["update", SETTING_CHANGE],
     ] as const) {
       await insertEvent(transaction, {
         resourceType: "agent_skill",
         resourceId: starter,
         userId: ids.userA1,
-        at,
+        at: seeded?.at ?? CREATED,
         action,
+        changes,
       });
     }
     for (const backfill of backfills()) {
@@ -513,13 +512,51 @@ test("a database with no item older than the column never owes a pass", async ()
   });
 });
 
-test("an unfinished pass reads incomplete while items lack an editor", async () => {
+test("an audited edit a writer leaves unstamped after the pass is owed and filled", async () => {
+  await withFixture(async (transaction) => {
+    const connection = onlineConnection(transaction);
+    await runAll(transaction);
+    // The previous release edits an older template during the rollout: it
+    // moves `updated_at` and records the event, but writes no editor.
+    const edited = newId();
+    await insertTemplate(transaction, {
+      id: edited,
+      createdAt: CREATED,
+      updatedAt: CREATED,
+    });
+    await transaction.execute(
+      sql`UPDATE templates SET updated_at = now() WHERE id = ${edited}`,
+    );
+    const [changed] = (
+      await transaction.execute(
+        sql`SELECT updated_at::text AS at FROM templates WHERE id = ${edited}`,
+      )
+    ).rows as { at: string }[];
+    await insertEvent(transaction, {
+      resourceType: "template",
+      resourceId: edited,
+      userId: ids.userA2,
+      at: changed?.at ?? EDITED,
+    });
+    const [templates] = backfills();
+    expect((await templates?.readCompletion(connection))?.type).toBe("pending");
+    expect((await templates?.repair(connection))?.type).toBe("complete");
+    expect((await templates?.readCompletion(connection))?.type).toBe(
+      "complete",
+    );
+    expect(
+      (await editorsOf(transaction, "templates", [edited]))[edited]?.updatedBy,
+    ).toBe(ids.userA2);
+  });
+});
+
+test("an unfinished pass reads incomplete while items history names lack an editor", async () => {
   await withFixture(async (transaction) => {
     const connection = onlineConnection(transaction);
     await insertTemplate(transaction, {
       id: newId(),
       createdAt: CREATED,
-      updatedAt: EDITED,
+      updatedAt: CREATED,
     });
     const [templates] = backfills();
     expect((await templates?.readCompletion(connection))?.type).toBe(

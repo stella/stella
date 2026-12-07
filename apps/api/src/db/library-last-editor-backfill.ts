@@ -21,14 +21,15 @@
  * erased one (`user.deleted_at` set, its profile anonymized) names no one.
  * Every other item keeps no editor.
  *
- * Only an item without an editor that history can attribute is pending. Each
- * batch writes only `updated_by`, guarded by `updated_by IS NULL`, so an edit
- * that lands first keeps its editor and a re-run changes nothing. The pass
- * finishes once, and only items stored before the migration added the column
- * owe one: an item stored since without an editor (a starter skill stella
- * seeds, a system write) never reopens it, nor makes a database that never
- * held an older item owe one. A finished repair reads its checkpoint, not the
- * table.
+ * Only an item without an editor that history can attribute is pending, so
+ * an item no person wrote (a starter skill stella seeds, a system write)
+ * never makes the repair owe a pass, while an edit the previous release
+ * makes during a rollout, audited but unstamped, is owed and filled by the
+ * next migrate run. A skill's change of a setting alone (enabling it,
+ * choosing how it runs) is no edit, so its event names no one. Each batch
+ * writes only `updated_by`, guarded by `updated_by IS NULL`, so an edit that
+ * lands first keeps its editor and a re-run changes nothing. Once the repair
+ * is seen complete, only items changed since then are probed.
  */
 
 import { panic } from "better-result";
@@ -44,19 +45,12 @@ export const LIBRARY_LAST_EDITOR_MIGRATION =
   "20261207120000_library_last_editor";
 
 const BATCH = 500;
-/** How far apart an edit's `updated_at` and its audit event may lie. */
-const AUDIT_WINDOW = "interval '60 seconds'";
-/** How far apart `created_at` and `updated_at` lie on a never-edited item. */
-const NEVER_EDITED = "interval '1 second'";
-/**
- * When the migration that added `updated_by` ran: items stored before it are
- * the ones a pass may owe. A ledger without the time owes every item.
- */
-const COLUMN_ADDED = `COALESCE(
-  (SELECT ledger.applied_at
-     FROM drizzle.__drizzle_migrations AS ledger
-    WHERE ledger.name = '${LIBRARY_LAST_EDITOR_MIGRATION}'),
-  'infinity'::timestamptz)`;
+/** How far apart, in seconds, an edit's `updated_at` and its event may lie. */
+const AUDIT_WINDOW_SECONDS = 60;
+/** How far apart, in seconds, a never-edited item's two times lie. */
+const NEVER_EDITED_SECONDS = 1;
+/** Skill fields whose change is a setting of the skill, not an edit of it. */
+const SKILL_SETTINGS = "'enabled', 'invocation'";
 
 type LibraryTable = {
   tableName: string;
@@ -92,7 +86,13 @@ const LIBRARY_TABLES = [
     creator: (table) =>
       `CASE WHEN ${table}.origin NOT IN ('default', 'bundled') THEN ${table}.user_id END`,
     excludeEvent: (table) =>
-      `${table}.origin IN ('default', 'bundled') AND event.action = 'create'`,
+      `(${table}.origin IN ('default', 'bundled') AND event.action = 'create')
+        OR (event.action = 'update'
+          AND CASE WHEN jsonb_typeof(event.changes) = 'object'
+            THEN NOT EXISTS (
+              SELECT 1 FROM jsonb_object_keys(event.changes) AS changed (key)
+               WHERE changed.key NOT IN (${SKILL_SETTINGS}))
+            ELSE false END)`,
   },
   {
     // A playbook records no creator, so history alone names its editor.
@@ -113,29 +113,24 @@ const attributedEditorSql = ({
     "excludeEvent" in rest && rest.excludeEvent !== undefined
       ? `AND NOT (${rest.excludeEvent(table)})`
       : "";
-  // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
-  const withinWindowAfter = `event.created_at <= ${table}.updated_at + ${AUDIT_WINDOW}`;
-  // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
-  const withinWindowBefore = `latest.created_at >= ${table}.updated_at - ${AUDIT_WINDOW}`;
-  // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
-  const neverEdited = `${table}.updated_at <= ${table}.created_at + ${NEVER_EDITED}`;
+  // Compared as seconds apart, both columns read in the database.
+  const withinWindow = `abs(extract(epoch FROM event.created_at - ${table}.updated_at)) <= ${AUDIT_WINDOW_SECONDS}`;
+  const neverEdited = `extract(epoch FROM ${table}.updated_at - ${table}.created_at) <= ${NEVER_EDITED_SECONDS}`;
   return `(SELECT editor.id
      FROM public."user" AS editor
     WHERE editor.deleted_at IS NULL
       AND editor.id = COALESCE(
-    (SELECT latest.user_id
-       FROM (SELECT event.user_id, event.created_at
-               FROM public.audit_logs AS event
-              WHERE event.organization_id = ${table}.organization_id
-                AND event.resource_type = '${resourceType}'
-                AND event.resource_id = ${table}.id::text
-                AND event.action IN ('create', 'update', 'delete')
-                AND event.performer_type <> 'service'
-                AND ${withinWindowAfter}
-                ${excluded}
-              ORDER BY event.created_at DESC, event.id DESC
-              LIMIT 1) AS latest
-      WHERE ${withinWindowBefore}),
+    (SELECT event.user_id
+       FROM public.audit_logs AS event
+      WHERE event.organization_id = ${table}.organization_id
+        AND event.resource_type = '${resourceType}'
+        AND event.resource_id = ${table}.id::text
+        AND event.action IN ('create', 'update', 'delete')
+        AND event.performer_type <> 'service'
+        AND ${withinWindow}
+        ${excluded}
+      ORDER BY event.created_at DESC, event.id DESC
+      LIMIT 1),
     CASE WHEN ${neverEdited}
          THEN ${creator(table)} END
   ))`;
@@ -161,17 +156,18 @@ const createLibraryLastEditorBackfill = (
       pending,
       reason: `${table} stored before last editors await the editor history names`,
       batchSize,
-      finishedOnce: {
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
-        owed: `${table}.updated_by IS NULL AND ${table}.created_at < ${COLUMN_ADDED}`,
+      // An edit's event may lie a window before the time it set.
+      watermark: {
+        changedSince: (at) =>
+          `extract(epoch FROM ${table}.updated_at - ${at}) >= -${AUDIT_WINDOW_SECONDS}`,
       },
-      batch: async ({ tx, size, cursor }) => {
+      batch: async ({ tx, size, cursor, owed }) => {
         const after = cursor === null ? "" : `AND ${table}.id > $2::uuid`;
         const ids = (
           await tx.query(
             `SELECT ${table}.id::text AS id
                FROM public.${table}
-              WHERE ${pending} ${after}
+              WHERE ${owed} ${after}
               ORDER BY ${table}.id
               LIMIT $1`,
             cursor === null ? [size] : [size, cursor],
@@ -182,6 +178,7 @@ const createLibraryLastEditorBackfill = (
           return { cursor: null, done: true, value: 0 };
         }
         // One joined parameter: the migrate connection binds no arrays.
+        // last-editor: none - history names the editor; a repair, not an edit
         await tx.query(
           `UPDATE public.${table}
               SET updated_by = ${editor}

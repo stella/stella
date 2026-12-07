@@ -14,6 +14,7 @@ import {
   type AstNode,
   canonicalModuleId,
   everyNode,
+  type FilenameContext,
   getImportedName,
   getPropertyName,
   invokedCallee,
@@ -27,6 +28,7 @@ import {
   repoRelativeFilename,
   resolveImport,
   resolveVariable,
+  type ScopeContext,
   stableInitializer,
   unwrapExpression,
 } from "./utils.ts";
@@ -236,7 +238,9 @@ const HREF_SANITIZERS: ReadonlyMap<string, readonly string[]> = new Map([
 // scope it through organization membership in the same chain: it references
 // both `member.userId` and `member.organizationId` of the auth schema's
 // `member` table. Both tables are recognised by what they are bound to, so an
-// aliased import, a namespace member, or a local alias still counts.
+// aliased import, a namespace member, or a local alias still counts, and so
+// does a `const` holding Drizzle's `alias(member, ...)` for the membership a
+// query joins under its own name.
 //
 // A plain insert creates a row and reads none, so `insert(user)` is judged
 // only when it hands rows back (`returning`) or rewrites an existing one
@@ -250,6 +254,38 @@ const HREF_SANITIZERS: ReadonlyMap<string, readonly string[]> = new Map([
 const AUTH_SCHEMA_MODULE = "apps/api/src/db/auth-schema";
 const USER_TABLE_EXPORT = "user";
 const MEMBER_TABLE_EXPORT = "member";
+
+// The auth schema's `member` table, or a `const` holding Drizzle's
+// `alias(member, "...")`: the member rows under a join name of their own.
+const isMemberTable = (
+  context: ScopeContext & FilenameContext,
+  node: unknown,
+): boolean => {
+  const imported = resolveImport(context, node);
+  if (imported !== null) {
+    return (
+      imported.moduleId === AUTH_SCHEMA_MODULE &&
+      imported.imported === MEMBER_TABLE_EXPORT
+    );
+  }
+  if (!isIdentifierReference(node)) {
+    return false;
+  }
+  const variable = resolveVariable(context, node);
+  const aliased =
+    variable === null ? null : unwrapExpression(stableInitializer(variable));
+  if (aliased?.type !== "CallExpression" || !Array.isArray(aliased.arguments)) {
+    return false;
+  }
+  const callee = resolveImport(context, aliased.callee);
+  const table = resolveImport(context, aliased.arguments.at(0));
+  return (
+    callee?.moduleId === "drizzle-orm/pg-core" &&
+    callee.imported === "alias" &&
+    table?.moduleId === AUTH_SCHEMA_MODULE &&
+    table.imported === MEMBER_TABLE_EXPORT
+  );
+};
 
 // Chain calls that make an insert read or overwrite an existing row.
 const ROW_READING_INSERT_CALLS: ReadonlySet<string> = new Set([
@@ -789,8 +825,7 @@ export default eslintCompatPlugin({
             const property = memberPropertyName(node);
             if (
               (property === "userId" || property === "organizationId") &&
-              isAstNode(node.object) &&
-              authSchemaExport(node.object) === MEMBER_TABLE_EXPORT
+              isMemberTable(context, node.object)
             ) {
               scoped.add(property);
             }

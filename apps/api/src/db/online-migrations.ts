@@ -1187,6 +1187,7 @@ const processOnlineRepairAt = async ({
     }
   } else {
     assertRepairDeployable(repair, completion);
+    await repair.recordComplete?.(connection);
   }
   return await processOnlineRepairAt({
     connection,

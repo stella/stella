@@ -548,7 +548,7 @@
   },
   {
     "file": "apps/api/src/db/migration-runner.ts",
-    "fingerprint": "3a246ee5e2905dfb05ad059d85c62d13efcc33803c66f50861cb4af1f23331c8",
+    "fingerprint": "6d448128bfd999fecc73552bfb6e6440f6723109b6a07aa352349d3b597297c5",
     "count": 1,
     "reason": "The preflight adoption update reads its receipts through jsonb_to_recordset instead of a VALUES list; same transaction boundary, same ledger rows, no additional acquisition."
   },

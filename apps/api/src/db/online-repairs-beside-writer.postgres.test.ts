@@ -454,18 +454,16 @@ const FILING_YEAR_REINDEX_SEEDS = Object.fromEntries(
 );
 
 /**
- * One library item of each table, stored before the migration that added its
- * last editor, never edited and without one: its creator is the editor its
- * backfill attributes. A playbook records no creator, so its item carries an
- * update event in the fixture user's name.
+ * One library item of each table, never edited and without a last editor:
+ * its creator is the editor its backfill attributes. A playbook records no
+ * creator, so its item carries an update event in the fixture user's name.
  */
-const LIBRARY_ITEM_STORED = "2020-01-01T00:00:00Z";
 const LIBRARY_ITEM_INSERTS = {
-  templates: `INSERT INTO templates (id, organization_id, name, file_name, s3_key, size_bytes, created_by, created_at, updated_at) VALUES ('${ID}', 'org', 'Template', 'template.docx', 'org/templates/template.docx', 1, 'user', '${LIBRARY_ITEM_STORED}', '${LIBRARY_ITEM_STORED}')`,
-  clauses: `INSERT INTO clauses (id, organization_id, title, body, created_by, created_at, updated_at) VALUES ('${ID}', 'org', 'Clause', '{"type":"doc","content":[]}'::jsonb, 'user', '${LIBRARY_ITEM_STORED}', '${LIBRARY_ITEM_STORED}')`,
-  style_sets: `INSERT INTO style_sets (id, organization_id, name, file_name, s3_key, size_bytes, created_by, created_at, updated_at) VALUES ('${ID}', 'org', 'House style', 'house.dotx', 'org/style-sets/house.dotx', 1, 'user', '${LIBRARY_ITEM_STORED}', '${LIBRARY_ITEM_STORED}')`,
-  agent_skills: `INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body, created_at, updated_at) VALUES ('${ID}', 'org', 'user', 'private', 'authored', 'fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture', '${LIBRARY_ITEM_STORED}', '${LIBRARY_ITEM_STORED}')`,
-  playbook_definitions: `INSERT INTO playbook_definitions (id, organization_id, name, positions, created_at, updated_at) VALUES ('${ID}', 'org', 'Playbook', '{"version":3,"items":[]}'::jsonb, '${LIBRARY_ITEM_STORED}', '${LIBRARY_ITEM_STORED}')`,
+  templates: `INSERT INTO templates (id, organization_id, name, file_name, s3_key, size_bytes, created_by) VALUES ('${ID}', 'org', 'Template', 'template.docx', 'org/templates/template.docx', 1, 'user')`,
+  clauses: `INSERT INTO clauses (id, organization_id, title, body, created_by) VALUES ('${ID}', 'org', 'Clause', '{"type":"doc","content":[]}'::jsonb, 'user')`,
+  style_sets: `INSERT INTO style_sets (id, organization_id, name, file_name, s3_key, size_bytes, created_by) VALUES ('${ID}', 'org', 'House style', 'house.dotx', 'org/style-sets/house.dotx', 1, 'user')`,
+  agent_skills: `INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body) VALUES ('${ID}', 'org', 'user', 'private', 'authored', 'fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture')`,
+  playbook_definitions: `INSERT INTO playbook_definitions (id, organization_id, name, positions) VALUES ('${ID}', 'org', 'Playbook', '{"version":3,"items":[]}'::jsonb)`,
 } as const;
 type LibraryTableName = keyof typeof LIBRARY_ITEM_INSERTS;
 
@@ -495,7 +493,7 @@ const libraryLastEditorSeed = (table: LibraryTableName): RowSeed => ({
       await client.unsafe(LIBRARY_ITEM_INSERTS[table]);
       if (table === "playbook_definitions") {
         await client.unsafe(
-          `INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id, created_at) VALUES ('${ID_2}', 'org', 'user', 'update', 'playbook', '${ID}', '${LIBRARY_ITEM_STORED}')`,
+          `INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id) VALUES ('${ID_2}', 'org', 'user', 'update', 'playbook', '${ID}')`,
         );
       }
     });

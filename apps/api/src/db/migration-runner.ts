@@ -271,6 +271,7 @@ const preflightAndAdopt = async ({
           : [],
       );
       if (unnamedReceipts.length > 0) {
+        // last-editor: none - the migration ledger, written by the migrate run
         await tx.execute(sql`
           UPDATE ${sql.identifier(migrationsSchema)}.${sql.identifier(migrationsTable)} AS ledger
           SET name = adopted.name, applied_at = NULL
