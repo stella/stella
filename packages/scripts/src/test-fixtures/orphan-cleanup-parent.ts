@@ -9,32 +9,32 @@ import { spawnTestProcess } from "../process-spawn";
 
 const readBytes = await createProcessMemoryReader();
 
-const { child, windowsProcesses } = spawnTestProcess({
-  limitBytes: 1024 ** 3,
-  command: [
-    process.execPath,
-    `${import.meta.dir}/signal-cleanup-child.ts`,
-    process.argv.at(2) ?? panic("Missing marker"),
-    "leader-exit",
-  ],
-  options: {
-    detached: process.platform !== "win32",
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "inherit",
-  },
-  onWarning: (message) => {
-    process.stderr.write(`${message}\n`);
-  },
-});
 const shutdown = attachTestProcessShutdown({
-  child,
-  windowsProcesses,
+  spawn: () =>
+    spawnTestProcess({
+      limitBytes: 1024 ** 3,
+      command: [
+        process.execPath,
+        `${import.meta.dir}/signal-cleanup-child.ts`,
+        process.argv.at(2) ?? panic("Missing marker"),
+        "leader-exit",
+      ],
+      options: {
+        detached: process.platform !== "win32",
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "inherit",
+      },
+      onWarning: (message) => {
+        process.stderr.write(`${message}\n`);
+      },
+    }),
   termination: process.platform === "win32" ? "process" : "group",
   onWarning: (message) => {
     process.stderr.write(`${message}\n`);
   },
 });
+const { child } = shutdown;
 const ready = await child.stdout.getReader().read();
 const workerPid = Number(new TextDecoder().decode(ready.value).trim());
 if (!Number.isSafeInteger(workerPid) || workerPid <= 1) {

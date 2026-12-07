@@ -119,40 +119,94 @@ test("disposing shutdown ownership removes its listeners and signals cleanup onl
   const events = ["SIGINT", "SIGTERM", "SIGHUP", "exit"] as const;
   const previous = events.map((event) => process.listenerCount(event));
   const signals: (number | NodeJS.Signals | undefined)[] = [];
-  const { child, windowsProcesses } = spawnTestProcess({
-    limitBytes: 1024 ** 3,
-    command: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
-    options: {
-      stdout: "ignore",
-      stderr: "inherit",
-    },
-    onWarning: (message) => {
-      throw new TypeError(message);
-    },
-  });
+  let listenersAtSpawn: number[] = [];
   const shutdown = attachTestProcessShutdown({
-    windowsProcesses,
-    child: {
-      pid: child.pid,
-      kill: (signal) => {
-        signals.push(signal);
-        child.kill(signal);
-      },
+    spawn: () => {
+      listenersAtSpawn = events.map((event) => process.listenerCount(event));
+      const { child, windowsProcesses } = spawnTestProcess({
+        limitBytes: 1024 ** 3,
+        command: [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+        options: {
+          stdout: "ignore",
+          stderr: "inherit",
+        },
+        onWarning: (message) => {
+          throw new TypeError(message);
+        },
+      });
+      return {
+        windowsProcesses,
+        subprocess: child,
+        child: {
+          pid: child.pid,
+          kill: (signal?: number | NodeJS.Signals) => {
+            signals.push(signal);
+            child.kill(signal);
+          },
+        },
+      };
     },
     termination: "process",
     onWarning: (message) => {
       throw new TypeError(message);
     },
   });
+  // Every stop signal is owned before the child exists.
+  expect(listenersAtSpawn).toEqual(previous.map((count) => count + 1));
   expect(events.map((event) => process.listenerCount(event))).toEqual(
     previous.map((count) => count + 1),
   );
   shutdown.dispose();
   shutdown.dispose();
   expect(events.map((event) => process.listenerCount(event))).toEqual(previous);
-  await child.exited;
+  await shutdown.subprocess.exited;
   expect(signals).toEqual(process.platform === "win32" ? [] : ["SIGKILL"]);
 });
+
+test("a spawn that throws leaves no stop-signal listeners behind", () => {
+  const events = ["SIGINT", "SIGTERM", "SIGHUP", "exit"] as const;
+  const previous = events.map((event) => process.listenerCount(event));
+  const failure = new TypeError("spawn failed");
+  expect(() =>
+    attachTestProcessShutdown({
+      spawn: () => {
+        throw failure;
+      },
+      termination: "process",
+      onWarning: (message) => {
+        throw new TypeError(message);
+      },
+    }),
+  ).toThrow(failure);
+  expect(events.map((event) => process.listenerCount(event))).toEqual(previous);
+});
+
+// The signal lands after the child exists but before the spawn returns: a
+// runner that installed its handlers only after spawning would die on the
+// default disposition there and orphan the child's detached process group.
+test.skipIf(process.platform === "win32")(
+  "a stop signal right after the spawn is forwarded to the child's group",
+  async () => {
+    const parent = Bun.spawn(
+      [
+        process.execPath,
+        `${import.meta.dir}/test-fixtures/signal-during-spawn-parent.ts`,
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    const [stdout, stderr] = await Promise.all([
+      new Response(parent.stdout).text(),
+      new Response(parent.stderr).text(),
+    ]);
+    await parent.exited;
+    expect({ stderr, signal: parent.signalCode }).toEqual({
+      stderr: "",
+      signal: null,
+    });
+    expect(parent.exitCode).toBe(SIGNAL_EXIT_CODES.SIGTERM);
+    expect(stdout).toBe(`child ended by SIGTERM\n`);
+  },
+);
 
 test("cleanup of an already exited test process does not warn", async () => {
   const child = Bun.spawn([process.execPath, "-e", "process.exit(0)"], {
@@ -162,7 +216,7 @@ test("cleanup of an already exited test process does not warn", async () => {
   await child.exited;
   const warnings: string[] = [];
   const shutdown = attachTestProcessShutdown({
-    child,
+    spawn: () => ({ child }),
     termination: "process",
     onWarning: (message) => {
       warnings.push(message);
