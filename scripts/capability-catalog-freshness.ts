@@ -68,8 +68,8 @@ export const catalogInputHash = ({
   });
 };
 
-// The dynamic read is the plain-text stamp, never repository Markdown.
-export const CI_MARKDOWN_READER_INPUTS = [] as const;
+// The dynamic reads are the plain-text stamp and the shard directory's JSON.
+export const CI_MARKDOWN_READER_INPUTS = ["packages/cli/capabilities/**"];
 
 export type CatalogFreshness =
   { status: "fresh" } | { status: "unstamped" } | { status: "stale" };

@@ -220,6 +220,10 @@ test("CLI runtime preparation preserves verified modules and generates npm catal
       'import { mkdirSync, writeFileSync } from "node:fs"; mkdirSync("packages/cli/capabilities", { recursive: true }); writeFileSync("packages/cli/capabilities/widgets.list.json", JSON.stringify({ id: "widgets.list" })); process.stderr.write("fixture catalog generated\\n");',
     );
     write(
+      "scripts/capability-catalog-freshness.ts",
+      'if (process.argv.includes("--stamp")) process.stderr.write("fixture catalog stamped\\n");',
+    );
+    write(
       "packages/cli/scripts/codegen.ts",
       'process.stderr.write("fixture generator invoked"); process.exit(81);',
     );
@@ -236,7 +240,9 @@ test("CLI runtime preparation preserves verified modules and generates npm catal
       { cwd: root, env },
     );
     expect(prepared.exitCode, prepared.stderr.toString()).toBe(0);
-    expect(prepared.stderr.toString()).toContain("fixture catalog generated");
+    expect(prepared.stderr.toString()).toContain(
+      "fixture catalog generated\nfixture catalog stamped",
+    );
     expect(
       JSON.parse(
         readFileSync(
