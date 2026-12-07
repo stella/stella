@@ -1,3 +1,9 @@
+import type {
+  ValkeyCommand,
+  ValkeyCommandArgs,
+  ValkeySend,
+} from "@stll/redis-config/commands";
+
 import {
   createLazyRedisClient,
   createRedisClient,
@@ -30,7 +36,7 @@ const rootRedis = createLazyRedisClient(() =>
 const ROOT_COMMAND_TIMEOUT_MS = 2000;
 
 type RootRunStateRedis = {
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 /**
@@ -43,7 +49,10 @@ export const createRootRunStateSend =
     ready: () => Promise<RootRunStateRedis>,
     timeoutMs = ROOT_COMMAND_TIMEOUT_MS,
   ) =>
-  async (command: string, args: string[]): Promise<unknown> =>
+  async <Command extends ValkeyCommand>(
+    command: Command,
+    args: ValkeyCommandArgs[Command],
+  ): Promise<unknown> =>
     await withTimeout(
       async (signal): Promise<unknown> => {
         const client = await ready();

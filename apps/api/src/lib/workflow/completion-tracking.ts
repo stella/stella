@@ -2,6 +2,7 @@
 // free of Redis client imports so its concurrency invariants are testable
 // in-process; it takes keys, never a connection.
 
+import type { ValkeySend } from "@stll/redis-config/commands";
 import {
   type CoordinationKey,
   coordinationSetArguments,
@@ -93,7 +94,7 @@ export const parseEntityCompletionReply = (
 };
 
 type EntityCompletionRedis = {
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 export type WorkflowCompletionKeys = {

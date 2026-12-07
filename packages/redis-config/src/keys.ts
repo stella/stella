@@ -279,7 +279,7 @@ export const coordinationSetArguments = ({
   value,
   ttl,
   onlyIfAbsent = false,
-}: CoordinationSetOptions): string[] =>
+}: CoordinationSetOptions): [key: CoordinationKey, ...rest: string[]] =>
   onlyIfAbsent
     ? [key, value, ...ttlArguments(ttl), "NX"]
     : [key, value, ...ttlArguments(ttl)];
@@ -288,4 +288,4 @@ export const coordinationSetArguments = ({
 export const coordinationExpireArguments = (
   key: CoordinationKey,
   ttlSeconds: number,
-): string[] => [key, String(ttlSeconds)];
+): [key: CoordinationKey, ttlSeconds: string] => [key, String(ttlSeconds)];

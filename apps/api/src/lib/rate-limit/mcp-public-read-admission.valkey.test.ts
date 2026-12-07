@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
+
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   ActionAdmissionError,
@@ -119,7 +121,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         });
         try {
           const { key, leaseId } = await acquireLanded.promise;
-          expect(await client.send("ZCARD", [key])).toBe(1);
+          expect(
+            await client.send("ZCARD", [observedCoordinationKey(key)]),
+          ).toBe(1);
           expect(await read).toEqual(
             Result.ok({
               status: "degraded",
@@ -130,7 +134,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           expect(cleanupAttempts).toBe(1);
           expect(await cleanupStarted.promise).toBe(leaseId);
           expect(cleanupFinished).toBe(false);
-          expect(await client.send("ZCARD", [key])).toBe(1);
+          expect(
+            await client.send("ZCARD", [observedCoordinationKey(key)]),
+          ).toBe(1);
           // Awaiting cleanup would exhaust its own command budget before the read returns.
           expect(
             logs.records.filter(
@@ -140,7 +146,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           ).toEqual([]);
           allowCleanup.resolve(undefined);
           expect(await cleanupLanded.promise).toBe(1);
-          expect(await client.send("ZCARD", [key])).toBe(0);
+          expect(
+            await client.send("ZCARD", [observedCoordinationKey(key)]),
+          ).toBe(0);
           expect(
             await withMcpPublicReadAdmission({
               caller: identity,
@@ -358,7 +366,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         const redis = {
           send: async (command: string, args: string[]): Promise<unknown> => {
             const script = args.at(0);
-            if (script === undefined) {
+            if (script === undefined || command !== "EVAL") {
               panic("Expected an admission script");
             }
             if (script.includes("ZREMRANGEBYSCORE")) {
@@ -413,9 +421,14 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           if (leaseKey === undefined || leaseId === undefined) {
             panic("Expected the acquired lease");
           }
-          expect(Number(await client.send("ZSCORE", [leaseKey, leaseId]))).toBe(
-            storeStart + 45_000,
-          );
+          expect(
+            Number(
+              await client.send("ZSCORE", [
+                observedCoordinationKey(leaseKey),
+                leaseId,
+              ]),
+            ),
+          ).toBe(storeStart + 45_000);
           expectBusy(
             await withMcpPublicReadAdmission({
               caller: identity,
@@ -456,7 +469,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 if (key === undefined) {
                   panic("Expected the lease key");
                 }
-                await client.send("DEL", [key]);
+                await client.send("DEL", [observedCoordinationKey(key)]);
               }
               return await client.send(command, args);
             },
@@ -543,7 +556,11 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         if (leaseKey === undefined || leaseId === undefined) {
           panic("Expected the unreleased lease identity");
         }
-        await client.send("ZADD", [leaseKey, "0", leaseId]);
+        await client.send("ZADD", [
+          observedCoordinationKey(leaseKey),
+          "0",
+          leaseId,
+        ]);
         expect(
           await withMcpPublicReadAdmission({
             caller: identity,

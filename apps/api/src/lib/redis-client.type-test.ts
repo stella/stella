@@ -41,6 +41,10 @@ export const channelsComeFromTheRegistry = async (
   await client.publish(channel, "message");
   await client.subscribe([channel], listener);
   await client.unsubscribe(memberChannel("desktop-runner-doorbell", "a"));
+  await client.unsubscribe(channel, listener);
+  // @ts-expect-error A listener goes with one channel; a list unsubscribes whole.
+  await client.unsubscribe([channel], listener);
+  await client.unsubscribe([channel]);
   await client.unsubscribe();
   keyedBell(valkeyChannel("document-description-runs"));
 };
@@ -57,8 +61,8 @@ export const keysComeFromTheRegistry = () => {
 };
 
 // The client's typed key commands take only a built key; Bun's other key
-// commands are not on the client, so a key goes through `send`, where the
-// `require-coordination-key` lint polices it.
+// commands are not on the client, so a key goes through `send`, which takes
+// the commands the registry lists with built keys and registry channels.
 export const clientKeyCommandsTakeBuiltKeys = async (client: Client) => {
   const key = coordinationKey({ scope: "security-canary", slot: "alert" });
   // @ts-expect-error A raw string is not a key.
@@ -73,6 +77,53 @@ export const clientKeyCommandsTakeBuiltKeys = async (client: Client) => {
   await client.del(key);
   await client.send("PING", []);
 };
+
+// A variable reaches a channel or key position of `send` only with the brand
+// its registry builder gives it, and the command itself is a listed literal.
+export const sendTakesRegistryEntries = async (
+  client: Client,
+  name: string,
+  command: string,
+) => {
+  const channel = valkeyChannel("sse-broadcast");
+  const key = coordinationKey({ scope: "security-canary", slot: "alert" });
+  // @ts-expect-error A plain string variable is not a registry channel.
+  await client.send("PUBLISH", [name, "message"]);
+  // @ts-expect-error Sharded publishing takes a registry channel too.
+  await client.send("SPUBLISH", [name, "message"]);
+  // @ts-expect-error Every subscribed channel comes from the registry.
+  await client.send("SUBSCRIBE", [channel, name]);
+  // @ts-expect-error A pattern subscription names a registry channel.
+  await client.send("PSUBSCRIBE", [name]);
+  // @ts-expect-error A plain string variable is not a built key.
+  await client.send("HGET", [name, "count"]);
+  // @ts-expect-error Every key in a DEL list is built.
+  await client.send("DEL", [key, name]);
+  // @ts-expect-error A command name chosen at run time could be any command.
+  await client.send(command, [channel, "message"]);
+  // @ts-expect-error A command the registry does not list cannot be sent.
+  await client.send("FLUSHALL", []);
+
+  await client.send("PUBLISH", [channel, "message"]);
+  await client.send("SUBSCRIBE", [channel]);
+  await client.send("HGET", [key, "count"]);
+  await client.send("DEL", [key]);
+};
+
+// A duplicate is the same restricted client, not Bun's full one.
+export const duplicatesStayRestricted = async (client: Client) => {
+  const clone = await client.duplicate();
+  // @ts-expect-error A clone takes only built keys.
+  await clone.get("security-canary:{alert}");
+  // @ts-expect-error A clone publishes only on registry channels.
+  await clone.publish("sse:broadcast", "message");
+  await clone.publish(valkeyChannel("sse-broadcast"), "message");
+};
+
+type Clone = Awaited<ReturnType<Client["duplicate"]>>;
+export const cloneIsTheClient: [Clone, Client] extends [Client, Clone]
+  ? true
+  : never = true;
 
 // Bun's other key commands, scripts among them, are not on the client: none
 // of these names survives an Extract against the client's members.

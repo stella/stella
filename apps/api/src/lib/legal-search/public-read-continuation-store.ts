@@ -1,5 +1,10 @@
 import { Result } from "better-result";
 
+import type {
+  ValkeyCommand,
+  ValkeyCommandArgs,
+  ValkeySend,
+} from "@stll/redis-config/commands";
 import {
   type CoordinationKey,
   coordinationKey,
@@ -58,7 +63,7 @@ return attempts
 `;
 
 type RedisSender = {
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 type CreateContinuationStoreOptions = {
@@ -91,9 +96,9 @@ export const createContinuationStore = ({
     })();
   let brokenUntil = 0;
 
-  const send = async (
-    command: string,
-    args: string[],
+  const send = async <Command extends ValkeyCommand>(
+    command: Command,
+    args: ValkeyCommandArgs[Command],
   ): Promise<Result<unknown, ContinuationStoreError>> => {
     if (now() < brokenUntil) {
       return Result.err({ type: "breaker_open" });

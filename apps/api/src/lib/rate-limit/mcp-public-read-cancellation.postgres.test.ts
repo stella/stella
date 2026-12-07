@@ -3,6 +3,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import type {
+  ValkeyCommand,
+  ValkeyCommandArgs,
+} from "@stll/redis-config/commands";
 
 import { rootDb } from "@/api/db/root";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -31,8 +35,10 @@ describe.skipIf(!enabled)(
       const redis = createRedisClient({ storeClass: "cache" });
       await redis.connect();
       const admissionRedis = {
-        send: async (command: string, args: string[]): Promise<unknown> =>
-          await redis.send(command, args),
+        send: async <Command extends ValkeyCommand>(
+          command: Command,
+          args: ValkeyCommandArgs[Command],
+        ): Promise<unknown> => await redis.send(command, args),
       };
       try {
         await withGatedTestClients(databaseUrl, async ({ openClient }) => {

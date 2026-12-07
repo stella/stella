@@ -196,6 +196,20 @@ const loadRedisClient = async () => {
   return await redisClientModulePromise;
 };
 
+/**
+ * The gate's client over a Valkey script sender. The gate contract names its
+ * command as a string; the gate sends only its pacing script, so nothing else
+ * reaches the connection.
+ */
+export const publisherGateClient = (
+  sendScript: (command: "EVAL", args: string[]) => Promise<unknown>,
+): { send: (command: string, args: string[]) => Promise<unknown> } => ({
+  send: async (command: string, args: string[]) =>
+    command === "EVAL"
+      ? await sendScript(command, args)
+      : panic(`The publisher gate sends only EVAL, not ${command}`),
+});
+
 let deployedStore:
   ReturnType<typeof RedisClientModule.createAdmissionRedis> | undefined;
 export const deployedPublisherGateClient = async () => {
@@ -205,15 +219,13 @@ export const deployedPublisherGateClient = async () => {
   if (connection.status === "error") {
     return await Promise.reject(connection.error);
   }
-  return {
-    send: async (command: string, args: string[]) => {
-      const reply = await connection.value.send(command, args);
-      if (reply.status === "error") {
-        return await Promise.reject(reply.error);
-      }
-      return reply.value;
-    },
-  };
+  return publisherGateClient(async (command, args) => {
+    const reply = await connection.value.send(command, args);
+    if (reply.status === "error") {
+      return await Promise.reject(reply.error);
+    }
+    return reply.value;
+  });
 };
 
 const defaultDependencies = (

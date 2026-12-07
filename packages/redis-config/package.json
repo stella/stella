@@ -9,7 +9,9 @@
   "exports": {
     ".": "./src/connection.ts",
     "./channels": "./src/channels.ts",
+    "./commands": "./src/commands.ts",
     "./keys": "./src/keys.ts",
+    "./keys.test-support": "./src/keys.test-support.ts",
     "./store-policy": "./src/store-policy.ts",
     "./valkey-glob.test-support": "./src/valkey-glob.test-support.ts",
     "./valkey-identity": "./src/valkey-identity.ts"

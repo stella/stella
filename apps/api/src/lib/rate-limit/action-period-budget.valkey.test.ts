@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
+import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
 
 import { ORGANIZATION_ACCESS_STATE } from "@/api/db/schema";
 import {
@@ -125,7 +126,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 if (args.at(0)?.includes("ZREMRANGEBYSCORE")) {
                   concurrencyAcquisitions += 1;
                 }
-                if (args.at(1) !== "3") {
+                if (command !== "EVAL" || args.at(1) !== "3") {
                   return await client.send(command, args);
                 }
                 const script = args.at(0);
@@ -143,7 +144,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                   ? script.replace('redis.call("TIME")', () => clockLiteral)
                   : script;
                 reservations.push([...args]);
-                const reply = await client.send(command, [
+                const reply = await client.send("EVAL", [
                   clockedScript,
                   ...args.slice(1),
                 ]);
@@ -179,9 +180,14 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           expect(reservations).toHaveLength(staleRetry ? 2 : 1);
           for (const reservation of reservations) {
             expect(reservation.at(13)).toBe(String(deadline));
-            expect(await client.send("EXISTS", reservation.slice(4, 5))).toBe(
-              expired ? 0 : 1,
-            );
+            expect(
+              await client.send(
+                "EXISTS",
+                reservation
+                  .slice(4, 5)
+                  .map((name) => observedCoordinationKey(name)),
+              ),
+            ).toBe(expired ? 0 : 1);
           }
           expect(replies.at(-1)).toBe(
             expired ? ACTION_SERVICE_DEADLINE_EXPIRED : 1,
@@ -232,7 +238,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             redis: {
               send: async (command, args): Promise<unknown> => {
                 const script = args.at(0);
-                if (script === undefined) {
+                if (script === undefined || command !== "EVAL") {
                   throw new Error("Missing acquisition script");
                 }
                 // The same-period case uses real Redis time. The stale case
@@ -245,7 +251,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                   ? script.replace('redis.call("TIME")', () => clockLiteral)
                   : script;
                 acquisitions.push([...args]);
-                return await client.send(command, [
+                return await client.send("EVAL", [
                   clockedScript,
                   ...args.slice(1),
                 ]);
@@ -265,7 +271,14 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           expect(acquisitions).toHaveLength(staleRetry ? 2 : 1);
           for (const acquire of acquisitions) {
             expect(acquire.at(13)).toBe(String(deadline));
-            expect(await client.send("EXISTS", acquire.slice(2, 5))).toBe(0);
+            expect(
+              await client.send(
+                "EXISTS",
+                acquire
+                  .slice(2, 5)
+                  .map((name) => observedCoordinationKey(name)),
+              ),
+            ).toBe(0);
           }
           if (staleRetry) {
             expect(acquisitions.at(1)?.at(9)).not.toBe(
@@ -331,9 +344,12 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             if (!budgetKey) {
               panic("Missing period key");
             }
-            expect(await client.send("HGET", [budgetKey, "count"])).toBe(
-              index < 2 ? "1" : "2",
-            );
+            expect(
+              await client.send("HGET", [
+                observedCoordinationKey(budgetKey),
+                "count",
+              ]),
+            ).toBe(index < 2 ? "1" : "2");
             expect(acquisitions).toBe(index + 1);
           } finally {
             await phase.value.release();
@@ -406,8 +422,15 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             if (!budgetKey) {
               panic("Missing period key");
             }
-            expect(await client.send("HGET", [budgetKey, "count"])).toBe("1");
-            expect(await client.send("HLEN", [budgetKey])).toBe(2);
+            expect(
+              await client.send("HGET", [
+                observedCoordinationKey(budgetKey),
+                "count",
+              ]),
+            ).toBe("1");
+            expect(
+              await client.send("HLEN", [observedCoordinationKey(budgetKey)]),
+            ).toBe(2);
           } finally {
             await title.value.release();
           }
@@ -618,8 +641,13 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 if (!key) {
                   throw new Error("Missing retry period key");
                 }
-                acceptedCount = await client.send("HGET", [key, "count"]);
-                acceptedFields = await client.send("HLEN", [key]);
+                acceptedCount = await client.send("HGET", [
+                  observedCoordinationKey(key),
+                  "count",
+                ]);
+                acceptedFields = await client.send("HLEN", [
+                  observedCoordinationKey(key),
+                ]);
               }
               return reply;
             },
@@ -642,7 +670,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         if (!oldKey) {
           throw new Error("Missing old period key");
         }
-        expect(await client.send("EXISTS", [oldKey])).toBe(0);
+        expect(
+          await client.send("EXISTS", [observedCoordinationKey(oldKey)]),
+        ).toBe(0);
       });
     });
 
@@ -699,7 +729,12 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         if (!budgetKey) {
           throw new Error("Missing period key");
         }
-        expect(await client.send("HGET", [budgetKey, "count"])).toBe("1");
+        expect(
+          await client.send("HGET", [
+            observedCoordinationKey(budgetKey),
+            "count",
+          ]),
+        ).toBe("1");
       });
     });
 
@@ -775,7 +810,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           panic("Missing period key");
         }
         // Expiry is final: renewal must neither extend the TTL nor recreate the hash.
-        expect(await client.send("EXISTS", [budgetKey])).toBe(0);
+        expect(
+          await client.send("EXISTS", [observedCoordinationKey(budgetKey)]),
+        ).toBe(0);
         const nextPeriod = resolveActionPeriodBudget({
           organizationId,
           identity: {

@@ -2,6 +2,11 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
+import type {
+  ValkeyCommand,
+  ValkeyCommandArgs,
+} from "@stll/redis-config/commands";
+import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
 import { createTestState } from "@stll/test-state";
 
 import { envBase } from "@/api/env-base";
@@ -165,9 +170,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             const identity = caller();
             let releaseAttempts = 0;
             const redis = {
-              send: async (
-                command: string,
-                args: string[],
+              send: async <Command extends ValkeyCommand>(
+                command: Command,
+                args: ValkeyCommandArgs[Command],
               ): Promise<unknown> => {
                 if (args.at(0) === RELEASE_SCRIPT) {
                   releaseAttempts += 1;
@@ -400,7 +405,10 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         let requestSettledValue = false;
         let bodySettledValue = false;
         const redis = {
-          send: async (command: string, args: string[]): Promise<unknown> => {
+          send: async <Command extends ValkeyCommand>(
+            command: Command,
+            args: ValkeyCommandArgs[Command],
+          ): Promise<unknown> => {
             const script = args.at(0);
             if (script === ACQUIRE_SCRIPT) {
               const key = args.at(2);
@@ -475,7 +483,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         });
         try {
           const { key, leaseId } = await acquired.promise;
-          expect(await client.send("ZREM", [key, leaseId])).toBe(1);
+          expect(
+            await client.send("ZREM", [observedCoordinationKey(key), leaseId]),
+          ).toBe(1);
           if (renew === undefined) {
             panic("Expected a scheduled lease renewal");
           }

@@ -2,6 +2,7 @@ import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { declareFingerprintFields } from "@stll/errors";
+import type { ValkeySend } from "@stll/redis-config/commands";
 import {
   coordinationExpireArguments,
   type CoordinationKey,
@@ -139,7 +140,7 @@ export class WorkflowRunStateInvalidError extends TaggedError(
 }
 
 type WorkflowRunStateRedis = {
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 type WorkflowRunStateField = (typeof WORKFLOW_RUN_STATE_FIELDS)[number];

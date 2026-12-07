@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import { timingSafeEqual } from "node:crypto";
 
+import type { ValkeySend } from "@stll/redis-config/commands";
 import { coordinationKey } from "@stll/redis-config/keys";
 import { sha256Bytes as hashSha256Bytes } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -44,7 +45,7 @@ export const SECURITY_CANARY_WARNING =
 
 type RedisLike = {
   connect: () => Promise<void>;
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 type SecurityCanaryAlertDecision =

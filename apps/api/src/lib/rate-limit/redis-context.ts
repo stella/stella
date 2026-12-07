@@ -1,6 +1,11 @@
 import { Result, TaggedError } from "better-result";
 
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
+import type {
+  ValkeyCommand,
+  ValkeyCommandArgs,
+  ValkeySend,
+} from "@stll/redis-config/commands";
 import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
@@ -90,7 +95,7 @@ type RedisRateLimitClient = {
    * settles successfully, later commands are sent without awaiting it again.
    */
   connect?: () => Promise<void>;
-  send: (command: string, args: string[]) => Promise<unknown>;
+  send: ValkeySend;
 };
 
 type RedisRateLimitOperation =
@@ -494,7 +499,10 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
     return Result.ok(connection.client);
   }
 
-  private async sendCommand(command: string, args: string[]): Promise<unknown> {
+  private async sendCommand<Command extends ValkeyCommand>(
+    command: Command,
+    args: ValkeyCommandArgs[Command],
+  ): Promise<unknown> {
     const redisResult = await this.getRedis();
     const redis = Result.isOk(redisResult) ? redisResult.value : null;
     const result =

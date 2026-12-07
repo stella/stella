@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { sleep } from "@stll/concurrency/sleep";
-import { coordinationKey } from "@stll/redis-config/keys";
+import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { waitFor } from "@stll/test-kit";
 
 import {
@@ -40,8 +40,8 @@ const unwrapped = <T>(result: Result<T, unknown>): T => {
 /** A second connection, so assertions read the server and not the store. */
 const withInspector = async (
   run: (inspect: {
-    pttl: (key: string) => Promise<number>;
-    get: (key: string) => Promise<unknown>;
+    pttl: (key: CoordinationKey) => Promise<number>;
+    get: (key: CoordinationKey) => Promise<unknown>;
   }) => Promise<void>,
 ) => {
   const client = createRedisClient({ storeClass: "cache" });

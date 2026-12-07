@@ -1867,7 +1867,7 @@ export const writeRepairScanCursor = async ({
 }: {
   expectedCursor: SafeId<"field"> | null;
   nextCursor: SafeId<"field"> | null;
-  sendCommand?: (command: string, args: string[]) => Promise<unknown>;
+  sendCommand?: (command: "EVAL", args: string[]) => Promise<unknown>;
   timeoutMs?: number;
 }): Promise<boolean> =>
   Number(
