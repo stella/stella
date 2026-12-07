@@ -12,7 +12,10 @@ import {
   compareBodyResolutionOracleRow,
   type RecordedBodyOracle,
 } from "@/api/tests/helpers/body-resolution-oracle-compare";
-import { runBodyOracleWorker } from "@/api/tests/helpers/body-resolution-oracle-run";
+import {
+  BODY_ORACLE_SHARD_TIMEOUT_MS,
+  runBodyOracleWorker,
+} from "@/api/tests/helpers/body-resolution-oracle-run";
 import {
   bodyOracleFingerprint,
   canonicalOracleJson,
@@ -90,113 +93,122 @@ export const registerBodyOracleShard = (shard: number) => {
       JSON.parse(new TextDecoder().decode(bytes)),
     );
   };
-  test(`current stored and hydrated reads preserve recorded visible content: slice ${shard}`, async () => {
-    const recorded = await readRecorded();
-    expect(recorded.schemaVersion).toBe(1);
-    expect(recorded.cells).toHaveLength(294);
-    // The original recording is immutable; extensions append states and outputs.
-    expect(
-      sha256Hex(
-        `${canonicalOracleJson({
-          schemaVersion: recorded.schemaVersion,
-          coordinatesSHA256: recorded.coordinatesSHA256,
-          cells: recorded.cells.slice(0, 234),
-          inputs: recorded.inputs.slice(0, 234),
-          states: recorded.states.slice(0, 124),
-          snapshots: recorded.snapshots.slice(0, 19),
-        })}\n`,
-      ),
-    ).toBe("68560cfcec026b0b528d569009ef4e181b7dfe3d65d94d0edfcb02f235404337");
-    expect(recorded.states).toHaveLength(184);
-    const current = await runBodyOracleWorker(shard);
-    expect(current.coordinates).toHaveLength(
-      303 + BODY_RESOLUTION_REVIEW_CASES.length,
-    );
-    const coordinateCells = current.coordinates.map(({ cell }) => cell);
-    expect(sha256Hex(`${canonicalOracleJson(recorded)}\n`)).toBe(
-      "40b137734a5b023c44112efa4a18a8af27702f3de2e929b5260c4c0733a200fb",
-    );
-    expect(bodyOracleFingerprint(coordinateCells.slice(0, 234))).toBe(
-      recorded.coordinatesSHA256,
-    );
-    expect(bodyOracleFingerprint(coordinateCells.slice(234, 294))).toBe(
-      recorded.appendedCoordinatesSHA256,
-    );
-    expect(
-      coordinateCells.filter((cell) => cell.family === "identity"),
-    ).toHaveLength(60);
-    const fullReference = await readFullOutputReference();
-    expect(
-      fullReference.entries.filter(({ scope }) => scope === "supplemented"),
-    ).toHaveLength(21);
-    expect(
-      fullReference.entries.filter(({ scope }) => scope === "preserve").length,
-    ).toBe(63);
-    const review = await readBodyResolutionReviewReference();
-    expect(review.frames).toHaveLength(
-      84 + 2 * BODY_RESOLUTION_REVIEW_CASES.length,
-    );
-    for (const { cell, phase, scope } of fullReference.entries) {
-      expect(review.keyed.get(`${cell}:${phase}`)?.scope).toBe(
-        scope === "preserve" ? "mcp-exact" : "mcp-additive",
+  test(
+    `current stored and hydrated reads preserve recorded visible content: slice ${shard}`,
+    async () => {
+      const recorded = await readRecorded();
+      expect(recorded.schemaVersion).toBe(1);
+      expect(recorded.cells).toHaveLength(294);
+      // The original recording is immutable; extensions append states and outputs.
+      expect(
+        sha256Hex(
+          `${canonicalOracleJson({
+            schemaVersion: recorded.schemaVersion,
+            coordinatesSHA256: recorded.coordinatesSHA256,
+            cells: recorded.cells.slice(0, 234),
+            inputs: recorded.inputs.slice(0, 234),
+            states: recorded.states.slice(0, 124),
+            snapshots: recorded.snapshots.slice(0, 19),
+          })}\n`,
+        ),
+      ).toBe(
+        "68560cfcec026b0b528d569009ef4e181b7dfe3d65d94d0edfcb02f235404337",
       );
-    }
-    for (const [offset, fixture] of BODY_RESOLUTION_REVIEW_CASES.entries()) {
-      const cell = 303 + offset;
-      expect(coordinateCells.at(cell)?.key).toBe(fixture.key);
-      for (const phase of ["stored", "hydrated"] as const) {
-        const reviewScope =
-          "singleHeadnote" in fixture ? "text-parity" : "preserve";
-        const beforeWithdrawal =
-          "withdrawal" in fixture &&
-          fixture.withdrawal === "during-fetch" &&
-          phase === "stored";
+      expect(recorded.states).toHaveLength(184);
+      const current = await runBodyOracleWorker(shard);
+      expect(current.coordinates).toHaveLength(
+        303 + BODY_RESOLUTION_REVIEW_CASES.length,
+      );
+      const coordinateCells = current.coordinates.map(({ cell }) => cell);
+      expect(sha256Hex(`${canonicalOracleJson(recorded)}\n`)).toBe(
+        "40b137734a5b023c44112efa4a18a8af27702f3de2e929b5260c4c0733a200fb",
+      );
+      expect(bodyOracleFingerprint(coordinateCells.slice(0, 234))).toBe(
+        recorded.coordinatesSHA256,
+      );
+      expect(bodyOracleFingerprint(coordinateCells.slice(234, 294))).toBe(
+        recorded.appendedCoordinatesSHA256,
+      );
+      expect(
+        coordinateCells.filter((cell) => cell.family === "identity"),
+      ).toHaveLength(60);
+      const fullReference = await readFullOutputReference();
+      expect(
+        fullReference.entries.filter(({ scope }) => scope === "supplemented"),
+      ).toHaveLength(21);
+      expect(
+        fullReference.entries.filter(({ scope }) => scope === "preserve")
+          .length,
+      ).toBe(63);
+      const review = await readBodyResolutionReviewReference();
+      expect(review.frames).toHaveLength(
+        84 + 2 * BODY_RESOLUTION_REVIEW_CASES.length,
+      );
+      for (const { cell, phase, scope } of fullReference.entries) {
         expect(review.keyed.get(`${cell}:${phase}`)?.scope).toBe(
-          beforeWithdrawal ? "before-withdrawal" : reviewScope,
+          scope === "preserve" ? "mcp-exact" : "mcp-additive",
         );
       }
-    }
-    const failures = current.rows.flatMap((row) => {
-      const { index } = row;
-      const expectedId = `00000000-0000-7000-8000-${(1000 + index).toString(16).padStart(12, "0")}`;
-      expect(row.inputReceipt.id.toString()).toBe(expectedId);
-      const issues = [
-        ...(index < recorded.cells.length
-          ? compareCell(recorded, row, index)
-          : bodyResolutionIdentityIssues(row)),
-        ...compareFullOutputRow(fullReference, row, index),
-        ...compareBodyResolutionReviewRow(review, row, index),
-      ];
-      return issues.length === 0 ? [] : [{ key: row.coordinates.key, issues }];
-    });
-    await Bun.write(
-      path.join(current.directory, "failing-cells.json"),
-      JSON.stringify(failures, null, 2),
-    );
-    expect(failures).toEqual([]);
-    const invariantOnly = coordinateCells.slice(
-      recorded.cells.length,
-      recorded.cells.length + 7,
-    );
-    expect(invariantOnly).toHaveLength(7);
-    expect(invariantOnly.every((cell) => cell.family === "generated")).toBe(
-      true,
-    );
-    const matrix = current.coordinates.filter(
-      ({ cell }) => cell.family === "matrix",
-    );
-    expect(matrix).toHaveLength(216);
-    expect(matrix.filter(({ cell }) => !cell.redacted)).toHaveLength(108);
-    expect(matrix.filter((row) => row.schemaConstrained)).toHaveLength(96);
-    const erased = matrix.filter(({ cell }) => cell.redacted);
-    expect(erased).toHaveLength(108);
-    expect(new Set(erased.map((row) => row.normalizationKey)).size).toBe(6);
-    expect(
-      new Set(
-        current.coordinates.slice(0, 301).map((row) => row.normalizationKey),
-      ).size,
-    ).toBe(191);
-    await rm(current.directory, { recursive: true });
-    await rm(current.results, { recursive: true });
-  }, 240_000);
+      for (const [offset, fixture] of BODY_RESOLUTION_REVIEW_CASES.entries()) {
+        const cell = 303 + offset;
+        expect(coordinateCells.at(cell)?.key).toBe(fixture.key);
+        for (const phase of ["stored", "hydrated"] as const) {
+          const reviewScope =
+            "singleHeadnote" in fixture ? "text-parity" : "preserve";
+          const beforeWithdrawal =
+            "withdrawal" in fixture &&
+            fixture.withdrawal === "during-fetch" &&
+            phase === "stored";
+          expect(review.keyed.get(`${cell}:${phase}`)?.scope).toBe(
+            beforeWithdrawal ? "before-withdrawal" : reviewScope,
+          );
+        }
+      }
+      const failures = current.rows.flatMap((row) => {
+        const { index } = row;
+        const expectedId = `00000000-0000-7000-8000-${(1000 + index).toString(16).padStart(12, "0")}`;
+        expect(row.inputReceipt.id.toString()).toBe(expectedId);
+        const issues = [
+          ...(index < recorded.cells.length
+            ? compareCell(recorded, row, index)
+            : bodyResolutionIdentityIssues(row)),
+          ...compareFullOutputRow(fullReference, row, index),
+          ...compareBodyResolutionReviewRow(review, row, index),
+        ];
+        return issues.length === 0
+          ? []
+          : [{ key: row.coordinates.key, issues }];
+      });
+      await Bun.write(
+        path.join(current.directory, "failing-cells.json"),
+        JSON.stringify(failures, null, 2),
+      );
+      expect(failures).toEqual([]);
+      const invariantOnly = coordinateCells.slice(
+        recorded.cells.length,
+        recorded.cells.length + 7,
+      );
+      expect(invariantOnly).toHaveLength(7);
+      expect(invariantOnly.every((cell) => cell.family === "generated")).toBe(
+        true,
+      );
+      const matrix = current.coordinates.filter(
+        ({ cell }) => cell.family === "matrix",
+      );
+      expect(matrix).toHaveLength(216);
+      expect(matrix.filter(({ cell }) => !cell.redacted)).toHaveLength(108);
+      expect(matrix.filter((row) => row.schemaConstrained)).toHaveLength(96);
+      const erased = matrix.filter(({ cell }) => cell.redacted);
+      expect(erased).toHaveLength(108);
+      expect(new Set(erased.map((row) => row.normalizationKey)).size).toBe(6);
+      expect(
+        new Set(
+          current.coordinates.slice(0, 301).map((row) => row.normalizationKey),
+        ).size,
+      ).toBe(191);
+      await rm(current.directory, { recursive: true });
+      await rm(current.results, { recursive: true });
+    },
+    BODY_ORACLE_SHARD_TIMEOUT_MS,
+  );
 };

@@ -27,7 +27,10 @@ import {
   readFullOutputReference,
   rerecordFullOutputFrames,
 } from "@/api/tests/helpers/body-resolution-full-reference";
-import { runBodyOracleWorker } from "@/api/tests/helpers/body-resolution-oracle-run";
+import {
+  BODY_ORACLE_SHARD_TIMEOUT_MS,
+  runBodyOracleWorker,
+} from "@/api/tests/helpers/body-resolution-oracle-run";
 import { BODY_ORACLE_SHARD_COUNT } from "@/api/tests/helpers/body-resolution-oracle-snapshot";
 import type { BodyResolutionOracleRow } from "@/api/tests/helpers/body-resolution-oracle-worker";
 
@@ -52,7 +55,9 @@ const replaceOnce = (text: string, from: string, to: string, file: string) => {
 const reference = await readFullOutputReference();
 const rows = new Map<number, BodyResolutionOracleRow>();
 for (let shard = 0; shard < BODY_ORACLE_SHARD_COUNT; shard += 1) {
-  const current = await runBodyOracleWorker(shard);
+  const current = await runBodyOracleWorker(shard, {
+    timeoutMs: BODY_ORACLE_SHARD_TIMEOUT_MS,
+  });
   for (const row of current.rows) {
     rows.set(row.index, row);
   }
@@ -84,25 +89,23 @@ const digest = sha256Hex(new TextEncoder().encode(encoded));
 if (digest === FULL_OUTPUT_REFERENCE_SHA256) {
   console.log(`full outputs unchanged (${digest})`);
 } else {
-  await Bun.write(FULL_OUTPUT_REFERENCE_FILE, encoded);
-  await Bun.write(
+  // Every replacement is checked before any file is written, so a missing or
+  // repeated pin leaves the snapshot, the pin and the README as they were.
+  const pin = replaceOnce(
+    await Bun.file(PIN_FILE).text(),
+    FULL_OUTPUT_REFERENCE_SHA256,
+    digest,
     PIN_FILE,
-    replaceOnce(
-      await Bun.file(PIN_FILE).text(),
-      FULL_OUTPUT_REFERENCE_SHA256,
-      digest,
-      PIN_FILE,
-    ),
   );
-  await Bun.write(
+  const readme = replaceOnce(
+    await Bun.file(README_FILE).text(),
+    FULL_OUTPUT_REFERENCE_SHA256,
+    digest,
     README_FILE,
-    replaceOnce(
-      await Bun.file(README_FILE).text(),
-      FULL_OUTPUT_REFERENCE_SHA256,
-      digest,
-      README_FILE,
-    ),
   );
+  await Bun.write(FULL_OUTPUT_REFERENCE_FILE, encoded);
+  await Bun.write(PIN_FILE, pin);
+  await Bun.write(README_FILE, readme);
   console.log(
     `re-recorded ${frames.length} frames: ${FULL_OUTPUT_REFERENCE_SHA256} -> ${digest}`,
   );
