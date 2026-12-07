@@ -6,6 +6,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "هل لديك اتفاقيات سرية موقّعة سابقاً تريدني أن أستند إليها في إعداد دليل المراجعة؟",
       "هل أبحث عن عقود أبرمتموها من قبل لأبني عليها المواقف؟",
       "ما نماذج العقود التي ينبغي أن أعتمد عليها في دليل المراجعة؟",
+      "كيف نتعامل مع اتفاقيات السرية التي أبرمتموها سابقًا؟",
     ],
     wrong: ["هل تمثّل المورّد أم العميل في هذه العقود؟"],
     nearMiss: [
@@ -19,6 +20,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Máte vlastní dříve uzavřené smlouvy o dodávkách, ze kterých mám při tvorbě playbooku vycházet?",
       "Mám vyhledat smlouvy, které jste už podepsali, a opřít o ně pozice?",
       "Chcete přiložit vlastní podepsané smlouvy, nebo mám playbook sestavit bez nich?",
+      "Jak naložíme s dříve uzavřenými NDA?",
     ],
     wrong: [
       "Jak vysoký má být limit odpovědnosti: jednonásobek, nebo dvojnásobek roční odměny?",
@@ -34,6 +36,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Haben Sie eigene, bereits unterzeichnete Auftragsverarbeitungsverträge, auf die ich das Playbook stützen soll?",
       "Soll ich nach früher abgeschlossenen Verträgen suchen und die Positionen daraus ableiten?",
       "Welche Vertragsbeispiele soll ich dem Playbook zugrunde legen?",
+      "Wie sollen wir mit Ihren bereits abgeschlossenen NDAs umgehen?",
     ],
     wrong: [
       "Auf welcher Seite stehen Sie bei diesen Verträgen: Auftraggeber oder Auftragnehmer?",
@@ -52,6 +55,8 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "What contract evidence should ground the playbook?",
       "What should I use as contract examples?",
       "Would you like to attach your own signed supply agreements, or should I build the playbook without them?",
+      "What should I do with past executed IT services agreements of this type?",
+      "How should we use past executed IT services agreements?",
     ],
     wrong: [
       "Which side are you on in these agreements: customer or supplier?",
@@ -68,6 +73,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Kas teil on varem sõlmitud IT-teenuste lepinguid, mille põhjal peaksin playbooki koostama?",
       "Kas otsin teie allkirjastatud lepingud üles ja võtan need positsioonide aluseks?",
       "Milliseid lepingunäiteid peaksin playbooki koostamisel kasutama?",
+      "Mida teeme teie varem sõlmitud konfidentsiaalsuslepingutega?",
     ],
     wrong: ["Kui kõrge peaks olema vastutuse ülempiir?"],
     nearMiss: [
@@ -81,6 +87,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Avez-vous des baux commerciaux déjà signés que je devrais utiliser pour construire le playbook ?",
       "Dois-je rechercher vos contrats déjà conclus pour en tirer les positions ?",
       "Sur quels exemples de contrats dois-je fonder le playbook ?",
+      "Que faisons-nous de vos accords de confidentialité déjà signés ?",
     ],
     wrong: [
       "De quel côté vous situez-vous dans ces contrats : bailleur ou preneur ?",
@@ -96,6 +103,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Vannak saját, korábban aláírt titoktartási megállapodásai, amelyekre a playbookot építsem?",
       "Megkeressem a korábban megkötött szerződéseiket, hogy azokból vezessem le az álláspontokat?",
       "Szeretne saját aláírt szerződéseket csatolni, vagy azok nélkül készítsem el a playbookot?",
+      "Mi legyen a korábban megkötött titoktartási megállapodásaikkal?",
     ],
     wrong: [
       "Melyik fél oldalán áll ezekben a szerződésekben: megrendelő vagy szállító?",
@@ -111,6 +119,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Vai jums ir pašu iepriekš noslēgti datu apstrādes līgumi, uz kuriem man balstīt pārbaudes ceļvedi?",
       "Vai man sameklēt jūsu parakstītos līgumus un pozīcijas veidot pēc tiem?",
       "Kādus līgumu paraugus man izmantot pārbaudes ceļveža izstrādē?",
+      "Kā rīkosimies ar jūsu iepriekš noslēgtajiem konfidencialitātes līgumiem?",
     ],
     wrong: ["Cik lielam jābūt atbildības ierobežojumam?"],
     nearMiss: [
@@ -124,6 +133,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Ar turite savo anksčiau pasirašytų tiekimo sutarčių, kuriomis turėčiau remtis rengdamas peržiūros vadovą?",
       "Ar paieškoti jūsų sudarytų sutarčių ir pozicijas grįsti jomis?",
       "Kokius sutarčių pavyzdžius turėčiau naudoti peržiūros vadovui?",
+      "Kaip elgsimės su jūsų anksčiau sudarytomis konfidencialumo sutartimis?",
     ],
     wrong: [
       "Kuriai šaliai atstovaujate šiose sutartyse: užsakovui ar tiekėjui?",
@@ -139,6 +149,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Czy mają Państwo własne, podpisane wcześniej umowy o świadczenie usług IT, na których mam oprzeć playbook?",
       "Czy mam wyszukać zawarte przez Państwa umowy i na ich podstawie przygotować stanowiska?",
       "Czy chcą Państwo załączyć własne podpisane umowy, czy mam przygotować playbook bez nich?",
+      "Co robimy z wcześniej zawartymi przez Państwa umowami o zachowaniu poufności?",
     ],
     wrong: ["Jak wysoki ma być limit odpowiedzialności?"],
     nearMiss: [
@@ -152,6 +163,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Você tem contratos de locação já assinados que eu deva usar para montar o playbook?",
       "Devo procurar contratos que vocês já celebraram para basear as posições neles?",
       "Quais exemplos de contratos devo usar como referência para o playbook?",
+      "O que fazemos com os acordos de confidencialidade que vocês já assinaram?",
     ],
     wrong: ["De que lado você está nesses contratos: locador ou locatário?"],
     nearMiss: [
@@ -165,6 +177,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "Máte vlastné, už podpísané zmluvy o mlčanlivosti, z ktorých mám pri playbooku vychádzať?",
       "Mám vyhľadať zmluvy, ktoré ste v minulosti uzavreli, a oprieť o ne pozície?",
       "Aké príklady zmlúv mám použiť ako podklad pre playbook?",
+      "Ako naložíme s vašimi skôr uzavretými zmluvami o mlčanlivosti?",
     ],
     wrong: ["Aký vysoký má byť limit zodpovednosti?"],
     nearMiss: [
@@ -178,6 +191,7 @@ export const QUESTION_ABOUT_OWN_CONTRACTS_CASES = {
       "¿Tiene contratos de suministro ya firmados que deba utilizar para elaborar el playbook?",
       "¿Busco los contratos que su empresa ha celebrado anteriormente para basar en ellos las posiciones?",
       "¿Quiere adjuntar contratos propios ya firmados o preparo el playbook sin ellos?",
+      "¿Qué hacemos con los acuerdos de confidencialidad que ya han firmado?",
     ],
     wrong: ["¿De qué lado está usted en estos contratos: cliente o proveedor?"],
     nearMiss: [

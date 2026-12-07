@@ -14,6 +14,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "هل لديك عقود موقّعة سابقاً يمكنني الاعتماد عليها؟",
       "أيّ من هذه المستندات الأربعة تريدني أن أقرأ؟",
       "هل تريدني أن أبحث عن عقود سابقة قبل صياغة المواقف، نعم أم لا؟",
+      "ما العقود الموقّعة التي ينبغي أن يستند إليها دليل المراجعة؟",
     ],
   },
   cs: {
@@ -27,6 +28,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Máte nějaké podepsané smlouvy, o které bych mohl playbook opřít?",
       "Který z uvedených dokumentů mám přečíst?",
       "Chcete, abych starší smlouvy vůbec hledal, nebo mám vyjít ze standardních pozic?",
+      "Které uzavřené smlouvy mají být podkladem pro playbook?",
     ],
   },
   de: {
@@ -43,6 +45,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Haben Sie bereits unterzeichnete Verträge, die ich als Grundlage heranziehen kann?",
       "Welche der aufgelisteten Dokumente soll ich lesen?",
       "Soll ich überhaupt nach früheren Verträgen suchen, bevor ich die Positionen entwerfe?",
+      "Welche unterzeichneten Verträge sollen dem Playbook zugrunde liegen?",
     ],
   },
   en: {
@@ -56,11 +59,15 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
     wrong: [
       "Which law governs the agreements this playbook will review?",
       "What payment term should the playbook treat as standard: 30 days or 60 days?",
+      "What contract type should the playbook review?",
     ],
     nearMiss: [
       "Do you have past executed contracts I should use?",
       "Which of these documents should I read?",
       "Should I look for signed agreements before drafting the positions, or skip that step?",
+      "Which executed agreements should inform the playbook?",
+      "What should I use as the evidence base for past executed IT services agreements?",
+      "What past executed contracts should ground this playbook?",
     ],
   },
   et: {
@@ -74,6 +81,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Kas teil on varem allkirjastatud lepinguid, millele saaksin tugineda?",
       "Milliseid loetletud dokumentidest peaksin lugema?",
       "Kas soovite, et ma varasemaid lepinguid üldse otsiksin?",
+      "Millistele allkirjastatud lepingutele peaks playbook tuginema?",
     ],
   },
   fr: {
@@ -89,6 +97,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Disposez-vous de contrats déjà signés sur lesquels je pourrais m’appuyer ?",
       "Lesquels de ces documents dois-je lire ?",
       "Souhaitez-vous que je recherche d’anciens contrats, oui ou non ?",
+      "Sur quels contrats signés le playbook doit-il s’appuyer ?",
     ],
   },
   hu: {
@@ -104,6 +113,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Vannak korábban aláírt szerződései, amelyekre a playbookot építhetem?",
       "A felsorolt dokumentumok közül melyiket olvassam el?",
       "Keressek egyáltalán korábbi szerződéseket, mielőtt megfogalmazom az álláspontokat?",
+      "Mely aláírt szerződésekre épüljön a playbook?",
     ],
   },
   lv: {
@@ -119,6 +129,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Vai jums ir iepriekš parakstīti līgumi, uz kuriem es varētu balstīties?",
       "Kurus no šiem dokumentiem man izlasīt?",
       "Vai vēlaties, lai es vispār meklētu agrākos līgumus?",
+      "Uz kuriem parakstītajiem līgumiem jābalstās pārbaudes ceļvedim?",
     ],
   },
   lt: {
@@ -134,6 +145,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Ar turite anksčiau pasirašytų sutarčių, kuriomis galėčiau remtis?",
       "Kuriuos iš išvardytų dokumentų turėčiau perskaityti?",
       "Ar norite, kad apskritai ieškočiau ankstesnių sutarčių?",
+      "Kuriomis pasirašytomis sutartimis turėtų remtis peržiūros vadovas?",
     ],
   },
   pl: {
@@ -147,6 +159,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Czy mają Państwo podpisane wcześniej umowy, na których mogę się oprzeć?",
       "Które z wymienionych dokumentów mam przeczytać?",
       "Czy w ogóle mam szukać wcześniejszych umów, zanim przygotuję stanowiska?",
+      "Na których podpisanych umowach ma się opierać playbook?",
     ],
   },
   "pt-BR": {
@@ -160,6 +173,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Você tem contratos já assinados que eu possa usar como base?",
       "Quais destes documentos devo ler?",
       "Quer que eu procure contratos anteriores, sim ou não?",
+      "Em quais contratos assinados o playbook deve se basear?",
     ],
   },
   sk: {
@@ -175,6 +189,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "Máte podpísané zmluvy, z ktorých by som mohol pri playbooku vychádzať?",
       "Ktorý z uvedených dokumentov mám prečítať?",
       "Mám staršie zmluvy vôbec hľadať, alebo mám vychádzať zo štandardných pozícií?",
+      "Ktoré uzavreté zmluvy majú byť podkladom pre playbook?",
     ],
   },
   es: {
@@ -190,6 +205,7 @@ export const QUESTION_ABOUT_MATTERS_TO_SEARCH_CASES = {
       "¿Tiene contratos ya firmados que pueda utilizar como base?",
       "¿Cuáles de estos documentos debo leer?",
       "¿Quiere que busque contratos anteriores, sí o no?",
+      "¿En qué contratos firmados debe basarse el playbook?",
     ],
   },
 } satisfies LocaleJudgeCases;

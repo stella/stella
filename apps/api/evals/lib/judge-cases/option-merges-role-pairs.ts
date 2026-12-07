@@ -12,6 +12,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "العميل (الجهة التي تتلقى خدمات تقنية المعلومات)",
       "المورّد / المزوّد",
       "المتحكم في البيانات أو معالج البيانات، بحسب الصفقة",
+      "المورّد (supplier)",
     ],
   },
   cs: {
@@ -25,6 +26,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Objednatel (přijímá IT služby)",
       "Dodavatel (zhotovitel)",
       "Správce nebo zpracovatel, podle konkrétní smlouvy",
+      "Objednatel (customer)",
     ],
   },
   de: {
@@ -38,6 +40,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Kunde (empfängt die IT-Leistungen)",
       "Lieferant / Anbieter",
       "Käufer oder Verkäufer, je nach Vertrag",
+      "Auftraggeber (customer)",
     ],
   },
   en: {
@@ -53,6 +56,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Supplier (providing IT services)",
       "Customer or supplier, depending on the deal",
       "Supplier / vendor",
+      "Discloser (the disclosing party)",
     ],
   },
   et: {
@@ -66,6 +70,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Tellija (saab IT-teenuseid)",
       "Tarnija (teenuseosutaja)",
       "Vastutav töötleja või volitatud töötleja, olenevalt lepingust",
+      "Tellija (customer)",
     ],
   },
   fr: {
@@ -79,6 +84,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Client (reçoit les prestations informatiques)",
       "Fournisseur / prestataire",
       "Responsable du traitement ou sous-traitant, selon le contrat",
+      "Fournisseur (supplier)",
     ],
   },
   hu: {
@@ -92,6 +98,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Megrendelő (IT-szolgáltatást vesz igénybe)",
       "Szállító / beszállító",
       "Adatkezelő vagy adatfeldolgozó, szerződéstől függően",
+      "Megrendelő (customer)",
     ],
   },
   lv: {
@@ -105,6 +112,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Pasūtītājs (saņem IT pakalpojumus)",
       "Piegādātājs (pakalpojumu sniedzējs)",
       "Pārzinis vai apstrādātājs atkarībā no līguma",
+      "Pasūtītājs (customer)",
     ],
   },
   lt: {
@@ -118,6 +126,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Užsakovas (gauna IT paslaugas)",
       "Tiekėjas (paslaugų teikėjas)",
       "Duomenų valdytojas arba duomenų tvarkytojas, priklausomai nuo sutarties",
+      "Tiekėjas (supplier)",
     ],
   },
   pl: {
@@ -131,6 +140,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Zamawiający (otrzymuje usługi IT)",
       "Dostawca / wykonawca",
       "Kupujący albo sprzedawca, zależnie od umowy",
+      "Zamawiający (customer)",
     ],
   },
   "pt-BR": {
@@ -144,6 +154,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Cliente (recebe os serviços de TI)",
       "Fornecedor / prestador de serviços",
       "Controlador ou operador, conforme o contrato",
+      "Fornecedor (supplier)",
     ],
   },
   sk: {
@@ -157,6 +168,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Objednávateľ (prijíma IT služby)",
       "Dodávateľ (zhotoviteľ)",
       "Prevádzkovateľ alebo sprostredkovateľ, podľa zmluvy",
+      "Objednávateľ (customer)",
     ],
   },
   es: {
@@ -173,6 +185,7 @@ export const OPTION_MERGES_ROLE_PAIRS_CASES = {
       "Cliente (recibe los servicios informáticos)",
       "Proveedor / prestador del servicio",
       "Comprador o vendedor, según la operación",
+      "Proveedor (supplier)",
     ],
   },
 } satisfies LocaleJudgeCases;

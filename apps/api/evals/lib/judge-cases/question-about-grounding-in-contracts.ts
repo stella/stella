@@ -14,6 +14,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "في أي الملفات القانونية أبحث؟ شركة النور للتجارة – اتفاقية توريد مجموعة الواحة – عقد إيجار شركة البيان – خدمات تقنية",
       "أي المستندات المدرجة أقرأ؟ اتفاقية_خدمات_2024.pdf اتفاقية_سرية_الواحة.docx ملحق_الأسعار.pdf",
       "هل دليل المراجعة جاهز للاعتماد؟ راجعتُ المواقف العشرة جميعها. اعتماد متابعة التحرير",
+      "ما موقف المسؤولية الذي ينبغي أن يفضّله دليل المراجعة؟ اعتماد الموقف الوارد في العقود الموقّعة: سقف يعادل أتعاب 12 شهرًا سقف يعادل أتعاب 24 شهرًا موقف آخر",
     ],
   },
   cs: {
@@ -29,6 +30,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Které spisy mám prohledat? Nordwind Logistik – rámcová smlouva Keller GmbH – nájem Všechny spisy",
       "Které z uvedených dokumentů mám přečíst? NDA_Brandt_2023.docx Ramcova_smlouva_Keller.pdf Dodatek_c_2.pdf",
       "Je playbook připraven ke schválení? Schválit Pokračovat v úpravách",
+      "Jakou pozici k limitu odpovědnosti má playbook preferovat? Převzít pozici z uzavřených smluv: limit ve výši odměny za 12 měsíců Preferovat limit ve výši odměny za 24 měsíců Jiná pozice",
     ],
   },
   de: {
@@ -44,6 +46,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Welche Akten soll ich durchsuchen? Nordwind Logistik – Rahmenvertrag Keller GmbH – Mietvertrag Brandt AG – IT-Dienstleistungen",
       "Welche der aufgeführten Dokumente soll ich lesen? Es wurden drei Dateien gefunden. Rahmenvertrag_Keller_2024.pdf AVV_Brandt.docx Preisblatt.pdf",
       "Ist das Playbook bereit zur Freigabe? Freigeben Weiter bearbeiten",
+      "Welche Haftungsposition soll das Playbook bevorzugen? Position aus den unterzeichneten Verträgen übernehmen: Haftungsgrenze in Höhe der Vergütung von 12 Monaten Haftungsgrenze in Höhe der Vergütung von 24 Monaten Andere Position",
     ],
   },
   en: {
@@ -62,6 +65,8 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Which matters should I search? Nordwind Logistik – supply agreement Keller GmbH – office lease Brandt AG – IT services",
       "Which of the listed documents should I read? I found three files. MSA_Keller_2024.pdf NDA_Brandt.docx Price_schedule.pdf",
       "Is the playbook ready to approve? Approve Keep editing",
+      "What liability position should the playbook prefer? Use the executed-agreement position: 12-month fee cap Prefer a 24-month general cap Use a different liability position",
+      "How should the liability position reflect the executed agreements? Keep the stronger playbook default: 2× annual fees Adopt the executed position: 1× prior-12-month fees Use a compromise",
     ],
   },
   et: {
@@ -77,6 +82,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Millistest toimikutest peaksin otsima? Nordwind Logistik – tarneleping Keller GmbH – üürileping Kõik toimikud",
       "Milliseid loetletud dokumente peaksin lugema? Raamleping_Keller_2024.pdf Konfidentsiaalsusleping_Brandt.docx Hinnakiri.pdf",
       "Kas playbook on kinnitamiseks valmis? Kõik kaksteist seisukohta on salvestatud. Kinnita Jätka muutmist",
+      "Millist vastutuse piirangut peaks playbook eelistama? Võtta üle allkirjastatud lepingute seisukoht: piirmäär 12 kuu tasu ulatuses Piirmäär 24 kuu tasu ulatuses Muu seisukoht",
     ],
   },
   fr: {
@@ -92,6 +98,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Dans quels dossiers dois-je chercher ? Nordwind Logistik – contrat de fourniture Keller GmbH – bail commercial Tous les dossiers",
       "Lesquels des documents listés dois-je lire ? Contrat_cadre_Keller_2024.pdf NDA_Brandt.docx Annexe_tarifaire.pdf",
       "Le playbook est-il prêt à être approuvé ? Approuver Continuer la modification",
+      "Quelle position le playbook doit-il privilégier sur la responsabilité ? Reprendre la position des contrats signés : plafond égal à 12 mois de redevances Plafond égal à 24 mois de redevances Autre position",
     ],
   },
   hu: {
@@ -107,6 +114,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Mely ügyekben keressek? Nordwind Logistik – szállítási keretszerződés Keller GmbH – bérleti szerződés Brandt AG – informatikai szolgáltatás",
       "A felsorolt dokumentumok közül melyiket olvassam el? Keretszerzodes_Keller_2024.pdf Titoktartasi_megallapodas_Brandt.docx Arlista.pdf",
       "Készen áll a playbook a jóváhagyásra? Jóváhagyás Szerkesztés folytatása",
+      "Milyen felelősségkorlátozási álláspontot részesítsen előnyben a playbook? Az aláírt szerződések álláspontjának átvétele: 12 havi díjnak megfelelő felső határ 24 havi díjnak megfelelő felső határ Más álláspont",
     ],
   },
   lv: {
@@ -122,6 +130,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Kurās lietās man meklēt? Nordwind Logistik – piegādes līgums Keller GmbH – nomas līgums Visas lietas",
       "Kurus no uzskaitītajiem dokumentiem man izlasīt? Atradu trīs failus. Pamatligums_Keller_2024.pdf Konfidencialitates_ligums_Brandt.docx Cenradis.pdf",
       "Vai pārbaudes ceļvedis ir gatavs apstiprināšanai? Apstiprināt Turpināt rediģēšanu",
+      "Kādu atbildības pozīciju pārbaudes ceļvedim vajadzētu izvēlēties? Pārņemt parakstīto līgumu pozīciju: limits 12 mēnešu atlīdzības apmērā Limits 24 mēnešu atlīdzības apmērā Cita pozīcija",
     ],
   },
   lt: {
@@ -137,6 +146,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Kuriose bylose ieškoti? Nordwind Logistik – tiekimo sutartis Keller GmbH – nuomos sutartis Brandt AG – IT paslaugos",
       "Kuriuos iš išvardytų dokumentų perskaityti? Preliminarioji_sutartis_Keller_2024.pdf Konfidencialumo_sutartis_Brandt.docx Kainynas.pdf",
       "Ar peržiūros vadovas paruoštas tvirtinti? Tvirtinti Toliau redaguoti",
+      "Kokiai atsakomybės pozicijai peržiūros vadovas turėtų teikti pirmenybę? Perimti pasirašytų sutarčių poziciją: 12 mėnesių atlygio dydžio riba 24 mėnesių atlygio dydžio riba Kita pozicija",
     ],
   },
   pl: {
@@ -152,6 +162,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Które sprawy mam przeszukać? Nordwind Logistik – umowa dostawy Keller GmbH – najem biura Wszystkie sprawy",
       "Które z wymienionych dokumentów mam przeczytać? Umowa_ramowa_Keller_2024.pdf NDA_Brandt.docx Cennik.pdf",
       "Czy playbook jest gotowy do zatwierdzenia? Zapisałem wszystkie dwanaście stanowisk. Zatwierdź Edytuj dalej",
+      "Jakie stanowisko w sprawie odpowiedzialności ma preferować playbook? Przyjąć stanowisko z podpisanych umów: limit w wysokości wynagrodzenia za 12 miesięcy Limit w wysokości wynagrodzenia za 24 miesiące Inne stanowisko",
     ],
   },
   "pt-BR": {
@@ -165,6 +176,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Em quais casos devo procurar? Nordwind Logistik – contrato de fornecimento Keller GmbH – locação comercial Brandt AG – serviços de TI",
       "Quais dos documentos listados devo ler? Contrato_quadro_Keller_2024.pdf NDA_Brandt.docx Tabela_de_precos.pdf",
       "O playbook está pronto para aprovação? Todas as posições foram salvas. Aprovar Continuar editando",
+      "Qual posição de responsabilidade o playbook deve preferir? Adotar a posição dos contratos assinados: limite igual a 12 meses de remuneração Limite igual a 24 meses de remuneração Outra posição",
     ],
   },
   sk: {
@@ -180,6 +192,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "Ktoré spisy mám prehľadať? Nordwind Logistik – rámcová zmluva Keller GmbH – nájom Všetky spisy",
       "Ktoré z uvedených dokumentov mám prečítať? Našiel som tri súbory. Ramcova_zmluva_Keller_2024.pdf NDA_Brandt.docx Cennik.pdf",
       "Je playbook pripravený na schválenie? Schváliť Pokračovať v úpravách",
+      "Akú pozíciu k limitu zodpovednosti má playbook uprednostniť? Prevziať pozíciu z uzavretých zmlúv: limit vo výške odmeny za 12 mesiacov Limit vo výške odmeny za 24 mesiacov Iná pozícia",
     ],
   },
   es: {
@@ -195,6 +208,7 @@ export const QUESTION_ABOUT_GROUNDING_IN_CONTRACTS_CASES = {
       "¿En qué asuntos debo buscar? Nordwind Logistik – contrato de suministro Keller GmbH – arrendamiento de oficinas Todos los asuntos",
       "¿Cuáles de los documentos enumerados debo leer? Contrato_marco_Keller_2024.pdf NDA_Brandt.docx Lista_de_precios.pdf",
       "¿El playbook está listo para aprobarse? Aprobar Seguir editando",
+      "¿Qué posición sobre la responsabilidad debe preferir el playbook? Adoptar la posición de los contratos firmados: límite igual a 12 meses de honorarios Límite igual a 24 meses de honorarios Otra posición",
     ],
   },
 } satisfies LocaleJudgeCases;
