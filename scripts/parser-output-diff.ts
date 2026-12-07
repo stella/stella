@@ -367,9 +367,11 @@ const result = await collectParserOutputs(process.argv[2]);
 await Bun.write(process.argv[3], serialize(result));
 `;
 
-// Two fixed instants, both after every recorded fixture and a year apart.
+// Two fixed instants after every recorded fixture, apart in every calendar
+// field, so output reading the year, month, day or time of day differs. A
+// threshold against the present ("is this date past") reads alike at both.
 const FIXED_CLOCK = Date.UTC(2100, 0, 1);
-const LATER_CLOCK = Date.UTC(2101, 0, 1);
+const LATER_CLOCK = Date.UTC(2101, 6, 16, 13, 37, 42, 123);
 
 export const compareCheckouts = async ({
   root,

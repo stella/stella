@@ -1447,6 +1447,8 @@ type ParserVersionCheck = {
    * new unchanged-output marker. Each is a claim the fixture diff must prove.
    */
   unchangedClaims: string[];
+  /** Record streams whose marker no source that kept its version can prove. */
+  unprovableClaims: string[];
 };
 
 export const checkParserVersions = (
@@ -1459,7 +1461,7 @@ export const readParserVersionCheck = ({
   boundaries = PARSER_OUTPUT_BOUNDARIES,
   packageBoundaries = PARSER_PACKAGE_BOUNDARIES,
 }: CheckParserVersionsOptions): ParserVersionCheck => {
-  const markedFiles = new Set<string>();
+  const claims = unchangedClaimLedger();
   const baseTree = new StaticTree(base, { boundaries, packageBoundaries });
   const headTree = new StaticTree(head, { boundaries, packageBoundaries });
   const before = baseTree.owners();
@@ -1573,6 +1575,8 @@ export const readParserVersionCheck = ({
             : [];
         });
     });
+    // Every marker that waives a change is a claim the fixture diff proves.
+    const claim = (marked: string) => claims.add({ scope, key, label, marked });
     const unexempted = changed.filter((file) => {
       if (scope === "source" && sharedRules.accountsFor(key, file)) {
         return false;
@@ -1584,6 +1588,11 @@ export const readParserVersionCheck = ({
         !head.has(file) &&
         externalizedRoots.some((root) => file.startsWith(root))
       ) {
+        for (const marked of current.parsers) {
+          if (hasNewUnchangedMarker(marked, key)) {
+            claim(marked);
+          }
+        }
         return false;
       }
       const movedDestination =
@@ -1599,11 +1608,11 @@ export const readParserVersionCheck = ({
           return marker !== null && (owner === undefined || owner === key);
         })
       ) {
-        markedFiles.add(movedDestination);
+        claim(movedDestination);
         return false;
       }
       if (hasNewUnchangedMarker(file, key)) {
-        markedFiles.add(file);
+        claim(file);
         return false;
       }
       return true;
@@ -1656,17 +1665,64 @@ export const readParserVersionCheck = ({
       );
     }
   }
-  // A marker on a file speaks for every source reaching it that kept its
-  // version, record streams included, so each such source must prove it.
-  const unchangedClaims = [...after.owners]
-    .filter(
-      ([key, owner]) =>
-        before.owners.get(key)?.version === owner.version &&
-        [...owner.parsers].some((file) => markedFiles.has(file)),
-    )
-    .map(([key]) => key)
-    .toSorted();
-  return { errors, unchangedClaims };
+  return { errors, ...claims.read(before.owners, after.owners) };
+};
+
+type UnchangedClaim = {
+  scope: OwnerComparison["scope"];
+  key: string;
+  label: string;
+  /** The file whose marker waived the change. */
+  marked: string;
+};
+
+type OwnerVersions = ReadonlyMap<string, SourceOwner>;
+
+/** The changes markers waived, and the sources that must prove them. */
+const unchangedClaimLedger = () => {
+  const markedFiles = new Set<string>();
+  const claimedSources = new Set<string>();
+  const recordClaims = new Map<string, string[]>();
+  return {
+    add: ({ scope, key, label, marked }: UnchangedClaim): void => {
+      markedFiles.add(marked);
+      if (scope === "source") {
+        claimedSources.add(key);
+      } else {
+        recordClaims.set(label, [...(recordClaims.get(label) ?? []), marked]);
+      }
+    },
+    read: (before: OwnerVersions, after: OwnerVersions) => {
+      // A marker on a file speaks for every source reaching it that kept its
+      // version, so each such source must prove it, as must a source whose
+      // own marker waived a change.
+      const provers = [...after].filter(
+        ([key, owner]) => before.get(key)?.version === owner.version,
+      );
+      const unchangedClaims = [
+        ...new Set([
+          ...claimedSources,
+          ...provers
+            .filter(([, owner]) =>
+              [...owner.parsers].some((file) => markedFiles.has(file)),
+            )
+            .map(([key]) => key),
+        ]),
+      ].toSorted();
+      // A record stream is proven through the sources whose output carries
+      // it; with none that kept its version, nothing can prove its marker.
+      const unprovableClaims = [...recordClaims]
+        .filter(
+          ([, files]) =>
+            !provers.some(([, owner]) =>
+              files.some((file) => owner.parsers.has(file)),
+            ),
+        )
+        .map(([label]) => label)
+        .toSorted();
+      return { unchangedClaims, unprovableClaims };
+    },
+  };
 };
 
 type GitResult =
@@ -2008,11 +2064,17 @@ const main = async (): Promise<number> => {
   });
   if (Bun.argv.includes(PROVE_UNCHANGED_OUTPUT)) {
     // The guard step reports the guard's own errors; this step proves claims.
-    const failures = await proveUnchangedOutput({
-      base: baseRevision,
-      head,
-      claims: check.unchangedClaims,
-    });
+    const failures = [
+      ...check.unprovableClaims.map(
+        (label) =>
+          `${label}: no source that kept its version carries this record stream, so its marker cannot be proven; bump it instead`,
+      ),
+      ...(await proveUnchangedOutput({
+        base: baseRevision,
+        head,
+        claims: check.unchangedClaims,
+      })),
+    ];
     for (const failure of failures) {
       console.error(`parser-output-proof: ${failure}`);
     }

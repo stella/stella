@@ -172,7 +172,7 @@ export const collectParserOutputs = async (root: string) => {
         fixture: "fixture.txt",
         field: "$.date",
         base: "2100-01-01T00:00:00.000Z",
-        head: "2101-01-01T00:00:00.000Z",
+        head: "2101-07-16T13:37:42.123Z",
       },
     ]);
     await Bun.write(
