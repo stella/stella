@@ -133,6 +133,12 @@ export const agentSkills = p.pgTable(
       .on(table.organizationId, table.userId, table.slug)
       .where(sql`scope = 'private'`),
     p.index("agent_skills_org_scope_idx").on(table.organizationId, table.scope),
+    // The skill's identity within its organization: a row that counts or
+    // references a skill names both, so it cannot point into another
+    // organization. Built by the online phase.
+    p
+      .uniqueIndex("agent_skills_id_org_uidx")
+      .on(table.id, table.organizationId),
     p
       .index("agent_skills_org_enabled_idx")
       .on(table.organizationId, table.enabled),

@@ -50,6 +50,10 @@ export const styleSets = p.pgTable(
   },
   (table) => [
     p.index("style_sets_organization_id_idx").on(table.organizationId),
+    // The style set's identity within its organization: a row that counts or
+    // references a style set names both, so it cannot point into another
+    // organization. Built by the online phase.
+    p.uniqueIndex("style_sets_id_org_uidx").on(table.id, table.organizationId),
     p
       .index("style_sets_organization_id_updated_at_idx")
       .on(table.organizationId, table.updatedAt, table.id),

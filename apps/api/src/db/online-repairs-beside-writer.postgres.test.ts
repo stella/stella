@@ -4,6 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 import { rejectionCause } from "@stll/errors/rejection-cause";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { systemClock } from "@stll/test-kit";
 
 import { buildBetterAuthOAuthResources } from "@/api/mcp/resource-policy-contract";
@@ -17,6 +18,11 @@ import {
 import { CASE_LAW_FILING_YEAR_FUNCTION_SIGNATURE } from "../lib/case-law/coverage-index";
 import { withGatedTestClients } from "../tests/gated-test-database";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
+import {
+  LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS,
+  LIBRARY_USAGE_ORGANIZATION_KEYS,
+} from "./library-usage-org-keys";
+import { DEFAULT_LOCK_RETRY_RUNTIME } from "./lock-retry-ladder";
 import {
   createUngatedTableGateForTests,
   validateConstraint,
@@ -445,6 +451,48 @@ const filingYearReindexSeed = (checkpoint: string): NoRowSeed => ({
     );
   },
 });
+
+/**
+ * One usage count of the fixture item, in the shape the repair replaces: the
+ * single-column reference in place of the one carrying the organization. The
+ * repair installs the new reference and validates it without writing a row.
+ */
+const libraryUsageOrganizationKeySeed = (
+  {
+    foreignKey: { name: constraintName, column },
+    index: { tableName: referencedTable },
+    replaces: legacyConstraintName,
+  }: (typeof LIBRARY_USAGE_ORGANIZATION_KEYS)[number],
+  itemKind: "skill" | "style_set",
+  writeItem: (client: SQL) => Promise<void>,
+): NoRowSeed => ({
+  kind: "no-row-work",
+  tables: ["library_usage_items"],
+  snapshot: async (client) =>
+    await snapshotRows(client, ["library_usage_items"]),
+  seed: async (client) => {
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+    await writeItem(client);
+    await exec(client, [
+      `INSERT INTO library_usage_items (organization_id, item_kind, item_id, ${column}) VALUES ('org', '${itemKind}', '${ID}', '${ID}')`,
+      `ALTER TABLE public.library_usage_items DROP CONSTRAINT ${constraintName}`,
+      `ALTER TABLE public.library_usage_items ADD CONSTRAINT ${legacyConstraintName} FOREIGN KEY (${column}) REFERENCES public.${referencedTable} (id) ON DELETE CASCADE`,
+    ]);
+  },
+});
+
+const [SKILL_ORGANIZATION_KEY, STYLE_SET_ORGANIZATION_KEY] =
+  LIBRARY_USAGE_ORGANIZATION_KEYS;
+
+/** The statement `recordLibraryUses` runs for one skill use, without its
+ *  events insert (that table is not part of this key). */
+const COUNT_SKILL_USE = `INSERT INTO library_usage_items (organization_id, item_kind, item_id, skill_id, template_id, playbook_id, style_set_id, refresh_due_at)
+  SELECT 'org', resolved.item_kind, resolved.item_id, resolved.skill_id, resolved.template_id, resolved.playbook_id, resolved.style_set_id, now()
+  FROM (SELECT 'skill'::text AS item_kind, parent.id AS item_id, parent.id AS skill_id, NULL::uuid AS template_id, NULL::uuid AS playbook_id, NULL::uuid AS style_set_id
+    FROM agent_skills parent WHERE parent.id = ANY(ARRAY['${ID}']::uuid[]) AND parent.organization_id = 'org') AS resolved
+  ON CONFLICT (organization_id, item_kind, item_id) DO UPDATE
+    SET refresh_due_at = LEAST(COALESCE(library_usage_items.refresh_due_at, excluded.refresh_due_at), excluded.refresh_due_at)
+  RETURNING item_id`;
 
 const FILING_YEAR_REINDEX_SEEDS = Object.fromEntries(
   FUNCTION_DEPENDENT_INDEX_REINDEXES.filter(
@@ -993,6 +1041,25 @@ const SEEDS = {
           `INSERT INTO "session" (id, token, user_id, expires_at, updated_at) VALUES ('session', 'session-token', 'user', now() + interval '1 day', now())`,
         ]);
       },
+    },
+  ),
+  library_usage_items_skill_fk: libraryUsageOrganizationKeySeed(
+    SKILL_ORGANIZATION_KEY,
+    "skill",
+    async (client) =>
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body) VALUES ('${ID}', 'org', 'user', 'private', 'authored', 'fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture')`,
+        );
+      }),
+  ),
+  library_usage_items_style_set_fk: libraryUsageOrganizationKeySeed(
+    STYLE_SET_ORGANIZATION_KEY,
+    "style_set",
+    async (client) => {
+      await client.unsafe(
+        `INSERT INTO style_sets (id, organization_id, name, file_name, s3_key, size_bytes, created_by) VALUES ('${ID}', 'org', 'Style', 'style.docx', 'org/style', 16, 'user')`,
+      );
     },
   ),
   "client-invoice-tenant-key": {
@@ -2017,6 +2084,107 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
     test(`${repair.name} keeps its writer moving`, async () =>
       await exercise(repair));
   }
+
+  test("the library usage key installation locks in a count writer's order and never deadlocks with it", async () => {
+    const [repair] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+    if (repair === undefined) {
+      throw new TypeError("The skill reference repair is registered");
+    }
+    await withScratch("library_key_lock_order", async ({ openClient }) => {
+      const owner = openClient().sql;
+      await SEEDS.library_usage_items_skill_fk.seed(owner);
+      const writer = await openClient().sql.reserve();
+      const laterWriter = await openClient().sql.reserve();
+      const repairSession = await openClient().sql.reserve();
+      const pidOf = async (session: typeof writer) =>
+        (await session<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`).at(0)
+          ?.pid ?? 0;
+      const waiting = async (pid: number) =>
+        (
+          await owner<
+            { waiting: boolean }[]
+          >`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = ${pid} AND NOT granted) AS waiting`
+        ).at(0)?.waiting === true;
+      try {
+        const repairPid = await pidOf(repairSession);
+        const laterWriterPid = await pidOf(laterWriter);
+        // The use's writer in record.ts: one INSERT ... SELECT that locks the
+        // counts, its target, before the skill it reads.
+        await writer`BEGIN`;
+        await writer`SET LOCAL lock_timeout = '2s'`;
+        expect(await writer.unsafe(COUNT_SKILL_USE)).toEqual([{ item_id: ID }]);
+        const connection = adapter(repairSession);
+        const installing = Result.tryPromise({
+          try: async () =>
+            await repair.repair(
+              connection,
+              // One long lock request, so the wait is observable.
+              createUngatedTableGateForTests(connection, {
+                config: {
+                  lockTimeoutsMs: [DEADLINE_MS],
+                  pauseBaseMs: 1,
+                  pauseCapMs: 1,
+                  // The ladder starts no request its budget cannot hold.
+                  budgetMs: 2 * DEADLINE_MS,
+                },
+                runtime: DEFAULT_LOCK_RETRY_RUNTIME,
+              }),
+            ),
+          catch: (cause: unknown) => cause,
+        });
+        await waitForExternalState({
+          description: "the installation waits for a table lock",
+          intervalMs: 5,
+          read: async () => await waiting(repairPid),
+        });
+        // It waits on the counts, as the writer locked them first, and holds
+        // nothing on the skills.
+        const locks = await owner<
+          { relation: string; mode: string; granted: boolean }[]
+        >`SELECT c.relname AS relation, l.mode, l.granted FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE l.pid = ${repairPid} AND c.relname IN ('agent_skills', 'library_usage_items') ORDER BY c.relname, l.mode`;
+        expect([...locks]).toEqual([
+          {
+            relation: "library_usage_items",
+            mode: "AccessExclusiveLock",
+            granted: false,
+          },
+        ]);
+        // A later use queues behind the installation on the counts before it
+        // takes anything on the skills. Taken parent first, the installation
+        // would wait here for this writer's counts while it waits for the
+        // skills: a deadlock.
+        const laterUse = Result.tryPromise({
+          try: async () => {
+            await laterWriter`SET lock_timeout = '10s'`;
+            return await laterWriter.unsafe<{ item_id: string }[]>(
+              COUNT_SKILL_USE,
+            );
+          },
+          catch: (cause: unknown) => cause,
+        });
+        await waitForExternalState({
+          description: "the later use queues behind the installation",
+          intervalMs: 5,
+          read: async () => await waiting(laterWriterPid),
+        });
+        // The writer's next use in its transaction holds what it needs.
+        expect(await writer.unsafe(COUNT_SKILL_USE)).toEqual([{ item_id: ID }]);
+        await writer`COMMIT`;
+        const installed = await installing;
+        expect(installed.isOk() && installed.value).toEqual({
+          type: "complete",
+        });
+        const later = await laterUse;
+        expect(later.isOk() && [...later.value]).toEqual([{ item_id: ID }]);
+        expect((await repair.readCompletion(connection)).type).toBe("complete");
+      } finally {
+        await writer`ROLLBACK`;
+        await writer.release();
+        await laterWriter.release();
+        await repairSession.release();
+      }
+    });
+  });
 
   test("the writer-gap judge rejects a repair holding its row for 2.5 s", async () => {
     await withScratch("self_test", async ({ openClient }) => {
