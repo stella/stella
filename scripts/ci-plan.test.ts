@@ -7812,6 +7812,40 @@ test("nightly full tests use the shared full-depth shard plan and selection ente
   );
 });
 
+test("nightly full tests check out the history the pull request shards do", () => {
+  const checkoutOf = (job: unknown) => {
+    const { steps } = v.parse(
+      v.object({
+        steps: v.array(
+          v.looseObject({
+            uses: v.optional(v.string()),
+            with: v.optional(v.record(v.string(), v.unknown())),
+          }),
+        ),
+      }),
+      job,
+    );
+    const checkouts = steps.filter((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(checkouts).toHaveLength(1);
+    // The pull request shards pin a ref only for their own reruns.
+    const { ref: _ref, ...options } = checkouts[0]?.with ?? {};
+    return options;
+  };
+  const nightly = workflowJobs(
+    readFileSync(
+      new URL("../.github/workflows/nightly-test.yml", import.meta.url),
+      "utf-8",
+    ),
+  );
+  // Tests that compare a change with its base read the commits before HEAD;
+  // a shallower nightly checkout fails them there and nowhere else.
+  expect(checkoutOf(nightly["full-test"])).toEqual(
+    checkoutOf(ciJobs["ci-tests"]),
+  );
+});
+
 test("the nightly shard census rejects a planted missing web suite", () => {
   const nightly = readFileSync(
     new URL("../.github/workflows/nightly-test.yml", import.meta.url),
