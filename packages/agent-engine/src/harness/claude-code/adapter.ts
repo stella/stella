@@ -319,7 +319,8 @@ const approvalModes = (
 /**
  * The turn's `--settings`, which load even with an empty `--setting-sources`:
  * the sandbox in full auto and the rules for its skill folders. They stay on
- * the command line: the pinned release reads no settings from `initialize`.
+ * the command line: the CLI reads settings from `initialize` only behind an
+ * internal launch flag, and applies them exactly as `--settings`.
  */
 const settingsArgs = (
   options: ClaudeCodeHarnessAdapterOptions,

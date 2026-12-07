@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import path from "node:path";
-import type { Temporal } from "temporal-polyfill/full";
+import { Temporal } from "temporal-polyfill/full";
 import * as v from "valibot";
 
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
@@ -40,7 +40,11 @@ import {
   settlesWithin,
 } from "../turn-lifecycle";
 import type { ClaudeCliClient, ClaudeCliHandlers } from "./cli-client";
-import { blockingReset, classifyResultFailure } from "./errors";
+import {
+  blockingReset,
+  classifyResultFailure,
+  signInEndingNotice,
+} from "./errors";
 import {
   approvalKindForTool,
   ASK_USER_QUESTION_TOOL,
@@ -537,6 +541,8 @@ export class ClaudeCodeTurnSession {
   private unsupportedItems = 0;
   /** The member's skills were reported as not loaded. */
   private skillsUnavailable = false;
+  /** The sign-in's end was told this turn; it is said once. */
+  private signInEndingTold = false;
 
   private readonly lifecycle: HarnessTurnLifecycle<ClaudeCliClient>;
   private readonly stellaServer: string;
@@ -1353,6 +1359,7 @@ export class ClaudeCodeTurnSession {
     if (parsed === null) {
       return;
     }
+    this.signInEnding(parsed);
     // A cycle the CLI ran on its own between the turn's steps, such as the
     // answer to a background task's notification: the turn goes on.
     if (isAutonomousResult(parsed, this.written)) {
@@ -1414,6 +1421,20 @@ export class ClaudeCodeTurnSession {
         rejectedResets: this.rejectedResets,
       }),
     });
+  }
+
+  /** Tells the member, once a turn, that the CLI's sign-in ends soon. */
+  private signInEnding({
+    credential_expires_at: expiresAt,
+  }: ClaudeResultMessage) {
+    if (expiresAt === undefined || this.signInEndingTold) {
+      return;
+    }
+    const notice = signInEndingNotice(expiresAt, Temporal.Now.instant());
+    if (notice !== null) {
+      this.signInEndingTold = true;
+      this.emit({ type: "notice", notice });
+    }
   }
 
   private controlRequest(

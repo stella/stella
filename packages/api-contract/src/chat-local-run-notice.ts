@@ -22,6 +22,9 @@ import * as v from "valibot";
  * - `capability_unavailable`: something the turn was offered could not be
  *   started for it (the browser's server, the member's skills), so the agent
  *   works without it.
+ * - `sign_in_ending`: the harness's sign-in on the computer ends soon, at
+ *   some instant from `from` to `until`; the member signs in again before
+ *   then.
  *
  * A later kind is added to this union, and every reader then has to decide
  * how it reads.
@@ -31,6 +34,7 @@ export const CHAT_LOCAL_RUN_NOTICE_KINDS = [
   "config_warning",
   "agent_notice",
   "capability_unavailable",
+  "sign_in_ending",
 ] as const;
 export type ChatLocalRunNoticeKind =
   (typeof CHAT_LOCAL_RUN_NOTICE_KINDS)[number];
@@ -56,6 +60,9 @@ const attemptSchema = v.nullable(
   v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(1000)),
 );
 
+/** An instant the harness reported, as ISO 8601. */
+const instantSchema = v.pipe(v.string(), v.maxLength(32), v.isoTimestamp());
+
 export const chatLocalRunNoticeSchema = v.variant("kind", [
   v.strictObject({
     kind: v.literal("retrying"),
@@ -69,6 +76,11 @@ export const chatLocalRunNoticeSchema = v.variant("kind", [
     kind: v.literal("capability_unavailable"),
     capability: v.picklist(CHAT_LOCAL_RUN_NOTICE_CAPABILITIES),
   }),
+  v.strictObject({
+    kind: v.literal("sign_in_ending"),
+    from: instantSchema,
+    until: instantSchema,
+  }),
 ]);
 export type ChatLocalRunNotice = v.InferOutput<typeof chatLocalRunNoticeSchema>;
 
@@ -81,14 +93,15 @@ export const DESKTOP_RUNNER_NOTICE_EVENT = "desktop-runner.notice";
 
 /**
  * Which notices are the same condition: one line per key. A retry collapses
- * into one line that updates; a config warning, an agent's notice or a
- * missing capability is said once per run.
+ * into one line that updates; a config warning, an agent's notice, a
+ * missing capability or a sign-in that ends soon is said once per run.
  */
 export const chatLocalRunNoticeKey = (notice: ChatLocalRunNotice): string => {
   switch (notice.kind) {
     case "retrying":
     case "config_warning":
     case "agent_notice":
+    case "sign_in_ending":
       return notice.kind;
     case "capability_unavailable":
       return `${notice.kind}:${notice.capability}`;

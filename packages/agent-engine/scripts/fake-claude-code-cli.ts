@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { claudeArgValue, hasClaudeFlag } from "../src/harness/claude-code/argv";
 import { CLAUDE_STEER_PRIORITY } from "../src/harness/claude-code/protocol";
+import { bundledRecommendedVersion } from "../src/harness/recommended-release";
 import { browseAsAgent, claudeMcpEndpoints } from "./fake-browser";
 import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
 import {
@@ -85,7 +86,8 @@ type FakeScenario =
   /** One script for the first launch in the log, another for later ones. */
   | { firstLaunch: readonly FakeStep[]; laterLaunch: readonly FakeStep[] };
 
-export const FAKE_CLAUDE_VERSION = "2.1.309";
+/** The release the desktop installs, as the CLI reports it. */
+export const FAKE_CLAUDE_VERSION = bundledRecommendedVersion("claude-code");
 /** The server name the holder registers the browser tools under. */
 const FAKE_BROWSER_SERVER = "stella_browser";
 export const FAKE_RESUMED_SESSION_ID = "4f1d2c3b-5a6e-4b7c-8d9e-0f1a2b3c4d5e";
