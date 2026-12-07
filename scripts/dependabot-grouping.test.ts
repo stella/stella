@@ -551,4 +551,36 @@ describe("Dependabot dependency groups", () => {
       );
     }
   });
+
+  test("leaves prod-mirrored image majors to the infrastructure change", async () => {
+    const dependabot: unknown = Bun.YAML.parse(
+      await Bun.file(`${repositoryRoot}.github/dependabot.yml`).text(),
+    );
+    if (!isRecord(dependabot) || !Array.isArray(dependabot["updates"])) {
+      throw new TypeError("Dependabot config must contain an updates array");
+    }
+    const expected = {
+      docker: ["postgres"],
+      "docker-compose": ["postgres", "gotenberg/gotenberg"],
+    } as const;
+    for (const [ecosystem, names] of Object.entries(expected)) {
+      const update = dependabot["updates"].find(
+        (entry) => isRecord(entry) && entry["package-ecosystem"] === ecosystem,
+      );
+      if (!isRecord(update) || !Array.isArray(update["ignore"])) {
+        throw new TypeError(
+          `Dependabot ${ecosystem} config needs ignore rules`,
+        );
+      }
+      const majorIgnored = update["ignore"].flatMap((rule) =>
+        isRecord(rule) &&
+        typeof rule["dependency-name"] === "string" &&
+        Array.isArray(rule["update-types"]) &&
+        rule["update-types"].includes("version-update:semver-major")
+          ? [rule["dependency-name"]]
+          : [],
+      );
+      expect(majorIgnored).toEqual(expect.arrayContaining([...names]));
+    }
+  });
 });

@@ -19,6 +19,7 @@ import {
   DESKTOP_RUNNER_OUTPUT_EVENT,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   DESKTOP_RUNNER_RUN_OUTCOMES,
+  DESKTOP_RUNNER_SESSION_LOSS_REASONS,
 } from "@stll/api-contract/desktop-runner";
 import { hmacSha256Hex } from "@stll/sha256/node";
 
@@ -1170,6 +1171,7 @@ const SIDECAR_HOST_FIELDS: Readonly<
       type: vocabulary(Object.values(SIDECAR_RUN_SESSION)),
       sessionId: IDENTIFIER,
       boundary: IDENTIFIER,
+      reason: vocabulary(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
     }),
     ...SIDECAR_LAUNCH,
     model: OPAQUE,
@@ -1316,6 +1318,7 @@ const SIDECAR_FIELDS: Readonly<Record<SidecarMessage["type"], Fields>> = {
     outcome: vocabulary(DESKTOP_RUNNER_RUN_OUTCOMES),
     harnessSessionId: IDENTIFIER,
     harnessBoundary: IDENTIFIER,
+    harnessSessionLost: vocabulary(DESKTOP_RUNNER_SESSION_LOSS_REASONS),
   },
   "folder.restored": {
     requestId: IDENTIFIER,

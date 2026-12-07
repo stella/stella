@@ -77,13 +77,23 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
     );
   }
   const headline = caseLawFreshnessHeadline(status);
-  const freshness =
+  const freshness = (() => {
+    if (headline.type === "unsynced") {
+      return t(headline.key);
+    }
+    // The newest sync is when the country's case law last changed; the
+    // sources still behind it are counted beside it, never averaged into it.
+    const time = elapsed(headline.latestSourceSyncAt);
+    return headline.sourcesBehind === 0
+      ? t("caseLaw.freshness.updated", { time })
+      : t("caseLaw.freshness.updatedSourcesBehind", {
+          time,
+          count: headline.sourcesBehind,
+        });
+  })();
+  const latestSyncDate =
     headline.type === "synced"
-      ? t("caseLaw.freshness.updated", { time: elapsed(headline.syncedAt) })
-      : t(headline.key);
-  const syncedAtDate =
-    headline.type === "synced"
-      ? parseDeterministicDate(headline.syncedAt)
+      ? parseDeterministicDate(headline.latestSourceSyncAt)
       : null;
   const countryName = caseLawCountryName(format, country);
   const sources = caseLawSourcesBehind(status.sources);
@@ -134,10 +144,13 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
           </DetailsItem>
           {headline.type === "synced" && (
             <DetailsItem label={t("common.lastUpdated")}>
-              {elapsed(headline.syncedAt)}
-              {syncedAtDate !== null && (
+              {elapsed(headline.latestSourceSyncAt)}
+              {latestSyncDate !== null && (
                 <span className="text-muted-foreground block">
-                  {format.dateTime(syncedAtDate, FULL_DATE_MEDIUM_TIME_FORMAT)}
+                  {format.dateTime(
+                    latestSyncDate,
+                    FULL_DATE_MEDIUM_TIME_FORMAT,
+                  )}
                 </span>
               )}
             </DetailsItem>

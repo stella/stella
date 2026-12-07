@@ -202,7 +202,8 @@
       "not_newest",
       "folder_busy",
       "failed"
-    ]
+    ],
+    "sessionLossReasons": ["session_not_saved"]
   },
   "valid": {
     "desktop": [
@@ -536,7 +537,8 @@
         "seq": 20,
         "outcome": "completed",
         "harnessSessionId": "session-1",
-        "harnessBoundary": "019a5e1c-7f3d-7c2a-9b4e-2f6d8a1c3e5b"
+        "harnessBoundary": "019a5e1c-7f3d-7c2a-9b4e-2f6d8a1c3e5b",
+        "harnessSessionLost": null
       },
       {
         "type": "run.finished",
@@ -544,7 +546,8 @@
         "seq": 21,
         "outcome": "interrupted",
         "harnessSessionId": null,
-        "harnessBoundary": null
+        "harnessBoundary": null,
+        "harnessSessionLost": null
       },
       {
         "type": "run.finished",
@@ -552,7 +555,8 @@
         "seq": 22,
         "outcome": "cancelled",
         "harnessSessionId": "session-1",
-        "harnessBoundary": null
+        "harnessBoundary": null,
+        "harnessSessionLost": null
       },
       {
         "type": "run.finished",
@@ -560,7 +564,8 @@
         "seq": 23,
         "outcome": "failed",
         "harnessSessionId": null,
-        "harnessBoundary": null
+        "harnessBoundary": null,
+        "harnessSessionLost": null
       },
       {
         "type": "run.finished",
@@ -568,7 +573,8 @@
         "seq": 24,
         "outcome": "limit_reached",
         "harnessSessionId": "session-1",
-        "harnessBoundary": null
+        "harnessBoundary": null,
+        "harnessSessionLost": null
       },
       {
         "type": "run.finished",
@@ -576,7 +582,17 @@
         "seq": 25,
         "outcome": "needs_login",
         "harnessSessionId": null,
-        "harnessBoundary": null
+        "harnessBoundary": null,
+        "harnessSessionLost": null
+      },
+      {
+        "type": "run.finished",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
+        "seq": 26,
+        "outcome": "completed",
+        "harnessSessionId": null,
+        "harnessBoundary": null,
+        "harnessSessionLost": "session_not_saved"
       },
       {
         "type": "folder.restored",
@@ -660,6 +676,7 @@
         "reasoningEffort": "xhigh",
         "harnessSessionId": null,
         "harnessForkBoundary": null,
+        "harnessSessionLost": null,
         "instructions": "Use the stella MCP server for workspace actions.",
         "messages": [
           {
@@ -711,6 +728,7 @@
         "reasoningEffort": null,
         "harnessSessionId": "session-1",
         "harnessForkBoundary": "019a5e1c-7f3d-7c2a-9b4e-2f6d8a1c3e5b",
+        "harnessSessionLost": null,
         "instructions": "Use the stella MCP server for workspace actions.",
         "messages": [
           {
@@ -727,6 +745,63 @@
           "network": "open",
           "fs": "workspace",
           "approvals": "plan"
+        },
+        "mcp": {
+          "serverName": "stella",
+          "url": "https://api.example.test/mcp",
+          "token": "run-token-1",
+          "expiresAt": "2026-10-28T09:15:00.000Z"
+        }
+      },
+      {
+        "type": "run.start",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
+        "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+        "linkedFolderId": null,
+        "attachments": [
+          {
+            "path": "attachments/0192f3a0-6b1c-7d2e-8f30-0000000000f1/smlouva o dílo.pdf",
+            "url": "https://files.example.test/signed"
+          }
+        ],
+        "harness": "codex",
+        "harnessVersion": "0.48.0",
+        "model": "model-large",
+        "reasoningEffort": "xhigh",
+        "harnessSessionId": null,
+        "harnessForkBoundary": null,
+        "harnessSessionLost": "session_not_saved",
+        "instructions": "Use the stella MCP server for workspace actions.",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Summarise the lease."
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "toolCalls": [
+              {
+                "id": "call-1",
+                "type": "function",
+                "function": {
+                  "name": "read_document",
+                  "arguments": "{}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "Lease text",
+            "toolCallId": "call-1"
+          }
+        ],
+        "policy": {
+          "network": "open",
+          "fs": "workspace",
+          "approvals": "ask",
+          "browserSiteGrants": ["https://example.com"]
         },
         "mcp": {
           "serverName": "stella",
@@ -1102,6 +1177,7 @@
         "reasoningEffort": null,
         "harnessSessionId": null,
         "harnessForkBoundary": null,
+        "harnessSessionLost": null,
         "instructions": "Use the stella MCP server for workspace actions.",
         "messages": [
           {
@@ -2168,6 +2244,66 @@
             "expiresAt": "2026-10-28T09:15:00.000Z"
           },
           "kind": "batch"
+        }
+      },
+      {
+        "name": "unknown session loss reason",
+        "message": {
+          "type": "run.start",
+          "runId": "0192f3a0-6b1c-7d2e-8f30-000000000001",
+          "folderId": "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+          "linkedFolderId": null,
+          "attachments": [
+            {
+              "path": "attachments/0192f3a0-6b1c-7d2e-8f30-0000000000f1/smlouva o dílo.pdf",
+              "url": "https://files.example.test/signed"
+            }
+          ],
+          "harness": "codex",
+          "harnessVersion": "0.48.0",
+          "model": "model-large",
+          "reasoningEffort": "xhigh",
+          "harnessSessionId": null,
+          "harnessForkBoundary": null,
+          "harnessSessionLost": "disk_full",
+          "instructions": "Use the stella MCP server for workspace actions.",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Summarise the lease."
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "toolCalls": [
+                {
+                  "id": "call-1",
+                  "type": "function",
+                  "function": {
+                    "name": "read_document",
+                    "arguments": "{}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "content": "Lease text",
+              "toolCallId": "call-1"
+            }
+          ],
+          "policy": {
+            "network": "open",
+            "fs": "workspace",
+            "approvals": "ask",
+            "browserSiteGrants": ["https://example.com"]
+          },
+          "mcp": {
+            "serverName": "stella",
+            "url": "https://api.example.test/mcp",
+            "token": "run-token-1",
+            "expiresAt": "2026-10-28T09:15:00.000Z"
+          }
         }
       }
     ]

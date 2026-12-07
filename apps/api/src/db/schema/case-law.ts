@@ -77,6 +77,7 @@ import {
   CITATION_RESOLUTION_SCOPES,
   CITATION_RESOLUTION_STATUS,
   CITATION_RESOLUTION_STATUSES,
+  CITATION_RULE_REQUIRES_RESOLVED,
   citationReopenableByKeySql,
   effectiveCitationIdentifierTypeSql,
   effectiveCitationIdentifierValueSql,
@@ -3531,6 +3532,12 @@ export const caseLawCitations = p.pgTable(
         CITATION_RESOLUTION_STATUS_SQL_VALUES,
         sql.raw(","),
       )})`,
+    ),
+    // Installed NOT VALID by the online phase once stray rules are cleared,
+    // then validated (`citation-rule-state-repair.ts`).
+    p.check(
+      CITATION_RULE_REQUIRES_RESOLVED.constraintName,
+      sql.raw(CITATION_RULE_REQUIRES_RESOLVED.expression),
     ),
     p.check(
       "citations_resolution_rule_id_values",

@@ -205,7 +205,8 @@
       "snapshot": "Judikatúra z jednorazového snímku",
       "sourcesBehind": "Neaktuálne zdroje",
       "unknown": "Čas aktualizácie judikatúry nie je známy",
-      "updated": "Judikatúra aktualizovaná {time}"
+      "updated": "Judikatúra aktualizovaná {time}",
+      "updatedSourcesBehind": "Judikatúra aktualizovaná {time} · {count, plural, one {# neaktuálny zdroj} few {# neaktuálne zdroje} many {# neaktuálneho zdroja} other {# neaktuálnych zdrojov}}"
     },
     "languages": {
       "count": "{count, plural, one {# jazyk} few {# jazyky} other {# jazykov} many {# jazyka}}",

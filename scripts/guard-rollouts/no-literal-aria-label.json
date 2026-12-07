@@ -1,8 +1,7 @@
 {
   "id": "no-literal-aria-label",
   "rules": ["no-literal-aria-label/no-literal-aria-label"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-13T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",
