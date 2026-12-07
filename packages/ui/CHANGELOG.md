@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.107.0
+
+### Minor Changes
+
+- [#10286](https://github.com/stella/stella/pull/10286) [`aa1174e`](https://github.com/stella/stella/commit/aa1174eddee2142ca82d0386fff4b56204b84a76) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Dialogs, alert dialogs, sheets, toasts, popovers, tooltips and preview cards only scale or slide in and out when the reader has not asked for reduced motion; with `prefers-reduced-motion: reduce` they fade. A swiped toast still follows the gesture. The new `@stll/ui/overlay-motion` entry exports `OVERLAY_MOTION_CLASS_NAMES`, the one source of overlay enter and exit motion classes.
+
 ## 0.106.0
 
 ### Minor Changes
