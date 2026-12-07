@@ -95,6 +95,10 @@ const LIBRARY_CHANNEL_USERS = {
   "collab-reply": usesHocuspocusRedis,
 } as const satisfies Record<LibraryChannel, (code: string) => boolean>;
 
+// Keeps the element type, so registry entries stay registry entries.
+const sortedSet = <Value extends string>(values: Iterable<Value>): Value[] =>
+  [...new Set(values)].toSorted(compareCodeUnit);
+
 const escape = (text: string) =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 // A string literal as the transpiler prints it, and as a pattern.
@@ -107,7 +111,89 @@ const scopeConstants = (scope: string): string[] =>
     .filter(([, value]) => value === scope)
     .map(([name]) => name);
 
-const queueFactoryCall = /\b(?:createLazyBullMqQueue|new Queue)\(/u;
+const queueFactoryCall = /\b(createLazyBullMqQueue|new Queue)\(/gu;
+
+const QUOTES = new Set(['"', "'", "`"]);
+
+/** The source between a call's parentheses; `start` follows its `(`. */
+const callArguments = (code: string, start: number): string => {
+  let depth = 1;
+  let quote: string | undefined;
+  let escaped = false;
+  for (let index = start; index < code.length; index += 1) {
+    const char = code.charAt(index);
+    if (quote !== undefined) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (QUOTES.has(char)) {
+      quote = char;
+    } else if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return code.slice(start, index);
+      }
+    }
+  }
+  return panic(`Unbalanced call arguments at ${start}`);
+};
+
+/**
+ * The expression a factory call names its queue with: the `name` option of
+ * `createLazyBullMqQueue`, the first argument of `new Queue`.
+ */
+const queueNameExpression = (factory: string, args: string): string => {
+  if (factory === "new Queue") {
+    return /^\s*([^,]+?)\s*(?:,|$)/u.exec(args)?.[1] ?? "";
+  }
+  const option = /[{,]\s*name\b(?:\s*:\s*([^,}]+?))?\s*[,}]/u.exec(args);
+  // A shorthand `name` property passes the variable `name`.
+  return option === null ? "" : (option[1] ?? "name");
+};
+
+/** A registered queue an expression spells, directly or by a module const. */
+const literalQueue = (code: string, expression: string) => {
+  const literal =
+    /^"([^"]+)"$/u.exec(expression)?.[1] ??
+    (/^[A-Za-z_$][\w$]*$/u.test(expression)
+      ? new RegExp(
+          String.raw`\b(?:const|let|var)\s+${escape(expression)}\s*=\s*"([^"]+)"`,
+          "u",
+        ).exec(code)?.[1]
+      : undefined);
+  return literal !== undefined && Object.hasOwn(BULLMQ_QUEUE_HOSTS, literal)
+    ? literal
+    : undefined;
+};
+
+/**
+ * The queues a module's factory calls name, call by call: a call whose name
+ * is not a registered literal makes the module dynamic, whatever its other
+ * calls name.
+ */
+const queueFactoryUse = (code: string) => {
+  const calls = [...code.matchAll(queueFactoryCall)].map((match) =>
+    literalQueue(
+      code,
+      queueNameExpression(
+        match[1] ?? "",
+        callArguments(code, match.index + match[0].length),
+      ),
+    ),
+  );
+  return {
+    named: sortedSet(calls.filter((queue) => queue !== undefined)),
+    dynamic: calls.includes(undefined),
+  };
+};
 const keyBuilderCall = /\b(?:coordinationKey|unboundedCoordinationKey)\(/u;
 const workerHostCall = /\bcreateBullMqWorkerHost\(\s*"([^"]+)"/gu;
 
@@ -163,15 +249,9 @@ const moduleUse = (file: string): ModuleUse => {
       entries.add(`channel:${id}`);
     }
   }
-  let dynamicQueue = false;
-  if (queueFactoryCall.test(code)) {
-    const named = Object.keys(BULLMQ_QUEUE_HOSTS).filter((queue) =>
-      code.includes(quoted(queue)),
-    );
-    for (const queue of named) {
-      entries.add(`queue:${queue}`);
-    }
-    dynamicQueue = named.length === 0;
+  const queues = queueFactoryUse(code);
+  for (const queue of queues.named) {
+    entries.add(`queue:${queue}`);
   }
   for (const [, host] of code.matchAll(workerHostCall)) {
     for (const [queue, queueHost] of Object.entries(BULLMQ_QUEUE_HOSTS)) {
@@ -180,7 +260,7 @@ const moduleUse = (file: string): ModuleUse => {
       }
     }
   }
-  return { entries, dynamicQueue };
+  return { entries, dynamicQueue: queues.dynamic };
 };
 
 const grants: readonly ValkeyAclGrant[] = [
@@ -197,10 +277,6 @@ const grantedEntries = (identity: ValkeyIdentity) =>
         .map(({ entry }) => entry),
     ),
   ].toSorted(compareCodeUnit);
-
-// Keeps the element type, so registry entries stay registry entries.
-const sortedSet = <Value extends string>(values: Iterable<Value>): Value[] =>
-  [...new Set(values)].toSorted(compareCodeUnit);
 
 const identities = Object.keys(VALKEY_IDENTITIES).filter(
   (identity): identity is ValkeyIdentity =>
@@ -306,6 +382,24 @@ test("each process's entrypoints are the ones its image builds", () => {
         .map((target) => `${file} -> ${target}`),
     ),
   ).toEqual([]);
+});
+
+test("each queue factory call is classified on its own", () => {
+  const queue =
+    Object.keys(BULLMQ_QUEUE_HOSTS).at(0) ?? panic("No registered queue");
+  const classify = (source: string) =>
+    queueFactoryUse(transpilers.ts.transformSync(source));
+  const named = `const QUEUE_NAME = "${queue}";
+export const named = createLazyBullMqQueue({ name: QUEUE_NAME });`;
+  expect(classify(named)).toEqual({ named: [queue], dynamic: false });
+  expect(
+    classify(`${named}
+export const opened = (name: string) => createLazyBullMqQueue({ name });`),
+  ).toEqual({ named: [queue], dynamic: true });
+  expect(
+    classify(`${named}
+export const opened = (queueName: string) => new Queue(queueName, {});`),
+  ).toEqual({ named: [queue], dynamic: true });
 });
 
 test("modules that open a queue by a run-time name are the declared ones", () => {
