@@ -6,6 +6,7 @@ import { numberFromString } from "@stll/api-contract/http-input";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { playbookDefinitions } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -22,6 +23,7 @@ import type {
 } from "@/api/lib/projection-totality";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedPlaybookDefinitionId } from "@/api/lib/safe-id-boundaries";
+import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
 
 type PlaybookDefinitionRow = typeof playbookDefinitions.$inferSelect;
 
@@ -140,12 +142,17 @@ type ListPlaybookDefinitionsProps = {
   ids?: readonly SafeId<"playbookDefinition">[] | undefined;
 };
 
-export const listPlaybookDefinitionsHandler = async function* ({
-  safeDb,
-  organizationId,
-  query,
-  ids,
-}: ListPlaybookDefinitionsProps) {
+/**
+ * Reads one page, and `readBeside` over the page's ids in the same
+ * transaction as its rows, so what it reads describes exactly those rows.
+ */
+export const listPlaybookDefinitionsHandler = async function* <Beside>(
+  { safeDb, organizationId, query, ids }: ListPlaybookDefinitionsProps,
+  readBeside: (
+    tx: Transaction,
+    pageIds: SafeId<"playbookDefinition">[],
+  ) => Promise<Beside>,
+) {
   const limit = normalizeTenantPageLimit(
     query.limit ?? LIMITS.playbookDefinitionsPageSizeDefault,
   );
@@ -186,9 +193,9 @@ export const listPlaybookDefinitionsHandler = async function* ({
     );
   }
 
-  const rows = yield* Result.await(
-    safeDb((tx) =>
-      tx
+  const { rows, beside } = yield* Result.await(
+    safeDb(async (tx) => {
+      const pageRows = await tx
         .select({
           id: playbookDefinitions.id,
           name: playbookDefinitions.name,
@@ -203,8 +210,15 @@ export const listPlaybookDefinitionsHandler = async function* ({
           desc(playbookDefinitions.createdAt),
           desc(playbookDefinitions.id),
         )
-        .limit(limit + 1),
-    ),
+        .limit(limit + 1);
+      return {
+        rows: pageRows,
+        beside: await readBeside(
+          tx,
+          pageRows.map((row) => row.id),
+        ),
+      };
+    }),
   );
 
   const page = createCursorPage({
@@ -214,8 +228,41 @@ export const listPlaybookDefinitionsHandler = async function* ({
   });
 
   return Result.ok({
+    page: { ...page, items: page.items.map(toPlaybookDefinitionListItem) },
+    beside,
+  });
+};
+
+/** One page of the organization's playbooks. */
+export const listPlaybookDefinitionsPage = async function* (
+  props: ListPlaybookDefinitionsProps,
+) {
+  const listed = yield* listPlaybookDefinitionsHandler(
+    props,
+    async () => await Promise.resolve(null),
+  );
+  const { page } = yield* listed;
+  return Result.ok(page);
+};
+
+/** One page of the organization's playbooks with each one's use over the
+ *  last ninety days, read in the page's own transaction. */
+export const listPlaybookDefinitionsWithUsageHandler = async function* (
+  props: ListPlaybookDefinitionsProps,
+) {
+  const listed = yield* listPlaybookDefinitionsHandler(
+    props,
+    async (tx, pageIds) =>
+      await readLibraryUsage(tx, {
+        organizationId: props.organizationId,
+        kind: "playbook",
+        itemIds: pageIds,
+      }),
+  );
+  const { page, beside: usageOf } = yield* listed;
+  return Result.ok({
     ...page,
-    items: page.items.map(toPlaybookDefinitionListItem),
+    items: page.items.map((item) => ({ ...item, usage: usageOf(item.id) })),
   });
 };
 

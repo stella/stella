@@ -96,7 +96,6 @@ import {
 } from "@/api/lib/templates/configure-field-input";
 import { createStoredTemplate } from "@/api/lib/templates/create-template";
 import {
-  freshLibraryUseOperationKey,
   libraryUseOperationKey,
   recordLibraryUses,
   recordLibraryUsesAfterCommit,
@@ -1194,13 +1193,18 @@ const deliverFilledTemplateDocx = async ({
       "mcp.handleFillTemplateTool.storeFileDelivery",
     );
   }
-  // A DOCX delivered to the agent is the template's use; a text preview is a
-  // draft and is not counted.
+  // A DOCX delivered to the agent is the template's use, named by its
+  // delivery; a text preview is a draft and is not counted.
   await recordLibraryUsesAfterCommit({
     safeDb: context.safeDb,
     organizationId: context.organizationId,
     userId: context.userId,
-    uses: [templateUse(templateId, freshLibraryUseOperationKey("download"))],
+    uses: [
+      templateUse(
+        templateId,
+        libraryUseOperationKey("download", stored.value.uploadId),
+      ),
+    ],
   });
   return toolDataResult(
     projectionPayload(FILL_TEMPLATE_OUTPUT_SCHEMA.options[0], {

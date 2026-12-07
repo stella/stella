@@ -3,7 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { compareByLocale } from "@stll/collation";
 import { memberHasPermissions } from "@stll/permissions";
 
-import { buildLibraryView } from "./intelligence-library-view.logic";
+import {
+  buildLibraryView,
+  nextLibrarySortOnTab,
+} from "./intelligence-library-view.logic";
 import {
   creatableLibraryKinds,
   DEFAULT_LIBRARY_SORT,
@@ -255,6 +258,9 @@ const orderOf = (
     tab: kind,
   }).groups[0]?.shown.map((entry) => entry.title);
 
+/** The address fields a kept order writes. */
+const toSearch = ({ key, desc }: LibrarySort) => ({ by: key, desc });
+
 describe("the most used order", () => {
   test("is the library's order when the address names none, on All and on a counted kind's tab", () => {
     const mostUsedFirst: LibrarySort = { key: "used", desc: true };
@@ -292,7 +298,7 @@ describe("the most used order", () => {
     ).toEqual(["stella", "Firm letterhead", "Court filings"]);
   });
 
-  test("orders clauses, whose uses are not counted, by the newest change", () => {
+  test("orders clauses, whose uses are not counted, by last change in the same direction", () => {
     const clauses = [
       item("clauses", "Governing law", { day: 2, uses: null }),
       item("clauses", "Limitation of liability", { day: 12, uses: null }),
@@ -317,9 +323,9 @@ describe("the most used order", () => {
         .find((group) => group.kind === "clauses")
         ?.shown.map((entry) => entry.title),
     ).toEqual(newestFirst);
-    // Asked for ascending use, they still show the newest change first.
+    // Least used first stands for the oldest change first.
     expect(orderOf("clauses", clauses, { key: "used", desc: false })).toEqual(
-      newestFirst,
+      newestFirst.toReversed(),
     );
   });
 
@@ -333,10 +339,41 @@ describe("the most used order", () => {
     expect(librarySortFromSearch({ type: "clauses" })).toEqual(newestFirst);
     expect(
       librarySortFromSearch({ type: "clauses", by: "used", desc: false }),
-    ).toEqual(newestFirst);
+    ).toEqual({ key: "updated", desc: false });
     // Orders the tab offers are kept as named.
     expect(
       librarySortFromSearch({ type: "clauses", by: "name", desc: true }),
     ).toEqual({ key: "name", desc: true });
+  });
+
+  test("a choice on the clauses tab keeps the most used order the other tabs show", () => {
+    const mostUsed: LibrarySort = { key: "used", desc: true };
+    // Last change is what the clauses tab shows for most used: choosing it
+    // again turns the direction and keeps most used for the other tabs.
+    const turned = nextLibrarySortOnTab(mostUsed, "updated", "clauses");
+    expect(turned).toEqual({ key: "used", desc: false });
+    expect(
+      librarySortFromSearch({ type: "clauses", ...toSearch(turned) }),
+    ).toEqual({
+      key: "updated",
+      desc: false,
+    });
+    expect(nextLibrarySortOnTab(turned, "updated", "clauses")).toEqual(
+      mostUsed,
+    );
+    // Another order is a choice for every tab.
+    expect(nextLibrarySortOnTab(mostUsed, "name", "clauses")).toEqual({
+      key: "name",
+      desc: false,
+    });
+    // On a tab that shows the kept order, a choice works as the menu always has.
+    expect(nextLibrarySortOnTab(mostUsed, "updated", "templates")).toEqual({
+      key: "updated",
+      desc: true,
+    });
+    expect(nextLibrarySortOnTab(mostUsed, "used", "all")).toEqual({
+      key: "used",
+      desc: false,
+    });
   });
 });

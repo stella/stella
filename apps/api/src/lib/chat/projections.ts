@@ -1127,7 +1127,7 @@ const playbookPositionProjection = v.variant("mode", [
 
 /**
  * list_playbooks, list branch. Source of truth:
- * `listPlaybookDefinitionsHandler` (`handlers/playbooks/read.ts`), forwarded
+ * `listPlaybookDefinitionsPage` (`handlers/playbooks/read.ts`), forwarded
  * verbatim as `{ items, nextCursor }`.
  */
 const LIST_PLAYBOOKS_ROWS_PROJECTION = v.strictObject({

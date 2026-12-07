@@ -1,5 +1,5 @@
-import { useId } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import { useId, useRef } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -18,12 +18,20 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@stll/ui/menu";
+import {
+  Tooltip as TooltipRoot,
+  TooltipPopup,
+  TooltipTrigger,
+} from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import Tooltip from "@/components/tooltip";
 import { UserIdentityAvatar } from "@/components/user-avatar";
-import { LibraryUsageMark } from "@/features/knowledge/views/library-usage-mark";
+import {
+  LibraryUsageMark,
+  useLibraryUsageLabel,
+} from "@/features/knowledge/views/library-usage-mark";
 import { TEMPLATE_ROW_SPACING } from "@/features/knowledge/views/templates/template-list-shape";
 import type {
   KnowledgeTemplate,
@@ -31,6 +39,7 @@ import type {
   TemplateRowActions,
 } from "@/features/knowledge/views/templates/templates-seam";
 import { selectLang, useI18nStore } from "@/i18n/i18n-store";
+import type { LibraryUsage } from "@/lib/knowledge/intelligence-library.logic";
 import { formatRelativeTime } from "@/lib/relative-time";
 
 type TemplateRowViewProps = {
@@ -136,6 +145,17 @@ export const TemplateRowView = ({
   const t = useTranslations();
   const lang = useI18nStore(selectLang);
   const nameId = useId();
+  const usageId = useId();
+  const usageLabel = useLibraryUsageLabel();
+  // Compact rows draw no stats, so no use either.
+  const usage =
+    density === "compact" || template.usage === undefined
+      ? undefined
+      : { value: template.usage, label: usageLabel(template.usage) };
+  // The cover button is the row's one keyboard stop and the use tooltip's
+  // trigger: hovering or focusing the row shows the sentence beside the mark,
+  // and the sentence describes the button.
+  const usageRef = useRef<HTMLSpanElement>(null);
 
   // Trailing cluster — fixed width so it lines up across rows. `relative z-10`
   // keeps Use / ⋯ clickable above the row-wide open affordance (the cover
@@ -201,12 +221,24 @@ export const TemplateRowView = ({
         >
           {/* Opening the template is the whole-row click: the button covers
               the row and takes its name from the visible title. */}
-          <Button
-            aria-labelledby={nameId}
-            className="absolute inset-0 z-10"
-            onClick={actions.open}
-            variant="plain"
-          />
+          <TooltipRoot>
+            <TooltipTrigger
+              render={
+                <Button
+                  aria-describedby={usage === undefined ? undefined : usageId}
+                  aria-labelledby={nameId}
+                  className="absolute inset-0 z-10"
+                  onClick={actions.open}
+                  variant="plain"
+                />
+              }
+            />
+            {usage !== undefined && (
+              <TooltipPopup anchor={usageRef} descriptionId={usageId}>
+                {usage.label}
+              </TooltipPopup>
+            )}
+          </TooltipRoot>
           <TemplateMonogram
             categoryId={template.categoryId}
             name={template.name}
@@ -252,7 +284,12 @@ export const TemplateRowView = ({
                 onDescribe={actions.describe}
                 template={template}
               />
-              <RowStats lang={lang} template={template} />
+              <RowStats
+                lang={lang}
+                template={template}
+                usage={usage}
+                usageRef={usageRef}
+              />
             </div>
           )}
         </div>
@@ -273,12 +310,16 @@ export const languageDisplayName = (tag: string, uiLang: string): string =>
 type RowStatsProps = {
   template: KnowledgeTemplate;
   lang: string;
+  /** The template's use and the sentence that names it. */
+  usage: { value: LibraryUsage; label: string } | undefined;
+  /** Where the row's use tooltip sits. */
+  usageRef: Ref<HTMLSpanElement>;
 };
 
 // Always-visible secondary stats (comfortable density only): language chips,
 // the field count and last-updated time, then the use over the last 90 days.
 // Usage and times the source does not know are left out.
-const RowStats = ({ template, lang }: RowStatsProps) => {
+const RowStats = ({ template, lang, usage, usageRef }: RowStatsProps) => {
   const t = useTranslations();
 
   const segments: string[] = [
@@ -309,8 +350,12 @@ const RowStats = ({ template, lang }: RowStatsProps) => {
         </span>
       )}
       <TruncatedText>{segments.join(" · ")}</TruncatedText>
-      {template.usage !== undefined && (
-        <LibraryUsageMark usage={template.usage} />
+      {usage !== undefined && (
+        <LibraryUsageMark
+          label={usage.label}
+          ref={usageRef}
+          usage={usage.value}
+        />
       )}
     </span>
   );

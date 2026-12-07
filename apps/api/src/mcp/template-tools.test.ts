@@ -68,6 +68,10 @@ const writeStoredTemplateMock = mock();
 const safeOutboundFetchBytesMock = mock();
 const recordTemplateFillMock = mock();
 const storeFileDeliveryMock = mock();
+/** The row a staged delivery is stored under. */
+const DELIVERY_UPLOAD_ID = toSafeId<"fileComparisonUpload">(
+  "00000000-0000-4000-8000-00000000d311",
+);
 const claimTemplatePersistenceRequestMock = mock();
 const recordTemplatePersistenceReceiptMock = mock();
 const releaseTemplatePersistenceClaimMock = mock();
@@ -518,6 +522,7 @@ describe("MCP template tools", () => {
               expiresAt: "2026-09-20T12:00:00.000Z",
               downloadUrl: "https://files.example/delivery/template",
             },
+            uploadId: DELIVERY_UPLOAD_ID,
           }),
         ),
     );
@@ -1351,6 +1356,7 @@ describe("MCP template tools", () => {
           expiresAt: "2099-12-02T09:10:00.000Z",
           text,
         },
+        uploadId: DELIVERY_UPLOAD_ID,
       }),
     );
     const context = createContext();
@@ -1431,7 +1437,9 @@ describe("MCP template tools", () => {
       downloadUrl: "https://files.example/delivery/lease",
       expiresAt: "2026-09-20T12:00:00.000Z",
     };
-    storeFileDeliveryMock.mockResolvedValue(Result.ok({ delivery: download }));
+    storeFileDeliveryMock.mockResolvedValue(
+      Result.ok({ delivery: download, uploadId: DELIVERY_UPLOAD_ID }),
+    );
     const result = await handleMcpToolCall({
       args: {
         template_id: TEMPLATE_ID,

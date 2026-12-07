@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -54,11 +54,7 @@ const harness = async ({
   >;
 } = {}) => {
   const deliveries: StoreFileDeliveryOptions[] = [];
-  const rowUpdate = mock(() => ({
-    set: () => ({ where: async () => await Promise.resolve() }),
-  }));
   const { safeDb, scopedDb } = createScopedDbMock({
-    update: rowUpdate,
     query: {
       entities: {
         findFirst: async () =>
@@ -144,7 +140,7 @@ const harness = async ({
       });
     },
   };
-  return { context, deliveries, dependencies, rowUpdate };
+  return { context, deliveries, dependencies };
 };
 
 describe("reformat_into_template", () => {
@@ -189,7 +185,7 @@ describe("reformat_into_template", () => {
   });
 
   test("delivers a DOCX with the house style and its formatting note", async () => {
-    const { context, deliveries, dependencies, rowUpdate } = await harness({
+    const { context, deliveries, dependencies } = await harness({
       matterStatus: "archived",
     });
     const result = await handleReformatIntoTemplateDownloadTool(
@@ -218,9 +214,9 @@ describe("reformat_into_template", () => {
       },
     });
 
+    // The use it records is asserted against a real database in
+    // reformat-into-template-tool.integration.test.ts.
     expect(deliveries).toHaveLength(1);
-    // The delivery records the use, not a write to the template row.
-    expect(rowUpdate).not.toHaveBeenCalled();
     const [delivered] = deliveries;
     expect(delivered).toMatchObject({
       kind: "delivery",

@@ -63,6 +63,13 @@ describe("template row", () => {
     expect(html).toContain(AUTHOR_AVATAR);
   });
 
+  // The sentence itself is the tooltip's popup, kept mounted in the
+  // document as the description target; a server render has no portal.
+  test("the row's one keyboard stop is described by its use, where it has one", () => {
+    expect(render(LIBRARY_TEMPLATE)).toMatch(/<button[^>]*aria-describedby="/u);
+    expect(render(CONTENT_ONLY)).not.toContain("aria-describedby");
+  });
+
   // A source that does not know how a template was used must not be shown
   // as "never used" or "updated just now".
   test("leaves out what the source does not know", () => {

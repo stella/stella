@@ -35,6 +35,25 @@ export const nextLibrarySort = (
     ? { key, desc: !current.desc }
     : { key, desc: LIBRARY_SORT_DEFAULT_DESC[key] };
 
+/**
+ * The order the address keeps after a menu choice on `tab`. The address keeps
+ * one order for every tab; a tab that shows another order in its place (the
+ * clauses tab shows last change for most used) keeps that order when the
+ * choice is the one it already shows, so the choice changes only the
+ * direction rather than replacing the order other tabs show.
+ */
+export const nextLibrarySortOnTab = (
+  kept: LibrarySort,
+  key: LibrarySortKey,
+  tab: LibraryTab,
+): LibrarySort => {
+  const shown = tab === "all" ? kept : librarySortForKind(kept, tab);
+  const next = nextLibrarySort(shown, key);
+  return shown.key !== kept.key && next.key === shown.key
+    ? { key: kept.key, desc: next.desc }
+    : next;
+};
+
 type CompareText = (left: string, right: string) => number;
 
 /** Two items by their last change in `direction` (-1 newest first), then

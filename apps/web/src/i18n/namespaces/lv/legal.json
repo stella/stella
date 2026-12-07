@@ -873,7 +873,7 @@
       "newLabel": "Izveidot vienumu",
       "noMatches": "Bibliotēkā nekas neatbilst vaicājumam “{query}”",
       "searchPlaceholder": "Meklēt bibliotēkā",
-      "usage": "Pēdējās 90 dienās {uses, plural, zero {# lietojumi} one {# lietojums} other {# lietojumi}}, {people, plural, zero {# cilvēki} one {# cilvēks} other {# cilvēki}}",
+      "usage": "Pēdējās 90 dienās {uses, plural, zero {# lietojumu} one {# lietojums} other {# lietojumi}}, {people, plural, zero {# cilvēku} one {# cilvēks} other {# cilvēki}}",
       "usageNone": "Pēdējās 90 dienās nav izmantots",
       "viewAll": "Skatīt visus ({count})"
     },

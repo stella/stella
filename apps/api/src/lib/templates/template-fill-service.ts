@@ -149,8 +149,9 @@ type FillRejection<TUsageRejection> =
 /**
  * An already-resolved DOCX to fill: the scanned file plus display metadata.
  * A stored template also carries its `templateId`, which enables clause-slot
- * resolution and use recording; a built-in / in-memory template (e.g. the
- * report layout) omits it — it has no linked clauses and no row to increment.
+ * resolution; a built-in / in-memory template (e.g. the report layout) omits
+ * it, as it has no linked clauses. Filling records no use: the boundary that
+ * delivers the document or download records it.
  */
 export type FillTemplateSource = {
   name: string;
@@ -1789,7 +1790,8 @@ const fillWithinAiAdmission = async <TRejection>({
  * Shared fill recipe over an already-loaded DOCX: discover linked content,
  * gate required fields, run manifest fill steps (lookups, composites, formulas,
  * dependent selects), draft/adapt AI fields, resolve clause directives, then
- * substitute. Records the template use when a `templateId` is present.
+ * substitute. Records no use: a text fill is a draft, and the boundary that
+ * delivers a document or download records the use itself.
  * Backs every fill boundary, so a template fills identically at each of them.
  */
 const fillTemplateDocxWithPolicy = async <TRejection = never>(

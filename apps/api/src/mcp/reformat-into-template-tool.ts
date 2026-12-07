@@ -914,6 +914,19 @@ export const handleReformatIntoTemplateDownloadTool = async (
             sourceVersionId: source.versionId,
           },
         });
+        // The delivered DOCX is the template's use, named by its delivery so
+        // a replayed record of the same download counts once.
+        await recordLibraryUses({
+          tx,
+          organizationId: context.organizationId,
+          userId: context.userId,
+          uses: [
+            templateUse(
+              template.templateId,
+              libraryUseOperationKey("download", stored.value.uploadId),
+            ),
+          ],
+        });
       }),
   );
   if (Result.isError(recorded)) {

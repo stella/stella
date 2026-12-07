@@ -18,7 +18,7 @@ import type { LibraryKindStatus } from "./intelligence-library-view";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/knowledge" });
 const { act } = await import("react");
-const { cleanup, render } = await import("@testing-library/react");
+const { cleanup, render, waitFor } = await import("@testing-library/react");
 const {
   createMemoryHistory,
   createRootRoute,
@@ -540,13 +540,29 @@ describe("a row's use over the last 90 days", () => {
     expect(loading).toEqual(loaded);
   });
 
-  test("the line mirrors with a right-to-left layout", async () => {
+  test("a row in keyboard focus shows its use sentence, and hides it when focus moves on", async () => {
     const root = await loadedPage("all");
-    const line = root.querySelector(
-      '[data-kind="templates"] [data-slot="sparkline"]',
+    const openTooltips = () =>
+      [...document.querySelectorAll('[data-slot="tooltip-popup"]')].map(
+        (popup) => popup.textContent,
+      );
+    const row = root.querySelector<HTMLElement>(
+      '[data-kind="templates"] [data-slot="list-item"]',
     );
-    expect(line?.getAttribute("class")?.split(/\s+/u)).toContain(
-      "rtl:-scale-x-100",
-    );
+    if (row === null) {
+      throw new Error("The templates group draws its rows");
+    }
+    // The row is the only stop: the mark adds none of its own.
+    expect(row.querySelector("[tabindex]")).toBeNull();
+    expect(openTooltips()).toEqual([]);
+
+    await act(async () => row.focus());
+    expect(openTooltips()).toEqual(["54 uses by 8 people in the last 90 days"]);
+
+    // It closes as focus leaves, once its exit has run.
+    await act(async () => row.blur());
+    await waitFor(() => {
+      expect(openTooltips()).toEqual([]);
+    });
   });
 });

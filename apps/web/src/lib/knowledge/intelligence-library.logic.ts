@@ -77,11 +77,6 @@ export const DEFAULT_LIBRARY_SORT: LibrarySort = {
 };
 
 /** The order a kind falls back to where its uses are not counted. */
-const UNCOUNTED_KIND_SORT: LibrarySort = {
-  key: "updated",
-  desc: LIBRARY_SORT_DEFAULT_DESC.updated,
-};
-
 /** The kinds whose uses are counted; a clause has no use to count. */
 export const LIBRARY_USAGE_COUNTED = {
   skills: true,
@@ -92,13 +87,14 @@ export const LIBRARY_USAGE_COUNTED = {
 } as const satisfies Record<LibraryKind, boolean>;
 
 /** The order a kind's group draws under the library's order: a kind whose
- *  uses are not counted orders `used` by last change instead. */
+ *  uses are not counted orders `used` by last change instead, most used
+ *  standing for newest and least used for oldest. */
 export const librarySortForKind = (
   sort: LibrarySort,
   kind: LibraryKind,
 ): LibrarySort =>
   sort.key === "used" && !LIBRARY_USAGE_COUNTED[kind]
-    ? UNCOUNTED_KIND_SORT
+    ? { key: "updated", desc: sort.desc }
     : sort;
 
 /** The orders a tab offers: a kind's own tab offers no order its items
@@ -110,8 +106,10 @@ export const librarySortKeysForTab = (
     ? LIBRARY_SORT_KEYS
     : LIBRARY_SORT_KEYS.filter((key) => key !== "used");
 
-/** The sort an address names on a tab, its direction defaulting to the
- *  natural one; an order the tab does not offer falls back to last change. */
+/** The sort an address names, as a tab shows it: its direction defaulting
+ *  to the natural one, and an order the tab does not offer shown as last
+ *  change in the same direction. Without a tab, the order the address keeps
+ *  for every tab. */
 export const librarySortFromSearch = (search: {
   type?: LibraryKind | undefined;
   by?: LibrarySortKey | undefined;

@@ -27,7 +27,7 @@ import { detached } from "@/lib/detached";
 import { localizeStarterSkill } from "@/lib/knowledge/built-in-skills";
 import {
   buildLibraryView,
-  nextLibrarySort,
+  nextLibrarySortOnTab,
 } from "@/lib/knowledge/intelligence-library-view.logic";
 import {
   creatableLibraryKinds,
@@ -156,8 +156,13 @@ export const MemberKnowledgeLanding = () => {
   const tab = routeApi.useSearch({
     select: (search): LibraryTab => search.type ?? "all",
   });
+  // The order as this tab shows it, and the one the address keeps for every
+  // tab, which a choice on this tab changes.
   const sort = routeApi.useSearch({
     select: (search): LibrarySort => librarySortFromSearch(search),
+  });
+  const keptSort = routeApi.useSearch({
+    select: ({ by, desc }): LibrarySort => librarySortFromSearch({ by, desc }),
   });
   const navigate = routeApi.useNavigate();
   const [query, setQuery] = useState("");
@@ -370,7 +375,7 @@ export const MemberKnowledgeLanding = () => {
   };
 
   const changeSort = (key: LibrarySortKey) => {
-    const next = nextLibrarySort(sort, key);
+    const next = nextLibrarySortOnTab(keptSort, key, tab);
     detached(
       navigate({
         replace: true,
