@@ -77,7 +77,7 @@ export const fileDeliveryRestTextQuery = fileDeliveryRouteTextInput(
   numberFromString(fileDeliveryTextCursorSchema),
 );
 
-export const fileDeliveryUrlSchema = v.pipe(
+const fileDeliveryUrlSchema = v.pipe(
   v.string(),
   v.url(),
   v.maxLength(9000),
