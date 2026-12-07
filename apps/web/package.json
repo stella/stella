@@ -212,6 +212,7 @@
     "@types/react": "catalog:react19",
     "@types/react-dom": "catalog:react19",
     "@vitejs/plugin-react": "catalog:",
+    "baseline-browser-mapping": "2.11.34",
     "bun-types": "catalog:",
     "fast-check": "catalog:",
     "happy-dom": "21.0.4",

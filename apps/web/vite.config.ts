@@ -30,6 +30,7 @@ import { chatRuntimeBuildGuard } from "./chat-runtime-build-guard.ts";
 import { devRouteBuildGuard } from "./dev-route-build-guard.ts";
 import { routeTreeOptions } from "./route-tree.config.ts";
 import { bootChainPreloadsPlugin } from "./scripts/boot-chain-preloads-plugin.ts";
+import { WEB_BUILD_TARGET } from "./scripts/browser-range.ts";
 import { chunkModulesPlugin } from "./scripts/chunk-modules-plugin.ts";
 import { routeTemplateManifestPlugin } from "./scripts/route-template-manifest.ts";
 import { workerEntryFileName } from "./scripts/runtime-asset-contracts.ts";
@@ -559,8 +560,8 @@ export default defineConfig(({ mode, command }) => {
     // The @stll/*-wasm packages we own emit a loader with top-level
     // `await fetch(__wasmUrl)`, so any Web Worker importing them fails
     // `vite build` with [UNSUPPORTED_FEATURE]. Switch to ES module
-    // workers, which support top-level await and match the modern
-    // browser target the rest of the build already assumes (es2025).
+    // workers, which support top-level await in every supported browser.
+    // Workers inherit `build.target`.
     worker: {
       format: "es",
       // Worker builds have their own Vite plugin pipeline. Reuse the runtime
@@ -572,7 +573,9 @@ export default defineConfig(({ mode, command }) => {
       },
     },
     build: {
-      target: "es2025",
+      // The supported browsers (scripts/browser-range.ts). This lowers syntax
+      // only; scripts/web-browser-api-check.ts checks built-in APIs.
+      target: [...WEB_BUILD_TARGET],
       // Maps are emitted for the image build to publish to the error tracker
       // and are removed before the runtime stage; `hidden` keeps the served
       // chunks free of a `sourceMappingURL` that browsers would request.
