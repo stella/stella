@@ -39,7 +39,7 @@ const open = async (page: Page, trigger: string, selector: string) => {
  * frames, read by pinning Base UI's frame attribute on the settled popup with
  * transitions held, so no animation timing is involved.
  */
-const frames = (popup: Locator) =>
+const frames = async (popup: Locator) =>
   popup.evaluate((element: HTMLElement) => {
     const read = () => {
       const style = getComputedStyle(element);
