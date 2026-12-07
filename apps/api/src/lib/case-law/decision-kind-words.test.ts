@@ -14,11 +14,20 @@ const COUNTRY_OF_LANGUAGE = {
   pl: "POL",
 } as const satisfies Record<DecisionKindWordLanguage, string>;
 
-const LANGUAGES = Object.keys(
-  COUNTRY_OF_LANGUAGE,
-) as readonly DecisionKindWordLanguage[];
+const LANGUAGES = [
+  "cs",
+  "sk",
+  "hu",
+  "pl",
+] as const satisfies readonly DecisionKindWordLanguage[];
 
 describe("decision kind words and stored decision types", () => {
+  test("every language with kind words is compared", () => {
+    expect(LANGUAGES.toSorted()).toEqual(
+      Object.keys(DECISION_KIND_WORDS).toSorted(),
+    );
+  });
+
   test("a word the classifier knows as a stored type names the same kind", () => {
     const classified = LANGUAGES.flatMap((language) =>
       Object.entries(DECISION_KIND_WORDS[language]).flatMap(([word, kind]) => {
