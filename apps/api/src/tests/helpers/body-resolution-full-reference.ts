@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import path from "node:path";
 import * as v from "valibot";
 
+import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
 
 const index = v.pipe(v.number(), v.integer(), v.minValue(0));
@@ -30,17 +31,98 @@ const schema = v.object({
 
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
+export const FULL_OUTPUT_REFERENCE_FILE = path.resolve(
+  import.meta.dir,
+  "../fixtures/body-resolution-reference/full-output-snapshot.json",
+);
+/** Pinned digest of `FULL_OUTPUT_REFERENCE_FILE`; the recorder rewrites it. */
+export const FULL_OUTPUT_REFERENCE_SHA256 =
+  "df235a92084bd2ea871cc2bc48727f3f43ee725deeb43311231e90ba94aabc6e";
+const IDENTITY_TOKEN = "@@DECISION_ID@@";
+
+export type FullOutputReferencePhase = "stored" | "hydrated";
+export type FullOutputReferenceScope = "preserve" | "supplemented";
+export type FullOutputReferenceFrame = {
+  cell: number;
+  phase: FullOutputReferencePhase;
+  scope: FullOutputReferenceScope;
+  /** The cell's decision id, stored as the identity token. */
+  identity: string;
+  value: unknown;
+};
+
+/**
+ * The recorded file for these frames and hydration starts: every value is
+ * stored once in a children-first graph, object keys sorted, and each frame's
+ * decision id replaced by the identity token. The inverse of the decoder in
+ * `readFullOutputReference`.
+ */
+export const encodeFullOutputReference = (
+  frames: readonly FullOutputReferenceFrame[],
+  hydrations: ReadonlyMap<number, number>,
+): string => {
+  const nodes: unknown[] = [];
+  const positions = new Map<string, number>();
+  const intern = (entry: unknown): number => {
+    const key = JSON.stringify(entry);
+    const known = positions.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    nodes.push(entry);
+    positions.set(key, nodes.length - 1);
+    return nodes.length - 1;
+  };
+  const encode = (value: unknown, identity: string): number => {
+    if (typeof value === "string") {
+      if (value.includes(IDENTITY_TOKEN)) {
+        panic("A recorded string already contains the identity token");
+      }
+      return intern(["v", value.replaceAll(identity, () => IDENTITY_TOKEN)]);
+    }
+    if (
+      value === null ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      return intern(["v", value]);
+    }
+    if (Array.isArray(value)) {
+      return intern(["a", value.map((item) => encode(item, identity))]);
+    }
+    if (typeof value === "object") {
+      return intern([
+        "o",
+        Object.entries(value)
+          .filter(([, item]) => item !== undefined)
+          .toSorted(([a], [b]) => compareCodeUnit(a, b))
+          .map(([key, item]) => [key, encode(item, identity)]),
+      ]);
+    }
+    return panic(`Unrecordable full reference value: ${typeof value}`);
+  };
+  const encodedFrames = frames.map(
+    ({ cell, phase, scope, identity, value }) => [
+      cell,
+      phase,
+      encode(value, identity),
+      scope,
+    ],
+  );
+  return `${JSON.stringify({
+    version: 1,
+    // oxlint-disable-next-line no-secret-in-log-sink/no-secret-in-log-sink -- the snapshot format's placeholder for a synthetic decision id, written to a committed test fixture; never logged
+    identityToken: IDENTITY_TOKEN,
+    frames: encodedFrames,
+    nodes,
+    hydrations: [...hydrations].toSorted(([a], [b]) => a - b),
+  })}\n`;
+};
+
 /** Recorded values only: no reference resolver, renderer, or moving source input. */
 export const readFullOutputReference = async () => {
-  const file = path.resolve(
-    import.meta.dir,
-    "../fixtures/body-resolution-reference/full-output-snapshot.json",
-  );
-  const bytes = await Bun.file(file).bytes();
-  if (
-    sha256Hex(bytes) !==
-    "df235a92084bd2ea871cc2bc48727f3f43ee725deeb43311231e90ba94aabc6e"
-  ) {
+  const bytes = await Bun.file(FULL_OUTPUT_REFERENCE_FILE).bytes();
+  if (sha256Hex(bytes) !== FULL_OUTPUT_REFERENCE_SHA256) {
     panic(
       "Recorded full reader outputs changed without an explicit capture update",
     );
@@ -89,6 +171,7 @@ export const readFullOutputReference = async () => {
   };
   return {
     sha256: sha256Hex(bytes),
+    hydrations: hydrations as ReadonlyMap<number, number>,
     hydrationStartsFor: (cell: number) => hydrations.get(cell),
     entries: snapshot.frames.map(([cell, phase, , scope]) => ({
       cell,

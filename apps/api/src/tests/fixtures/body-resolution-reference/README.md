@@ -100,6 +100,20 @@ they can pass. The original 294-coordinate data file remains byte-identical.
 Update full references deliberately alongside the visible behavior change and
 its reason in the same PR; unrelated source changes never refresh the baseline.
 
+To re-record the full outputs, run from `apps/api`:
+
+    bun scripts/record-body-resolution-full-output.ts
+
+It replays all four slices through the current reader, records exactly the
+frames and hydration counters the file already holds, rewrites
+`full-output-snapshot.json`, and moves the digest above and in
+`body-resolution-full-reference.ts` together. Run it only with a deliberate
+change to what the reader renders, and state that change and its reason in the
+same PR. Never run it to make a failing oracle pass, and review the recorded
+difference before committing it. Adding or dropping a recorded cell is a change
+to the oracle itself, not a re-record. The encoder's test re-encodes the
+committed file byte for byte.
+
 Mobile retains its null-or-blocks HTTP boundary and consumes optional typed
 availability. HTTP and mobile accept an optional, nullable
 `bodyUnavailableReason`; available bodies carry null. MCP keeps its established

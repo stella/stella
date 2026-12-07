@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { mkdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 
 import { sha256Hex } from "@stll/sha256/bun";
@@ -12,12 +12,11 @@ import {
   compareBodyResolutionOracleRow,
   type RecordedBodyOracle,
 } from "@/api/tests/helpers/body-resolution-oracle-compare";
+import { runBodyOracleWorker } from "@/api/tests/helpers/body-resolution-oracle-run";
 import {
-  BODY_ORACLE_SHARD_ENV,
   bodyOracleFingerprint,
   canonicalOracleJson,
   normalizedOracleIdentity,
-  oracleResultDirectory,
 } from "@/api/tests/helpers/body-resolution-oracle-snapshot";
 import type { BodyResolutionOracleRow } from "@/api/tests/helpers/body-resolution-oracle-worker";
 import { BODY_RESOLUTION_REVIEW_CASES } from "@/api/tests/helpers/body-resolution-review-cases";
@@ -26,12 +25,6 @@ import {
   readBodyResolutionReviewReference,
 } from "@/api/tests/helpers/body-resolution-review-reference";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-
-type OracleCoordinate = {
-  cell: BodyResolutionOracleRow["coordinates"];
-  schemaConstrained: boolean;
-  normalizationKey: string;
-};
 
 const compareCell = (
   recorded: RecordedBodyOracle,
@@ -79,55 +72,6 @@ const compareCell = (
 // timeout: one fresh embedded database replays the bounded synthetic matrix and
 // named mobile reads through the actual public reader and hydration gate.
 export const registerBodyOracleShard = (shard: number) => {
-  const runCurrent = async () => {
-    const root = path.resolve(import.meta.dir, "../../../../..");
-    const directory = oracleResultDirectory(process.pid);
-    await mkdir(directory, { recursive: true });
-    const wrapper = path.join(directory, "oracle-worker.test.ts");
-    await Bun.write(
-      wrapper,
-      `import ${JSON.stringify(path.join(root, "apps/api/src/tests/helpers/body-resolution-oracle-worker.ts"))};\n`,
-    );
-    const api = path.join(root, "apps/api");
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "test",
-        "--tsconfig-override",
-        path.join(api, "tsconfig.json"),
-        "--preload",
-        path.join(api, "src/tests/setup-env.ts"),
-        wrapper,
-      ],
-      {
-        cwd: api,
-        env: { ...process.env, [BODY_ORACLE_SHARD_ENV]: String(shard) },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-    const [code, output, errors] = await Promise.all([
-      child.exited,
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
-    if (code !== 0) {
-      panic(`Current decision matrix worker failed: ${output}\n${errors}`);
-    }
-    const results = oracleResultDirectory(child.pid);
-    const result = asTestRaw<{
-      shard: number;
-      coordinates: OracleCoordinate[];
-      rows: BodyResolutionOracleRow[];
-    }>(await Bun.file(path.join(results, "results.json")).json());
-    return {
-      directory,
-      results,
-      coordinates: result.coordinates,
-      rows: result.rows,
-    };
-  };
-
   const fixtureRoot = path.resolve(
     import.meta.dir,
     "../fixtures/body-resolution-reference",
@@ -164,7 +108,7 @@ export const registerBodyOracleShard = (shard: number) => {
       ),
     ).toBe("68560cfcec026b0b528d569009ef4e181b7dfe3d65d94d0edfcb02f235404337");
     expect(recorded.states).toHaveLength(184);
-    const current = await runCurrent();
+    const current = await runBodyOracleWorker(shard);
     expect(current.coordinates).toHaveLength(
       303 + BODY_RESOLUTION_REVIEW_CASES.length,
     );
