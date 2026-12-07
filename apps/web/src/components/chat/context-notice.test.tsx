@@ -82,6 +82,14 @@ describe("what an answer's local run said about itself", () => {
     expect(markup).toContain("is trying again (attempt 2 of 5).");
   });
 
+  test("a problem the agent reported reads as the agent's, not as its settings", () => {
+    const markup = renderNotices({
+      localRunNotices: [{ kind: "agent_notice" }],
+    });
+    expect(markup.split(notices.agentNotice)).toHaveLength(3);
+    expect(markup).not.toContain(notices.configWarning);
+  });
+
   test("a retry without a count reads without one, and a recovered one says so", () => {
     expect(
       renderNotices({

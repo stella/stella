@@ -485,6 +485,7 @@
       "limitResumeContinue": "Tęsti automatiškai, kai atsinaujins",
       "limitResumeScheduled": "Automatiškai tęsis po {time}.",
       "notices": {
+        "agentNotice": "Programavimo agentas jūsų kompiuteryje pranešė apie problemą ir tęsė darbą. Jei atsakymas atrodo ne taip, patikrinkite agentą tame kompiuteryje arba išsiųskite žinutę dar kartą.",
         "browserUnavailable": "Šiai žinutei nepavyko paleisti naršyklės, todėl agentas dirbo be jos.",
         "configWarning": "Programavimo agentas jūsų kompiuteryje įspėjo apie savo nustatymus ir tęsė darbą. Jei kas nors atrodo ne taip, patikrinkite jo nustatymus tame kompiuteryje.",
         "recovered": "Modelis vėl atsakė, kai programavimo agentas jūsų kompiuteryje pabandė dar kartą.",

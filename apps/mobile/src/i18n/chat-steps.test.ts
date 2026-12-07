@@ -142,6 +142,7 @@ const WEB_LOCAL_RUN_KEYS = {
   },
   sessionNotResumed: ["chat", "localRun", "sessionNotResumed"],
   notices: {
+    agentNotice: ["chat", "localRun", "notices", "agentNotice"],
     browserUnavailable: ["chat", "localRun", "notices", "browserUnavailable"],
     configWarning: ["chat", "localRun", "notices", "configWarning"],
     recovered: ["chat", "localRun", "notices", "recovered"],
