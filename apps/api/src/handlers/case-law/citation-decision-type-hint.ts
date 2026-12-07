@@ -12,8 +12,17 @@
  * A hint is a family, not a spelling: the Czech and Slovak words for one
  * kind of decision map to one value, and the resolver matches every stored
  * `decision_type` spelling in that family. The stored set is small so the
- * CHECK on the column stays honest.
+ * CHECK on the column stays honest. The words themselves, and the kind each
+ * names, are the contract's (`DECISION_KIND_WORDS`); this module keeps the
+ * stored values and which kind each stands for.
  */
+
+// parser-output-unchanged: the kind words moved to the contract verbatim; the hint each Czech, Slovak and Hungarian form yields is identical, and the Polish forms are not read here.
+import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
+import {
+  decisionKindOfWord,
+  type DecisionKindWordLanguage,
+} from "@stll/api-contract/decision-kind-words";
 
 export const CITATION_DECISION_TYPE_HINT = {
   MERITS: "nález",
@@ -50,73 +59,34 @@ export const CITATION_DECISION_TYPE_HINT_FAMILIES = {
 } as const satisfies Record<CitationDecisionTypeHint, readonly string[]>;
 
 /**
- * Inflected forms, Czech, Slovak and Hungarian, lowercase, each mapped to its
- * family. Plurals are included because an enumeration ("nálezy sp. zn. … a …")
- * introduces every number in it with one word.
- *
- * Hungarian inflects by suffix, so the forms here are the ones a citing
- * sentence prints: the bare noun, the third-person possessive the court's name
- * governs (`ítélete`), and the cases that introduce a number — inessive
- * (`ítéletében`), instrumental (`ítéletével`), accusative (`ítéletet`),
- * dative (`ítéletének`) and plural (`ítéletek`).
+ * The languages whose kind words introduce a hint: those of the courts that
+ * store the decision types in the families above.
  */
-const HINT_WORDS = new Map<string, CitationDecisionTypeHint>(
-  Object.entries({
-    nález: CITATION_DECISION_TYPE_HINT.MERITS,
-    nálezu: CITATION_DECISION_TYPE_HINT.MERITS,
-    nálezem: CITATION_DECISION_TYPE_HINT.MERITS,
-    nálezom: CITATION_DECISION_TYPE_HINT.MERITS,
-    nálezy: CITATION_DECISION_TYPE_HINT.MERITS,
-    nálezů: CITATION_DECISION_TYPE_HINT.MERITS,
-    nálezov: CITATION_DECISION_TYPE_HINT.MERITS,
-    nálezech: CITATION_DECISION_TYPE_HINT.MERITS,
-    nálezoch: CITATION_DECISION_TYPE_HINT.MERITS,
-    usnesení: CITATION_DECISION_TYPE_HINT.ORDER,
-    usnesením: CITATION_DECISION_TYPE_HINT.ORDER,
-    usneseních: CITATION_DECISION_TYPE_HINT.ORDER,
-    uznesenie: CITATION_DECISION_TYPE_HINT.ORDER,
-    uznesenia: CITATION_DECISION_TYPE_HINT.ORDER,
-    uzneseniu: CITATION_DECISION_TYPE_HINT.ORDER,
-    uznesením: CITATION_DECISION_TYPE_HINT.ORDER,
-    uzneseniach: CITATION_DECISION_TYPE_HINT.ORDER,
-    rozsudek: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    rozsudku: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    rozsudkem: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    rozsudky: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    rozsudků: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    rozsudcích: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    rozsudok: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    rozsudkom: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    rozsudkov: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    rozsudkoch: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    stanovisko: CITATION_DECISION_TYPE_HINT.OPINION,
-    stanoviska: CITATION_DECISION_TYPE_HINT.OPINION,
-    stanovisku: CITATION_DECISION_TYPE_HINT.OPINION,
-    stanoviskem: CITATION_DECISION_TYPE_HINT.OPINION,
-    stanoviskom: CITATION_DECISION_TYPE_HINT.OPINION,
-    ítélet: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    ítélete: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    ítéletében: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    ítéletével: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    ítéletet: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    ítéletének: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    ítéletek: CITATION_DECISION_TYPE_HINT.JUDGMENT,
-    végzés: CITATION_DECISION_TYPE_HINT.ORDER,
-    végzése: CITATION_DECISION_TYPE_HINT.ORDER,
-    végzésében: CITATION_DECISION_TYPE_HINT.ORDER,
-    végzésével: CITATION_DECISION_TYPE_HINT.ORDER,
-    végzést: CITATION_DECISION_TYPE_HINT.ORDER,
-    végzésének: CITATION_DECISION_TYPE_HINT.ORDER,
-    végzések: CITATION_DECISION_TYPE_HINT.ORDER,
-    határozat: CITATION_DECISION_TYPE_HINT.MERITS,
-    határozata: CITATION_DECISION_TYPE_HINT.MERITS,
-    határozatában: CITATION_DECISION_TYPE_HINT.MERITS,
-    határozatával: CITATION_DECISION_TYPE_HINT.MERITS,
-    határozatot: CITATION_DECISION_TYPE_HINT.MERITS,
-    határozatának: CITATION_DECISION_TYPE_HINT.MERITS,
-    határozatok: CITATION_DECISION_TYPE_HINT.MERITS,
-  } satisfies Record<string, CitationDecisionTypeHint>),
-);
+const HINT_LANGUAGES = [
+  "cs",
+  "sk",
+  "hu",
+] as const satisfies readonly DecisionKindWordLanguage[];
+
+/**
+ * The hint each kind a word names stands for. A `határozat` names a decision
+ * of any kind, which these courts store for the merits decision of a body
+ * that issues nothing narrower, so it reads as the merits.
+ */
+const HINT_OF_KIND: Partial<
+  Record<DecisionTypeKind, CitationDecisionTypeHint>
+> = {
+  finding: CITATION_DECISION_TYPE_HINT.MERITS,
+  decision: CITATION_DECISION_TYPE_HINT.MERITS,
+  order: CITATION_DECISION_TYPE_HINT.ORDER,
+  judgment: CITATION_DECISION_TYPE_HINT.JUDGMENT,
+  opinion: CITATION_DECISION_TYPE_HINT.OPINION,
+};
+
+const hintOfWord = (word: string): CitationDecisionTypeHint | undefined => {
+  const kind = decisionKindOfWord(word, HINT_LANGUAGES);
+  return kind === null ? undefined : HINT_OF_KIND[kind];
+};
 
 /**
  * How far before the number the introducing word may stand, and how many
@@ -176,9 +146,7 @@ export const detectCitationDecisionTypeHint = (
     if (DOCKET_NUMBER.test(raw) || !BRIDGE_TOKEN.test(raw)) {
       return null;
     }
-    // A Map, not an object: a token such as "constructor" must not find a
-    // prototype member.
-    const hint = HINT_WORDS.get(stripToken(raw));
+    const hint = hintOfWord(stripToken(raw));
     if (hint !== undefined) {
       return hint;
     }
