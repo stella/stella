@@ -157,6 +157,7 @@ import {
   caseNumberKeyAmongSql,
   caseNumberKeysMatchSql,
   caseNumberMatchKeySql,
+  wholeDocumentNumberSql,
 } from "@/api/lib/case-law/case-number-match-key";
 import {
   type CitationGraphTransaction,
@@ -615,8 +616,10 @@ const holderOrderSql = ({
           OR ${citingDate} >= ${holder}.decision_date
            )`;
     case "document-number-after-citing":
-      return sql`${identifierType} = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
-       AND ${citingDate} < ${holder}.decision_date`;
+      return sql`(
+             ${identifierType} = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
+         AND ${citingDate} < ${holder}.decision_date
+           )`;
     default: {
       order satisfies never;
       return panic(`Unhandled holder order: ${String(order)}`);
@@ -735,6 +738,17 @@ const citationMatchingHoldersSql = ({
        AND ${jurisdictionPredicate}
        AND ${holder}.id <> ${citingDecisionId}
        AND ${holderOrderSql({ holder, identifierType, citingDate, order })}
+       ${
+         order === "document-number-after-citing"
+           ? sql`AND ${wholeDocumentNumberSql(
+               sql.raw("identifier.normalized_value"),
+               effectiveCitationIdentifierValueSql(
+                 normalizedIdentifierValue,
+                 citationKey,
+               ),
+             )}`
+           : sql``
+       }
     ${
       order === "not-after-citing"
         ? legacyCaseNumberHoldersSql({
@@ -943,6 +957,9 @@ const classificationCtes = (batch: SQL): SQL => sql`
               limit: 2,
             })}
           ) later_holder
+         -- Read only for a document number no holder answers by date.
+         WHERE m.n = 0
+           AND b.identifier_type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
       ) later ON true
       LEFT JOIN LATERAL (
         SELECT 1 AS blocked

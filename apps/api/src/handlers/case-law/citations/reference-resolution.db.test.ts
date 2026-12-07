@@ -440,6 +440,79 @@ const cases: Case[] = [
     expect: { status: "unmatched", blocked: false },
   },
   {
+    name: "a document number a later decision holds only under the key bridge",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [{ decisionDate: "2022-01-01" }],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a document number a later decision holds as a file number",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a later document-number holder whose number matches only with the year folded",
+    reference: {
+      identifierType: REFERENCE_NUMBER,
+      normalizedValue: "office-701/2020",
+    },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [
+          { type: REFERENCE_NUMBER, normalizedValue: "office-701/20" },
+        ],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "two later manifestations of one document",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "czech",
+        group: "one-document",
+        language: "cs",
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+      {
+        group: "one-document",
+        language: "sk",
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: {
+      status: "resolved",
+      rule: "order-exempt-document-number",
+      target: "czech",
+    },
+  },
+  {
+    name: "an undated document-number holder passes the time rule",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "undated",
+        decisionDate: null,
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "undated" },
+  },
+  {
     name: "a key held as a case-number identifier and under the bridge",
     holders: [
       {

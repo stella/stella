@@ -113,6 +113,43 @@ const citationsOf = (text: string) =>
     };
   });
 
+/** Store a holder of `record` and settle what its arrival reopens. */
+const arrive = async (
+  id: SafeId<"caseLawDecision">,
+  record: AuthorityRecord,
+  decisionDate: string,
+) => {
+  const rows = await storeDecision(id, record, decisionDate);
+  return await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) => {
+      const reopened = await reopenCitationsForDecisionIdentifiers(tx, {
+        identifiers: rows.map(({ type, normalizedValue }) => ({
+          type,
+          normalizedValue,
+        })),
+        decisionId: id,
+        jurisdiction: "CZE",
+        decisionDate,
+      });
+      await settleReopenedCitations(tx, [reopened]);
+      return reopened.citationIds;
+    },
+  );
+};
+
+const outcomeOf = async (id: SafeId<"caseLawCitation">) =>
+  (
+    await db
+      .select({
+        cited: caseLawCitations.citedDecisionId,
+        status: caseLawCitations.resolutionStatus,
+        rule: caseLawCitations.resolutionRuleId,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, id))
+  ).at(0);
+
 const APPEAL = {
   spisová_značka: "R0901/2019/VZ",
   číslo_jednací: "R0901/2019/VZ-00301/2020/310/ABc",
@@ -229,33 +266,54 @@ test("a later document arriving answers the reference number waiting for it", as
     resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
   });
 
-  const rows = await storeDecision(later, record, "2020-05-06");
-  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
-    const reopened = await reopenCitationsForDecisionIdentifiers(tx, {
-      identifiers: rows.map(({ type, normalizedValue }) => ({
-        type,
-        normalizedValue,
-      })),
-      decisionId: later,
-      jurisdiction: "CZE",
-      decisionDate: "2020-05-06",
-    });
-    expect(reopened.citationIds).toEqual([waiting]);
-    await settleReopenedCitations(tx, [reopened]);
-  });
-
-  const [row] = await db
-    .select({
-      cited: caseLawCitations.citedDecisionId,
-      status: caseLawCitations.resolutionStatus,
-      rule: caseLawCitations.resolutionRuleId,
-    })
-    .from(caseLawCitations)
-    .where(eq(caseLawCitations.id, waiting));
-  expect(row).toEqual({
+  expect(await arrive(later, record, "2020-05-06")).toEqual([waiting]);
+  expect(await outcomeOf(waiting)).toEqual({
     cited: later,
     status: CITATION_RESOLUTION_STATUS.RESOLVED,
     rule: CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
+  });
+});
+
+test("a second holder arriving contests a link the exemption made; an earlier one takes it", async () => {
+  const waiting = createSafeId<"caseLawCitation">();
+  const first = createSafeId<"caseLawDecision">();
+  const second = createSafeId<"caseLawDecision">();
+  const earlier = createSafeId<"caseLawDecision">();
+  const record = {
+    spisová_značka: "R0905/2019/VZ",
+    číslo_jednací: "R0905/2019/VZ-00705/2020/310/JKl",
+  };
+  const [citation] = citationsOf(
+    "rozhodnutím předsedy Úřadu č. j. ÚOHS-R0905/2019/VZ-00705/2020/310/JKl",
+  );
+  await db.insert(caseLawCitations).values({
+    ...citation!,
+    id: waiting,
+    citingDecisionId: citing,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+  });
+
+  await arrive(first, record, "2020-06-01");
+  expect(await outcomeOf(waiting)).toEqual({
+    cited: first,
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
+  });
+
+  // A second later holder of the whole number: the exemption needs exactly one.
+  expect(await arrive(second, record, "2020-07-01")).toEqual([waiting]);
+  expect(await outcomeOf(waiting)).toEqual({
+    cited: null,
+    status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
+    rule: null,
+  });
+
+  // A holder the time rule admits answers it without the exemption.
+  expect(await arrive(earlier, record, "2019-08-01")).toEqual([waiting]);
+  expect(await outcomeOf(waiting)).toEqual({
+    cited: earlier,
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
   });
 });
 
