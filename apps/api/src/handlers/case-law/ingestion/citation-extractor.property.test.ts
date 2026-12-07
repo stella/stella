@@ -300,7 +300,7 @@ const cueGateExamples = {
   "pl-tk": { number: "K 2/19", cue: "TK" },
   "pl-uodo": { number: "DKN.5131.6.2024", cue: "UODO" },
   "pl-uokik": { number: "DOK-1/2020", cue: "UOKiK" },
-  "cz-uohs": { number: "ÚOHS-S123/2024/VZ", cue: "ÚOHS" },
+  "cz-uohs": { number: "ÚOHS-12345/2024/500", cue: "ÚOHS" },
   "cz-uoou": { number: "UOOU-12345/17-12", cue: "ÚOOÚ" },
   "eu-commission": { number: "AT.40099", cue: "case" },
 } as const satisfies Record<
@@ -308,12 +308,28 @@ const cueGateExamples = {
   { number: string; cue: string }
 >;
 
+// A shape that names its authority by itself, for every gate that has one.
+const standAloneExamples: Partial<
+  Record<(typeof CUE_GATED_CITATION_PATTERNS)[number]["id"], string>
+> = {
+  "cz-uohs": "ÚOHS-S123/2024/VZ",
+};
+
 test("every cue-gated pattern rejects uncued numbers and accepts cues on enabled sides", () => {
   for (const gate of CUE_GATED_CITATION_PATTERNS) {
     const example = cueGateExamples[gate.id];
     expect(extractCitations([{ index: 0, text: example.number }])).toHaveLength(
       0,
     );
+    const alone = standAloneExamples[gate.id];
+    expect(alone !== undefined).toBe(gate.standsAlone !== null);
+    if (alone !== undefined) {
+      expect(
+        extractCitations([{ index: 0, text: alone }]).map(
+          ({ citationText }) => citationText,
+        ),
+      ).toEqual([alone]);
+    }
     if (gate.windowBefore > 0) {
       expect(
         extractCitations([

@@ -738,6 +738,11 @@ export type CueGatedCitationPattern = {
   windowBefore: number;
   windowAfter: number;
   identifierType: DecisionIdentifierType;
+  /**
+   * A match that names its authority by itself and needs no cue; null when
+   * every match needs one.
+   */
+  standsAlone: ((caseNumber: string) => boolean) | null;
   /** A cued match this shape still refuses; null when the cue decides alone. */
   refuses:
     | ((context: {
@@ -755,6 +760,13 @@ const CZ_UOHS_PATTERN =
   /(?<![\p{L}\d])(?<caseNumber>ÚOHS-(?:[SR]\d{1,6}\/\d{4}\/[A-Z]{2}(?:-\d{1,6}\/\d{4}\/\d{3}(?:\/\p{L}{2,6})?)?|\d{1,6}\/\d{4}\/\d{3}(?:\/\p{L}{2,6})?))(?![\p{L}\d/-])/gu;
 const CZ_UOOU_PATTERN =
   /(?<![\p{L}\d])(?<caseNumber>UOOU-(?:\d{1,6}\/\d{2}-\d{1,4}|\d{6,10}-\d{1,4}))(?![\p{L}\d-])/gu;
+// A file number ("ÚOHS-S0123/2024/VZ", a chairman's "ÚOHS-R…") states the
+// office, the proceeding, its year and section, so it names a proceeding
+// with no cue. A reference number ("ÚOHS-12345/2024/500", or a file number
+// carrying one) is printed on every document of a file, letters and
+// requests included, and keeps its cue. A decision's own file number in its
+// letterhead is a self-citation the pipeline drops (`isSelfCitation`).
+const CZ_UOHS_FILE_NUMBER_RE = /^ÚOHS-[SR]\d{1,6}\/\d{4}\/[A-Z]{2}$/u;
 
 /** Citation shapes that are too ambiguous without a nearby authority cue. */
 export const CUE_GATED_CITATION_PATTERNS = [
@@ -765,6 +777,7 @@ export const CUE_GATED_CITATION_PATTERNS = [
     windowBefore: 120,
     windowAfter: 0,
     identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    standsAlone: null,
     refuses: null,
   },
   {
@@ -779,6 +792,7 @@ export const CUE_GATED_CITATION_PATTERNS = [
     // The type the authority's own adapter stores: citations resolve only
     // to identifiers of the same type.
     identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    standsAlone: null,
     refuses: null,
   },
   {
@@ -796,26 +810,33 @@ export const CUE_GATED_CITATION_PATTERNS = [
     // The type the authority's own adapter stores: citations resolve only
     // to identifiers of the same type.
     identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    standsAlone: null,
     refuses: null,
   },
   {
     id: "cz-uohs",
     pattern: CZ_UOHS_PATTERN,
     // Letter-aware boundaries (`\b` is ASCII-only), refusing a hyphen: the
-    // `ÚOHS-` prefix of a neighbouring number is not a cue.
-    cue: /(?<![\p{L}\d])(?:ÚOHS|OHS)(?![\p{L}\d-])|Úřad\s+pro\s+ochranu\s+hospodářské\s+soutěže|rozhodnutí\s+předsedy/iu,
+    // `ÚOHS-` prefix of a neighbouring number is not a cue. The office name
+    // declines on its head noun only ("Úřad", "Úřadu", "Úřadem"), as does
+    // "rozhodnutí předsedy" ("rozhodnutím předsedkyně").
+    cue: /(?<![\p{L}\d])(?:ÚOHS|OHS)(?![\p{L}\d-])|(?<![\p{L}\d])Úřad\p{L}*\s+pro\s+ochranu\s+hospodářské\s+soutěže|(?<![\p{L}\d])rozhodnut\p{L}*\s+předsed\p{L}*/iu,
     windowBefore: 180,
     windowAfter: 80,
     identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+    standsAlone: (caseNumber) => CZ_UOHS_FILE_NUMBER_RE.test(caseNumber),
     refuses: null,
   },
   {
     id: "cz-uoou",
     pattern: CZ_UOOU_PATTERN,
-    cue: /(?<![\p{L}\d])(?:ÚOOÚ|UOOU)(?![\p{L}\d-])|Úřad\s+pro\s+ochranu\s+osobních\s+údajů|rozhodnutí\s+předsedy/iu,
+    // Both shapes are reference numbers (`UOOU-<file>/<yy>-<document>`), so
+    // none stands alone.
+    cue: /(?<![\p{L}\d])(?:ÚOOÚ|UOOU)(?![\p{L}\d-])|(?<![\p{L}\d])Úřad\p{L}*\s+pro\s+ochranu\s+osobních\s+údajů|(?<![\p{L}\d])rozhodnut\p{L}*\s+předsed\p{L}*/iu,
     windowBefore: 180,
     windowAfter: 80,
     identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+    standsAlone: null,
     refuses: null,
   },
   {
@@ -826,6 +847,7 @@ export const CUE_GATED_CITATION_PATTERNS = [
     windowBefore: COMMISSION_CASE_CUE_WINDOW,
     windowAfter: 0,
     identifierType: DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER,
+    standsAlone: null,
     refuses: ({ caseNumber, text, matchIndex }) =>
       caseNumber !== undefined &&
       COMMISSION_SHORT_CASE_NUMBER_RE.test(caseNumber) &&
@@ -2314,6 +2336,9 @@ const citationsOf = (
         }
         const cueGate = CUE_GATED_PATTERN_BY_PATTERN.get(pattern);
         if (cueGate !== undefined) {
+          const standsAlone =
+            caseNumber !== undefined &&
+            cueGate.standsAlone?.(caseNumber) === true;
           const before = section.text.slice(
             Math.max(0, match.index - cueGate.windowBefore),
             match.index,
@@ -2322,7 +2347,11 @@ const citationsOf = (
             match.index + match[0].length,
             match.index + match[0].length + cueGate.windowAfter,
           );
-          if (!cueGate.cue.test(before) && !cueGate.cue.test(after)) {
+          if (
+            !standsAlone &&
+            !cueGate.cue.test(before) &&
+            !cueGate.cue.test(after)
+          ) {
             continue;
           }
           if (
