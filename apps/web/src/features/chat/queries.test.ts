@@ -29,6 +29,7 @@ import { requestTest as test } from "@stll/start-runtime/test-request";
 import { getChatAssistantTurnError } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { selectCreateDocumentDrafts } from "@/components/chat/create-document-draft.logic";
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
 import {
@@ -155,7 +156,7 @@ describe("chatKeys", () => {
     });
     const searched = groupedChatThreadsOptions({
       activeOrganizationId,
-      search: "  Matter B  ",
+      search: toSearchQuery("  Matter B  "),
       userId,
     });
 
@@ -799,7 +800,7 @@ describe("invalidateChatThreadLists", () => {
     });
     const inactiveSearchKey = chatKeys.groupedThreads({
       activeOrganizationId: "organization-a",
-      search: "nda",
+      search: toSearchQuery("nda"),
       userId: "user-a",
     });
     let activeFetches = 0;
