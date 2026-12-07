@@ -4,8 +4,8 @@ import {
   MCP_LIST_DETAIL_INPUT,
   MCP_LIST_DETAIL_LEVELS,
   MCP_LIST_IDS_INPUT,
-} from "@stll/api-contract/mcp-deprecated-aliases";
-import type { McpListDetailLevel } from "@stll/api-contract/mcp-deprecated-aliases";
+} from "@stll/api-contract/mcp-list-selection";
+import type { McpListDetailLevel } from "@stll/api-contract/mcp-list-selection";
 
 import { LIMITS } from "@/api/lib/limits";
 import { structuredErrorResult } from "@/api/mcp/tool-utils";

@@ -247,7 +247,7 @@ return found;`;
 return documents.map(({ id, name }) => ({ id, name }));`;
   /** Reads the document the listing showed as `ent_1`. */
   const READ_FIRST_DOCUMENT_SCRIPT = `const document = await external_read_document({ document_id: "ent_1" });
-return { id: document.entityId, name: document.name };`;
+return { id: document.documentId, name: document.name };`;
   const answers = (text: string): ScriptedTurn => ({
     type: "step",
     text,

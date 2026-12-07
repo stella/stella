@@ -61,7 +61,7 @@ test.each([
     });
     app.events.dispatch("toolresult", {
       content: [],
-      structuredContent: { entityId: "document", workspaceId: "matter" },
+      structuredContent: { documentId: "document", matterId: "matter" },
     });
     runtime.selectFile(new File(["payload"], "version.docx"));
     app.response.resolve(response);
@@ -101,7 +101,7 @@ test.each([
       app.events.dispatch("toolinput", { arguments: hostArguments });
       app.events.dispatch("toolresult", {
         content: [],
-        structuredContent: { entityId: "document", workspaceId: "matter" },
+        structuredContent: { documentId: "document", matterId: "matter" },
       });
       runtime.selectFile(new File(["payload"], "version.docx"));
       app.response.resolve({ content: [], structuredContent: {} });
@@ -128,7 +128,7 @@ test("document upload stays disabled through host updates and preserves the file
   });
   app.events.dispatch("toolresult", {
     content: [],
-    structuredContent: { entityId: "document-a", workspaceId: "matter" },
+    structuredContent: { documentId: "document-a", matterId: "matter" },
   });
   const file = new File(["original"], "original.docx");
   runtime.selectFile(file);
@@ -145,7 +145,7 @@ test("document upload stays disabled through host updates and preserves the file
     });
     app.events.dispatch("toolresult", {
       content: [],
-      structuredContent: { entityId: "document-b", workspaceId: "matter" },
+      structuredContent: { documentId: "document-b", matterId: "matter" },
     });
   });
   expect(runtime.getSnapshot().file).toBe(file);
@@ -243,8 +243,8 @@ const selectUploadTarget = (
   app.events.dispatch("toolresult", {
     content: [],
     structuredContent: {
-      entityId: `document-${target}`,
-      workspaceId: `matter-${target}`,
+      documentId: `document-${target}`,
+      matterId: `matter-${target}`,
     },
   });
 };
@@ -383,7 +383,7 @@ test.each([
     });
     app.events.dispatch("toolresult", {
       content: [],
-      structuredContent: { entityId: "document", workspaceId: "matter" },
+      structuredContent: { documentId: "document", matterId: "matter" },
     });
     const file = new File(["payload"], "original.docx");
     runtime.selectFile(file);

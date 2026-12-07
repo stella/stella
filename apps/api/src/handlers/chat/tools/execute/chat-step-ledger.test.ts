@@ -217,15 +217,15 @@ describe("the step ledger", () => {
           data: {
             hits: [
               {
-                entityId: DOCUMENT_ID,
-                workspaceId: MATTER_ID,
+                documentId: DOCUMENT_ID,
+                matterId: MATTER_ID,
                 workspaceName: "Harbrook acquisition",
                 name: "Share purchase agreement.docx",
                 kind: "document",
               },
               {
-                entityId: FOREIGN_DOCUMENT_ID,
-                workspaceId: FOREIGN_MATTER_ID,
+                documentId: FOREIGN_DOCUMENT_ID,
+                matterId: FOREIGN_MATTER_ID,
                 workspaceName: "Another client",
                 name: "Board minutes.docx",
                 kind: "document",

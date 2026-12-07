@@ -120,13 +120,14 @@ describe("registry tool output ref resolution", () => {
         { entityId: childId, workspaceId },
       ]),
     );
+    // Stored under the earlier keys, read under the current ones.
     expect(hydrated).toEqual({
-      entityId: registry.toEntityRef({ entityId, workspaceId }),
-      workspaceId: "mat_1",
+      documentId: registry.toEntityRef({ entityId, workspaceId }),
+      matterId: "mat_1",
       attachments: [
         {
           position: 1,
-          entityId: registry.toEntityRef({ entityId: childId, workspaceId }),
+          documentId: registry.toEntityRef({ entityId: childId, workspaceId }),
         },
       ],
     });
@@ -152,7 +153,7 @@ describe("registry tool output ref resolution", () => {
         refRegistry: registry,
         toolName: "read_document",
       }),
-    ).toEqual({ entityId: "ent_1" });
+    ).toEqual({ documentId: "ent_1" });
   });
 
   test("round-trips create-document refs without rewriting opaque fields", () => {
