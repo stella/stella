@@ -17,6 +17,7 @@ import {
 import { CASE_LAW_FILING_YEAR_FUNCTION_SIGNATURE } from "../lib/case-law/coverage-index";
 import { withGatedTestClients } from "../tests/gated-test-database";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
+import { LIBRARY_USAGE_ORGANIZATION_KEYS } from "./library-usage-org-keys";
 import {
   createUngatedTableGateForTests,
   validateConstraint,
@@ -445,6 +446,39 @@ const filingYearReindexSeed = (checkpoint: string): NoRowSeed => ({
     );
   },
 });
+
+/**
+ * One usage count of the fixture item, in the shape the repair replaces: the
+ * single-column reference in place of the one carrying the organization. The
+ * repair installs the new reference and validates it without writing a row.
+ */
+const libraryUsageOrganizationKeySeed = (
+  {
+    constraintName,
+    column,
+    referencedTable,
+    legacyConstraintName,
+  }: (typeof LIBRARY_USAGE_ORGANIZATION_KEYS)[number],
+  itemKind: "skill" | "style_set",
+  writeItem: (client: SQL) => Promise<void>,
+): NoRowSeed => ({
+  kind: "no-row-work",
+  tables: ["library_usage_items"],
+  snapshot: async (client) =>
+    await snapshotRows(client, ["library_usage_items"]),
+  seed: async (client) => {
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+    await writeItem(client);
+    await exec(client, [
+      `INSERT INTO library_usage_items (organization_id, item_kind, item_id, ${column}) VALUES ('org', '${itemKind}', '${ID}', '${ID}')`,
+      `ALTER TABLE public.library_usage_items DROP CONSTRAINT ${constraintName}`,
+      `ALTER TABLE public.library_usage_items ADD CONSTRAINT ${legacyConstraintName} FOREIGN KEY (${column}) REFERENCES public.${referencedTable} (id) ON DELETE CASCADE`,
+    ]);
+  },
+});
+
+const [SKILL_ORGANIZATION_KEY, STYLE_SET_ORGANIZATION_KEY] =
+  LIBRARY_USAGE_ORGANIZATION_KEYS;
 
 const FILING_YEAR_REINDEX_SEEDS = Object.fromEntries(
   FUNCTION_DEPENDENT_INDEX_REINDEXES.filter(
@@ -993,6 +1027,25 @@ const SEEDS = {
           `INSERT INTO "session" (id, token, user_id, expires_at, updated_at) VALUES ('session', 'session-token', 'user', now() + interval '1 day', now())`,
         ]);
       },
+    },
+  ),
+  library_usage_items_skill_fk: libraryUsageOrganizationKeySeed(
+    SKILL_ORGANIZATION_KEY,
+    "skill",
+    async (client) =>
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body) VALUES ('${ID}', 'org', 'user', 'private', 'authored', 'fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture')`,
+        );
+      }),
+  ),
+  library_usage_items_style_set_fk: libraryUsageOrganizationKeySeed(
+    STYLE_SET_ORGANIZATION_KEY,
+    "style_set",
+    async (client) => {
+      await client.unsafe(
+        `INSERT INTO style_sets (id, organization_id, name, file_name, s3_key, size_bytes, created_by) VALUES ('${ID}', 'org', 'Style', 'style.docx', 'org/style', 16, 'user')`,
+      );
     },
   ),
   "client-invoice-tenant-key": {

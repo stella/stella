@@ -475,6 +475,50 @@ export const replacePolicy = (policy: PolicyDefinition): LockTakingStatement =>
     createPolicyText(policy),
   ]);
 
+/**
+ * A reference that carries the organization: `(column, organization_id)` on
+ * `tableName` to `(id, organization_id)` on `referencedTable`, ON DELETE
+ * CASCADE, replacing the single-column reference `legacyConstraintName` on
+ * the same column. The referenced table's `(id, organization_id)` key is an
+ * online unique index the indexes phase builds first.
+ */
+export type OrganizationForeignKeyReplacement = {
+  tableName: string;
+  constraintName: string;
+  column: string;
+  referencedTable: string;
+  legacyConstraintName: string;
+};
+
+/**
+ * Adds the organization reference NOT VALID and drops the single-column one
+ * in one transaction, so every moment has a reference that checks new writes
+ * and cascades deletes; the existing rows are validated afterwards. Both
+ * statements lock the referenced table too (SHARE ROW EXCLUSIVE to add,
+ * ACCESS EXCLUSIVE to drop a reference's triggers) within the same bounded
+ * lock request, and neither scans a row.
+ */
+export const replaceWithOrganizationForeignKey = ({
+  tableName,
+  constraintName,
+  column,
+  referencedTable,
+  legacyConstraintName,
+}: OrganizationForeignKeyReplacement): LockTakingStatement =>
+  accessExclusive(tableName, [
+    `ALTER TABLE public.${quoteIdentifier(tableName)} ADD CONSTRAINT ${quoteIdentifier(constraintName)} FOREIGN KEY (${quoteIdentifier(column)}, organization_id) REFERENCES public.${quoteIdentifier(referencedTable)} (id, organization_id) ON DELETE CASCADE NOT VALID`,
+    `ALTER TABLE public.${quoteIdentifier(tableName)} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(legacyConstraintName)}`,
+  ]);
+
+/** Drops a single-column reference whose organization reference exists. */
+export const dropReplacedForeignKey = ({
+  tableName,
+  legacyConstraintName,
+}: OrganizationForeignKeyReplacement): LockTakingStatement =>
+  accessExclusive(tableName, [
+    `ALTER TABLE public.${quoteIdentifier(tableName)} DROP CONSTRAINT IF EXISTS ${quoteIdentifier(legacyConstraintName)}`,
+  ]);
+
 /** ENABLE or FORCE ROW LEVEL SECURITY, each an ACCESS EXCLUSIVE ALTER TABLE. */
 export const setRowLevelSecurity = (
   tableName: string,

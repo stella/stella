@@ -1,6 +1,7 @@
 {
   "entries": {
     "apps/api/src/db/online-migration-entries/indexes-case-law-ingestion-events-source-attempt-idx.ts": "The coverage and ingestion reads in this release scan non-paused attempts in timestamp order. Build the partial index before the release serves so paused history cannot dominate the work of its bounded scans.",
-    "apps/api/src/db/online-migration-entries/indexes-case-law-ingestion-events-source-completed-idx.ts": "The coverage and ingestion reads in the same release find a source's latest completed attempt through this partial index; without it that lookup walks the source's whole run of attempts that did not complete, so the deploy builds it before the release serves."
+    "apps/api/src/db/online-migration-entries/indexes-case-law-ingestion-events-source-completed-idx.ts": "The coverage and ingestion reads in the same release find a source's latest completed attempt through this partial index; without it that lookup walks the source's whole run of attempts that did not complete, so the deploy builds it before the release serves.",
+    "apps/api/src/db/online-migration-entries/indexes-library-item-organization-keys.ts": "The usage counts' organization references to skills and style sets, added by a repair in the same release, reference these (id, organization_id) keys, and PostgreSQL refuses a reference without its unique key. The deploy builds the two keys on the small library tables first, so the repair always finds them."
   }
 }

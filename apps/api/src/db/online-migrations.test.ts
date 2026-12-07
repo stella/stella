@@ -3014,6 +3014,24 @@ const createHarness = ({
           if (query.includes('"forcedTables"')) {
             return [{ forcedTables: "", public: true }];
           }
+          // The usage counts' organization references: installed, the
+          // single-column ones gone, validated unless the test says not.
+          if (query.includes('AS "legacyPresent"')) {
+            const constraintName = params.at(1);
+            if (typeof constraintName !== "string") {
+              throw new TypeError("Expected constraint name query parameter");
+            }
+            return [
+              {
+                tablesPresent: true,
+                indexReady: true,
+                keyPresent: true,
+                keyReady: true,
+                keyValidated: !pendingConstraints.has(constraintName),
+                legacyPresent: false,
+              },
+            ];
+          }
           if (query.includes("pg_constraint")) {
             const constraintName = params.at(2);
             if (typeof constraintName !== "string") {
