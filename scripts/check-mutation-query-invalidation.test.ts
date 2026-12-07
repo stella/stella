@@ -294,7 +294,7 @@ test("a session read before a declared write is no unresolved operation, and onl
       "authClient.updateSession({})",
       `{ await authClient.updateSession({}); ${writes} }`,
     ],
-  ]) {
+  ] as const) {
     const sources = authPluginSources({ operation });
     expect(
       inspectMutationQuerySources(sources)
