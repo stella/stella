@@ -301,6 +301,25 @@ test("prose that already names a cited decision becomes its one link", async () 
   expect(view.container.textContent).toContain("agreed.");
 });
 
+test("the link takes the space before its marker along", async () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `Stejně rozhodl soud ve věci SYN 12/2026 [[${cited.decisionId}#${cited.paragraphId}]], kde zdůraznil dobrou víru.`,
+    ),
+  });
+  const link = await view.findByRole("link", {
+    name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
+  });
+  expect(link.textContent).toContain("SYN 12/2026");
+  // The comma follows the link's last words, with no space left before it.
+  expect(view.container.textContent).toContain("6, kde zdůraznil");
+  expect(view.container.textContent).not.toMatch(/\s,/u);
+});
+
 test("a case number closed by a full stop is still its one link", async () => {
   const cited = answer.messages.at(0)?.citations.at(1);
   if (cited === undefined) {

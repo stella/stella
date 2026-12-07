@@ -287,8 +287,11 @@ type ReaderAnswerSource = {
 // until the space before it is dropped with it.
 const DROPPED_MARKER = String.fromCodePoint(0xe0_00);
 
-/** `text` without the spaces and tabs it ends with. */
-const withoutTrailingBlanks = (text: string) => {
+/**
+ * `text` without the spaces and tabs it ends with: a marker takes the space
+ * before it along wherever the answer drops it or draws a link in its place.
+ */
+export const withoutTrailingBlanks = (text: string) => {
   let end = text.length;
   while (end > 0 && (text[end - 1] === " " || text[end - 1] === "\t")) {
     end -= 1;
@@ -318,17 +321,55 @@ const readerAnswerFallbackSource = ({
     .join("");
 };
 
+// Unicode's paragraph and line separators mark where the answer's blocks and
+// lines end, apart from the soft line breaks inside a paragraph.
+const PREVIEW_BLOCK_END = String.fromCodePoint(0x20_29);
+const PREVIEW_LINE_END = String.fromCodePoint(0x20_28);
+const PREVIEW_SEPARATORS = {
+  block: PREVIEW_BLOCK_END,
+  line: PREVIEW_LINE_END,
+};
+
+/**
+ * Text that closes with punctuation, before any closing quote or bracket.
+ * Initial quotes count as closers too: Czech and German close a quote with
+ * the mark that opens one in English ("„Nelze.“").
+ */
+const CLOSES_WITH_PUNCTUATION =
+  /\p{Terminal_Punctuation}[\p{Pe}\p{Pf}\p{Pi}"']*$/u;
+
 /**
  * The answer's words as one line of plain text, for a preview of it: what
  * the renderer shows, read with the same grammar, so no Markdown delimiter
- * ("**") and no citation marker reaches the line.
+ * ("**") and no citation marker reaches the line. A block or line that ends
+ * without punctuation (a heading, a list item) is set off from the next by a
+ * middle dot, so it does not run into the sentence after it.
  */
-export const readerAnswerPreviewText = (message: ReaderAnswerSource): string =>
-  messageFallbackSegments(readerAnswerFallbackSource(message))
+export const readerAnswerPreviewText = (
+  message: ReaderAnswerSource,
+): string => {
+  const parts = messageFallbackSegments(
+    readerAnswerFallbackSource(message),
+    PREVIEW_SEPARATORS,
+  )
     .map((segment) => (segment.type === "text" ? segment.text : segment.label))
     .join("")
-    .replaceAll(/\s+/gu, " ")
-    .trim();
+    .split(PREVIEW_BLOCK_END)
+    .flatMap((block) => block.split(PREVIEW_LINE_END))
+    .map((part) => part.replaceAll(/\s+/gu, " ").trim())
+    .filter((part) => part !== "");
+  let line = "";
+  for (const part of parts) {
+    if (line === "") {
+      line = part;
+    } else if (CLOSES_WITH_PUNCTUATION.test(line)) {
+      line = `${line} ${part}`;
+    } else {
+      line = `${line} · ${part}`;
+    }
+  }
+  return line;
+};
 
 type ReaderAnswerMarkdownProps = ReaderAnswerMarkdownOptions & {
   content: string;

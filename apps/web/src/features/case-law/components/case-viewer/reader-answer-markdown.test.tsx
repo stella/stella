@@ -119,11 +119,21 @@ test("parentheses around a marker stay tight", () => {
 test.each([
   [
     `**Co říká vybraná pasáž (odst. 10)**\n\nSoud uvedl ${marker}, že *nelze*.`,
-    "Co říká vybraná pasáž (odst. 10) Soud uvedl, že nelze.",
+    "Co říká vybraná pasáž (odst. 10) · Soud uvedl, že nelze.",
   ],
   [
     `## Holding\n\n- First ${marker}\n- Second [[00000000-0000-4000-8000-000000000009#n10`,
-    "Holding First Second",
+    "Holding · First · Second",
+  ],
+  // A paragraph's soft line break is a space, not a new line.
+  [
+    `Soud posuzoval smlouvu podle § 2\nodst. 1 zákona.\n\nNárok je důvodný.`,
+    "Soud posuzoval smlouvu podle § 2 odst. 1 zákona. Nárok je důvodný.",
+  ],
+  // Closing punctuation inside a quote or bracket still closes the block.
+  [
+    `Soud uvedl: „Nelze.“\n\n(Viz výše.)\n\n- Bod jedna;\n- bod dva`,
+    "Soud uvedl: „Nelze.“ (Viz výše.) Bod jedna; bod dva",
   ],
 ])(
   "a preview reads the answer's words, not its Markdown: %#",

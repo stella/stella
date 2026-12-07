@@ -35,6 +35,7 @@ import {
   citingTextEndsWithCase,
   ReaderAnswerMarkdown,
   readerAnswerPreviewText,
+  withoutTrailingBlanks,
 } from "./reader-answer-markdown";
 import type { ReaderAnswerCitationProse } from "./reader-answer-markdown";
 
@@ -91,7 +92,7 @@ const ReaderAnswerCitationChip = ({
         target.decision.caseNumber,
       ) ? (
         <InlineDecisionCitation
-          citingText={prose.citingText}
+          citingText={withoutTrailingBlanks(prose.citingText)}
           decision={target.decision}
           leadIn={prose.leadIn}
           onOpenInSidePanel={() => onCitation(citation)}
