@@ -30,11 +30,15 @@ type RunCliOptions = {
 };
 
 const refetchEuDecisions = async (argv: readonly string[]): Promise<number> => {
+  // The build emits eu-ecj-refetch.js beside this bundle and the API image
+  // ships both in /app; the builder stage runs the refetch through it.
+  // oxlint-disable-next-line no-source-relative-runtime-path/no-source-relative-runtime-path -- the sibling bundle ships with this one
+  const ownUrl = import.meta.url;
   const entrypoint = new URL(
-    import.meta.path.endsWith(".ts")
+    ownUrl.endsWith(".ts")
       ? "../../api/src/scripts/eu-ecj-refetch.ts"
       : "./eu-ecj-refetch.js",
-    import.meta.url,
+    ownUrl,
   );
   const child = Bun.spawn(
     [process.execPath, fileURLToPath(entrypoint), ...argv],

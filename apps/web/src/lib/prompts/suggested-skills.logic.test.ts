@@ -12,7 +12,7 @@ const skill = {
   name: "Review the lease",
   command: "review-lease",
   body: "Check the break clause.",
-  lastEdit: null,
+  lastChange: { type: "unknown" },
 } satisfies SuggestedSkill;
 
 test("skills still being read are pending, not none", () => {

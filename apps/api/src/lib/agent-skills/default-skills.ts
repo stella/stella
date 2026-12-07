@@ -11,11 +11,6 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 
-/** The body each starter skill is seeded with, by its slug. */
-export const DEFAULT_SKILL_BODY_BY_SLUG: ReadonlyMap<string, string> = new Map(
-  STARTER_SKILLS.map(({ body, slug }) => [slug, body]),
-);
-
 const DEFAULT_SKILL_SEED_SOURCE = "membership-created";
 
 type SeedDefaultSkillsOptions = {
@@ -60,6 +55,7 @@ export const seedDefaultSkills = async ({
     command: skill.command,
   }));
 
+  // last-editor: none - starter skills stella seeds for a new member
   const inserted = await tx
     .insert(agentSkills)
     .values(rows)

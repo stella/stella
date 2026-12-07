@@ -53,6 +53,7 @@ import {
   type HarnessTurnParts,
 } from "../transcript-handoff";
 import { settlesWithin } from "../turn-lifecycle";
+import { CLAUDE_SETTINGS_FLAG, type ClaudeArg } from "./argv";
 import { ClaudeProcess, isSessionUnsaved } from "./background";
 import {
   type ClaudeCliClient,
@@ -225,7 +226,7 @@ const PERMISSION_MODE = {
  */
 const NETWORK_ARGS = {
   open: [],
-} as const satisfies Record<HarnessRunPolicy["network"], readonly string[]>;
+} as const satisfies Record<HarnessRunPolicy["network"], readonly ClaudeArg[]>;
 
 /**
  * Where the CLI's OS sandbox runs: macOS (Seatbelt). The pinned release's
@@ -315,14 +316,15 @@ const approvalModes = (
   );
 
 /**
- * The turn's `--settings`, which load even with `--setting-sources ""`: the
- * sandbox in full auto and the rules for its skill folders.
+ * The turn's `--settings`, which load even with an empty `--setting-sources`:
+ * the sandbox in full auto and the rules for its skill folders. They stay on
+ * the command line: the pinned release reads no settings from `initialize`.
  */
 const settingsArgs = (
   options: ClaudeCodeHarnessAdapterOptions,
   input: HarnessTurnInput,
   skills: SkillPlugin | null,
-) => {
+): ClaudeArg[] => {
   const settings = {
     ...(input.policy.approvals === "full_auto"
       ? sandboxSettings(options, input, skills)
@@ -333,7 +335,7 @@ const settingsArgs = (
   };
   return Object.keys(settings).length === 0
     ? []
-    : ["--settings", JSON.stringify(settings)];
+    : [{ flag: CLAUDE_SETTINGS_FLAG, settings }];
 };
 
 /**
@@ -377,7 +379,7 @@ const allowedToolsArgs = ({
   /** The run's browser server; `null` when it has none. */
   browserServerName: string | null;
   serverName: string;
-}): string[] => {
+}): ClaudeArg[] => {
   if (approvals === "plan") {
     return [];
   }
@@ -385,34 +387,32 @@ const allowedToolsArgs = ({
     CHAT_LOCAL_RUN_WEB_SEARCH_BY_HARNESS["claude-code"][approvals] ===
     CHAT_LOCAL_RUN_WEB_SEARCH.unasked;
   return [
-    "--allowedTools",
-    [
-      `mcp__${serverName}`,
-      ...(browserServerName === null ? [] : [`mcp__${browserServerName}`]),
-      ...(searchesUnasked ? [WEB_SEARCH_TOOL] : []),
-    ].join(","),
+    {
+      flag: "--allowedTools",
+      value: [
+        `mcp__${serverName}`,
+        ...(browserServerName === null ? [] : [`mcp__${browserServerName}`]),
+        ...(searchesUnasked ? [WEB_SEARCH_TOOL] : []),
+      ].join(","),
+    },
   ];
 };
 
 const PROTOCOL_ARGS = [
-  "--output-format",
-  "stream-json",
-  "--verbose",
-  "--input-format",
-  "stream-json",
+  { flag: "--output-format", value: "stream-json" },
+  { flag: "--verbose" },
+  { flag: "--input-format", value: "stream-json" },
   // Permission prompts arrive as `can_use_tool` control requests.
-  "--permission-prompt-tool",
-  "stdio",
+  { flag: "--permission-prompt-tool", value: "stdio" },
   // No settings, memory files, hooks or plugins from the workspace or a
   // home directory: a document folder cannot reconfigure the harness.
-  "--setting-sources",
-  "",
+  { flag: "--setting-sources", value: "" },
   // Only the MCP servers stella registers.
-  "--strict-mcp-config",
+  { flag: "--strict-mcp-config" },
   // A user message written mid-turn is echoed back with its uuid once the
   // turn takes it, which is how a steer learns it was taken.
-  "--replay-user-messages",
-] as const;
+  { flag: "--replay-user-messages" },
+] as const satisfies readonly ClaudeArg[];
 
 /**
  * The CLI's row for its recommended model. It is not a model: it names,
@@ -507,7 +507,7 @@ const resumeFallbackReason = (
 type ConnectOptions = {
   options: ClaudeCodeHarnessAdapterOptions;
   cwd: string;
-  args: readonly string[];
+  args: readonly ClaudeArg[];
   /** Set over the base environment for this process. */
   environment: Readonly<Record<string, string>>;
   handlers: ClaudeCliHandlers;
@@ -716,7 +716,7 @@ const probe = async (
   const connected = await connect({
     options,
     cwd: options.claudeConfigDir,
-    args: [...PROTOCOL_ARGS, "--no-session-persistence"],
+    args: [...PROTOCOL_ARGS, { flag: "--no-session-persistence" }],
     environment: {},
     handlers: refusingHandlers(holder),
     initialize: {},
@@ -757,6 +757,17 @@ const probe = async (
   return result;
 };
 
+/** The model, then the reasoning effort that applies to it. */
+const modelArgs = ({
+  model,
+  reasoningEffort,
+}: Pick<HarnessTurnInput, "model" | "reasoningEffort">): ClaudeArg[] => [
+  { flag: "--model", value: model },
+  ...(reasoningEffort === null
+    ? []
+    : ([{ flag: "--effort", value: reasoningEffort }] satisfies ClaudeArg[])),
+];
+
 type SessionTarget =
   | { type: "fresh"; sessionId: HarnessSessionId }
   | { type: "resume"; sessionId: HarnessSessionId }
@@ -768,21 +779,18 @@ type SessionTarget =
       boundary: HarnessBoundary;
     };
 
-const sessionArgs = (target: SessionTarget): string[] => {
+const sessionArgs = (target: SessionTarget): ClaudeArg[] => {
   switch (target.type) {
     case "fresh":
-      return ["--session-id", target.sessionId];
+      return [{ flag: "--session-id", value: target.sessionId }];
     case "resume":
-      return ["--resume", target.sessionId];
+      return [{ flag: "--resume", value: target.sessionId }];
     case "fork":
       return [
-        "--session-id",
-        target.sessionId,
-        "--fork-session",
-        "--resume",
-        target.source,
-        "--resume-session-at",
-        target.boundary,
+        { flag: "--session-id", value: target.sessionId },
+        { flag: "--fork-session" },
+        { flag: "--resume", value: target.source },
+        { flag: "--resume-session-at", value: target.boundary },
       ];
     default:
       target satisfies never;
@@ -795,13 +803,14 @@ const turnArgs = (
   input: HarnessTurnInput,
   target: SessionTarget,
   skills: SkillPlugin | null,
-) => [
+): ClaudeArg[] => [
   ...PROTOCOL_ARGS,
-  "--include-partial-messages",
-  "--permission-mode",
-  PERMISSION_MODE[input.policy.approvals],
+  { flag: "--include-partial-messages" },
+  { flag: "--permission-mode", value: PERMISSION_MODE[input.policy.approvals] },
   ...settingsArgs(options, input, skills),
-  ...(skills === null ? [] : ["--plugin-dir", skills.dir]),
+  ...(skills === null
+    ? []
+    : ([{ flag: "--plugin-dir", value: skills.dir }] satisfies ClaudeArg[])),
   ...NETWORK_ARGS[input.policy.network],
   // The stella MCP server enforces its own approvals for destructive
   // calls, and the browser server asks by the run's approval mode. In plan
@@ -814,11 +823,7 @@ const turnArgs = (
     serverName: input.mcp.serverName,
   }),
   ...sessionArgs(target),
-  "--model",
-  input.model,
-  ...(input.reasoningEffort === null
-    ? []
-    : ["--effort", input.reasoningEffort]),
+  ...modelArgs(input),
 ];
 
 type OpenedSession = {
@@ -1430,27 +1435,19 @@ const startTurn = async (
  * that would ask. With an output schema, the CLI answers through its
  * structured output tool, the one call the turn may make.
  */
-const completionArgs = (input: HarnessCompletionInput) => [
+const completionArgs = (input: HarnessCompletionInput): ClaudeArg[] => [
   ...PROTOCOL_ARGS,
-  "--tools",
-  "",
-  "--disable-slash-commands",
-  "--no-session-persistence",
-  "--permission-mode",
-  "dontAsk",
+  { flag: "--tools", value: "" },
+  { flag: "--disable-slash-commands" },
+  { flag: "--no-session-persistence" },
+  { flag: "--permission-mode", value: "dontAsk" },
   ...(input.outputSchema === null
     ? []
-    : [
-        "--json-schema",
-        JSON.stringify(input.outputSchema),
-        "--allowedTools",
-        STRUCTURED_OUTPUT_TOOL,
-      ]),
-  "--model",
-  input.model,
-  ...(input.reasoningEffort === null
-    ? []
-    : ["--effort", input.reasoningEffort]),
+    : ([
+        { flag: "--json-schema", value: JSON.stringify(input.outputSchema) },
+        { flag: "--allowedTools", value: STRUCTURED_OUTPUT_TOOL },
+      ] satisfies ClaudeArg[])),
+  ...modelArgs(input),
 ];
 
 /** The tool the CLI answers through when it runs with `--json-schema`. */
@@ -1495,7 +1492,10 @@ const startCompletion = async (
   const connected = await connect({
     options,
     cwd: input.workspaceDir,
-    args: [...completionArgs(input), "--session-id", sessionId],
+    args: [
+      ...completionArgs(input),
+      { flag: "--session-id", value: sessionId },
+    ],
     environment: toolPathEnvironment(options.environment, []),
     handlers: cli.handlers,
     // Instructions travel over stdio, never on the command line.

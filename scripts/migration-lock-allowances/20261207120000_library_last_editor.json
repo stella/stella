@@ -1,0 +1,4 @@
+{
+  "add-column": "One nullable text column without a default on each of templates, clauses, style_sets, agent_skills and playbook_definitions, so no row is rewritten; catalog-only under 1s lock_timeout and 5s statement_timeout.",
+  "add-foreign-key": "Each new updated_by references user, added NOT VALID, so no row is scanned; brief SHARE ROW EXCLUSIVE on the table and user under 1s lock_timeout. The online phase validates them."
+}

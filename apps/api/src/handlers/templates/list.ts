@@ -22,6 +22,12 @@ import {
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  LIBRARY_EDITOR_COLUMNS,
+  libraryEditorJoins,
+  toLibraryEditor,
+} from "@/api/lib/library/last-editor";
+import type { LibraryEditorColumn } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { createCursorPage } from "@/api/lib/pagination";
 import type {
@@ -66,6 +72,9 @@ const UNPROJECTED_TEMPLATE_LIST_COLUMNS = [
   // ninety-day `usage` instead. The columns go in a later migration.
   "useCount",
   "lastUsedAt",
+  // Resolved to `updatedBy` (the last editor's summary) via its own
+  // member/user join below.
+  "updatedBy",
 ] as const satisfies readonly (keyof TemplateRow)[];
 
 const UNCATEGORIZED = "uncategorized" as const;
@@ -104,6 +113,7 @@ const TEMPLATE_LIST_SELECTION = {
   whenNotToUse: templates.whenNotToUse,
   authorName: user.name,
   authorImage: user.image,
+  ...LIBRARY_EDITOR_COLUMNS,
 } as const;
 
 // Select + from + join only: the row shape this produces is unaffected by
@@ -135,7 +145,9 @@ const selectTemplateListRows = ({
         eq(member.organizationId, organizationId),
       ),
     )
-    .leftJoin(user, eq(user.id, member.userId));
+    .leftJoin(user, eq(user.id, member.userId))
+    .leftJoin(...libraryEditorJoins(templates.updatedBy, organizationId).member)
+    .leftJoin(...libraryEditorJoins(templates.updatedBy, organizationId).user);
 
 // The two author-identity fields come from the joined `user` row rather than
 // from `templates` itself, so they stay excluded from the reverse totality
@@ -156,7 +168,7 @@ type MissingProjectedTemplateListColumn = UnprojectedColumns<
 >;
 type UnexpectedProjectedTemplateListColumn = UnbackedProjectionKeys<
   TemplateRow,
-  Omit<TemplateListItem, "authorName" | "authorImage">,
+  Omit<TemplateListItem, "authorName" | "authorImage" | LibraryEditorColumn>,
   (typeof UNPROJECTED_TEMPLATE_LIST_COLUMNS)[number]
 >;
 
@@ -226,10 +238,23 @@ export const listTemplatesHandler = async function* ({
 
   return Result.ok({
     ...page,
-    items: page.items.map(({ cursorCreatedAt, ...item }) => ({
-      ...item,
-      usage: usageOf(item.id),
-    })),
+    items: page.items.map(
+      ({
+        cursorCreatedAt,
+        updatedById,
+        updatedByName,
+        updatedByImage,
+        ...item
+      }) => ({
+        ...item,
+        usage: usageOf(item.id),
+        updatedBy: toLibraryEditor({
+          updatedById,
+          updatedByName,
+          updatedByImage,
+        }),
+      }),
+    ),
     // Per-org create cap (LIMITS.templatesCount), surfaced so the UI can
     // warn before hitting it; unrelated to this page's `limit`.
     templatesCountLimit: LIMITS.templatesCount,

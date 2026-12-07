@@ -29,6 +29,9 @@ export default eslintCompatPlugin({
               path.includes("/lib/file-delivery/") ||
               // Host file references are input supplied by the MCP host.
               path.endsWith("/mcp/document-file-upload.ts") ||
+              // Ingestion adapters read upstream records; their download URLs
+              // are source data, not a delivery stella hands out.
+              path.includes("/case-law/ingestion/") ||
               // Native editor control messages carry a byte transport for the session.
               path.endsWith("/entities/open-desktop-edit-session.ts") ||
               path.endsWith("/entities/checkpoint-folio-collab-room.ts")

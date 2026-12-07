@@ -20,6 +20,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import * as v from "valibot";
 
 import {
   MCP_ALIAS_ARRAY_ITEMS,
@@ -39,9 +40,14 @@ import {
   LIST_TEMPLATES_PROJECTION,
   READ_CASE_LAW_DECISION_PROJECTION,
 } from "@/api/lib/chat/projections";
+import { fileDeliverySchema } from "@/api/lib/file-delivery/delivery";
+import { adHocFileDeliveries } from "@/api/lib/file-delivery/identity";
+import { FILE_DELIVERY_LEGACY_SHAPES } from "@/api/lib/file-delivery/output-aliases";
 import { isRecord } from "@/api/lib/type-guards";
 import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
+import { MCP_MODES } from "@/api/mcp/constants";
 import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
+import { DYNAMIC_TOOL_FAMILY_POLICIES } from "@/api/mcp/gateway/dynamic-tool-policy";
 import {
   resolveMcpToolOutputContract,
   toMcpTools,
@@ -81,6 +87,8 @@ import {
   SURFACE_VOCABULARY,
   SURFACE_VOCABULARY_PATH,
   surfaceExceptionGrowth,
+  surfaceVocabularyGrowth,
+  TOOL_SURFACE_PATHS,
 } from "@/api/mcp/surface-vocabulary";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
 import {
@@ -601,19 +609,20 @@ describe("MCP surface vocabulary", () => {
     exceptions: SURFACE_EXCEPTIONS,
   };
 
-  test("the exceptions only shrink from the revision this change started at", () => {
-    const cwd = fileURLToPath(new URL("../../../../", import.meta.url));
-    // Hooks may export selectors for another repository; cwd owns this read.
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-    );
-    const git: GitRead = (args) => {
-      const result = Bun.spawnSync(["git", ...args], { cwd, env });
-      return {
-        ok: result.exitCode === 0,
-        out: new TextDecoder().decode(result.stdout).trim(),
-      };
+  const cwd = fileURLToPath(new URL("../../../../", import.meta.url));
+  // Hooks may export selectors for another repository; cwd owns this read.
+  const gitEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+  );
+  const git: GitRead = (args) => {
+    const result = Bun.spawnSync(["git", ...args], { cwd, env: gitEnv });
+    return {
+      ok: result.exitCode === 0,
+      out: new TextDecoder().decode(result.stdout).trim(),
     };
+  };
+  /** The revision this change started at, and the file as it stood there. */
+  const atBase = () => {
     const base = surfaceBaseRevision({
       env: process.env,
       git,
@@ -634,10 +643,93 @@ describe("MCP surface vocabulary", () => {
     });
     expect(prior).toMatchObject({ ok: true });
     const priorFile: unknown = prior.ok ? prior.file : undefined;
+    return { revision, priorFile };
+  };
+
+  test("the exceptions only shrink from the revision this change started at", () => {
+    const { priorFile } = atBase();
     expect(
       surfaceExceptionGrowth(FILE, priorFile),
       `An entry was added to the exceptions of ${SURFACE_VOCABULARY_PATH}, or a ceiling in them rose. That section only shrinks and its ceilings only fall: bring the tool to the rule (reuse the settled name, or rename with an alias row; shorten a description or a schema) instead of listing it past the rule.`,
     ).toEqual([]);
+  });
+
+  // Held per pull request, and locally. A merge group is compared with the
+  // target branch and holds every entry queued ahead of it, and a push to
+  // the target branch can carry several queued changes, so a vocabulary
+  // change and a tool change that each landed apart can share either. Each
+  // pull request was held to this on its own before it was queued.
+  const eventName = process.env["GITHUB_EVENT_NAME"];
+  test.skipIf(eventName !== undefined && eventName !== "pull_request")(
+    "a change that adds vocabulary changes no tool",
+    () => {
+      const { revision, priorFile } = atBase();
+      // Against the working tree, so a change not yet committed counts too.
+      const changed = git([
+        "diff",
+        "--name-only",
+        revision,
+        "--",
+        ...TOOL_SURFACE_PATHS,
+      ]);
+      // A diff that cannot be read is a failure, never a pass.
+      expect(changed.ok).toBe(true);
+      const toolChanges = changed.out === "" ? [] : changed.out.split("\n");
+      expect(
+        toolChanges.length === 0
+          ? []
+          : surfaceVocabularyGrowth(FILE, priorFile),
+        `This change adds to the vocabulary of ${SURFACE_VOCABULARY_PATH} and changes the tool surface (${toolChanges.join(", ")}). Land the vocabulary on its own first, then the tools that use it.`,
+      ).toEqual([]);
+    },
+  );
+
+  test("added vocabulary is growth, removed or reworded vocabulary is not", () => {
+    const base = {
+      vocabulary: {
+        idInputNames: { matter_id: "a matter" },
+        echoedInputSubtrees: {
+          "save_thing.fields": { input: "fields", reason: "kept" },
+        },
+      },
+      exceptions: {},
+    };
+    expect(
+      surfaceVocabularyGrowth(
+        {
+          vocabulary: {
+            idInputNames: { matter_id: "the matter" },
+            echoedInputSubtrees: {
+              "save_thing.fields": { input: "fields", reason: "reworded" },
+            },
+          },
+          exceptions: { inputNameExceptions: { "read_things.page": "new" } },
+        },
+        base,
+      ),
+    ).toEqual([]);
+    expect(
+      surfaceVocabularyGrowth({ vocabulary: {}, exceptions: {} }, base),
+    ).toEqual([]);
+    expect(
+      surfaceVocabularyGrowth(
+        {
+          vocabulary: {
+            idInputNames: { matter_id: "a matter", contact_id: "a contact" },
+            echoedInputSubtrees: {
+              "save_thing.fields": { input: "values", reason: "kept" },
+            },
+            toolVerbs: { list: "pages through" },
+          },
+          exceptions: {},
+        },
+        base,
+      ),
+    ).toEqual([
+      "idInputNames.contact_id",
+      "echoedInputSubtrees.save_thing.fields.input (fields to values)",
+      "toolVerbs.list",
+    ]);
   });
 
   test("an added exception is growth, a removed or reworded one is not", () => {
@@ -1209,6 +1301,61 @@ describe("MCP surface consistency", () => {
       openCapabilityInputObjects(repositoryCapabilityCatalog),
       "A capability's request has a different number of objects that take keys they do not declare. A new request object refuses the keys it does not name (a strict object); openCapabilityInputObjects only falls, and a capability that closed one lowers its count.",
     ).toEqual(SURFACE_EXCEPTIONS.openCapabilityInputObjects);
+  });
+
+  test("every file a tool returns is the shared FileDelivery schema itself", () => {
+    const sources = [
+      ...new Map(
+        MCP_MODES.flatMap((mode) =>
+          listStaticMcpToolDefinitions(mode).flatMap(({ name }) => {
+            const contract = resolveMcpToolOutputContract(name, mode);
+            return contract === undefined
+              ? []
+              : [[contract.outputSchemaSource, name] as const];
+          }),
+        ),
+      ),
+      ...Object.entries(DYNAMIC_TOOL_FAMILY_POLICIES).flatMap(
+        ([family, policy]) =>
+          policy.owner === "stella"
+            ? [[policy.output.outputSchemaSource, `${family}_*`] as const]
+            : [],
+      ),
+    ];
+    const census = (legacy: ReadonlySet<unknown>) =>
+      sources.flatMap(([schema, name]) =>
+        adHocFileDeliveries(
+          schema,
+          { delivery: fileDeliverySchema, legacy },
+          name,
+        ),
+      );
+    expect(
+      census(FILE_DELIVERY_LEGACY_SHAPES),
+      "A tool's output describes a file in a shape of its own. Every file a tool hands over (a download link, inline bytes, or two of FileDelivery's keys) is `fileDeliverySchema` from `lib/file-delivery/delivery.ts` itself, not a copy, a spread of its entries or a pick: a client reads one shape for every file. Put `download: fileDeliverySchema` in the output and build the value with deliverFile.",
+    ).toEqual([]);
+    // The census reads the tools that do return files.
+    expect(
+      sources.filter(
+        ([schema]) =>
+          adHocFileDeliveries(schema, {
+            delivery: v.never(),
+            legacy: FILE_DELIVERY_LEGACY_SHAPES,
+          }).length > 0,
+      ).length,
+    ).toBeGreaterThan(0);
+    // An earlier shape kept for one release excuses a place, or goes.
+    const legacy = [...FILE_DELIVERY_LEGACY_SHAPES];
+    expect(
+      legacy
+        .map((shape, index) => ({
+          index,
+          places: census(new Set(legacy.filter((other) => other !== shape))),
+        }))
+        .filter(({ places }) => places.length === 0)
+        .map(({ index }) => index),
+      "An entry of FILE_DELIVERY_LEGACY_SHAPES (by position) describes no file any tool returns; delete it with its path.",
+    ).toEqual([]);
   });
 
   test("the default audience stays inside its connect budget", () => {

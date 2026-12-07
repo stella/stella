@@ -10,6 +10,11 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  LIBRARY_EDITOR_COLUMNS,
+  libraryEditorJoins,
+  toLibraryEditor,
+} from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import {
   createCursorPage,
@@ -53,11 +58,13 @@ const UNPROJECTED_PLAYBOOK_LIST_COLUMNS = [
   "documentTypeKey",
 ] as const satisfies readonly (keyof PlaybookDefinitionRow)[];
 
-// The shape the list `.select({...})` below must project.
+// The shape the list `.select({...})` below must project: the playbook's own
+// columns and its last editor, joined through the organization's membership.
 type PlaybookDefinitionListRow = Pick<
   PlaybookDefinitionRow,
   "id" | "name" | "description" | "status" | "createdAt" | "updatedAt"
->;
+> &
+  Parameters<typeof toLibraryEditor>[0];
 
 const toPlaybookDefinitionListItem = (row: PlaybookDefinitionListRow) => ({
   id: row.id,
@@ -66,6 +73,7 @@ const toPlaybookDefinitionListItem = (row: PlaybookDefinitionListRow) => ({
   status: row.status,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
+  updatedBy: toLibraryEditor(row),
 });
 
 type PlaybookDefinitionListItem = ReturnType<
@@ -203,8 +211,17 @@ const listPlaybookDefinitionsHandler = async function* <Beside>(
           status: playbookDefinitions.status,
           createdAt: playbookDefinitions.createdAt,
           updatedAt: playbookDefinitions.updatedAt,
+          ...LIBRARY_EDITOR_COLUMNS,
         })
         .from(playbookDefinitions)
+        .leftJoin(
+          ...libraryEditorJoins(playbookDefinitions.updatedBy, organizationId)
+            .member,
+        )
+        .leftJoin(
+          ...libraryEditorJoins(playbookDefinitions.updatedBy, organizationId)
+            .user,
+        )
         .where(and(...conditions))
         .orderBy(
           desc(playbookDefinitions.createdAt),
@@ -281,6 +298,9 @@ const UNPROJECTED_PLAYBOOK_DETAIL_COLUMNS = [
   // (`playbooks/approve.ts`) but never read back to the client anywhere;
   // possibly a real gap ("approved by whom") rather than deliberate.
   "approvedBy",
+  // The last editor is a library list field (`updatedBy` on the list item);
+  // the detail is the editing view, which shows the version history instead.
+  "updatedBy",
   // Derived from `scope.documentTypeKey` for the document-type foreign key;
   // the detail already returns `scope`.
   "documentTypeKey",

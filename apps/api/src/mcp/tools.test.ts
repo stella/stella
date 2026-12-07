@@ -14142,7 +14142,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "Provide at least one change: name, parent_id/move_to_root, or version_id with label/description",
+      "Provide at least one change: download_url, name, parent_id/move_to_root, or version_id with label/description",
     );
   });
 

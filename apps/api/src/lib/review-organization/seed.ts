@@ -563,6 +563,7 @@ const seedPlaybook = async (
       managedAIResidency: DEFAULT_MANAGED_AI_RESIDENCY,
       orgAIConfigStatus: "ok",
       promptCachingEnabled: false,
+      editorId: actor.userId,
       recordAuditEvent: actor.recorderFor(null),
       body: {
         name: SAMPLE_PLAYBOOK.name,

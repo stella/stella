@@ -2335,6 +2335,7 @@ const upsertStoredTemplate = async ({
         organizationId: context.organizationId,
         templateId,
         name: name ?? panic("rename branch reached without a name"),
+        editorId: context.userId,
         recordAuditEvent: context.recordAuditEvent,
       }),
     );
@@ -2351,7 +2352,8 @@ const upsertStoredTemplate = async ({
       safeDb: context.safeDb,
       organizationId: context.organizationId,
       templateId,
-      mode: { type: "new-version", userId: context.userId },
+      mode: { type: "new-version" },
+      editorId: context.userId,
       ...(name === undefined ? {} : { metadata: { name } }),
       recordAuditEvent: context.recordAuditEvent,
       // The new document decides everything: the fields it carries are the
@@ -2941,6 +2943,7 @@ const handleConfigureTemplateFieldsTool: TypedMcpToolHandler<
       organizationId: context.organizationId,
       templateId,
       fields,
+      editorId: context.userId,
       recordAuditEvent: context.recordAuditEvent,
     }),
   );

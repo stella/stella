@@ -453,7 +453,87 @@ const FILING_YEAR_REINDEX_SEEDS = Object.fromEntries(
   ).map(({ name }) => [name, filingYearReindexSeed(name)]),
 );
 
+/**
+ * One library item of each table, never edited and without a last editor:
+ * its creator is the editor its backfill attributes. A playbook records no
+ * creator, so its item carries an update event in the fixture user's name.
+ */
+const LIBRARY_ITEM_INSERTS = {
+  templates: `INSERT INTO templates (id, organization_id, name, file_name, s3_key, size_bytes, created_by) VALUES ('${ID}', 'org', 'Template', 'template.docx', 'org/templates/template.docx', 1, 'user')`,
+  clauses: `INSERT INTO clauses (id, organization_id, title, body, created_by) VALUES ('${ID}', 'org', 'Clause', '{"type":"doc","content":[]}'::jsonb, 'user')`,
+  style_sets: `INSERT INTO style_sets (id, organization_id, name, file_name, s3_key, size_bytes, created_by) VALUES ('${ID}', 'org', 'House style', 'house.dotx', 'org/style-sets/house.dotx', 1, 'user')`,
+  agent_skills: `INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body) VALUES ('${ID}', 'org', 'user', 'private', 'authored', 'fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture')`,
+  playbook_definitions: `INSERT INTO playbook_definitions (id, organization_id, name, positions) VALUES ('${ID}', 'org', 'Playbook', '{"version":3,"items":[]}'::jsonb)`,
+} as const;
+type LibraryTableName = keyof typeof LIBRARY_ITEM_INSERTS;
+
+const libraryEditorRow = async (
+  client: SQL,
+  table: LibraryTableName,
+  id: string,
+) =>
+  (
+    await client.unsafe<{ updatedBy: string | null }[]>(
+      `SELECT updated_by AS "updatedBy" FROM public."${table}" WHERE id = $1`,
+      [id],
+    )
+  ).at(0);
+
+const libraryLastEditorSeed = (table: LibraryTableName): RowSeed => ({
+  kind: "row-work",
+  assertPending: async (client, id) => {
+    expect((await libraryEditorRow(client, table, id))?.updatedBy).toBeNull();
+  },
+  assertRepaired: async (client, id) => {
+    expect((await libraryEditorRow(client, table, id))?.updatedBy).toBe("user");
+  },
+  seed: async (client) => {
+    await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+    await withoutFixtureGuards(client, [table, "audit_logs"], async () => {
+      await client.unsafe(LIBRARY_ITEM_INSERTS[table]);
+      if (table === "playbook_definitions") {
+        await client.unsafe(
+          `INSERT INTO audit_logs (id, organization_id, user_id, action, resource_type, resource_id) VALUES ('${ID_2}', 'org', 'user', 'update', 'playbook', '${ID}')`,
+        );
+      }
+    });
+  },
+  writerLock: { id: ID, table },
+});
+
+const libraryLastEditorReferenceSeed = (table: LibraryTableName) =>
+  noRowSeed(
+    table,
+    `${table}_updated_by_user_id_fk`,
+    LIBRARY_ITEM_INSERTS[table],
+    {
+      parents: async (client) => {
+        await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
+      },
+    },
+  );
+
+const LIBRARY_LAST_EDITOR_SEEDS = {
+  "library-last-editor-templates": libraryLastEditorSeed("templates"),
+  "library-last-editor-clauses": libraryLastEditorSeed("clauses"),
+  "library-last-editor-style-sets": libraryLastEditorSeed("style_sets"),
+  "library-last-editor-agent-skills": libraryLastEditorSeed("agent_skills"),
+  "library-last-editor-playbook-definitions": libraryLastEditorSeed(
+    "playbook_definitions",
+  ),
+  templates_updated_by_user_id_fk: libraryLastEditorReferenceSeed("templates"),
+  clauses_updated_by_user_id_fk: libraryLastEditorReferenceSeed("clauses"),
+  style_sets_updated_by_user_id_fk:
+    libraryLastEditorReferenceSeed("style_sets"),
+  agent_skills_updated_by_user_id_fk:
+    libraryLastEditorReferenceSeed("agent_skills"),
+  playbook_definitions_updated_by_user_id_fk: libraryLastEditorReferenceSeed(
+    "playbook_definitions",
+  ),
+} as const;
+
 const SEEDS = {
+  ...LIBRARY_LAST_EDITOR_SEEDS,
   ...FILING_YEAR_REINDEX_SEEDS,
   "chat-content-v3": {
     kind: "row-work",
@@ -1395,6 +1475,11 @@ const SEEDS = {
   file_comparison_uploads_claim_check: noRowSeed(
     "file_comparison_uploads",
     "file_comparison_uploads_claim_check",
+    FILE_COMPARISON_UPLOAD_INSERT,
+  ),
+  file_comparison_uploads_kind_check: noRowSeed(
+    "file_comparison_uploads",
+    "file_comparison_uploads_kind_check",
     FILE_COMPARISON_UPLOAD_INSERT,
   ),
   bilingual_translation_runs_entity_workspace_fk: noRowSeed(

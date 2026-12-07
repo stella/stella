@@ -17,6 +17,7 @@ import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { assertUnchangedSince } from "@/api/lib/optimistic-concurrency";
@@ -134,6 +135,7 @@ export const createStoredStyleSet = async ({
               scanState: stored.scanState,
               sizeBytes: file.bytes.byteLength,
               createdBy: userId,
+              updatedBy: userId,
             })
             .returning(styleSetColumns);
 
@@ -210,6 +212,8 @@ type ReplaceStoredStyleSetOptions = {
   /** The replacement package, scanned (see `scanStyleSetPackage`). */
   file: ScannedFile;
   expectedUpdatedAt?: string | undefined;
+  /** The person replacing it, recorded as its last editor. */
+  editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -220,6 +224,7 @@ export const replaceStoredStyleSet = async ({
   replacementName,
   file,
   expectedUpdatedAt,
+  editorId,
   recordAuditEvent,
 }: ReplaceStoredStyleSetOptions) =>
   await Result.gen(async function* () {
@@ -354,7 +359,7 @@ export const replaceStoredStyleSet = async ({
               scanState: stored.scanState,
               cleanupS3Key: locked.s3Key,
               sizeBytes: file.bytes.byteLength,
-              updatedAt: new Date(),
+              ...libraryEdit(editorId),
             })
             .where(
               and(

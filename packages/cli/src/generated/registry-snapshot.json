@@ -7722,7 +7722,7 @@
       "scope": "documents_write"
     },
     "name": "save_document",
-    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
+    "description": "Create a document or folder, or update one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To save a tool's delivered file, pass its downloadUrl as download_url: with matter_id it files a new document (named after the file unless name is set), with document_id alone it becomes that document's new version. Pass document_id to update: name renames; parent_id moves it into a folder, move_to_root to the matter root; version_id with label and/or description annotates a version. Creating returns entityId, a version versionId, an update updated.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -7808,6 +7808,13 @@
             "updated": {
               "examples": [true],
               "type": "boolean"
+            },
+            "versionId": {
+              "type": "string"
+            },
+            "versionNumber": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         },

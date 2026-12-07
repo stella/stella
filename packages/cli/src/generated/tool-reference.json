@@ -135,7 +135,7 @@
   {
     "access": "destructive",
     "command": ["document", "save"],
-    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
+    "description": "Create a document or folder, or update one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To save a tool's delivered file, pass its downloadUrl as download_url: with matter_id it files a new document (named after the file unless name is set), with document_id alone it becomes that document's new version. Pass document_id to update: name renames; parent_id moves it into a folder, move_to_root to the matter root; version_id with label and/or description annotates a version. Creating returns entityId, a version versionId, an update updated.",
     "name": "save_document",
     "title": "Save document"
   },
@@ -3357,7 +3357,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "list"],
-    "description": "List the agent skills visible to you, the organization's team skills plus your own private ones, enabled first and then by scope and name, with cursor pagination, alongside the skills shipped with stella (`builtIn`). Instruction bodies come back only for skills that carry a slash command; read one skill in full with skills.get. Each installed skill carries `lastEdit`: who wrote its newest revision and when, or `stella` for an unedited stella starter skill, `unattributed` for other system writes and former members. Every skill carries `invocation`: `auto` when the assistant may use it on its own, `manual` when it runs only on the user's request. An installed skill bound to one matter or client carries `boundWorkspaceId` or `boundClientId`, and is listed only to members who reach it. Also reports whether you may manage team skills.",
+    "description": "List the agent skills visible to you, the organization's team skills plus your own private ones, enabled first and then by scope and name, with cursor pagination, alongside the skills shipped with stella (`builtIn`). Instruction bodies come back only for skills that carry a slash command; read one skill in full with skills.get. Each installed skill carries `updatedAt` and `updatedBy`: when it last changed and the member of the organization who changed it, `updatedBy` null when no member is known (a stella starter skill no one has changed, a system write, a former member). Every skill carries `invocation`: `auto` when the assistant may use it on its own, `manual` when it runs only on the user's request. An installed skill bound to one matter or client carries `boundWorkspaceId` or `boundClientId`, and is listed only to members who reach it. Also reports whether you may manage team skills.",
     "name": "capability:skills.list",
     "title": "skills.list"
   },
@@ -3536,7 +3536,7 @@
   {
     "access": "read",
     "command": ["capability", "style-sets", "list"],
-    "description": "List the organization's style sets, most recently updated first, with cursor pagination; deleted ones are left out. Each item carries the name, file name, size in bytes, and timestamps, and the response also reports the maximum number of style sets the organization may hold.",
+    "description": "List the organization's style sets, most recently updated first, with cursor pagination; deleted ones are left out. Each item carries the name, file name, size in bytes, timestamps, and the member who last changed it (null when unknown), and the response also reports the maximum number of style sets the organization may hold.",
     "name": "capability:style-sets.list",
     "title": "style-sets.list"
   },

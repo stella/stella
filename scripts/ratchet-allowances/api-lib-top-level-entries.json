@@ -1,0 +1,5 @@
+{
+  "metric": "api-lib-top-level-entries",
+  "delta": 1,
+  "reason": "lib/library is the domain directory for what the five library kinds (templates, clauses, style sets, skills, playbooks) share: the owner of their last editor, its write stamp and read side, rather than a file in the flat bucket or a copy in each kind's directory."
+}
