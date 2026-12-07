@@ -1846,6 +1846,7 @@
   "chat.localRun.limitReminderScheduled": "We will notify you after {time}.",
   "chat.localRun.limitResumeContinue": "Continue automatically when it resets",
   "chat.localRun.limitResumeScheduled": "Continues automatically at {time}.",
+  "chat.localRun.notices.agentNotice": "The coding agent on your computer reported a problem and carried on. If the answer looks off, check the agent on that computer or send your message again.",
   "chat.localRun.notices.browserUnavailable": "The browser could not be started for this message, so the agent worked without it.",
   "chat.localRun.notices.configWarning": "The coding agent on your computer warned about its own settings and carried on. If something looks off, check its settings on that computer.",
   "chat.localRun.notices.recovered": "The model responded again after the coding agent on your computer retried.",

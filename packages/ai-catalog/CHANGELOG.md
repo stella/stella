@@ -1,5 +1,17 @@
 # @stll/ai-catalog
 
+## 0.20.0
+
+### Minor Changes
+
+- [#10187](https://github.com/stella/stella/pull/10187) [`bdb54e1`](https://github.com/stella/stella/commit/bdb54e18055919a1bd34d53f1b158bf68f601c8f) Thanks [@stella-provenance-updater](https://github.com/apps/stella-provenance-updater)! - Refresh upstream model rates and request capabilities.
+
+## 0.19.0
+
+### Minor Changes
+
+- [#10145](https://github.com/stella/stella/pull/10145) [`9d59f48`](https://github.com/stella/stella/commit/9d59f4830ec30c7765b10c1624852e3320f4848c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text Arena source ids follow the leaderboard's `model_name` as published, a display name with an optional parenthesised effort (`Claude Opus 5 (High)`), and the ratings come from the 2026-11-22 leaderboard. `MODEL_BENCHMARK_SOURCES`, `MODEL_BENCHMARK_RATINGS` and `ModelBenchmarkSourceModelId` change their literal ids with it, so code that names a source id has to use the new spelling. A cache price of `0` in `ModelRateAmounts` is a published no-charge price, distinct from an absent one, which falls back to the input rate.
+
 ## 0.18.0
 
 ### Minor Changes

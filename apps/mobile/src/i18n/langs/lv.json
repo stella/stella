@@ -182,6 +182,7 @@
       "limitResumeContinue": "Turpināt automātiski, kad tiks atjaunots",
       "limitResumeScheduled": "Automātiski turpināsies pēc {time}.",
       "notices": {
+        "agentNotice": "Programmēšanas aģents jūsu datorā ziņoja par problēmu un turpināja darbu. Ja atbilde šķiet nepareiza, pārbaudiet aģentu šajā datorā vai nosūtiet ziņojumu vēlreiz.",
         "browserUnavailable": "Šim ziņojumam neizdevās palaist pārlūku, tāpēc aģents strādāja bez tā.",
         "configWarning": "Programmēšanas aģents jūsu datorā brīdināja par saviem iestatījumiem un turpināja darbu. Ja kaut kas šķiet nepareizi, pārbaudiet tā iestatījumus šajā datorā.",
         "recovered": "Modelis atkal atbildēja, kad programmēšanas aģents jūsu datorā mēģināja vēlreiz.",

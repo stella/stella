@@ -1091,6 +1091,22 @@ describe("what the run says about itself", () => {
     ]);
   });
 
+  test("an agent's own notice is its own line beside a config warning, said once", async () => {
+    const agentNotice: HarnessEvent = {
+      type: "notice",
+      notice: { kind: "agent_notice" },
+    };
+    expect(
+      await reports([
+        started,
+        agentNotice,
+        warning,
+        agentNotice,
+        { type: "turn.completed", usage: null, boundary: null },
+      ]),
+    ).toEqual([{ kind: "agent_notice" }, { kind: "config_warning" }]);
+  });
+
   test("a count the chat cannot show is reported without it", async () => {
     expect(
       await reports([

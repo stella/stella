@@ -38,7 +38,6 @@ if (
 } else {
   const shard = rawShard === "1" || rawShard === "2" ? rawShard : undefined;
   process.exitCode = await runGatedTests({
-    requiredEnv: ["DATABASE_URL"],
     script: "test:perf",
     runTestFiles: async ({ bunArguments, files, gate, gateValue }) => {
       let firstFailure = 0;

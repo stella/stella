@@ -1,5 +1,11 @@
 # @stll/docx-utils
 
+## 0.3.12
+
+### Patch Changes
+
+- [#10159](https://github.com/stella/stella/pull/10159) [`2836e2c`](https://github.com/stella/stella/commit/2836e2c155d11d5ecd4d780cc9fdfdab930bd54b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Depend on `@stll/docx-core` 0.52.2 and `lucide-react` 1.78.0.
+
 ## 0.3.11
 
 ### Patch Changes

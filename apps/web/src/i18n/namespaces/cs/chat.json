@@ -485,6 +485,7 @@
       "limitResumeContinue": "Pokračovat automaticky, až se obnoví",
       "limitResumeScheduled": "Automaticky pokračuje po {time}.",
       "notices": {
+        "agentNotice": "Programovací agent ve vašem počítači nahlásil problém a pokračoval dál. Pokud vám odpověď nesedí, zkontrolujte agenta v tom počítači nebo zprávu pošlete znovu.",
         "browserUnavailable": "Prohlížeč se pro tuto zprávu nepodařilo spustit, agent proto pracoval bez něj.",
         "configWarning": "Programovací agent ve vašem počítači upozornil na problém ve svém nastavení a pokračoval dál. Pokud vám něco nesedí, zkontrolujte jeho nastavení v tom počítači.",
         "recovered": "Model znovu odpověděl poté, co to programovací agent ve vašem počítači zkusil znovu.",
