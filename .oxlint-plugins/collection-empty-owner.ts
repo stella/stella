@@ -55,7 +55,7 @@ const UNNARROWED_SCREENS = [
 const FIRST_USE_SCREEN = "EmptyScreen";
 // A component that wraps `EmptyScreen` (to call hooks for its action) carries
 // this suffix, and the rule holds its uses to `noRecords` in turn.
-const NAMED_FIRST_USE_SCREEN = /FirstUseScreen$/u;
+const NAMED_FIRST_USE_SCREEN_SUFFIX = "FirstUseScreen";
 const LIST_EMPTY = "ListEmpty";
 // The last segment of a translation key that words a search miss.
 const MISS_COPY_KEY = /(?:^|\.)no(?:Find|Search)?(?:Matches|Match|Results)$/u;
@@ -85,11 +85,7 @@ const enclosingProp = (
 // Whether `node` sits in the `noRecords` prop of a `CollectionEmpty`.
 const isCollectionNoRecords = (node: unknown): boolean => {
   const holder = enclosingProp(node);
-  return (
-    holder !== null &&
-    holder.prop === "noRecords" &&
-    holder.element === "CollectionEmpty"
-  );
+  return holder?.prop === "noRecords" && holder.element === "CollectionEmpty";
 };
 
 // Whether `node` is in any prop of a `CollectionEmpty` (its `noRecords` copy).
@@ -323,10 +319,10 @@ export default eslintCompatPlugin({
             }
             const firstUse =
               name === FIRST_USE_SCREEN
-                ? !NAMED_FIRST_USE_SCREEN.test(
-                    enclosingFunctionName(node) ?? "",
+                ? !(enclosingFunctionName(node) ?? "").endsWith(
+                    NAMED_FIRST_USE_SCREEN_SUFFIX,
                   )
-                : NAMED_FIRST_USE_SCREEN.test(name);
+                : name.endsWith(NAMED_FIRST_USE_SCREEN_SUFFIX);
             if (
               firstUse &&
               !isUnnarrowedScreen() &&
