@@ -65,6 +65,9 @@ export const catalogInputHash = ({
   });
 };
 
+// The dynamic read is the plain-text stamp, never repository Markdown.
+export const CI_MARKDOWN_READER_INPUTS = [] as const;
+
 export type CatalogFreshness =
   { status: "fresh" } | { status: "unstamped" } | { status: "stale" };
 
@@ -119,7 +122,7 @@ if (import.meta.main) {
       process.stderr.write(
         "The capability shards were not exported from the current source. Run `bun --cwd=packages/cli run codegen`, which exports them first.\n",
       );
-      process.exit(1);
+      process.exitCode = 1;
       break;
     }
     default: {
