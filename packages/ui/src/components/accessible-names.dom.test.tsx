@@ -126,8 +126,12 @@ test("every toast's close button carries the provider's name", async () => {
     }
   });
 
+  // This checks the button's name, not its visibility: the rendered toast may
+  // keep the button out of the accessibility tree, so hidden elements count.
   expect(
-    view.getByRole("button", { name: "Zavřít oznámení" }).dataset["slot"],
+    view.getByRole("button", { hidden: true, name: "Zavřít oznámení" }).dataset[
+      "slot"
+    ],
   ).toBe("toast-close");
   await act(async () => {
     stellaToast.dismiss();
