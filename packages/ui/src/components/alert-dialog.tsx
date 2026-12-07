@@ -8,7 +8,7 @@ import {
   OVERLAY_LAYER_CLASS_NAMES,
   type OverlayLayer,
 } from "../lib/overlay-layer";
-import { OVERLAY_MOTION_CLASS_NAMES } from "../lib/overlay-motion";
+import { DIALOG_MOTION } from "../lib/overlay-motion-dialog";
 import { SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
@@ -89,10 +89,10 @@ const AlertDialogPopup = ({
       <AlertDialogPrimitive.Popup
         className={cn(
           "bg-popover text-popover-foreground relative row-start-2 flex max-h-full min-h-0 w-full max-w-lg min-w-0 -translate-y-[calc(1.25rem*var(--nested-dialogs))] scale-[calc(1-0.1*var(--nested-dialogs))] flex-col rounded-2xl border opacity-[calc(1-0.1*var(--nested-dialogs))] shadow-lg/5 transition-[scale,opacity,translate] duration-200 ease-out will-change-transform not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-2xl)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:duration-150 data-nested-dialog-open:origin-top data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
-          OVERLAY_MOTION_CLASS_NAMES.dialogPopup,
+          DIALOG_MOTION.popup,
           bottomStickOnMobile && [
             "max-sm:max-w-none max-sm:rounded-none max-sm:border-x-0 max-sm:border-t max-sm:border-b-0 max-sm:pb-(--safe-area-bottom) max-sm:opacity-[calc(1-min(var(--nested-dialogs),1))] max-sm:before:hidden max-sm:before:rounded-none",
-            OVERLAY_MOTION_CLASS_NAMES.dialogBottomSheet,
+            DIALOG_MOTION.bottomSheet,
           ],
           className,
         )}

@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { OVERLAY_MOTION_CLASS_NAMES } from "./overlay-motion";
+import { ANCHORED_POPUP_MOTION } from "./overlay-motion";
+import { DIALOG_MOTION } from "./overlay-motion-dialog";
+import { TOAST_MOTION } from "./overlay-motion-toast";
 
 // Base UI marks an overlay's enter and exit frames with these attributes.
 const ENTER_EXIT_VARIANTS = new Set([
@@ -15,7 +17,21 @@ const TRAVEL_UTILITY =
 const SWIPE_MOVEMENT = /var\(--toast-swipe-movement-[xy]\)/u;
 
 const SOURCE_ROOT = path.join(import.meta.dir, "..");
-const OWNER = path.join(SOURCE_ROOT, "lib", "overlay-motion.ts");
+// The owner, split by surface so each surface's stylesheet scan pulls in only
+// the classes it renders.
+const OWNERS = new Set(
+  [
+    "overlay-motion.ts",
+    "overlay-motion-dialog.ts",
+    "overlay-motion-toast.ts",
+  ].map((name) => path.join(SOURCE_ROOT, "lib", name)),
+);
+// Every owned value; the surfaces reuse key names, so they are not merged.
+const OWNED_VALUES = [
+  ANCHORED_POPUP_MOTION,
+  DIALOG_MOTION,
+  TOAST_MOTION,
+].flatMap((owner) => Object.values(owner));
 
 /** Splits `a:b-[x:y]:c` into its variants and utility, ignoring `:` inside brackets. */
 const splitClass = (token: string) => {
@@ -79,19 +95,19 @@ describe("overlay motion", () => {
 
   test("only the owner names enter and exit travel", () => {
     const strays = sourceFiles(SOURCE_ROOT)
-      .filter((file) => file !== OWNER)
+      .filter((file) => !OWNERS.has(file))
       .flatMap((file) =>
         enterExitTravel(readFileSync(file, "utf-8")).map(
           (token) => `${file}: ${token}`,
         ),
       );
-    // Take the class from OVERLAY_MOTION_CLASS_NAMES in lib/overlay-motion.ts
-    // (add a key there for a new overlay) so it is gated on motion-safe.
+    // Take the class from the owner for that surface (lib/overlay-motion*.ts;
+    // add a key there for a new overlay) so it is gated on motion-safe.
     expect(strays).toEqual([]);
   });
 
   test("every owned travel class runs only when motion is welcome", () => {
-    const owned = Object.values(OVERLAY_MOTION_CLASS_NAMES).flatMap((value) =>
+    const owned = OWNED_VALUES.flatMap((value) =>
       enterExitTravel(
         typeof value === "string" ? value : Object.values(value).join(" "),
       ),
@@ -106,25 +122,23 @@ describe("overlay motion", () => {
       expect(token).toMatch(SWIPE_MOVEMENT);
       expect(splitClass(token).variants).toContain("data-ending-style");
     }
-    expect(OVERLAY_MOTION_CLASS_NAMES.toastSwipeExit.split(" ")).toEqual(
-      ungated,
-    );
+    expect(TOAST_MOTION.swipeExit.split(" ")).toEqual(ungated);
   });
 
   test("each overlay keeps a fade under reduced motion", () => {
     for (const value of [
-      OVERLAY_MOTION_CLASS_NAMES.dialogPopup,
-      OVERLAY_MOTION_CLASS_NAMES.sheetPopup,
-      OVERLAY_MOTION_CLASS_NAMES.anchoredPopup,
-      OVERLAY_MOTION_CLASS_NAMES.anchoredPopupEnter,
-      OVERLAY_MOTION_CLASS_NAMES.toastFadeOnlyWhenReduced,
+      DIALOG_MOTION.popup,
+      DIALOG_MOTION.sheetPopup,
+      ANCHORED_POPUP_MOTION.popup,
+      ANCHORED_POPUP_MOTION.enter,
+      TOAST_MOTION.fadeOnlyWhenReduced,
     ]) {
       expect(value.split(" ")).toContain("motion-reduce:transition-opacity");
     }
     // The stacked toast only travels in when motion is welcome, so it fades in
     // when it is not.
-    expect(
-      OVERLAY_MOTION_CLASS_NAMES.toastFadeOnlyWhenReduced.split(" "),
-    ).toContain("motion-reduce:data-starting-style:opacity-0");
+    expect(TOAST_MOTION.fadeOnlyWhenReduced.split(" ")).toContain(
+      "motion-reduce:data-starting-style:opacity-0",
+    );
   });
 });

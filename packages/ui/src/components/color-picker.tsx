@@ -7,7 +7,7 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 
 import { CheckIcon, ChevronDownIcon } from "../icons";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
-import { OVERLAY_MOTION_CLASS_NAMES } from "../lib/overlay-motion";
+import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
 
 const HexColorPicker = lazy(async () => {
@@ -511,7 +511,7 @@ const ColorPicker = ({
         <PopoverPrimitive.Popup
           className={cn(
             "bg-popover text-popover-foreground origin-(--transform-origin) rounded-lg border p-2 shadow-lg/5 transition-[scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
-            OVERLAY_MOTION_CLASS_NAMES.anchoredPopupEnter,
+            ANCHORED_POPUP_MOTION.enter,
             className,
           )}
           data-slot="color-picker-popup"

@@ -6,7 +6,7 @@ import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 
 import { XIcon } from "../icons";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
-import { OVERLAY_MOTION_CLASS_NAMES } from "../lib/overlay-motion";
+import { DIALOG_MOTION } from "../lib/overlay-motion-dialog";
 import {
   SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
   SAFE_AREA_INLINE_CLASS_NAME,
@@ -102,8 +102,8 @@ const SheetPopup = ({
       <SheetPrimitive.Popup
         className={cn(
           "bg-popover text-popover-foreground relative flex max-h-full min-h-0 w-full min-w-0 flex-col shadow-lg/5 transition-[opacity,translate] duration-200 ease-out will-change-transform not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-ending-style:duration-150 data-starting-style:opacity-0 max-sm:before:hidden dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
-          OVERLAY_MOTION_CLASS_NAMES.sheetPopup,
-          OVERLAY_MOTION_CLASS_NAMES.sheetSide[side],
+          DIALOG_MOTION.sheetPopup,
+          DIALOG_MOTION.sheetSide[side],
           // The popup paints to the screen edge it is attached to; its content
           // stays clear of the notch and the home indicator on that edge.
           // After cn merges width overrides, an unconstrained w-full popup

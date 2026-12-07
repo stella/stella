@@ -4,7 +4,7 @@ import type React from "react";
 
 import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 
-import { OVERLAY_MOTION_CLASS_NAMES } from "../lib/overlay-motion";
+import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
 
 export const PreviewCard: typeof PreviewCardPrimitive.Root =
@@ -39,7 +39,7 @@ export const PreviewCardPopup = ({
       <PreviewCardPrimitive.Popup
         className={cn(
           "bg-popover text-popover-foreground relative flex w-64 origin-(--transform-origin) rounded-lg border p-4 text-sm text-balance shadow-lg/5 transition-[scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:opacity-0 data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
-          OVERLAY_MOTION_CLASS_NAMES.anchoredPopup,
+          ANCHORED_POPUP_MOTION.popup,
           className,
         )}
         data-slot="preview-card-content"
