@@ -1,4 +1,5 @@
-// Dialog, alert dialog and sheet motion; see overlay-motion.ts for the rules.
+// Dialog, alert dialog and sheet motion and their shared backdrop; see
+// overlay-motion.ts for the motion rules.
 
 import { FADE_ONLY_WHEN_REDUCED } from "./overlay-motion";
 
@@ -32,3 +33,18 @@ export const DIALOG_MOTION = {
   sheetPopup: FADE_ONLY_WHEN_REDUCED,
   sheetSide: SHEET_SIDE_MOTION,
 } as const;
+
+/**
+ * The dimmed layer behind every modal surface: dialog, alert dialog, sheet
+ * and the command dialog (which renders through the dialog).
+ *
+ * iOS Safari 26 paints the page under its translucent toolbars, and a
+ * `fixed` layer there stops at the toolbar edge, so after a dismissal the
+ * page can stay clipped above it. On iOS WebKit (the only engine with
+ * `-webkit-touch-callout`) the backdrop is `absolute` against the body,
+ * which theme.css makes `position: relative`, so it spans the whole document
+ * and with it the area under the toolbars; `min-h-dvh` keeps a body shorter
+ * than the screen covered.
+ */
+export const MODAL_BACKDROP_CLASS_NAME =
+  "fixed inset-0 min-h-dvh bg-black/32 backdrop-blur-sm transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute";
