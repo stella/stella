@@ -18,6 +18,6 @@ const owned = attachTestProcessShutdown({
   },
 });
 await owned.child.exited;
-console.log(`child ended by ${owned.child.signalCode}`);
+console.log(`child ended by ${owned.child.signalCode ?? "a normal exit"}`);
 owned.dispose();
 process.exit(owned.exitCode() ?? 0);
