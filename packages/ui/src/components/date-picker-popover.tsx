@@ -970,7 +970,10 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
                         "rounded-full text-xs",
                         sizeClassNames.day,
                         "focus-visible:ring-ring focus-visible:ring-1 focus-visible:outline-none",
-                        "aria-disabled:text-foreground-disabled",
+                        // A selected day keeps the primary foreground on the
+                        // primary fill even when it is out of range: the
+                        // disabled variant would out-rank it.
+                        !isSelected && "aria-disabled:text-foreground-disabled",
                         isUnavailable
                           ? "cursor-not-allowed"
                           : "hover:bg-muted cursor-pointer",
