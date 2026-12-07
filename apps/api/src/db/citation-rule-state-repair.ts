@@ -30,7 +30,7 @@ import {
   BackfillLockWaitError,
   runBackfillPass,
 } from "@stll/db-load-gate/backfill-pass";
-import type { Verdict } from "@stll/db-load-gate/health";
+import { initialBatchState, type Verdict } from "@stll/db-load-gate/health";
 import { Temporal } from "@stll/time";
 
 import { caseLawCitations } from "@/api/db/schema";
@@ -83,6 +83,8 @@ const READ_WALK_SQL =
   "SELECT cursor FROM public.database_backfill_states WHERE name = $1";
 const SET_WALK_CURSOR_SQL =
   "UPDATE public.database_backfill_states SET cursor = $1 WHERE name = $2";
+const RECORD_EMPTY_WALK_SQL =
+  "INSERT INTO public.database_backfill_states (name, cursor, batch) VALUES ($1, $2, $3::text::jsonb) ON CONFLICT (name) DO NOTHING";
 
 const dialect = new PgDialect();
 
@@ -314,7 +316,7 @@ export const createCitationRuleStateRepair = (
     // Phase 1, unless a walk already finished. A database that never held a
     // citation has nothing to walk (and no load source to gate a walk on).
     const walkState = await readWalk(connection);
-    let empty = false;
+    let walked = walkState === "walked";
     if (walkState === "none") {
       // ACCESS SHARE behind a queued DDL request can lose its lock wait;
       // nothing is durable yet, so that is a deferral, not a failure.
@@ -329,9 +331,21 @@ export const createCitationRuleStateRepair = (
         }
         throw probe.error;
       }
-      empty = probe.value.length === 0;
+      if (probe.value.length === 0) {
+        // Recorded as walked, so a later deferral reads pending, as it
+        // does after a walk over rows.
+        await connection.execute(RECORD_EMPTY_WALK_SQL, [
+          REPAIR_NAME,
+          WALK_COMPLETE,
+          JSON.stringify({
+            ...initialBatchState(loadGateHealthConfig()),
+            size: options.window ?? WINDOW,
+          }),
+        ]);
+        walked = true;
+      }
     }
-    if (walkState !== "walked" && !empty) {
+    if (!walked) {
       const stopped = await walk(connection, options);
       if (stopped !== null) {
         return stopped;

@@ -93,7 +93,9 @@ beforeAll(
   { timeout: 120_000 },
 );
 
-afterAll(async () => {});
+afterAll(async () => {
+  await client.close();
+});
 
 /** Every third row resolved; the rest unmatched, ambiguous or pending. */
 const statusAt = (index: number): CitationResolutionStatus => {
@@ -344,6 +346,40 @@ test("an install deferred by the lock ladder retries on the next pass without wa
   expect(asked).toBe(walked);
   expect(await storedRules()).toEqual(repairedRules(seeded));
   expect(await clearedTotal()).toBe(strays(seeded));
+  expect(await constraintState()).toEqual({ isValidated: true });
+});
+
+test("an empty table records its walk as finished, so a deferred install reads pending like a walked one", async () => {
+  await setUp();
+  await db.execute(sql.raw("DELETE FROM case_law_citations"));
+  let asked = 0;
+  const repair = createCitationRuleStateRepair({
+    window: WINDOW,
+    sleep: async () => {},
+    readVerdict: async () => {
+      asked += 1;
+      return verdictOf("normal");
+    },
+  });
+  const deferring: OnlineTableGate = {
+    run: async ({ target }) => ({
+      type: "deferred",
+      step: target.name,
+      retryAfterMs: 2,
+    }),
+  };
+  expect(await repair.repair(connection, deferring)).toMatchObject({
+    type: "deferred",
+  });
+  expect(await constraintState()).toBeNull();
+  expect(await walkCursor()).toBe("walked");
+  expect(await repair.readCompletion(connection)).toMatchObject({
+    type: "pending",
+  });
+  expect(
+    await repair.repair(connection, createUngatedTableGateForTests(connection)),
+  ).toEqual({ type: "complete" });
+  expect(asked).toBe(0);
   expect(await constraintState()).toEqual({ isValidated: true });
 });
 
