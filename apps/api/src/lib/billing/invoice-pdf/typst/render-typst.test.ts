@@ -209,7 +209,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
     test("a separator dot never starts or ends a line, however long the reference", async () => {
       const fixture = invoiceFixture(3, layout);
       for (const reference of REFERENCES) {
-        for (const language of ["cs", "en"]) {
+        for (const language of ["cs", "en"] as const) {
           const { pages } = await renderInvoice({
             ...fixture,
             invoice: { ...fixture.invoice, reference, language },
