@@ -8,7 +8,8 @@
 import { useCallback, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Result, TaggedError } from "better-result";
+import { Result } from "better-result";
+import type { UnhandledException } from "better-result";
 import { useDebouncedCallback } from "use-debounce";
 
 import { fetchWithTimeout } from "@stll/fetch";
@@ -21,6 +22,7 @@ import { api } from "@/lib/api";
 import { DOCX_MIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
+import type { APIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { selectStableArrayBuffer } from "@/lib/files/array-buffer-utils";
 import { filesKeys } from "@/lib/files/queries";
@@ -67,15 +69,18 @@ type EditSessionReleaseContext = {
   propertyId: string;
 };
 
-class EditSessionReleaseError extends TaggedError("EditSessionReleaseError")<{
-  message: string;
-}> {}
-
+/**
+ * Releases the edit lock. A failure comes back as itself, so whoever tells the
+ * person about it also decides how it is reported: a refused session asks them
+ * to sign in, a dropped connection is a transient, nothing is reported twice.
+ */
 const releaseEditSession = async ({
   workspaceId,
   entityId,
   propertyId,
-}: EditSessionReleaseContext) => {
+}: EditSessionReleaseContext): Promise<
+  Result<void, APIError | UnhandledException>
+> => {
   const result = await Result.tryPromise(async () => {
     const entitiesApi = api.entities({
       workspaceId: toSafeId<"workspace">(workspaceId),
@@ -85,27 +90,28 @@ const releaseEditSession = async ({
       entityId: toSafeId<"entity">(entityId),
       propertyId: toSafeId<"property">(propertyId),
     });
-    if (response.error) {
-      return { status: "error" as const, error: toAPIError(response.error) };
-    }
-    return { status: "released" as const };
+    return response.error
+      ? Result.err(toAPIError(response.error))
+      : Result.ok();
   });
 
-  if (Result.isError(result)) {
-    getAnalytics().captureError(result.error, {
+  return Result.flatten(result);
+};
+
+/**
+ * Releases a lock nobody holds any more (the editor went away, or the file
+ * never downloaded). Nobody waits on the answer, so a failure is reported here.
+ */
+const releaseAbandonedEditSession = async (
+  context: EditSessionReleaseContext,
+): Promise<void> => {
+  const released = await releaseEditSession(context);
+  if (Result.isError(released)) {
+    getAnalytics().captureError(released.error, {
       fingerprintKey: "releaseEditSession:failure",
       scope: { type: "handler", handlerId: "releaseEditSession:failure" },
     });
-    return false;
   }
-  if (result.value.status === "error") {
-    getAnalytics().captureError(result.value.error, {
-      fingerprintKey: "releaseEditSession:failure-2",
-      scope: { type: "handler", handlerId: "releaseEditSession:failure-2" },
-    });
-    return false;
-  }
-  return true;
 };
 
 export const useEditSession = ({
@@ -169,7 +175,7 @@ export const useEditSession = ({
     sessionRef.current = { fileName, sessionId, sessionToken };
     if (!isMounted()) {
       sessionRef.current = null;
-      await releaseEditSession(releaseContext);
+      await releaseAbandonedEditSession(releaseContext);
       return false;
     }
 
@@ -184,7 +190,7 @@ export const useEditSession = ({
     });
     if (!fileResponse?.ok) {
       sessionRef.current = null;
-      await releaseEditSession(releaseContext);
+      await releaseAbandonedEditSession(releaseContext);
       if (!isMounted()) {
         return false;
       }
@@ -198,14 +204,14 @@ export const useEditSession = ({
 
     if (!isMounted()) {
       sessionRef.current = null;
-      await releaseEditSession(releaseContext);
+      await releaseAbandonedEditSession(releaseContext);
       return false;
     }
 
     const downloadedBuffer = await fileResponse.arrayBuffer();
     if (!isMounted()) {
       sessionRef.current = null;
-      await releaseEditSession(releaseContext);
+      await releaseAbandonedEditSession(releaseContext);
       return false;
     }
 
@@ -316,7 +322,7 @@ export const useEditSession = ({
       sessionRef.current = null;
       const context = releaseContextRef.current;
       detached(
-        releaseEditSession(context),
+        releaseAbandonedEditSession(context),
         "use-edit-session.release-edit-session",
       );
     };
@@ -418,22 +424,22 @@ export const useEditSession = ({
     return true;
   };
 
-  const cancel = async () => {
+  const cancel = async (): Promise<
+    Result<void, APIError | UnhandledException>
+  > => {
     const session = sessionRef.current;
     if (!session) {
       setState({ status: "idle" });
       onCancelled?.();
-      return;
+      return Result.ok();
     }
 
     debouncedCheckpoint.cancel();
 
     const context = releaseContextRef.current;
     const released = await releaseEditSession(context);
-    if (!released) {
-      throw new EditSessionReleaseError({
-        message: "The desktop edit session could not be released.",
-      });
+    if (Result.isError(released)) {
+      return released;
     }
 
     sessionRef.current = null;
@@ -443,6 +449,7 @@ export const useEditSession = ({
       queryKey: entitiesKeys.all(context.workspaceId),
     });
     onCancelled?.();
+    return Result.ok();
   };
 
   const resetError = () => {
