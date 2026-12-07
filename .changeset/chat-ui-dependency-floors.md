@@ -3,5 +3,6 @@
 "@stll/ui": patch
 ---
 
-Update `@tanstack/ai-client` to `1.4.0`.
 Update `lucide-react` to `1.86.0`.
+Update `tailwind-merge` to `^3.7.3`.
+Update `tldts` to `7.6.4`.
