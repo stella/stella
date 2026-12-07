@@ -1,5 +1,0 @@
-{
-  "metric": "lint-suppression-directives",
-  "delta": 4,
-  "reason": "The new collection-empty-owner rule flags every ListEmpty row and every no-match copy in a file with a search field; four are not empty states of a searchable list and say why beside the line: the intelligence library's load-more row, its failed-read retry row and its per-kind empty row (a search drops a fully read kind with no match before it renders), and the SSO picker's note pointing an unlisted provider to the generic providers that always show below it."
-}

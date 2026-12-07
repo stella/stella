@@ -119,6 +119,29 @@ test("rejects empty states a search field in the same file can reach", async () 
   ).toEqual([3, 4, 5]);
 });
 
+test("a searchable list's load-more and retry rows are rows, not empty states", async () => {
+  const source = [
+    "const A = ({ failure, loadMore, query, rows }) => (",
+    "  <List>",
+    "    {rows}",
+    "    <ListItem>",
+    '      <Button onClick={loadMore}>{t("common.loadMore")}</Button>',
+    "    </ListItem>",
+    "    <ListItem>{failure}</ListItem>",
+    '    <SearchField clearLabel={t("common.clearSearch")} value={query} />',
+    "  </List>",
+    ");",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([]);
+  // The same load-more shaped as an empty row is still one a search reaches.
+  const asEmptyRow = source
+    .replace("    <ListItem>\n", "    <ListEmpty>\n")
+    .replace("    </ListItem>\n", "    </ListEmpty>\n");
+  expect(await lintSingleRule(RULE, asEmptyRow, { sourcePath: PAGE })).toEqual([
+    4,
+  ]);
+});
+
 test("the same rows are fine where no search field can empty them", async () => {
   const source = [
     "const A = ({ query, rows }) => (",

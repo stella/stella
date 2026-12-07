@@ -10,6 +10,7 @@ declare const Button: (props: {
 }) => ReactNode;
 declare const EmptyScreen: (props: { title: string }) => ReactNode;
 declare const ListEmpty: (props: { children: ReactNode }) => ReactNode;
+declare const ListItem: (props: { children: ReactNode }) => ReactNode;
 declare const ComboboxEmpty: (props: { children: ReactNode }) => ReactNode;
 declare const SearchField: (props: { clearLabel: string }) => ReactNode;
 declare const CollectionEmpty: (props: {
@@ -64,6 +65,9 @@ export const OwnedEmpty = ({ clear }: { clear: () => void }) => (
       search={{ query: "" }}
     />
     <ComboboxEmpty>{t("common.noResults")}</ComboboxEmpty>
+    <ListItem>
+      <Button onClick={clear}>{t("common.loadMore")}</Button>
+    </ListItem>
     <Button disabledReason={t("workspaces.filters.noMatches")} onClick={clear}>
       {t("common.clearFilters")}
     </Button>

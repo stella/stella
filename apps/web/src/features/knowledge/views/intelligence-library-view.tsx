@@ -18,7 +18,6 @@ import {
 } from "@stll/ui/icons";
 import {
   List,
-  ListEmpty,
   ListGroup,
   ListGroupAction,
   ListGroupCount,
@@ -54,6 +53,7 @@ import {
 import { cn } from "@stll/ui/utils";
 
 import { CollectionEmpty } from "@/components/collection-empty";
+import type { CollectionSearch } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import {
   COLLECTION_SEARCH_FIELD_CLASS,
@@ -321,6 +321,7 @@ const LibraryGroupSection = ({
   canCreate,
   group,
   onViewAll,
+  search,
   searching,
   status,
   tab,
@@ -329,6 +330,8 @@ const LibraryGroupSection = ({
   canCreate: boolean;
   group: LibraryGroup;
   onViewAll: (kind: LibraryKind) => void;
+  /** The page's search, which an empty group's row answers to. */
+  search: CollectionSearch;
   searching: boolean;
   status: LibraryKindStatus;
   tab: LibraryTab;
@@ -348,8 +351,7 @@ const LibraryGroupSection = ({
   const loadMore = !group.failed &&
     !group.complete &&
     (tab !== "all" || searching) && (
-      // oxlint-disable-next-line collection-empty-owner/collection-empty-owner -- the load-more row of a group read in part, not an empty state
-      <ListEmpty>
+      <ListItem>
         <Button
           disabled={status.loadingMore}
           disabledReason={t("common.loading")}
@@ -359,7 +361,7 @@ const LibraryGroupSection = ({
         >
           {t("common.loadMore")}
         </Button>
-      </ListEmpty>
+      </ListItem>
     );
   const entryRows = group.shown.map((entry) => (
     <EntryRow entry={entry} key={entry.id} />
@@ -370,28 +372,33 @@ const LibraryGroupSection = ({
     rows = (
       <>
         {entryRows}
-        {/* oxlint-disable-next-line collection-empty-owner/collection-empty-owner -- a failed read's retry row, not an empty state */}
-        <ListEmpty>{status.failure}</ListEmpty>
+        <ListItem>{status.failure}</ListItem>
       </>
     );
   } else if (empty) {
-    // A search never reaches this row: `buildLibraryView` drops a fully read
-    // kind with no match, and the page's `CollectionEmpty` names the query.
+    // `buildLibraryView` drops a fully read kind a search does not match, so
+    // the owner shows this kind's first-use row; a miss would name the query.
     rows = (
-      // oxlint-disable-next-line collection-empty-owner/collection-empty-owner -- unreachable by a search, see above
-      <ListEmpty>
-        <span className="min-w-0 flex-1">{t(messages.empty)}</span>
-        {canCreate && (
-          <Button
-            render={<Link {...kindCreateLink(group.kind)} />}
-            size="xs"
-            variant="muted"
-          >
-            <PlusIcon />
-            {t(messages.emptyAction)}
-          </Button>
-        )}
-      </ListEmpty>
+      <CollectionEmpty
+        filters={null}
+        layout="list"
+        noRecords={
+          <>
+            <span className="min-w-0 flex-1">{t(messages.empty)}</span>
+            {canCreate && (
+              <Button
+                render={<Link {...kindCreateLink(group.kind)} />}
+                size="xs"
+                variant="muted"
+              >
+                <PlusIcon />
+                {t(messages.emptyAction)}
+              </Button>
+            )}
+          </>
+        }
+        search={search}
+      />
     );
   } else {
     rows = entryRows;
@@ -494,6 +501,11 @@ export const IntelligenceLibraryView = ({
   const t = useTranslations();
   const format = useFormatter();
   const searchFieldRef = useRef<HTMLInputElement>(null);
+  const search: CollectionSearch = {
+    query: toSearchQuery(query),
+    onClear: () => onQueryChange(""),
+    field: searchFieldRef,
+  };
   // The one list of types both switches read: the tabs from `sm`, the menu
   // below it.
   // A tab whose count is not known (a read that failed or is not all in)
@@ -684,11 +696,7 @@ export const IntelligenceLibraryView = ({
                 filters={null}
                 layout="list"
                 noRecords={t("common.noResults")}
-                search={{
-                  query: toSearchQuery(query),
-                  onClear: () => onQueryChange(""),
-                  field: searchFieldRef,
-                }}
+                search={search}
               />
             </List>
           ) : (
@@ -698,6 +706,7 @@ export const IntelligenceLibraryView = ({
                 group={group}
                 key={group.kind}
                 onViewAll={onTabChange}
+                search={search}
                 searching={view.searching}
                 status={statuses[group.kind]}
                 tab={tab}

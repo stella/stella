@@ -50,11 +50,17 @@ export type CollectionEmptyProps = CollectionEmptyNarrowing &
         noRecords: ReactElement | string;
       }
     | {
+        /** `list`: the empty row inside a `List`. */
+        layout: "list";
+        /** The empty row's content: one line, or a line with its action. */
+        noRecords: ReactElement | string;
+      }
+    | {
         /**
-         * `list`: the empty row inside a `List`. `menu`: the empty part of a
-         * menu, whose Clear search is a menu item the arrow keys reach.
+         * `menu`: the empty part of a menu, whose Clear search is a menu item
+         * the arrow keys reach.
          */
-        layout: "list" | "menu";
+        layout: "menu";
         noRecords: string;
       }
   );

@@ -6164,7 +6164,7 @@
   "settings.organization.sso.picker.shareLink": "Copy link to the setup guide",
   "settings.organization.sso.picker.shareQuestion": "Will another administrator complete the setup?",
   "settings.organization.sso.picker.title": "Identity provider",
-  "settings.organization.sso.picker.noMatch": "This provider is not listed. Connect it through generic SAML 2.0 or OpenID Connect below.",
+  "settings.organization.sso.picker.unlistedProvider": "This provider is not listed. Connect it through generic SAML 2.0 or OpenID Connect below.",
   "settings.organization.sso.saml.acsUrlLabel": "ACS URL (Reply URL)",
   "settings.organization.sso.saml.assign1": "Assign the application to the users or groups who should sign in to stella.",
   "settings.organization.sso.saml.assignRail": "Assign users",
