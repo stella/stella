@@ -96,6 +96,8 @@ const useNoticeText = () => {
         }
       case "config_warning":
         return t("chat.localRun.notices.configWarning");
+      case "agent_notice":
+        return t("chat.localRun.notices.agentNotice");
       case "capability_unavailable":
         return t(CAPABILITY_UNAVAILABLE_KEYS[notice.capability]);
       default:
@@ -107,9 +109,10 @@ const useNoticeText = () => {
 
 /**
  * What the answer's local run said about itself while it went on: a retry of
- * the model, a warning about the agent's settings, a capability it went
- * without. Quiet lines, not errors: the server keeps each one updated on the
- * answer (one line per condition; a retry that recovers reads as recovered,
+ * the model, a warning about the agent's settings, a problem the agent
+ * reported, a capability it went without. Quiet lines, not errors: the
+ * server keeps each one updated on the answer (one line per condition; a
+ * retry that recovers reads as recovered,
  * one that ended with its turn reads as nothing), so the answer reads the
  * same live and after reload. Once the turn is no longer running, a retry
  * the stream left under way (a stop cut it off) reads as ended, as the

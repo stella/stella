@@ -868,11 +868,13 @@
           "loadFailed": "تعذّر تحميل القوالب."
         }
       },
+      "mostUsed": "الأكثر استخدامًا",
       "new": "جديد",
       "newLabel": "عنصر جديد",
       "noMatches": "لا شيء في المكتبة يطابق «{query}»",
       "searchPlaceholder": "ابحث في المكتبة",
-      "templateDetail": "{fields, plural, zero {بلا حقول} one {حقل واحد} two {حقلان} few {# حقول} many {# حقلًا} other {# حقل}} · {uses, plural, =0 {لم يُستخدم بعد} zero {لم يُستخدم بعد} one {استُخدم مرة واحدة} two {استُخدم مرتين} few {استُخدم # مرات} many {استُخدم # مرة} other {استُخدم # مرة}}",
+      "usage": "{uses, plural, zero {لا استخدامات} one {استخدام واحد} two {استخدامان} few {# استخدامات} many {# استخدامًا} other {# استخدام}} من قِبل {people, plural, zero {لا أحد} one {شخص واحد} two {شخصين} few {# أشخاص} many {# شخصًا} other {# شخص}} خلال آخر 90 يومًا",
+      "usageNone": "لم يُستخدم خلال آخر 90 يومًا",
       "viewAll": "عرض الكل ({count})"
     },
     "mcp": {

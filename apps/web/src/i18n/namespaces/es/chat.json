@@ -485,6 +485,7 @@
       "limitResumeContinue": "Continuar automáticamente cuando se restablezca",
       "limitResumeScheduled": "Continuará automáticamente a partir del {time}.",
       "notices": {
+        "agentNotice": "El agente de programación de tu ordenador avisó de un problema y siguió trabajando. Si la respuesta no te cuadra, revisa el agente en ese ordenador o vuelve a enviar tu mensaje.",
         "browserUnavailable": "No se pudo iniciar el navegador para este mensaje, así que el agente trabajó sin él.",
         "configWarning": "El agente de programación de tu ordenador avisó de un problema en su propia configuración y siguió trabajando. Si algo no te cuadra, revisa su configuración en ese ordenador.",
         "recovered": "El modelo volvió a responder después de que el agente de programación de tu ordenador lo intentara de nuevo.",

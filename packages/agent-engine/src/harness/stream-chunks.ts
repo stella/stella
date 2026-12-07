@@ -219,6 +219,8 @@ const chatNotice = (notice: HarnessNotice): ChatLocalRunNotice => {
       };
     case "config_warning":
       return { kind: "config_warning" };
+    case "agent_notice":
+      return { kind: "agent_notice" };
     case "capability_unavailable":
       return {
         kind: "capability_unavailable",

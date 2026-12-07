@@ -188,6 +188,7 @@ const installedSkill = {
   body: "Summarise the key terms of this lease.",
   userId: user.id,
   createdAt: "2026-01-01T00:00:00.000Z",
+  usage: { uses: 0, people: 0, weekly: Array.from({ length: 13 }, () => 0) },
 } as const satisfies SkillsResponse["installed"][number];
 
 type ServeOptions = {

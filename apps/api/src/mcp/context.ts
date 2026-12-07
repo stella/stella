@@ -124,10 +124,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import type { getSearchReader } from "@/api/lib/search/provider";
 import type { createStoredTemplate } from "@/api/lib/templates/create-template";
-import type {
-  recordTemplateFill,
-  recordTemplateUse,
-} from "@/api/lib/templates/record-use";
+import type { recordTemplateFill } from "@/api/lib/templates/record-use";
 import type { renameStoredTemplate } from "@/api/lib/templates/rename-template";
 import type {
   decideTemplateConditions,
@@ -318,7 +315,6 @@ export type McpRequestContext = {
     reformatIntoTemplateDownload?: ReformatIntoTemplateDependencies;
     storeFileDelivery?: typeof storeFileDelivery;
     createEntityFromBufferOnce?: typeof createEntityFromBufferOnce;
-    recordTemplateUse?: typeof recordTemplateUse;
     claimTemplatePersistenceRequest?: typeof claimTemplatePersistenceRequest;
     fingerprintTemplatePersistenceRequest?: typeof fingerprintTemplatePersistenceRequest;
     persistFilledTemplateDocument?: typeof persistFilledTemplateDocument;

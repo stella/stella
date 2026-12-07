@@ -303,7 +303,6 @@ export const createTemplateTools = (options: CreateTemplateToolsArgs) => {
         organizationId,
         thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
         requiredFields: "enforce",
-        useRecording: "caller",
         // The turn's admission already holds this tool call's model work.
         aiFill: async (fill) => ({
           type: "admitted",

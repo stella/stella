@@ -279,6 +279,122 @@ describe("input compatibility", () => {
     ]);
     expect(schemaBreaks("input", constrained, stringSchema)).toEqual([]);
   });
+
+  describe("an input required under either of two names", () => {
+    const eitherName = {
+      anyOf: [{ required: ["document_id"] }, { required: ["entity_id"] }],
+    };
+    const released = objectSchema(
+      { document_id: stringSchema, name: stringSchema },
+      ["document_id", "name"],
+    );
+    const renamed = {
+      ...objectSchema(
+        {
+          document_id: stringSchema,
+          entity_id: stringSchema,
+          name: stringSchema,
+        },
+        ["name"],
+      ),
+      ...eitherName,
+    };
+
+    test("reads the alternatives over unchanged properties as a widening", () => {
+      expect(schemaBreaks("input", released, renamed)).toEqual([]);
+      expect(schemaBreaks("input", renamed, renamed)).toEqual([]);
+    });
+
+    test("still sees a requirement added beside the alternatives", () => {
+      const tightened = {
+        ...objectSchema(
+          {
+            document_id: stringSchema,
+            entity_id: stringSchema,
+            name: stringSchema,
+            note: stringSchema,
+          },
+          ["name", "note"],
+        ),
+        ...eitherName,
+      };
+
+      expect(schemaBreaks("input", released, tightened)).toEqual([
+        {
+          path: "/anyOf/0/properties/note",
+          rule: "input-required-property-added",
+        },
+      ]);
+    });
+
+    test("still sees a requirement the alternatives add to a listing that required neither", () => {
+      const neither = objectSchema(
+        {
+          document_id: stringSchema,
+          entity_id: stringSchema,
+          name: stringSchema,
+        },
+        ["name"],
+      );
+
+      expect(schemaBreaks("input", neither, renamed)).toEqual([
+        {
+          path: "/anyOf/0/properties/document_id",
+          rule: "input-required-property-added",
+        },
+      ]);
+    });
+
+    test("reads an output's requirement beside its branches as kept", () => {
+      const branched = (required: string[]) => ({
+        ...objectSchema({ id: stringSchema, kind: stringSchema }, required),
+        oneOf: [{ required: ["kind"] }, { required: ["id"] }],
+      });
+
+      expect(
+        schemaBreaks("output", branched(["id", "kind"]), branched(["kind"])),
+      ).toEqual([
+        {
+          path: "/oneOf/0/properties/id",
+          rule: "output-required-property-relaxed",
+        },
+      ]);
+    });
+
+    test("refuses properties stated both beside and inside a branch", () => {
+      const restated = {
+        ...renamed,
+        anyOf: [
+          {
+            required: ["document_id"],
+            properties: { document_id: stringSchema },
+          },
+          { required: ["entity_id"] },
+        ],
+      };
+
+      expect(schemaBreaks("input", released, restated)).toEqual([
+        {
+          path: "/properties",
+          rule: "unsupported-schema-keyword-changed",
+        },
+      ]);
+    });
+
+    test("still sees a changed property under the alternatives", () => {
+      const retyped = {
+        ...renamed,
+        properties: { ...renamed.properties, document_id: numberSchema },
+      };
+
+      expect(schemaBreaks("input", released, retyped)).toEqual([
+        {
+          path: "/anyOf/0/properties/document_id/type",
+          rule: "input-constraint-tightened",
+        },
+      ]);
+    });
+  });
 });
 
 describe("schema references", () => {
