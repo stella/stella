@@ -868,6 +868,7 @@
           "loadFailed": "Nepavyko įkelti šablonų."
         }
       },
+      "lastChangedBy": "Paskutinį kartą keitė {name}",
       "mostUsed": "Dažniausiai naudojami",
       "new": "Kurti",
       "newLabel": "Kurti elementą",

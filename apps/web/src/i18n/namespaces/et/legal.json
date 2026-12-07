@@ -868,6 +868,7 @@
           "loadFailed": "Malle ei õnnestunud laadida."
         }
       },
+      "lastChangedBy": "Viimati muutis {name}",
       "mostUsed": "Enim kasutatud",
       "new": "Uus",
       "newLabel": "Uus üksus",

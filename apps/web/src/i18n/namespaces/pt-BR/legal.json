@@ -868,6 +868,7 @@
           "loadFailed": "Não foi possível carregar os modelos."
         }
       },
+      "lastChangedBy": "Última alteração por {name}",
       "mostUsed": "Mais usados",
       "new": "Novo",
       "newLabel": "Novo item",

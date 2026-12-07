@@ -868,6 +868,7 @@
           "loadFailed": "No se han podido cargar las plantillas."
         }
       },
+      "lastChangedBy": "Última modificación: {name}",
       "mostUsed": "Más usados",
       "new": "Nuevo",
       "newLabel": "Nuevo elemento",

@@ -4,9 +4,11 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { compareByLocale } from "@stll/collation";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import arabicMessages from "@/i18n/langs/ar.json";
 import messages from "@/i18n/langs/en.json";
 import { creatableLibraryKinds } from "@/lib/knowledge/intelligence-library.logic";
 import type {
+  LibraryEditor,
   LibraryEntry,
   LibraryKind,
   LibraryKindRead,
@@ -61,18 +63,28 @@ const entry = (
   description: `${title}, as the organization keeps it`,
   detail: null,
   updatedAt: `2026-11-${String(10 + index)}T09:00:00.000Z`,
+  updatedBy: null,
   usage,
   meta: null,
 });
 
+const EDITOR = {
+  id: "user-holubova",
+  name: "Markéta Holubová",
+  image: null,
+} as const satisfies LibraryEditor;
+
 const ENTRIES = {
   skills: [entry("skills", 1, "Summarize a lease")],
   templates: [
-    entry("templates", 1, "Engagement letter", {
-      uses: 54,
-      people: 8,
-      weekly: BUSY_WEEKS,
-    }),
+    {
+      ...entry("templates", 1, "Engagement letter", {
+        uses: 54,
+        people: 8,
+        weekly: BUSY_WEEKS,
+      }),
+      updatedBy: EDITOR,
+    },
     entry("templates", 2, "Non-disclosure agreement"),
   ],
   styles: [entry("styles", 1, "Firm letterhead")],
@@ -131,15 +143,32 @@ const SHOWN: readonly LibraryKind[] = LIBRARY_KINDS.filter(
   (kind) => kind !== "styles",
 );
 
-const withProviders = async (page: () => React.ReactNode) => {
+/** The language a page renders in, and its direction. */
+type PageLanguage = {
+  locale: string;
+  messages: typeof messages | typeof arabicMessages;
+  dir: "ltr" | "rtl";
+};
+
+const ENGLISH = { locale: "en-GB", messages, dir: "ltr" } as const;
+const ARABIC = { locale: "ar", messages: arabicMessages, dir: "rtl" } as const;
+
+const withProviders = async (
+  page: () => React.ReactNode,
+  language: PageLanguage = ENGLISH,
+) => {
   const root = createRootRoute();
   const route = createRoute({
     getParentRoute: () => root,
     path: "/knowledge",
     component: () => (
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <FormattingProvider locale="en-GB" timeZone="UTC">
-          {page()}
+      <IntlProvider
+        locale={language.locale}
+        messages={language.messages}
+        timeZone="UTC"
+      >
+        <FormattingProvider locale={language.locale} timeZone="UTC">
+          <div dir={language.dir}>{page()}</div>
         </FormattingProvider>
       </IntlProvider>
     ),
@@ -163,38 +192,43 @@ const loadedPage = async (
   tab: LibraryTab,
   {
     creatable = SHOWN,
+    language = ENGLISH,
     query = "",
     reads = READS,
     statuses = STATUSES,
   }: {
     creatable?: readonly LibraryKind[];
+    language?: PageLanguage;
     query?: string;
     reads?: Record<LibraryKind, LibraryKindRead>;
     statuses?: Record<LibraryKind, LibraryKindStatus>;
   } = {},
 ) =>
-  await withProviders(() => (
-    <IntelligenceLibraryView
-      creatableKinds={creatable}
-      integrations={null}
-      kinds={SHOWN}
-      onQueryChange={() => undefined}
-      onSortChange={() => undefined}
-      onTabChange={() => undefined}
-      query={query}
-      sort={DEFAULT_LIBRARY_SORT}
-      statuses={statuses}
-      tab={tab}
-      view={buildLibraryView({
-        compareText: compareByLocale("en-GB"),
-        kinds: SHOWN,
-        query,
-        reads,
-        sort: DEFAULT_LIBRARY_SORT,
-        tab,
-      })}
-    />
-  ));
+  await withProviders(
+    () => (
+      <IntelligenceLibraryView
+        creatableKinds={creatable}
+        integrations={null}
+        kinds={SHOWN}
+        onQueryChange={() => undefined}
+        onSortChange={() => undefined}
+        onTabChange={() => undefined}
+        query={query}
+        sort={DEFAULT_LIBRARY_SORT}
+        statuses={statuses}
+        tab={tab}
+        view={buildLibraryView({
+          compareText: compareByLocale("en-GB"),
+          kinds: SHOWN,
+          query,
+          reads,
+          sort: DEFAULT_LIBRARY_SORT,
+          tab,
+        })}
+      />
+    ),
+    language,
+  );
 
 const loadingView = async (
   tab: LibraryTab,
@@ -564,5 +598,96 @@ describe("a row's use over the last 90 days", () => {
     await waitFor(() => {
       expect(openTooltips()).toEqual([]);
     });
+  });
+});
+
+/** The places a row ends with, in document order, as each phase draws them;
+ *  the direction mirrors them, never the order. */
+const ROW_END_PLACES = new Set([
+  "library-usage",
+  "library-updated",
+  "library-editor",
+]);
+
+/** Each row of a kind's group: its end's places, each with the classes
+ *  that size it. */
+const rowEnds = (root: ParentNode, kind: LibraryKind) =>
+  [
+    ...root.querySelectorAll(
+      `[data-kind="${kind}"] [data-slot="library-editor"]`,
+    ),
+  ].map((editorPlace) =>
+    [...(editorPlace.parentElement?.children ?? [])].flatMap((place) => {
+      const slot = place instanceof HTMLElement ? place.dataset["slot"] : "";
+      if (slot === undefined || !ROW_END_PLACES.has(slot)) {
+        return [];
+      }
+      const sizes = place.className
+        .split(/\s+/u)
+        .filter((name) => /^(?:w-|size-|max-sm:hidden$)/u.test(name));
+      return [{ slot, sizes }];
+    }),
+  );
+
+/** The name of each row's editor avatar in a kind's group; `null` for a row
+ *  whose place is empty. */
+const editorNames = (root: ParentNode, kind: LibraryKind) =>
+  [
+    ...root.querySelectorAll(
+      `[data-kind="${kind}"] [data-slot="library-editor"]`,
+    ),
+  ].map(
+    (place) =>
+      place.querySelector('[role="img"]')?.getAttribute("aria-label") ?? null,
+  );
+
+const LOADED_TEMPLATE_ENDS = [
+  { slot: "library-usage", sizes: [] },
+  { slot: "library-updated", sizes: ["w-24", "max-sm:hidden"] },
+  { slot: "library-editor", sizes: ["size-6"] },
+];
+
+describe("who last changed a row's item", () => {
+  test("ends the row with their avatar, named for them", async () => {
+    const root = await loadedPage("all");
+    expect(editorNames(root, "templates")).toEqual([
+      "Last changed by Markéta Holubová",
+      null,
+    ]);
+  });
+
+  test("an unknown editor leaves the place empty, so the rows still line up", async () => {
+    const root = await loadedPage("all");
+    const [known, unknown] = rowEnds(root, "templates");
+    expect(editorNames(root, "templates")[1]).toBeNull();
+    expect(known).toEqual(LOADED_TEMPLATE_ENDS);
+    expect(unknown).toEqual(known);
+  });
+
+  test("a right-to-left page keeps the order its direction mirrors", async () => {
+    const root = await loadedPage("all", { language: ARABIC });
+    expect(root.querySelector('[dir="rtl"] [data-kind="templates"]')).not.toBe(
+      null,
+    );
+    expect(rowEnds(root, "templates")[0]).toEqual(LOADED_TEMPLATE_ENDS);
+    expect(editorNames(root, "templates")[0]).toBe(
+      "آخر تعديل بواسطة Markéta Holubová",
+    );
+  });
+
+  test("the loading rows end with the same places, sized alike", async () => {
+    const shapes = (root: ParentNode) =>
+      SHOWN.map((kind) => ({
+        kind,
+        ends: [
+          ...new Set(rowEnds(root, kind).map((ends) => JSON.stringify(ends))),
+        ],
+      }));
+    const loaded = shapes(await loadedPage("all"));
+    await act(async () => cleanup());
+    const loading = shapes(await loadingView("all"));
+    // Every row of a kind ends alike, in both phases.
+    expect(loaded.map(({ ends }) => ends.length)).toEqual(SHOWN.map(() => 1));
+    expect(loading).toEqual(loaded);
   });
 });

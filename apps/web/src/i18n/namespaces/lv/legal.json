@@ -868,6 +868,7 @@
           "loadFailed": "Neizdevās ielādēt veidnes."
         }
       },
+      "lastChangedBy": "Pēdējās izmaiņas veica {name}",
       "mostUsed": "Visvairāk izmantotie",
       "new": "Izveidot",
       "newLabel": "Izveidot vienumu",

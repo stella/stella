@@ -26,8 +26,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import Tooltip from "@/components/tooltip";
-import { UserIdentityAvatar } from "@/components/user-avatar";
+import { LibraryEditorAvatar } from "@/features/knowledge/views/library-editor-avatar";
 import {
   LibraryUsageMark,
   useLibraryUsageLabel,
@@ -173,19 +172,8 @@ export const TemplateRowView = ({
           {t("templates.useTemplate")}
         </Button>
       )}
-      {template.authorName !== undefined && (
-        <span className="hidden sm:inline-flex">
-          <Tooltip
-            content={template.authorName}
-            render={<span className="inline-flex" />}
-          >
-            <UserIdentityAvatar
-              className="size-6 shrink-0 text-[0.5625rem]"
-              image={template.authorImage}
-              name={template.authorName}
-            />
-          </Tooltip>
-        </span>
+      {template.updatedBy !== undefined && (
+        <LibraryEditorAvatar editor={template.updatedBy} />
       )}
       <DropdownMenu>
         <DropdownMenuTrigger

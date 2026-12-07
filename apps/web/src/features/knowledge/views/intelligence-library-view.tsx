@@ -67,8 +67,10 @@ import {
   LIBRARY_KIND_PRESENTATION,
   LIBRARY_SORT_LABEL_KEYS,
   LIBRARY_TOOLBAR_SLOT,
+  LIBRARY_UPDATED_SLOT_CLASS,
   LibraryTabLabel,
 } from "@/features/knowledge/views/intelligence-library.pending";
+import { LibraryEditorAvatar } from "@/features/knowledge/views/library-editor-avatar";
 import {
   LibraryUsageMark,
   useLibraryUsageLabel,
@@ -266,12 +268,15 @@ const EntryRow = ({ entry }: { entry: LibraryEntry }) => {
                 usage={usage.value}
               />
             )}
-            {entry.updatedAt !== null && (
-              <Timestamp
-                className="w-24 text-end max-sm:hidden"
-                value={entry.updatedAt}
-              />
-            )}
+            <span
+              className={LIBRARY_UPDATED_SLOT_CLASS}
+              data-slot="library-updated"
+            >
+              {entry.updatedAt !== null && (
+                <Timestamp value={entry.updatedAt} />
+              )}
+            </span>
+            <LibraryEditorAvatar editor={entry.updatedBy} />
           </span>
         </ListItemActions>
       </ListItem>

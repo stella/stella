@@ -245,6 +245,7 @@ export const MemberKnowledgeLanding = () => {
         description: localized.description,
         detail: null,
         updatedAt: skill.updatedAt,
+        updatedBy: skill.updatedBy,
         usage: skill.usage,
         meta: null,
       };
@@ -264,6 +265,7 @@ export const MemberKnowledgeLanding = () => {
         // Without a description, the line says what filling it involves.
         detail: t("templates.fieldCount", { count: template.fieldCount }),
         updatedAt: template.updatedAt,
+        updatedBy: template.updatedBy,
         usage: template.usage,
         meta: described ? { type: "fields", count: template.fieldCount } : null,
       };
@@ -282,6 +284,7 @@ export const MemberKnowledgeLanding = () => {
             description: t("styleSets.stellaDescription"),
             detail: null,
             updatedAt: null,
+            updatedBy: null,
             usage: item.usage,
             meta: { type: "default" },
             builtIn: true,
@@ -296,6 +299,7 @@ export const MemberKnowledgeLanding = () => {
             description: null,
             detail: null,
             updatedAt: item.styleSet.updatedAt,
+            updatedBy: item.styleSet.updatedBy,
             usage: item.styleSet.usage,
             meta: null,
           };
@@ -320,6 +324,7 @@ export const MemberKnowledgeLanding = () => {
           ? null
           : languageDisplayName(clause.language, messageLocale),
       updatedAt: clause.updatedAt,
+      updatedBy: clause.updatedBy,
       // No server event marks a clause as used.
       usage: null,
       meta: null,
@@ -336,6 +341,7 @@ export const MemberKnowledgeLanding = () => {
       // The list carries no other words for a playbook.
       detail: null,
       updatedAt: playbook.updatedAt,
+      updatedBy: playbook.updatedBy,
       usage: playbook.usage,
       meta: playbook.status === "draft" ? { type: "draft" } : null,
     }),

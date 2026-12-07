@@ -868,6 +868,7 @@
           "loadFailed": "Vzory se nenačetly."
         }
       },
+      "lastChangedBy": "Poslední změna: {name}",
       "mostUsed": "Nejpoužívanější",
       "new": "Vytvořit",
       "newLabel": "Vytvořit položku",

@@ -868,6 +868,7 @@
           "loadFailed": "Templates didn't load."
         }
       },
+      "lastChangedBy": "Last changed by {name}",
       "mostUsed": "Most used",
       "new": "New",
       "newLabel": "New item",

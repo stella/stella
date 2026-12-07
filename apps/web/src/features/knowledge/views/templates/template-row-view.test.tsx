@@ -10,8 +10,9 @@ import messages from "@/i18n/langs/en.json";
 
 const noop = () => undefined;
 
-// The author avatar sits in the only wrapper hidden on narrow screens.
-const AUTHOR_AVATAR = "hidden sm:inline-flex";
+// The place for who last changed the template, held even when no one is
+// known.
+const EDITOR_PLACE = 'data-slot="library-editor"';
 
 const render = (template: KnowledgeTemplate) =>
   renderToStaticMarkup(
@@ -49,18 +50,19 @@ const LIBRARY_TEMPLATE: KnowledgeTemplate = {
     people: 2,
     weekly: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2],
   },
-  authorName: "A Person",
-  authorImage: null,
+  updatedBy: { id: "user-holubova", name: "Markéta Holubová", image: null },
 };
 
 describe("template row", () => {
-  test("shows usage, times and the author a library records", () => {
+  test("shows usage, times and who last changed it, as a library records", () => {
     const html = render(LIBRARY_TEMPLATE);
     expect(html).toContain("7 fields");
     expect(html).toContain("3 uses by 2 people in the last 90 days");
     expect(html).toContain('data-slot="sparkline"');
     expect(html).toContain("Updated");
-    expect(html).toContain(AUTHOR_AVATAR);
+    expect(html).toContain(EDITOR_PLACE);
+    expect(html).toContain('aria-label="Last changed by Markéta Holubová"');
+    expect(html).toContain('role="img"');
   });
 
   // The sentence itself is the tooltip's popup, kept mounted in the
@@ -79,11 +81,13 @@ describe("template row", () => {
     expect(html).not.toContain("in the last 90 days");
     expect(html).not.toContain('data-slot="sparkline"');
     expect(html).not.toContain("Updated");
-    expect(html).not.toContain(AUTHOR_AVATAR);
+    expect(html).not.toContain(EDITOR_PLACE);
   });
 
-  test("an unknown author is still shown when the library records none", () => {
-    const html = render({ ...LIBRARY_TEMPLATE, authorName: null });
-    expect(html).toContain(AUTHOR_AVATAR);
+  test("keeps the editor's place empty when the library knows no member", () => {
+    const html = render({ ...LIBRARY_TEMPLATE, updatedBy: null });
+    expect(html).toContain(EDITOR_PLACE);
+    expect(html).not.toContain("Last changed by");
+    expect(html).not.toContain('data-slot="avatar"');
   });
 });
