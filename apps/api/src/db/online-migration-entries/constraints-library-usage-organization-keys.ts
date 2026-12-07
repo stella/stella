@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-library-usage-organization-keys",
-  revision: 1647,
+  revision: 1649,
   lifecycle: "pending",
   type: "constraints",
   values: [...LIBRARY_USAGE_ORGANIZATION_KEY_CONSTRAINTS],
