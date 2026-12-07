@@ -126,7 +126,7 @@ type ValidateReaderAnswerCitationsOptions = {
 };
 
 const isWhitespace = (character: string | undefined) =>
-  character !== undefined && character.trim() === "";
+  character?.trim() === "";
 
 const ADDRESS_PREFIXES = ["https://", "http://", "www."] as const;
 
