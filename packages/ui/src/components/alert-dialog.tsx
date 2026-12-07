@@ -8,7 +8,10 @@ import {
   OVERLAY_LAYER_CLASS_NAMES,
   type OverlayLayer,
 } from "../lib/overlay-layer";
-import { DIALOG_MOTION } from "../lib/overlay-motion-dialog";
+import {
+  DIALOG_MOTION,
+  MODAL_BACKDROP_CLASS_NAME,
+} from "../lib/overlay-motion-dialog";
 import { SAFE_AREA_OVERLAY_GUTTER_CLASS_NAME } from "../lib/safe-area";
 import { cn } from "../lib/utils";
 import { renderTooltipTrigger } from "./tooltip-trigger-helper";
@@ -42,7 +45,8 @@ const AlertDialogBackdrop = ({
 }: AlertDialogPrimitive.Backdrop.Props & { layer?: OverlayLayer }) => (
   <AlertDialogPrimitive.Backdrop
     className={cn(
-      "fixed inset-0 bg-black/32 backdrop-blur-sm transition-opacity duration-200 ease-out data-ending-style:opacity-0 data-starting-style:opacity-0",
+      MODAL_BACKDROP_CLASS_NAME,
+      "ease-out",
       OVERLAY_LAYER_CLASS_NAMES[layer],
       className,
     )}

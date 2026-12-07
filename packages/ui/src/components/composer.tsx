@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { ChevronDownIcon } from "../icons";
 import { cn } from "../lib/utils";
+import { COMPOSER_KEEP_TEXT_FOCUS_HANDLERS } from "./composer-focus";
 import {
   COMPOSER_STATUS_ROW_CENTERED_CLASS,
   COMPOSER_STATUS_ROW_CLASS,
@@ -54,7 +55,9 @@ const COMPOSER_STATUS_CONTAINER_CLASS = "@container/composer-status";
  * The slim status row rendered beneath a composer box: a `text-xs` row with
  * a start cluster and an end slot pinned to the far edge. Shared by every
  * surface so the shell can never drift. Renders nothing when both slots are
- * empty, so a surface with no per-send controls shows no row.
+ * empty, so a surface with no per-send controls shows no row. Pressing one
+ * of its buttons while typing keeps the text focused, as the box's own
+ * buttons do.
  */
 export const ComposerStatusRow = ({
   start,
@@ -74,6 +77,7 @@ export const ComposerStatusRow = ({
           COMPOSER_STATUS_CONTAINER_CLASS,
           className,
         )}
+        {...COMPOSER_KEEP_TEXT_FOCUS_HANDLERS}
       >
         <div className="flex min-w-0 items-center">{start}</div>
         <div className="flex items-center justify-center">{center}</div>
@@ -89,6 +93,7 @@ export const ComposerStatusRow = ({
         COMPOSER_STATUS_CONTAINER_CLASS,
         className,
       )}
+      {...COMPOSER_KEEP_TEXT_FOCUS_HANDLERS}
     >
       {start}
       {end !== undefined && <div className="ms-auto min-w-0">{end}</div>}

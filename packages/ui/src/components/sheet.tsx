@@ -6,7 +6,10 @@ import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 
 import { XIcon } from "../icons";
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
-import { DIALOG_MOTION } from "../lib/overlay-motion-dialog";
+import {
+  DIALOG_MOTION,
+  MODAL_BACKDROP_CLASS_NAME,
+} from "../lib/overlay-motion-dialog";
 import {
   SAFE_AREA_BOTTOM_EDGE_CLASS_NAME,
   SAFE_AREA_INLINE_CLASS_NAME,
@@ -49,7 +52,7 @@ const SheetBackdrop = ({
 }: SheetPrimitive.Backdrop.Props) => (
   <SheetPrimitive.Backdrop
     className={cn(
-      "fixed inset-0 bg-black/32 backdrop-blur-sm transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0",
+      MODAL_BACKDROP_CLASS_NAME,
       // A sheet is modal, so it covers the docked composer the way a dialog
       // does; at z-50 the composer stayed painted over the mobile sidebar.
       OVERLAY_LAYER_CLASS_NAMES.default,
