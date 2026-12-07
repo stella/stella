@@ -9,13 +9,13 @@ import {
   caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
 } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   clearOwnedErasureRecoveryTx,
   redactCaseLawDecisionWithSupplementHolders,
 } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import { removeCaseLawDerivedRowsTx } from "@/api/handlers/case-law/removal-stores";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { invalidateCaseLawRemovalSnapshotsTx } from "@/api/lib/case-law/removal-snapshots";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
