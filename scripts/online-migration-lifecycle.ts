@@ -30,6 +30,41 @@ type LifecycleFindingsOptions = {
 
 const withoutLifecycle = (text: string) => text.replace(LIFECYCLE_LINE, "");
 
+/** The command that drops lapsed exemptions; the autofix job runs it too. */
+export const LIFECYCLE_WRITE_COMMAND =
+  "bun scripts/check-online-migration-lifecycle.ts --write";
+
+const carriedAtRelease = (
+  readAtRelease: LifecycleFindingsOptions["readAtRelease"],
+  { path, text }: LifecycleEntry,
+) => {
+  const released = readAtRelease(path);
+  return (
+    released !== undefined &&
+    withoutLifecycle(released) === withoutLifecycle(text)
+  );
+};
+
+/**
+ * The exemptions the promoted release has made unnecessary: their entry is
+ * finalized and ships unchanged in it. Dropping one changes nothing a
+ * database runs, so `--write` removes exactly these; every other finding
+ * needs a person.
+ */
+export const lapsedExemptions = ({
+  entries,
+  readAtRelease,
+  exemptions,
+}: Omit<LifecycleFindingsOptions, "release">): string[] =>
+  entries
+    .filter(
+      (entry) =>
+        exemptions[entry.path] !== undefined &&
+        LIFECYCLE_LINE.exec(entry.text)?.[1] === "finalized" &&
+        carriedAtRelease(readAtRelease, entry),
+    )
+    .map(({ path }) => path);
+
 export const lifecycleFindings = ({
   entries,
   readAtRelease,
@@ -38,17 +73,15 @@ export const lifecycleFindings = ({
 }: LifecycleFindingsOptions): string[] => {
   const findings: string[] = [];
   const seen = new Set<string>();
-  for (const { path, text } of entries) {
+  for (const entry of entries) {
+    const { path, text } = entry;
     seen.add(path);
     const lifecycle = LIFECYCLE_LINE.exec(text)?.[1];
     if (lifecycle === undefined) {
       findings.push(`${path}: declares no lifecycle`);
       continue;
     }
-    const released = readAtRelease(path);
-    const carried =
-      released !== undefined &&
-      withoutLifecycle(released) === withoutLifecycle(text);
+    const carried = carriedAtRelease(readAtRelease, entry);
     const exemption = exemptions[path];
     if (exemption !== undefined) {
       if (lifecycle !== "finalized") {
@@ -57,7 +90,7 @@ export const lifecycleFindings = ({
         );
       } else if (carried) {
         findings.push(
-          `${path}: ${release} carries this entry; remove its exemption`,
+          `${path}: ${release} carries this entry; remove its exemption (${LIFECYCLE_WRITE_COMMAND})`,
         );
       } else if (exemption.trim().length < 20) {
         findings.push(`${path}: the exemption must state why`);
