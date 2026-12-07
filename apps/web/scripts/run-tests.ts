@@ -119,28 +119,28 @@ const executeRun = async (
       .join(", ") || `${run.label} suite (before first file)`;
   const stderrBuffer = buffered ? createBufferedWritable() : undefined;
   const stdoutChunks: Uint8Array[] = [];
-  const { child, windowsProcesses } = spawnTestProcess({
-    limitBytes,
-    command: ["bun", "--smol", "test", ...run.args],
-    options: {
-      cwd: WEB_ROOT_PATH,
-      stdin: "inherit",
-      stdout: buffered ? "pipe" : "inherit",
-      stderr: "pipe",
-      detached: process.platform !== "win32",
-    },
-    onWarning: (message) => {
-      process.stderr.write(`${message}\n`);
-    },
-  });
   const shutdown = attachTestProcessShutdown({
-    windowsProcesses,
-    child,
+    spawn: () =>
+      spawnTestProcess({
+        limitBytes,
+        command: ["bun", "--smol", "test", ...run.args],
+        options: {
+          cwd: WEB_ROOT_PATH,
+          stdin: "inherit",
+          stdout: buffered ? "pipe" : "inherit",
+          stderr: "pipe",
+          detached: process.platform !== "win32",
+        },
+        onWarning: (message) => {
+          process.stderr.write(`${message}\n`);
+        },
+      }),
     termination: process.platform === "win32" ? "process" : "group",
     onWarning: (message) => {
       process.stderr.write(`${message}\n`);
     },
   });
+  const { child } = shutdown;
   const watchdog = watchTestProcessMemory({
     windowsProcesses: shutdown.windowsProcesses,
     child,
