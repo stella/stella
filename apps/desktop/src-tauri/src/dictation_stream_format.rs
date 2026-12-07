@@ -199,20 +199,17 @@ where
 
   fn next(&mut self) -> Option<Candidate> {
     while self.tried.len() < MOST_TRIED {
-      let candidate = match self.head.next() {
-        Some(candidate) => candidate,
-        None => {
-          let rest = self.rest.take()?;
-          self.head = alternatives(self.platform, self.system, rest())
-            .into_iter()
-            .map(|format| Candidate {
-              format,
-              proven: false,
-            })
-            .collect::<Vec<_>>()
-            .into_iter();
-          continue;
-        }
+      let Some(candidate) = self.head.next() else {
+        let rest = self.rest.take()?;
+        self.head = alternatives(self.platform, self.system, rest())
+          .into_iter()
+          .map(|format| Candidate {
+            format,
+            proven: false,
+          })
+          .collect::<Vec<_>>()
+          .into_iter();
+        continue;
       };
       if !self.tried.contains(&candidate.format) {
         self.tried.push(candidate.format);
