@@ -176,7 +176,7 @@ test("a matter is one menu item that toggles it, or opens it in a new tab with t
     expect(shortcut?.classList.contains("hidden")).toBe(true);
     expect(
       shortcut?.classList.contains(
-        "group-has-data-highlighted/matter-row:inline",
+        "group-has-data-highlighted/matter-row:inline-flex",
       ),
     ).toBe(true);
 

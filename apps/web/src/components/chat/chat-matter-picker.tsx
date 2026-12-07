@@ -240,7 +240,7 @@ const MatterCheckboxItem = ({
             after it is the link's. */}
         <MenuShortcut
           aria-hidden
-          className="hidden group-has-data-highlighted/matter-row:inline"
+          className="hidden group-has-data-highlighted/matter-row:inline-flex"
           keys={["mod", "enter"]}
         />
         <span aria-hidden className="size-6 shrink-0" />
