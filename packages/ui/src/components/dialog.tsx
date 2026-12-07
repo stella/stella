@@ -210,8 +210,7 @@ const DIALOG_MOBILE_VIEWPORT_CLASS_NAMES = {
 const DIALOG_MOBILE_POPUP_CLASS_NAMES = {
   "bottom-sheet": `max-sm:max-w-none max-sm:rounded-none max-sm:border-x-0 max-sm:border-t max-sm:border-b-0 max-sm:pb-(--safe-area-bottom) max-sm:opacity-[calc(1-min(var(--nested-dialogs),1))] max-sm:before:hidden max-sm:before:rounded-none ${DIALOG_MOTION.bottomSheet}`,
   centered: undefined,
-  fullscreen:
-    "max-sm:h-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:ps-(--safe-area-inline-start) max-sm:pe-(--safe-area-inline-end) max-sm:pt-(--safe-area-top) max-sm:pb-(--safe-area-bottom) max-sm:opacity-[calc(1-min(var(--nested-dialogs),1))] max-sm:before:hidden",
+  fullscreen: `max-sm:h-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:ps-(--safe-area-inline-start) max-sm:pe-(--safe-area-inline-end) max-sm:pt-(--safe-area-top) max-sm:pb-(--safe-area-bottom) max-sm:opacity-[calc(1-min(var(--nested-dialogs),1))] max-sm:before:hidden ${DIALOG_MOTION.fullscreen}`,
 } as const satisfies Record<DialogMobileLayout, string | undefined>;
 
 /**

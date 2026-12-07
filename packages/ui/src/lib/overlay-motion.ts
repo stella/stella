@@ -18,7 +18,7 @@ export const FADE_ONLY_WHEN_REDUCED = "motion-reduce:transition-opacity";
 export const ANCHORED_POPUP_MOTION = {
   /** Popover, tooltip, preview card: scales from its anchor both ways. */
   popup: `${FADE_ONLY_WHEN_REDUCED} motion-safe:data-ending-style:scale-98 motion-safe:data-starting-style:scale-98`,
-  /** Anchored popup that scales in from its anchor and only fades out. */
+  /** Anchored popup that scales in from its anchor and closes at once. */
   enter: `${FADE_ONLY_WHEN_REDUCED} motion-safe:data-starting-style:scale-98`,
   /**
    * Cancels `anchoredPopupEnter`'s scale for a popup whose content must keep
