@@ -27,6 +27,10 @@
       "types": "./src/census-listing-identity.ts",
       "import": "./src/census-listing-identity.ts"
     },
+    "./citation-storage-bounds-hook": {
+      "types": "./src/citation-storage-bounds-hook.ts",
+      "import": "./src/citation-storage-bounds-hook.ts"
+    },
     "./cz-ecli-courts": {
       "types": "./src/cz-ecli-courts.ts",
       "import": "./src/cz-ecli-courts.ts"

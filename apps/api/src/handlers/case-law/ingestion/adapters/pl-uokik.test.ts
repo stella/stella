@@ -15,25 +15,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { plCommonCourtRulingKeys } from "@stll/case-law-adapters/pl-common-court-ruling-keys";
 import { plSupremeCourtRulingKeys } from "@stll/case-law-adapters/pl-sn-ruling-keys";
 import {
-  decodeSourceRawEnvelope,
-  encodeSourceRawEnvelope,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  STORED_RAW_REPARSE_REJECTION,
-  withSourceRawObjects,
-} from "@stll/case-law-ingestion-core/ingestion-types";
-import type {
-  IngestionResult,
-  StoredRawReparseInput,
-} from "@stll/case-law-ingestion-core/ingestion-types";
-import { publisherFailureEvidenceOf } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
-import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
-import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
-import { PL_UOKIK_RULING_UNREAD } from "@stll/case-law-parsers/pl-uokik";
-import { load } from "@stll/html";
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
-import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
-
-import {
   assemblePlUokikDecision as uncheckedAssemblePlUokikDecision,
   encodePlUokikCursor,
   listPlUokikSourceFields,
@@ -58,7 +39,26 @@ import {
   plUokikRulingId,
   plUokikSortKey,
   readPlUokikView,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
+} from "@stll/case-law-adapters/pl-uokik";
+import {
+  decodeSourceRawEnvelope,
+  encodeSourceRawEnvelope,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  STORED_RAW_REPARSE_REJECTION,
+  withSourceRawObjects,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  IngestionResult,
+  StoredRawReparseInput,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { publisherFailureEvidenceOf } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
+import { RTF_RESIDUE_RULE_ID } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { PL_UOKIK_RULING_UNREAD } from "@stll/case-law-parsers/pl-uokik";
+import { load } from "@stll/html";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
+
 import {
   decodeFailureEvidenceRetryInput,
   rederiveFailureEvidenceFromStoredRaw,

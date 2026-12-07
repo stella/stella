@@ -419,6 +419,18 @@ export const chatKeys = {
     ...chatKeys.threadPrefix(activeOrganizationId, threadRef),
     "draftMeta",
   ],
+  /** One kept rewrite of a shared thread's message: it never changes. */
+  messageRewrite: (
+    activeOrganizationId: string,
+    threadRef: ChatThreadRef,
+    messageId: string,
+    rewriteId: string,
+  ) => [
+    ...chatKeys.threadPrefix(activeOrganizationId, threadRef),
+    "rewrite",
+    messageId,
+    rewriteId,
+  ],
   /** Whom the owner shared one of their threads with. */
   shares: (activeOrganizationId: string, threadRef: ChatThreadRef) => [
     ...chatKeys.threadPrefix(activeOrganizationId, threadRef),

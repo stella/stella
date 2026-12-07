@@ -835,7 +835,8 @@ fn finish(
     discard(live, worker);
     return Err(Failure::Microphone.into());
   }
-  live.send(rest.samples);
+  // A soft last word the pause gate heard is transcribed, not judged again.
+  live.send_rest(rest);
   let (ended, engines, tally) = live.finish_tallied().ok_or(Failure::Transcription)?;
   // Some stretches went to the speech model on this computer, which takes
   // no custom words.

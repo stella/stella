@@ -653,11 +653,9 @@ export class ClaudeCodeTurnSession {
     const uuid = crypto.randomUUID();
     this.steering.set(uuid, inputId);
     this.written.add(uuid);
-    client.send({
-      type: "user",
-      message: { role: "user", content: text },
-      parent_tool_use_id: null,
-      session_id: this.sessionId,
+    client.sendUser({
+      content: text,
+      sessionId: this.sessionId,
       uuid,
       priority: CLAUDE_STEER_PRIORITY,
     });

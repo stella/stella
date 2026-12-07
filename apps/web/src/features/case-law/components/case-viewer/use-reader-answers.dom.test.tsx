@@ -855,7 +855,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
   const { AnnotationToolbar } =
     await import("@/components/legal-reader/annotations/annotation-toolbar");
   const { ReaderAnswerCard } = await import("./reader-answer-card");
-  const { ReaderAnswerLanguagePicker } =
+  const { useExplainLanguageMenu } =
     await import("./reader-answer-language-picker");
   const { ActionCapabilitiesProvider } =
     await import("@/lib/organization/feature-access/capability-actions");
@@ -867,6 +867,12 @@ test("selecting decision text and clicking Explain opens the persisted margin an
     const answers = useReaderAnswers({
       decisionId: "decision-1",
       generationMode: "enabled",
+    });
+    const explainMenu = useExplainLanguageMenu({
+      disabled: false,
+      documentLanguage: "cs",
+      onChange: () => undefined,
+      value: "document",
     });
     return (
       <>
@@ -884,14 +890,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
             update: async () => Result.ok(undefined),
           }}
           mode="authenticated"
-          explainLanguagePicker={
-            <ReaderAnswerLanguagePicker
-              disabled={false}
-              documentLanguage="cs"
-              onChange={() => undefined}
-              value="document"
-            />
-          }
+          explainMenu={explainMenu}
           onClearActive={() => undefined}
           onActivateAnnotation={() => undefined}
           scrollContainerRef={root}
@@ -906,6 +905,7 @@ test("selecting decision text and clicking Explain opens the persisted margin an
             decisionType: null,
             ecli: null,
             name: null,
+            paragraphNumberByAnchorId: new Map(),
           }}
           onExplain={(spans) => {
             const selected = spans.at(0);
@@ -1014,6 +1014,9 @@ test("selecting decision text and clicking Explain opens the persisted margin an
     const explain = await view.findByRole("button", {
       name: messages.readerAnswers.explain,
     });
+    // The bar names actions only: the language is chosen from Explain's own
+    // chevron, never shown on the bar.
+    expect(view.queryByText("Čeština")).toBeNull();
     fireEvent.click(
       view.getByRole("button", { name: messages.readerAnswers.answerLanguage }),
     );

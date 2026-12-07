@@ -1419,6 +1419,8 @@
     "viewOnGithub": "Peržiūrėti GitHub platformoje"
   },
   "readerAnswers": {
+    "answerIn": "Atsakyti kalba",
+    "answerInLanguage": "Atsakymo kalba: {language}",
     "answerLanguage": "Atsakymo kalba",
     "budgetError": "Atsakymams skirtas biudžetas išnaudotas.",
     "documentLanguage": "Dokumento kalba ({language})",

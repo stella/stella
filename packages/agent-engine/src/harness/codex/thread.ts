@@ -23,7 +23,12 @@ import {
 import { directOnlyServerName } from "../tool-parts";
 import type { AppServerClient } from "./app-server-client";
 import { readableCodexMessage } from "./errors";
-import { SkillsListResponseSchema, ThreadResponseSchema } from "./protocol";
+import {
+  CODEX_APPROVALS_REVIEWER,
+  type CodexThreadSettings,
+  SkillsListResponseSchema,
+  ThreadResponseSchema,
+} from "./protocol";
 
 /**
  * Opening the Codex thread a turn runs in: a new one, the native session
@@ -231,7 +236,7 @@ const browserServers = (browser: NonNullable<HarnessTurnInput["browser"]>) => {
 const threadParams = (
   input: HarnessTurnInput,
   disabledSkills: readonly string[],
-) => {
+): CodexThreadSettings => {
   if (
     !MCP_SERVER_NAME.test(input.mcp.serverName) ||
     (input.browser !== null && !MCP_SERVER_NAME.test(input.browser.serverName))
@@ -250,6 +255,7 @@ const threadParams = (
     model: input.model,
     cwd: input.workspaceDir,
     approvalPolicy: level.approvalPolicy,
+    approvalsReviewer: CODEX_APPROVALS_REVIEWER,
     sandbox: SANDBOX_MODE[input.policy.fs],
     developerInstructions: input.instructions,
     config: {
@@ -305,8 +311,7 @@ type OpenedThread = {
 
 const startThread = async (
   client: AppServerClient,
-  params:
-    ReturnType<typeof threadParams> | ReturnType<typeof completionThreadParams>,
+  params: CodexThreadSettings,
   continuation: HarnessContinuation,
 ): Promise<Result<OpenedThread, HarnessStartError>> => {
   const started = await client.request("thread/start", params);
@@ -330,10 +335,13 @@ const startThread = async (
  * sandbox into a refusal rather than a question nobody would answer; web
  * search is off and no MCP server is added, so the model is all it reaches.
  */
-const completionThreadParams = (input: HarnessCompletionInput) => ({
+const completionThreadParams = (
+  input: HarnessCompletionInput,
+): CodexThreadSettings => ({
   model: input.model,
   cwd: input.workspaceDir,
   approvalPolicy: "never",
+  approvalsReviewer: CODEX_APPROVALS_REVIEWER,
   sandbox: "read-only",
   developerInstructions: input.instructions,
   config: { web_search: WEB_SEARCH_MODE.off },
@@ -351,7 +359,7 @@ type Reopening = {
   method: "thread/resume" | "thread/fork";
   threadId: string;
   /** What the method takes beside the thread and its settings. */
-  params: Readonly<Record<string, unknown>>;
+  params: { readonly lastTurnId?: string };
   /** What the turn reports once the method answered. */
   opened: HarnessContinuation;
 };
@@ -365,7 +373,7 @@ type Reopening = {
  */
 const reopenThread = async (
   client: AppServerClient,
-  params: ReturnType<typeof threadParams>,
+  params: CodexThreadSettings,
   { method, threadId, params: extra, opened }: Reopening,
 ): Promise<Result<OpenedThread, HarnessStartError>> => {
   const reopen = async () =>

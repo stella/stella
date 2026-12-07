@@ -1419,6 +1419,8 @@
     "viewOnGithub": "Zobrazit na GitHubu"
   },
   "readerAnswers": {
+    "answerIn": "Odpovídat v jazyce",
+    "answerInLanguage": "Jazyk odpovědi: {language}",
     "answerLanguage": "Jazyk odpovědi",
     "budgetError": "Rozpočet na odpovědi je vyčerpán.",
     "documentLanguage": "Jazyk dokumentu ({language})",

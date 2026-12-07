@@ -1419,6 +1419,8 @@
     "viewOnGithub": "العرض على GitHub"
   },
   "readerAnswers": {
+    "answerIn": "الإجابة باللغة",
+    "answerInLanguage": "لغة الإجابة: {language}",
     "answerLanguage": "لغة الإجابة",
     "budgetError": "نفدت الميزانية المخصصة للإجابات.",
     "documentLanguage": "لغة المستند ({language})",

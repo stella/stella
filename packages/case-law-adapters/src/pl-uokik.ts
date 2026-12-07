@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-uokik] extracted pl-uokik adapter into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
 // parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Carry the existing view's observed byte count and transport failure facts without changing the parsed view or document.
@@ -7,30 +8,22 @@
 import { panic, Result } from "better-result";
 
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
-import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
-import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
-import { plCommonCourtRulingKeys } from "@stll/case-law-adapters/pl-common-court-ruling-keys";
-import { plSupremeCourtRulingKeys } from "@stll/case-law-adapters/pl-sn-ruling-keys";
-import { PL_UOKIK_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-uokik.metadata-urls";
 import {
-  readPublisherBytesPage,
-  readPublisherTextPage,
-  settleCheckedPublisherPage,
-} from "@stll/case-law-adapters/publisher-page";
-import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
-import {
-  readPublisher,
-  unreadPublisherError,
-} from "@stll/case-law-adapters/publisher-read";
-import { rethrowCycleStop } from "@stll/case-law-adapters/retry";
-import { adapterCatch } from "@stll/case-law-adapters/utils";
-import { relayAdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+  AdapterFetchError,
+  relayAdapterFetchError,
+} from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
   ADAPTER_TIMEOUT,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
+import { checkCitationStorageField as fitsCitationStorageField } from "@stll/case-law-ingestion-core/citation-storage-bounds-hook";
+import {
+  absentDecisionTextFields,
+  checkedDecisionMetadata,
+  TEXT_ABSENCE_REASON,
+} from "@stll/case-law-ingestion-core/decision-text";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   decodeSourceRawEnvelope,
@@ -180,15 +173,24 @@ import { createSha256, sha256Hex as hashContent } from "@stll/sha256/bun";
 import { readCappedBytes } from "@stll/skills/streaming";
 import { parsePlainDate, Temporal } from "@stll/time";
 
-import { fitsCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
+import { logDocumentParseFailure } from "./document-parse-failure";
 import {
-  absentDecisionTextFields,
-  checkedDecisionMetadata,
-  TEXT_ABSENCE_REASON,
-} from "@/api/lib/case-law/decision-text";
-import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
-import { errorTag } from "@/api/lib/errors/utils";
-import { isRecord } from "@/api/lib/type-guards";
+  adapterErrorTag as errorTag,
+  isAdapterRecord as isRecord,
+} from "./internal-helpers";
+import { buildPlainTextItem } from "./item-build";
+import { plCommonCourtRulingKeys } from "./pl-common-court-ruling-keys";
+import { plSupremeCourtRulingKeys } from "./pl-sn-ruling-keys";
+import { PL_UOKIK_METADATA_URL_SCHEMA } from "./pl-uokik.metadata-urls";
+import {
+  readPublisherBytesPage,
+  readPublisherTextPage,
+  settleCheckedPublisherPage,
+} from "./publisher-page";
+import { publisherRequestIntervalMs } from "./publisher-policy";
+import { readPublisher, unreadPublisherError } from "./publisher-read";
+import { rethrowCycleStop } from "./retry";
+import { adapterCatch } from "./utils";
 
 // ── Publisher boundary ───────────────────────────────────
 

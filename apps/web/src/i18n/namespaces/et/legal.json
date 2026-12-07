@@ -1419,6 +1419,8 @@
     "viewOnGithub": "Vaata GitHubis"
   },
   "readerAnswers": {
+    "answerIn": "Vasta keeles",
+    "answerInLanguage": "Vastuse keel: {language}",
     "answerLanguage": "Vastuse keel",
     "budgetError": "Vastuste eelarve on ammendatud.",
     "documentLanguage": "Dokumendi keel ({language})",
