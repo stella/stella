@@ -26,12 +26,14 @@ const OWNERS = new Set(
     "overlay-motion-toast.ts",
   ].map((name) => path.join(SOURCE_ROOT, "lib", name)),
 );
+// A class list, or a set of them keyed by variant.
+type OwnedValue = string | Readonly<Record<string, string>>;
 // Every owned value; the surfaces reuse key names, so they are not merged.
 const OWNED_VALUES = [
   ANCHORED_POPUP_MOTION,
   DIALOG_MOTION,
   TOAST_MOTION,
-].flatMap((owner) => Object.values<string>(owner));
+].flatMap((owner) => Object.values<OwnedValue>(owner));
 
 /** Splits `a:b-[x:y]:c` into its variants and utility, ignoring `:` inside brackets. */
 const splitClass = (token: string) => {
