@@ -78,6 +78,8 @@ import {
   SURFACE_VOCABULARY,
   SURFACE_VOCABULARY_PATH,
   surfaceExceptionGrowth,
+  surfaceVocabularyGrowth,
+  TOOL_SURFACE_PATHS,
 } from "@/api/mcp/surface-vocabulary";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
 import {
@@ -577,19 +579,20 @@ describe("MCP surface vocabulary", () => {
     exceptions: SURFACE_EXCEPTIONS,
   };
 
-  test("the exceptions only shrink from the revision this change started at", () => {
-    const cwd = fileURLToPath(new URL("../../../../", import.meta.url));
-    // Hooks may export selectors for another repository; cwd owns this read.
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-    );
-    const git: GitRead = (args) => {
-      const result = Bun.spawnSync(["git", ...args], { cwd, env });
-      return {
-        ok: result.exitCode === 0,
-        out: new TextDecoder().decode(result.stdout).trim(),
-      };
+  const cwd = fileURLToPath(new URL("../../../../", import.meta.url));
+  // Hooks may export selectors for another repository; cwd owns this read.
+  const gitEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+  );
+  const git: GitRead = (args) => {
+    const result = Bun.spawnSync(["git", ...args], { cwd, env: gitEnv });
+    return {
+      ok: result.exitCode === 0,
+      out: new TextDecoder().decode(result.stdout).trim(),
     };
+  };
+  /** The revision this change started at, and the file as it stood there. */
+  const atBase = () => {
     const base = surfaceBaseRevision({
       env: process.env,
       git,
@@ -610,10 +613,82 @@ describe("MCP surface vocabulary", () => {
     });
     expect(prior).toMatchObject({ ok: true });
     const priorFile: unknown = prior.ok ? prior.file : undefined;
+    return { revision, priorFile };
+  };
+
+  test("the exceptions only shrink from the revision this change started at", () => {
+    const { priorFile } = atBase();
     expect(
       surfaceExceptionGrowth(FILE, priorFile),
       `An entry was added to the exceptions of ${SURFACE_VOCABULARY_PATH}, or a ceiling in them rose. That section only shrinks and its ceilings only fall: bring the tool to the rule (reuse the settled name, or rename with an alias row; shorten a description or a schema) instead of listing it past the rule.`,
     ).toEqual([]);
+  });
+
+  test("a change that adds vocabulary changes no tool", () => {
+    const { revision, priorFile } = atBase();
+    const changed = git([
+      "diff",
+      "--name-only",
+      revision,
+      "HEAD",
+      "--",
+      ...TOOL_SURFACE_PATHS,
+    ]);
+    // A diff that cannot be read is a failure, never a pass.
+    expect(changed.ok).toBe(true);
+    const toolChanges = changed.out === "" ? [] : changed.out.split("\n");
+    expect(
+      toolChanges.length === 0 ? [] : surfaceVocabularyGrowth(FILE, priorFile),
+      `This change adds to the vocabulary of ${SURFACE_VOCABULARY_PATH} and changes the tool surface (${toolChanges.join(", ")}). Land the vocabulary on its own first, then the tools that use it.`,
+    ).toEqual([]);
+  });
+
+  test("added vocabulary is growth, removed or reworded vocabulary is not", () => {
+    const base = {
+      vocabulary: {
+        idInputNames: { matter_id: "a matter" },
+        echoedInputSubtrees: {
+          "save_thing.fields": { input: "fields", reason: "kept" },
+        },
+      },
+      exceptions: {},
+    };
+    expect(
+      surfaceVocabularyGrowth(
+        {
+          vocabulary: {
+            idInputNames: { matter_id: "the matter" },
+            echoedInputSubtrees: {
+              "save_thing.fields": { input: "fields", reason: "reworded" },
+            },
+          },
+          exceptions: { inputNameExceptions: { "read_things.page": "new" } },
+        },
+        base,
+      ),
+    ).toEqual([]);
+    expect(
+      surfaceVocabularyGrowth({ vocabulary: {}, exceptions: {} }, base),
+    ).toEqual([]);
+    expect(
+      surfaceVocabularyGrowth(
+        {
+          vocabulary: {
+            idInputNames: { matter_id: "a matter", contact_id: "a contact" },
+            echoedInputSubtrees: {
+              "save_thing.fields": { input: "values", reason: "kept" },
+            },
+            toolVerbs: { list: "pages through" },
+          },
+          exceptions: {},
+        },
+        base,
+      ),
+    ).toEqual([
+      "idInputNames.contact_id",
+      "echoedInputSubtrees.save_thing.fields.input (fields to values)",
+      "toolVerbs.list",
+    ]);
   });
 
   test("an added exception is growth, a removed or reworded one is not", () => {

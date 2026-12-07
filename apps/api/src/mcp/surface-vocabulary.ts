@@ -278,43 +278,69 @@ export const SURFACE_VOCABULARY_PATH =
 /** The section of the file that only shrinks. */
 const SHRINK_ONLY_SECTION = "exceptions";
 
+/** The section of the file that names what the surface may say. */
+const VOCABULARY_SECTION = "vocabulary";
+
+/**
+ * The generated files that state the tool surface: every tool's name,
+ * description, annotations and input schema in each mode, and the output
+ * schemas the CLI is generated from. A change to a tool or a schema shows in
+ * one of them.
+ */
+export const TOOL_SURFACE_PATHS = [
+  "apps/api/src/mcp/__snapshots__/registry-quality.test.ts.snap",
+  "packages/cli/src/generated/registry-snapshot.json",
+] as const;
+
 const tablesOf = (value: unknown): Map<string, unknown> =>
   new Map(
     typeof value === "object" && value !== null ? Object.entries(value) : [],
   );
 
 /**
- * What the shrink-only section of `current` holds that the same section of
- * `base` does not, as `table.key`, and the ceilings that rose. Both are a
- * whole file as parsed JSON, so the section decides what is compared and no
- * table is named here.
+ * What one section of `current` holds that the same section of `base` does
+ * not, as `table.key`, and the ceilings that rose. Both are a whole file as
+ * parsed JSON, so the section decides what is compared and no table is named
+ * here.
  *
  * A reworded reason is the same entry and a new key is growth. So is every
- * entry of a table the base lacks: a new rule is brought in with the
- * catalogue already meeting it, and the tables an exception may sit in are
- * the closed set this module's schema names.
+ * entry of a table the base lacks.
  *
  * `base` is `null` only where the revision has no file at all, which is the
  * one change that introduces it: nothing is compared there.
  */
-export const surfaceExceptionGrowth = (
-  current: unknown,
-  base: unknown,
-): string[] => {
-  if (base === null) {
-    return [];
-  }
-  const baseTables = tablesOf(tablesOf(base).get(SHRINK_ONLY_SECTION));
-  const tables = tablesOf(tablesOf(current).get(SHRINK_ONLY_SECTION));
-  return [...tables].flatMap(([table, entries]) => {
-    const prior = tablesOf(baseTables.get(table));
-    return [...tablesOf(entries)].flatMap(([key, value]) =>
-      prior.has(key)
-        ? entryGrowth(`${table}.${key}`, value, prior.get(key))
-        : [`${table}.${key}`],
-    );
-  });
-};
+const sectionGrowth =
+  (section: string) =>
+  (current: unknown, base: unknown): string[] => {
+    if (base === null) {
+      return [];
+    }
+    const baseTables = tablesOf(tablesOf(base).get(section));
+    const tables = tablesOf(tablesOf(current).get(section));
+    return [...tables].flatMap(([table, entries]) => {
+      const prior = tablesOf(baseTables.get(table));
+      return [...tablesOf(entries)].flatMap(([key, value]) =>
+        prior.has(key)
+          ? entryGrowth(`${table}.${key}`, value, prior.get(key))
+          : [`${table}.${key}`],
+      );
+    });
+  };
+
+/**
+ * What the shrink-only section gained. A new rule is brought in with the
+ * catalogue already meeting it, and the tables an exception may sit in are
+ * the closed set this module's schema names, so a table the base lacks is
+ * growth entry by entry.
+ */
+export const surfaceExceptionGrowth = sectionGrowth(SHRINK_ONLY_SECTION);
+
+/**
+ * What the vocabulary gained. A name the vocabulary settles is reviewed on
+ * its own, apart from the tools that would use it, so a change that adds one
+ * changes no tool.
+ */
+export const surfaceVocabularyGrowth = sectionGrowth(VOCABULARY_SECTION);
 
 /** The field of a structured entry that may be reworded freely. */
 const REASON_FIELD = "reason";
