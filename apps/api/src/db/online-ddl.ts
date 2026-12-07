@@ -341,6 +341,17 @@ export const validateConstraint = async (
   ]);
 };
 
+/**
+ * Adds a CHECK NOT VALID: new writes are held to it at once, stored rows
+ * only when it is validated. The lock census reads this body.
+ */
+const addCheckNotValidText = ({
+  tableName,
+  constraintName,
+  expression,
+}: OnlineCheckConstraint): string =>
+  `ALTER TABLE public.${quoteIdentifier(tableName)} ADD CONSTRAINT ${quoteIdentifier(constraintName)} CHECK (${spliced(expression)}) NOT VALID`;
+
 /** A row-level security policy, with its expressions as rendered SQL. */
 export type PolicyDefinition = {
   tableName: string;
@@ -1120,7 +1131,7 @@ export const ensureCheckConstraintNotValid = async ({
         lockTaking({
           tableName: constraint.tableName,
           lockQueue: "blocks_writers",
-          text: `ALTER TABLE public.${quoteIdentifier(constraint.tableName)} ADD CONSTRAINT ${quoteIdentifier(constraint.constraintName)} CHECK (${constraint.expression}) NOT VALID`,
+          text: addCheckNotValidText(constraint),
         }),
       );
     },
