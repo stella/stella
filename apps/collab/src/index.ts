@@ -23,7 +23,6 @@ const startCollabServer = async () => {
   const { mode } = redisConnectionConfig({
     url: redisUrl,
     settings: env,
-    rejectUnauthorized: env.REDIS_TLS_REJECT_UNAUTHORIZED,
   }).unwrap("Redis connection configuration must be valid.");
   process.stderr.write(
     `${JSON.stringify({ event: "redis.connection.mode", mode })}\n`,
@@ -33,7 +32,6 @@ const startCollabServer = async () => {
     apiUrl: env.STELLA_API_URL,
     mode: "redis",
     port: env.STELLA_COLLAB_PORT,
-    redisTlsRejectUnauthorized: env.REDIS_TLS_REJECT_UNAUTHORIZED,
     redisSettings: env,
     redisUrl,
     serviceToken: env.STELLA_COLLAB_SERVICE_TOKEN,

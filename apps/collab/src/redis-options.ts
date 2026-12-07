@@ -3,24 +3,29 @@ import type { RedisOptions } from "ioredis";
 import {
   redisConnectionConfig,
   type RedisConnectionSettings,
+  type RedisEnforcedTls,
 } from "@stll/redis-config";
 
 type CollabRedisConnectionOptions = {
   redisUrl: string;
-  rejectUnauthorized?: boolean;
   settings?: RedisConnectionSettings;
 };
 
+/** ioredis takes Node's TLS options, which spell the server name `servername`. */
+const ioredisEnforcedTls = ({ serverName, ...tls }: RedisEnforcedTls) => ({
+  ...tls,
+  servername: serverName,
+});
+
 export const collabRedisConnectionOptions = ({
   redisUrl,
-  rejectUnauthorized = true,
   settings = {},
 }: CollabRedisConnectionOptions): Omit<RedisOptions, "replyMapping"> => {
-  const config = redisConnectionConfig({
-    url: redisUrl,
-    settings,
-    rejectUnauthorized,
-  }).unwrap("Redis connection configuration must be valid.");
+  const config = redisConnectionConfig({ url: redisUrl, settings }).unwrap(
+    "Redis connection configuration must be valid.",
+  );
+  const tls =
+    config.mode === "enforced" ? ioredisEnforcedTls(config.tls) : config.tls;
   const url = new URL(config.url);
   const options: Omit<RedisOptions, "replyMapping"> = {
     host: url.hostname.replace(/^\[|\]$/gu, ""),
@@ -37,16 +42,7 @@ export const collabRedisConnectionOptions = ({
     ...(url.searchParams.get("db") === null
       ? {}
       : { db: Number(url.searchParams.get("db")) }),
-    ...(config.tls === undefined
-      ? {}
-      : {
-          tls: {
-            rejectUnauthorized: config.tls.rejectUnauthorized,
-            ...(config.mode === "enforced"
-              ? { ca: config.tls.ca, servername: config.tls.serverName }
-              : {}),
-          },
-        }),
+    ...(tls === undefined ? {} : { tls }),
   };
 
   return options;

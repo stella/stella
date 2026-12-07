@@ -19,7 +19,7 @@ describe("collaboration Redis connection options", () => {
     expect(
       collabRedisConnectionOptions({
         redisUrl: "rediss://10.0.0.5:6379",
-        rejectUnauthorized: false,
+        settings: { REDIS_TLS_REJECT_UNAUTHORIZED: false },
       }),
     ).toEqual({
       host: "10.0.0.5",
@@ -32,7 +32,7 @@ describe("collaboration Redis connection options", () => {
     expect(
       collabRedisConnectionOptions({
         redisUrl: "redis://localhost:6379",
-        rejectUnauthorized: false,
+        settings: { REDIS_TLS_REJECT_UNAUTHORIZED: false },
       }),
     ).toEqual({ host: "localhost", port: 6379 });
   });
@@ -57,8 +57,8 @@ test("applies the enforced driver options", () => {
   expect(
     collabRedisConnectionOptions({
       redisUrl: "rediss://redis.example.test:6379",
-      rejectUnauthorized: false,
       settings: {
+        REDIS_TLS_REJECT_UNAUTHORIZED: false,
         REDIS_CONNECTION_ENFORCED: true,
         REDIS_USERNAME: "service",
         REDIS_PASSWORD: "example-value",

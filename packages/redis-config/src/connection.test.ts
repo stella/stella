@@ -22,19 +22,43 @@ describe("Redis connection policy", () => {
       false,
     );
     expect(
-      redisConnectionConfig({ url, rejectUnauthorized: false }).unwrap(),
-    ).toEqual({
-      mode: "configured",
-      url,
-      tls: { rejectUnauthorized: false },
-    });
-    expect(
       redisConnectionConfig({ url: "redis://localhost:6379" }).unwrap(),
     ).toEqual({
       mode: "configured",
       url: "redis://localhost:6379",
       tls: undefined,
     });
+  });
+
+  test("verifies the certificate chain unless the deployment opts out", () => {
+    const parse = (value: string | undefined) =>
+      v.parse(redisSettingsSchema, { REDIS_TLS_REJECT_UNAUTHORIZED: value })
+        .REDIS_TLS_REJECT_UNAUTHORIZED;
+    expect(parse(undefined)).toBe(true);
+    expect(parse("false")).toBe(false);
+    for (const settingsInput of [
+      {},
+      v.parse(redisSettingsSchema, {}),
+      { REDIS_TLS_REJECT_UNAUTHORIZED: true },
+    ]) {
+      expect(
+        redisConnectionConfig({ url, settings: settingsInput }).unwrap(),
+      ).toEqual({ mode: "configured", url, tls: { rejectUnauthorized: true } });
+    }
+    expect(
+      redisConnectionConfig({
+        url,
+        settings: v.parse(redisSettingsSchema, {
+          REDIS_TLS_REJECT_UNAUTHORIZED: "false",
+        }),
+      }).unwrap(),
+    ).toEqual({ mode: "configured", url, tls: { rejectUnauthorized: false } });
+    expect(
+      redisConnectionConfig({
+        url: "redis://localhost:6379",
+        settings: { REDIS_TLS_REJECT_UNAUTHORIZED: false },
+      }).unwrap().tls,
+    ).toBeUndefined();
   });
 
   test("uses configured credentials independently of the connection mode", () => {
@@ -84,8 +108,7 @@ describe("Redis connection policy", () => {
   test("applies the enforced certificate policy", () => {
     const config = redisConnectionConfig({
       url,
-      settings,
-      rejectUnauthorized: false,
+      settings: { ...settings, REDIS_TLS_REJECT_UNAUTHORIZED: false },
     }).unwrap();
     expect(config.mode).toBe("enforced");
     expect(config.tls).toEqual({
