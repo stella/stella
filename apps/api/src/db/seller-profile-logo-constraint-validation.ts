@@ -7,7 +7,7 @@ const TABLE_NAME = "seller_profiles";
 const CONSTRAINT_NAME = "seller_profiles_logo_check";
 
 /**
- * The logo check migration 20261207130001_seller_profile_logo adds NOT VALID.
+ * The logo check migration 20261207220641_seller_profile_logo adds NOT VALID.
  * It only constrains the columns that migration adds, so existing rows
  * already pass.
  */
@@ -16,7 +16,7 @@ export const SELLER_PROFILE_LOGO_CONSTRAINTS = [
 ] as const satisfies readonly OnlineConstraintValidation[];
 
 export const SELLER_PROFILE_LOGO_CONSTRAINT_VALIDATION = {
-  introducedBy: "20261207130001_seller_profile_logo",
+  introducedBy: "20261207220641_seller_profile_logo",
   name: CONSTRAINT_NAME,
   readCompletion: async (connection) =>
     await readConstraintCompletion({
