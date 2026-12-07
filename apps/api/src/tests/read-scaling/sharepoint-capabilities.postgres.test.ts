@@ -45,4 +45,4 @@ test("delegated capability writes stay bounded as stored connections grow", asyn
       });
     },
   );
-});
+}, 120_000); // timeout: initializes an isolated PostgreSQL cluster, then seeds and measures capability writes at two populations
