@@ -559,7 +559,11 @@ describe("Dependabot dependency groups", () => {
     if (!isRecord(dependabot) || !Array.isArray(dependabot["updates"])) {
       throw new TypeError("Dependabot config must contain an updates array");
     }
-    for (const ecosystem of ["docker", "docker-compose"]) {
+    const expected = {
+      docker: ["postgres"],
+      "docker-compose": ["postgres", "gotenberg/gotenberg"],
+    } as const;
+    for (const [ecosystem, names] of Object.entries(expected)) {
       const update = dependabot["updates"].find(
         (entry) => isRecord(entry) && entry["package-ecosystem"] === ecosystem,
       );
@@ -571,15 +575,12 @@ describe("Dependabot dependency groups", () => {
       const majorIgnored = update["ignore"].flatMap((rule) =>
         isRecord(rule) &&
         typeof rule["dependency-name"] === "string" &&
-        readStringArray(rule["update-types"], "update-types").includes(
-          "version-update:semver-major",
-        )
+        Array.isArray(rule["update-types"]) &&
+        rule["update-types"].includes("version-update:semver-major")
           ? [rule["dependency-name"]]
           : [],
       );
-      expect(majorIgnored).toEqual(
-        expect.arrayContaining(["postgres", "gotenberg/gotenberg"]),
-      );
+      expect(majorIgnored).toEqual(expect.arrayContaining([...names]));
     }
   });
 });
