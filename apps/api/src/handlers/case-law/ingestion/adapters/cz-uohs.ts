@@ -892,18 +892,29 @@ export const parseCzUohsDocument = async (
  * 12. 10. 2026, Brno"), or after a labelled reference ("Č. j.:
  * ÚOHS-R0003/2018/HS-31751/310/MHf   Brno 1. listopadu 2018", "Číslo
  * jednací: ÚOHS-37007/2024/163 Brno 1. 10. 2024", "Spisová značka:
- * ÚOHS-S0876/2023/KS Brno 8. 1. 2024 Číslo jednací: …"). Body dates ("dne
+ * ÚOHS-S0876/2023/KS Brno 8. 1. 2024 Číslo jednací: …", "Č. j.:
+ * ÚOHS-R17/2005-1984/2012/320/ADr V Brně dne: 29. června 2012"). Body dates ("dne
  * 5. 8. 2026", "sp. zn. ÚOHS-… ze dne …") carry neither the label nor the
  * place, so only these shapes are read, and only from the head.
  */
 const LETTERHEAD_SPAN = 1500;
 const PRINTED_DATE = printedDatePattern(CZ_PROFILE.versionGrammar.monthNames);
+// The PDF text layer sometimes splits digits inside the numeric date.
+const HORIZONTAL_SPACE = "[\\t\\p{Zs}]";
+const SHORT_DATE_COMPONENT = `\\d(?:${HORIZONTAL_SPACE}*\\d)?`;
+const GAPPED_ISSUE_DATE = `(?<gappedDate>${SHORT_DATE_COMPONENT}\\.\\s*${SHORT_DATE_COMPONENT}\\.\\s*\\d(?:${HORIZONTAL_SPACE}*\\d){3})(?![\\p{L}\\p{N}/]|\\.\\d|${HORIZONTAL_SPACE}+\\d)`;
+const ISSUE_DATE = `(?:${PRINTED_DATE}|${GAPPED_ISSUE_DATE})`;
+const DATE_DIGIT_GAPS = new RegExp(`(?<=\\d)${HORIZONTAL_SPACE}+(?=\\d)`, "gu");
+const NORMALIZED_ISSUE_DATE = new RegExp(`^${PRINTED_DATE}$`, "u");
+const LETTERHEAD_REFERENCE = String.raw`(?:Č\.\s?j\.|Číslo jednací|Spisová značka):?\s*ÚOHS-[^\s]+`;
+const PLACE_AND_DAY = `V${HORIZONTAL_SPACE}+Brně${HORIZONTAL_SPACE}+dne(?:${HORIZONTAL_SPACE}*:${HORIZONTAL_SPACE}*|${HORIZONTAL_SPACE}+)`;
 // Each value must follow its own label: a date elsewhere in the head is not it.
 const LETTERHEAD_DATES = [
-  new RegExp(`Datum,\\s*místo\\s+${PRINTED_DATE},\\s*Brno`, "u"),
+  new RegExp(`Datum,\\s*místo\\s+${ISSUE_DATE},\\s*Brno`, "u"),
+  // The "V Brně dne" form shares the docket's own line in the letterhead.
   new RegExp(
-    `(?:Č\\.\\s?j\\.|Číslo jednací|Spisová značka):?\\s*ÚOHS-[^\\s]+\\s*Brno:?\\s*${PRINTED_DATE}`,
-    "u",
+    `(?:${LETTERHEAD_REFERENCE}\\s*Brno:?\\s*|^${HORIZONTAL_SPACE}*${LETTERHEAD_REFERENCE}${HORIZONTAL_SPACE}+${PLACE_AND_DAY})${ISSUE_DATE}`,
+    "mu",
   ),
 ] as const;
 
@@ -951,7 +962,13 @@ export const czUohsLetterheadDate = (text: string): string | undefined => {
   for (const pattern of LETTERHEAD_DATES) {
     const match = pattern.exec(head);
     if (match !== null) {
-      return printedDateOf(match.groups, CZ_PROFILE.versionGrammar.monthNames);
+      const gappedDate = match.groups?.["gappedDate"];
+      const groups =
+        gappedDate === undefined
+          ? match.groups
+          : NORMALIZED_ISSUE_DATE.exec(gappedDate.replace(DATE_DIGIT_GAPS, ""))
+              ?.groups;
+      return printedDateOf(groups, CZ_PROFILE.versionGrammar.monthNames);
     }
   }
   return undefined;

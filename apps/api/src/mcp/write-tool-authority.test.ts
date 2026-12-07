@@ -22,9 +22,16 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { MCP_MODES } from "@/api/mcp/constants";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { listOfferedStaticMcpToolDefinitions } from "@/api/mcp/gateway/static-tool-visibility";
-import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import {
+  listStaticMcpToolDefinitions,
+  resolveMcpToolName,
+} from "@/api/mcp/static-tool-definitions";
 import type { McpToolDefinition } from "@/api/mcp/tool-types";
-import { handleMcpToolCall } from "@/api/mcp/tools";
+import {
+  handleMcpToolCall,
+  type McpCallToolName,
+  type McpToolCall,
+} from "@/api/mcp/tools";
 import {
   type AuthorizedMcpRequestContext,
   authorizeMcpToolContext,
@@ -33,6 +40,7 @@ import {
   type McpToolAuthorityDeclaration,
 } from "@/api/mcp/write-tool-authority";
 import { callMcpToolOverHttp } from "@/api/tests/helpers/mcp-http-tool-call";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
@@ -305,24 +313,27 @@ describe("write tool permissions", () => {
    * Both ways a call reaches dispatch: the direct entry point (evals, the
    * role matrix) and the HTTP transport every MCP client and the CLI use.
    */
-  const TRANSPORTS = {
-    dispatch: handleMcpToolCall,
-    http: async (options: Parameters<typeof handleMcpToolCall>[0]) =>
-      await callMcpToolOverHttp({ ...options, mode: "default" }),
-  } as const;
+  const TRANSPORT_NAMES = ["dispatch", "http"] as const;
 
-  const TRANSPORT_NAMES = Object.keys(TRANSPORTS).filter(
-    (name): name is keyof typeof TRANSPORTS => name in TRANSPORTS,
-  );
+  const callOver = async <
+    const TName extends McpCallToolName,
+    const TArgs extends object,
+  >(
+    transport: (typeof TRANSPORT_NAMES)[number],
+    call: McpToolCall<TName, TArgs>,
+  ) =>
+    transport === "dispatch"
+      ? await handleMcpToolCall<TName, TArgs>(call)
+      : await callMcpToolOverHttp<TName, TArgs>({ ...call, mode: "default" });
 
   const refusalOver = async ({
     context,
     transport,
   }: {
     context: AuthorizedMcpRequestContext;
-    transport: keyof typeof TRANSPORTS;
+    transport: (typeof TRANSPORT_NAMES)[number];
   }): Promise<unknown> => {
-    const result = await TRANSPORTS[transport]({
+    const result = await callOver(transport, {
       args: { matter_id: "matter_1", confirm: true },
       context,
       toolName: "delete_matter",
@@ -778,5 +789,61 @@ describe("write tool account access", () => {
     } finally {
       testState.setConfig("DEMO_ACCOUNT_EMAIL", previousEmail);
     }
+  });
+});
+
+describe("a tool name read at run time", () => {
+  const UNKNOWN_NAMES = ["no_such_tool", "read_documents", "x".repeat(200)];
+
+  test("resolves to the same string, whether a mode serves it or not", () => {
+    for (const mode of MCP_MODES) {
+      for (const { name } of listStaticMcpToolDefinitions(mode)) {
+        expect<string>(resolveMcpToolName(name)).toBe(name);
+      }
+    }
+    for (const name of UNKNOWN_NAMES) {
+      expect<string>(resolveMcpToolName(name)).toBe(name);
+    }
+  });
+
+  test.each(UNKNOWN_NAMES)(
+    "an unknown name gets the answer dispatch gives the raw name (%#)",
+    async (name) => {
+      const raw = await handleMcpToolCall({
+        args: {},
+        context: mcpContextFor("owner"),
+        toolName: uncheckedMcpToolName(
+          name,
+          "the raw name, as dispatch took it before the guard",
+        ),
+      });
+      expect(raw.isError).toBe(true);
+      expect(payloadOf(raw)).toMatchObject({
+        error: { code: "unknown_tool", message: `Unknown tool: ${name}` },
+      });
+      expect(
+        await handleMcpToolCall({
+          args: {},
+          context: mcpContextFor("owner"),
+          toolName: resolveMcpToolName(name),
+        }),
+      ).toEqual(raw);
+    },
+  );
+
+  test("an unknown name sent over HTTP is answered as an unknown tool", async () => {
+    const result = await callMcpToolOverHttp({
+      args: {},
+      context: mcpContextFor("owner"),
+      mode: "default",
+      toolName: uncheckedMcpToolName(
+        "no_such_tool",
+        "an unknown name, which the server reads from the request",
+      ),
+    });
+    expect(result.isError).toBe(true);
+    expect(payloadOf(result)).toMatchObject({
+      error: { code: "unknown_tool", message: "Unknown tool: no_such_tool" },
+    });
   });
 });

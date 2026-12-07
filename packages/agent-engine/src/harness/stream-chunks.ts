@@ -106,6 +106,7 @@ const FAILURE_CODE = {
   retry_stalled: "harness.retry_stalled",
   request_unanswered: "harness.request_unanswered",
   tools_unavailable: "harness.tools_unavailable",
+  actions_unchecked: "harness.actions_unchecked",
 } as const satisfies Record<HarnessFailure["type"], string>;
 
 const toTokenUsage = (usage: HarnessUsage): TokenUsage => {
@@ -218,6 +219,8 @@ const chatNotice = (notice: HarnessNotice): ChatLocalRunNotice => {
       };
     case "config_warning":
       return { kind: "config_warning" };
+    case "agent_notice":
+      return { kind: "agent_notice" };
     case "capability_unavailable":
       return {
         kind: "capability_unavailable",

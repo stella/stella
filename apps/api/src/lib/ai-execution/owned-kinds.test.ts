@@ -31,6 +31,9 @@ const SHARED_CALL_SITES: Readonly<
   "email.ask": ["handlers/ai/email-generation.ts"],
   "email.draft-reply": ["handlers/ai/email-generation.ts"],
   "email.summarize": ["handlers/ai/email-generation.ts"],
+  "templates.suggest-fields": ["lib/templates/suggest-template-fields.ts"],
+  "properties.suggest-prompt": ["lib/properties/column-prompt-suggestion.ts"],
+  "versions.summarize": ["lib/ai-change-summary.ts"],
 };
 
 /** Every production source file of the API, with the action kinds it names. */
@@ -76,9 +79,6 @@ describe("which action kinds go through the customer completion owner", () => {
       "cells.translate",
       "chat.background",
       "chat.send",
-      "chat.span-edit",
-      "chat.table-chart",
-      "clauses.rewrite",
       "contacts.extract-power-of-attorney",
       "dictation.cleanup",
       "document-reviews.background",
@@ -101,15 +101,12 @@ describe("which action kinds go through the customer completion owner", () => {
       "list-verification.start",
       "playbooks.derive-ask",
       "properties.preview",
-      "properties.suggest-prompt",
       "report-export.background",
       "report-export.start",
       "search.refine",
       "search.summarize",
       "templates.fill",
       "templates.prefill",
-      "templates.suggest-fields",
-      "versions.summarize",
       "workflow.background",
       "workflow.start",
     ]);

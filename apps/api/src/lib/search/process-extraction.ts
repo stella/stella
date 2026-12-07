@@ -26,6 +26,7 @@ import {
 } from "@/api/lib/document-processing-enqueue";
 import { readDocxDeclaredSourceLanguage } from "@/api/lib/document-translation/docx-language";
 import { recordEntityVersionDetectedLanguage } from "@/api/lib/document-translation/version-language";
+import { censusDocumentDescriptionPage } from "@/api/lib/document-understanding/description-census";
 import {
   composeDocumentStructure,
   fileReading,
@@ -990,6 +991,31 @@ export const requestDocumentDescriptionRunsAsOwner = async (
   );
   await Promise.all(requested.queuedRunIds.map(enqueueRun));
   return requested.runIds;
+};
+
+/** Descriptions a matter's activation asks for at once; the census paces the rest. */
+const MATTER_ACTIVATION_DESCRIPTIONS = 50;
+
+/**
+ * A matter just became active for document understanding: request the
+ * description of its first files at once, with no acting member, on the
+ * owner connection. The description census requests the rest, paced, and
+ * never asks twice for the same version.
+ */
+export const requestMatterDescriptionsAsOwner = async (
+  workspaceId: SafeId<"workspace">,
+  enqueueRun: (
+    runId: SafeId<"documentProcessingRun">,
+  ) => Promise<void> = enqueueDocumentDescriptionRun,
+): Promise<SafeId<"documentProcessingRun">[]> => {
+  const page = await censusDocumentDescriptionPage({
+    afterRecordId: null,
+    db: extractionOwnerDb,
+    size: MATTER_ACTIVATION_DESCRIPTIONS,
+    workspaceId,
+  });
+  await Promise.all(page.runIds.map(enqueueRun));
+  return page.runIds;
 };
 
 /** Insert an operator repair page without exposing the owner transaction. */

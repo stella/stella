@@ -125,8 +125,8 @@ export const agentInputNormalizationGuidance = (
         : `Use ISO YYYY-MM-DD; a bare year or year-month reads as its ${annotation.bound === "start" ? "first" : "last"} day.`;
     case "date-format":
       return (
-        'Use an object with a BCP-47 locale, such as {"locale":"en-GB","style":"short"}; ' +
-        'an unambiguous combined string such as "en-GB-short" is normalized.'
+        'Use {"locale":"en-GB","style":"short"} with a BCP-47 locale; ' +
+        'a combined "en-GB-short" is read too.'
       );
     case "eli":
       return "A short, prefix-less or reordered ELI is read as the canonical one.";

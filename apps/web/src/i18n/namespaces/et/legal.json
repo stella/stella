@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Selle {citation} lõigu kohta:\n\n„{quote}“\n\n",
-      "colorGreen": "Roheline",
-      "colorRed": "Punane",
-      "colorSky": "Sinine",
-      "colorViolet": "Lilla",
-      "colorYellow": "Kollane",
       "commentPlaceholder": "Kirjuta kommentaar…",
       "commentText": "Kommentaari tekst",
       "commentedPassage": "Kommenteeritud lõik",
@@ -1419,6 +1414,8 @@
     "viewOnGithub": "Vaata GitHubis"
   },
   "readerAnswers": {
+    "answerIn": "Vasta keeles",
+    "answerInLanguage": "Vastuse keel: {language}",
     "answerLanguage": "Vastuse keel",
     "budgetError": "Vastuste eelarve on ammendatud.",
     "documentLanguage": "Dokumendi keel ({language})",

@@ -5,6 +5,7 @@ import { chatMessageAcceptedEditSchema } from "@stll/api-contract/chat-message-r
 
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import { writeChatMessageRevisionOnTx } from "@/api/handlers/chat/messages/revisions/revision-on-tx";
+import { chatAnswerEditRefusal } from "@/api/handlers/chat/thread-shares/actor";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -68,6 +69,9 @@ export const revisionResult = (
       return Result.err(
         new HandlerError({ status: 404, message: "Chat message not found" }),
       );
+    case "view-only":
+    case "not-turn-sender":
+      return Result.err(chatAnswerEditRefusal(result.type));
     case "revision-not-found":
       return Result.err(
         new HandlerError({

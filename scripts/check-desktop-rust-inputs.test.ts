@@ -16,6 +16,74 @@ import {
   packageScriptCall,
   resolveEmbedPath,
 } from "./check-desktop-rust-inputs.ts";
+import {
+  DESKTOP_RUST_MANIFEST_FIELDS,
+  DESKTOP_RUST_PACKAGES,
+  DESKTOP_RUST_WORKSPACES,
+  desktopRustRequired,
+} from "./ci-plan-scope.ts";
+
+// A fixture repository installs no packages.
+const FIXTURE_PLANNER = {
+  manifestFields: DESKTOP_RUST_MANIFEST_FIELDS,
+  packages: [],
+  workspaces: {},
+  selects: desktopRustRequired,
+};
+
+const SMOKE_SERVER =
+  "apps/api/scripts/desktop-registry-transport-smoke-server.ts";
+
+/** A repository whose desktop transport smoke server runs the given source. */
+const smokeRoot = (
+  server: readonly string[],
+  extraFiles: Record<string, string>,
+) =>
+  createRoot({
+    extraFiles: {
+      "scripts/ci/smoke-desktop-transport.sh": `bun ${SMOKE_SERVER}\n`,
+      [SMOKE_SERVER]: [...server, ""].join("\n"),
+      ...extraFiles,
+    },
+    nativeTestInputs: ["src-tauri/**"],
+    rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+    rustSteps: ["- run: bash scripts/ci/smoke-desktop-transport.sh"],
+  });
+
+/** An installed package directory that exports `value`. */
+const installed = (directory: string, name: string) => ({
+  [`${directory}/package.json`]: JSON.stringify({ name, main: "index.js" }),
+  [`${directory}/index.js`]: "export const value = 1;\n",
+});
+
+/** A bun.lock with the given package entries and the fixture workspaces. */
+const fixtureLock = (packages: Record<string, readonly unknown[]>) =>
+  JSON.stringify({
+    lockfileVersion: 1,
+    workspaces: {
+      "": { name: "fixture-root" },
+      "apps/api": { name: "@stll/api" },
+      "packages/probe": { name: "@fixture/probe" },
+    },
+    packages: {
+      "@stll/api": ["@stll/api@workspace:apps/api"],
+      "@fixture/probe": ["@fixture/probe@workspace:packages/probe"],
+      ...packages,
+    },
+  });
+
+/** Links a fixture package directory into node_modules under a name. */
+const link = (root: string, name: string, target: string) => {
+  const linkPath = path.join(root, "node_modules", name);
+  mkdirSync(path.dirname(linkPath), { recursive: true });
+  symlinkSync(path.join(root, target), linkPath);
+};
+
+const withoutProbeReach = (errors: readonly string[]) =>
+  errors.filter((error) => !error.includes('reaches "packages/probe/'));
+
+const selectsExcept = (excluded: string) => (files: readonly string[]) =>
+  desktopRustRequired(files.filter((file) => file !== excluded));
 
 const roots: string[] = [];
 
@@ -177,7 +245,7 @@ describe("checkDesktopRustInputs", () => {
       },
     });
 
-    expect(checkDesktopRustInputs(root)).toEqual([]);
+    expect(checkDesktopRustInputs(root, FIXTURE_PLANNER)).toEqual([]);
   });
 
   test("reports a toolchain file no input covers", () => {
@@ -187,7 +255,7 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
     });
 
-    const errors = checkDesktopRustInputs(root);
+    const errors = checkDesktopRustInputs(root, FIXTURE_PLANNER);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("apps/desktop/rust-toolchain.toml");
   });
@@ -201,7 +269,7 @@ describe("checkDesktopRustInputs", () => {
           'const X: &str = include_str!("../../fixtures/thing.json");\n',
       },
     });
-    const errors = checkDesktopRustInputs(root);
+    const errors = checkDesktopRustInputs(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain(
@@ -218,7 +286,7 @@ describe("checkDesktopRustInputs", () => {
           'const X: &str = include_str!("../../docs/unselected.md");\n',
       },
     });
-    const errors = checkDesktopRustInputs(root);
+    const errors = checkDesktopRustInputs(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain(
@@ -231,7 +299,7 @@ describe("checkDesktopRustInputs", () => {
       nativeTestInputs: ["src-tauri/**", "fixtures/**"],
       rustFiles: { "src/lib.rs": "pub fn noop() {}\n" },
     });
-    const errors = checkDesktopRustInputs(root);
+    const errors = checkDesktopRustInputs(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain(
@@ -245,7 +313,7 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn noop() {}\n" },
     });
 
-    expect(checkDesktopRustInputs(root)).toEqual([]);
+    expect(checkDesktopRustInputs(root, FIXTURE_PLANNER)).toEqual([]);
   });
 
   test("reports a non-literal macro argument", () => {
@@ -255,7 +323,7 @@ describe("checkDesktopRustInputs", () => {
         "src/lib.rs": 'const X: &str = include_str!(concat!("a", "b"));\n',
       },
     });
-    const errors = checkDesktopRustInputs(root);
+    const errors = checkDesktopRustInputs(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain(
@@ -283,7 +351,7 @@ describe("checkDesktopRustInputs", () => {
         rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
         rustSteps: [`- run: ${run}`],
       });
-      const errors = checkDesktopRustWorkflow(root);
+      const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
       expect(errors).toHaveLength(1);
       expect(errors.at(0)).toContain("runs a package script");
@@ -316,7 +384,7 @@ describe("checkDesktopRustInputs", () => {
         "- run: bash scripts/rust-source-mask.ts",
       ],
     });
-    const errors = checkDesktopRustWorkflow(root).toSorted();
+    const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER).toSorted();
 
     expect(errors).toHaveLength(2);
     expect(errors.at(0)).toContain(
@@ -357,7 +425,7 @@ describe("checkDesktopRustInputs", () => {
         "- run: bash scripts/ci/smoke-desktop-transport.sh",
       ],
     });
-    const reached = checkDesktopRustWorkflow(root)
+    const reached = checkDesktopRustWorkflow(root, FIXTURE_PLANNER)
       .map((error) => /reaches "([^"]+)"/u.exec(error)?.[1] ?? error)
       .toSorted();
 
@@ -379,7 +447,7 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
       rustSteps: [`- run: bash ${prefix}scripts/ci/unlisted.sh`],
     });
-    const errors = checkDesktopRustWorkflow(root);
+    const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain('reaches "scripts/ci/unlisted.sh"');
@@ -403,7 +471,7 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
       rustSteps: ["- uses: ./.github/actions/probe"],
     });
-    const reached = checkDesktopRustWorkflow(root)
+    const reached = checkDesktopRustWorkflow(root, FIXTURE_PLANNER)
       .map((error) => /reaches "([^"]+)"/u.exec(error)?.[1] ?? error)
       .toSorted();
 
@@ -421,7 +489,7 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
       rustSteps: ["- run: bash tools/run.sh"],
     });
-    const errors = checkDesktopRustWorkflow(root);
+    const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain('reaches "tools/run.sh"');
@@ -441,7 +509,7 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
       rustSteps: [`- run: bash ${target}`],
     });
-    const errors = checkDesktopRustWorkflow(root);
+    const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain("unknown path prefix");
@@ -459,7 +527,7 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
       rustSteps: [`- run: bash ${target}`],
     });
-    const errors = checkDesktopRustWorkflow(root);
+    const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain("unknown path prefix");
@@ -482,7 +550,7 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
       rustSteps: ["- uses: ./.github/actions/cargo-deny"],
     });
-    const errors = checkDesktopRustWorkflow(root);
+    const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain('reaches "scripts/ci/unlisted.sh"');
@@ -497,7 +565,7 @@ describe("checkDesktopRustInputs", () => {
       ],
     });
 
-    expect(checkDesktopRustWorkflow(root)).toEqual([]);
+    expect(checkDesktopRustWorkflow(root, FIXTURE_PLANNER)).toEqual([]);
   });
 
   test.each([
@@ -530,7 +598,7 @@ describe("checkDesktopRustInputs", () => {
         rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
         rustSteps,
       });
-      const errors = checkDesktopRustWorkflow(root);
+      const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
       expect(errors).toHaveLength(1);
       expect(errors.at(0)).toContain("run from the checkout root");
@@ -559,7 +627,7 @@ describe("checkDesktopRustInputs", () => {
           () => `${jobDefaults}    steps:\n`,
         )}`,
       );
-      const errors = checkDesktopRustWorkflow(root);
+      const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
       expect(errors).toHaveLength(1);
       expect(errors.at(0)).toContain("run from the checkout root");
@@ -573,7 +641,7 @@ describe("checkDesktopRustInputs", () => {
       rustSteps: ["- run: cargo test", "  working-directory: ."],
     });
 
-    expect(checkDesktopRustWorkflow(root)).toEqual([]);
+    expect(checkDesktopRustWorkflow(root, FIXTURE_PLANNER)).toEqual([]);
   });
 
   test.each([
@@ -590,7 +658,7 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
       rustSteps,
     });
-    const errors = checkDesktopRustWorkflow(root);
+    const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain("reads package.json");
@@ -599,6 +667,7 @@ describe("checkDesktopRustInputs", () => {
   test("follows imports into workspace packages and through the importer's path aliases", () => {
     const root = createRoot({
       extraFiles: {
+        "package.json": JSON.stringify({ name: "fixture-root" }),
         "tsconfig.json": JSON.stringify({
           compilerOptions: { paths: { "@/api/*": ["./apps/api/src/*"] } },
         }),
@@ -624,7 +693,10 @@ describe("checkDesktopRustInputs", () => {
       "../../packages/probe",
       path.join(root, "node_modules/@fixture/probe"),
     );
-    const reached = checkDesktopRustWorkflow(root)
+    const reached = checkDesktopRustWorkflow(root, {
+      ...FIXTURE_PLANNER,
+      workspaces: { ".": [], "packages/probe": ["."] },
+    })
       .map((error) => /reaches "([^"]+)"/u.exec(error)?.[1] ?? error)
       .toSorted();
 
@@ -644,10 +716,334 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
       rustSteps: ["- run: bun scripts/rust-source-mask.ts"],
     });
-    const errors = checkDesktopRustWorkflow(root);
+    const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain('imports "@fixture/missing"');
+  });
+
+  test("holds the installed packages a gated job loads to those the planner compares", () => {
+    const root = createRoot({
+      extraFiles: {
+        "apps/api/package.json": JSON.stringify({ name: "@stll/api" }),
+        "scripts/ci/smoke-desktop-transport.sh": `bun ${SMOKE_SERVER}\n`,
+        [SMOKE_SERVER]: [
+          'import { listed } from "listed";',
+          'import { scoped } from "@scope/listed";',
+          "export const mask = [listed, scoped];",
+          "",
+        ].join("\n"),
+        "node_modules/listed/package.json": JSON.stringify({
+          name: "listed",
+          main: "index.js",
+        }),
+        "node_modules/listed/index.js": "export const listed = 1;\n",
+        "node_modules/@scope/listed/package.json": JSON.stringify({
+          name: "@scope/listed",
+          main: "index.js",
+        }),
+        "node_modules/@scope/listed/index.js": "export const scoped = 1;\n",
+        "node_modules/unlisted/package.json": JSON.stringify({
+          name: "unlisted",
+          main: "index.js",
+        }),
+        "node_modules/unlisted/index.js": "export const unlisted = 1;\n",
+        "bun.lock": fixtureLock({
+          listed: ["listed@1.0.0", "", {}, "sha512-listed"],
+          "@scope/listed": ["@scope/listed@1.0.0", "", {}, "sha512-scoped"],
+          unlisted: ["unlisted@1.0.0", "", {}, "sha512-unlisted"],
+        }),
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bash scripts/ci/smoke-desktop-transport.sh"],
+    });
+    const planner = {
+      ...FIXTURE_PLANNER,
+      packages: ["@scope/listed", "listed"],
+      workspaces: { "apps/api": [] },
+    };
+
+    expect(checkDesktopRustWorkflow(root, planner)).toEqual([]);
+
+    write(
+      root,
+      SMOKE_SERVER,
+      [
+        'import { listed } from "listed";',
+        'import { scoped } from "@scope/listed";',
+        'import { unlisted } from "unlisted";',
+        "export const mask = [listed, scoped, unlisted];",
+        "",
+      ].join("\n"),
+    );
+    const errors = checkDesktopRustWorkflow(root, planner);
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain('does not compare (["unlisted"])');
+    expect(errors.at(0)).toContain(
+      [
+        "export const DESKTOP_RUST_PACKAGES = [",
+        '  "@scope/listed",',
+        '  "listed",',
+        '  "unlisted",',
+        "] as const;",
+      ].join("\n"),
+    );
+    expect(
+      checkDesktopRustWorkflow(root, {
+        ...planner,
+        packages: [...planner.packages, "unlisted", "stale"],
+      }).at(0),
+    ).toContain('no longer load (["stale"])');
+  });
+
+  test("holds the workspace packages a gated job loads to those the planner compares", () => {
+    const root = createRoot({
+      extraFiles: {
+        "package.json": JSON.stringify({ name: "fixture-root" }),
+        "apps/api/package.json": JSON.stringify({ name: "@stll/api" }),
+        "scripts/ci/smoke-desktop-transport.sh": `bun ${SMOKE_SERVER}\n`,
+        [SMOKE_SERVER]: [
+          'import { probe } from "@fixture/probe";',
+          'import { local } from "../src/http/status";',
+          "export const server = [probe, local];",
+          "",
+        ].join("\n"),
+        "apps/api/src/http/status.ts": "export const local = 1;\n",
+        "packages/probe/package.json": JSON.stringify({
+          name: "@fixture/probe",
+          exports: { ".": "./src/index.ts", "./extra": "./src/extra.ts" },
+        }),
+        "packages/probe/src/index.ts": "export const probe = 1;\n",
+        "packages/probe/src/extra.ts": "export const extra = 1;\n",
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bash scripts/ci/smoke-desktop-transport.sh"],
+    });
+    mkdirSync(path.join(root, "node_modules/@fixture"), { recursive: true });
+    symlinkSync(
+      "../../packages/probe",
+      path.join(root, "node_modules/@fixture/probe"),
+    );
+    const reachedProbe = (errors: readonly string[]) =>
+      errors.filter((error) => !error.includes('reaches "packages/probe/'));
+
+    const planner = {
+      ...FIXTURE_PLANNER,
+      workspaces: { "apps/api": [], "packages/probe": ["."] },
+    };
+    expect(reachedProbe(checkDesktopRustWorkflow(root, planner))).toEqual([]);
+    const errors = reachedProbe(
+      checkDesktopRustWorkflow(root, {
+        ...FIXTURE_PLANNER,
+        workspaces: { "apps/api": [] },
+      }),
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain('but the planner compares {"apps/api":[]}');
+    expect(errors.at(0)).toContain(
+      [
+        "export const DESKTOP_RUST_WORKSPACES = {",
+        '  "apps/api": [],',
+        '  "packages/probe": ["."],',
+        "} as const;",
+      ].join("\n"),
+    );
+
+    write(
+      root,
+      SMOKE_SERVER,
+      [
+        'import { probe } from "@fixture/probe";',
+        'import { extra } from "@fixture/probe/extra";',
+        "export const server = [probe, extra];",
+        "",
+      ].join("\n"),
+    );
+    expect(
+      reachedProbe(checkDesktopRustWorkflow(root, planner)).at(0),
+    ).toContain('  "packages/probe": [".","./extra"],');
+  });
+
+  test("records an npm alias by its dependency key, and reports one it cannot place", () => {
+    const root = smokeRoot(
+      ['import { value } from "ts-alias";', "export const server = value;"],
+      {
+        "apps/api/package.json": JSON.stringify({
+          name: "@stll/api",
+          dependencies: { "ts-alias": "npm:typescript@6.0.0" },
+        }),
+        ...installed("store/node_modules/typescript", "typescript"),
+        "bun.lock": fixtureLock({
+          "ts-alias": ["typescript@6.0.0", "", {}, "sha512-ts"],
+        }),
+      },
+    );
+    link(root, "ts-alias", "store/node_modules/typescript");
+    const planner = {
+      ...FIXTURE_PLANNER,
+      packages: ["ts-alias"],
+      workspaces: { "apps/api": [] },
+    };
+
+    expect(checkDesktopRustWorkflow(root, planner)).toEqual([]);
+
+    write(root, "apps/api/package.json", JSON.stringify({ name: "@stll/api" }));
+    const errors = checkDesktopRustWorkflow(root, planner);
+    expect(errors.at(0)).toContain(
+      'imports "ts-alias", installed as "typescript"',
+    );
+  });
+
+  test("reports a workspace that a loaded package links to through the lockfile", () => {
+    const root = smokeRoot(
+      ['import { value } from "listed";', "export const server = value;"],
+      {
+        "apps/api/package.json": JSON.stringify({ name: "@stll/api" }),
+        ...installed("node_modules/listed", "listed"),
+        "bun.lock": fixtureLock({
+          listed: [
+            "listed@1.0.0",
+            "",
+            { dependencies: { "@fixture/probe": "workspace:*" } },
+            "sha512-listed",
+          ],
+        }),
+      },
+    );
+    const errors = checkDesktopRustWorkflow(root, {
+      ...FIXTURE_PLANNER,
+      packages: ["listed"],
+      workspaces: { "apps/api": [] },
+    });
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain(
+      "lockfile links installed packages they load to workspace packages/probe",
+    );
+  });
+
+  test("owns a bare workspace import by package name past a nested unnamed package.json", () => {
+    const root = smokeRoot(
+      [
+        'import { value } from "@fixture/probe";',
+        "export const server = value;",
+      ],
+      {
+        "apps/api/package.json": JSON.stringify({ name: "@stll/api" }),
+        "packages/probe/package.json": JSON.stringify({
+          name: "@fixture/probe",
+          exports: { ".": "./dist/index.js" },
+        }),
+        "packages/probe/dist/package.json": JSON.stringify({ type: "module" }),
+        "packages/probe/dist/index.js": "export const value = 1;\n",
+      },
+    );
+    link(root, "@fixture/probe", "packages/probe");
+
+    expect(
+      withoutProbeReach(
+        checkDesktopRustWorkflow(root, {
+          ...FIXTURE_PLANNER,
+          workspaces: { "apps/api": [], "packages/probe": ["."] },
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test("records the workspace whose imports field resolves a # import", () => {
+    const root = smokeRoot(
+      ['import { value } from "#entry";', "export const server = value;"],
+      {
+        "apps/api/package.json": JSON.stringify({
+          name: "@stll/api",
+          imports: { "#entry": "./src/http/status.ts" },
+        }),
+        "apps/api/src/http/status.ts": "export const value = 1;\n",
+      },
+    );
+
+    expect(checkDesktopRustWorkflow(root, FIXTURE_PLANNER).at(0)).toContain(
+      "but the planner compares {}",
+    );
+    expect(
+      checkDesktopRustWorkflow(root, {
+        ...FIXTURE_PLANNER,
+        workspaces: { "apps/api": [] },
+      }),
+    ).toEqual([]);
+  });
+
+  test("reports a subpath import into a workspace without exports", () => {
+    const root = createRoot({
+      extraFiles: {
+        "apps/api/package.json": JSON.stringify({ name: "@stll/api" }),
+        "scripts/ci/smoke-desktop-transport.sh": `bun ${SMOKE_SERVER}\n`,
+        [SMOKE_SERVER]: [
+          'import { probe } from "@fixture/probe";',
+          'import { extra } from "@fixture/probe/src/extra.ts";',
+          "export const server = [probe, extra];",
+          "",
+        ].join("\n"),
+        "packages/probe/package.json": JSON.stringify({
+          name: "@fixture/probe",
+          main: "./src/index.ts",
+        }),
+        "packages/probe/src/index.ts": "export const probe = 1;\n",
+        "packages/probe/src/extra.ts": "export const extra = 1;\n",
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bash scripts/ci/smoke-desktop-transport.sh"],
+    });
+    mkdirSync(path.join(root, "node_modules/@fixture"), { recursive: true });
+    symlinkSync(
+      "../../packages/probe",
+      path.join(root, "node_modules/@fixture/probe"),
+    );
+    const errors = checkDesktopRustWorkflow(root, {
+      ...FIXTURE_PLANNER,
+      workspaces: {
+        "apps/api": [],
+        "packages/probe": [".", "./src/extra.ts"],
+      },
+    }).filter((error) => !error.includes('reaches "packages/probe/'));
+
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain(
+      'add an exports entry for "./src/extra.ts" to packages/probe/package.json',
+    );
+  });
+
+  test("requires the planner to select Bun's root settings when a gated job runs Bun", () => {
+    const root = createRoot({
+      extraFiles: {
+        "scripts/ci/smoke-desktop-transport.sh": "bun --version\n",
+      },
+      nativeTestInputs: ["src-tauri/**"],
+      rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
+      rustSteps: ["- run: bash scripts/ci/smoke-desktop-transport.sh"],
+    });
+
+    expect(checkDesktopRustWorkflow(root, FIXTURE_PLANNER)).toEqual([]);
+    const errors = checkDesktopRustWorkflow(root, {
+      ...FIXTURE_PLANNER,
+      selects: selectsExcept("bunfig.toml"),
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors.at(0)).toContain(
+      'run Bun, which reads "bunfig.toml" from the checkout root',
+    );
+
+    write(root, "scripts/ci/smoke-desktop-transport.sh", "cargo test\n");
+    expect(
+      checkDesktopRustWorkflow(root, {
+        ...FIXTURE_PLANNER,
+        selects: selectsExcept("bunfig.toml"),
+      }),
+    ).toEqual([]);
   });
 
   test("reports a package script in a file a gated job reaches", () => {
@@ -657,7 +1053,7 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
       rustSteps: ["- run: bash scripts/ci/vulkan-sdk.sh"],
     });
-    const errors = checkDesktopRustWorkflow(root);
+    const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain(
@@ -671,8 +1067,11 @@ describe("checkDesktopRustInputs", () => {
       rustFiles: { "src/lib.rs": "pub fn f() {}\n" },
     });
 
-    expect(checkDesktopRustWorkflow(root)).toEqual([]);
-    const narrower = checkDesktopRustWorkflow(root, ["packageManager"]);
+    expect(checkDesktopRustWorkflow(root, FIXTURE_PLANNER)).toEqual([]);
+    const narrower = checkDesktopRustWorkflow(root, {
+      ...FIXTURE_PLANNER,
+      manifestFields: ["packageManager"],
+    });
     expect(narrower).toHaveLength(1);
     expect(narrower.at(0)).toContain("list exactly the fields they read");
 
@@ -688,7 +1087,7 @@ describe("checkDesktopRustInputs", () => {
         "",
       ].join("\n"),
     );
-    const wider = checkDesktopRustWorkflow(root);
+    const wider = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
     expect(wider).toHaveLength(1);
     expect(wider.at(0)).toContain("read package.json fields []");
   });
@@ -703,7 +1102,7 @@ describe("checkDesktopRustInputs", () => {
         "    node-version-file: package.json",
       ],
     });
-    const errors = checkDesktopRustWorkflow(root);
+    const errors = checkDesktopRustWorkflow(root, FIXTURE_PLANNER);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain(
@@ -718,7 +1117,7 @@ describe("checkDesktopRustInputs", () => {
     });
     write(root, ".github/workflows/ci.yml", "jobs:\n  other:\n    steps: []\n");
 
-    expect(checkDesktopRustWorkflow(root).at(0)).toContain(
+    expect(checkDesktopRustWorkflow(root, FIXTURE_PLANNER).at(0)).toContain(
       "has no job gated on desktop_rust_checks_required",
     );
   });
@@ -727,5 +1126,36 @@ describe("checkDesktopRustInputs", () => {
     const repoRoot = path.resolve(import.meta.dirname, "..");
 
     expect(checkDesktopRustInputs(repoRoot)).toEqual([]);
+  });
+
+  test("the real gated jobs run Bun, so the planner selects them for its root settings", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..");
+
+    for (const setting of ["bunfig.toml", ".npmrc"]) {
+      const errors = checkDesktopRustWorkflow(repoRoot, {
+        manifestFields: DESKTOP_RUST_MANIFEST_FIELDS,
+        packages: DESKTOP_RUST_PACKAGES,
+        workspaces: DESKTOP_RUST_WORKSPACES,
+        selects: selectsExcept(setting),
+      });
+      expect(errors).toHaveLength(1);
+      expect(errors.at(0)).toContain(`reads "${setting}"`);
+    }
+  });
+
+  test("the real gated jobs load exactly the packages the planner compares", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..");
+    const errors = checkDesktopRustWorkflow(repoRoot, FIXTURE_PLANNER);
+
+    expect(errors).toHaveLength(2);
+    expect(errors.at(0)).toContain(
+      `installed packages the planner does not compare (${JSON.stringify(DESKTOP_RUST_PACKAGES)})`,
+    );
+    expect(errors.at(1)).toContain(
+      `workspace packages and export subpaths ${JSON.stringify(DESKTOP_RUST_WORKSPACES)}, but the planner compares {}`,
+    );
+    expect(Object.keys(DESKTOP_RUST_WORKSPACES)).toContain(
+      "packages/api-contract",
+    );
   });
 });

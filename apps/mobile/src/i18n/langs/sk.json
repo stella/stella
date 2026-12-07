@@ -182,11 +182,13 @@
       "limitResumeContinue": "Pokračovať automaticky, keď sa obnoví",
       "limitResumeScheduled": "Automaticky pokračuje po {time}.",
       "notices": {
+        "agentNotice": "Programovací agent vo vašom počítači nahlásil problém a pokračoval ďalej. Ak vám odpoveď nesedí, skontrolujte agenta v tom počítači alebo správu pošlite znova.",
         "browserUnavailable": "Prehliadač sa pre túto správu nepodarilo spustiť, agent preto pracoval bez neho.",
         "configWarning": "Programovací agent vo vašom počítači upozornil na problém vo svojich nastaveniach a pokračoval ďalej. Ak vám niečo nesedí, skontrolujte jeho nastavenia v tom počítači.",
         "recovered": "Model znova odpovedal po tom, ako to programovací agent vo vašom počítači skúsil znova.",
         "retrying": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova.",
-        "retryingAttempt": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova ({attempt, number}. pokus z {maxAttempts, number})."
+        "retryingAttempt": "Model neodpovedá. Programovací agent vo vašom počítači to skúša znova ({attempt, number}. pokus z {maxAttempts, number}).",
+        "skillsUnavailable": "Vaše zručnosti sa pre túto správu nepodarilo načítať, agent preto pracoval bez nich."
       },
       "output": {
         "arriving": "Stále sa prenáša z počítača, na ktorom krok bežal",
@@ -376,7 +378,10 @@
       "notParticipant": "Táto osoba už k tomuto chatu nemá prístup.",
       "notQueuedMessageSender": "Túto správu zaradil do frontu niekto iný, takže ju môže zmeniť len on.",
       "notSharedWithMatter": "Tento chat už nie je zdieľaný so svojím spisom.",
+      "notTurnSender": "Túto odpoveď si vyžiadal niekto iný, takže ju môže upraviť alebo obnoviť jej staršiu verziu len on.",
       "ownerOnly": "Toto môže urobiť len vlastník tohto chatu.",
+      "rewriteTooLong": "Tým by sa nahradilo viac ako 100 neskorších správ tohto zdieľaného chatu. Začnite od neskoršej správy alebo pokračujte vo vlastnom chate.",
+      "rewriteWhileQueued": "V rade tohto chatu čakajú správy niekoho iného. Skúste to znova, keď budú zodpovedané alebo odstránené.",
       "scopeLocked": "Táto správa by do chatu priniesla spisy, ktoré niekto z účastníkov nemôže otvoriť. Požiadajte vlastníka, aby ho z chatu odobral, alebo pokračujte vo vlastnom chate.",
       "scopeLockedMatters": "Nie všetci v tomto chate môžu otvoriť: {matters}. Požiadajte vlastníka, aby z chatu odobral tých, ktorí ich otvoriť nemôžu, alebo pokračujte vo vlastnom chate.",
       "senderFull": "V tomto chate už čaká toľko vašich správ, koľko môže mať jeden človek. Počkajte, kým sa niektoré odošlú.",

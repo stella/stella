@@ -10,6 +10,10 @@ import {
   localFileShardSource,
   PL_NSA_SNAPSHOT,
 } from "@stll/case-law-adapters/pl-nsa-dataset";
+import {
+  plUokikAdapter,
+  readPlUokikView,
+} from "@stll/case-law-adapters/pl-uokik";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { SourceReconciliation } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -25,10 +29,6 @@ import {
   caseLawSources,
   RECONCILIATION_ITEM_STATUS,
 } from "@/api/db/schema";
-import {
-  plUokikAdapter,
-  readPlUokikView,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import {
   RECONCILIATION_INGEST_BUDGET_MS,
   RECONCILIATION_UNIT_SETTLE_MS,

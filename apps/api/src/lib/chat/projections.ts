@@ -2383,8 +2383,9 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
  * read strips it.
  */
 export const READ_STATUTE_PROJECTION = v.strictObject({
-  // Opaque text-window cursor. The version and outline pages describe the
-  // whole consolidation and do not continue, so only the text pages.
+  // Opaque cursor to the next text window, or with `query` to the next page
+  // of matches. The version and outline pages describe the whole
+  // consolidation and do not continue.
   nextCursor: v.nullable(passthroughId()),
   statute: v.strictObject({
     // Nullable for the same reasons as search_legislation's `url`.
@@ -2399,7 +2400,9 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     language: v.string(),
     // The consolidation's heading blocks in document order. Each `anchorId`
     // is what read_statute_provisions and read_provision_history take as
-    // `anchor`, in the publisher's own scheme.
+    // `anchor`, in the publisher's own scheme. A bounded outline keeps the
+    // division headings first and counts what it left out in
+    // `outlineOmitted` (null when nothing was).
     outline: v.optional(
       v.array(
         v.strictObject({
@@ -2409,7 +2412,39 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
         }),
       ),
     ),
+    outlineOmitted: v.optional(
+      v.nullable(
+        v.strictObject({ divisions: v.number(), provisions: v.number() }),
+      ),
+    ),
+    // Released clients read this flag; it is true exactly when
+    // `outlineOmitted` is set.
     outlineTruncated: v.optional(v.boolean()),
+    // Instead of the text window, outline and versions when the call passed
+    // `query`: the provisions holding it, in document order.
+    matches: v.optional(
+      v.strictObject({
+        hitCount: v.pipe(
+          v.number(),
+          v.description("Provisions in the whole consolidation holding it."),
+        ),
+        provisions: v.array(
+          v.strictObject({
+            anchor: passthroughId(),
+            heading: v.nullable(contentText()),
+            headingPath: v.pipe(
+              v.array(v.string()),
+              v.description(
+                "Verbatim titles of the enclosing headings (part, title, chapter), outermost first.",
+              ),
+            ),
+            hitCount: v.number(),
+            // Absent where the source bars AI use of its wording.
+            snippet: v.optional(contentText()),
+          }),
+        ),
+      }),
+    ),
     resourceName: passthroughId(),
     status: v.string(),
     text: v.nullable(contentText()),
@@ -2935,7 +2970,7 @@ export const TEMPLATE_DESCRIBE_PROJECTION = v.strictObject({
   fields: v.array(
     v.strictObject({
       path: v.string(),
-      visibleWhen: v.nullable(v.string()),
+      visible_when: v.nullable(v.string()),
       label: v.optional(v.string()),
       input_type: v.string(),
       required: v.boolean(),

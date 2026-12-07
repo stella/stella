@@ -182,11 +182,13 @@
       "limitResumeContinue": "Continuar automaticamente quando for renovado",
       "limitResumeScheduled": "Continuará automaticamente a partir de {time}.",
       "notices": {
+        "agentNotice": "O agente de programação do seu computador relatou um problema e continuou. Se a resposta parecer estranha, confira o agente nesse computador ou envie sua mensagem de novo.",
         "browserUnavailable": "Não foi possível abrir o navegador para esta mensagem, então o agente trabalhou sem ele.",
         "configWarning": "O agente de programação do seu computador avisou sobre um problema nas próprias configurações e continuou. Se algo parecer estranho, confira as configurações dele nesse computador.",
         "recovered": "O modelo voltou a responder depois que o agente de programação do seu computador tentou de novo.",
         "retrying": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo.",
-        "retryingAttempt": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo (tentativa {attempt, number} de {maxAttempts, number})."
+        "retryingAttempt": "O modelo não está respondendo. O agente de programação do seu computador está tentando de novo (tentativa {attempt, number} de {maxAttempts, number}).",
+        "skillsUnavailable": "Não foi possível carregar suas habilidades para esta mensagem, então o agente trabalhou sem elas."
       },
       "output": {
         "arriving": "Ainda chegando do computador que executou esta etapa",
@@ -376,7 +378,10 @@
       "notParticipant": "Esta pessoa não tem mais acesso a este chat.",
       "notQueuedMessageSender": "Outra pessoa colocou esta mensagem na fila, então só ela pode alterá-la.",
       "notSharedWithMatter": "Este chat não está mais compartilhado com o caso dele.",
+      "notTurnSender": "Outra pessoa pediu esta resposta, então só ela pode editá-la ou restaurar uma versão anterior.",
       "ownerOnly": "Só a pessoa proprietária deste chat pode fazer isso.",
+      "rewriteTooLong": "Isso substituiria mais de 100 mensagens posteriores deste chat compartilhado. Comece por uma mensagem posterior ou continue no seu próprio chat.",
+      "rewriteWhileQueued": "Há mensagens de outra pessoa aguardando na fila deste chat. Tente novamente quando forem respondidas ou removidas.",
       "scopeLocked": "Esta mensagem traria casos que alguém neste chat não pode abrir. Peça ao proprietário para remover essa pessoa do chat ou continue no seu próprio chat.",
       "scopeLockedMatters": "Nem todos neste chat podem abrir {matters}. Peça ao proprietário para remover do chat quem não pode abri-los ou continue no seu próprio chat.",
       "senderFull": "Você já tem neste chat tantas mensagens aguardando quanto uma pessoa pode ter. Aguarde até que algumas sejam enviadas.",

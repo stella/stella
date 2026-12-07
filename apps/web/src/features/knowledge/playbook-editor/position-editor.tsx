@@ -1299,6 +1299,7 @@ const ClausePicker = ({
         aria-invalid={invalid}
         placeholder={t("knowledge.playbooks.clausePlaceholder")}
         startAddon={selected ? <Link2Icon /> : <SearchIcon />}
+        triggerLabel={t("common.showOptions")}
       />
       <ComboboxPopup>
         <QueryViewFeedback view={dataView} />

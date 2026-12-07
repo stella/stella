@@ -52,6 +52,7 @@ const { DECISION_READER_TOOL_SET } =
 const { caseLawSourceRow } =
   await import("@/api/tests/helpers/case-law-source-row");
 const { startFakeS3 } = await import("@/api/tests/helpers/fake-s3");
+const { mcpToolHandler } = await import("@/api/tests/helpers/mcp-tool-args");
 const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
 const { createTestPglite, withPublicLawReaderRole } =
   await import("@/api/tests/pglite-test-db");
@@ -110,7 +111,10 @@ const readApi = async (id = decisionId) => {
   return read;
 };
 const blocks = async (id = decisionId) =>
-  await DECISION_READER_TOOL_SET.handlers.read_case_law_decision_blocks({
+  await mcpToolHandler(
+    DECISION_READER_TOOL_SET,
+    "read_case_law_decision_blocks",
+  )({
     args: { decision_id: id },
     context: asTestRaw<AuthorizedMcpRequestContext>({
       testDependencies: {

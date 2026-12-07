@@ -25,7 +25,7 @@ import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   deliverFile,
-  fileDeliveryTextQuery,
+  fileDeliveryRestTextQuery,
 } from "@/api/lib/file-delivery/delivery";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { writeS3ObjectWithRetry } from "@/api/lib/s3";
@@ -61,7 +61,7 @@ const config = {
   contract: "patch",
   contentDelivery: { type: "audited" },
   description:
-    "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns file metadata and a short-lived download URL. Use include_text for bounded extracted text.",
+    "Download an invoice, advance invoice or credit note as PDF, including its parties, lines, VAT breakdown and payment QR. Drafts have no document number. Returns file metadata and a short-lived download URL. Use includeText for bounded extracted text.",
   permissions: withBillingRead({ workspace: ["read"] }),
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },
@@ -72,7 +72,7 @@ const config = {
     consumesServices: false,
   },
   params: workspaceParams({ invoiceId: resourceIdSchema("invoice") }),
-  query: v.object(fileDeliveryTextQuery),
+  query: v.strictObject(fileDeliveryRestTextQuery),
   realtime: noResourceSetUpdates(
     "Stores a generated PDF download; nothing a web view lists changes.",
   ),
@@ -87,7 +87,7 @@ export const createInvoicePdfExport = (
   createSafeHandler(
     config,
     async function* ({
-      query: { include_text, text_cursor },
+      query: { includeText, textCursor },
       safeDb,
       workspaceId,
       session,
@@ -194,8 +194,8 @@ export const createInvoicePdfExport = (
           },
           contentType: PDF_MIME_TYPE,
           bytes: body,
-          includeText: include_text,
-          textCursor: text_cursor,
+          includeText,
+          textCursor,
           expiresAt: Temporal.Now.instant()
             .add({ seconds: EXPORT_URL_TTL_SECONDS })
             .toString(),

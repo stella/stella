@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Dėl šios {citation} ištraukos:\n\n„{quote}“\n\n",
-      "colorGreen": "Žalia",
-      "colorRed": "Raudona",
-      "colorSky": "Mėlyna",
-      "colorViolet": "Violetinė",
-      "colorYellow": "Geltona",
       "commentPlaceholder": "Rašykite komentarą…",
       "commentText": "Komentaro tekstas",
       "commentedPassage": "Pakomentuota ištrauka",
@@ -1419,6 +1414,8 @@
     "viewOnGithub": "Peržiūrėti GitHub platformoje"
   },
   "readerAnswers": {
+    "answerIn": "Atsakyti kalba",
+    "answerInLanguage": "Atsakymo kalba: {language}",
     "answerLanguage": "Atsakymo kalba",
     "budgetError": "Atsakymams skirtas biudžetas išnaudotas.",
     "documentLanguage": "Dokumento kalba ({language})",

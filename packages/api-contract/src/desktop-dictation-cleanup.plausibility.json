@@ -275,5 +275,151 @@
       }
     ],
     "plausible": false
+  },
+  {
+    "name": "a negation prefix that cleanup drops flips the meaning",
+    "transcript": "nesouhlasí s výpovědí",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Souhlasí s výpovědí.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a negated word kept as dictated keeps the meaning",
+    "transcript": "nesouhlasí s výpovědí",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Nesouhlasí s výpovědí.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a year never becomes a clock time",
+    "transcript": "do roku 2024",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Do 20:24",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a number keeps its digits whatever its thousands separator",
+    "transcript": "nájemné je 25 000 Kč",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Nájemné je 25000 Kč.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a dropped negation word flips the meaning",
+    "transcript": "the tenant may not sublet without prior consent",
+    "segments": [
+      {
+        "type": "text",
+        "text": "The tenant may not sublet prior consent.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a negation word kept as dictated keeps the meaning",
+    "transcript": "the tenant may not sublet without prior consent",
+    "segments": [
+      {
+        "type": "text",
+        "text": "The tenant may not sublet without prior consent.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a negation word no punctuation sets off is dictated, not a correction",
+    "transcript": "payment is due no later than Friday",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Payment is due later than Friday.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a number corrected without punctuation keeps only the correction",
+    "transcript": "zaplatí 42 ne 24 tisíc korun tečka",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Zaplatí 24 tisíc korun.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a corrected negation and number keep only the correction",
+    "transcript": "lhůta je 30 dní, ne, 15 dní",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Lhůta je 15 dní.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a correction consumes nothing before the previous punctuation",
+    "transcript": "smlouva nebyla podepsána, platba 500, ne, 600",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Smlouva byla podepsána, platba 600.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a translation keeps every number but words a negation anew",
+    "transcript": "nájemce nesmí dům prodat do roku 2030",
+    "segments": [
+      {
+        "type": "text",
+        "text": "The tenant may not sell the house before 2030.",
+        "bold": false
+      }
+    ],
+    "plausible": true,
+    "translateTo": "en"
+  },
+  {
+    "name": "a translation still keeps every number",
+    "transcript": "nájemce nesmí dům prodat do roku 2030",
+    "segments": [
+      {
+        "type": "text",
+        "text": "The tenant may not sell the house before 2003.",
+        "bold": false
+      }
+    ],
+    "plausible": false,
+    "translateTo": "en"
   }
 ]

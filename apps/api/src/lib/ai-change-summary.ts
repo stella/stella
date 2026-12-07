@@ -7,11 +7,18 @@ import * as v from "valibot";
  * as `suggest-template-fields` (generateTanStackObjectForTask).
  */
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
+import {
+  type CustomerCompletionDeps,
+  type CustomerObjectDeps,
+  generateCustomerObject,
+} from "@/api/lib/ai-execution/customer-completion";
 import type { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
+import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 
@@ -29,7 +36,14 @@ const SYSTEM_PROMPT =
   "Write 1-3 short sentences describing what changed, in the document's own " +
   "language. Describe only what the diff shows; never invent details.";
 
+/** Where a version summary is written: the member's computer or the cloud. */
+export type VersionSummaryCompletionDeps = (
+  safeDb: SafeDb,
+) => CustomerCompletionDeps &
+  Partial<Pick<CustomerObjectDeps, "generateObject">>;
+
 type SummarizeVersionDiffOptions = {
+  completion: ReturnType<VersionSummaryCompletionDeps>;
   diffText: string;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
@@ -38,38 +52,52 @@ type SummarizeVersionDiffOptions = {
   aiAnalytics: ReturnType<typeof createTanStackAIAnalyticsCallbacks>;
 };
 
-/** Throws on model failure; callers wrap with Result.tryPromise. */
+/**
+ * The summary, and where it was written. Throws on model failure; callers
+ * wrap with Result.tryPromise.
+ */
 export const summarizeVersionDiff = async ({
+  completion,
   diffText,
   orgAIConfig,
   managedAIResidency,
   organizationId,
   admission,
   aiAnalytics,
-}: SummarizeVersionDiffOptions): Promise<string> => {
-  const { summary } = await generateTanStackObjectForTask({
-    dataClass: "customer",
-    task: "short-text",
-    orgAIConfig,
-    managedAIResidency,
-    organizationId,
-    admission,
-    userId: admission.userId,
-    // Shared by root-scoped and workspace-scoped callers; no workspace id is
-    // threaded through this helper's options.
-    tenantWorkspaceIds: [],
-    analytics: aiAnalytics,
-    caching: resolveCaching({
-      promptCachingEnabled: false,
+}: SummarizeVersionDiffOptions): Promise<{
+  summary: string;
+  execution: AIExecutionRecord;
+}> => {
+  const answered = await generateCustomerObject(
+    {
+      dataClass: "customer",
       task: "short-text",
-      scopeKey: organizationId,
-    }),
-    system: SYSTEM_PROMPT,
-    prompt: `Diff between the previous and the new version ("+ " added, "- " removed, "@@" unchanged lines elided):\n\n${diffText}`,
-    outputSchema: changeSummarySchema,
-    serviceTier: "standard",
-    deadlineMs: SUMMARY_TIMEOUT_MS,
-  });
+      orgAIConfig,
+      managedAIResidency,
+      organizationId,
+      admission,
+      userId: admission.userId,
+      // Shared by root-scoped and workspace-scoped callers; no workspace id is
+      // threaded through this helper's options.
+      tenantWorkspaceIds: [],
+      analytics: aiAnalytics,
+      caching: resolveCaching({
+        promptCachingEnabled: false,
+        task: "short-text",
+        scopeKey: organizationId,
+      }),
+      system: SYSTEM_PROMPT,
+      prompt: `Diff between the previous and the new version ("+ " added, "- " removed, "@@" unchanged lines elided):\n\n${diffText}`,
+      outputSchema: changeSummarySchema,
+      serviceTier: "standard",
+      deadlineMs: SUMMARY_TIMEOUT_MS,
+    },
+    {
+      generateObject: async (cloud) =>
+        await generateTanStackObjectForTask(cloud),
+      ...completion,
+    },
+  );
 
-  return summary;
+  return { summary: answered.object.summary, execution: answered.execution };
 };

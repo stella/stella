@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "K tejto pasáži z {citation}:\n\n„{quote}“\n\n",
-      "colorGreen": "Zelená",
-      "colorRed": "Červená",
-      "colorSky": "Modrá",
-      "colorViolet": "Fialová",
-      "colorYellow": "Žltá",
       "commentPlaceholder": "Napíšte komentár…",
       "commentText": "Text komentára",
       "commentedPassage": "Komentovaná pasáž",
@@ -1419,6 +1414,8 @@
     "viewOnGithub": "Zobraziť na GitHube"
   },
   "readerAnswers": {
+    "answerIn": "Odpovedať v jazyku",
+    "answerInLanguage": "Jazyk odpovede: {language}",
     "answerLanguage": "Jazyk odpovede",
     "budgetError": "Rozpočet na odpovede je vyčerpaný.",
     "documentLanguage": "Jazyk dokumentu ({language})",

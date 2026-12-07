@@ -380,9 +380,12 @@ const chatMessageUpdateCheck = sql`(
   )
 )`;
 
-// Deleting a stored message: its writer while they may still write the
-// thread, or the thread's owner, whose history edits rewrite every later
-// message whoever wrote it.
+// Deleting a stored message: the thread's owner, whose history edits rewrite
+// every later message whoever wrote it; or a writer of the thread, of their
+// own message, or of anyone's once their rewrite has kept it in this same
+// transaction (`chat_message_rewrites.kept_in_transaction`), so a co-worker's
+// edit removes nothing it did not keep as it stands now.
+// sql-perf-allow: bounded by one message row; the probes seek its thread by chat_threads_pkey, its shares by chat_thread_shares_target_key and its kept copies by chat_message_rewrites_thread_message_idx
 const chatMessageChangeCheck = sql`(
   (workspace_id IS NULL OR ${workspaceCheck}) AND
   ${chatMessageThreadScopeCheck} AND
@@ -394,10 +397,21 @@ const chatMessageChangeCheck = sql`(
           '${sql.raw(SETTING_USER_ID)}', true
         ))
         OR (
-          chat_messages.user_id = (SELECT current_setting(
-            '${sql.raw(SETTING_USER_ID)}', true
-          ))
-          AND ${chatThreadWriterCheck}
+          ${chatThreadWriterCheck}
+          AND (
+            chat_messages.user_id = (SELECT current_setting(
+              '${sql.raw(SETTING_USER_ID)}', true
+            ))
+            OR EXISTS (
+              SELECT 1 FROM chat_message_rewrites kept
+              WHERE kept.thread_id = chat_messages.thread_id
+                AND kept.message_id = chat_messages.id
+                AND kept.editor_user_id = (SELECT current_setting(
+                  '${sql.raw(SETTING_USER_ID)}', true
+                ))
+                AND kept.kept_in_transaction = (SELECT pg_catalog.pg_current_xact_id())
+            )
+          )
         )
       )
   )
@@ -445,15 +459,39 @@ const chatMessageRevisionScopeCheck = sql`EXISTS (
 )`;
 
 // The parent message is readable by the thread's participants too, so a
-// revision write also proves the writer owns the thread.
+// revision write also proves the writer may edit that answer: in a shared
+// thread the sender of its turn (who asked for it) while they may write the
+// thread, the owner included only for their own turns; in a thread shared
+// with no one its owner. The revision names its writer.
+// sql-perf-allow: bounded by one revision row; the probes seek its message by chat_messages_pkey, its thread by chat_threads_pkey and its shares by chat_thread_shares_target_key
 const chatMessageRevisionWriteCheck = sql`(
   ${chatMessageRevisionScopeCheck} AND
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  chat_message_revisions.created_by = (SELECT current_setting(
+    '${sql.raw(SETTING_USER_ID)}', true
+  )) AND
   EXISTS (
     SELECT 1 FROM chat_threads ct
+    JOIN chat_messages cm ON cm.thread_id = ct.id
     WHERE ct.id = chat_message_revisions.thread_id
-      AND ct.user_id = (SELECT current_setting(
-        '${sql.raw(SETTING_USER_ID)}', true
-      ))
+      AND cm.id = chat_message_revisions.message_id
+      AND (
+        (
+          cm.user_id = (SELECT current_setting(
+            '${sql.raw(SETTING_USER_ID)}', true
+          ))
+          AND ${chatThreadWriterCheck}
+        )
+        OR (
+          ct.user_id = (SELECT current_setting(
+            '${sql.raw(SETTING_USER_ID)}', true
+          ))
+          AND NOT EXISTS (
+            SELECT 1 FROM chat_thread_shares shared
+            WHERE shared.thread_id = ct.id
+          )
+        )
+      )
   )
 )`;
 
@@ -2431,6 +2469,40 @@ export const chatMessageRevisionPolicies = () => [
     for: "insert",
     to: stella,
     withCheck: chatMessageRevisionWriteCheck,
+  }),
+];
+
+const chatMessageRewriteTableOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_message_rewrites'::regclass)`;
+
+/**
+ * What a rewrite in a shared thread replaced or removed: read as the
+ * thread's messages are; inserted only by a writer of the thread who names
+ * themself as the editor; never changed or deleted by the request role (rows
+ * go with their thread).
+ */
+export const chatMessageRewritePolicies = () => [
+  // Row security is forced on this table, so its owner role (cascades,
+  // repairs, system reads) needs its own policy.
+  p.pgPolicy("chat_message_rewrite_owner", {
+    for: "all",
+    to: "public",
+    using: chatMessageRewriteTableOwnerCheck,
+    withCheck: chatMessageRewriteTableOwnerCheck,
+  }),
+  p.pgPolicy("chat_message_rewrite_select", {
+    for: "select",
+    to: stella,
+    using: chatDerivedThreadReadCheck(sql`chat_message_rewrites.thread_id`),
+  }),
+  p.pgPolicy("chat_message_rewrite_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: sql`(
+  chat_message_rewrites.editor_user_id = (SELECT current_setting(
+    '${sql.raw(SETTING_USER_ID)}', true
+  ))
+  AND ${chatDerivedThreadWriteCheck(sql`chat_message_rewrites.thread_id`)}
+)`,
   }),
 ];
 

@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Par šo {citation} fragmentu:\n\n„{quote}”\n\n",
-      "colorGreen": "Zaļš",
-      "colorRed": "Sarkans",
-      "colorSky": "Zils",
-      "colorViolet": "Violets",
-      "colorYellow": "Dzeltens",
       "commentPlaceholder": "Rakstiet komentāru…",
       "commentText": "Komentāra teksts",
       "commentedPassage": "Komentētais fragments",
@@ -1419,6 +1414,8 @@
     "viewOnGithub": "Skatīt vietnē GitHub"
   },
   "readerAnswers": {
+    "answerIn": "Atbildēt valodā",
+    "answerInLanguage": "Atbildes valoda: {language}",
     "answerLanguage": "Atbildes valoda",
     "budgetError": "Atbilžu budžets ir izsmelts.",
     "documentLanguage": "Dokumenta valoda ({language})",

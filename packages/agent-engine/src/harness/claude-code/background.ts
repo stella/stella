@@ -17,6 +17,7 @@ import type { ClaudeCliClient, ClaudeCliHandlers } from "./cli-client";
 import {
   BackgroundTasksChangedSchema,
   CLAUDE_BACKGROUND_COMMAND_TASK,
+  SessionWritesLostSchema,
 } from "./protocol";
 
 /**
@@ -39,6 +40,19 @@ import {
 
 /** The live sessions this adapter made, to continue a turn in. */
 const KEPT = new WeakMap<HarnessLiveSession, ClaudeProcess>();
+
+/**
+ * Sessions whose process said it could not save their transcript: what the
+ * CLI keeps of them on disk lacks their latest turns. A process holds its
+ * session's whole conversation while it runs, so only a later process,
+ * which would read it from disk, must not resume one. Kept for the life of
+ * the sidecar, whose adapters come and go with each run.
+ */
+const UNSAVED_SESSIONS = new Set<HarnessSessionId>();
+
+/** Whether a process said it could not save `sessionId`'s transcript. */
+export const isSessionUnsaved = (sessionId: HarnessSessionId) =>
+  UNSAVED_SESSIONS.has(sessionId);
 
 /** What the CLI writes when it opens a turn of its own between turns. */
 const OWN_TURN_OUTPUT: ReadonlySet<string> = new Set([
@@ -74,10 +88,17 @@ export class ClaudeProcess {
   private ownTurnEnded: PromiseWithResolvers<undefined> | null = null;
   private readonly gracePeriodMs: number;
   private readonly detached: Detached;
+  /** The session the process was started for; every turn it hosts is in it. */
+  private readonly sessionId: HarnessSessionId;
 
-  constructor(options: { gracePeriodMs: number; detached: Detached }) {
+  constructor(options: {
+    gracePeriodMs: number;
+    detached: Detached;
+    sessionId: HarnessSessionId;
+  }) {
     this.gracePeriodMs = options.gracePeriodMs;
     this.detached = options.detached;
+    this.sessionId = options.sessionId;
   }
 
   /** The process that keeps `session`, if this adapter made it. */
@@ -122,11 +143,9 @@ export class ClaudeProcess {
   }
 
   /** The turn's end: keep the process for its background work, or end it. */
-  turnBackground(
-    sessionId: HarnessSessionId,
-  ): HarnessTurnBackground<ClaudeCliClient> {
+  turnBackground(): HarnessTurnBackground<ClaudeCliClient> {
     return {
-      keep: async (client) => this.keep(client, sessionId),
+      keep: async (client) => this.keep(client),
       stopBackground: async (client) => this.stopAll(client),
     };
   }
@@ -187,7 +206,6 @@ export class ClaudeProcess {
 
   private async keep(
     client: ClaudeCliClient,
-    sessionId: HarnessSessionId,
   ): Promise<HarnessLiveSession | null> {
     if (this.commands() === 0) {
       return null;
@@ -213,7 +231,7 @@ export class ClaudeProcess {
     }
     const kept = keepLiveSession({
       harness: "claude-code",
-      sessionId,
+      sessionId: this.sessionId,
       process: client,
       background: this.background,
       gracePeriodMs: this.gracePeriodMs,
@@ -269,9 +287,17 @@ export class ClaudeProcess {
     );
   }
 
-  /** The CLI lists its live background tasks whenever the set changes. */
+  /**
+   * The CLI lists its live background tasks whenever the set changes, and
+   * says when it could not save the session, which may be after the last
+   * turn ended or as the process exits.
+   */
   private observe(type: string, raw: unknown) {
     if (type !== "system") {
+      return;
+    }
+    if (v.is(SessionWritesLostSchema, raw)) {
+      UNSAVED_SESSIONS.add(this.sessionId);
       return;
     }
     const parsed = v.safeParse(BackgroundTasksChangedSchema, raw);

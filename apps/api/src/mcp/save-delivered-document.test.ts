@@ -6,10 +6,11 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { SameBytesFiledError } from "@/api/lib/entities/create-from-buffer";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
-import { DOCUMENT_TOOL_HANDLERS } from "@/api/mcp/document-tools";
+import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
 import { DOCX_MIME_TYPE } from "@/api/mime-types";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -65,7 +66,10 @@ test("saving a delivered file reports when deduplication prevents the requested 
         fileComparisonUploads: { findFirst: async () => ({ id: uploadId }) },
       },
     });
-    const result = await DOCUMENT_TOOL_HANDLERS.save_document({
+    const result = await mcpToolHandler(
+      DOCUMENT_TOOL_SET,
+      "save_document",
+    )({
       args: {
         download_url: delivery.downloadUrl,
         matter_id: matterId,

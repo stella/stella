@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "A(z) {citation} alábbi részletéről:\n\n„{quote}”\n\n",
-      "colorGreen": "Zöld",
-      "colorRed": "Piros",
-      "colorSky": "Kék",
-      "colorViolet": "Lila",
-      "colorYellow": "Sárga",
       "commentPlaceholder": "Írjon megjegyzést…",
       "commentText": "Megjegyzés szövege",
       "commentedPassage": "Megjegyzéssel ellátott részlet",
@@ -1419,6 +1414,8 @@
     "viewOnGithub": "Megtekintés GitHubon"
   },
   "readerAnswers": {
+    "answerIn": "Válasz ezen a nyelven",
+    "answerInLanguage": "Válasz nyelve: {language}",
     "answerLanguage": "Válasz nyelve",
     "budgetError": "A válaszokra szánt keret kimerült.",
     "documentLanguage": "Dokumentum nyelve ({language})",

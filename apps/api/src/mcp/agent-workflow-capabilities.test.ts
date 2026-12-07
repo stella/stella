@@ -17,6 +17,7 @@ import {
 } from "@/api/lib/feature-access/registry";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
+import type { McpToolCallInput } from "@/api/mcp/tools";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -319,24 +320,30 @@ const invoke = async ({
   confirm = true,
 }: {
   capability: ExposedId;
-  input: Record<string, unknown>;
+  input: NonNullable<McpToolCallInput<"read_capability">["input"]>;
   context?: McpRequestResources;
   validateOnly?: boolean;
   confirm?: boolean;
-}) =>
-  await handleMcpToolCall({
-    mode: "advanced",
-    toolName: MCP_CAPABILITY_EXECUTORS[EXPOSED[capability].access],
-    args: {
-      capability,
-      input,
-      ...(validateOnly ? { validate_only: true } : {}),
-      ...(confirm && EXPOSED[capability].access === "write"
-        ? { confirm: true }
-        : {}),
-    },
-    context,
-  });
+}) => {
+  const args = {
+    capability,
+    input,
+    ...(validateOnly ? { validate_only: true } : {}),
+  };
+  return EXPOSED[capability].access === "write"
+    ? await handleMcpToolCall({
+        mode: "advanced",
+        toolName: MCP_CAPABILITY_EXECUTORS.write,
+        args: { ...args, ...(confirm ? { confirm: true } : {}) },
+        context,
+      })
+    : await handleMcpToolCall({
+        mode: "advanced",
+        toolName: MCP_CAPABILITY_EXECUTORS.read,
+        args,
+        context,
+      });
+};
 
 const EXPOSED_IDS = Object.keys(EXPOSED).filter(
   (id): id is ExposedId => id in EXPOSED,

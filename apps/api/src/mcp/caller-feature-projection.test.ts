@@ -360,17 +360,24 @@ for (const { id, access } of requiredCapabilities) {
   test(`${id} uses the unknown-id contract for hidden capability meta calls`, async () => {
     const { context, database } = contextFor(false, id);
     const results = [];
-    const executor = MCP_CAPABILITY_EXECUTORS[access];
-    for (const toolName of ["describe_capability", executor] as const) {
-      const result = await handleMcpToolCall({
-        mode: "advanced",
-        context,
-        toolName,
-        args: {
-          capability: id,
-          ...(toolName === executor ? { input: {} } : {}),
-        },
-      });
+    const metaCalls = [
+      async () =>
+        await handleMcpToolCall({
+          mode: "advanced",
+          context,
+          toolName: "describe_capability",
+          args: { capability: id },
+        }),
+      async () =>
+        await handleMcpToolCall({
+          mode: "advanced",
+          context,
+          toolName: MCP_CAPABILITY_EXECUTORS[access],
+          args: { capability: id, input: {} },
+        }),
+    ];
+    for (const metaCall of metaCalls) {
+      const result = await metaCall();
       expect(result.isError).toBe(true);
       const block = result.content.at(0);
       expect(block?.type).toBe("text");

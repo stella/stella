@@ -385,7 +385,9 @@ test("signing from a list row places the stamp in the inspector and the row read
   const Providers = ({ children }: { children: ReactNode }) => (
     <IntlProvider locale="en" messages={en} timeZone="UTC">
       <QueryClientProvider client={client}>
-        <ToastProvider>{children}</ToastProvider>
+        <ToastProvider closeLabel="Close notification">
+          {children}
+        </ToastProvider>
       </QueryClientProvider>
     </IntlProvider>
   );

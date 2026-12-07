@@ -819,7 +819,7 @@ const runComparison = async (
         mode: input.mode ?? "strict",
         granularity: input.granularity ?? "word",
         output: { type: input.output_mode ?? "download" },
-        include_text: input.include_text,
+        includeText: input.include_text,
       },
       session: { activeOrganizationId: context.organizationId, id: null },
       user: { id: context.userId },

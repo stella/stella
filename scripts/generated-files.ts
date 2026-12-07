@@ -189,6 +189,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/portable-path/src/index.ts",
     "packages/sha256/src/bun.ts",
     "packages/sha256/src/types.ts",
+    "packages/ui/src/lib/auth-sky.logic.ts",
   ],
   "mobile-folio-fonts": ["packages/portable-path/src/index.ts"],
   "capability-catalog": [
@@ -1468,6 +1469,8 @@ const GENERATOR_DECLARATIONS = [
     ],
     inputs: [
       "packages/ui/src/styles/theme.css",
+      // The sign-in sky's phases, which the generator reads the tints for.
+      "packages/ui/src/lib/auth-sky.logic.ts",
       "scripts/generate-mobile-ui-theme.ts",
       "scripts/generated-artifacts.ts",
       "packages/scripts/src/generated-artifact-format.ts",
@@ -2697,6 +2700,8 @@ const GENERATOR_DECLARATIONS = [
       "packages/scripts/src/syntax-tree.ts",
       "scripts/env-catalog.ts",
       "scripts/env-dependency-readers.ts",
+      "scripts/env-lookup-keys.ts",
+      "scripts/env-source-readers.ts",
       "scripts/rust-source-mask.ts",
       "apps/api/src/env*.ts",
       "apps/web/src/env*.ts",
@@ -2751,6 +2756,8 @@ const GENERATOR_DECLARATIONS = [
       "scripts/env-catalog.ts",
       "scripts/env-tool.ts",
       "scripts/env-dependency-readers.ts",
+      "scripts/env-lookup-keys.ts",
+      "scripts/env-source-readers.ts",
       "scripts/rust-source-mask.ts",
       "packages/scripts/src/syntax-tree.ts",
       "apps/api/src/env*.ts",

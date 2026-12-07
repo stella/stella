@@ -4,15 +4,21 @@
 //! from their edits corrects it.
 
 use core_foundation::{
+  array::CFArray,
   base::{CFIndex, CFRange, CFType, CFTypeRef, TCFType},
   boolean::CFBoolean,
   dictionary::{CFDictionary, CFDictionaryRef},
   number::CFNumber,
   string::{CFString, CFStringGetCharacters, CFStringRef},
 };
-use std::{ffi::c_void, ptr};
+use std::{
+  collections::VecDeque,
+  ffi::c_void,
+  ptr,
+  time::{Duration, Instant},
+};
 
-use crate::{FieldRead, FocusedWindowDetails, browser_page::page_host};
+use crate::{FieldRead, FocusedWindowDetails, WindowSignals, browser_page::page_host};
 
 const AX_SUCCESS: i32 = 0;
 /// The element has no such attribute, or no value for it: not a failed read.
@@ -21,6 +27,17 @@ const AX_NO_VALUE: i32 = -25212;
 const AX_TIMEOUT_SECONDS: f32 = 0.15;
 // Reject oversized values rather than dropping a private-window suffix.
 const MAX_ATTRIBUTE_UTF16_UNITS: isize = 16_384;
+/// Bounds on the walk through a browser window's own controls: the toolbar
+/// sits a few levels below the window, so a breadth-first walk reaches it
+/// well within them.
+const CHROME_MAX_DEPTH: usize = 10;
+const CHROME_MAX_ELEMENTS: usize = 200;
+const CHROME_MAX_LABELS: usize = 64;
+const CHROME_READ_BUDGET: Duration = Duration::from_millis(150);
+/// Subtrees that hold the page or the person's own lists (bookmarks,
+/// history, sidebars) rather than the browser's controls: never walked.
+const CHROME_SKIPPED_ROLES: &[&str] =
+  &["AXWebArea", "AXOutline", "AXTable", "AXList", "AXBrowser"];
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -215,16 +232,88 @@ fn local_document_path(value: &str) -> Option<String> {
   Some(path.to_string())
 }
 
+/// Which labels of a browser control name it, by its role. A tab names the
+/// page it shows and a text field's value is what was typed, so neither is
+/// read: only the browser's own wording is.
+fn chrome_label_attributes(role: &str) -> &'static [&'static str] {
+  match role {
+    "AXButton" | "AXMenuButton" | "AXPopUpButton" => &["AXTitle", "AXDescription"],
+    "AXStaticText" => &["AXValue", "AXDescription"],
+    "AXTextField" | "AXComboBox" | "AXImage" => &["AXDescription"],
+    _ => &[],
+  }
+}
+
+/// The live child elements of `element`, each with its own read timeout.
+fn children(element: &CFType) -> Vec<CFType> {
+  let Some(array) = attribute(element, "AXChildren")
+    .and_then(|value| value.downcast::<CFArray<*const c_void>>())
+  else {
+    return Vec::new();
+  };
+  // SAFETY: The framework's type-ID query has no arguments or ownership effects.
+  let element_type = unsafe { AXUIElementGetTypeID() };
+  array
+    .iter()
+    .filter_map(|child| {
+      // SAFETY: The array holds CF objects and stays alive while the item is
+      // retained here under the get rule.
+      let child = unsafe { CFType::wrap_under_get_rule(*child) };
+      (child.type_of() == element_type && set_timeout(&child)).then_some(child)
+    })
+    .collect()
+}
+
+/// The labels of a browser window's own controls, walked breadth first
+/// within fixed depth, element, label and time bounds. Elements that do not
+/// answer are skipped, so a window that answers nothing gives no labels.
+fn chrome_labels(window: &CFType) -> Vec<String> {
+  let deadline = Instant::now() + CHROME_READ_BUDGET;
+  let mut labels = Vec::new();
+  let mut queue = VecDeque::from([(window.clone(), 0_usize)]);
+  let mut queued = 1;
+  while let Some((element, depth)) = queue.pop_front() {
+    if labels.len() >= CHROME_MAX_LABELS || Instant::now() >= deadline {
+      break;
+    }
+    let Ok(role) = string_attribute(&element, "AXRole") else {
+      continue;
+    };
+    let role = role.unwrap_or_default();
+    if CHROME_SKIPPED_ROLES.contains(&role.as_str()) {
+      continue;
+    }
+    for name in chrome_label_attributes(&role) {
+      if let Ok(Some(label)) = string_attribute(&element, name)
+        && !label.trim().is_empty()
+      {
+        labels.push(label);
+      }
+    }
+    if depth < CHROME_MAX_DEPTH {
+      for child in children(&element) {
+        if queued >= CHROME_MAX_ELEMENTS {
+          break;
+        }
+        queued += 1;
+        queue.push_back((child, depth + 1));
+      }
+    }
+  }
+  labels
+}
+
 /// Reads one focused window without prompting or logging captured values.
 /// `None` when the app did not answer in time, a read failed or focus moved
 /// during the bounded reads. An app that answered without a window, this
 /// process and a process this one may not read give empty details.
 /// The caller checks the raw title and, for browsers, the window identifier
-/// before reading document metadata. A failed browser identifier read aborts capture.
+/// and the labels of the window's own controls before reading document
+/// metadata. A failed browser identifier read aborts capture.
 pub fn focused_window_details(
   pid: i32,
   is_browser: bool,
-  allows_metadata: impl FnOnce(Option<&str>, Option<&str>) -> bool,
+  allows_metadata: impl FnOnce(&WindowSignals<'_>) -> bool,
 ) -> Option<FocusedWindowDetails> {
   let nothing = FocusedWindowDetails::default();
   if pid <= 0
@@ -243,16 +332,22 @@ pub fn focused_window_details(
     return Some(nothing);
   };
   let window_title = string_attribute(&window, "AXTitle").ok()?;
-  // Arc names private windows in AXIdentifier. Only browsers need this read.
-  let window_identifier = if is_browser {
-    string_attribute(&window, "AXIdentifier").ok()?
+  // Arc names private windows in AXIdentifier, Chrome and Safari in their
+  // controls. Only browsers need these reads.
+  let (window_identifier, chrome_labels) = if is_browser {
+    (
+      string_attribute(&window, "AXIdentifier").ok()?,
+      Some(chrome_labels(&window)),
+    )
   } else {
-    None
+    (None, None)
   };
-  let (document, browser_host) = match (
-    allows_metadata(window_title.as_deref(), window_identifier.as_deref()),
-    is_browser,
-  ) {
+  let signals = WindowSignals {
+    title: window_title.as_deref(),
+    identifier: window_identifier.as_deref(),
+    chrome_labels: chrome_labels.as_deref(),
+  };
+  let (document, browser_host) = match (allows_metadata(&signals), is_browser) {
     (true, true) => {
       let host = string_attribute(&window, "AXDocument")
         .ok()

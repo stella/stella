@@ -15,11 +15,13 @@ import path from "node:path";
 
 import {
   AGY_CLI_VERSION,
+  FAKE_ACP_CHILD_SESSION,
   FAKE_ACP_MODEL,
   FAKE_ACP_OTHER_MODEL,
   FAKE_ACP_REPLAYED_TEXT,
   FAKE_ACP_RESUMED_SESSION,
   FAKE_ACP_SESSION,
+  FAKE_ACP_STRAY_SESSION,
   FAKE_ACP_VERSION,
   type FakeAcpScenario,
 } from "../../../scripts/fake-acp-agent";
@@ -627,6 +629,173 @@ describe("ACP adapter over a stdio agent", () => {
         code: "refusal",
         message: "The agent refused to continue this request.",
       },
+    });
+  });
+
+  test("a stop reason the protocol does not name fails the turn, never completes it", async () => {
+    const { events } = await run("unknown_stop");
+    expect(ofType(events, "turn.completed")).toEqual([]);
+    expect(events.at(-1)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "provider_error", code: "unknown_stop_reason" },
+    });
+  });
+
+  test("stella takes compaction and notices as session updates, and neither becomes answer text", async () => {
+    const { events, received } = await run("compaction_and_notices");
+    expect(
+      received().find(({ method }) => method === "initialize")?.params,
+    ).toMatchObject({
+      clientCapabilities: { session: { compaction: {}, notices: {} } },
+    });
+    expect(ofType(events, "text.completed").map(({ text }) => text)).toEqual([
+      "Done.",
+    ]);
+    expect(ofType(events, "notice")).toEqual([
+      { type: "notice", notice: { kind: "agent_notice" } },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("Summary of the earlier");
+    expect(JSON.stringify(events)).not.toContain("/home/member");
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  test("a subagent's child session shows under the subagent's step, and a session never announced is not the turn's", async () => {
+    const { events, received } = await run("subagents");
+    expect(
+      received().find(({ method }) => method === "initialize")?.params,
+    ).toMatchObject({ clientCapabilities: { subagents: {} } });
+    // The subagent's step sits in the call that started it.
+    const step = {
+      id: `${FAKE_ACP_CHILD_SESSION}:subagent:1`,
+      name: HARNESS_TOOL_NAMES.nativeTool,
+      input: {
+        tool: "subagent",
+        detail: { kind: "subagent", description: "Reads the leases." },
+      },
+      parentCallId: "task-1",
+    };
+    expect(
+      ofType(events, "tool.started").map(({ toolCall }) => toolCall),
+    ).toEqual([
+      expect.objectContaining({ id: "task-1" }),
+      step,
+      expect.objectContaining({
+        id: `${FAKE_ACP_CHILD_SESSION}:call-1`,
+        parentCallId: step.id,
+      }),
+    ]);
+    // The child's permission request is answered as the turn's own would be.
+    expect(
+      received()
+        .filter(({ id }) => id === "permission-1")
+        .map(({ result }) => result),
+    ).toEqual([{ outcome: { outcome: "selected", optionId: "allow" } }]);
+    const completed = ofType(events, "tool.completed");
+    expect(completed.map(({ toolCall }) => toolCall.id)).toEqual([
+      `${FAKE_ACP_CHILD_SESSION}:call-1`,
+      step.id,
+      "task-1",
+    ]);
+    expect(completed.at(1)?.result).toMatchObject({
+      status: "succeeded",
+      localOutput: {
+        type: "conversation",
+        entries: [
+          { role: "prompt", text: "Read both leases." },
+          { role: "message", text: "Both leases end in 2027." },
+        ],
+      },
+    });
+    // What the subagent wrote is its step's, never answer text.
+    expect(ofType(events, "text.completed").map(({ text }) => text)).toEqual([
+      "The leases end in 2027.",
+    ]);
+    expect(JSON.stringify(events)).not.toContain("stray");
+    expect(JSON.stringify(events)).not.toContain(FAKE_ACP_STRAY_SESSION);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  describe("an agent that takes a system prompt", () => {
+    const SYSTEM_PROMPT = {
+      mode: "append",
+      content: [{ type: "text", text: "Use the stella MCP server." }],
+    };
+    const RESUMED = {
+      overrides: (): Partial<HarnessTurnInput> => ({
+        continuation: {
+          type: "resume",
+          sessionId: harnessSessionId(FAKE_ACP_RESUMED_SESSION),
+        },
+      }),
+    };
+
+    test("gets the instructions appended to its own on session/new, not in the prompt", async () => {
+      const { events, received } = await run("system_prompt");
+      const sent = received();
+      expect(
+        sent.find(({ method }) => method === "session/new")?.params,
+      ).toMatchObject({ systemPrompt: SYSTEM_PROMPT });
+      expect(
+        sent.find(({ method }) => method === "session/prompt")?.params,
+      ).toEqual({
+        sessionId: FAKE_ACP_SESSION,
+        prompt: [
+          {
+            type: "text",
+            text: expect.stringContaining("Current request:\nSearch both."),
+          },
+        ],
+      });
+      expect(JSON.stringify(sent)).not.toContain("<stella-instructions>");
+      expect(events.at(-1)?.type).toBe("turn.completed");
+    });
+
+    test("gets this turn's instructions again on session/resume", async () => {
+      const { received } = await run("system_prompt_resume", RESUMED);
+      const sent = received();
+      expect(
+        sent.find(({ method }) => method === "session/resume")?.params,
+      ).toMatchObject({
+        sessionId: FAKE_ACP_RESUMED_SESSION,
+        systemPrompt: SYSTEM_PROMPT,
+      });
+      expect(
+        sent.find(({ method }) => method === "session/prompt")?.params,
+      ).toEqual({
+        sessionId: FAKE_ACP_RESUMED_SESSION,
+        prompt: [{ type: "text", text: "Search both." }],
+      });
+    });
+
+    test("gets this turn's instructions again on session/load", async () => {
+      const { received } = await run("system_prompt_load", RESUMED);
+      const sent = received();
+      expect(
+        sent.find(({ method }) => method === "session/load")?.params,
+      ).toMatchObject({
+        sessionId: FAKE_ACP_RESUMED_SESSION,
+        systemPrompt: SYSTEM_PROMPT,
+      });
+      expect(JSON.stringify(sent)).not.toContain("<stella-instructions>");
+    });
+
+    test("an agent without the capability gets no system prompt", async () => {
+      const { received } = await run("resume", RESUMED);
+      const sent = received();
+      expect(
+        sent.find(({ method }) => method === "session/resume")?.params,
+      ).not.toHaveProperty("systemPrompt");
+      expect(
+        sent.find(({ method }) => method === "session/prompt")?.params,
+      ).toMatchObject({
+        prompt: [
+          {
+            type: "text",
+            text: "<stella-instructions>\nUse the stella MCP server.\n</stella-instructions>",
+          },
+          { type: "text", text: "Search both." },
+        ],
+      });
     });
   });
 

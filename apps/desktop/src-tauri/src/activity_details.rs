@@ -1,6 +1,15 @@
 //! Opt-in local window metadata. Browser titles and sites require separate
 //! consent and are withheld in recognized private windows.
 //!
+//! A browser window is private when its title, its identifier (Arc) or one
+//! of its own control labels says so: the toolbar button where Chrome and
+//! Edge put their incognito and InPrivate badge, static text outside the
+//! page (Safari's Private pill) and the address field's description. Labels
+//! are compared whole, never as substrings, so page content cannot match.
+//! A browser window whose controls gave no label at all is unknown and kept
+//! as private. macOS reads the labels through Accessibility and Windows
+//! through UI Automation, with the same bounds and the same classifier here.
+//!
 //! Ported from screenpipe's crates/screenpipe-a11y/src/incognito/titles.rs at commit 892199f7 (MIT, see NOTICE).
 //! Ported from screenpipe's crates/screenpipe-a11y/src/tree/macos.rs at commit 892199f7 (MIT, see NOTICE).
 use crate::{
@@ -197,6 +206,45 @@ const BROWSER_PRIVATE_WINDOW_MARKERS: &[&str] = &[
 /// title. Lowercase.
 const PRIVATE_WINDOW_IDENTIFIER_MARKERS: &[&str] = &["incognito", "private"];
 
+/// Whole control labels that name a private browser window and appear in no
+/// title: Safari's Private pill (also Brave's badge) and the description of
+/// Safari's address field in a private window. Every title marker counts as
+/// a whole label too, without its brackets: Chromium's badge says what its
+/// title suffix says.
+const PRIVATE_WINDOW_LABELS: &[&str] = &[
+  "private",
+  "smart search field in a private window",
+  // Italian Chromium, whose title suffix the "incognito" marker covers.
+  "in incognito",
+];
+
+/// Every title marker, folded by [`comparable`].
+static FOLDED_PRIVATE_WINDOW_MARKERS: std::sync::LazyLock<Vec<String>> =
+  std::sync::LazyLock::new(|| {
+    PRIVATE_WINDOW_MARKERS
+      .iter()
+      .map(|marker| comparable(marker))
+      .collect()
+  });
+static FOLDED_BROWSER_PRIVATE_WINDOW_MARKERS: std::sync::LazyLock<Vec<String>> =
+  std::sync::LazyLock::new(|| {
+    BROWSER_PRIVATE_WINDOW_MARKERS
+      .iter()
+      .map(|marker| comparable(marker))
+      .collect()
+  });
+/// Every whole label that names a private browser window, folded by
+/// [`whole_label`].
+static FOLDED_PRIVATE_WINDOW_LABELS: std::sync::LazyLock<Vec<String>> =
+  std::sync::LazyLock::new(|| {
+    PRIVATE_WINDOW_MARKERS
+      .iter()
+      .chain(BROWSER_PRIVATE_WINDOW_MARKERS)
+      .chain(PRIVATE_WINDOW_LABELS)
+      .map(|marker| whole_label(marker))
+      .collect()
+  });
+
 pub fn is_browser(identifier: &str, name: &str) -> bool {
   let identifier = identifier.to_lowercase();
   let name = name.to_lowercase();
@@ -236,16 +284,73 @@ fn lowercase_without_controls(value: &str) -> String {
     .collect()
 }
 
+/// Text without control characters, folded case-, accent- and
+/// width-insensitively.
+fn comparable(value: &str) -> String {
+  let visible: String = value
+    .chars()
+    .filter(|character| !character.is_control())
+    .collect();
+  crate::activity_scoped_exclusions::comparable(&visible)
+}
+
+/// A control label as a whole: folded, its spacing collapsed, without the
+/// brackets around it and without a trailing window count, which Chromium
+/// adds to its incognito badge when several such windows are open
+/// ("Incognito (2)").
+fn whole_label(label: &str) -> String {
+  let label = comparable(label)
+    .split_whitespace()
+    .collect::<Vec<_>>()
+    .join(" ");
+  let label = match label.rsplit_once(" (") {
+    Some((name, count))
+      if count.strip_suffix(')').is_some_and(|count| {
+        !count.is_empty() && count.chars().all(|digit| digit.is_ascii_digit())
+      }) =>
+    {
+      name.to_owned()
+    }
+    _ => label,
+  };
+  label
+    .strip_prefix('(')
+    .and_then(|inner| inner.strip_suffix(')'))
+    .unwrap_or(&label)
+    .trim()
+    .to_owned()
+}
+
 fn is_private_window(owner: WindowOwner, title: &str) -> bool {
-  let title = lowercase_without_controls(title);
-  let browser_markers = match owner {
-    WindowOwner::Browser => BROWSER_PRIVATE_WINDOW_MARKERS,
+  let title = comparable(title);
+  let browser_markers: &[String] = match owner {
+    WindowOwner::Browser => &FOLDED_BROWSER_PRIVATE_WINDOW_MARKERS,
     WindowOwner::PasswordManager | WindowOwner::Word | WindowOwner::Other => &[],
   };
-  PRIVATE_WINDOW_MARKERS
+  FOLDED_PRIVATE_WINDOW_MARKERS
     .iter()
     .chain(browser_markers)
-    .any(|marker| title.contains(marker))
+    .any(|marker| title.contains(marker.as_str()))
+}
+
+/// Whether a browser window's own control labels mark it private. A label
+/// counts only as a whole, so a page or a tab that mentions private browsing
+/// does not. No label at all means the window could not be read: it is
+/// unknown and so private. `None` is a window that was not read for labels.
+fn is_private_window_chrome(owner: WindowOwner, labels: Option<&[String]>) -> bool {
+  match (owner, labels) {
+    (WindowOwner::Browser, Some(labels)) => {
+      labels.iter().all(|label| whole_label(label).is_empty())
+        || labels.iter().any(|label| {
+          let label = whole_label(label);
+          FOLDED_PRIVATE_WINDOW_LABELS.contains(&label)
+        })
+    }
+    (WindowOwner::Browser, None)
+    | (WindowOwner::PasswordManager | WindowOwner::Word | WindowOwner::Other, _) => {
+      false
+    }
+  }
 }
 
 #[cfg_attr(
@@ -275,26 +380,61 @@ pub(crate) fn sanitized_details(
 ) -> WindowDetails {
   finish_capture(
     owner,
-    window_privacy(owner, title.as_deref(), None, "", &[]),
+    window_privacy(owner, &WindowSignals::title(title.as_deref()), "", &[]),
     title,
     document,
     None,
   )
 }
 
+/// What a window says about itself, as the platform read found it.
+#[derive(Debug, Clone, Copy, Default)]
+struct WindowSignals<'a> {
+  title: Option<&'a str>,
+  /// macOS only: a browser window's `AXIdentifier`.
+  identifier: Option<&'a str>,
+  /// A browser window's own control labels, possibly none; `None` when the
+  /// window was not read for them.
+  chrome_labels: Option<&'a [String]>,
+}
+
+impl<'a> WindowSignals<'a> {
+  /// A caption already captured, checked again without a window read.
+  const fn title(title: Option<&'a str>) -> Self {
+    Self {
+      title,
+      identifier: None,
+      chrome_labels: None,
+    }
+  }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+impl<'a> From<&stella_desktop_macos::WindowSignals<'a>> for WindowSignals<'a> {
+  fn from(signals: &stella_desktop_macos::WindowSignals<'a>) -> Self {
+    Self {
+      title: signals.title,
+      identifier: signals.identifier,
+      chrome_labels: signals.chrome_labels,
+    }
+  }
+}
+
 fn window_privacy(
   owner: WindowOwner,
-  raw_title: Option<&str>,
-  window_identifier: Option<&str>,
+  signals: &WindowSignals<'_>,
   app_identifier: &str,
   rules: &[ScopedExclusion],
 ) -> CapturedWindowPrivacy {
   if owner == WindowOwner::PasswordManager {
     return CapturedWindowPrivacy::Ordinary;
   }
+  let raw_title = signals.title;
   if raw_title.is_some_and(|title| is_private_window(owner, title))
-    || window_identifier
+    || signals
+      .identifier
       .is_some_and(|identifier| is_private_window_identifier(owner, identifier))
+    || is_private_window_chrome(owner, signals.chrome_labels)
   {
     return CapturedWindowPrivacy::Private;
   }
@@ -373,17 +513,18 @@ fn read_window(
 ) -> Option<WindowDetails> {
   #[cfg(any(target_os = "macos", target_os = "windows"))]
   {
-    // Only a browser's identifier can name a private window, so no other
-    // app's window pays for the extra read. A password manager's window is
-    // never read.
+    // Only a browser's identifier and controls can name a private window,
+    // so no other app's window pays for the extra reads. A password
+    // manager's window is never read.
     let mut privacy = CapturedWindowPrivacy::Ordinary;
     let details = stella_desktop_macos::capture_activity_window(
       process_id,
       owner != WindowOwner::PasswordManager,
       owner == WindowOwner::Browser,
-      |title, identifier| {
-        privacy = window_privacy(owner, title, identifier, app_identifier, rules);
-        read_document_metadata && allows_metadata(owner, privacy, title)
+      |signals| {
+        let signals = WindowSignals::from(signals);
+        privacy = window_privacy(owner, &signals, app_identifier, rules);
+        read_document_metadata && allows_metadata(owner, privacy, signals.title)
       },
     )?;
     Some(finish_capture(
@@ -497,15 +638,47 @@ mod tests {
       == PRIVATE
   }
 
+  /// The labels an ordinary Chrome window's own controls give on macOS.
+  fn ordinary_chrome_labels() -> Vec<String> {
+    [
+      "Back",
+      "Forward",
+      "Reload",
+      "Address and search bar",
+      "View site information",
+      "Bookmark this tab",
+      "Extensions",
+      "Work",
+      "Chrome",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+  }
+
+  fn browser_privacy(title: &str, labels: &[String]) -> CapturedWindowPrivacy {
+    window_privacy(
+      WindowOwner::Browser,
+      &WindowSignals {
+        title: Some(title),
+        identifier: None,
+        chrome_labels: Some(labels),
+      },
+      "",
+      &[],
+    )
+  }
+
   #[test]
   fn page_reads_require_a_title_and_reject_private_titles_and_identifiers() {
+    let labels = ordinary_chrome_labels();
     let allows = |title, identifier| {
       let owner = WindowOwner::Browser;
-      allows_metadata(
-        owner,
-        window_privacy(owner, title, identifier, "", &[]),
+      let signals = WindowSignals {
         title,
-      )
+        identifier,
+        chrome_labels: Some(&labels),
+      };
+      allows_metadata(owner, window_privacy(owner, &signals, "", &[]), title)
     };
     assert!(allows(Some("Matter list"), None));
     assert!(!allows(None, None));
@@ -514,6 +687,126 @@ mod tests {
       Some("Matter list"),
       Some("bigIncognitoBrowserWindow-2"),
     ));
+  }
+
+  #[test]
+  fn browser_control_labels_mark_private_windows_whose_titles_do_not() {
+    let title = "Matter list - Google Chrome";
+    assert_eq!(
+      browser_privacy(title, &ordinary_chrome_labels()),
+      CapturedWindowPrivacy::Ordinary
+    );
+    // Chrome's incognito badge where its profile button is, also with the
+    // count of open incognito windows, in other languages and in any case,
+    // accent or width.
+    for badge in [
+      "Incognito",
+      "Incognito (2)",
+      "INCOGNITO",
+      "Ｉｎｃｏｇｎｉｔｏ",
+      "Anonymní režim",
+      "Anonymni rezim",
+      "Inkognitó mód",
+      "Inkognito",
+      "In incognito",
+      "（无痕）",
+      "InPrivate",
+    ] {
+      let mut labels = ordinary_chrome_labels();
+      labels.insert(7, badge.to_owned());
+      assert_eq!(
+        browser_privacy(title, &labels),
+        CapturedWindowPrivacy::Private,
+        "{badge}"
+      );
+    }
+    // Safari's Private pill, and its address field's description in a
+    // private window, each on its own.
+    for safari in [
+      ["Show sidebar", "Private", "Smart Search Field", "Share"],
+      [
+        "Show sidebar",
+        "Tab overview",
+        "Smart Search Field in a Private Window",
+        "Share",
+      ],
+    ] {
+      let labels = safari.map(str::to_owned);
+      assert_eq!(
+        browser_privacy("Matter list", &labels),
+        CapturedWindowPrivacy::Private,
+        "{safari:?}"
+      );
+    }
+    let ordinary_safari =
+      ["Show sidebar", "Smart Search Field", "Share"].map(str::to_owned);
+    assert_eq!(
+      browser_privacy("Matter list", &ordinary_safari),
+      CapturedWindowPrivacy::Ordinary
+    );
+  }
+
+  #[test]
+  fn browser_control_labels_count_only_as_whole_labels() {
+    // Text that mentions private browsing, as a page, a tab or a bookmark
+    // may, is no badge.
+    for mention in [
+      "Private browsing explained",
+      "Incognito mode FAQ",
+      "Private API docs",
+      "Incognito (beta)",
+      "Not private",
+    ] {
+      let mut labels = ordinary_chrome_labels();
+      labels.push(mention.to_owned());
+      assert_eq!(
+        browser_privacy("Matter list - Google Chrome", &labels),
+        CapturedWindowPrivacy::Ordinary,
+        "{mention}"
+      );
+    }
+  }
+
+  #[test]
+  fn browser_windows_without_readable_labels_are_private() {
+    let title = "Matter list - Google Chrome";
+    for labels in [Vec::new(), vec![String::new(), " \u{0} ".to_owned()]] {
+      assert_eq!(
+        browser_privacy(title, &labels),
+        CapturedWindowPrivacy::Private,
+        "{labels:?}"
+      );
+      // Unknown means nothing is kept: no title, no page.
+      assert!(!allows_metadata(
+        WindowOwner::Browser,
+        browser_privacy(title, &labels),
+        Some(title)
+      ));
+    }
+    // Another app's window is never read for labels, and a caption checked
+    // again after capture was not read for them either.
+    assert_eq!(
+      window_privacy(
+        WindowOwner::Other,
+        &WindowSignals {
+          title: Some("Contract.docx"),
+          identifier: None,
+          chrome_labels: Some(&[]),
+        },
+        "",
+        &[],
+      ),
+      CapturedWindowPrivacy::Ordinary
+    );
+    assert_eq!(
+      window_privacy(
+        WindowOwner::Browser,
+        &WindowSignals::title(Some(title)),
+        "",
+        &[]
+      ),
+      CapturedWindowPrivacy::Ordinary
+    );
   }
 
   #[test]
@@ -571,7 +864,8 @@ mod tests {
         app,
         ordinary.window_title.as_deref()
       ));
-      let privacy = window_privacy(owner, Some(raw_title), None, app, &[rule]);
+      let privacy =
+        window_privacy(owner, &WindowSignals::title(Some(raw_title)), app, &[rule]);
       assert_eq!(privacy, CapturedWindowPrivacy::ScopedExclusion);
       assert!(!allows_metadata(owner, privacy, Some(raw_title)));
       assert_eq!(
@@ -596,7 +890,8 @@ mod tests {
       crate::foreground_app::AppExclusion::new("com.apple.safari", "Safari").unwrap();
     let rules = [ScopedExclusion::new(&app, "Osobní").unwrap()];
     let owner = WindowOwner::Browser;
-    let privacy = window_privacy(owner, None, None, &app.identifier, &rules);
+    let privacy =
+      window_privacy(owner, &WindowSignals::default(), &app.identifier, &rules);
     assert_eq!(privacy, CapturedWindowPrivacy::ScopedExclusion);
     assert!(!allows_metadata(owner, privacy, None));
 

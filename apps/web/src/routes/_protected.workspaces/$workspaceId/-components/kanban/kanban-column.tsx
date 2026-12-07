@@ -14,11 +14,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import {
-  ColorPicker,
-  ColorPickerContent,
-  DEFAULT_PRESETS,
-} from "@stll/ui/color-picker";
+import { ColorPicker, ColorPickerContent } from "@stll/ui/color-picker";
 import { FaceLabelPending } from "@stll/ui/control-face";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { EntityActions } from "@stll/ui/entity-actions";
@@ -57,6 +53,7 @@ import {
   useKanbanColumnDrag,
   useKanbanEntityDropTarget,
 } from "@/components/workspaces/kanban/use-kanban-drop-targets";
+import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { PropertyOptionColor } from "@/lib/api-contract";
@@ -461,6 +458,7 @@ export const KanbanColumnActions = ({
   title,
 }: KanbanColumnActionsProps) => {
   const t = useTranslations();
+  const colorPickerText = useColorPickerText();
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
@@ -470,7 +468,7 @@ export const KanbanColumnActions = ({
   }
 
   const handleColorSelect = (value: string) => {
-    // SAFETY: DEFAULT_PRESETS values match PropertyOptionColor names.
+    // SAFETY: the default preset values match PropertyOptionColor names.
     onChangeColor?.(value);
   };
 
@@ -516,9 +514,9 @@ export const KanbanColumnActions = ({
             <ColorPickerContent
               columns={9}
               defaultExpanded={false}
-              moreLabel={t("common.showMore")}
+              labels={colorPickerText.labels}
               onSelect={handleColorSelect}
-              presets={DEFAULT_PRESETS}
+              presets={colorPickerText.presets}
               value={optionColor}
             />
           </PopoverPopup>
@@ -630,6 +628,7 @@ export const KanbanColumnSwatch = ({
   onSelect,
 }: ColumnSwatchProps) => {
   const t = useTranslations();
+  const colorPickerText = useColorPickerText();
 
   if (color === undefined) {
     return null;
@@ -641,8 +640,9 @@ export const KanbanColumnSwatch = ({
 
   return (
     <ColorPicker
-      moreLabel={t("common.showMore")}
+      labels={colorPickerText.labels}
       onSelect={onSelect}
+      presets={colorPickerText.presets}
       side="bottom"
       trigger={
         <Button

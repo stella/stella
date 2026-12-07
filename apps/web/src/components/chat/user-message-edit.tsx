@@ -373,6 +373,8 @@ const AttachmentUnscannedContent = ({
 
 type UserMessageEditFormProps = {
   draft: UserMessageEditDraft;
+  /** Someone else's message being edited, by its author's name. */
+  authorName: string | null | undefined;
   /** The edited message and its thread: an edit from it may first undo the
    *  file changes made on the member's computer since. */
   messageId: string;
@@ -494,6 +496,7 @@ const UserMessageEditAttachments = ({
 };
 
 const UserMessageEditForm = ({
+  authorName,
   draft,
   isGenerating,
   messageId,
@@ -748,7 +751,11 @@ const UserMessageEditForm = ({
         <EditorContent editor={editor} />
       </div>
       <p className="text-muted-foreground text-xs">
-        {t("chat.editMessageNotice")}
+        {authorName === undefined
+          ? t("chat.editMessageNotice")
+          : t("chat.share.editOthersMessageNotice", {
+              name: authorName ?? t("avt.history.formerMember"),
+            })}
       </p>
       {editRestartsConversation(read) && (
         <p className="text-muted-foreground text-xs">
@@ -767,7 +774,9 @@ const UserMessageEditForm = ({
       />
       {failure !== null && (
         <p className="text-destructive text-xs" role="alert">
-          {t(userMessageEditNoticeKey(failure))}
+          {failure.type === "shared-chat-refused"
+            ? failure.message
+            : t(userMessageEditNoticeKey(failure))}
         </p>
       )}
       <div className="flex justify-end gap-2">
@@ -792,6 +801,12 @@ const UserMessageEditForm = ({
 type UserMessageEditOptions = {
   /** Omitted on surfaces that offer no editing. */
   actions: UserMessageEditActions | undefined;
+  /**
+   * In a shared chat, the name of the message's author when it is someone
+   * else (null once they left the organization): the edit says whose message
+   * it changes. Undefined for one's own.
+   */
+  authorName?: string | null | undefined;
   /** A turn still runs: the edit can be sent once it has stopped. */
   isGenerating: boolean;
   message: Pick<PersistedChatMessage, "id" | "parts" | "role">;
@@ -805,6 +820,7 @@ type UserMessageEditOptions = {
  */
 export const useUserMessageEdit = ({
   actions,
+  authorName,
   isGenerating,
   message,
 }: UserMessageEditOptions): {
@@ -846,6 +862,7 @@ export const useUserMessageEdit = ({
       editing: true,
       editor: (
         <UserMessageEditForm
+          authorName={authorName}
           draft={draft}
           isGenerating={isGenerating}
           key={session.id}
@@ -872,7 +889,13 @@ export const useUserMessageEdit = ({
       // screen always shows it there.
       <div className="absolute end-full bottom-0.5 me-1 opacity-0 transition-opacity group-hover:opacity-100 group-data-[stuck=true]/sticky:hidden focus-within:opacity-100 pointer-coarse:opacity-100">
         <Button
-          aria-label={t("chat.editMessage")}
+          aria-label={
+            authorName === undefined
+              ? t("chat.editMessage")
+              : t("chat.share.editOthersMessage", {
+                  name: authorName ?? t("avt.history.formerMember"),
+                })
+          }
           onClick={() => {
             actions.onStart();
             setOpen({

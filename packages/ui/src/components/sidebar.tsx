@@ -280,12 +280,13 @@ const Sidebar = ({
       <Sheet onOpenChange={setOpenMobile} open={openMobile}>
         <SheetPopup
           className={cn(
-            "bg-sidebar text-sidebar-foreground w-(--sidebar-width) [&>button]:hidden",
+            "bg-sidebar text-sidebar-foreground w-(--sidebar-width)",
             className,
           )}
           data-mobile="true"
           data-sidebar="sidebar"
           data-slot="sidebar"
+          showCloseButton={false}
           side={side === "left" ? "inline-start" : "inline-end"}
           style={mobileStyle}
           {...props}

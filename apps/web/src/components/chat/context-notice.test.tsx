@@ -66,18 +66,28 @@ describe("what an answer's local run said about itself", () => {
       localRunNotices: [
         { kind: "config_warning" },
         { kind: "capability_unavailable", capability: "browser" },
+        { kind: "capability_unavailable", capability: "skills" },
         { kind: "retrying", status: "retrying", attempt: 2, maxAttempts: 5 },
       ],
     });
 
     expect(markup.match(/role="status"/gu)).toHaveLength(1);
     expect(markup).toContain('aria-live="polite"');
-    expect(markup.match(/<p /gu)).toHaveLength(3);
+    expect(markup.match(/<p /gu)).toHaveLength(4);
     // Read once, by the live region; the visible lines are not read again.
     expect(markup.split(notices.configWarning)).toHaveLength(3);
     expect(markup).toContain('<div aria-hidden="true">');
     expect(markup).toContain(notices.browserUnavailable);
+    expect(markup).toContain(notices.skillsUnavailable);
     expect(markup).toContain("is trying again (attempt 2 of 5).");
+  });
+
+  test("a problem the agent reported reads as the agent's, not as its settings", () => {
+    const markup = renderNotices({
+      localRunNotices: [{ kind: "agent_notice" }],
+    });
+    expect(markup.split(notices.agentNotice)).toHaveLength(3);
+    expect(markup).not.toContain(notices.configWarning);
   });
 
   test("a retry without a count reads without one, and a recovered one says so", () => {

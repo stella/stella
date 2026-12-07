@@ -210,6 +210,8 @@ const SingleDocumentPicker = ({
           id={id}
           placeholder={t("common.search")}
           showClear={selected !== null}
+          triggerLabel={t("common.showOptions")}
+          clearLabel={t("common.clearSelection")}
         />
         <ComboboxPopup>
           <ComboboxList>

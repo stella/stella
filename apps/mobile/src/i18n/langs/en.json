@@ -182,11 +182,13 @@
       "limitResumeContinue": "Continue automatically when it resets",
       "limitResumeScheduled": "Continues automatically at {time}.",
       "notices": {
+        "agentNotice": "The coding agent on your computer reported a problem and carried on. If the answer looks off, check the agent on that computer or send your message again.",
         "browserUnavailable": "The browser could not be started for this message, so the agent worked without it.",
         "configWarning": "The coding agent on your computer warned about its own settings and carried on. If something looks off, check its settings on that computer.",
         "recovered": "The model responded again after the coding agent on your computer retried.",
         "retrying": "The model is not responding. The coding agent on your computer is trying again.",
-        "retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number})."
+        "retryingAttempt": "The model is not responding. The coding agent on your computer is trying again (attempt {attempt, number} of {maxAttempts, number}).",
+        "skillsUnavailable": "Your skills could not be loaded for this message, so the agent worked without them."
       },
       "output": {
         "arriving": "Still arriving from the computer that ran this step",
@@ -376,7 +378,10 @@
       "notParticipant": "This person no longer has access to this chat.",
       "notQueuedMessageSender": "Someone else queued this message, so only they can change it.",
       "notSharedWithMatter": "This chat is no longer shared with its matter.",
+      "notTurnSender": "Someone else asked for this answer, so only they can edit it or restore an earlier version.",
       "ownerOnly": "Only the person who owns this chat can do this.",
+      "rewriteTooLong": "This would replace more than 100 later messages of this shared chat. Start from a later message, or continue in your own chat.",
+      "rewriteWhileQueued": "Someone else's messages are waiting in this chat's queue. Try again once they have been answered or removed.",
       "scopeLocked": "This message would bring in matters that someone in this chat can't open. Ask the owner to remove them from the chat, or continue in your own chat.",
       "scopeLockedMatters": "Not everyone in this chat can open {matters}. Ask the owner to remove whoever can't from the chat, or continue in your own chat.",
       "senderFull": "You already have as many messages waiting in this chat as one person can. Wait until some are sent.",

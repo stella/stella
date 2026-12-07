@@ -5,58 +5,60 @@ import { Button } from "@stll/ui/button";
 import { GlobeIcon } from "@stll/ui/icons";
 import {
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
   MenuTrigger,
 } from "@stll/ui/menu";
 
+import type { SelectionExplainMenu } from "@/components/selection-toolbar-actions";
 import { LANG_ENDONYMS, supportedLanguages } from "@/i18n/i18n-store";
 import { useMessageLocale } from "@/i18n/message-locale";
 
-export const ReaderAnswerLanguagePicker = ({
+type AnswerLanguageChoice = {
+  /** The decision's own language, the answer's default. */
+  documentLanguage: string;
+  /** The saved preference: `document`, or a UI language. */
+  value: string;
+  onChange: (value: string) => void;
+};
+
+const languageName = (language: string) =>
+  isUiLocale(language)
+    ? LANG_ENDONYMS[language]
+    : displayLanguageName(language);
+
+/**
+ * Whether choosing the answer language can change anything. A reader whose
+ * interface speaks the decision's language, with no other language chosen,
+ * gets every answer in that language anyway, so the choice is not offered;
+ * an override stays reachable so it can be undone.
+ */
+const useAnswerLanguageOffered = ({
   documentLanguage,
   value,
-  disabled,
-  disabledReason,
-  onChange,
-}: {
-  documentLanguage: string;
-  value: string;
-  disabled: boolean;
-  disabledReason?: string | undefined;
-  onChange: (value: string) => void;
-}) => {
-  const t = useTranslations();
+}: Pick<AnswerLanguageChoice, "documentLanguage" | "value">): boolean => {
   const uiLanguage = useMessageLocale();
   const documentLanguageBase = documentLanguage.split("-").at(0);
-  if (
+  return !(
     documentLanguageBase === uiLanguage.split("-").at(0) &&
     (value === "document" || value.split("-").at(0) === documentLanguageBase)
-  ) {
-    return null;
-  }
-  const languageName = (language: string) =>
-    isUiLocale(language)
-      ? LANG_ENDONYMS[language]
-      : displayLanguageName(language);
+  );
+};
+
+/** The languages an answer can be written in, under "Answer in". */
+const AnswerLanguageMenuPopup = ({
+  documentLanguage,
+  value,
+  onChange,
+}: AnswerLanguageChoice) => {
+  const t = useTranslations();
   return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <Button
-            aria-label={t("readerAnswers.answerLanguage")}
-            disabled={disabled}
-            disabledReason={disabledReason ?? t("common.loading")}
-            size="sm"
-            variant="ghost"
-          />
-        }
-      >
-        <GlobeIcon className="size-3.5" />
-        {languageName(value === "document" ? documentLanguage : value)}
-      </MenuTrigger>
-      <MenuPopup>
+    <MenuPopup>
+      <MenuGroup>
+        <MenuGroupLabel>{t("readerAnswers.answerIn")}</MenuGroupLabel>
         <MenuRadioGroup value={value}>
           <MenuRadioItem value="document" onClick={() => onChange("document")}>
             {t("readerAnswers.documentLanguage", {
@@ -73,7 +75,68 @@ export const ReaderAnswerLanguagePicker = ({
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
-      </MenuPopup>
+      </MenuGroup>
+    </MenuPopup>
+  );
+};
+
+/**
+ * The answer language as Explain's own menu: chosen before asking, so the
+ * first answer already comes in it. Undefined where the choice changes
+ * nothing, which leaves Explain a plain button.
+ */
+export const useExplainLanguageMenu = ({
+  disabled,
+  ...choice
+}: AnswerLanguageChoice & { disabled: boolean }):
+  SelectionExplainMenu | undefined => {
+  const t = useTranslations();
+  const offered = useAnswerLanguageOffered(choice);
+  return offered
+    ? {
+        disabledReason: disabled ? t("common.loading") : undefined,
+        label: t("readerAnswers.answerLanguage"),
+        popup: <AnswerLanguageMenuPopup {...choice} />,
+      }
+    : undefined;
+};
+
+/** The language one of the reader's own answers is written in, to change it. */
+export const ReaderAnswerLanguagePicker = ({
+  disabled,
+  disabledReason,
+  ...choice
+}: AnswerLanguageChoice & {
+  disabled: boolean;
+  disabledReason?: string | undefined;
+}) => {
+  const t = useTranslations();
+  const offered = useAnswerLanguageOffered(choice);
+  if (!offered) {
+    return null;
+  }
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            disabled={disabled}
+            disabledReason={disabledReason ?? t("common.loading")}
+            size="sm"
+            variant="ghost"
+          />
+        }
+      >
+        <GlobeIcon className="size-3.5" />
+        {t("readerAnswers.answerInLanguage", {
+          language: languageName(
+            choice.value === "document"
+              ? choice.documentLanguage
+              : choice.value,
+          ),
+        })}
+      </MenuTrigger>
+      <AnswerLanguageMenuPopup {...choice} />
     </Menu>
   );
 };

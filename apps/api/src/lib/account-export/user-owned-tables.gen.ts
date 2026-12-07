@@ -26,6 +26,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "chat_command_receipts",
   "chat_limit_reminders",
   "chat_message_revisions",
+  "chat_message_rewrites",
   "chat_messages",
   "chat_queue_holds",
   "chat_queued_messages",

@@ -247,6 +247,12 @@ describe("compare_documents", () => {
     });
   });
 
+  test("passes the text choice to the stored-version comparison", async () => {
+    const harness = createHarness();
+    await harness.download(versionsArgs({ include_text: true }));
+    expect(harness.comparedWith.at(0)?.body.includeText).toBe(true);
+  });
+
   test("returns the released created result for an authorized legacy version save", async () => {
     const harness = createHarness({
       response: asTestRaw<DocumentCompareResponse>({
@@ -679,7 +685,7 @@ describe("compare_documents uploads source", () => {
       data: {
         text: {
           status: "invalid_cursor",
-          hint: "Pass 0 as text_cursor to start again at the beginning of the file.",
+          hint: "Pass 0 as the text cursor to start again at the beginning of the file.",
         },
       },
     });

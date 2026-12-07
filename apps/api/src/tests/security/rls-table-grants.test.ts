@@ -183,6 +183,7 @@ const POST_BOOTSTRAP_APPEND_ONLY_TABLES = new Set([
   "account_audit_logs",
   "chat_thread_names",
   "chat_message_revisions",
+  "chat_message_rewrites",
   "document_review_finding_decisions",
   "legal_graph_edges",
   "legal_list_item_source_decisions",
@@ -326,6 +327,8 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   "case_law_calendar_seed_state",
   // Removal generations are owner/ingestion-only, beside shard staging counts.
   "case_law_isir_struck_off_proceedings",
+  "case_law_isir_attachment_raw",
+  "case_law_isir_attachment_raw_scans",
   "case_law_sitemap_country_generations",
   "case_law_replay_batches",
   "case_law_replay_blocked",

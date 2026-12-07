@@ -73,6 +73,7 @@
  */
 // parser-output-unchanged: Strike-off fencing suppresses withdrawn inputs while preserving the parse of still-published decisions.
 // parser-output-unchanged: The opt-in scope admits new events without changing decisions stored under the existing scopes.
+// parser-output-unchanged: The shared stored-action schema and part names preserve the existing ISIR envelope and parser output.
 import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
@@ -154,7 +155,6 @@ import { Temporal } from "@stll/time";
 import {
   CZ_ISIR_ACTION_SKIP,
   CZ_ISIR_DECISION_SCOPE,
-  CZ_ISIR_DOCUMENT_REFERENCE,
   CZ_ISIR_FEED_PAGE_SIZE,
   CZ_ISIR_FEED_START_ID,
   CZ_ISIR_FEED_URL,
@@ -181,6 +181,13 @@ import {
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 
+import {
+  DOCUMENT_ID,
+  isStoredAction,
+  paragraphsSchema,
+  RAW_PART,
+} from "./cz-isir-raw-action";
+
 const KEY = ADAPTER_KEYS.CZ_ISIR;
 const ORIGIN = "https://isir.justice.cz:8443";
 const MANIFEST = ADAPTER_MANIFESTS[KEY];
@@ -200,14 +207,6 @@ const DOCUMENT_HEADERS = { "User-Agent": INGESTION_USER_AGENT } as const;
 const PAGE_TIMEOUT_MS = 30 * 60_000;
 const MAX_SYNC_PAGES = 4;
 const MAX_CYCLE_MS = 60 * 60_000;
-
-/** The stored payload's parts. */
-const RAW_PART = {
-  /** The action, reduced to the fields `CzIsirAction` keeps. */
-  ACTION: "action",
-  /** The document's paragraphs, as read from its PDF. */
-  TEXT: "text",
-} as const;
 
 // ── Config and cursor ────────────────────────────────────
 
@@ -280,8 +279,6 @@ const parseCursor = (
 };
 
 // ── Reads ────────────────────────────────────────────────
-
-const DOCUMENT_ID = /^\d{1,12}$/u;
 
 const czIsirDocumentIdOrPanic = (documentId: string): string =>
   DOCUMENT_ID.test(documentId)
@@ -598,41 +595,8 @@ export const readCzIsirDocumentParagraphs = async (
 /** The action as the stored payload keeps it. */
 const actionRow = (action: CzIsirAction): string => JSON.stringify(action);
 
-const nullableText = v.nullable(v.string());
-
-/** The action as {@link actionRow} stores it, every field checked. */
-const storedActionSchema = v.object({
-  id: v.pipe(v.number(), v.integer()),
-  createdAt: nullableText,
-  publishedAt: nullableText,
-  documentId: v.nullable(v.pipe(v.string(), v.regex(DOCUMENT_ID))),
-  documentReference: v.picklist(Object.values(CZ_ISIR_DOCUMENT_REFERENCE)),
-  fileMark: v.string(),
-  courtCode: nullableText,
-  eventType: v.pipe(v.number(), v.integer()),
-  eventDescription: nullableText,
-  section: nullableText,
-  sectionNumber: v.nullable(v.pipe(v.number(), v.integer())),
-  note: v.object({
-    sideDocument: v.boolean(),
-    sideEvent: v.boolean(),
-    fileState: nullableText,
-    finalOn: nullableText,
-    cancelledAt: nullableText,
-    correctedPublicationOn: nullableText,
-    struckOffOn: nullableText,
-  }),
-});
-
-const isStoredAction = (value: unknown): value is CzIsirAction =>
-  v.is(storedActionSchema, value);
-
 const parsedJson = (text: string): unknown =>
   Result.try((): unknown => JSON.parse(text)).unwrapOr(null);
-
-const paragraphsSchema = v.array(
-  v.strictObject({ text: v.string(), bold: v.boolean() }),
-);
 
 /**
  * One decision from its action and its paragraphs: what a crawl

@@ -182,11 +182,13 @@
       "limitResumeContinue": "Continuer automatiquement une fois réinitialisée",
       "limitResumeScheduled": "Reprendra automatiquement à partir du {time}.",
       "notices": {
+        "agentNotice": "L’agent de code de votre ordinateur a signalé un problème et a poursuivi. Si la réponse vous semble anormale, vérifiez l’agent sur cet ordinateur ou renvoyez votre message.",
         "browserUnavailable": "Le navigateur n’a pas pu être lancé pour ce message : l’agent a donc travaillé sans lui.",
         "configWarning": "L’agent de code de votre ordinateur a signalé un problème dans ses propres réglages et a poursuivi. Si quelque chose vous semble anormal, vérifiez ses réglages sur cet ordinateur.",
         "recovered": "Le modèle a de nouveau répondu après une nouvelle tentative de l’agent de code de votre ordinateur.",
         "retrying": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative.",
-        "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number})."
+        "retryingAttempt": "Le modèle ne répond pas. L’agent de code de votre ordinateur fait une nouvelle tentative (tentative {attempt, number} sur {maxAttempts, number}).",
+        "skillsUnavailable": "Vos compétences n’ont pas pu être chargées pour ce message : l’agent a donc travaillé sans elles."
       },
       "output": {
         "arriving": "Toujours en cours de réception depuis l’ordinateur qui a exécuté cette étape",
@@ -376,7 +378,10 @@
       "notParticipant": "Cette personne n’a plus accès à cette conversation.",
       "notQueuedMessageSender": "Une autre personne a mis ce message en file d'attente : elle seule peut le modifier.",
       "notSharedWithMatter": "Cette conversation n’est plus partagée avec son dossier.",
+      "notTurnSender": "Quelqu'un d'autre a demandé cette réponse : seule cette personne peut la modifier ou en restaurer une version antérieure.",
       "ownerOnly": "Seule la personne à qui appartient cette conversation peut faire cela.",
+      "rewriteTooLong": "Cela remplacerait plus de 100 messages ultérieurs de cette conversation partagée. Repartez d'un message ultérieur ou continuez dans votre propre conversation.",
+      "rewriteWhileQueued": "Des messages d'une autre personne attendent dans la file de cette conversation. Réessayez une fois qu'ils ont reçu une réponse ou ont été retirés.",
       "scopeLocked": "Ce message ferait entrer des dossiers qu'une personne de cette conversation ne peut pas ouvrir. Demandez à la personne à qui elle appartient de la retirer de la conversation, ou poursuivez dans votre propre conversation.",
       "scopeLockedMatters": "Tout le monde dans cette conversation ne peut pas ouvrir {matters}. Demandez à la personne à qui elle appartient de retirer ceux qui ne le peuvent pas, ou poursuivez dans votre propre conversation.",
       "senderFull": "Vous avez déjà autant de messages en attente dans cette conversation qu'une personne peut en avoir. Attendez que certains soient envoyés.",

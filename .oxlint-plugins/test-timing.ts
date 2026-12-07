@@ -72,6 +72,21 @@
 //   Allowed: `waitForFileContent`, whose `parse` accepts only complete
 //     content (`() => true` states that existence is the whole
 //     announcement, as for an empty marker).
+//
+// no-unpinned-lock-wait
+//   The Postgres suites share one server and `pg_locks` lists every session
+//   on it, so "some lock is not granted" holds whenever any other suite
+//   waits, before the session the test started has reached its lock.
+//   Flagged: SQL text that reads `pg_locks` with an ungranted predicate
+//     (`NOT granted`, `NOT l.granted`, `granted = false`, `granted IS FALSE`,
+//     any case) and names no session, in a string, a template (tagged or
+//     not, substitutions left opaque) or a `+` chain of them:
+//       "SELECT count(*) > 0 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+//   Allowed: text that pins the waiting session (`pid = ...`, `pid IN
+//     (...)`) or names the holder (`... = ANY (pg_blocking_pids(...))`), as
+//     `countHeldLockWaiters` in apps/api/src/tests/helpers/held-lock-waiters.ts
+//     does on the holder's own session. SQL assembled from separate variables
+//     or array joins is outside this syntax boundary.
 // no-literal-wait-timeout
 //   Testing Library condition waits run under the suite's shared hang guard,
 //   so every per-call timeout is redundant. Playwright waits instead keep
@@ -119,6 +134,7 @@ const REAL_TIME_WAIT_RULE = "no-real-time-wait";
 const POLLING_LOOP_RULE = "no-polling-loop";
 const TIMEOUT_RULE = "no-unreasoned-timeout";
 const FILE_EXISTENCE_WAIT_RULE = "no-file-existence-wait";
+const LOCK_WAIT_RULE = "no-unpinned-lock-wait";
 const LITERAL_WAIT_TIMEOUT_RULE = "no-literal-wait-timeout";
 const LEDGER_PATH = "scripts/test-timing-ledger.json";
 
@@ -1573,6 +1589,52 @@ const inlineFixture = (
   return undefined;
 };
 
+// --- Lock waits ----------------------------------------------------------------
+
+const LOCKS_VIEW = /\bpg_locks\b/iu;
+const UNGRANTED_LOCK =
+  /\bnot\s*(?:\(\s*)?(?:"?\w+"?\.)?"?granted\b|\bgranted"?\s*(?:=\s*(?:false\b|'f')|<>\s*true\b|is\s+(?:not\s+true|false)\b)/iu;
+// A waiting session named by pid, or a holder named among its blockers. The
+// named side is a value: a template substitution (read as `?`), a `$n`
+// parameter, a number or `pg_backend_pid()`; a column such as a join's
+// `a.pid = l.pid` names no session.
+const SESSION_PIN =
+  /\bpid"?\s*(?:=\s*(?:\?|\$\d+|\d+\b|pg_backend_pid\s*\(\s*\))|in\s*\(\s*(?:\?|\$\d+|\d+\b)|=\s*any\s*\(\s*(?:\?|\$\d+))|(?:\?|\$\d+|\bpg_backend_pid\s*\(\s*\))\s*=\s*any\s*\(\s*(?:pg_catalog\.)?pg_blocking_pids\s*\(/iu;
+
+const isPlusChain = (node: unknown): node is AstNode =>
+  isAstNode(node) && node.type === "BinaryExpression" && node.operator === "+";
+
+// The text of a string, a template with its substitutions left opaque, or a
+// `+` chain of them; null for anything else.
+const sqlText = (node: unknown): string | null => {
+  if (isPlusChain(node)) {
+    return `${sqlText(node.left) ?? "?"}${sqlText(node.right) ?? "?"}`;
+  }
+  const literal = staticStringValue(node);
+  if (
+    literal !== null ||
+    !isAstNode(node) ||
+    node.type !== "TemplateLiteral" ||
+    !Array.isArray(node.quasis)
+  ) {
+    return literal;
+  }
+  return node.quasis
+    .map((quasi) => {
+      const value = isAstNode(quasi) ? quasi.value : undefined;
+      return typeof value === "object" &&
+        value !== null &&
+        "cooked" in value &&
+        typeof value.cooked === "string"
+        ? value.cooked
+        : "";
+    })
+    .join("?");
+};
+
+const isUnpinnedLockWait = (text: string): boolean =>
+  LOCKS_VIEW.test(text) && UNGRANTED_LOCK.test(text) && !SESSION_PIN.test(text);
+
 export default eslintCompatPlugin({
   meta: { name: "test-timing" },
   rules: {
@@ -1911,6 +1973,51 @@ export default eslintCompatPlugin({
               context.report({ node: call, messageId: "existence" });
             }
           },
+        };
+      },
+    },
+    [LOCK_WAIT_RULE]: {
+      meta: {
+        type: "problem",
+        schema: [],
+        messages: {
+          unpinned:
+            "This `pg_locks` read answers for every session on the server, " +
+            "so another suite's lock wait satisfies it. Count the sessions " +
+            "the holder blocks with `countHeldLockWaiters` from " +
+            "@/api/tests/helpers/held-lock-waiters on the holder's own " +
+            "session, or pin the waiting session's pid.",
+        },
+      },
+      createOnce(context) {
+        const check = (node: unknown) => {
+          if (
+            !isAstNode(node) ||
+            // A `+` chain is read whole, at its outermost operand.
+            isPlusChain(node.parent)
+          ) {
+            return;
+          }
+          const text = sqlText(node);
+          if (text === null || !isUnpinnedLockWait(text)) {
+            return;
+          }
+          // First-week rollout: only lines this change touched
+          // (scripts/guard-rollouts/no-unpinned-lock-wait.json).
+          const file = filenameForContext(context);
+          const first = context.sourceCode.getLocFromIndex(node.range[0]).line;
+          const last = context.sourceCode.getLocFromIndex(node.range[1]).line;
+          for (let line = first; line <= last; line++) {
+            if (guardEnforcesLine({ guard: LOCK_WAIT_RULE, file, line })) {
+              context.report({ node, messageId: "unpinned" });
+              return;
+            }
+          }
+        };
+        return {
+          Literal: check,
+          TemplateLiteral: check,
+          BinaryExpression: check,
         };
       },
     },

@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "بخصوص هذا المقطع من {citation}:\n\n«{quote}»\n\n",
-      "colorGreen": "أخضر",
-      "colorRed": "أحمر",
-      "colorSky": "أزرق",
-      "colorViolet": "بنفسجي",
-      "colorYellow": "أصفر",
       "commentPlaceholder": "اكتب تعليقًا…",
       "commentText": "نص التعليق",
       "commentedPassage": "المقطع المعلَّق عليه",
@@ -1419,6 +1414,8 @@
     "viewOnGithub": "العرض على GitHub"
   },
   "readerAnswers": {
+    "answerIn": "الإجابة باللغة",
+    "answerInLanguage": "لغة الإجابة: {language}",
     "answerLanguage": "لغة الإجابة",
     "budgetError": "نفدت الميزانية المخصصة للإجابات.",
     "documentLanguage": "لغة المستند ({language})",

@@ -330,13 +330,15 @@ export const withDeprecatedOutputAliases = (
   );
   // A call through the tool's earlier id input is also answered in the
   // shape that input had: the page's one record, under the earlier keys.
+  // Those keys are copies, so a key added to one for its earlier spelling
+  // stays out of the page they were read from.
   const legacy =
     singleRead === undefined
       ? {}
       : Object.fromEntries(
-          Object.entries(legacySingleReadKeys(singleRead, served)).filter(
-            ([key]) => !(key in served),
-          ),
+          Object.entries(
+            structuredClone(legacySingleReadKeys(singleRead, served)),
+          ).filter(([key]) => !(key in served)),
         );
   const structuredContent: Record<string, unknown> = { ...served, ...legacy };
   let changed = Object.keys(legacy).length > 0;

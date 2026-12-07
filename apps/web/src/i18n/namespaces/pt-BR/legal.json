@@ -1218,11 +1218,6 @@
   "legalReader": {
     "annotations": {
       "askPassagePrompt": "Sobre esta passagem de {citation}:\n\n“{quote}”\n\n",
-      "colorGreen": "Verde",
-      "colorRed": "Vermelho",
-      "colorSky": "Azul",
-      "colorViolet": "Violeta",
-      "colorYellow": "Amarelo",
       "commentPlaceholder": "Escreva um comentário…",
       "commentText": "Texto do comentário",
       "commentedPassage": "Passagem comentada",
@@ -1419,6 +1414,8 @@
     "viewOnGithub": "Ver no GitHub"
   },
   "readerAnswers": {
+    "answerIn": "Responder em",
+    "answerInLanguage": "Idioma da resposta: {language}",
     "answerLanguage": "Idioma da resposta",
     "budgetError": "O orçamento para respostas foi esgotado.",
     "documentLanguage": "Idioma do documento ({language})",
