@@ -101,6 +101,38 @@ pub(crate) fn updater_builder<R: tauri::Runtime>(
   builder.configure_client(with_desktop_proxy)
 }
 
+/// Whether a `101` answer completes this handshake (RFC 6455, 4.1): it
+/// upgrades the connection to `websocket`, proves it read the key with the
+/// exact accept value, and selects no subprotocol or extension, since the
+/// handshake asks for none.
+fn accepts_handshake(headers: &reqwest::header::HeaderMap, accept: &str) -> bool {
+  use reqwest::header::{
+    CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_EXTENSIONS, SEC_WEBSOCKET_PROTOCOL,
+    UPGRADE,
+  };
+  let text = |name| {
+    headers
+      .get_all(name)
+      .iter()
+      .filter_map(|value| value.to_str().ok())
+      .collect::<Vec<_>>()
+  };
+  let upgrades = text(UPGRADE)
+    .iter()
+    .any(|value| value.trim().eq_ignore_ascii_case("websocket"));
+  let connection_upgrades = text(CONNECTION)
+    .iter()
+    .flat_map(|value| value.split(','))
+    .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
+  let accepted =
+    matches!(text(SEC_WEBSOCKET_ACCEPT).as_slice(), [value] if *value == accept);
+  upgrades
+    && connection_upgrades
+    && accepted
+    && !headers.contains_key(SEC_WEBSOCKET_PROTOCOL)
+    && !headers.contains_key(SEC_WEBSOCKET_EXTENSIONS)
+}
+
 /// Why a WebSocket handshake did not open a socket.
 #[derive(Debug)]
 pub(crate) enum UpgradeError {
@@ -168,8 +200,7 @@ impl DesktopHttpClient {
     headers: reqwest::header::HeaderMap,
   ) -> Result<reqwest::Upgraded, UpgradeError> {
     use reqwest::header::{
-      CONNECTION, HeaderValue, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_KEY,
-      SEC_WEBSOCKET_VERSION, UPGRADE,
+      CONNECTION, HeaderValue, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_VERSION, UPGRADE,
     };
     use tokio_tungstenite::tungstenite::handshake::{
       client::generate_key, derive_accept_key,
@@ -190,15 +221,7 @@ impl DesktopHttpClient {
     if status != reqwest::StatusCode::SWITCHING_PROTOCOLS {
       return Err(UpgradeError::Refused(status));
     }
-    let header_is = |name, expected: &str| {
-      response
-        .headers()
-        .get(name)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.eq_ignore_ascii_case(expected))
-    };
-    let accept = derive_accept_key(key.as_bytes());
-    if !header_is(UPGRADE, "websocket") || !header_is(SEC_WEBSOCKET_ACCEPT, &accept) {
+    if !accepts_handshake(response.headers(), &derive_accept_key(key.as_bytes())) {
       return Err(UpgradeError::Unaccepted);
     }
     response.upgrade().await.map_err(UpgradeError::Request)
@@ -301,6 +324,18 @@ enum Route {
   /// The system could not say, such as when its auto-config script failed
   /// or ran out of time.
   Undetermined,
+  /// The system lists only proxies the desktop cannot connect through and
+  /// no direct connection: requests fail rather than go around the list.
+  Blocked,
+}
+
+/// A proxy address no connection can be opened to. A destination routed
+/// `Blocked` is sent there, since reqwest can only pick a proxy or a direct
+/// connection, so its requests fail at once.
+const REFUSING_PROXY: &str = "http://127.0.0.1:0";
+
+fn refusing_proxy() -> Option<reqwest::Url> {
+  reqwest::Url::parse(REFUSING_PROXY).ok()
 }
 
 type ProxyResolver = Box<dyn Fn(&reqwest::Url) -> Route + Send + Sync>;
@@ -380,6 +415,7 @@ impl ProxyRoutes {
       match resolved {
         Route::Known(proxy) => proxy,
         Route::Undetermined => None,
+        Route::Blocked => refusing_proxy(),
       }
     })
   }
@@ -395,6 +431,9 @@ impl ProxyRoutes {
     match route? {
       (resolved_at, Route::Known(proxy)) if resolved_at.elapsed() < self.ttl => {
         Some(proxy.clone())
+      }
+      (resolved_at, Route::Blocked) if resolved_at.elapsed() < self.ttl => {
+        Some(refusing_proxy())
       }
       (resolved_at, Route::Undetermined) if *resolved_at >= asked_at => Some(None),
       _ => None,
@@ -449,7 +488,8 @@ enum Listed {
 /// A proxy that is not the last such entry is taken only when it accepts a
 /// connection, so an unreachable one gives way to the next; the last is
 /// taken as it is, so a list that never names a direct connection is never
-/// left for one. A list of only unsupported proxies is undetermined.
+/// left for one. A list of only unsupported proxies is blocked: it names no
+/// route the desktop can take, and no direct connection either.
 fn choose_route(listed: &[Listed], reachability: &Reachability) -> Route {
   let mut usable = listed
     .iter()
@@ -475,7 +515,10 @@ fn choose_route(listed: &[Listed], reachability: &Reachability) -> Route {
       Listed::Unsupported(_) => {}
     }
   }
-  Route::Undetermined
+  tracing::warn!(
+    "the system lists no proxy the desktop can connect through and no direct connection; requests to this destination fail until the proxy settings name a supported proxy or DIRECT"
+  );
+  Route::Blocked
 }
 
 /// Whether listed proxies accept connections, remembering for `ttl` the
@@ -526,18 +569,47 @@ impl Reachability {
   }
 }
 
-/// Whether `proxy` accepts a TCP connection within `PROXY_PROBE_TIMEOUT`.
+/// Whether `proxy` accepts a TCP connection within `PROXY_PROBE_TIMEOUT`,
+/// one budget for looking up its name and trying each of its addresses.
 fn accepts_connections(proxy: &reqwest::Url) -> bool {
   use std::net::ToSocketAddrs;
+  let deadline = Instant::now() + PROXY_PROBE_TIMEOUT;
   let (Some(host), Some(port)) = (proxy.host_str(), proxy.port_or_known_default())
   else {
     return false;
   };
-  let host = host.trim_start_matches('[').trim_end_matches(']');
-  (host, port).to_socket_addrs().is_ok_and(|mut addresses| {
-    addresses.any(|address| {
-      std::net::TcpStream::connect_timeout(&address, PROXY_PROBE_TIMEOUT).is_ok()
-    })
+  let host = host
+    .trim_start_matches('[')
+    .trim_end_matches(']')
+    .to_owned();
+  // The name lookup has no timeout of its own; a lookup that outlives the
+  // budget finishes on its own thread, unheard.
+  let (found, lookup) = std::sync::mpsc::channel();
+  std::thread::spawn(move || {
+    let addresses = (host.as_str(), port)
+      .to_socket_addrs()
+      .map(Iterator::collect::<Vec<_>>);
+    let _unheard = found.send(addresses);
+  });
+  let Ok(Ok(addresses)) = lookup.recv_timeout(PROXY_PROBE_TIMEOUT) else {
+    return false;
+  };
+  let time_left = || deadline.saturating_duration_since(Instant::now());
+  connects_before(&addresses, time_left, |address, timeout| {
+    std::net::TcpStream::connect_timeout(address, timeout).is_ok()
+  })
+}
+
+/// Whether one of `addresses` accepts a connection while the budget lasts:
+/// each attempt gets only the time left, and none starts once it is spent.
+fn connects_before(
+  addresses: &[std::net::SocketAddr],
+  time_left: impl Fn() -> Duration,
+  mut connect: impl FnMut(&std::net::SocketAddr, Duration) -> bool,
+) -> bool {
+  addresses.iter().any(|address| {
+    let left = time_left();
+    !left.is_zero() && connect(address, left)
   })
 }
 
@@ -1002,7 +1074,7 @@ mod tests {
     );
     assert_eq!(
       choose_route(&[Listed::Unsupported("FTP".to_owned())], &reachability),
-      Route::Undetermined
+      Route::Blocked
     );
     assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 0);
   }
@@ -1189,5 +1261,177 @@ mod tests {
     assert_eq!(response.text().await.unwrap(), url);
     assert_eq!(lookups.load(std::sync::atomic::Ordering::SeqCst), 1);
     server.abort();
+  }
+
+  fn handshake_answer(lines: &[(&'static str, &str)]) -> reqwest::header::HeaderMap {
+    lines
+      .iter()
+      .map(|(name, value)| {
+        (
+          reqwest::header::HeaderName::from_static(name),
+          reqwest::header::HeaderValue::from_str(value).unwrap(),
+        )
+      })
+      .collect()
+  }
+
+  #[test]
+  fn a_handshake_answer_must_complete_the_upgrade_exactly() {
+    let accept = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
+    let complete = [
+      ("upgrade", "WebSocket"),
+      ("connection", "keep-alive, Upgrade"),
+      ("sec-websocket-accept", accept),
+    ];
+    assert!(accepts_handshake(&handshake_answer(&complete), accept));
+    let mut flipped_case = complete;
+    flipped_case[2] = ("sec-websocket-accept", "S3PPLMBITXAQ9KYGZZHZRBK+XOO=");
+    let without_connection = [complete[0], complete[2]];
+    let with_protocol = [
+      complete[0],
+      complete[1],
+      complete[2],
+      ("sec-websocket-protocol", "chat"),
+    ];
+    let with_extension = [
+      complete[0],
+      complete[1],
+      complete[2],
+      ("sec-websocket-extensions", "permessage-deflate"),
+    ];
+    let without_upgrade = [complete[1], complete[2]];
+    for (case, answer) in [
+      ("accept in another case", &flipped_case[..]),
+      ("no Connection: Upgrade", &without_connection[..]),
+      ("an unrequested subprotocol", &with_protocol[..]),
+      ("an unrequested extension", &with_extension[..]),
+      ("no Upgrade: websocket", &without_upgrade[..]),
+    ] {
+      assert!(
+        !accepts_handshake(&handshake_answer(answer), accept),
+        "{case}"
+      );
+    }
+  }
+
+  #[tokio::test]
+  async fn an_upgrade_without_connection_upgrade_is_not_accepted() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url =
+      reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap()))
+        .unwrap();
+    let server = tokio::spawn(async move {
+      let (mut stream, _) = listener.accept().await.unwrap();
+      let mut head = Vec::new();
+      while !head.ends_with(b"\r\n\r\n") {
+        head.push(stream.read_u8().await.unwrap());
+      }
+      let head = String::from_utf8(head).unwrap();
+      let key = head
+        .lines()
+        .find_map(|line| {
+          let (name, value) = line.split_once(':')?;
+          name
+            .eq_ignore_ascii_case("sec-websocket-key")
+            .then(|| value.trim().to_owned())
+        })
+        .unwrap();
+      let accept =
+        tokio_tungstenite::tungstenite::handshake::derive_accept_key(key.as_bytes());
+      // Everything but `Connection: Upgrade`.
+      let answer = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nsec-websocket-accept: {accept}\r\n\r\n"
+      );
+      stream.write_all(answer.as_bytes()).await.unwrap();
+      stream
+    });
+    let client =
+      DesktopHttpClient::new_for_upgrades_with_routes(&direct_routes()).unwrap();
+    let answered = client
+      .upgrade_to_websocket(url, reqwest::header::HeaderMap::new())
+      .await;
+    assert!(
+      matches!(answered, Err(UpgradeError::Unaccepted)),
+      "{answered:?}"
+    );
+    drop(server.await.unwrap());
+  }
+
+  #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+  async fn a_destination_with_no_usable_listed_route_is_not_reached_directly() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = listener.local_addr().unwrap();
+    let router = Router::new().fallback(|| async { "reached" });
+    let server = tokio::spawn(async move {
+      axum::serve(listener, router).await.unwrap();
+    });
+    let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reachability = counting_reachability(&probes);
+    let routes = Arc::new(ProxyRoutes::new(
+      Box::new(move |_| {
+        choose_route(&[Listed::Unsupported("FTP".to_owned())], &reachability)
+      }),
+      Duration::from_secs(60),
+    ));
+    // A name that resolves to the origin, so a direct connection would
+    // reach it.
+    let builder = DesktopHttpClient::builder(
+      HttpClientOptions {
+        timeout: Some(Duration::from_secs(10)),
+        redirect: reqwest::redirect::Policy::none(),
+      },
+      true,
+    )
+    .resolve("blocked.test", origin);
+    let client = DesktopHttpClient(
+      with_proxy_decision(builder, false, &routes)
+        .build()
+        .unwrap(),
+    );
+    let url = format!("http://blocked.test:{}/", origin.port());
+    let failed = client.get(&url).send().await;
+    assert!(
+      failed.as_ref().is_err_and(reqwest::Error::is_connect),
+      "{failed:?}"
+    );
+    server.abort();
+  }
+
+  #[test]
+  fn a_proxy_probe_spends_one_budget_across_its_addresses() {
+    use std::cell::Cell;
+    let addresses: Vec<std::net::SocketAddr> = vec![
+      "192.0.2.1:3128".parse().unwrap(),
+      "192.0.2.2:3128".parse().unwrap(),
+    ];
+    // Neither address answers; each attempt spends all the time it is given.
+    let left = Cell::new(PROXY_PROBE_TIMEOUT);
+    let mut attempts = Vec::new();
+    let accepted = connects_before(
+      &addresses,
+      || left.get(),
+      |address, timeout| {
+        attempts.push((*address, timeout));
+        left.set(left.get().saturating_sub(timeout));
+        false
+      },
+    );
+    assert!(!accepted);
+    assert_eq!(attempts, [(addresses[0], PROXY_PROBE_TIMEOUT)]);
+    // An address that answers within what is left is taken, and is given
+    // only what is left.
+    let left = Cell::new(PROXY_PROBE_TIMEOUT);
+    let mut given = Vec::new();
+    assert!(connects_before(
+      &addresses,
+      || left.get(),
+      |_, timeout| {
+        given.push(timeout);
+        left.set(left.get().saturating_sub(timeout / 2));
+        given.len() == 2
+      }
+    ));
+    assert_eq!(given, [PROXY_PROBE_TIMEOUT, PROXY_PROBE_TIMEOUT / 2]);
   }
 }

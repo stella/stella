@@ -129,10 +129,23 @@ enum Entry {
   Malformed,
 }
 
-/// Where automatic proxy discovery looks, and when it last found nothing.
+/// Where automatic proxy discovery looks, when it last found nothing, and
+/// the lock and budget its script run takes.
 struct Discovery<'a> {
   script_url: &'a str,
   failed_at: &'a Mutex<Option<Instant>>,
+  runs: &'a Mutex<()>,
+  timeout: Duration,
+}
+
+/// Why a script at a URL gave no answer.
+#[derive(Debug, PartialEq, Eq)]
+enum ScriptRunFailure {
+  /// The script ahead of this one held the lock for this run's whole
+  /// budget: nothing was fetched, so nothing is known about the script.
+  Busy,
+  /// The script was fetched and run, or tried, without an answer.
+  Failed,
 }
 
 impl Discovery<'_> {
@@ -170,6 +183,8 @@ pub(crate) fn proxy_for(url: &url::Url) -> SystemRoute {
     &Discovery {
       script_url: DISCOVERY_SCRIPT_URL,
       failed_at: &DISCOVERY_FAILED_AT,
+      runs: &AUTO_CONFIG_RUNS,
+      timeout: AUTO_CONFIG_TIMEOUT,
     },
   )
 }
@@ -185,9 +200,16 @@ fn route_for(
   if discovery_enabled(settings) && !discovery.recently_failed() {
     let script_url =
       CFURL::from_string(None, &CFString::from_str(discovery.script_url), None);
-    match script_url.and_then(|script_url| run_script_url(&script_url, target)) {
-      Some(proxies) => return route_of(&proxies, target, false),
-      None => discovery.failed(),
+    let answer = script_url
+      .ok_or(ScriptRunFailure::Failed)
+      .and_then(|script_url| {
+        run_script_url(&script_url, target, discovery.runs, discovery.timeout)
+      });
+    match answer {
+      Ok(proxies) => return route_of(&proxies, target, false),
+      // Discovery never ran: the next lookup tries it again.
+      Err(ScriptRunFailure::Busy) => {}
+      Err(ScriptRunFailure::Failed) => discovery.failed(),
     }
   }
   // SAFETY: Both arguments are live CoreFoundation objects; the returned
@@ -232,7 +254,7 @@ fn route_of(proxies: &CFArray, target: &CFURL, run_scripts: bool) -> SystemRoute
         continue;
       }
       Entry::ScriptUrl(script_url) if run_scripts => {
-        run_script_url(&script_url, target)
+        run_script_url(&script_url, target, &AUTO_CONFIG_RUNS, AUTO_CONFIG_TIMEOUT).ok()
       }
       Entry::Script(script) if run_scripts => run_script(&script, target),
       // A script's answer names no further script; nothing to take.
@@ -349,17 +371,22 @@ unsafe extern "C" fn script_finished(
 /// Downloads and runs the auto-config script at `script_url` for `target`, on
 /// this thread's run loop in a mode of its own, for at most
 /// `AUTO_CONFIG_TIMEOUT` including the wait for a script another lookup runs.
-fn run_script_url(script_url: &CFURL, target: &CFURL) -> Option<CFRetained<CFArray>> {
-  let deadline = Instant::now() + AUTO_CONFIG_TIMEOUT;
+fn run_script_url(
+  script_url: &CFURL,
+  target: &CFURL,
+  runs: &Mutex<()>,
+  timeout: Duration,
+) -> Result<CFRetained<CFArray>, ScriptRunFailure> {
+  let deadline = Instant::now() + timeout;
   // One script runs at a time; waiting for the one ahead spends this
   // lookup's own budget, so queued lookups never stack their timeouts.
   let running = loop {
-    match AUTO_CONFIG_RUNS.try_lock() {
+    match runs.try_lock() {
       Ok(running) => break running,
       Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
       Err(TryLockError::WouldBlock) => {
         if Instant::now() >= deadline {
-          return None;
+          return Err(ScriptRunFailure::Busy);
         }
         std::thread::sleep(AUTO_CONFIG_LOCK_POLL);
       }
@@ -385,10 +412,11 @@ fn run_script_url(script_url: &CFURL, target: &CFURL) -> Option<CFRetained<CFArr
       script_finished,
       &raw mut context,
     )
-  }?;
+  }
+  .ok_or(ScriptRunFailure::Failed)?;
   // SAFETY: The source follows the Create rule; this takes that reference.
   let source = unsafe { CFRetained::from_raw(source) };
-  let run_loop = CFRunLoop::current()?;
+  let run_loop = CFRunLoop::current().ok_or(ScriptRunFailure::Failed)?;
   let mode = CFString::from_static_str(AUTO_CONFIG_RUN_LOOP_MODE);
   run_loop.add_source(Some(&*source), Some(&*mode));
   let outcome = loop {
@@ -408,7 +436,7 @@ fn run_script_url(script_url: &CFURL, target: &CFURL) -> Option<CFRetained<CFArr
   run_loop.remove_source(Some(&*source), Some(&*mode));
   source.invalidate();
   drop(running);
-  outcome
+  outcome.ok_or(ScriptRunFailure::Failed)
 }
 
 #[cfg(test)]
@@ -509,10 +537,15 @@ mod tests {
   }
 
   /// Discovery that the settings under test never turn on.
-  fn no_discovery(failed_at: &Mutex<Option<Instant>>) -> Discovery<'_> {
+  fn no_discovery<'a>(
+    failed_at: &'a Mutex<Option<Instant>>,
+    runs: &'a Mutex<()>,
+  ) -> Discovery<'a> {
     Discovery {
       script_url: "http://127.0.0.1:9/wpad.dat",
       failed_at,
+      runs,
+      timeout: AUTO_CONFIG_TIMEOUT,
     }
   }
 
@@ -533,12 +566,13 @@ mod tests {
   #[test]
   fn settings_that_name_a_script_route_through_its_answer_alone() {
     let never_failed = Mutex::new(None);
+    let runs = Mutex::new(());
     let settings = settings_with_script(FIXTURE_SCRIPT);
     assert_eq!(
       route_for(
         &url("https://api.stll.app/"),
         settings.as_ref(),
-        &no_discovery(&never_failed)
+        &no_discovery(&never_failed, &runs)
       ),
       SystemRoute::Listed(fixture_hops())
     );
@@ -551,7 +585,7 @@ mod tests {
       route_for(
         &url("https://api.stll.app/"),
         proxies_only.as_ref(),
-        &no_discovery(&never_failed)
+        &no_discovery(&never_failed, &runs)
       ),
       SystemRoute::Listed(vec![Hop::Proxy(Proxy {
         protocol: ProxyProtocol::Http,
@@ -572,9 +606,12 @@ mod tests {
   fn discovery_takes_the_script_the_network_offers() {
     let (script_url, requests) = script_server("200 OK", FIXTURE_SCRIPT);
     let failed_at = Mutex::new(None);
+    let runs = Mutex::new(());
     let discovery = Discovery {
       script_url: &script_url,
       failed_at: &failed_at,
+      runs: &runs,
+      timeout: AUTO_CONFIG_TIMEOUT,
     };
     let manual = settings(&[
       ("ProxyAutoDiscoveryEnable", Value::Number(1)),
@@ -612,9 +649,12 @@ mod tests {
   fn discovery_that_finds_no_script_falls_back_and_waits_before_looking_again() {
     let (script_url, requests) = script_server("404 Not Found", "");
     let failed_at = Mutex::new(None);
+    let runs = Mutex::new(());
     let discovery = Discovery {
       script_url: &script_url,
       failed_at: &failed_at,
+      runs: &runs,
+      timeout: AUTO_CONFIG_TIMEOUT,
     };
     let settings = settings(&[
       ("ProxyAutoDiscoveryEnable", Value::Number(1)),
@@ -642,5 +682,50 @@ mod tests {
       manual
     );
     assert_eq!(requests.load(Ordering::SeqCst), looked);
+  }
+
+  #[test]
+  fn discovery_that_never_ran_is_tried_again() {
+    let (script_url, requests) = script_server("200 OK", FIXTURE_SCRIPT);
+    let failed_at = Mutex::new(None);
+    // Another script holds the lock for this run's whole budget.
+    let runs = Mutex::new(());
+    let held = runs.lock().unwrap();
+    let busy = Discovery {
+      script_url: &script_url,
+      failed_at: &failed_at,
+      runs: &runs,
+      timeout: Duration::ZERO,
+    };
+    let settings = settings(&[
+      ("ProxyAutoDiscoveryEnable", Value::Number(1)),
+      ("HTTPSEnable", Value::Number(1)),
+      ("HTTPSProxy", Value::Text("manual.test")),
+      ("HTTPSPort", Value::Number(3128)),
+    ]);
+    let target = url("https://api.stll.app/");
+    // The lookup falls back to the rest of the settings ...
+    assert_eq!(
+      route_for(&target, settings.as_ref(), &busy),
+      SystemRoute::Listed(vec![Hop::Proxy(Proxy {
+        protocol: ProxyProtocol::Http,
+        host: "manual.test".to_owned(),
+        port: 3128,
+      })])
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), 0);
+    // ... without marking discovery as failed, so the next one runs it.
+    assert!(failed_at.lock().unwrap().is_none());
+    drop(held);
+    let free = Discovery {
+      script_url: &script_url,
+      failed_at: &failed_at,
+      runs: &runs,
+      timeout: AUTO_CONFIG_TIMEOUT,
+    };
+    assert_eq!(
+      route_for(&target, settings.as_ref(), &free),
+      SystemRoute::Listed(fixture_hops())
+    );
   }
 }

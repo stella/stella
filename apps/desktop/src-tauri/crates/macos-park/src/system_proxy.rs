@@ -10,6 +10,15 @@
 //! [`UnsupportedProxy`] so the caller can say so; proxy credentials the system
 //! stores are not read, so a proxy that asks for them refuses the connection.
 
+use std::{
+  collections::HashMap,
+  sync::{
+    Mutex, PoisonError,
+    atomic::{AtomicUsize, Ordering},
+    mpsc,
+  },
+};
+
 /// The protocol the desktop speaks to a proxy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProxyProtocol {
@@ -113,6 +122,65 @@ impl SystemRoute {
   /// One proxy, or a direct connection.
   pub(crate) fn of_proxy(proxy: Option<Proxy>) -> Self {
     proxy.map_or(Self::Direct, |proxy| Self::Listed(vec![Hop::Proxy(proxy)]))
+  }
+}
+
+/// The route an auto-config answer gives. `None` for an answer without
+/// entries, which WinHTTP can report as a success though the script named
+/// nothing to connect through: the lookup failed, and the settings after
+/// the script answer instead of a direct connection.
+pub(crate) fn auto_config_route(hops: Vec<Hop>) -> Option<SystemRoute> {
+  (!hops.is_empty()).then(|| SystemRoute::of_hops(hops))
+}
+
+/// Lookups waiting for an answer another thread delivers, by the context
+/// number each one passed. The answering side reads its answer only while
+/// the lookup still waits, holding the lock the waiting side takes to give
+/// up; so once `give_up` returns, no answer is being read from that
+/// lookup's handle and it can be closed.
+pub(crate) struct PendingLookups<T> {
+  waiting: Mutex<Option<HashMap<usize, mpsc::SyncSender<T>>>>,
+  next: AtomicUsize,
+}
+
+impl<T> PendingLookups<T> {
+  pub(crate) const fn new() -> Self {
+    Self {
+      waiting: Mutex::new(None),
+      next: AtomicUsize::new(1),
+    }
+  }
+
+  fn waiting<R>(
+    &self,
+    change: impl FnOnce(&mut HashMap<usize, mpsc::SyncSender<T>>) -> R,
+  ) -> R {
+    let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+    change(waiting.get_or_insert_with(HashMap::new))
+  }
+
+  /// Registers a lookup; its answer arrives on the receiver.
+  pub(crate) fn start(&self) -> (usize, mpsc::Receiver<T>) {
+    let context = self.next.fetch_add(1, Ordering::Relaxed);
+    let (answer, answered) = mpsc::sync_channel(1);
+    self.waiting(|waiting| waiting.insert(context, answer));
+    (context, answered)
+  }
+
+  /// The lookup no longer waits; an answer being read finishes first.
+  pub(crate) fn give_up(&self, context: usize) {
+    self.waiting(|waiting| waiting.remove(&context));
+  }
+
+  /// Reads and delivers the answer for `context` if that lookup still
+  /// waits; `read` is not called for a lookup that gave up.
+  pub(crate) fn answer(&self, context: usize, read: impl FnOnce() -> T) {
+    self.waiting(|waiting| {
+      if let Some(answer) = waiting.remove(&context) {
+        // The receiver lives until `give_up`, which waits for this lock.
+        let _undelivered = answer.try_send(read());
+      }
+    });
   }
 }
 
@@ -262,8 +330,9 @@ pub(crate) enum WinHttpScheme {
   Other(i32),
 }
 
-/// One entry of a WinHTTP auto-proxy answer as the desktop takes it; `None`
-/// for an entry that names neither a direct connection nor a server.
+/// One entry of a WinHTTP auto-proxy answer as the desktop takes it. An
+/// entry that is not a proxy is a direct connection (a `DIRECT` entry, or a
+/// bypass-list match); `None` for a proxy entry without a usable server.
 pub(crate) fn winhttp_hop(
   proxy: bool,
   bypass: bool,
@@ -271,11 +340,8 @@ pub(crate) fn winhttp_hop(
   host: &str,
   port: u16,
 ) -> Option<Hop> {
-  if bypass {
+  if bypass || !proxy {
     return Some(Hop::Direct);
-  }
-  if !proxy {
-    return None;
   }
   let protocol = match scheme {
     WinHttpScheme::Http => ProxyProtocol::Http,
@@ -475,7 +541,11 @@ mod tests {
         "WinHTTP scheme 9".to_owned()
       )))
     );
-    assert_eq!(entry(false, false, WinHttpScheme::Http, "none.test"), None);
+    // An entry that is not a proxy is the script's DIRECT.
+    assert_eq!(
+      entry(false, false, WinHttpScheme::Http, ""),
+      Some(Hop::Direct)
+    );
     assert_eq!(entry(true, false, WinHttpScheme::Http, ""), None);
     assert_eq!(
       winhttp_hop(true, false, WinHttpScheme::Http, "zero.test", 0),
@@ -500,6 +570,67 @@ mod tests {
       SystemRoute::of_proxy(http("first.test", 8080)),
       SystemRoute::Listed(vec![first])
     );
+  }
+
+  #[test]
+  fn an_auto_config_answer_without_entries_is_a_failed_lookup() {
+    let first = Hop::Proxy(http("first.test", 8080).unwrap());
+    assert_eq!(auto_config_route(Vec::new()), None);
+    assert_eq!(
+      auto_config_route(vec![Hop::Direct]),
+      Some(SystemRoute::Direct)
+    );
+    assert_eq!(
+      auto_config_route(vec![first.clone(), Hop::Direct]),
+      Some(SystemRoute::Listed(vec![first, Hop::Direct]))
+    );
+  }
+
+  #[test]
+  fn an_answer_for_a_lookup_that_gave_up_is_never_read() {
+    let lookups = PendingLookups::<u32>::new();
+    let (context, answered) = lookups.start();
+    lookups.give_up(context);
+    lookups.answer(context, || panic!("read after the lookup gave up"));
+    assert!(answered.try_recv().is_err());
+    // A lookup that still waits gets its answer.
+    let (context, answered) = lookups.start();
+    lookups.answer(context, || 7);
+    assert_eq!(answered.try_recv(), Ok(7));
+  }
+
+  #[test]
+  fn giving_up_waits_for_an_answer_being_read() {
+    let lookups = std::sync::Arc::new(PendingLookups::<u32>::new());
+    let (context, answered) = lookups.start();
+    let (reading, read_started) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let (order, events) = mpsc::channel();
+    let answering = {
+      let lookups = std::sync::Arc::clone(&lookups);
+      let order = order.clone();
+      std::thread::spawn(move || {
+        lookups.answer(context, || {
+          reading.send(()).unwrap();
+          released.recv().unwrap();
+          order.send("read").unwrap();
+          7
+        });
+      })
+    };
+    read_started.recv().unwrap();
+    let giving_up = {
+      let lookups = std::sync::Arc::clone(&lookups);
+      std::thread::spawn(move || {
+        lookups.give_up(context);
+        order.send("gave up").unwrap();
+      })
+    };
+    release.send(()).unwrap();
+    answering.join().unwrap();
+    giving_up.join().unwrap();
+    assert_eq!(events.iter().collect::<Vec<_>>(), ["read", "gave up"]);
+    assert_eq!(answered.try_recv(), Ok(7));
   }
 
   #[test]

@@ -7,13 +7,8 @@
 //! the manual and machine proxies.
 
 use std::{
-  collections::HashMap,
   ffi::c_void,
-  sync::{
-    Mutex, PoisonError,
-    atomic::{AtomicUsize, Ordering},
-    mpsc,
-  },
+  sync::{Mutex, PoisonError},
   time::{Duration, Instant},
 };
 
@@ -42,8 +37,8 @@ use windows_sys::{
 };
 
 use crate::system_proxy::{
-  Hop, Proxy, SystemRoute, TargetScheme, WinHttpScheme, bypassed, proxy_from_list,
-  winhttp_hop,
+  Hop, PendingLookups, Proxy, SystemRoute, TargetScheme, WinHttpScheme,
+  auto_config_route, bypassed, proxy_from_list, winhttp_hop,
 };
 
 /// Each step of fetching an auto-config script (name lookup, connect, send,
@@ -60,11 +55,9 @@ const AUTO_DETECT_RETRY: Duration = Duration::from_secs(60);
 
 static AUTO_DETECT_FAILED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// Lookups waiting for WinHTTP's answer, by the context number each passed;
-/// a lookup that gave up is gone, so a late answer reaches nobody.
-static WAITING_LOOKUPS: Mutex<Option<HashMap<usize, mpsc::SyncSender<LookupOutcome>>>> =
-  Mutex::new(None);
-static NEXT_LOOKUP: AtomicUsize = AtomicUsize::new(1);
+/// Lookups waiting for WinHTTP's answer; a lookup that gave up is gone, so
+/// a late answer is neither read nor delivered.
+static LOOKUPS: PendingLookups<LookupOutcome> = PendingLookups::new();
 
 /// How a lookup ended: the script's entries, or a WinHTTP error code.
 type LookupOutcome = Result<Vec<Hop>, u32>;
@@ -79,8 +72,8 @@ struct UserSettings {
 
 /// What WinHTTP's auto-proxy lookup answered for one URL.
 enum AutoProxy {
-  /// The script's entries, in its order.
-  Listed(Vec<Hop>),
+  /// The route the script's entries give, in its order.
+  Listed(SystemRoute),
   /// Nothing to run, or detection found no script on the network.
   NoAnswer,
   /// A script to run that could not be fetched or run.
@@ -97,7 +90,7 @@ pub(crate) fn proxy_for(url: &url::Url, host: &str) -> SystemRoute {
   let mut script_failed = false;
   if let Some(user) = user_settings() {
     match auto_proxy(url.as_str(), &user) {
-      AutoProxy::Listed(hops) => return SystemRoute::of_hops(hops),
+      AutoProxy::Listed(route) => return route,
       AutoProxy::NoAnswer => {}
       AutoProxy::Failed => script_failed = true,
     }
@@ -190,7 +183,10 @@ fn auto_proxy(url: &str, user: &UserSettings) -> AutoProxy {
   for auto_logon in [0, 1] {
     options.fAutoLogonIfChallenged = auto_logon;
     let error = match lookup(&session, &url, &options) {
-      Ok(hops) => return AutoProxy::Listed(hops),
+      Ok(hops) => match auto_config_route(hops) {
+        Some(route) => return AutoProxy::Listed(route),
+        None => return AutoProxy::Failed,
+      },
       Err(error) => error,
     };
     // Detection alone that finds no script is an answer: there is none.
@@ -238,9 +234,7 @@ fn lookup(
     // SAFETY: Reads this thread's last error, set by the failed call above.
     return Err(unsafe { GetLastError() });
   }
-  let context = NEXT_LOOKUP.fetch_add(1, Ordering::Relaxed);
-  let (finished, outcome) = mpsc::sync_channel(1);
-  waiting_lookups(|waiting| waiting.insert(context, finished));
+  let (context, outcome) = LOOKUPS.start();
   // SAFETY: The resolver is open, `url` is a null-terminated UTF-16 string
   // and `options` a live structure whose script URL outlives the call.
   let started =
@@ -252,25 +246,17 @@ fn lookup(
   } else {
     Err(started)
   };
-  waiting_lookups(|waiting| waiting.remove(&context));
-  // Closing the resolver cancels a lookup that is still running; its late
-  // answer finds nobody waiting.
+  // Once given up, no answer is being read from the resolver, so closing it
+  // cancels a lookup that is still running without pulling it from under a
+  // read.
+  LOOKUPS.give_up(context);
   drop(resolver);
   outcome
 }
 
-fn waiting_lookups<T>(
-  change: impl FnOnce(&mut HashMap<usize, mpsc::SyncSender<LookupOutcome>>) -> T,
-) -> T {
-  let mut waiting = WAITING_LOOKUPS
-    .lock()
-    .unwrap_or_else(PoisonError::into_inner);
-  change(waiting.get_or_insert_with(HashMap::new))
-}
-
 /// WinHTTP's notice that a lookup finished or failed. A finished lookup's
-/// entries are read here, on the resolver it finished on, and handed with
-/// the outcome to the lookup waiting under `context`, if it still waits.
+/// entries are read here, on the resolver it finished on, only while the
+/// lookup under `context` still waits, and handed to it.
 unsafe extern "system" fn lookup_finished(
   resolver: *mut c_void,
   context: usize,
@@ -278,8 +264,10 @@ unsafe extern "system" fn lookup_finished(
   information: *mut c_void,
   _information_length: u32,
 ) {
-  let outcome = match status {
-    WINHTTP_CALLBACK_STATUS_GETPROXYFORURL_COMPLETE => proxy_result(resolver),
+  match status {
+    WINHTTP_CALLBACK_STATUS_GETPROXYFORURL_COMPLETE => {
+      LOOKUPS.answer(context, || proxy_result(resolver));
+    }
     WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => {
       let error = if information.is_null() {
         ERROR_WINHTTP_TIMEOUT
@@ -288,13 +276,9 @@ unsafe extern "system" fn lookup_finished(
         // that lives for the duration of the callback.
         unsafe { (*information.cast::<WINHTTP_ASYNC_RESULT>()).dwError }
       };
-      Err(error)
+      LOOKUPS.answer(context, || Err(error));
     }
-    _ => return,
-  };
-  if let Some(waiting) = waiting_lookups(|waiting| waiting.remove(&context)) {
-    // A lookup that gave up meanwhile no longer listens.
-    let _undelivered = waiting.try_send(outcome);
+    _ => {}
   }
 }
 
