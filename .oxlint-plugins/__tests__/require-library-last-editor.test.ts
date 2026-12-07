@@ -12,12 +12,15 @@ const lint = async (lines: readonly string[]) =>
 const preamble = [
   'import { clauses, entities, templates } from "@/api/db/schema";',
   'import * as schema from "@/api/db/schema";',
+  'import { agentSkills as skillRows, playbookDefinitions } from "@/api/db/schema";',
   'import { libraryEdit } from "@/api/lib/library/last-editor";',
   "type Builder = {",
   "  set: (value: unknown) => Builder;",
   "  values: (value: unknown) => Builder;",
   "  where: (value: unknown) => Builder;",
   "  onConflictDoUpdate: (value: unknown) => Builder;",
+  "  onConflictDoNothing: () => Builder;",
+  "  returning: (value?: unknown) => Builder;",
   "};",
   "type Handle = {",
   "  insert: (table: unknown) => Builder;",
@@ -27,6 +30,9 @@ const preamble = [
   "declare const editorId: string;",
   "declare const rows: { title: string }[];",
   "declare const updates: Record<string, unknown>;",
+  "declare const approvedAt: Date;",
+  "declare const user: { id: string };",
+  "declare const prepared: { clause: { title: string } }[];",
 ];
 const lineAfterPreamble = (offset: number) => preamble.length + offset;
 
@@ -43,9 +49,77 @@ describe.serial("require-library-last-editor", () => {
         "  tx.insert(clauses).values([{ title: 'x', updatedBy: editorId }, { title: 'y' }]),",
         "  tx.insert(templates).values({ name: 'x', updatedBy: editorId }).onConflictDoUpdate({ set: { name: 'x' } }),",
         "  tx.update(templates),",
+        "  tx.insert(clauses).values({ title: 'x', updatedBy: null }),",
+        "  tx.update(templates).set({ name: 'x', updatedAt: new Date(), updatedBy: undefined }),",
+        "  tx.insert(clauses).values({ title: 'x', updatedBy: rows.length > 0 ? editorId : null }),",
+        "  tx.update(templates).set({ name: 'x', updatedBy: editorId }),",
+        "  tx.update(skillRows).set({ name: 'x' }),",
+        "  tx.insert(templates).values({ name: 'x', updatedBy: editorId }).onConflictDoUpdate({ set: { name: 'x', updatedBy: editorId } }),",
         "];",
       ]),
-    ).toEqual([2, 3, 4, 5, 6, 7, 8].map(lineAfterPreamble));
+    ).toEqual(
+      [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(lineAfterPreamble),
+    );
+  });
+
+  test("follows an insert builder held in a variable", async () => {
+    expect(
+      await lint([
+        ...preamble,
+        "export const e = async (replay: boolean) => {",
+        "  const insert = tx.insert(skillRows).values({ name: 'x', updatedBy: editorId });",
+        "  const rows = replay ? await insert.onConflictDoNothing() : await insert.returning();",
+        "  const upsert = tx.insert(skillRows).values({ name: 'x', updatedBy: editorId });",
+        "  await upsert.onConflictDoUpdate({ set: { name: 'y' } });",
+        "  const handed = tx.insert(templates).values({ name: 'x', updatedBy: editorId });",
+        "  return [rows, handed];",
+        "};",
+      ]),
+    ).toEqual([4, 6].map(lineAfterPreamble));
+  });
+
+  test("reports a write whose table it cannot trace to the schema", async () => {
+    expect(
+      await lint([
+        ...preamble,
+        "export const f = (table: typeof templates) => {",
+        "  const local = table;",
+        "  return [",
+        "    tx.update(table).set({ name: 'x' }),",
+        "    tx.insert(local).values({ name: 'x' }),",
+        "    tx.update(playbookDefinitions).set({ name: 'x', ...libraryEdit(editorId) }),",
+        "  ];",
+        "};",
+      ]),
+    ).toEqual([4, 5].map(lineAfterPreamble));
+  });
+
+  // Writers as they stood before they recorded an editor, taken from the
+  // handlers they came from: each one is a real hit.
+  test("fires on sampled writers from before the editor column", async () => {
+    expect(
+      await lint([
+        ...preamble,
+        "export const g = async () => {",
+        "  // handlers/templates/update.ts",
+        "  await tx.update(templates).set(updates);",
+        "  // handlers/clauses/import.ts",
+        "  await tx.insert(clauses).values(prepared.map(({ clause }) => clause));",
+        "  // handlers/skills/update.ts",
+        "  await tx.update(skillRows).set(updates);",
+        "  // handlers/playbooks/approve.ts",
+        "  await tx.update(playbookDefinitions).set({",
+        "    status: 'approved',",
+        "    approvedAt,",
+        "    approvedBy: user.id,",
+        "    updatedAt: approvedAt,",
+        "  });",
+        "  // lib/skills/install.ts",
+        "  const insert = tx.insert(skillRows).values({ name: 'x', userId: user.id });",
+        "  return await insert.onConflictDoNothing();",
+        "};",
+      ]),
+    ).toEqual([3, 5, 7, 9, 16].map(lineAfterPreamble));
   });
 
   test("accepts writes that name the editor however the payload is built", async () => {
@@ -55,7 +129,7 @@ describe.serial("require-library-last-editor", () => {
         "const stamped = { name: 'x', ...libraryEdit(editorId) };",
         "export const b = [",
         "  tx.update(templates).set({ name: 'x', ...libraryEdit(editorId) }),",
-        "  tx.update(schema.clauses).set({ title: 'x', updatedBy: editorId }),",
+        "  tx.update(schema.clauses).set({ title: 'x', updatedAt: new Date(), updatedBy: editorId }),",
         "  tx.update(templates).set(stamped).where(1),",
         "  tx.insert(clauses).values(rows.map((row) => ({ ...row, updatedBy: editorId }))),",
         "  tx.insert(clauses).values([{ title: 'x', updatedBy: editorId }]),",
@@ -81,9 +155,17 @@ describe.serial("require-library-last-editor", () => {
         "  // last-editor: none - a derived search column, not an edit",
         "",
         "  tx.update(clauses).set({ searchVector: 'y' });",
+        "  // last-editor: none - a usage counter, not a change to the item",
+        "  tx.update(templates).set({ useCount: 4, updatedAt: new Date() });",
+        "  // last-editor: none - a usage counter, not a change to the item",
+        "  tx.update(templates).set(updates);",
+        "  // last-editor: none - starter rows no person wrote",
+        "  tx.insert(skillRows).values(rows.map((row) => ({ name: row.title, enabled: true })));",
+        "  // last-editor: none - starter rows no person wrote",
+        "  tx.insert(skillRows).values(rows.map((row) => ({ ...row, enabled: true })));",
         "};",
       ]),
-    ).toEqual([5, 6, 12].map(lineAfterPreamble));
+    ).toEqual([5, 6, 12, 14, 16, 20].map(lineAfterPreamble));
   });
 
   test("ignores tables outside the library", async () => {

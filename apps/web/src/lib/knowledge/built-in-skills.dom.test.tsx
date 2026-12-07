@@ -68,7 +68,6 @@ const UNUSED = {
 
 const installedRow = {
   updatedBy: null,
-  lastEdit: null,
   id: toSafeId<"agentSkill">("skill-1"),
   scope: "team",
   origin: "authored",
@@ -89,6 +88,7 @@ const installedRow = {
   userId: USER_ID,
   createdAt: "2026-01-01T00:00:00.000Z",
   usage: UNUSED,
+  updatedAt: "2026-01-01T00:00:00.000Z",
 } as const;
 
 const summarizeSeed = STARTER_SKILLS[0];

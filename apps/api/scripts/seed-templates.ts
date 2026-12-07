@@ -2371,6 +2371,7 @@ export async function seedTemplates(
             body: c.body,
             currentVersion: 1,
             createdBy: pickAuthor(authorIds, i),
+            updatedBy: pickAuthor(authorIds, i),
           })
           .onConflictDoNothing(),
     );
@@ -2506,6 +2507,7 @@ export async function seedTemplates(
             fieldCount: t.fields.length,
             currentVersion: 1,
             createdBy: pickAuthor(authorIds, i),
+            updatedBy: pickAuthor(authorIds, i),
           })
           .onConflictDoNothing(),
     );

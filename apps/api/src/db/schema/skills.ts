@@ -77,10 +77,9 @@ export const agentSkills = p.pgTable(
       onDelete: "set null",
     }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    updatedAt: timestamptz("updated_at")
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    // Set only by a person's edit, together with `updatedBy`: no automatic
+    // update stamp, so a system write leaves the time a list shows alone.
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
     // The scope decides who may read and write the row (see

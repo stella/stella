@@ -1,9 +1,9 @@
 /**
  * The last-editor backfill names only the editor history supports: the
  * person behind an audit event that matches the item's `updated_at`, else the
- * creator of an item never changed since it was created, else no one. It
- * writes nothing else, keeps an editor already recorded, and a second pass
- * changes nothing.
+ * creator of an item never changed since it was created, else no one, and
+ * never an erased account. It writes nothing else, keeps an editor already
+ * recorded, a second pass changes nothing, and a finished pass stays finished.
  */
 
 import { Result } from "better-result";
@@ -41,6 +41,10 @@ const CREATED = "2026-03-01T10:00:00.000Z";
 const EDITED = "2026-04-01T10:00:00.000Z";
 /** An edit's audit event, a few milliseconds after its `updated_at`. */
 const EDIT_EVENT = "2026-04-01T10:00:00.040Z";
+/** An event the request recorded after its write, inside the window. */
+const LATE_EVENT = "2026-04-01T10:00:30.000Z";
+/** An event past the window: a change that left `updated_at` alone. */
+const AFTER_WINDOW_EVENT = "2026-04-01T10:01:30.000Z";
 /** An event a day before the last change: a later change went unrecorded. */
 const STALE_EVENT = "2026-03-31T10:00:00.000Z";
 
@@ -117,6 +121,21 @@ const runAll = async (transaction: TestDatabaseTransaction) => {
   }
 };
 
+/** Forget the finished passes, so the next run walks the tables again. */
+const forgetFinishedPasses = async (transaction: TestDatabaseTransaction) => {
+  await transaction.execute(
+    sql`DELETE FROM database_backfill_states WHERE name LIKE 'library-last-editor-%'`,
+  );
+};
+
+const insertErasedUser = async (transaction: TestDatabaseTransaction) => {
+  const id = `erased-${newId()}`;
+  await transaction.execute(sql`
+    INSERT INTO "user" (id, name, email, email_verified, deleted_at)
+    VALUES (${id}, 'Deleted account', ${`${id}@deleted.invalid`}, false, now())`);
+  return id;
+};
+
 type Item = { id: string; createdAt: string; updatedAt: string };
 
 const newId = () => Bun.randomUUIDv7();
@@ -180,6 +199,8 @@ test("a template takes the editor its history names, its creator if never edited
     const serviceEvent = newId();
     const recorded = newId();
     const createdOnly = newId();
+    const lateEvent = newId();
+    const afterWindow = newId();
     await insertTemplate(transaction, {
       id: neverEdited,
       createdAt: CREATED,
@@ -250,6 +271,30 @@ test("a template takes the editor its history names, its creator if never edited
       at: CREATED,
       action: "create",
     });
+    // The request recorded its event after the write, inside the window.
+    await insertTemplate(transaction, {
+      id: lateEvent,
+      createdAt: CREATED,
+      updatedAt: EDITED,
+    });
+    await insertEvent(transaction, {
+      resourceType: "template",
+      resourceId: lateEvent,
+      userId: ids.userA2,
+      at: LATE_EVENT,
+    });
+    // An event past the window describes a change `updated_at` did not take.
+    await insertTemplate(transaction, {
+      id: afterWindow,
+      createdAt: CREATED,
+      updatedAt: EDITED,
+    });
+    await insertEvent(transaction, {
+      resourceType: "template",
+      resourceId: afterWindow,
+      userId: ids.userA2,
+      at: AFTER_WINDOW_EVENT,
+    });
 
     const all = [
       neverEdited,
@@ -259,6 +304,8 @@ test("a template takes the editor its history names, its creator if never edited
       serviceEvent,
       recorded,
       createdOnly,
+      lateEvent,
+      afterWindow,
     ];
     await runAll(transaction);
     const first = await editorsOf(transaction, "templates", all);
@@ -272,9 +319,12 @@ test("a template takes the editor its history names, its creator if never edited
       [serviceEvent]: null,
       [recorded]: ids.userA1,
       [createdOnly]: ids.userA2,
+      [lateEvent]: ids.userA2,
+      [afterWindow]: null,
     });
 
     // A second pass finds nothing pending and writes no row.
+    await forgetFinishedPasses(transaction);
     await runAll(transaction);
     expect(await editorsOf(transaction, "templates", all)).toEqual(first);
   });
@@ -351,5 +401,71 @@ test("a clause and a style set never edited take their creator", async () => {
       (await editorsOf(transaction, "style_sets", [styleSet]))[styleSet]
         ?.updatedBy,
     ).toBe(ids.userA2);
+  });
+});
+
+test("an erased account is never named", async () => {
+  await withFixture(async (transaction) => {
+    const erased = await insertErasedUser(transaction);
+    const createdByErased = newId();
+    const editedByErased = newId();
+    await transaction.execute(sql`
+      INSERT INTO templates (id, organization_id, name, file_name, s3_key, size_bytes, created_by, created_at, updated_at)
+      VALUES (${createdByErased}, ${ids.orgA}, 'Template', 'template.docx', ${`${ids.orgA}/templates/${createdByErased}`}, 1, ${erased}, ${CREATED}, ${CREATED})`);
+    await insertTemplate(transaction, {
+      id: editedByErased,
+      createdAt: CREATED,
+      updatedAt: EDITED,
+    });
+    await insertEvent(transaction, {
+      resourceType: "template",
+      resourceId: editedByErased,
+      userId: erased,
+      at: EDIT_EVENT,
+    });
+
+    await runAll(transaction);
+    const editors = await editorsOf(transaction, "templates", [
+      createdByErased,
+      editedByErased,
+    ]);
+    expect(editors[createdByErased]?.updatedBy).toBeNull();
+    expect(editors[editedByErased]?.updatedBy).toBeNull();
+  });
+});
+
+test("a finished pass stays finished when later items lack an editor", async () => {
+  await withFixture(async (transaction) => {
+    const connection = onlineConnection(transaction);
+    await runAll(transaction);
+    // Stored after the pass without an editor, though history could name one.
+    const later = newId();
+    await insertTemplate(transaction, {
+      id: later,
+      createdAt: CREATED,
+      updatedAt: CREATED,
+    });
+    for (const backfill of backfills()) {
+      expect((await backfill.readCompletion(connection)).type).toBe("complete");
+      expect((await backfill.repair(connection)).type).toBe("complete");
+    }
+    expect(
+      (await editorsOf(transaction, "templates", [later]))[later]?.updatedBy,
+    ).toBeNull();
+  });
+});
+
+test("an unfinished pass reads incomplete while items lack an editor", async () => {
+  await withFixture(async (transaction) => {
+    const connection = onlineConnection(transaction);
+    await insertTemplate(transaction, {
+      id: newId(),
+      createdAt: CREATED,
+      updatedAt: EDITED,
+    });
+    const [templates] = backfills();
+    expect((await templates?.readCompletion(connection))?.type).toBe(
+      "incomplete",
+    );
   });
 });

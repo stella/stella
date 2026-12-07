@@ -3,12 +3,19 @@
  * pending, in governed batches. The pending rows are the checkpoint: a
  * committed batch is never selected again, an interrupted pass resumes where
  * it stopped, and a pass over a table with none left changes nothing.
+ *
+ * A backfill whose pending predicate is costly to probe, or that later writes
+ * may legitimately leave matching (a row no person changed), declares
+ * `finishedOnce`: a finished pass records itself in its checkpoint, and from
+ * then on the repair reads complete from that one row, without probing the
+ * table again.
  */
 
 import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import type { Verdict } from "@stll/db-load-gate/health";
 
 import { loadGateHealthConfig } from "../env-online-index";
+import { isRecord } from "../lib/type-guards";
 import { createBackfillRuntime } from "./backfill-runtime";
 import type {
   OnlineMigrationConnection,
@@ -42,6 +49,28 @@ type PendingRowBackfill = {
   reason: string;
   batchSize: number;
   batch: PendingRowBatch;
+  /**
+   * Finish once: the end of a pass is recorded and never reopened. `owed` is
+   * a cheap predicate over `tableName` that holds for every pending row; it
+   * decides, before any pass has finished, whether the database owes one.
+   */
+  finishedOnce?: { owed: string };
+};
+
+/** The checkpoint cursor of a `finishedOnce` backfill whose pass ended. */
+const PENDING_ROW_PASS_FINISHED = "finished";
+
+const readCheckpointCursor = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+  name: string,
+) => {
+  const row = (
+    await connection.query(
+      "SELECT cursor FROM public.database_backfill_states WHERE name = $1",
+      [name],
+    )
+  ).at(0);
+  return isRecord(row) ? { cursor: row["cursor"] } : undefined;
 };
 
 export const createPendingRowBackfill = (
@@ -53,6 +82,7 @@ export const createPendingRowBackfill = (
     reason,
     batchSize,
     batch,
+    finishedOnce,
   }: PendingRowBackfill,
   { readVerdict, sleep = Bun.sleep, clock, log }: PendingRowBackfillOptions,
 ) =>
@@ -60,8 +90,15 @@ export const createPendingRowBackfill = (
     name,
     introducedBy,
     readCompletion: async (connection): Promise<OnlineRepairCompletion> => {
+      if (
+        finishedOnce !== undefined &&
+        (await readCheckpointCursor(connection, name))?.cursor ===
+          PENDING_ROW_PASS_FINISHED
+      ) {
+        return { type: "complete" };
+      }
       const left = await connection.query(
-        `SELECT 1 FROM public.${tableName} WHERE ${pending} LIMIT 1`,
+        `SELECT 1 FROM public.${tableName} WHERE ${finishedOnce?.owed ?? pending} LIMIT 1`,
       );
       if (left.length === 0) {
         return { type: "complete" };
@@ -81,6 +118,13 @@ export const createPendingRowBackfill = (
           };
     },
     repair: async (connection) => {
+      if (
+        finishedOnce !== undefined &&
+        (await readCheckpointCursor(connection, name))?.cursor ===
+          PENDING_ROW_PASS_FINISHED
+      ) {
+        return { type: "complete" };
+      }
       const runtime = createBackfillRuntime({
         name,
         tableName,
@@ -103,6 +147,14 @@ export const createPendingRowBackfill = (
         });
         if (pass.isErr()) {
           throw pass.error;
+        }
+        if (finishedOnce !== undefined) {
+          // The pass created the checkpoint with its first batch. A run
+          // stopped before this line passes again, which writes nothing twice.
+          await connection.execute(
+            "UPDATE public.database_backfill_states SET cursor = $2, updated_at = now() WHERE name = $1",
+            [name, PENDING_ROW_PASS_FINISHED],
+          );
         }
         return { type: "complete" };
       } finally {

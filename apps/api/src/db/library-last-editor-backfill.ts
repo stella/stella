@@ -2,22 +2,30 @@
  * Library items stored before they recorded their last editor get one where
  * history can name it, and stay without one where it cannot.
  *
- * An item's last editor is the person behind its latest create, update or
- * delete audit event at or before its `updated_at`, and only when that event
- * lies within `AUDIT_WINDOW` of `updated_at`. Every edit stamps `updated_at`
- * and records its event in the same transaction, so the two sit milliseconds
- * apart. A latest event far from `updated_at` means a change history did not
- * record came after it, and the item keeps no editor rather than naming the
- * wrong person. Events a service performed name no person and are skipped.
+ * The editor is the person behind the audit event of the change that set the
+ * item's `updated_at`: the item's latest create, update or delete event
+ * recorded no later than `AUDIT_WINDOW` after `updated_at`, taken only when it
+ * is also no earlier than `AUDIT_WINDOW` before it. The window runs both ways
+ * because one request writes both times from different clocks: an event
+ * carries its transaction's start, before an `updated_at` the handler stamped
+ * later, and a request that records its event after the write stores a later
+ * time. A latest event earlier than the window means a later change history
+ * did not record set `updated_at`, and the item keeps no editor rather than
+ * naming the wrong person. Events after the window belong to changes that
+ * left `updated_at` alone. Events a service performed name no person and are
+ * skipped.
  *
  * Without such an event, an item never changed after it was created (its
  * `updated_at` within `NEVER_EDITED` of `created_at`) takes its creator, where
- * the table records one. Every other item keeps no editor.
+ * the table records one. Either way the person must still hold an account: an
+ * erased one (`user.deleted_at` set, its profile anonymized) names no one.
+ * Every other item keeps no editor.
  *
- * Only an item without an editor that history can attribute is pending, so a
- * pass ends when none is left and a re-run changes nothing. Each batch writes
- * only `updated_by`, guarded by `updated_by IS NULL`: an edit that lands
- * first keeps its editor.
+ * Only an item without an editor that history can attribute is pending. Each
+ * batch writes only `updated_by`, guarded by `updated_by IS NULL`, so an edit
+ * that lands first keeps its editor and a re-run changes nothing. The pass
+ * finishes once: items stored later without an editor (a system write) do
+ * not reopen it, and a finished repair reads its checkpoint, not the table.
  */
 
 import { panic } from "better-result";
@@ -94,12 +102,15 @@ const attributedEditorSql = ({
       ? `AND NOT (${rest.excludeEvent(table)})`
       : "";
   // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
-  const notAfterEdit = `event.created_at <= ${table}.updated_at + ${AUDIT_WINDOW}`;
+  const withinWindowAfter = `event.created_at <= ${table}.updated_at + ${AUDIT_WINDOW}`;
   // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
-  const nearEdit = `latest.created_at >= ${table}.updated_at - ${AUDIT_WINDOW}`;
+  const withinWindowBefore = `latest.created_at >= ${table}.updated_at - ${AUDIT_WINDOW}`;
   // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
   const neverEdited = `${table}.updated_at <= ${table}.created_at + ${NEVER_EDITED}`;
-  return `COALESCE(
+  return `(SELECT editor.id
+     FROM public."user" AS editor
+    WHERE editor.deleted_at IS NULL
+      AND editor.id = COALESCE(
     (SELECT latest.user_id
        FROM (SELECT event.user_id, event.created_at
                FROM public.audit_logs AS event
@@ -108,15 +119,14 @@ const attributedEditorSql = ({
                 AND event.resource_id = ${table}.id::text
                 AND event.action IN ('create', 'update', 'delete')
                 AND event.performer_type <> 'service'
-                AND ${notAfterEdit}
+                AND ${withinWindowAfter}
                 ${excluded}
               ORDER BY event.created_at DESC, event.id DESC
               LIMIT 1) AS latest
-      WHERE ${nearEdit}
-        AND EXISTS (SELECT 1 FROM public."user" AS editor WHERE editor.id = latest.user_id)),
+      WHERE ${withinWindowBefore}),
     CASE WHEN ${neverEdited}
          THEN ${creator(table)} END
-  )`;
+  ))`;
 };
 
 const decodeId = (row: unknown): string =>
@@ -139,6 +149,7 @@ const createLibraryLastEditorBackfill = (
       pending,
       reason: `${table} stored before last editors await the editor history names`,
       batchSize,
+      finishedOnce: { owed: `${table}.updated_by IS NULL` },
       batch: async ({ tx, size, cursor }) => {
         const after = cursor === null ? "" : `AND ${table}.id > $2::uuid`;
         const ids = (

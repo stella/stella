@@ -4369,9 +4369,14 @@ const config = defineConfig({
     },
     {
       // A library item records who last changed it beside when: every write
-      // to one names its editor (`lib/library/last-editor.ts`).
-      files: ["apps/api/src/**/*.ts"],
-      excludeFiles: ["apps/api/src/**/*.test.ts", "apps/api/src/tests/**"],
+      // to one names its editor (`lib/library/last-editor.ts`), seed scripts
+      // included.
+      files: ["apps/api/src/**/*.ts", "apps/api/scripts/**/*.ts"],
+      excludeFiles: [
+        "apps/api/src/**/*.test.ts",
+        "apps/api/src/tests/**",
+        "apps/api/scripts/**/*.test.ts",
+      ],
       rules: {
         "require-library-last-editor/require-library-last-editor": "error",
       },

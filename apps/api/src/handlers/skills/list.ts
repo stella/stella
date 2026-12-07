@@ -6,15 +6,11 @@ import { numberFromString } from "@stll/api-contract/http-input";
 import { listSkillMetadata, listSkillResources } from "@stll/skills";
 import { readSkillDisplayName } from "@stll/skills/frontmatter";
 
-import { member, user } from "@/api/db/auth-schema";
 import {
   AGENT_SKILL_SCOPES,
-  type AgentSkillOrigin,
-  agentSkillRevisions,
   agentSkills,
   type AgentSkillScope,
 } from "@/api/db/schema";
-import { DEFAULT_SKILL_BODY_BY_SLUG } from "@/api/lib/agent-skills/default-skills";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -25,7 +21,6 @@ import {
   libraryEditorJoins,
   toLibraryEditor,
 } from "@/api/lib/library/last-editor";
-import type { MemberSummary } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import {
   createCursorPage,
@@ -36,7 +31,6 @@ import {
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedAgentSkillId } from "@/api/lib/safe-id-boundaries";
-import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
 
 const listSkillsQuerySchema = v.object({
@@ -62,9 +56,10 @@ const config = {
     "with cursor pagination, alongside the skills shipped with stella " +
     "(`builtIn`). Instruction bodies come back only for skills that carry a slash " +
     "command; read one skill in full with skills.get. Each installed skill " +
-    "carries `lastEdit`: who wrote its newest revision and when, or " +
-    "`stella` for an unedited stella starter skill, `unattributed` for other system " +
-    "writes and former members. Every skill carries `invocation`: `auto` when " +
+    "carries `updatedAt` and `updatedBy`: when it last changed and the member " +
+    "of the organization who changed it, `updatedBy` null when no member is " +
+    "known (a stella starter skill no one has changed, a system write, a " +
+    "former member). Every skill carries `invocation`: `auto` when " +
     "the assistant may use it on its own, `manual` when it runs only on the " +
     "user's request. An installed skill bound to one matter or client carries " +
     "`boundWorkspaceId` or `boundClientId`, and is listed only to members who " +
@@ -116,62 +111,6 @@ const decodeSkillCursor = (cursor: string): SkillCursor | null => {
   }
 
   return { enabled, scope, name, id: brandPersistedAgentSkillId(id) };
-};
-
-/**
- * Who wrote a skill's newest revision. `stella` is a starter skill (origin
- * `default`) whose newest revision is a system write that still holds the
- * starter body, so no member has edited it; an authorless revision with
- * another body was written by an account since deleted. `unattributed` covers other system writes, deleted accounts, and authors
- * who have left the organization: names resolve through the membership so they
- * never leak across organizations. `null` means the skill has no recorded
- * revision.
- */
-type SkillLastEdit =
-  | {
-      type: "user";
-      user: MemberSummary;
-      at: Date;
-    }
-  | { type: "stella"; at: Date }
-  | { type: "unattributed"; at: Date };
-
-type ReadSkillLastEditInput = {
-  at: Date | null;
-  origin: AgentSkillOrigin;
-  authorId: string | null;
-  isStarterBody: boolean | null;
-  editorId: string | null;
-  editorName: string | null;
-  editorImage: string | null;
-};
-
-const readSkillLastEdit = ({
-  at,
-  authorId,
-  editorId,
-  editorName,
-  editorImage,
-  isStarterBody,
-  origin,
-}: ReadSkillLastEditInput): SkillLastEdit | null => {
-  if (at === null) {
-    return null;
-  }
-  if (authorId === null) {
-    return origin === "default" && isStarterBody === true
-      ? { type: "stella", at }
-      : { type: "unattributed", at };
-  }
-  // An author with no membership here has left the organization.
-  if (editorId === null || editorName === null) {
-    return { type: "unattributed", at };
-  }
-  return {
-    type: "user",
-    user: { id: editorId, name: editorName, image: editorImage },
-    at,
-  };
 };
 
 const listSkills = createSafeRootHandler(
@@ -228,40 +167,6 @@ const listSkills = createSafeRootHandler(
 
     const { installedRows, usageOf } = yield* Result.await(
       safeDb(async (tx) => {
-        // The newest revision per skill: one probe of the unique
-        // (skill_id, revision_number) index for each row on the page.
-        const latestRevision = tx
-          .select({
-            createdBy: agentSkillRevisions.createdBy,
-            // A revision absorbs its author's consecutive saves, so its
-            // update time is when the body last changed.
-            updatedAt: agentSkillRevisions.updatedAt,
-            // Compared here so the body never leaves the database.
-            isStarterBody: sql<boolean>`coalesce(
-              ${agentSkillRevisions.body} = ${sqlCaseFragment({
-                operand: sql`${agentSkills.slug}`,
-                branches: [...DEFAULT_SKILL_BODY_BY_SLUG].map(
-                  ([slug, body]) => sql`when ${slug} then ${body}`,
-                ),
-                fallback: sql`null`,
-              })},
-              false
-            )`.as("is_starter_body"),
-          })
-          .from(agentSkillRevisions)
-          .where(
-            and(
-              eq(agentSkillRevisions.skillId, agentSkills.id),
-              eq(
-                agentSkillRevisions.organizationId,
-                session.activeOrganizationId,
-              ),
-            ),
-          )
-          .orderBy(desc(agentSkillRevisions.revisionNumber))
-          .limit(1)
-          .as("latest_revision");
-
         const rows = await tx
           .select({
             id: agentSkills.id,
@@ -288,24 +193,10 @@ const listSkills = createSafeRootHandler(
             `.as("body"),
             userId: agentSkills.userId,
             createdAt: agentSkills.createdAt,
-            lastEditAt: latestRevision.updatedAt,
-            lastEditAuthorId: latestRevision.createdBy,
-            lastEditIsStarterBody: latestRevision.isStarterBody,
-            editorId: user.id,
-            editorName: user.name,
-            editorImage: user.image,
+            updatedAt: agentSkills.updatedAt,
             ...LIBRARY_EDITOR_COLUMNS,
           })
           .from(agentSkills)
-          .leftJoinLateral(latestRevision, sql`true`)
-          .leftJoin(
-            member,
-            and(
-              eq(member.userId, latestRevision.createdBy),
-              eq(member.organizationId, session.activeOrganizationId),
-            ),
-          )
-          .leftJoin(user, eq(user.id, member.userId))
           .leftJoin(
             ...libraryEditorJoins(
               agentSkills.updatedBy,
@@ -364,33 +255,12 @@ const listSkills = createSafeRootHandler(
         resourceCount: listSkillResources(skill.name).length,
       })),
       installed: installedPage.items.map(
-        ({
-          lastEditAt,
-          lastEditAuthorId,
-          lastEditIsStarterBody,
-          editorId,
-          editorName,
-          editorImage,
-          updatedById,
-          updatedByName,
-          updatedByImage,
-          ...skill
-        }) => ({
+        ({ updatedById, updatedByName, updatedByImage, ...skill }) => ({
           ...skill,
           updatedBy: toLibraryEditor({
             updatedById,
             updatedByName,
             updatedByImage,
-          }),
-          lastEdit: readSkillLastEdit({
-            at: lastEditAt,
-            authorId: lastEditAuthorId,
-            // Null only when the skill has no revision, which `at` reports.
-            isStarterBody: lastEditIsStarterBody,
-            editorId,
-            editorName,
-            editorImage,
-            origin: skill.origin,
           }),
           usage: usageOf(skill.id),
         }),

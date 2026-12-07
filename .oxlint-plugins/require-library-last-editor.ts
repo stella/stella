@@ -4,18 +4,24 @@
 // Drizzle `.insert(<table>)` and `.update(<table>)` on these tables must name
 // its editor:
 //
-//   - `.set({ ...libraryEdit(editorId), ... })` or an `updatedBy` property in
-//     the `.set()` / `.values()` object (directly, through a `const` holding
-//     the object literal, or in each element an array or `.map()` builds);
-//   - an `onConflictDoUpdate({ set })` on such an insert names it too;
+//   - `.set({ ...libraryEdit(editorId), ... })`, or both `updatedBy` and
+//     `updatedAt` in the `.set()` object; an `updatedBy` in the `.values()`
+//     object. Directly, through a `const` holding the object literal, or in
+//     each element an array or `.map()` builds. `updatedBy: null` (or
+//     `undefined`) names no one;
+//   - an `onConflictDoUpdate({ set })` on such an insert names both too, also
+//     when the insert builder is held in a variable and continued there;
 //   - a write no person makes (a counter, a derived column, storage cleanup)
 //     carries `// last-editor: none - <reason>` in the line comments directly
-//     above the write, with a reason of at least three words.
+//     above the write, with a reason of at least three words, and leaves
+//     `updatedAt` alone: the time a list shows belongs to the editor beside
+//     it.
 //
-// Anything the rule cannot see through (a payload built elsewhere, a builder
-// stored in a variable) is reported: fail closed, then name the editor where
-// the rule can read it. `apps/api/src/lib/library/last-editor.ts` owns the
-// write helper and the read side.
+// Anything the rule cannot see through (a payload built elsewhere, a table
+// held in a local or a parameter, a builder handed elsewhere) is reported:
+// fail closed, then write it where the rule can read it.
+// `apps/api/src/lib/library/last-editor.ts` owns the write helper and the
+// read side.
 
 import type { Context } from "@oxlint/plugins";
 import { eslintCompatPlugin } from "@oxlint/plugins";
@@ -26,8 +32,8 @@ import {
   isDatabaseWriteCall,
   isIdentifier,
   isIdentifierReference,
-  isImportedFrom,
   memberPropertyName,
+  resolveImport,
   resolveVariable,
   stableInitializer,
   unwrapExpression,
@@ -45,29 +51,28 @@ const SCHEMA_MODULE = (moduleId: string) =>
   moduleId.startsWith("apps/api/src/db/schema/");
 const STAMP_HELPER = "libraryEdit";
 const EDITOR_KEY = "updatedBy";
+const TIME_KEY = "updatedAt";
+type StampKey = typeof EDITOR_KEY | typeof TIME_KEY;
 const NONE_DIRECTIVE = /^\s*last-editor:\s*none\s*-\s*(?<reason>.+)$/u;
 const MIN_REASON_WORDS = 3;
 const MAX_RESOLVE_DEPTH = 4;
 
 type RuleContext = Context;
 
-const isLibraryTable = (context: RuleContext, node: unknown): boolean => {
-  const table = unwrapExpression(node);
-  const name = isIdentifier(table)
-    ? table.name
-    : table?.type === "MemberExpression"
-      ? memberPropertyName(table)
-      : null;
-  return (
-    name !== null &&
-    LIBRARY_TABLES.has(name) &&
-    isImportedFrom({
-      context,
-      node: table,
-      modules: [SCHEMA_MODULE],
-      names: new Set([name]),
-    })
-  );
+type TableTarget = "library" | "other" | "unresolved";
+
+// Which table a write targets, through aliased and namespace imports. A table
+// the rule cannot trace to a module export (a local, a parameter, a call
+// result) is unresolved.
+const tableTarget = (context: RuleContext, node: unknown): TableTarget => {
+  const resolved = resolveImport(context, node);
+  if (resolved === null) {
+    return "unresolved";
+  }
+  return SCHEMA_MODULE(resolved.moduleId) &&
+    LIBRARY_TABLES.has(resolved.imported)
+    ? "library"
+    : "other";
 };
 
 const propertyKeyName = (property: AstNode): string | null => {
@@ -92,6 +97,31 @@ const isStampCall = (node: unknown): boolean => {
   return isIdentifier(callee) && callee.name === STAMP_HELPER;
 };
 
+// `null`, `undefined`, `void x`, or a conditional with such a branch: a value
+// that can name no one.
+const canBeAbsent = (node: unknown): boolean => {
+  const value = unwrapExpression(node);
+  if (value === null) {
+    return true;
+  }
+  if (value.type === "Literal") {
+    return value.value === null;
+  }
+  if (isIdentifier(value)) {
+    return value.name === "undefined";
+  }
+  if (value.type === "UnaryExpression") {
+    return value.operator === "void";
+  }
+  if (value.type === "ConditionalExpression") {
+    return canBeAbsent(value.consequent) || canBeAbsent(value.alternate);
+  }
+  if (value.type === "LogicalExpression") {
+    return canBeAbsent(value.right);
+  }
+  return false;
+};
+
 /** The expression a callback returns, when it is a single one. */
 const returnedExpression = (fn: AstNode): unknown => {
   const body = unwrapExpression(fn.body);
@@ -108,10 +138,34 @@ const returnedExpression = (fn: AstNode): unknown => {
     : null;
 };
 
-// Whether a `.set()` / `.values()` payload names the editor.
-const namesEditor = (
+const mapCallback = (call: AstNode): AstNode | null => {
+  const callee = unwrapExpression(call.callee);
+  const callback = Array.isArray(call.arguments)
+    ? unwrapExpression(call.arguments.at(0))
+    : null;
+  return callee?.type === "MemberExpression" &&
+    memberPropertyName(callee) === "map" &&
+    callback !== null &&
+    (callback.type === "ArrowFunctionExpression" ||
+      callback.type === "FunctionExpression")
+    ? callback
+    : null;
+};
+
+const stableValue = (context: RuleContext, identifier: AstNode): unknown => {
+  if (!isIdentifierReference(identifier)) {
+    return null;
+  }
+  const variable = resolveVariable(context, identifier);
+  return variable === null ? null : stableInitializer(variable);
+};
+
+// Whether a `.set()` / `.values()` payload surely writes `key`, with a value
+// that names someone for the editor.
+const surelyWrites = (
   context: RuleContext,
   node: unknown,
+  key: StampKey,
   depth = 0,
 ): boolean => {
   const payload = unwrapExpression(node);
@@ -123,28 +177,33 @@ const namesEditor = (
       const properties = Array.isArray(payload.properties)
         ? payload.properties
         : [];
-      return properties.some((property: unknown) => {
+      // The last write of the key wins, as in the object it builds.
+      let named = false;
+      for (const property of properties) {
         if (!isAstNode(property)) {
-          return false;
+          continue;
         }
         if (property.type === "SpreadElement") {
-          return (
+          if (
             isStampCall(property.argument) ||
-            namesEditor(context, property.argument, depth + 1)
-          );
+            surelyWrites(context, property.argument, key, depth + 1)
+          ) {
+            named = true;
+          }
+          continue;
         }
-        return (
-          property.type === "Property" &&
-          propertyKeyName(property) === EDITOR_KEY
-        );
-      });
+        if (property.type === "Property" && propertyKeyName(property) === key) {
+          named = key !== EDITOR_KEY || !canBeAbsent(property.value);
+        }
+      }
+      return named;
     }
     case "ArrayExpression": {
       const elements = Array.isArray(payload.elements) ? payload.elements : [];
       return (
         elements.length > 0 &&
         elements.every((element: unknown) =>
-          namesEditor(context, element, depth + 1),
+          surelyWrites(context, element, key, depth + 1),
         )
       );
     }
@@ -152,64 +211,147 @@ const namesEditor = (
       if (isStampCall(payload)) {
         return true;
       }
-      const callee = unwrapExpression(payload.callee);
-      const callback = Array.isArray(payload.arguments)
-        ? unwrapExpression(payload.arguments.at(0))
-        : null;
+      const callback = mapCallback(payload);
       return (
-        callee?.type === "MemberExpression" &&
-        memberPropertyName(callee) === "map" &&
         callback !== null &&
-        (callback.type === "ArrowFunctionExpression" ||
-          callback.type === "FunctionExpression") &&
-        namesEditor(context, returnedExpression(callback), depth + 1)
+        surelyWrites(context, returnedExpression(callback), key, depth + 1)
       );
     }
-    case "Identifier": {
-      if (!isIdentifierReference(payload)) {
-        return false;
-      }
-      const variable = resolveVariable(context, payload);
-      const initializer =
-        variable === null ? null : stableInitializer(variable);
-      return namesEditor(context, initializer, depth + 1);
-    }
+    case "Identifier":
+      return surelyWrites(
+        context,
+        stableValue(context, payload),
+        key,
+        depth + 1,
+      );
     default:
       return false;
   }
 };
 
-type ChainCall = { method: string; args: unknown[] };
+// Whether a payload may write `key`: anything the rule cannot read may.
+const mayWrite = (
+  context: RuleContext,
+  node: unknown,
+  key: StampKey,
+  depth = 0,
+): boolean => {
+  const payload = unwrapExpression(node);
+  if (payload === null || depth > MAX_RESOLVE_DEPTH) {
+    return true;
+  }
+  switch (payload.type) {
+    case "ObjectExpression": {
+      const properties = Array.isArray(payload.properties)
+        ? payload.properties
+        : [];
+      return properties.some((property: unknown) => {
+        if (!isAstNode(property)) {
+          return true;
+        }
+        if (property.type === "SpreadElement") {
+          return (
+            isStampCall(property.argument) ||
+            mayWrite(context, property.argument, key, depth + 1)
+          );
+        }
+        const name = propertyKeyName(property);
+        return name === null || name === key;
+      });
+    }
+    case "ArrayExpression": {
+      const elements = Array.isArray(payload.elements) ? payload.elements : [];
+      return elements.some((element: unknown) =>
+        mayWrite(context, element, key, depth + 1),
+      );
+    }
+    case "CallExpression": {
+      if (isStampCall(payload)) {
+        return true;
+      }
+      const callback = mapCallback(payload);
+      return (
+        callback === null ||
+        mayWrite(context, returnedExpression(callback), key, depth + 1)
+      );
+    }
+    case "Identifier":
+      return mayWrite(context, stableValue(context, payload), key, depth + 1);
+    default:
+      return true;
+  }
+};
 
-// The builder calls chained onto the write: `.set(...)`, `.values(...)`,
-// `.onConflictDoUpdate(...)`, `.where(...)`, ...
-const chainedCalls = (write: AstNode): ChainCall[] => {
+type ChainCall = { method: string; args: unknown[] };
+type Chain = { calls: ChainCall[]; escapes: boolean };
+
+// The builder calls chained onto `start`: `.set(...)`, `.values(...)`,
+// `.onConflictDoUpdate(...)`, `.where(...)`, ... A builder held in a `const`
+// is followed through each use of it; one handed anywhere else escapes.
+const chainFrom = (context: RuleContext, start: AstNode, depth = 0): Chain => {
   const calls: ChainCall[] = [];
-  let current: AstNode = write;
+  let current: AstNode = start;
   for (;;) {
     const member = current.parent;
     if (
-      !isAstNode(member) ||
-      member.type !== "MemberExpression" ||
-      member.object !== current
+      isAstNode(member) &&
+      member.type === "MemberExpression" &&
+      member.object === current
     ) {
-      return calls;
+      const call = member.parent;
+      const method = memberPropertyName(member);
+      if (
+        !isAstNode(call) ||
+        call.type !== "CallExpression" ||
+        call.callee !== member ||
+        method === null
+      ) {
+        return { calls, escapes: false };
+      }
+      calls.push({
+        method,
+        args: Array.isArray(call.arguments) ? call.arguments : [],
+      });
+      current = call;
+      continue;
     }
-    const call = member.parent;
-    const method = memberPropertyName(member);
+    const declarator = current.parent;
     if (
-      !isAstNode(call) ||
-      call.type !== "CallExpression" ||
-      call.callee !== member ||
-      method === null
+      !isAstNode(declarator) ||
+      declarator.type !== "VariableDeclarator" ||
+      declarator.init !== current
     ) {
-      return calls;
+      return { calls, escapes: false };
     }
-    calls.push({
-      method,
-      args: Array.isArray(call.arguments) ? call.arguments : [],
-    });
-    current = call;
+    if (depth > MAX_RESOLVE_DEPTH || !isIdentifier(declarator.id)) {
+      return { calls, escapes: true };
+    }
+    let escapes = false;
+    for (const variable of context.sourceCode.getDeclaredVariables(
+      declarator,
+    )) {
+      for (const reference of variable.references) {
+        if (reference.init === true) {
+          continue;
+        }
+        const identifier: unknown = reference.identifier;
+        const use = isAstNode(identifier) ? identifier.parent : null;
+        if (
+          reference.isWrite() ||
+          !isAstNode(identifier) ||
+          !isAstNode(use) ||
+          use.type !== "MemberExpression" ||
+          use.object !== identifier
+        ) {
+          escapes = true;
+          continue;
+        }
+        const continued = chainFrom(context, identifier, depth + 1);
+        calls.push(...continued.calls);
+        escapes ||= continued.escapes;
+      }
+    }
+    return { calls, escapes };
   }
 };
 
@@ -233,20 +375,36 @@ const conflictSet = (args: unknown[]): unknown => {
   return null;
 };
 
-const writeNamesEditor = (
+type Payload = { node: unknown; keys: readonly StampKey[] };
+
+// The payloads a write stores: its `.values()` or `.set()`, and the `set` of
+// each `onConflictDoUpdate`. Null when the builder escapes the rule's view.
+const writePayloads = (
   context: RuleContext,
   method: string,
   write: AstNode,
-): boolean => {
-  const calls = chainedCalls(write);
-  const payloadMethod = method === "insert" ? "values" : "set";
-  const payload = calls.find((call) => call.method === payloadMethod);
-  if (payload === undefined || !namesEditor(context, payload.args.at(0))) {
-    return false;
+): Payload[] | null => {
+  const chain = chainFrom(context, write);
+  if (chain.escapes) {
+    return null;
   }
-  return calls
-    .filter((call) => call.method === "onConflictDoUpdate")
-    .every((call) => namesEditor(context, conflictSet(call.args)));
+  const payloadMethod = method === "insert" ? "values" : "set";
+  const payload = chain.calls.find((call) => call.method === payloadMethod);
+  if (payload === undefined) {
+    return null;
+  }
+  return [
+    {
+      node: payload.args.at(0),
+      keys: method === "insert" ? [EDITOR_KEY] : [EDITOR_KEY, TIME_KEY],
+    },
+    ...chain.calls
+      .filter((call) => call.method === "onConflictDoUpdate")
+      .map((call) => ({
+        node: conflictSet(call.args),
+        keys: [EDITOR_KEY, TIME_KEY] as const,
+      })),
+  ];
 };
 
 export default eslintCompatPlugin({
@@ -259,9 +417,17 @@ export default eslintCompatPlugin({
           missingEditor:
             "A write to a library table records who made it: spread " +
             "`libraryEdit(editorId)` (lib/library/last-editor.ts) into the " +
-            "`.set()`, or set `updatedBy` in the `.values()`. A write no " +
-            "person makes carries `// last-editor: none - <reason>` on the " +
-            "line above it.",
+            "`.set()` and any `onConflictDoUpdate` set, or set `updatedBy` " +
+            "in the `.values()`. A write no person makes carries " +
+            "`// last-editor: none - <reason>` on the line above it.",
+          excusedMovesTime:
+            "A write no person makes leaves `updatedAt` alone: a list shows " +
+            "that time beside the last editor. Drop `updatedAt` from it, or " +
+            "name the person with `libraryEdit(editorId)`.",
+          unresolvedTable:
+            "This write's table is not an imported schema table, so the " +
+            "rule cannot tell whether it is a library table that must name " +
+            "its editor. Write to the imported table directly.",
         },
       },
       createOnce(context) {
@@ -311,16 +477,40 @@ export default eslintCompatPlugin({
                 : null;
             if (
               (method !== "insert" && method !== "update") ||
-              !isLibraryTable(context, node.arguments.at(0)) ||
+              !isAstNode(node) ||
               !isDatabaseWriteCall(context, node)
             ) {
               return;
             }
-            const line = context.sourceCode.getLocFromIndex(node.range[0]).line;
-            if (excused(line)) {
+            const target = tableTarget(context, node.arguments.at(0));
+            if (target === "other") {
               return;
             }
-            if (!isAstNode(node) || !writeNamesEditor(context, method, node)) {
+            if (target === "unresolved") {
+              context.report({ node, messageId: "unresolvedTable" });
+              return;
+            }
+            const payloads = writePayloads(context, method, node);
+            const line = context.sourceCode.getLocFromIndex(node.range[0]).line;
+            if (excused(line)) {
+              if (
+                payloads === null ||
+                payloads.some((payload) =>
+                  mayWrite(context, payload.node, TIME_KEY),
+                )
+              ) {
+                context.report({ node, messageId: "excusedMovesTime" });
+              }
+              return;
+            }
+            if (
+              payloads === null ||
+              !payloads.every((payload) =>
+                payload.keys.every((key) =>
+                  surelyWrites(context, payload.node, key),
+                ),
+              )
+            ) {
               context.report({ node, messageId: "missingEditor" });
             }
           },

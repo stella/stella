@@ -244,7 +244,7 @@ export const MemberKnowledgeLanding = () => {
         title: localized.name,
         description: localized.description,
         detail: null,
-        updatedAt: skill.lastEdit?.at ?? skill.createdAt,
+        updatedAt: skill.updatedAt,
         usage: skill.usage,
         meta: null,
       };

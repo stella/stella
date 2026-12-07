@@ -7,7 +7,7 @@
 
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, getTableColumns, inArray, sql } from "drizzle-orm";
 
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -250,6 +250,28 @@ describe("a person's change records them as the last editor", () => {
       }),
     );
     expect((await editorOf(agentSkills, skillId))?.updatedBy).toBe(ids.userA1);
+  });
+});
+
+describe("a write no person makes leaves the updated time alone", () => {
+  test.each([
+    ["templates", templates],
+    ["clauses", clauses],
+    ["style sets", styleSets],
+    ["playbooks", playbookDefinitions],
+    ["agent skills", agentSkills],
+  ] as const)("%s stamp no update time of their own", (_name, table) => {
+    expect(getTableColumns(table).updatedAt.onUpdateFn).toBeUndefined();
+  });
+
+  test("a system write to a skill keeps the time its editor set", async () => {
+    const skillId = await seedSkill(ids.userA1, "private");
+    const before = await editorOf(agentSkills, skillId);
+    await testDb
+      .update(agentSkills)
+      .set({ enabled: false })
+      .where(eq(agentSkills.id, skillId));
+    expect(await editorOf(agentSkills, skillId)).toEqual(before);
   });
 });
 

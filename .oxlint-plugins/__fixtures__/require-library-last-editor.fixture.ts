@@ -14,25 +14,23 @@ declare const editorId: string;
 
 // A library write that does not name its editor.
 // oxlint-disable-next-line require-library-last-editor/require-library-last-editor
-const _unstamped = tx.update(templates).set({ name: "x", updatedAt: new Date() });
+export const _unstamped = tx.update(templates).set({ name: "x", updatedAt: new Date() });
 // oxlint-disable-next-line require-library-last-editor/require-library-last-editor
-const _anonymous = tx.insert(clauses).values({ title: "x" });
+export const _anonymous = tx.insert(clauses).values({ title: "x" });
+// oxlint-disable-next-line require-library-last-editor/require-library-last-editor
+export const _nobody = tx.insert(clauses).values({ title: "x", updatedBy: null });
+// last-editor: none - a usage counter, not a change to the item
+// oxlint-disable-next-line require-library-last-editor/require-library-last-editor
+export const _counterMovesTime = tx.update(templates).set({ useCount: 1, updatedAt: new Date() });
 
 // Writes that name the editor, a justified system write, and other tables.
+// Each builder is exported, not handed on, so the rule reads its whole chain.
 // expect-clean: require-library-last-editor/require-library-last-editor
-const _stamped = tx.update(templates).set({ name: "x", ...libraryEdit(editorId) });
+export const _stamped = tx.update(templates).set({ name: "x", ...libraryEdit(editorId) });
 // expect-clean: require-library-last-editor/require-library-last-editor
-const _created = tx.insert(clauses).values({ title: "x", updatedBy: editorId });
+export const _created = tx.insert(clauses).values({ title: "x", updatedBy: editorId });
 // last-editor: none - a usage counter, not a change to the item
-const _counter = tx.update(templates).set({ useCount: 1 });
+export const _counter = tx.update(templates).set({ useCount: 1 });
 // expect-clean: require-library-last-editor/require-library-last-editor
-const _other = tx.update(entities).set({ name: "x" });
+export const _other = tx.update(entities).set({ name: "x" });
 
-export const __requireLibraryLastEditorFixture = {
-  _unstamped,
-  _anonymous,
-  _stamped,
-  _created,
-  _counter,
-  _other,
-};

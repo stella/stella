@@ -97,12 +97,6 @@
   },
   {
     "file": "apps/api/scripts/seed-dev.ts",
-    "fingerprint": "0a40a7f4f3dd78b309c6b5692b814b8337598f057bda3f86d061c6dc0b43ba4d",
-    "count": 1,
-    "reason": "The general due diligence playbook seed inserts the same row, now built by an exported builder the seed test validates."
-  },
-  {
-    "file": "apps/api/scripts/seed-dev.ts",
     "fingerprint": "0f0556ddff0a0353c8e9733fcd221854b54c55dc49a0fc05e42757c4b6ac48f3",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-dev.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
@@ -169,12 +163,6 @@
   },
   {
     "file": "apps/api/scripts/seed-dev.ts",
-    "fingerprint": "50efad9df54010f4c637b1529c6538656a8e97e81495de144cd349cdbebd33d9",
-    "count": 1,
-    "reason": "The Czech commercial playbook seed inserts the same row, now built by an exported builder the seed test validates."
-  },
-  {
-    "file": "apps/api/scripts/seed-dev.ts",
     "fingerprint": "5251b07f424eac17e0071b1ffec0e3680c17103deb8f2fb7cbe57d2c9b0f0eba",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-dev.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
@@ -190,6 +178,12 @@
     "fingerprint": "82888682803f362eba58da0b33eaa8d9d55cbb8aed3015fb0945cb83bc910cee",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-dev.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
+  },
+  {
+    "file": "apps/api/scripts/seed-dev.ts",
+    "fingerprint": "847fa62570e6d0be2816d6a2b4fb42471558b2a6dd374194036de8269cf7dd33",
+    "count": 1,
+    "reason": "The general due diligence playbook seed inserts the same row, built by an exported builder the seed test validates, with its seeding member as the last editor."
   },
   {
     "file": "apps/api/scripts/seed-dev.ts",
@@ -226,6 +220,12 @@
     "fingerprint": "c30e74ba80d5dfbeb2e7fd369261867a65cd93e719281a5a75392b23a5d8e8b4",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-dev.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
+  },
+  {
+    "file": "apps/api/scripts/seed-dev.ts",
+    "fingerprint": "c6450f43e908419f8dab760f1da256069c639d9eb384be80564c36b37685c548",
+    "count": 1,
+    "reason": "The Czech commercial playbook seed inserts the same row, built by an exported builder the seed test validates, with its seeding member as the last editor."
   },
   {
     "file": "apps/api/scripts/seed-dev.ts",
@@ -373,6 +373,12 @@
   },
   {
     "file": "apps/api/scripts/seed-templates.ts",
+    "fingerprint": "0aca6921a40018fe2bcfe044bf987d7b8901e8c1affc9c125c54fac051d42db6",
+    "count": 1,
+    "reason": "Existing seed template insert transaction; reading names from the locale content pack changes its fingerprint without changing the transaction boundary."
+  },
+  {
+    "file": "apps/api/scripts/seed-templates.ts",
     "fingerprint": "1f323bc4f283a02a25eb297fe647d1069dbee3d7d7e302f2761b87ab47bc99c6",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-templates.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
@@ -391,7 +397,7 @@
   },
   {
     "file": "apps/api/scripts/seed-templates.ts",
-    "fingerprint": "6f8c56856cf6faddd27896a2bee44976f60188b743ab819257ce2e0f51b99df0",
+    "fingerprint": "b0fc02774ac582499f698c3a425a3704f82d768216f6798b7b35da9e9f8c9449",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-templates.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
@@ -406,12 +412,6 @@
     "fingerprint": "d5ea75becb4da8290a1025fd5a9830a5d78c59be0417e4f2dff95be62967eb35",
     "count": 1,
     "reason": "transaction-boundary in apps/api/scripts/seed-templates.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/scripts/seed-templates.ts",
-    "fingerprint": "fd4162922e93a331f728a0cebb86836d387d0324c19d0285fa1a803312d55fdf",
-    "count": 1,
-    "reason": "Existing seed template insert transaction; reading names from the locale content pack changes its fingerprint without changing the transaction boundary."
   },
   {
     "file": "apps/api/scripts/seed-test-user.ts",

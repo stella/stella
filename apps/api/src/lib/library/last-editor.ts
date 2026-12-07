@@ -7,7 +7,8 @@
  * the same change. The `require-library-last-editor` lint rule refuses a
  * write to one of these tables that does not name its editor, unless a
  * `// last-editor: none - <reason>` line above it says why no person changed
- * the item (a counter, a derived column, storage cleanup).
+ * the item (a counter, a derived column, storage cleanup); such a write
+ * leaves `updated_at` alone, so the time a list shows stays the editor's.
  *
  * A list reads the editor through the organization's membership, so a person
  * who has left the organization, or whose account was deleted, shows as no
@@ -73,6 +74,21 @@ type LibraryEditorRow = {
   updatedByName: string | null;
   updatedByImage: string | null;
 };
+
+/**
+ * Projection decision for MCP (and the chat tools that run MCP handlers): the
+ * last editor is a library page field and stays out of every MCP tool output
+ * for now, so a member profile does not reach external clients or a model
+ * without a use there. An MCP tool that forwards a library list item drops the
+ * field through this helper, which the tool output projections
+ * (`lib/chat/projections.ts`) rely on instead of an undeclared-key strip.
+ */
+export const withoutLibraryEditor = <
+  T extends { updatedBy: MemberSummary | null },
+>({
+  updatedBy: _updatedBy,
+  ...item
+}: T): Omit<T, "updatedBy"> => item;
 
 /** The member who last changed the item, or null when none is known here. */
 export const toLibraryEditor = ({
