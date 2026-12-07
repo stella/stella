@@ -366,9 +366,13 @@
     var(--color-neutral-500) 90%,
     var(--color-black)
   );
+  /* The foreground ladder, faintest first. `disabled` and `subtle` attenuate
+     fills and disabled controls; from `muted` up each step colours text at
+     4.5:1 or more, and `--muted-foreground` sits between `muted` and `label`
+     (scripts/theme-text-contrast.test.ts holds both in every palette). */
   --foreground-disabled: color-mix(in srgb, var(--foreground) 40%, transparent);
   --foreground-subtle: color-mix(in srgb, var(--foreground) 50%, transparent);
-  --foreground-muted: color-mix(in srgb, var(--foreground) 60%, transparent);
+  --foreground-muted: color-mix(in srgb, var(--foreground) 62%, transparent);
   --foreground-placeholder: color-mix(
     in srgb,
     var(--foreground) 64%,
@@ -438,7 +442,13 @@
   --secondary: --alpha(var(--color-white) / 4%);
   --secondary-foreground: var(--color-neutral-100);
   --muted: --alpha(var(--color-white) / 4%);
-  --muted-foreground: var(--color-neutral-400);
+  /* Lifted toward white as light mode darkens neutral-500, so it stays
+     brighter than `--foreground-muted` on the muted surfaces too. */
+  --muted-foreground: color-mix(
+    in srgb,
+    var(--color-neutral-400) 90%,
+    var(--color-white)
+  );
   --accent: --alpha(var(--color-white) / 4%);
   --accent-foreground: var(--color-neutral-100);
   --destructive: color-mix(
@@ -535,7 +545,14 @@
   --secondary: #282726;
   --secondary-foreground: #cecdc3;
   --muted: #282726;
-  --muted-foreground: #878580;
+  /* base-500 stood under 4.5:1 on the muted surface (#282726) and base-400
+     above `--foreground-label` on the page; the foreground mixed into the
+     page lands between `--foreground-muted` and the label. */
+  --muted-foreground: color-mix(
+    in srgb,
+    var(--foreground) 70%,
+    var(--background)
+  );
   --accent: #282726;
   --accent-foreground: #cecdc3;
   --destructive: #d14d41;
@@ -580,9 +597,23 @@
   --secondary-foreground: #2e3440;
   --muted: #e5e9f0;
   --muted-foreground: #4c566a;
-  /* The 60% default stands under 4.5:1 on Nord's tinted surfaces; text
-     needs it (scripts/theme-text-contrast.test.ts). */
-  --foreground-muted: color-mix(in srgb, var(--foreground) 72%, transparent);
+  /* Nord's foreground stands lower on its surfaces than neutral-900 on white,
+     so its text ladder keeps the default steps' distance from the foreground
+     at 0.55 of theirs: `muted` reaches 4.5:1 on the dark sidebar accent
+     (#434c5e), and nord3 above stays under `label`. */
+  --foreground-muted: color-mix(in srgb, var(--foreground) 78%, transparent);
+  --foreground-placeholder: color-mix(
+    in srgb,
+    var(--foreground) 80%,
+    transparent
+  );
+  --foreground-ghost: color-mix(in srgb, var(--foreground) 83%, transparent);
+  --foreground-label: color-mix(in srgb, var(--foreground) 85%, transparent);
+  --foreground-strong-muted: color-mix(
+    in srgb,
+    var(--foreground) 89%,
+    transparent
+  );
   --accent: #e5e9f0;
   --accent-foreground: #2e3440;
   --destructive: #bf616a;
@@ -623,9 +654,13 @@
   --secondary: #3b4252;
   --secondary-foreground: #d8dee9;
   --muted: #3b4252;
-  /* Text on the card and popover surfaces (#3b4252) at 4.5:1. */
-  --muted-foreground: #a7b0c0;
-  --foreground-muted: color-mix(in srgb, var(--foreground) 72%, transparent);
+  /* No Nord grey falls between nord3 and nord4: nord4 mixed into the page
+     lands between `--foreground-muted` and the label. */
+  --muted-foreground: color-mix(
+    in srgb,
+    var(--foreground) 83%,
+    var(--background)
+  );
   --accent: #3b4252;
   --accent-foreground: #d8dee9;
   --destructive: #bf616a;
