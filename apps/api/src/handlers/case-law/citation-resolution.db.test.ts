@@ -12,7 +12,6 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   type CitationResolutionCursor,
   classifyCitationsBeforeWrite,
@@ -37,6 +36,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 

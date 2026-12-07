@@ -27,7 +27,6 @@ import {
   reopenCitationsForDecisionIdentifiers,
 } from "@/api/handlers/case-law/citation-arrivals";
 import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   CITATION_IDENTIFIER_MATCH_KEY_FUNCTION,
   CITATION_IDENTIFIER_MATCH_KEY_TRIGGER,
@@ -54,6 +53,7 @@ import {
   caseNumberMatchKey,
   caseNumberMatchKeySql,
 } from "@/api/lib/case-law/case-number-match-key";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";

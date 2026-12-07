@@ -6,7 +6,6 @@ import { abortTransaction } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawCitations, caseLawPolarityRules } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { CITATION_KIND } from "@/api/handlers/case-law/citation-kind";
 import type { ProceduralKeys } from "@/api/handlers/case-law/citation-kind";
 import {
@@ -32,6 +31,7 @@ import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { parseCitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { assertCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
 import { persistedColumnNumber } from "@/api/lib/db/column-storage";
 import { executedRows } from "@/api/lib/db/executed-rows";

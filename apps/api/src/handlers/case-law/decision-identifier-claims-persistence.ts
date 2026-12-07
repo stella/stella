@@ -8,9 +8,9 @@ import {
   caseLawHeldDecisionAttachments,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import type { SafeId } from "@/api/lib/branded-types";
 import { sameStoredCaseNumberKeySql } from "@/api/lib/case-law/case-number-match-key";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 

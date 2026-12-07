@@ -30,7 +30,7 @@ test("citation evidence writers require an invoked owner fence", async () => {
 test("atomic citation publication requires its graph transaction type", async () => {
   const source = [
     'import { caseLawCitations } from "@/api/db/schema";',
-    'import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";',
+    'import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";',
     "export const writeDecisionCitations = (tx: CitationGraphTransaction<Transaction>, rows: unknown) => tx.insert(caseLawCitations).values(rows);",
     "export const otherWriter = (tx: CitationGraphTransaction<Transaction>, rows: unknown) => tx.insert(caseLawCitations).values(rows);",
   ].join("\n");
@@ -45,7 +45,7 @@ test("atomic citation publication requires its graph transaction type", async ()
 test("citation evidence accepts fenced writes and clearing derived fields", async () => {
   const source = [
     'import { caseLawCitations } from "@/api/db/schema";',
-    'import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";',
+    'import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";',
     'import { citationTextRevisionFence } from "@/api/handlers/case-law/polarity/text-revision";',
     "export const persist = (transaction, evidence) => runCitationGraphTransaction(transaction, (tx) => tx.update(caseLawCitations).set({ polarityEvidenceWindows: evidence.windows }).where(citationTextRevisionFence(evidence.revision)));",
     "export const clear = (tx) => tx.update(caseLawCitations).set({ polarityEvidenceWindows: null, polarityConfidence: null, citedPart: 'not-stated' });",
@@ -66,7 +66,7 @@ test("nested fence declarations do not certify graph writes", async () => {
   const sources = declarations.map((declaration) =>
     [
       'import { caseLawCitations } from "@/api/db/schema";',
-      'import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";',
+      'import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";',
       'import { citationTextRevisionFence } from "@/api/handlers/case-law/polarity/text-revision";',
       "export const persist = (transaction, evidence) => runCitationGraphTransaction(transaction, (tx) => {",
       declaration,

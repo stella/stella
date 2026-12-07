@@ -15,7 +15,6 @@ import { sql } from "drizzle-orm";
 
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 
-import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   reopenCitationsForDecisionKey,
   reopenCitationsForKeys,
@@ -23,6 +22,7 @@ import {
   reopenCitationsResolvedTo,
 } from "@/api/handlers/case-law/citation-resolution";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { canonicalDecisionDate } from "@/api/lib/dates";
 import { executedRows } from "@/api/lib/db/executed-rows";

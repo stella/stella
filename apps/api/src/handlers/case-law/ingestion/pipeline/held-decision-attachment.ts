@@ -20,10 +20,6 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
-  type CitationGraphTransaction,
-  runCitationGraphTransaction,
-} from "@/api/handlers/case-law/citation-graph-transaction";
-import {
   declareDecisionIdentifiersTx,
   withdrawAttachmentIdentifiersTx,
 } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
@@ -50,6 +46,10 @@ import {
   RECONCILE_CONTENTION,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  type CitationGraphTransaction,
+  runCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import {
   heldDecisionEcliIdentity,

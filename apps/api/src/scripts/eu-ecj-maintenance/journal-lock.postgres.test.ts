@@ -7,8 +7,8 @@ import { deferred } from "@stll/test-kit";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { withCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { fenceCaseLawSourceTransactions } from "@/api/scripts/eu-ecj-maintenance/journal";

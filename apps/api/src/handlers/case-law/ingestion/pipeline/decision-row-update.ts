@@ -19,7 +19,6 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   reopenCitationsForKeys,
   reopenCitationsFrom,
@@ -56,6 +55,7 @@ import type { DecisionRowWriteStatus } from "@/api/handlers/case-law/ingestion/p
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberKeysMatch } from "@/api/lib/case-law/case-number-match-key";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { writeDecisionAnchorRedirectsTx } from "@/api/lib/case-law/decision-anchor-redirects";
 import {
   DECISION_IDENTIFIER_CLAIM,

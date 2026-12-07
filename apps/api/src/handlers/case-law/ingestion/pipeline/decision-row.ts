@@ -16,8 +16,6 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
-import type { CitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { refreshHostDecisionIdentifiersTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
@@ -62,6 +60,8 @@ import {
   selectComposableSupplements,
 } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
