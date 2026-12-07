@@ -205,3 +205,26 @@ test("ArrowDown from a missed search reaches Clear search, and Enter runs it", a
   await waitFor(() => expect(document.activeElement === search).toBe(true));
   expect(screen.queryByRole("menu") === null).toBe(false);
 });
+
+test("a modified arrow, or one picking a composition candidate, stays with the field", async () => {
+  await openPicker();
+  const search = screen.getByPlaceholderText(
+    en.inspector.matterPicker.searchPlaceholder,
+  );
+  search.focus();
+  for (const init of [
+    { key: "ArrowDown", shiftKey: true },
+    { key: "ArrowUp", shiftKey: true },
+    { key: "ArrowDown", altKey: true },
+    { key: "ArrowDown", isComposing: true },
+  ]) {
+    fireEvent.keyDown(search, init);
+    // A row would take focus on the next frame.
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve();
+      });
+    });
+    expect(document.activeElement === search).toBe(true);
+  }
+});

@@ -1,5 +1,5 @@
 import { useDeferredValue, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -170,17 +170,18 @@ const MatterPickerSearch = ({
         onKeyDown={(e) => {
           // base-ui's Menu listens for keystrokes (typeahead jumps to
           // items, arrows move focus), which would hijack typing in this
-          // field. The arrows go on to the menu, so they move from the
+          // field. A plain arrow goes on to the menu, so it moves from the
           // field into its rows (and a miss's Clear search); every other
-          // key stays here so typed characters land in the field. Escape
-          // closes the picker from inside the field: SearchField would
-          // otherwise spend it on clearing a typed query and keep it from
-          // the menu.
+          // key stays here: typed characters land in the field, a modified
+          // arrow edits the selection, and an arrow during composition
+          // picks an input-method candidate. Escape closes the picker from
+          // inside the field: SearchField would otherwise spend it on
+          // clearing a typed query and keep it from the menu.
           if (e.key === "Escape") {
             onDismiss();
             return;
           }
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          if (isMenuArrow(e)) {
             return;
           }
           e.stopPropagation();
@@ -194,6 +195,15 @@ const MatterPickerSearch = ({
     </div>
   );
 };
+
+/** A plain arrow, meant for the menu's rows rather than the field's text. */
+const isMenuArrow = (event: KeyboardEvent<HTMLInputElement>) =>
+  (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+  !event.nativeEvent.isComposing &&
+  !event.altKey &&
+  !event.ctrlKey &&
+  !event.metaKey &&
+  !event.shiftKey;
 
 /** One matter in the picker: its toggle, and a link that opens it in a new
  *  tab without toggling it. */
