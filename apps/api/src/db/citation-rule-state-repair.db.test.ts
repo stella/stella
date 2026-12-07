@@ -212,6 +212,15 @@ const clearedTotal = async () =>
     0,
   );
 
+/** The lock ladder ran out behind a lock holder: the gate defers the ALTER. */
+const DEFERRING_GATE: OnlineTableGate = {
+  run: async ({ target }) => ({
+    type: "deferred",
+    step: target.name,
+    retryAfterMs: 2,
+  }),
+};
+
 const walkCursor = async () =>
   (
     await db
@@ -323,15 +332,7 @@ test("an install deferred by the lock ladder retries on the next pass without wa
     },
   });
   const ungated = createUngatedTableGateForTests(connection);
-  // The ladder ran out behind a lock holder: the gate defers the ALTER.
-  const deferring: OnlineTableGate = {
-    run: async ({ target }) => ({
-      type: "deferred",
-      step: target.name,
-      retryAfterMs: 2,
-    }),
-  };
-  expect(await repair.repair(connection, deferring)).toMatchObject({
+  expect(await repair.repair(connection, DEFERRING_GATE)).toMatchObject({
     type: "deferred",
   });
   expect(await constraintState()).toBeNull();
@@ -361,14 +362,7 @@ test("an empty table records its walk as finished, so a deferred install reads p
       return verdictOf("normal");
     },
   });
-  const deferring: OnlineTableGate = {
-    run: async ({ target }) => ({
-      type: "deferred",
-      step: target.name,
-      retryAfterMs: 2,
-    }),
-  };
-  expect(await repair.repair(connection, deferring)).toMatchObject({
+  expect(await repair.repair(connection, DEFERRING_GATE)).toMatchObject({
     type: "deferred",
   });
   expect(await constraintState()).toBeNull();

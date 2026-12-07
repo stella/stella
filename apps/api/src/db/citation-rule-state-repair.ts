@@ -30,7 +30,7 @@ import {
   BackfillLockWaitError,
   runBackfillPass,
 } from "@stll/db-load-gate/backfill-pass";
-import { initialBatchState, type Verdict } from "@stll/db-load-gate/health";
+import type { Verdict } from "@stll/db-load-gate/health";
 import { Temporal } from "@stll/time";
 
 import { caseLawCitations } from "@/api/db/schema";
@@ -46,7 +46,11 @@ import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import { isRecord } from "@/api/lib/type-guards";
 
 import { loadGateHealthConfig } from "../env-online-index";
-import { createBackfillRuntime } from "./backfill-runtime";
+import {
+  BACKFILL_SEED_SQL,
+  backfillSeedParams,
+  createBackfillRuntime,
+} from "./backfill-runtime";
 import {
   readBackfillCheckpointCompletion,
   readConstraintPresence,
@@ -83,8 +87,6 @@ const READ_WALK_SQL =
   "SELECT cursor FROM public.database_backfill_states WHERE name = $1";
 const SET_WALK_CURSOR_SQL =
   "UPDATE public.database_backfill_states SET cursor = $1 WHERE name = $2";
-const RECORD_EMPTY_WALK_SQL =
-  "INSERT INTO public.database_backfill_states (name, cursor, batch) VALUES ($1, $2, $3::text::jsonb) ON CONFLICT (name) DO NOTHING";
 
 const dialect = new PgDialect();
 
@@ -334,14 +336,15 @@ export const createCitationRuleStateRepair = (
       if (probe.value.length === 0) {
         // Recorded as walked, so a later deferral reads pending, as it
         // does after a walk over rows.
-        await connection.execute(RECORD_EMPTY_WALK_SQL, [
-          REPAIR_NAME,
-          WALK_COMPLETE,
-          JSON.stringify({
-            ...initialBatchState(loadGateHealthConfig()),
-            size: options.window ?? WINDOW,
+        await connection.execute(
+          BACKFILL_SEED_SQL,
+          backfillSeedParams({
+            name: REPAIR_NAME,
+            initialCursor: WALK_COMPLETE,
+            config: loadGateHealthConfig(),
+            initialSize: options.window ?? WINDOW,
           }),
-        ]);
+        );
         walked = true;
       }
     }
