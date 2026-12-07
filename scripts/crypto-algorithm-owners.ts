@@ -2,7 +2,7 @@
 // ECDH, EdDSA, X25519, DH), a named classically weak algorithm, or a crypto
 // site the policy cannot check, each with the reason, the party that dictates
 // it and the site kinds it owns. `crypto-algorithm-policy` reads this
-// registry; `scripts/crypto-inventory.ts --check` fails on a site no entry
+// registry; `scripts/crypto-inventory.ts` fails on a site no entry
 // covers, on an entry whose reason does not admit a kind it claims, and on a
 // claimed kind or weak algorithm with no site left.
 

@@ -188,7 +188,7 @@ checks:
       CI_CHECK_INPUTS: tracked-tree+generated-inputs
     id: static_check_132
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_132 != 'true') }}
-    run: bun scripts/crypto-inventory.ts --check
+    run: bun scripts/crypto-inventory.ts
 
   - name: Custom lint rule coverage
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}

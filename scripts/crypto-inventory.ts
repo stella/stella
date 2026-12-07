@@ -11,7 +11,7 @@
 // the registry can only describe what the code does and a disable comment
 // never hides a site.
 //
-//   bun scripts/crypto-inventory.ts --check
+//   bun scripts/crypto-inventory.ts
 //
 // CI runs it as the "Crypto algorithm census" policy check.
 
@@ -320,9 +320,12 @@ const check = (): number => {
   return 0;
 };
 
+// The census lints a copy of the tree with oxlint; it writes nothing, so it
+// takes no `--check` flag (the offline-verification convention for
+// generated artifacts).
 if (import.meta.main) {
-  if (!process.argv.includes("--check")) {
-    console.error("Usage: bun scripts/crypto-inventory.ts --check");
+  if (process.argv.length > 2) {
+    console.error("Usage: bun scripts/crypto-inventory.ts");
     process.exit(2);
   }
   process.exit(check());
