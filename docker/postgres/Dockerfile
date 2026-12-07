@@ -1,4 +1,4 @@
-FROM postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+FROM postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
 
 COPY docker/postgres/prod-parity.conf /etc/postgresql/prod-parity.conf
 COPY docker/postgres/init.sql /docker-entrypoint-initdb.d/init.sql
