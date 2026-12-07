@@ -1,6 +1,18 @@
 {
   "id": "no-literal-aria-label",
   "rules": ["no-literal-aria-label/no-literal-aria-label"],
-  "type": "full",
-  "check": ["bun", "--bun", "oxlint", "-c", "oxlint.config.ts", "packages/ui"]
+  "type": "changed-lines",
+  "expiresAt": "2026-12-13T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-literal-aria-label/no-literal-aria-label",
+    "packages/ui"
+  ]
 }
