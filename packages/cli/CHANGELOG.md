@@ -1,5 +1,15 @@
 # @stll/cli
 
+## 8.15.0
+
+### Minor Changes
+
+- [#10330](https://github.com/stella/stella/pull/10330) [`451eb02`](https://github.com/stella/stella/commit/451eb029d4d81dfa0a9ffe5608aeb07305563603) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Save a delivered file as a new version of an existing document with the document save command, by passing the document together with the delivered download link.
+
+### Patch Changes
+
+- [#10337](https://github.com/stella/stella/pull/10337) [`4e60f1a`](https://github.com/stella/stella/commit/4e60f1a96a6e8cc7428656d889d6878efdafce7a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `skills.list` reports each installed skill's last change as `updatedAt` and `updatedBy` in place of `lastEdit`, and `style-sets.list` reports the member who last changed each style set.
+
 ## 8.14.1
 
 ### Patch Changes

@@ -101,6 +101,8 @@ export const listCaseFileDocuments = async ({
     value: reference.family.formatted,
     family: reference.family.formatted,
     selector: { kind: "none" },
+    // The decision's own file: never another court's case of the number.
+    reach: "same_case",
   } as const satisfies DecisionIdentityLocator;
   const fileKey = sha256Hex(
     JSON.stringify([

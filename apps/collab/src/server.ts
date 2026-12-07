@@ -119,13 +119,11 @@ type CreateCollabServerOptions = CreateCollabServerBaseOptions &
   (
     | {
         mode: "redis";
-        redisTlsRejectUnauthorized?: boolean;
         redisSettings?: RedisConnectionSettings;
         redisUrl: string;
       }
     | {
         mode?: "single-process";
-        redisTlsRejectUnauthorized?: never;
         redisSettings?: never;
         redisUrl?: never;
       }
@@ -515,7 +513,6 @@ export const createCollabServer = async (
           publish: createCollabRedisClient({
             storeClass: "durable-coordination",
             redisUrl: options.redisUrl,
-            rejectUnauthorized: options.redisTlsRejectUnauthorized ?? true,
             settings: options.redisSettings ?? {},
             onPolicyStatus: (status) => {
               publishPolicyStatus = status;
@@ -525,7 +522,6 @@ export const createCollabServer = async (
           subscribe: createCollabRedisClient({
             storeClass: "cache",
             redisUrl: options.redisUrl,
-            rejectUnauthorized: options.redisTlsRejectUnauthorized ?? true,
             settings: options.redisSettings ?? {},
           }),
         }

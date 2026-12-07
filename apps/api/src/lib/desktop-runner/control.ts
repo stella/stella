@@ -420,13 +420,28 @@ const withRestoredNote = (
 const runStartSession = (session: ChatRunSession) => {
   switch (session.type) {
     case "fresh":
-      return { harnessSessionId: null, harnessForkBoundary: null };
+      return {
+        harnessSessionId: null,
+        harnessForkBoundary: null,
+        harnessSessionLost: null,
+      };
+    case "lost":
+      return {
+        harnessSessionId: null,
+        harnessForkBoundary: null,
+        harnessSessionLost: session.reason,
+      };
     case "resume":
-      return { harnessSessionId: session.sessionId, harnessForkBoundary: null };
+      return {
+        harnessSessionId: session.sessionId,
+        harnessForkBoundary: null,
+        harnessSessionLost: null,
+      };
     case "fork":
       return {
         harnessSessionId: session.sessionId,
         harnessForkBoundary: session.boundary,
+        harnessSessionLost: null,
       };
     default:
       session satisfies never;

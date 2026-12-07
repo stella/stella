@@ -74,6 +74,12 @@ export type InvoiceCountryProfile = {
    * a VAT invoice in any other currency cannot be finalized.
    */
   vatCurrency: "EUR" | "CZK" | "PLN" | null;
+  /**
+   * Whether a VAT payer's invoice and credit note name themselves a tax
+   * document (and a corrective one) under the title, as local practice reads
+   * them.
+   */
+  documentKindHeading: "tax_document" | "none";
   domesticTaxIdLabel: string | null;
   supplyDateLabel: Record<InvoiceLanguage, string>;
   partyIds: {
@@ -263,6 +269,7 @@ export const INVOICE_COUNTRY_PROFILES = {
     ],
     // § 74 ods. 1 písm. i): "výšku dane spolu v eurách".
     vatCurrency: "EUR",
+    documentKindHeading: "none",
     domesticTaxIdLabel: null,
     supplyDateLabel: supplyDateLabels(),
     partyIds: commonPartyIds,
@@ -379,6 +386,7 @@ export const INVOICE_COUNTRY_PROFILES = {
     ],
     // § 29 odst. 1 písm. l): "výši daně; tato daň se uvádí v české měně".
     vatCurrency: "CZK",
+    documentKindHeading: "tax_document",
     domesticTaxIdLabel: null,
     supplyDateLabel: supplyDateLabels(),
     partyIds: commonPartyIds,
@@ -484,6 +492,7 @@ export const INVOICE_COUNTRY_PROFILES = {
     ],
     // Art. 106e ust. 11: kwoty podatku wykazuje się w złotych.
     vatCurrency: "PLN",
+    documentKindHeading: "none",
     domesticTaxIdLabel: "NIP",
     supplyDateLabel: supplyDateLabels(),
     // Art. 106e ust. 1 pkt 4 and 5 require the seller's and buyer's NIP.
@@ -578,6 +587,7 @@ export const INVOICE_COUNTRY_PROFILES = {
       },
     ],
     vatCurrency: null,
+    documentKindHeading: "none",
     domesticTaxIdLabel: null,
     supplyDateLabel: supplyDateLabels(),
     partyIds: commonPartyIds,
@@ -636,9 +646,9 @@ export const legalNotesFor = ({
   language: InvoiceLanguage;
   treatments: readonly VatTreatment[];
   exemptionReasons?: readonly string[];
-}): string[] => {
+}): { treatment: VatTreatment; text: string }[] => {
   const unique = new Set(treatments);
-  const notes: string[] = [];
+  const notes: { treatment: VatTreatment; text: string }[] = [];
   for (const treatment of unique) {
     const legalNote = profile.legalNotes[treatment];
     if (legalNote === null) {
@@ -652,11 +662,13 @@ export const legalNotesFor = ({
     const reasons = profile.exemptionReasonTreatments.includes(treatment)
       ? exemptionReasons.filter((reason) => reason.trim() !== "")
       : [];
-    notes.push(
-      reasons.length === 0
-        ? wording
-        : `${wording} ${[...new Set(reasons)].join("; ")}`,
-    );
+    notes.push({
+      treatment,
+      text:
+        reasons.length === 0
+          ? wording
+          : `${wording} ${[...new Set(reasons)].join("; ")}`,
+    });
   }
   return notes;
 };

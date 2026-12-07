@@ -85,6 +85,7 @@ const sellerRow = {
   accountNumber: null,
   defaultCurrency: "EUR",
   footerNotes: null,
+  invoiceLayout: "chambers",
 };
 
 const lineRow = {
@@ -235,6 +236,9 @@ describe("invoice link function rows", () => {
     ).toThrow(ValiError);
     expect(() =>
       parseInvoiceLinkInvoiceRow({ ...invoiceRow, totalAmount: 1.5 }),
+    ).toThrow(ValiError);
+    expect(() =>
+      parseInvoiceLinkSellerRow({ ...sellerRow, invoiceLayout: "unknown" }),
     ).toThrow(ValiError);
 
     expect(() =>

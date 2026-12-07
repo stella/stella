@@ -64,6 +64,7 @@ import {
   type DesktopRunnerLimits,
   type DesktopRunnerServerMessage,
   desktopRunnerServerMessageSchema,
+  type DesktopRunnerSessionLossReason,
   type DesktopRunnerTiming,
 } from "@stll/api-contract/desktop-runner";
 import { USER_FILE_URL_PREFIX } from "@stll/api-contract/user-file-url";
@@ -2916,12 +2917,15 @@ describe("chat turns on a computer", () => {
         sessionId: string | null,
         /** Where a completed turn ended in the session. */
         boundary: string | null = null,
+        /** Why the harness said the session cannot be resumed. */
+        lost: DesktopRunnerSessionLossReason | null = null,
       ) => {
         await sendAcked({
           type: "run.finished",
           outcome,
           harnessSessionId: sessionId,
           harnessBoundary: boundary,
+          harnessSessionLost: lost,
         });
       },
     };
@@ -3699,6 +3703,8 @@ describe("chat turns on a computer", () => {
       chatThreadId: SafeId<"chatThread">,
       turnId: SafeId<"chatTurn">,
       sessionId: string,
+      /** Why the harness says, at the run's finish, the session was lost. */
+      lost: DesktopRunnerSessionLossReason | null = null,
     ) => {
       const { desktop } = shared();
       const turn = collect(
@@ -3726,12 +3732,13 @@ describe("chat turns on a computer", () => {
       desktop.send({ type: "run.accepted", runId });
       const run = desktopRun(desktop, runId);
       await run.events(await harnessChunks(runId, completedTurn.slice(3)));
-      await run.finish("completed", sessionId, boundaryOf(turnId));
+      await run.finish("completed", sessionId, boundaryOf(turnId), lost);
       expect((await turn.done).at(-1)?.type).toBe(EventType.RUN_FINISHED);
       await answerTurn(chatThreadId, turnId, answerText);
       return {
         sessionId: start.harnessSessionId,
         forkBoundary: start.harnessForkBoundary,
+        sessionLost: start.harnessSessionLost,
       };
     };
 
@@ -3948,6 +3955,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-later-revised",
           forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
         });
       });
     });
@@ -3979,7 +3987,11 @@ describe("chat turns on a computer", () => {
         );
         expect(
           await runTurnStart(chatThreadId, edited, "codex-session-new"),
-        ).toEqual({ sessionId: null, forkBoundary: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
       });
     });
 
@@ -3998,6 +4010,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-plain",
           forkBoundary: null,
+          sessionLost: null,
         });
       });
     });
@@ -4024,12 +4037,17 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-edit",
           forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
         });
         // The fork is the session the edited history continues.
         const followUp = await startTurn(chatThreadId);
         expect(
           await runTurnStart(chatThreadId, followUp, "codex-session-forked"),
-        ).toEqual({ sessionId: "codex-session-forked", forkBoundary: null });
+        ).toEqual({
+          sessionId: "codex-session-forked",
+          forkBoundary: null,
+          sessionLost: null,
+        });
         // Editing the same message again forks the untouched source again.
         const again = await replayFrom(
           chatThreadId,
@@ -4041,6 +4059,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-edit",
           forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
         });
       });
     });
@@ -4063,6 +4082,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-regen",
           forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
         });
       });
     });
@@ -4079,7 +4099,11 @@ describe("chat turns on a computer", () => {
         );
         expect(
           await runTurnStart(chatThreadId, edited, "codex-session-new"),
-        ).toEqual({ sessionId: null, forkBoundary: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
       });
     });
 
@@ -4106,7 +4130,11 @@ describe("chat turns on a computer", () => {
             regenerated,
             "codex-session-new",
           ),
-        ).toEqual({ sessionId: null, forkBoundary: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
 
         // The answer before the regenerated one was revised after its run.
         const revised = await answeredThread("codex-session-fork-revised");
@@ -4124,7 +4152,11 @@ describe("chat turns on a computer", () => {
         );
         expect(
           await runTurnStart(revised.chatThreadId, again, "codex-session-new"),
-        ).toEqual({ sessionId: null, forkBoundary: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
       });
     });
 
@@ -4220,6 +4252,54 @@ describe("chat turns on a computer", () => {
       ).toBeNull();
     });
 
+    test("a turn after a run whose session was not saved starts fresh and says why, then resumes the new session", async () => {
+      await whileForking(async () => {
+        const { chatThreadId } = await answeredThread("codex-session-unsaved");
+        const secondTurnId = await startTurn(chatThreadId);
+        // The run resumes the session, and its harness then says it could
+        // not save it.
+        expect(
+          await runTurnStart(
+            chatThreadId,
+            secondTurnId,
+            "codex-session-unsaved",
+            "session_not_saved",
+          ),
+        ).toEqual({
+          sessionId: "codex-session-unsaved",
+          forkBoundary: null,
+          sessionLost: null,
+        });
+        const [stored] = await db
+          .select({
+            harnessSessionId: desktopRunnerRuns.harnessSessionId,
+            harnessBoundary: desktopRunnerRuns.harnessBoundary,
+            harnessSessionLost: desktopRunnerRuns.harnessSessionLost,
+          })
+          .from(desktopRunnerRuns)
+          .where(eq(desktopRunnerRuns.chatTurnId, secondTurnId));
+        expect(stored).toEqual({
+          harnessSessionId: null,
+          harnessBoundary: null,
+          harnessSessionLost: "session_not_saved",
+        });
+
+        // Neither the lost session nor a fork of the one before it.
+        const thirdTurnId = await startTurn(chatThreadId);
+        expect(
+          await runTurnStart(chatThreadId, thirdTurnId, "codex-session-new"),
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: "session_not_saved",
+        });
+        const fourthTurnId = await startTurn(chatThreadId);
+        expect(
+          await runTurn(chatThreadId, fourthTurnId, "codex-session-new"),
+        ).toBe("codex-session-new");
+      });
+    });
+
     test("a run whose session took its prompt and ended unnamed starts the retry fresh", async () => {
       const { chatThreadId } = await answeredThread("codex-session-taken");
       const secondTurnId = await startTurn(chatThreadId);
@@ -4286,6 +4366,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-lost",
           forkBoundary: boundaryOf(firstTurnId),
+          sessionLost: null,
         });
       });
     });
@@ -4326,6 +4407,7 @@ describe("chat turns on a computer", () => {
         ).toEqual({
           sessionId: "codex-session-fork-stopped",
           forkBoundary: null,
+          sessionLost: null,
         });
         // An interrupted turn names no end in the session to fork at.
         const edited = await replayFrom(
@@ -4335,7 +4417,11 @@ describe("chat turns on a computer", () => {
         );
         expect(
           await runTurnStart(chatThreadId, edited, "codex-session-new"),
-        ).toEqual({ sessionId: null, forkBoundary: null });
+        ).toEqual({
+          sessionId: null,
+          forkBoundary: null,
+          sessionLost: null,
+        });
       });
     });
 

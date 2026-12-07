@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
@@ -10,6 +10,8 @@ import {
   SubprocessError,
 } from "@/api/lib/errors/tagged-errors";
 import { ZIP_NAME_CODE_PAGE_ENV } from "@/api/lib/files/zip-name-code-page";
+import { errorFields } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import {
   classifySubprocessTermination,
   drainStreamTail,
@@ -17,6 +19,11 @@ import {
   spawnBinaryWorker,
   spawnWorker,
 } from "@/api/lib/subprocess";
+
+class WorkerCallError extends TaggedError("WorkerCallError")<{
+  message: string;
+  cause: unknown;
+}> {}
 
 const FIXTURES_DIR = path.resolve(import.meta.dir, "__fixtures__");
 const ECHO_WORKER = path.resolve(FIXTURES_DIR, "echo-worker.ts");
@@ -99,6 +106,37 @@ describe("spawnWorker", () => {
         signalCode: "SIGTERM",
       });
     }
+  });
+
+  test("a failed worker names how it ended in the failure record, not only its type", async () => {
+    const [exited, timedOut] = await Promise.all([
+      spawnWorker({
+        workerPath: FAIL_WORKER,
+        stdin: new Blob([""]),
+        timeoutMs: 5000,
+      }),
+      spawnWorker({
+        workerPath: SLEEP_WORKER,
+        stdin: new Blob([""]),
+        timeoutMs: 500, // timeout under test
+      }),
+    ]);
+    if (Result.isOk(exited) || Result.isOk(timedOut)) {
+      throw new TypeError("both workers must fail");
+    }
+    const wrapped = new WorkerCallError({
+      message: "The worker call failed",
+      cause: timedOut.error,
+    });
+
+    expect(errorFields(readEvidence(exited.error))).toMatchObject({
+      "error.type": "SubprocessError",
+      "error.code": "exit_1",
+    });
+    expect(errorFields(readEvidence(wrapped))).toMatchObject({
+      "error.cause.type": "SubprocessError",
+      "error.cause.code": "timeout_SIGTERM",
+    });
   });
 
   test("classifies a self-termination as an external termination", async () => {

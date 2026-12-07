@@ -1167,6 +1167,8 @@
     "openedResumed": "Editácia obnovená na tomto zariadení",
     "openedSaveNormally": "Uložte bežne",
     "openedTitle": "Otvorené v stella desktop",
+    "proxyBlockedBody": "Systémové nastavenia proxy uvádzajú pre niektoré pripojenia len proxy servery, ktoré stella nemôže použiť. Pridajte v nich proxy server HTTP, HTTPS alebo SOCKS alebo povoľte priame pripojenie, prípadne sa obráťte na správcu IT.",
+    "proxyBlockedTitle": "Nastavenia proxy blokujú aplikáciu stella",
     "recoveryResetBody": "stella desktop resetoval svoj lokálny stav obnovy po chybe úložiska. Podľa potreby znova otvorte koncept z aplikácie stella.",
     "recoveryResetTitle": "Lokálne dáta obnovy boli resetované",
     "revisionCreatedBody": "{fileName} uložený ako verzia {versionNumber}. Úpravy na desktope dokončené",

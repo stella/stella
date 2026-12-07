@@ -29,6 +29,11 @@ const PURE_AUTOFIX = {
   "data-export-schema": "apps/api/scripts/generate-data-export-schema.ts",
   // Emits export lines from committed entry filenames; values stay in their owners.
   "online-migration-entries": "scripts/generate-online-migration-entries.ts",
+  // Compares committed entries with the release tag the committed manifest
+  // names; a release tag never moves, and a tagless checkout fetches just it.
+  // Only removes exemptions; never adds or rewrites one.
+  "online-migration-lifecycle-exemptions":
+    "scripts/check-online-migration-lifecycle.ts",
   "db-registry-entries": "scripts/db-registry-entries.ts",
   // Reads canonical source-entry JSON; Git staging never changes the literal maps.
   "parser-registry": "scripts/generate-parser-registry.ts",

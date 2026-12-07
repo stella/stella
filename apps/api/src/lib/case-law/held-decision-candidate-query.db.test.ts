@@ -322,6 +322,52 @@ test("Czech absent and explicit zero senate share a stored legacy tuple without 
   });
 });
 
+test("an EU number attaches to its case under either spelling and never to another court's case", async () => {
+  const f = await fixture(7);
+  const eu = (caseNumber: string, court: string, decisionDate: string) => ({
+    ...f.input,
+    country: "EU",
+    language: "en",
+    court,
+    courtId: undefined,
+    caseNumber,
+    decisionDate,
+  });
+  // Numbered before 1989: held under the bare number, observed with `C-`.
+  const bareHost = await f.host({
+    country: "EU",
+    language: "en",
+    court: "Court of Justice",
+    courtId: null,
+    caseNumber: "905/86",
+    docketFamilyKey: docketFamilyKeyOf("905/86", "EU"),
+    decisionDate: "1988-02-09",
+  });
+  expect(
+    await f.match(eu("C-905/86", "Court of Justice", "1988-02-09")),
+  ).toMatchObject({
+    type: "one",
+    basis: "court-docket-date",
+    host: { id: bareHost },
+  });
+  // From 1989 a bare number names no court: the General Court's case of the
+  // number is another case, so it is never the one held.
+  await f.host({
+    country: "EU",
+    language: "en",
+    court: "General Court",
+    courtId: null,
+    caseNumber: "T-812/95",
+    docketFamilyKey: docketFamilyKeyOf("T-812/95", "EU"),
+    decisionDate: "1996-05-02",
+  });
+  expect(
+    await f.match(eu("812/95", "General Court", "1996-05-02")),
+  ).not.toMatchObject({
+    type: "one",
+  });
+});
+
 test("placeholder and prose ECLIs cannot bypass missing ruling identity", () => {
   expect(heldDecisionEcliIdentity("CZE", "N/A")).toBeNull();
   expect(

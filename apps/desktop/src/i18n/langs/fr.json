@@ -1167,6 +1167,8 @@
     "openedResumed": "Édition reprise sur cet appareil",
     "openedSaveNormally": "Enregistrez normalement",
     "openedTitle": "Ouvert dans stella desktop",
+    "proxyBlockedBody": "Pour certaines connexions, les paramètres de proxy de votre système n’indiquent que des proxys que stella ne peut pas utiliser. Ajoutez-y un proxy HTTP, HTTPS ou SOCKS ou autorisez une connexion directe, ou adressez-vous à votre administrateur informatique.",
+    "proxyBlockedTitle": "Vos paramètres de proxy bloquent stella",
     "recoveryResetBody": "stella desktop a réinitialisé son état de récupération local après une erreur de stockage. Rouvrez un brouillon depuis stella si nécessaire.",
     "recoveryResetTitle": "Les données de récupération locales ont été réinitialisées",
     "revisionCreatedBody": "{fileName} enregistré en tant que version {versionNumber}. Modification sur le bureau terminée",

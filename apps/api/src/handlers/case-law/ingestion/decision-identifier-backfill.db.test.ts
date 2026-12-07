@@ -23,7 +23,10 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { resolveCitationsForDecision } from "@/api/handlers/case-law/citation-resolution";
-import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/handlers/case-law/citation-resolution-status";
 import { deriveDecisionReferences } from "@/api/handlers/case-law/citations/decision-references";
 import {
   extractDecisionCitations,
@@ -301,6 +304,7 @@ test("a completion receipt does not hide later projection drift", async () => {
       normalizedIdentifierValue: "drifted",
       citedDecisionId: decisionId,
       resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+      resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
     })
     .where(eq(caseLawCitations.id, caseNumberCitationId));
 
@@ -326,16 +330,19 @@ test("a completion receipt does not hide later projection drift", async () => {
 
   // Queued for another answer and still linked: a pass reaching many citations
   // at once must not empty the decisions they point at until the walk returns.
+  // The rule goes with the answer: a pending row names none.
   const [reopened] = await db
     .select({
       citedDecisionId: caseLawCitations.citedDecisionId,
       resolutionStatus: caseLawCitations.resolutionStatus,
+      resolutionRuleId: caseLawCitations.resolutionRuleId,
     })
     .from(caseLawCitations)
     .where(eq(caseLawCitations.id, caseNumberCitationId));
   expect(reopened).toEqual({
     citedDecisionId: decisionId,
     resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+    resolutionRuleId: null,
   });
 });
 
