@@ -33,10 +33,16 @@ import {
   annotationsDrawnIn,
   annotationTextAnchors,
   AnswerActivationProvider,
+  AnswerPlacementScope,
+  isAnswer,
   renderLinkAnnotations,
   withLinkAnswers,
 } from "./annotation-anchors";
-import type { AnnotationAnchorSource } from "./annotation-anchors";
+import type {
+  AnnotationAnchorSource,
+  AnnotationTextAnchor,
+  AnswerPlacement,
+} from "./annotation-anchors";
 import { ExternalCitationLink } from "./citation-link";
 import { decisionReferenceTintClassName } from "./citation-treatment";
 import { missingBodyReason } from "./decision-body-state.logic";
@@ -570,14 +576,14 @@ const DecisionTopMatterSections = ({
 };
 
 /** The pieces of a mark left once the links inside it are cut out. */
-const splitAroundLinks = (
-  mark: TextAnchor,
+const splitAroundLinks = <TMark extends TextAnchor>(
+  mark: TMark,
   links: readonly TextAnchor[],
-): TextAnchor[] => {
+): TMark[] => {
   const cuts = links
     .filter((link) => mark.start < link.end && link.start < mark.end)
     .toSorted((a, b) => a.start - b.start);
-  const pieces: TextAnchor[] = [];
+  const pieces: TMark[] = [];
   let cursor = mark.start;
   for (const cut of cuts) {
     if (cut.start > cursor) {
@@ -608,8 +614,112 @@ const splitAroundLinks = (
  */
 export type DecisionTextAnchorPlacements = {
   anchorsByPieceId: Record<string, TextAnchor[]>;
+  /** Answers drawn in the text, each with its control there. */
+  drawnAnswerIds: ReadonlySet<string>;
   failures: ProvisionPlacementFailure[];
   provisionsByAnchorId: Map<string, ReactNode>;
+};
+
+/** Where an answer is first drawn, in reading order. */
+type AnswerFirst = { order: number; start: number; key: string };
+
+const NO_ANSWER_IDS: ReadonlySet<string> = new Set();
+
+/** Keeps the earliest place for each answer in `firsts`. */
+const recordAnswerFirst = (
+  firsts: Map<string, AnswerFirst>,
+  ids: readonly string[],
+  place: AnswerFirst,
+): void => {
+  for (const id of ids) {
+    const current = firsts.get(id);
+    if (
+      current === undefined ||
+      place.order < current.order ||
+      (place.order === current.order && place.start < current.start)
+    ) {
+      firsts.set(id, place);
+    }
+  }
+};
+
+/**
+ * Answer placement across the text: an answer drawn as words of its own is
+ * opened from them and its first run is its one keyboard stop; an answer
+ * only on links' words gets a button beside its first link as its stop.
+ * Every other control stays a press target out of the tab order. Blocks are
+ * recorded as they are placed; the controls read the result when the text
+ * renders, after every block is in.
+ */
+const answerPlacements = (blocks: readonly Block[]) => {
+  const orderOf = new Map(blocks.map((block, index) => [block.id, index]));
+  const runFirsts = new Map<string, AnswerFirst>();
+  const linkFirsts = new Map<string, AnswerFirst>();
+  const stopsByKey = new Map<string, Set<string>>();
+  const addStop = (key: string, id: string) => {
+    const ids = stopsByKey.get(key) ?? new Set<string>();
+    ids.add(id);
+    stopsByKey.set(key, ids);
+  };
+  const placementAt = (
+    key: string,
+    isRangeStart: boolean,
+  ): AnswerPlacement => ({
+    drawnOutsideLinks: new Set(runFirsts.keys()),
+    stops: isRangeStart
+      ? (stopsByKey.get(key) ?? NO_ANSWER_IDS)
+      : NO_ANSWER_IDS,
+  });
+  const answersOn = (
+    anchor: TextAnchor | AnnotationTextAnchor,
+    annotations: readonly AnnotationAnchorSource[],
+  ): readonly string[] =>
+    "answerIds" in anchor
+      ? anchor.answerIds
+      : annotationsOverlappingTextSpan(annotations, anchor)
+          .filter(isAnswer)
+          .map(({ id }) => id);
+  return {
+    /** Records a block's anchors and returns them placed. */
+    place: (
+      blockId: string,
+      anchors: readonly (TextAnchor | AnnotationTextAnchor)[],
+      annotations: readonly AnnotationAnchorSource[],
+    ): TextAnchor[] => {
+      const order = orderOf.get(blockId) ?? Number.MAX_SAFE_INTEGER;
+      return anchors.map((anchor) => {
+        const key = `${blockId}\u0000${anchor.key}`;
+        recordAnswerFirst(
+          "answerIds" in anchor ? runFirsts : linkFirsts,
+          answersOn(anchor, annotations),
+          { order, start: anchor.start, key },
+        );
+        return {
+          ...anchor,
+          render: (children, segment) => (
+            <AnswerPlacementScope
+              value={placementAt(key, segment.isRangeStart)}
+            >
+              {anchor.render(children, segment)}
+            </AnswerPlacementScope>
+          ),
+        };
+      });
+    },
+    /** Settles every answer's stop once all blocks are placed, and says
+     *  which answers the text draws. */
+    finish: (): ReadonlySet<string> => {
+      for (const [id, { key }] of runFirsts) {
+        addStop(key, id);
+      }
+      for (const [id, { key }] of linkFirsts) {
+        if (!runFirsts.has(id)) {
+          addStop(key, id);
+        }
+      }
+      return new Set([...runFirsts.keys(), ...linkFirsts.keys()]);
+    },
+  };
 };
 
 type UnresolvedCitationTextAnchorsOptions = {
@@ -820,6 +930,7 @@ const buildAnchorsByPieceId = ({
     blocks,
   );
   const anchorsByPiece = new Map<string, TextAnchor[]>();
+  const answers = answerPlacements(blocks);
   const blockIds = new Set([
     ...Object.keys(citationSpans),
     ...Object.keys(unresolvedCitationSpans),
@@ -838,11 +949,9 @@ const buildAnchorsByPieceId = ({
     // Plain inline markup keeps the paragraph's own wrapping and
     // justification, and overlapping marks are split into runs so no word is
     // printed twice. The toolbar handles clicks on the mark by id.
-    anchors.push(
-      ...annotationTextAnchors(
-        blockAnnotations ?? [],
-        blockTextById.get(blockId) ?? "",
-      ),
+    const runs = annotationTextAnchors(
+      blockAnnotations ?? [],
+      blockTextById.get(blockId) ?? "",
     );
     for (const span of citationSpans[blockId] ?? []) {
       const linkAnnotations = annotationsOverlappingTextSpan(
@@ -998,17 +1107,24 @@ const buildAnchorsByPieceId = ({
     // Links stay interactive, and every mark crossing them is painted inside
     // their text. The mark's remaining pieces continue on either side, so a
     // citation can never cut a white hole through a highlighted passage.
-    const disposition = resolveDecisionLinkOverlaps(
-      anchors.filter((anchor) => !anchor.key.startsWith("annotation:")),
-    );
+    const disposition = resolveDecisionLinkOverlaps(anchors);
     const { links } = disposition;
     failures.push(...disposition.failures);
     failures.push(...instrumentOverlapFailures(instrumentGroups, links));
-    const marks = anchors
-      .filter((anchor) => anchor.key.startsWith("annotation:"))
-      .flatMap((mark) => splitAroundLinks(mark, links));
-    anchorsByPiece.set(blockId, dropOverlappingSpans([...links, ...marks]));
+    const marks = runs.flatMap((mark) => splitAroundLinks(mark, links));
+    anchorsByPiece.set(
+      blockId,
+      answers.place(
+        blockId,
+        dropOverlappingSpans<TextAnchor | AnnotationTextAnchor>([
+          ...links,
+          ...marks,
+        ]),
+        blockAnnotations ?? [],
+      ),
+    );
   }
+  const drawnAnswerIds = answers.finish();
   const anchorsByPieceId = Object.fromEntries(anchorsByPiece);
   const provisionsByAnchorId = new Map<string, ReactNode>();
   for (const block of blocks) {
@@ -1042,7 +1158,12 @@ const buildAnchorsByPieceId = ({
       )),
     );
   }
-  return { anchorsByPieceId, provisionsByAnchorId, failures };
+  return {
+    anchorsByPieceId,
+    drawnAnswerIds,
+    provisionsByAnchorId,
+    failures,
+  };
 };
 
 /** Host navigation for the complete target set, including work-level/unavailable links. */
@@ -1165,6 +1286,7 @@ export const prepareDecisionTextPlacements = ({
   });
   return {
     anchorsByPieceId: placements.anchorsByPieceId,
+    drawnAnswerIds: placements.drawnAnswerIds,
     provisionsByAnchorId: placements.provisionsByAnchorId,
     failures: [
       ...provisionPlacement.failures,
@@ -1484,19 +1606,24 @@ export const DecisionText = ({
         >
           {hydrated && onAnnotationActivate !== undefined && (
             <div className="sr-only">
-              {annotationAnchors.map((annotation) => (
-                <Button
-                  key={annotation.id}
-                  onClick={() => onAnnotationActivate(annotation.id)}
-                >
-                  {annotation.activationLabel ??
-                    (annotation.kind === "comment"
-                      ? messages["folio.comment"]
-                      : messages["legalReader.annotations.highlight"])}{" "}
-                  {/* Named by its own words, so marks of one kind differ. */}
-                  <q>{annotation.activationTitle ?? annotation.quote}</q>
-                </Button>
-              ))}
+              {/* An answer drawn in the text is opened from its words. */}
+              {annotationAnchors
+                .filter(
+                  (annotation) => !placements.drawnAnswerIds.has(annotation.id),
+                )
+                .map((annotation) => (
+                  <Button
+                    key={annotation.id}
+                    onClick={() => onAnnotationActivate(annotation.id)}
+                  >
+                    {annotation.activationLabel ??
+                      (annotation.kind === "comment"
+                        ? messages["folio.comment"]
+                        : messages["legalReader.annotations.highlight"])}{" "}
+                    {/* Named by its own words, so marks of one kind differ. */}
+                    <q>{annotation.activationTitle ?? annotation.quote}</q>
+                  </Button>
+                ))}
             </div>
           )}
           <DecisionReference

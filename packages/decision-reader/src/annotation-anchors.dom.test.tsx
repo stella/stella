@@ -115,6 +115,36 @@ test("one answer on the words is one button that opens it", async () => {
   }
 });
 
+test("words selected on an answer are no pointer press, while a key press still opens it", async () => {
+  const view = await mount(renderRuns([FIRST]));
+  try {
+    const button =
+      view.container.querySelector("button") ?? panic("Missing answer button");
+    const mark =
+      view.container.querySelector('[data-annotation-id="answer-one"]') ??
+      panic("Missing answer mark");
+    document.getSelection()?.selectAllChildren(mark);
+    // A pointer press ending a drag over the words selects them.
+    await act(async () => {
+      button.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 1 }),
+      );
+    });
+    expect(view.activations).toEqual([]);
+    // Enter or Space on the focused button: a click with no pointer count.
+    await act(async () => {
+      button.focus();
+      button.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 0 }),
+      );
+    });
+    expect(view.activations).toEqual(["answer-one"]);
+  } finally {
+    document.getSelection()?.removeAllRanges();
+    await view.unmount();
+  }
+});
+
 test("two answers on the same words are both reachable from one button, each named apart", async () => {
   const view = await mount(renderRuns([NORMAL, FIRST, SECOND]));
   try {

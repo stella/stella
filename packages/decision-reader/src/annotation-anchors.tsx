@@ -63,6 +63,32 @@ export const AnswerActivationProvider = ({
   </AnswerActivationContext.Provider>
 );
 
+/**
+ * Where a reader that places its answers across the whole text drew them:
+ * the answers this stretch of text is the one keyboard stop for (each
+ * answer's first), and the answers drawn as words of their own outside any
+ * link. Without it every answer control is a stop and a link carries every
+ * answer on its words.
+ */
+export type AnswerPlacement = {
+  stops: ReadonlySet<string>;
+  drawnOutsideLinks: ReadonlySet<string>;
+};
+
+const AnswerPlacementContext = createContext<AnswerPlacement | null>(null);
+
+/** Places the answer controls drawn inside; see `AnswerPlacement`. */
+export const AnswerPlacementScope = AnswerPlacementContext.Provider;
+
+/** Whether a control for `answers` is a keyboard stop: a press target
+ *  always, a Tab stop only where it is one of its answers' first. */
+const isTabStop = (
+  placement: AnswerPlacement | null,
+  answers: readonly AnnotationAnchorSource[],
+): boolean =>
+  placement === null ||
+  answers.some((answer) => placement.stops.has(answer.id));
+
 /** Marks every answer control, so the reader's own press handling leaves
  *  them to their buttons. */
 export const READER_ANSWER_ATTRIBUTE = "data-reader-answer";
@@ -71,7 +97,7 @@ export const READER_ANSWER_SELECTOR = `[${READER_ANSWER_ATTRIBUTE}]`;
 const answerTitle = (answer: AnnotationAnchorSource): string =>
   answer.activationTitle ?? answer.quote;
 
-const isAnswer = (annotation: AnnotationAnchorSource): boolean =>
+export const isAnswer = (annotation: AnnotationAnchorSource): boolean =>
   annotation.activationLabel !== undefined;
 
 /**
@@ -85,9 +111,12 @@ const useAnswerPress = (
   const activate = useContext(AnswerActivationContext);
   const [choosing, setChoosing] = useState(false);
   const press = (event: MouseEvent<HTMLElement>) => {
-    // Words dragged over to select them are a selection, not a press.
+    // Words dragged over to select them are a selection, not a press. A key
+    // press (a click with no pointer count) always opens, whatever is
+    // still selected.
     const selection = event.currentTarget.ownerDocument.getSelection();
     if (
+      event.detail > 0 &&
       selection !== null &&
       !selection.isCollapsed &&
       anchor.current?.contains(selection.anchorNode ?? null) === true
@@ -142,6 +171,7 @@ const AnswerRun = ({
   children: ReactNode;
 }) => {
   const anchor = useRef<HTMLSpanElement>(null);
+  const placement = useContext(AnswerPlacementContext);
   const { activate, choice, press } = useAnswerPress(answers, anchor);
   const [first] = answers;
   if (activate === null || first === undefined) {
@@ -153,6 +183,7 @@ const AnswerRun = ({
         aria-haspopup={answers.length > 1 ? "menu" : undefined}
         aria-label={first.activationLabel}
         onClick={press}
+        tabIndex={isTabStop(placement, answers) ? undefined : -1}
         variant="plain"
       >
         {children}
@@ -171,7 +202,13 @@ export const LinkAnswers = ({
 }: {
   annotations: readonly AnnotationAnchorSource[];
 }) => {
-  const answers = annotations.filter(isAnswer);
+  const placement = useContext(AnswerPlacementContext);
+  // An answer with words of its own outside links is opened from them.
+  const answers = annotations.filter(
+    (annotation) =>
+      isAnswer(annotation) &&
+      placement?.drawnOutsideLinks.has(annotation.id) !== true,
+  );
   const anchor = useRef<HTMLSpanElement>(null);
   const { activate, choice, press } = useAnswerPress(answers, anchor);
   const [first] = answers;
@@ -189,6 +226,7 @@ export const LinkAnswers = ({
         aria-label={first.activationLabel}
         onClick={press}
         size="icon-2xs"
+        tabIndex={isTabStop(placement, answers) ? undefined : -1}
         variant="ghost"
       >
         <MessageSquareTextIcon aria-hidden />
@@ -389,13 +427,19 @@ export const annotationsDrawnIn = <T extends AnnotationAnchorSource>(
  * text is the piece's: a mark whose quote is not at its offsets in it is not
  * drawn.
  */
+/** A run of marks, with the answers it carries. */
+export type AnnotationTextAnchor = TextAnchor & {
+  answerIds: readonly string[];
+};
+
 export const annotationTextAnchors = (
   annotations: readonly AnnotationAnchorSource[],
   text: string,
   offset = 0,
-): TextAnchor[] =>
+): AnnotationTextAnchor[] =>
   annotationSegments(annotationsDrawnIn(annotations, text)).map(
     ({ annotation, overlays, end, start }) => ({
+      answerIds: [annotation, ...overlays].filter(isAnswer).map(({ id }) => id),
       end: offset + end,
       key: `annotation:${annotation.id}:${String(start)}`,
       render: (children): ReactElement => {

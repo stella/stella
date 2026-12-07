@@ -113,6 +113,7 @@ const rendered = input.views.map(({ showReaderControls, annotated }) => {
         onAnnotationActivate: () => undefined,
         placements: {
           anchorsByPieceId: {},
+          drawnAnswerIds: new Set(),
           provisionsByAnchorId: new Map(),
           failures: [],
         },

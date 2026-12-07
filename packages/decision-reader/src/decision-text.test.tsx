@@ -276,6 +276,7 @@ test("publisher annotations retain accessible activation with a plaintext or abs
           onAnnotationActivate={() => undefined}
           placements={{
             anchorsByPieceId: {},
+            drawnAnswerIds: new Set(),
             provisionsByAnchorId: new Map(),
             failures: [],
           }}
@@ -340,6 +341,7 @@ test("a field supplement preserves saved selectors in the web anchor namespace",
           onAnnotationActivate={() => undefined}
           placements={{
             anchorsByPieceId: {},
+            drawnAnswerIds: new Set(),
             provisionsByAnchorId: new Map(),
             failures: [],
           }}
@@ -415,6 +417,7 @@ test("publisher headings and caption information share one translated disclosure
               decisionId={decision.id}
               placements={{
                 anchorsByPieceId: {},
+                drawnAnswerIds: new Set(),
                 provisionsByAnchorId: new Map(),
                 failures: [],
               }}
@@ -482,6 +485,7 @@ test("publisher-summary roles leave footnotes after the decision body", () => {
         decisionId={decision.id}
         placements={{
           anchorsByPieceId: {},
+          drawnAnswerIds: new Set(),
           provisionsByAnchorId: new Map(),
           failures: [],
         }}
@@ -515,6 +519,7 @@ test("parties and their representatives remain visible together in the caption",
       decisionId={decision.id}
       placements={{
         anchorsByPieceId: {},
+        drawnAnswerIds: new Set(),
         provisionsByAnchorId: new Map(),
         failures: [],
       }}
@@ -1637,6 +1642,7 @@ test("a legal sentence the publisher numbered and joined into one text shows one
             decisionId={decision.id}
             placements={{
               anchorsByPieceId: {},
+              drawnAnswerIds: new Set(),
               provisionsByAnchorId: new Map(),
               failures: [],
             }}
@@ -1678,4 +1684,86 @@ test("a legal sentence the publisher numbered and joined into one text shows one
   } finally {
     await GlobalRegistrator.unregister();
   }
+});
+
+test("an answer across a citation is one keyboard stop, and one only on the citation sits beside it", () => {
+  const citation = "1 As 1/2026";
+  const citationStart = text.indexOf(citation);
+  const answer = {
+    blockAnchorId: "p-7",
+    color: "sky",
+    kind: "highlight",
+    style: "underline",
+  } as const;
+  const placements = prepareDecisionTextPlacements({
+    adapters: fakeReaderAdapters,
+    blocks: ast.blocks,
+    annotationAnchors: [
+      {
+        ...answer,
+        id: "wide",
+        quote: text,
+        startOffset: 0,
+        endOffset: text.length,
+        activationLabel: "Open wide answer",
+      },
+      {
+        ...answer,
+        id: "cited",
+        quote: "1 As",
+        startOffset: citationStart,
+        endOffset: citationStart + "1 As".length,
+        activationLabel: "Open cited answer",
+      },
+    ],
+    statuteCitationAnchors: [],
+    unresolvedCitationAnchors: [],
+    provisionAnchors: [],
+    citationAnchors: [
+      {
+        id: "citation",
+        citationText: citation,
+        treatment: "positive",
+        decision: {
+          id: "cited",
+          caseNumberType: "case-number",
+          ecli: null,
+          caseNumber: citation,
+          court: "Nejvyšší správní soud",
+          country: "CZE",
+          language: "cs",
+          slug: null,
+          languageAlternates: [],
+          decisionDate: null,
+        },
+      },
+    ],
+  });
+  expect([...placements.drawnAnswerIds].toSorted()).toEqual(["cited", "wide"]);
+  const markup = renderToStaticMarkup(
+    <DecisionReaderProvider adapters={fakeReaderAdapters}>
+      <DecisionText
+        decision={decision}
+        decisionId={decision.id}
+        isHydrated
+        onAnnotationActivate={() => undefined}
+        placements={placements}
+      />
+    </DecisionReaderProvider>,
+  );
+  const buttons = (label: string) =>
+    markup.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`, "gu")) ??
+    [];
+  const stops = (label: string) =>
+    buttons(label).filter((button) => !button.includes('tabindex="-1"'));
+  // The words before and after the citation are both pressable, and the
+  // first is the answer's one Tab stop; the citation adds no button for it.
+  expect(buttons("Open wide answer").length).toBeGreaterThan(1);
+  expect(stops("Open wide answer")).toHaveLength(1);
+  // An answer only on the citation's words is opened from beside it.
+  expect(buttons("Open cited answer")).toHaveLength(1);
+  expect(stops("Open cited answer")).toHaveLength(1);
+  // Both are drawn, so neither takes a second stop in the hidden list.
+  expect(markup).not.toContain(">Open wide answer");
+  expect(markup).not.toContain(">Open cited answer");
 });
