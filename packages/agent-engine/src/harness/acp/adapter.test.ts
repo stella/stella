@@ -715,6 +715,49 @@ describe("ACP adapter over a stdio agent", () => {
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
 
+  test("a subagent's report that goes on after its step ended shows whole in a step of its own, before the call that started it ends", async () => {
+    const { events } = await run("subagent_late_message");
+    const first = `${FAKE_ACP_CHILD_SESSION}:subagent:1`;
+    const second = `${FAKE_ACP_CHILD_SESSION}:subagent:2`;
+    expect(
+      ofType(events, "tool.started").map(({ toolCall }) => [
+        toolCall.id,
+        toolCall.parentCallId,
+      ]),
+    ).toEqual([
+      ["task-1", undefined],
+      [first, "task-1"],
+      [second, "task-1"],
+    ]);
+    const completed = ofType(events, "tool.completed");
+    expect(
+      completed.map(({ toolCall, result }) => [toolCall.id, result.status]),
+    ).toEqual([
+      [first, "succeeded"],
+      [second, "succeeded"],
+      ["task-1", "succeeded"],
+    ]);
+    expect(completed.map(({ result }) => result.localOutput)).toEqual([
+      {
+        type: "conversation",
+        entries: [{ role: "report", text: "Both leases end in 2027." }],
+        droppedBytes: 0,
+      },
+      {
+        type: "conversation",
+        entries: [
+          {
+            role: "report",
+            text: "Both leases end in 2027. The second one renews for a year.",
+          },
+        ],
+        droppedBytes: 0,
+      },
+      undefined,
+    ]);
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
   describe("an agent that takes a system prompt", () => {
     const SYSTEM_PROMPT = {
       mode: "append",
