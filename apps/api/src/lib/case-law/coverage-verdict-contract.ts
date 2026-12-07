@@ -61,7 +61,7 @@ export const CASE_LAW_COVERAGE_HEALTH = {
   NOT_RUN: "not-run",
 } as const;
 
-export type CaseLawCoverageHealth =
+type CaseLawCoverageHealth =
   (typeof CASE_LAW_COVERAGE_HEALTH)[keyof typeof CASE_LAW_COVERAGE_HEALTH];
 
 /**
