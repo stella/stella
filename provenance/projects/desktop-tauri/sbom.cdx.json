@@ -1190,7 +1190,7 @@
       "version": "0.1.92"
     },
     {
-      "bom-ref": "pkg:cargo/atk@0.18.2",
+      "bom-ref": "pkg:cargo/atk@0.19.0",
       "evidence": {
         "identity": [
           {
@@ -1211,7 +1211,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "241b621213072e993be4f6f3a9e4b45f65b7e6faad43001be957184b7bb1824b"
+          "content": "780a62f5d3373a8461bdc9258527bd03fe9299779446681199005712b24cc1d7"
         }
       ],
       "licenses": [
@@ -1228,12 +1228,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/atk@0.18.2",
+      "purl": "pkg:cargo/atk@0.19.0",
       "type": "library",
-      "version": "0.18.2"
+      "version": "0.19.0"
     },
     {
-      "bom-ref": "pkg:cargo/atk-sys@0.18.2",
+      "bom-ref": "pkg:cargo/atk-sys@0.19.0",
       "evidence": {
         "identity": [
           {
@@ -1254,7 +1254,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c5e48b684b0ca77d2bbadeef17424c2ea3c897d44d566a1617e7e8f30614d086"
+          "content": "56fd0f13d1dedae306538653b8e42034a2260d1ac3ee920e7a5c31475d7184a5"
         }
       ],
       "licenses": [
@@ -1271,9 +1271,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/atk-sys@0.18.2",
+      "purl": "pkg:cargo/atk-sys@0.19.0",
       "type": "library",
-      "version": "0.18.2"
+      "version": "0.19.0"
     },
     {
       "bom-ref": "pkg:cargo/atomic-waker@1.1.2",
@@ -1727,54 +1727,6 @@
       "version": "0.23.1"
     },
     {
-      "bom-ref": "pkg:cargo/bit-set@0.8.0",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "08807e080ed7f9d5433fa9b275196cfc35414f66a0c79d864dc51a0d825231a3"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "bit-set",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/bit-set@0.8.0",
-      "type": "library",
-      "version": "0.8.0"
-    },
-    {
       "bom-ref": "pkg:cargo/bit-set@0.11.1",
       "evidence": {
         "identity": [
@@ -1821,54 +1773,6 @@
       "purl": "pkg:cargo/bit-set@0.11.1",
       "type": "library",
       "version": "0.11.1"
-    },
-    {
-      "bom-ref": "pkg:cargo/bit-vec@0.8.0",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "bit-vec",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/bit-vec@0.8.0",
-      "type": "library",
-      "version": "0.8.0"
     },
     {
       "bom-ref": "pkg:cargo/bit-vec@0.10.2",
@@ -1919,49 +1823,6 @@
       "version": "0.10.2"
     },
     {
-      "bom-ref": "pkg:cargo/bitflags@1.3.2",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "bef38d45163c2f1dde094a7dfd33ccf595c92905c8f8f4fdc18d06fb1037718a"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT/Apache-2.0"
-          }
-        }
-      ],
-      "name": "bitflags",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/bitflags@1.3.2",
-      "type": "library",
-      "version": "1.3.2"
-    },
-    {
       "bom-ref": "pkg:cargo/bitflags@2.13.2",
       "evidence": {
         "identity": [
@@ -2008,54 +1869,6 @@
       "purl": "pkg:cargo/bitflags@2.13.2",
       "type": "library",
       "version": "2.13.2"
-    },
-    {
-      "bom-ref": "pkg:cargo/block-buffer@0.10.4",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "block-buffer",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/block-buffer@0.10.4",
-      "type": "library",
-      "version": "0.10.4"
     },
     {
       "bom-ref": "pkg:cargo/block-buffer@0.12.1",
@@ -2612,7 +2425,7 @@
       "version": "1.12.2"
     },
     {
-      "bom-ref": "pkg:cargo/cairo-rs@0.18.5",
+      "bom-ref": "pkg:cargo/cairo-rs@0.22.11",
       "evidence": {
         "identity": [
           {
@@ -2633,7 +2446,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8ca26ef0159422fb77631dc9d17b102f253b876fe1586b03b803e63a309b4ee2"
+          "content": "62bf7f026ae17fe688938438ec1da2b69f69832f1428a17258f6ee9a7f6e1815"
         }
       ],
       "licenses": [
@@ -2650,12 +2463,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/cairo-rs@0.18.5",
+      "purl": "pkg:cargo/cairo-rs@0.22.11",
       "type": "library",
-      "version": "0.18.5"
+      "version": "0.22.11"
     },
     {
-      "bom-ref": "pkg:cargo/cairo-sys-rs@0.18.2",
+      "bom-ref": "pkg:cargo/cairo-sys-rs@0.22.9",
       "evidence": {
         "identity": [
           {
@@ -2676,7 +2489,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "685c9fa8e590b8b3d678873528d83411db17242a73fccaed827770ea0fedda51"
+          "content": "ee548131103ad8f698c6725669647b9c757b3b66992dd6a026037596417bee21"
         }
       ],
       "licenses": [
@@ -2693,9 +2506,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/cairo-sys-rs@0.18.2",
+      "purl": "pkg:cargo/cairo-sys-rs@0.22.9",
       "type": "library",
-      "version": "0.18.2"
+      "version": "0.22.9"
     },
     {
       "bom-ref": "pkg:cargo/camino@1.2.6",
@@ -2746,7 +2559,7 @@
       "version": "1.2.6"
     },
     {
-      "bom-ref": "pkg:cargo/cargo-platform@0.1.9",
+      "bom-ref": "pkg:cargo/cargo-platform@0.3.3",
       "evidence": {
         "identity": [
           {
@@ -2767,7 +2580,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e35af189006b9c0f00a064685c727031e3ed2d8020f7ba284d78cc2671bd36ea"
+          "content": "dd0061da739915fae12ea00e16397555ed4371a6bb285431aab930f61b0aa4ba"
         }
       ],
       "licenses": [
@@ -2789,12 +2602,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/cargo-platform@0.1.9",
+      "purl": "pkg:cargo/cargo-platform@0.3.3",
       "type": "library",
-      "version": "0.1.9"
+      "version": "0.3.3"
     },
     {
-      "bom-ref": "pkg:cargo/cargo_metadata@0.19.2",
+      "bom-ref": "pkg:cargo/cargo_metadata@0.23.1",
       "evidence": {
         "identity": [
           {
@@ -2815,7 +2628,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dd5eb614ed4c27c5d706420e4320fbe3216ab31fa1c33cd8246ac36dae4479ba"
+          "content": "ef987d17b0a113becdd19d3d0022d04d7ef41f9efe4f3fb63ac44ba61df3ade9"
         }
       ],
       "licenses": [
@@ -2832,9 +2645,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/cargo_metadata@0.19.2",
+      "purl": "pkg:cargo/cargo_metadata@0.23.1",
       "type": "library",
-      "version": "0.19.2"
+      "version": "0.23.1"
     },
     {
       "bom-ref": "pkg:cargo/cargo_toml@1.0.1",
@@ -3067,7 +2880,7 @@
       "version": "0.14.0"
     },
     {
-      "bom-ref": "pkg:cargo/cfg-expr@0.15.8",
+      "bom-ref": "pkg:cargo/cfg-expr@0.20.11",
       "evidence": {
         "identity": [
           {
@@ -3088,7 +2901,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d067ad48b8650848b989a59a86c6c36a995d02d2bf778d45c3c5d57bc2718f02"
+          "content": "edd44d82755fb9210fb10d9daf8dd7e522da0efe1d5f263cffc5db07725663ff"
         }
       ],
       "licenses": [
@@ -3110,9 +2923,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/cfg-expr@0.15.8",
+      "purl": "pkg:cargo/cfg-expr@0.20.11",
       "type": "library",
-      "version": "0.15.8"
+      "version": "0.20.11"
     },
     {
       "bom-ref": "pkg:cargo/cfg-if@1.0.5",
@@ -4328,54 +4141,6 @@
       "version": "0.1.1"
     },
     {
-      "bom-ref": "pkg:cargo/cpufeatures@0.2.17",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "cpufeatures",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/cpufeatures@0.2.17",
-      "type": "library",
-      "version": "0.2.17"
-    },
-    {
       "bom-ref": "pkg:cargo/cpufeatures@0.3.1",
       "evidence": {
         "identity": [
@@ -4611,54 +4376,6 @@
       "version": "0.2.4"
     },
     {
-      "bom-ref": "pkg:cargo/crypto-common@0.1.7",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "crypto-common",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/crypto-common@0.1.7",
-      "type": "library",
-      "version": "0.1.7"
-    },
-    {
       "bom-ref": "pkg:cargo/crypto-common@0.2.2",
       "evidence": {
         "identity": [
@@ -4842,52 +4559,6 @@
       ],
       "type": "library",
       "version": "0.9.2"
-    },
-    {
-      "bom-ref": "pkg:cargo/cssparser@0.37.0",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "8c9cdaae01d5ed7882b04d795e7f752f46ff52d2fa3b50a20d28c464510bba98"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MPL-2.0"
-          }
-        }
-      ],
-      "name": "cssparser",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/cssparser@0.37.0",
-      "tags": [
-        "parse"
-      ],
-      "type": "library",
-      "version": "0.37.0"
     },
     {
       "bom-ref": "pkg:cargo/cssparser@0.38.0",
@@ -5619,54 +5290,6 @@
       "version": "0.3.3"
     },
     {
-      "bom-ref": "pkg:cargo/digest@0.10.7",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "digest",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/digest@0.10.7",
-      "type": "library",
-      "version": "0.10.7"
-    },
-    {
       "bom-ref": "pkg:cargo/digest@0.11.3",
       "evidence": {
         "identity": [
@@ -6094,7 +5717,7 @@
       "version": "0.5.2"
     },
     {
-      "bom-ref": "pkg:cargo/dom_query@0.28.0",
+      "bom-ref": "pkg:cargo/dom_query@0.30.0",
       "evidence": {
         "identity": [
           {
@@ -6115,7 +5738,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fac5fca71e65e94cc718a6e2af65d6e0f9c6027751c2aa562fbb5087fda639bc"
+          "content": "b35b4f772a1a8b88e5545a67c2d3a62a93d4edccc5a68f2145fe52e39c96d275"
         }
       ],
       "licenses": [
@@ -6132,52 +5755,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/dom_query@0.28.0",
+      "purl": "pkg:cargo/dom_query@0.30.0",
       "type": "library",
-      "version": "0.28.0"
-    },
-    {
-      "bom-ref": "pkg:cargo/dom_query@0.29.0",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "498c698ac51127148a3984450e51fca7f01805a91d7a1f7a24af0a5f761e3385"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "dom_query",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/dom_query@0.29.0",
-      "type": "library",
-      "version": "0.29.0"
+      "version": "0.30.0"
     },
     {
       "bom-ref": "pkg:cargo/downcast-rs@1.2.1",
@@ -8208,7 +7788,7 @@
       "version": "0.3.34"
     },
     {
-      "bom-ref": "pkg:cargo/gdk@0.18.2",
+      "bom-ref": "pkg:cargo/gdk@0.19.0",
       "evidence": {
         "identity": [
           {
@@ -8229,7 +7809,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d9f245958c627ac99d8e529166f9823fb3b838d1d41fd2b297af3075093c2691"
+          "content": "50b79a7fa8b0e9fe6c77118e48cc00a23eb41052c190434d9cda7746418efca6"
         }
       ],
       "licenses": [
@@ -8246,12 +7826,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gdk@0.18.2",
+      "purl": "pkg:cargo/gdk@0.19.0",
       "type": "library",
-      "version": "0.18.2"
+      "version": "0.19.0"
     },
     {
-      "bom-ref": "pkg:cargo/gdk-pixbuf@0.18.5",
+      "bom-ref": "pkg:cargo/gdk-pixbuf@0.22.11",
       "evidence": {
         "identity": [
           {
@@ -8272,7 +7852,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "50e1f5f1b0bfb830d6ccc8066d18db35c487b1b2b1e8589b5dfe9f07e8defaec"
+          "content": "aabb44971913eb9f7bf6747f6e88889386007d8ce8cfd1ca2735751b664e7079"
         }
       ],
       "licenses": [
@@ -8289,12 +7869,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gdk-pixbuf@0.18.5",
+      "purl": "pkg:cargo/gdk-pixbuf@0.22.11",
       "type": "library",
-      "version": "0.18.5"
+      "version": "0.22.11"
     },
     {
-      "bom-ref": "pkg:cargo/gdk-pixbuf-sys@0.18.0",
+      "bom-ref": "pkg:cargo/gdk-pixbuf-sys@0.22.9",
       "evidence": {
         "identity": [
           {
@@ -8315,7 +7895,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3f9839ea644ed9c97a34d129ad56d38a25e6756f99f3a88e15cd39c20629caf7"
+          "content": "9d5209294ba3775f9b650bf78bfadeba4332089f2329b3e2f6ce0a4957a45bff"
         }
       ],
       "licenses": [
@@ -8332,12 +7912,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gdk-pixbuf-sys@0.18.0",
+      "purl": "pkg:cargo/gdk-pixbuf-sys@0.22.9",
       "type": "library",
-      "version": "0.18.0"
+      "version": "0.22.9"
     },
     {
-      "bom-ref": "pkg:cargo/gdk-sys@0.18.2",
+      "bom-ref": "pkg:cargo/gdk-sys@0.19.0",
       "evidence": {
         "identity": [
           {
@@ -8358,7 +7938,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5c2d13f38594ac1e66619e188c6d5a1adb98d11b2fcf7894fc416ad76aa2f3f7"
+          "content": "463ac2e2f204918dcaeb3c34810bd7fe94448d2b8d4fa13a5ab45a4fc3e88e50"
         }
       ],
       "licenses": [
@@ -8375,12 +7955,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gdk-sys@0.18.2",
+      "purl": "pkg:cargo/gdk-sys@0.19.0",
       "type": "library",
-      "version": "0.18.2"
+      "version": "0.19.0"
     },
     {
-      "bom-ref": "pkg:cargo/gdkwayland-sys@0.18.2",
+      "bom-ref": "pkg:cargo/gdkwayland-sys@0.19.0",
       "evidence": {
         "identity": [
           {
@@ -8401,7 +7981,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "140071d506d223f7572b9f09b5e155afbd77428cd5cc7af8f2694c41d98dfe69"
+          "content": "82559ece0c0952519a3513ecd90638e5db59e00c851f1d3ea05ac7ff2a46942e"
         }
       ],
       "licenses": [
@@ -8418,12 +7998,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gdkwayland-sys@0.18.2",
+      "purl": "pkg:cargo/gdkwayland-sys@0.19.0",
       "type": "library",
-      "version": "0.18.2"
+      "version": "0.19.0"
     },
     {
-      "bom-ref": "pkg:cargo/gdkx11@0.18.2",
+      "bom-ref": "pkg:cargo/gdkx11@0.19.0",
       "evidence": {
         "identity": [
           {
@@ -8444,7 +8024,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3caa00e14351bebbc8183b3c36690327eb77c49abc2268dd4bd36b856db3fbfe"
+          "content": "bad7a698a74652ddba8dc348f9933f6f209fbcf3ab318f2c1fd72c6b2fa99505"
         }
       ],
       "licenses": [
@@ -8461,12 +8041,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gdkx11@0.18.2",
+      "purl": "pkg:cargo/gdkx11@0.19.0",
       "type": "library",
-      "version": "0.18.2"
+      "version": "0.19.0"
     },
     {
-      "bom-ref": "pkg:cargo/gdkx11-sys@0.18.2",
+      "bom-ref": "pkg:cargo/gdkx11-sys@0.19.0",
       "evidence": {
         "identity": [
           {
@@ -8487,7 +8067,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6e2e7445fe01ac26f11601db260dd8608fe172514eb63b3b5e261ea6b0f4428d"
+          "content": "a103facf2056ce28125a49501f98beb01d1e3c9477257a8e05cfc5d3d677709e"
         }
       ],
       "licenses": [
@@ -8504,52 +8084,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gdkx11-sys@0.18.2",
+      "purl": "pkg:cargo/gdkx11-sys@0.19.0",
       "type": "library",
-      "version": "0.18.2"
-    },
-    {
-      "bom-ref": "pkg:cargo/generic-array@0.14.7",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "generic-array",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/generic-array@0.14.7",
-      "type": "library",
-      "version": "0.14.7"
+      "version": "0.19.0"
     },
     {
       "bom-ref": "pkg:cargo/gethostname@1.1.0",
@@ -8883,7 +8420,7 @@
       "version": "0.34.0"
     },
     {
-      "bom-ref": "pkg:cargo/gio@0.18.4",
+      "bom-ref": "pkg:cargo/gio@0.22.11",
       "evidence": {
         "identity": [
           {
@@ -8904,7 +8441,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d4fc8f532f87b79cbc51a79748f16a6828fb784be93145a322fa14d06d354c73"
+          "content": "536990682bab3b8bf68a78d298ccae69702a114290b096edf2bec6eb2e4013b3"
         }
       ],
       "licenses": [
@@ -8921,12 +8458,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gio@0.18.4",
+      "purl": "pkg:cargo/gio@0.22.11",
       "type": "library",
-      "version": "0.18.4"
+      "version": "0.22.11"
     },
     {
-      "bom-ref": "pkg:cargo/gio-sys@0.18.1",
+      "bom-ref": "pkg:cargo/gio-sys@0.22.11",
       "evidence": {
         "identity": [
           {
@@ -8947,7 +8484,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "37566df850baf5e4cb0dfb78af2e4b9898d817ed9263d1090a2df958c64737d2"
+          "content": "b9c253490f9a475047f109bf6ccb68c407e9d186b7bfab01849188f4e669e669"
         }
       ],
       "licenses": [
@@ -8964,12 +8501,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gio-sys@0.18.1",
+      "purl": "pkg:cargo/gio-sys@0.22.11",
       "type": "library",
-      "version": "0.18.1"
+      "version": "0.22.11"
     },
     {
-      "bom-ref": "pkg:cargo/glib@0.18.5",
+      "bom-ref": "pkg:cargo/glib@0.22.11",
       "evidence": {
         "identity": [
           {
@@ -8990,7 +8527,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "233daaf6e83ae6a12a52055f568f9d7cf4671dabb78ff9560ab6da230ce00ee5"
+          "content": "c9c4cbf1972a07741ae5ce9b23a582a90efc69745fc713f8b037b8d962f604da"
         }
       ],
       "licenses": [
@@ -9007,12 +8544,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/glib@0.18.5",
+      "purl": "pkg:cargo/glib@0.22.11",
       "type": "library",
-      "version": "0.18.5"
+      "version": "0.22.11"
     },
     {
-      "bom-ref": "pkg:cargo/glib-macros@0.18.5",
+      "bom-ref": "pkg:cargo/glib-macros@0.22.11",
       "evidence": {
         "identity": [
           {
@@ -9033,7 +8570,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0bb0228f477c0900c880fd78c8759b95c7636dbd7842707f49e132378aa2acdc"
+          "content": "d4014e54e2049108c93cf278b64e89f490849402e09b455a25dfa2098cc35093"
         }
       ],
       "licenses": [
@@ -9050,12 +8587,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/glib-macros@0.18.5",
+      "purl": "pkg:cargo/glib-macros@0.22.11",
       "type": "library",
-      "version": "0.18.5"
+      "version": "0.22.11"
     },
     {
-      "bom-ref": "pkg:cargo/glib-sys@0.18.1",
+      "bom-ref": "pkg:cargo/glib-sys@0.22.11",
       "evidence": {
         "identity": [
           {
@@ -9076,7 +8613,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "063ce2eb6a8d0ea93d2bf8ba1957e78dbab6be1c2220dd3daca57d5a9d869898"
+          "content": "8b01e8b94529c2698b98f765b887f1e001b76195c1e25d1139aa9336019e745d"
         }
       ],
       "licenses": [
@@ -9093,9 +8630,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/glib-sys@0.18.1",
+      "purl": "pkg:cargo/glib-sys@0.22.11",
       "type": "library",
-      "version": "0.18.1"
+      "version": "0.22.11"
     },
     {
       "bom-ref": "pkg:cargo/glob@0.3.4",
@@ -9194,7 +8731,7 @@
       "version": "0.8.0"
     },
     {
-      "bom-ref": "pkg:cargo/gobject-sys@0.18.0",
+      "bom-ref": "pkg:cargo/gobject-sys@0.22.9",
       "evidence": {
         "identity": [
           {
@@ -9215,7 +8752,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "0850127b514d1c4a4654ead6dedadb18198999985908e6ffe4436f53c785ce44"
+          "content": "07595c9ba696bd9819cb6a8df39f08078f3dd679508fe052dd558492c2053834"
         }
       ],
       "licenses": [
@@ -9232,12 +8769,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gobject-sys@0.18.0",
+      "purl": "pkg:cargo/gobject-sys@0.22.9",
       "type": "library",
-      "version": "0.18.0"
+      "version": "0.22.9"
     },
     {
-      "bom-ref": "pkg:cargo/gtk@0.18.2",
+      "bom-ref": "pkg:cargo/gtk@0.19.0",
       "evidence": {
         "identity": [
           {
@@ -9258,7 +8795,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "fd56fb197bfc42bd5d2751f4f017d44ff59fbb58140c6b49f9b3b2bdab08506a"
+          "content": "a86cafafc177054a1d555a0b302044d2b5f82e1c1e23d152a7ba252dc6bfced0"
         }
       ],
       "licenses": [
@@ -9275,12 +8812,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gtk@0.18.2",
+      "purl": "pkg:cargo/gtk@0.19.0",
       "type": "library",
-      "version": "0.18.2"
+      "version": "0.19.0"
     },
     {
-      "bom-ref": "pkg:cargo/gtk-sys@0.18.2",
+      "bom-ref": "pkg:cargo/gtk-sys@0.19.0",
       "evidence": {
         "identity": [
           {
@@ -9301,7 +8838,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8f29a1c21c59553eb7dd40e918be54dccd60c52b049b75119d5d96ce6b624414"
+          "content": "a0e6f055c4a2ce6598b32373595b0c9985f1c7cc448afe4f09fee33fb738b488"
         }
       ],
       "licenses": [
@@ -9318,12 +8855,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gtk-sys@0.18.2",
+      "purl": "pkg:cargo/gtk-sys@0.19.0",
       "type": "library",
-      "version": "0.18.2"
+      "version": "0.19.0"
     },
     {
-      "bom-ref": "pkg:cargo/gtk3-macros@0.18.2",
+      "bom-ref": "pkg:cargo/gtk3-macros@0.19.0",
       "evidence": {
         "identity": [
           {
@@ -9344,7 +8881,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "52ff3c5b21f14f0736fed6dcfc0bfb4225ebf5725f3c0209edeec181e4d73e9d"
+          "content": "5fcce21fcb0c4c4fc48bab8d4eee5aacdb361f85d234756430e6e793bd3d95cf"
         }
       ],
       "licenses": [
@@ -9361,9 +8898,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/gtk3-macros@0.18.2",
+      "purl": "pkg:cargo/gtk3-macros@0.19.0",
       "type": "library",
-      "version": "0.18.2"
+      "version": "0.19.0"
     },
     {
       "bom-ref": "pkg:cargo/h2@0.4.20",
@@ -9649,54 +9186,6 @@
       "version": "0.17.2"
     },
     {
-      "bom-ref": "pkg:cargo/heck@0.4.1",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "95505c38b4572b2d910cecb0281560f54b440a19336cbbcb27bf6ce6adc6f5a8"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "heck",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/heck@0.4.1",
-      "type": "library",
-      "version": "0.4.1"
-    },
-    {
       "bom-ref": "pkg:cargo/heck@0.5.0",
       "evidence": {
         "identity": [
@@ -9935,54 +9424,6 @@
       "purl": "pkg:cargo/hmac@0.13.0",
       "type": "library",
       "version": "0.13.0"
-    },
-    {
-      "bom-ref": "pkg:cargo/html5ever@0.39.0",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "46a1761807faccc9a19e86944bbf40610014066306f96edcdedc2fb714bcb7b8"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "html5ever",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/html5ever@0.39.0",
-      "type": "library",
-      "version": "0.39.0"
     },
     {
       "bom-ref": "pkg:cargo/html5ever@0.40.1",
@@ -11709,7 +11150,7 @@
       "version": "1.0.19"
     },
     {
-      "bom-ref": "pkg:cargo/javascriptcore-rs@1.1.2",
+      "bom-ref": "pkg:cargo/javascriptcore-rs@2.0.0",
       "evidence": {
         "identity": [
           {
@@ -11730,7 +11171,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ca5671e9ffce8ffba57afc24070e906da7fc4b1ba66f2cabebf61bf2ea257fcc"
+          "content": "3806310bf87dd1858b0cd99dad0c49efb06ee56d346e77385d89e7f8db04f5d0"
         }
       ],
       "licenses": [
@@ -11747,12 +11188,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/javascriptcore-rs@1.1.2",
+      "purl": "pkg:cargo/javascriptcore-rs@2.0.0",
       "type": "library",
-      "version": "1.1.2"
+      "version": "2.0.0"
     },
     {
-      "bom-ref": "pkg:cargo/javascriptcore-rs-sys@1.1.1",
+      "bom-ref": "pkg:cargo/javascriptcore-rs-sys@2.0.0",
       "evidence": {
         "identity": [
           {
@@ -11773,7 +11214,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "af1be78d14ffa4b75b66df31840478fef72b51f8c2465d4ca7c194da9f7a5124"
+          "content": "2844fb472dd4f76e43a15ee27d2f140b9113adeab21403be084fb653d7a704f9"
         }
       ],
       "licenses": [
@@ -11790,9 +11231,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/javascriptcore-rs-sys@1.1.1",
+      "purl": "pkg:cargo/javascriptcore-rs-sys@2.0.0",
       "type": "library",
-      "version": "1.1.1"
+      "version": "2.0.0"
     },
     {
       "bom-ref": "pkg:cargo/jiff@0.2.46",
@@ -12654,7 +12095,7 @@
       "version": "0.3.107"
     },
     {
-      "bom-ref": "pkg:cargo/json-patch@4.2.0",
+      "bom-ref": "pkg:cargo/json-patch@5.0.0",
       "evidence": {
         "identity": [
           {
@@ -12675,7 +12116,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7421438de105a0827e44fadd05377727847d717c80ce29a229f85fd04c427b72"
+          "content": "aa295c8f71b9bad32d060e0e145f96dcba0cc6c6171e129646140d1c96b05617"
         }
       ],
       "licenses": [
@@ -12692,12 +12133,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/json-patch@4.2.0",
+      "purl": "pkg:cargo/json-patch@5.0.0",
       "type": "library",
-      "version": "4.2.0"
+      "version": "5.0.0"
     },
     {
-      "bom-ref": "pkg:cargo/jsonptr@0.7.1",
+      "bom-ref": "pkg:cargo/jsonptr@0.8.2",
       "evidence": {
         "identity": [
           {
@@ -12718,7 +12159,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a5a3cc660ba5d72bce0b3bb295bf20847ccbb40fd423f3f05b61273672e561fe"
+          "content": "72c22d99362c7aac7d77efab6b49c2181674b165d7e6e7c755b3432ded64bf51"
         }
       ],
       "licenses": [
@@ -12740,9 +12181,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/jsonptr@0.7.1",
+      "purl": "pkg:cargo/jsonptr@0.8.2",
       "type": "library",
-      "version": "0.7.1"
+      "version": "0.8.2"
     },
     {
       "bom-ref": "pkg:cargo/keyboard-types@0.7.0",
@@ -13023,7 +12464,7 @@
       "version": "1.5.1"
     },
     {
-      "bom-ref": "pkg:cargo/libappindicator@0.9.0",
+      "bom-ref": "pkg:cargo/libappindicator@0.10.0",
       "evidence": {
         "identity": [
           {
@@ -13044,7 +12485,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "03589b9607c868cc7ae54c0b2a22c8dc03dd41692d48f2d7df73615c6a95dc0a"
+          "content": "f57fd42f20edd22ee374ebcedda7bdecd1d5d1e76f11880d9ff2898ed2150d76"
         }
       ],
       "licenses": [
@@ -13066,12 +12507,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/libappindicator@0.9.0",
+      "purl": "pkg:cargo/libappindicator@0.10.0",
       "type": "library",
-      "version": "0.9.0"
+      "version": "0.10.0"
     },
     {
-      "bom-ref": "pkg:cargo/libappindicator-sys@0.9.0",
+      "bom-ref": "pkg:cargo/libappindicator-sys@0.10.0",
       "evidence": {
         "identity": [
           {
@@ -13092,7 +12533,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6e9ec52138abedcc58dc17a7c6c0c00a2bdb4f3427c7f63fa97fd0d859155caf"
+          "content": "0b76d3d67eb285f611b14654cd097f52eb7e83acc2b59913147f8ac695b61149"
         }
       ],
       "licenses": [
@@ -13114,9 +12555,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/libappindicator-sys@0.9.0",
+      "purl": "pkg:cargo/libappindicator-sys@0.10.0",
       "type": "library",
-      "version": "0.9.0"
+      "version": "0.10.0"
     },
     {
       "bom-ref": "pkg:cargo/libc@0.2.191",
@@ -13210,49 +12651,6 @@
       "version": "0.2.7"
     },
     {
-      "bom-ref": "pkg:cargo/libloading@0.7.4",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "b67380fd3b2fbe7527a606e18729d21c6f3951633d0500574c4dc22d2d638b9f"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "ISC"
-          }
-        }
-      ],
-      "name": "libloading",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/libloading@0.7.4",
-      "type": "library",
-      "version": "0.7.4"
-    },
-    {
       "bom-ref": "pkg:cargo/libloading@0.8.9",
       "evidence": {
         "identity": [
@@ -13294,6 +12692,49 @@
       "purl": "pkg:cargo/libloading@0.8.9",
       "type": "library",
       "version": "0.8.9"
+    },
+    {
+      "bom-ref": "pkg:cargo/libloading@0.9.1",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a1832accd5a4ca2795ace4d05d15c4039be15b62d3b950eff99746a990e3cc10"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "ISC"
+          }
+        }
+      ],
+      "name": "libloading",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/libloading@0.9.1",
+      "type": "library",
+      "version": "0.9.1"
     },
     {
       "bom-ref": "pkg:cargo/libm@0.2.16",
@@ -13800,54 +13241,6 @@
       "purl": "pkg:cargo/maplit@1.0.2",
       "type": "library",
       "version": "1.0.2"
-    },
-    {
-      "bom-ref": "pkg:cargo/markup5ever@0.39.0",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "7122d987ec5f704ee56f6e5b41a7d93722e9aae27ae07cafa4036c4d3f9757de"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "markup5ever",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/markup5ever@0.39.0",
-      "type": "library",
-      "version": "0.39.0"
     },
     {
       "bom-ref": "pkg:cargo/markup5ever@0.40.0",
@@ -14447,7 +13840,7 @@
       "version": "0.8.1"
     },
     {
-      "bom-ref": "pkg:cargo/muda@0.20.0",
+      "bom-ref": "pkg:cargo/muda@0.22.0",
       "evidence": {
         "identity": [
           {
@@ -14468,7 +13861,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cca139e57da4383727f189e43e66e84fa372347027fc996f9f1a007ec0a37996"
+          "content": "a775675be5389020a44c56efbdf3bbea8b97f47dfdd325e6c5c5213797a7e0aa"
         }
       ],
       "licenses": [
@@ -14490,9 +13883,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/muda@0.20.0",
+      "purl": "pkg:cargo/muda@0.22.0",
       "type": "library",
-      "version": "0.20.0"
+      "version": "0.22.0"
     },
     {
       "bom-ref": "pkg:cargo/multiversion_no_op@1.0.0",
@@ -16857,6 +16250,59 @@
       "version": "0.3.2"
     },
     {
+      "bom-ref": "pkg:cargo/objc2-uniform-type-identifiers@0.3.2",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "MIT"
+          }
+        },
+        {
+          "license": {
+            "id": "Zlib"
+          }
+        }
+      ],
+      "name": "objc2-uniform-type-identifiers",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/objc2-uniform-type-identifiers@0.3.2",
+      "type": "library",
+      "version": "0.3.2"
+    },
+    {
       "bom-ref": "pkg:cargo/objc2-user-notifications@0.3.2",
       "evidence": {
         "identity": [
@@ -17517,7 +16963,7 @@
       "version": "0.3.1"
     },
     {
-      "bom-ref": "pkg:cargo/pango@0.18.3",
+      "bom-ref": "pkg:cargo/pango@0.22.9",
       "evidence": {
         "identity": [
           {
@@ -17538,7 +16984,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7ca27ec1eb0457ab26f3036ea52229edbdb74dee1edd29063f5b9b010e7ebee4"
+          "content": "0b2022dbbd82e1c42bd950a6f1df9b98c796e725dce5ec275e03cbf9772e4efa"
         }
       ],
       "licenses": [
@@ -17555,12 +17001,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/pango@0.18.3",
+      "purl": "pkg:cargo/pango@0.22.9",
       "type": "library",
-      "version": "0.18.3"
+      "version": "0.22.9"
     },
     {
-      "bom-ref": "pkg:cargo/pango-sys@0.18.0",
+      "bom-ref": "pkg:cargo/pango-sys@0.22.11",
       "evidence": {
         "identity": [
           {
@@ -17581,7 +17027,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "436737e391a843e5933d6d9aa102cb126d501e815b83601365a948a518555dc5"
+          "content": "dd6be7bdb6cde4c49703315c1818a14382ce500dce57179a8d05f1c5efe4955f"
         }
       ],
       "licenses": [
@@ -17598,9 +17044,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/pango-sys@0.18.0",
+      "purl": "pkg:cargo/pango-sys@0.22.11",
       "type": "library",
-      "version": "0.18.0"
+      "version": "0.22.11"
     },
     {
       "bom-ref": "pkg:cargo/parking@2.2.1",
@@ -17929,49 +17375,6 @@
       "version": "0.8.3"
     },
     {
-      "bom-ref": "pkg:cargo/phf@0.13.1",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "phf",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/phf@0.13.1",
-      "type": "library",
-      "version": "0.13.1"
-    },
-    {
       "bom-ref": "pkg:cargo/phf@0.14.0",
       "evidence": {
         "identity": [
@@ -18013,49 +17416,6 @@
       "purl": "pkg:cargo/phf@0.14.0",
       "type": "library",
       "version": "0.14.0"
-    },
-    {
-      "bom-ref": "pkg:cargo/phf_codegen@0.13.1",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "49aa7f9d80421bca176ca8dbfebe668cc7a2684708594ec9f3c0db0805d5d6e1"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "phf_codegen",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/phf_codegen@0.13.1",
-      "type": "library",
-      "version": "0.13.1"
     },
     {
       "bom-ref": "pkg:cargo/phf_codegen@0.14.0",
@@ -18101,49 +17461,6 @@
       "version": "0.14.0"
     },
     {
-      "bom-ref": "pkg:cargo/phf_generator@0.13.1",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "135ace3a761e564ec88c03a77317a7c6b80bb7f7135ef2544dbe054243b89737"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "phf_generator",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/phf_generator@0.13.1",
-      "type": "library",
-      "version": "0.13.1"
-    },
-    {
       "bom-ref": "pkg:cargo/phf_generator@0.14.0",
       "evidence": {
         "identity": [
@@ -18187,49 +17504,6 @@
       "version": "0.14.0"
     },
     {
-      "bom-ref": "pkg:cargo/phf_macros@0.13.1",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "812f032b54b1e759ccd5f8b6677695d5268c588701effba24601f6932f8269ef"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "phf_macros",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/phf_macros@0.13.1",
-      "type": "library",
-      "version": "0.13.1"
-    },
-    {
       "bom-ref": "pkg:cargo/phf_macros@0.14.0",
       "evidence": {
         "identity": [
@@ -18271,49 +17545,6 @@
       "purl": "pkg:cargo/phf_macros@0.14.0",
       "type": "library",
       "version": "0.14.0"
-    },
-    {
-      "bom-ref": "pkg:cargo/phf_shared@0.13.1",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "phf_shared",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/phf_shared@0.13.1",
-      "type": "library",
-      "version": "0.13.1"
     },
     {
       "bom-ref": "pkg:cargo/phf_shared@0.14.0",
@@ -18920,102 +18151,6 @@
       "version": "0.1.1"
     },
     {
-      "bom-ref": "pkg:cargo/proc-macro-crate@1.3.1",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "7f4c021e1093a56626774e81216a4ce732a735e5bad4868a03f3ed65ca0c3919"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "proc-macro-crate",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/proc-macro-crate@1.3.1",
-      "type": "library",
-      "version": "1.3.1"
-    },
-    {
-      "bom-ref": "pkg:cargo/proc-macro-crate@2.0.2",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "b00f26d3400549137f92511a46ac1cd8ce37cb5598a96d382381458b992a5d24"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "proc-macro-crate",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/proc-macro-crate@2.0.2",
-      "type": "library",
-      "version": "2.0.2"
-    },
-    {
       "bom-ref": "pkg:cargo/proc-macro-crate@3.5.0",
       "evidence": {
         "identity": [
@@ -19062,102 +18197,6 @@
       "purl": "pkg:cargo/proc-macro-crate@3.5.0",
       "type": "library",
       "version": "3.5.0"
-    },
-    {
-      "bom-ref": "pkg:cargo/proc-macro-error@1.0.4",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "da25490ff9892aab3fcf7c36f08cfb902dd3e71ca0f9f9517bea02a73a5ce38c"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "proc-macro-error",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/proc-macro-error@1.0.4",
-      "type": "library",
-      "version": "1.0.4"
-    },
-    {
-      "bom-ref": "pkg:cargo/proc-macro-error-attr@1.0.4",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "a1be40180e52ecc98ad80b184934baf3d0d29f979574e439af5a55274b35f869"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "proc-macro-error-attr",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/proc-macro-error-attr@1.0.4",
-      "type": "library",
-      "version": "1.0.4"
     },
     {
       "bom-ref": "pkg:cargo/proc-macro2@1.0.107",
@@ -20302,7 +19341,7 @@
       "version": "0.13.5"
     },
     {
-      "bom-ref": "pkg:cargo/rfd@0.17.2",
+      "bom-ref": "pkg:cargo/rfd@0.18.0",
       "evidence": {
         "identity": [
           {
@@ -20323,7 +19362,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220"
+          "content": "c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93"
         }
       ],
       "licenses": [
@@ -20340,9 +19379,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/rfd@0.17.2",
+      "purl": "pkg:cargo/rfd@0.18.0",
       "type": "library",
-      "version": "0.17.2"
+      "version": "0.18.0"
     },
     {
       "bom-ref": "pkg:cargo/ring@0.17.14",
@@ -21542,49 +20581,6 @@
       "version": "2.17.0"
     },
     {
-      "bom-ref": "pkg:cargo/selectors@0.38.0",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "8adfa1c298912827b8a28b223b3b874357397ae706e6190acd9bf28cee99114d"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MPL-2.0"
-          }
-        }
-      ],
-      "name": "selectors",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/selectors@0.38.0",
-      "type": "library",
-      "version": "0.38.0"
-    },
-    {
       "bom-ref": "pkg:cargo/selectors@0.41.0",
       "evidence": {
         "identity": [
@@ -22060,54 +21056,6 @@
       "version": "0.1.21"
     },
     {
-      "bom-ref": "pkg:cargo/serde_spanned@0.6.9",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "bf41e0cfaf7226dca15e8197172c295a782857fcb97fad1808a166870dee75a3"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "serde_spanned",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/serde_spanned@0.6.9",
-      "type": "library",
-      "version": "0.6.9"
-    },
-    {
       "bom-ref": "pkg:cargo/serde_spanned@1.1.3",
       "evidence": {
         "identity": [
@@ -22391,54 +21339,6 @@
       "version": "0.1.2"
     },
     {
-      "bom-ref": "pkg:cargo/servo_arc@0.4.3",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "170fb83ab34de17dc69aa7c67482b22218ddb85da56546f9bd6b929e32a05930"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "servo_arc",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/servo_arc@0.4.3",
-      "type": "library",
-      "version": "0.4.3"
-    },
-    {
       "bom-ref": "pkg:cargo/servo_arc@0.5.0",
       "evidence": {
         "identity": [
@@ -22533,54 +21433,6 @@
       "purl": "pkg:cargo/sha1@0.11.0",
       "type": "library",
       "version": "0.11.0"
-    },
-    {
-      "bom-ref": "pkg:cargo/sha2@0.10.9",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "sha2",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/sha2@0.10.9",
-      "type": "library",
-      "version": "0.10.9"
     },
     {
       "bom-ref": "pkg:cargo/sha2@0.11.1",
@@ -23187,7 +22039,7 @@
       "version": "0.4.8"
     },
     {
-      "bom-ref": "pkg:cargo/soup3@0.5.0",
+      "bom-ref": "pkg:cargo/soup3@0.9.0",
       "evidence": {
         "identity": [
           {
@@ -23208,7 +22060,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "471f924a40f31251afc77450e781cb26d55c0b650842efafc9c6cbd2f7cc4f9f"
+          "content": "92d38b59ff6d302538efd337e15d04d61c5b909ec223c60ae4061d74605a962a"
         }
       ],
       "licenses": [
@@ -23225,12 +22077,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/soup3@0.5.0",
+      "purl": "pkg:cargo/soup3@0.9.0",
       "type": "library",
-      "version": "0.5.0"
+      "version": "0.9.0"
     },
     {
-      "bom-ref": "pkg:cargo/soup3-sys@0.5.0",
+      "bom-ref": "pkg:cargo/soup3-sys@0.9.0",
       "evidence": {
         "identity": [
           {
@@ -23251,7 +22103,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7ebe8950a680a12f24f15ebe1bf70db7af98ad242d9db43596ad3108aab86c27"
+          "content": "79d5d25225bb06f83b78ff8cc35973b56d45fcdd21af6ed6d2bbd67f5a6f9bea"
         }
       ],
       "licenses": [
@@ -23268,9 +22120,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/soup3-sys@0.5.0",
+      "purl": "pkg:cargo/soup3-sys@0.9.0",
       "type": "library",
-      "version": "0.5.0"
+      "version": "0.9.0"
     },
     {
       "bom-ref": "pkg:cargo/stable_deref_trait@1.2.1",
@@ -23614,54 +22466,6 @@
       "version": "0.0.1"
     },
     {
-      "bom-ref": "pkg:cargo/string_cache@0.9.0",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "a18596f8c785a729f2819c0f6a7eae6ebeebdfffbfe4214ae6b087f690e31901"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "string_cache",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/string_cache@0.9.0",
-      "type": "library",
-      "version": "0.9.0"
-    },
-    {
       "bom-ref": "pkg:cargo/string_cache@0.11.0",
       "evidence": {
         "identity": [
@@ -23708,54 +22512,6 @@
       "purl": "pkg:cargo/string_cache@0.11.0",
       "type": "library",
       "version": "0.11.0"
-    },
-    {
-      "bom-ref": "pkg:cargo/string_cache_codegen@0.6.1",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "585635e46db231059f76c5849798146164652513eb9e8ab2685939dd90f29b69"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "string_cache_codegen",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/string_cache_codegen@0.6.1",
-      "type": "library",
-      "version": "0.6.1"
     },
     {
       "bom-ref": "pkg:cargo/string_cache_codegen@0.11.2",
@@ -24628,54 +23384,6 @@
       "version": "0.6.1"
     },
     {
-      "bom-ref": "pkg:cargo/syn@1.0.109",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "syn",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/syn@1.0.109",
-      "type": "library",
-      "version": "1.0.109"
-    },
-    {
       "bom-ref": "pkg:cargo/syn@2.0.119",
       "evidence": {
         "identity": [
@@ -25002,7 +23710,7 @@
       "version": "0.6.0"
     },
     {
-      "bom-ref": "pkg:cargo/system-deps@6.2.2",
+      "bom-ref": "pkg:cargo/system-deps@7.0.8",
       "evidence": {
         "identity": [
           {
@@ -25023,7 +23731,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a3e535eb8dded36d55ec13eddacd30dec501792ff23a0b1682c38601b8cf2349"
+          "content": "396a35feb67335377e0251fcbc1092fc85c484bd4e3a7a54319399da127796e7"
         }
       ],
       "licenses": [
@@ -25045,12 +23753,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/system-deps@6.2.2",
+      "purl": "pkg:cargo/system-deps@7.0.8",
       "type": "library",
-      "version": "6.2.2"
+      "version": "7.0.8"
     },
     {
-      "bom-ref": "pkg:cargo/tao@0.37.3",
+      "bom-ref": "pkg:cargo/system-deps@9.0.1",
       "evidence": {
         "identity": [
           {
@@ -25071,7 +23779,55 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "02ca9c0ce2a2fd70dc4ef4449ca5e8d30e6fa0db111cd8008594602a06a68371"
+          "content": "db551ad38aac61d5e0343e0eeeb0163be3115c4e23b6a025959570ee0c03c67d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        },
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "system-deps",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/system-deps@9.0.1",
+      "type": "library",
+      "version": "9.0.1"
+    },
+    {
+      "bom-ref": "pkg:cargo/tao@0.38.0",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "018765afffb658648fbdfa825af8f117ceee0499296811802d8359663932e7b7"
         }
       ],
       "licenses": [
@@ -25088,9 +23844,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tao@0.37.3",
+      "purl": "pkg:cargo/tao@0.38.0",
       "type": "library",
-      "version": "0.37.3"
+      "version": "0.38.0"
     },
     {
       "bom-ref": "pkg:cargo/tao-macros@0.1.4",
@@ -25189,7 +23945,7 @@
       "version": "0.4.46"
     },
     {
-      "bom-ref": "pkg:cargo/target-lexicon@0.12.16",
+      "bom-ref": "pkg:cargo/target-lexicon@0.13.5",
       "evidence": {
         "identity": [
           {
@@ -25210,7 +23966,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "61c41af27dd6d1e27b1b16b489db798443478cef1f06a660c96db617ba5de3b1"
+          "content": "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
         }
       ],
       "licenses": [
@@ -25225,12 +23981,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/target-lexicon@0.12.16",
+      "purl": "pkg:cargo/target-lexicon@0.13.5",
       "type": "library",
-      "version": "0.12.16"
+      "version": "0.13.5"
     },
     {
-      "bom-ref": "pkg:cargo/tauri@2.12.7",
+      "bom-ref": "pkg:cargo/tauri@2.13.0",
       "evidence": {
         "identity": [
           {
@@ -25251,7 +24007,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "30fbfbb9dc9a2697b0e96d909ddc295fb18d2d82a58ed542ab8d9eba2edbe6da"
+          "content": "ad570590a6620bd7a767910958cdc581308bef2ccae4a2b794f0347aa5169b75"
         }
       ],
       "licenses": [
@@ -25273,12 +24029,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tauri@2.12.7",
+      "purl": "pkg:cargo/tauri@2.13.0",
       "type": "library",
-      "version": "2.12.7"
+      "version": "2.13.0"
     },
     {
-      "bom-ref": "pkg:cargo/tauri-build@2.7.6",
+      "bom-ref": "pkg:cargo/tauri-build@2.8.0",
       "evidence": {
         "identity": [
           {
@@ -25299,7 +24055,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "73d80784e874fa117b9b00a6680cf2f9b8a51bbd14406bea980cf8f328b00646"
+          "content": "97cc0781e9d66f684d7150507d5423fc05322312ddfd12f24c30e833cf183153"
         }
       ],
       "licenses": [
@@ -25321,12 +24077,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tauri-build@2.7.6",
+      "purl": "pkg:cargo/tauri-build@2.8.0",
       "type": "library",
-      "version": "2.7.6"
+      "version": "2.8.0"
     },
     {
-      "bom-ref": "pkg:cargo/tauri-codegen@2.7.6",
+      "bom-ref": "pkg:cargo/tauri-codegen@2.8.0",
       "evidence": {
         "identity": [
           {
@@ -25347,7 +24103,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c5dc6caab4da5646f57648f39b794bae118f0dd4a4305eeb8c892966171f4852"
+          "content": "96c0e6d4ad77790f6da7ac445f1a8908211785e5324bb6a9662582f3ac127231"
         }
       ],
       "licenses": [
@@ -25369,12 +24125,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tauri-codegen@2.7.6",
+      "purl": "pkg:cargo/tauri-codegen@2.8.0",
       "type": "library",
-      "version": "2.7.6"
+      "version": "2.8.0"
     },
     {
-      "bom-ref": "pkg:cargo/tauri-macros@2.7.6",
+      "bom-ref": "pkg:cargo/tauri-macros@2.8.0",
       "evidence": {
         "identity": [
           {
@@ -25395,7 +24151,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2831c5da8603a96b1efc0b650c2cb6decc69b6cda257d815fe70c7f5be53818e"
+          "content": "564854181dbca954a49e852140be2d810c4fc3e882538e8f530bb197bd69cfec"
         }
       ],
       "licenses": [
@@ -25417,12 +24173,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tauri-macros@2.7.6",
+      "purl": "pkg:cargo/tauri-macros@2.8.0",
       "type": "library",
-      "version": "2.7.6"
+      "version": "2.8.0"
     },
     {
-      "bom-ref": "pkg:cargo/tauri-plugin@2.7.4",
+      "bom-ref": "pkg:cargo/tauri-plugin@2.8.0",
       "evidence": {
         "identity": [
           {
@@ -25443,7 +24199,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6c18076d9b04211cb4899387aab97497e8edd0d02cd21710623afcdde27145d1"
+          "content": "7ace389bb5d5ac6379af1e50981a7860e254157c8d333627473a2c9d23134047"
         }
       ],
       "licenses": [
@@ -25465,9 +24221,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tauri-plugin@2.7.4",
+      "purl": "pkg:cargo/tauri-plugin@2.8.0",
       "type": "library",
-      "version": "2.7.4"
+      "version": "2.8.0"
     },
     {
       "bom-ref": "pkg:cargo/tauri-plugin-autostart@2.7.0",
@@ -25614,7 +24370,7 @@
       "version": "2.6.3"
     },
     {
-      "bom-ref": "pkg:cargo/tauri-plugin-dialog@2.8.4",
+      "bom-ref": "pkg:cargo/tauri-plugin-dialog@2.9.0",
       "evidence": {
         "identity": [
           {
@@ -25635,7 +24391,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ce0fb9c2b6d34a9720627ed930ebc8af26f61e648695aecaeb03d5c33c5896f5"
+          "content": "96f4dcf1a6c6009f4a58928e8a523b95465e982d12c58db054a1ea7c6c8e1a0f"
         }
       ],
       "licenses": [
@@ -25657,12 +24413,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tauri-plugin-dialog@2.8.4",
+      "purl": "pkg:cargo/tauri-plugin-dialog@2.9.0",
       "type": "library",
-      "version": "2.8.4"
+      "version": "2.9.0"
     },
     {
-      "bom-ref": "pkg:cargo/tauri-plugin-fs@2.7.1",
+      "bom-ref": "pkg:cargo/tauri-plugin-fs@2.8.0",
       "evidence": {
         "identity": [
           {
@@ -25683,7 +24439,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5d58eb1d4984e535f47a642ffec09a2da6f5c18a12b5902d12126cb7626d628b"
+          "content": "4a1649dc7e9429b2f32164fb6614abff8bc10ed8802fa186cef72df4276eed20"
         }
       ],
       "licenses": [
@@ -25705,9 +24461,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tauri-plugin-fs@2.7.1",
+      "purl": "pkg:cargo/tauri-plugin-fs@2.8.0",
       "type": "library",
-      "version": "2.7.1"
+      "version": "2.8.0"
     },
     {
       "bom-ref": "pkg:cargo/tauri-plugin-global-shortcut@2.4.1",
@@ -25998,7 +24754,7 @@
       "version": "2.14.1"
     },
     {
-      "bom-ref": "pkg:cargo/tauri-runtime@2.12.4",
+      "bom-ref": "pkg:cargo/tauri-runtime@2.13.0",
       "evidence": {
         "identity": [
           {
@@ -26019,7 +24775,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "60c2b14bd5265b63993cdc34ad526fb836e0fd0cf64a4634a895db0784844d5e"
+          "content": "33ebc9c0fc7a10f26169edd4adcc8798030cd025b2621791fe7f7e0330105c68"
         }
       ],
       "licenses": [
@@ -26041,12 +24797,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tauri-runtime@2.12.4",
+      "purl": "pkg:cargo/tauri-runtime@2.13.0",
       "type": "library",
-      "version": "2.12.4"
+      "version": "2.13.0"
     },
     {
-      "bom-ref": "pkg:cargo/tauri-runtime-wry@2.12.5",
+      "bom-ref": "pkg:cargo/tauri-runtime-wry@2.13.0",
       "evidence": {
         "identity": [
           {
@@ -26067,7 +24823,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b8c14a025255cc9816d401635035075b09b6cc9973b7b8fd7b8fcb8753f30f92"
+          "content": "34a8d0c102664aaec2d2bfc4e8c4375e253a4192f574bb4352517c152643c6a8"
         }
       ],
       "licenses": [
@@ -26089,12 +24845,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tauri-runtime-wry@2.12.5",
+      "purl": "pkg:cargo/tauri-runtime-wry@2.13.0",
       "type": "library",
-      "version": "2.12.5"
+      "version": "2.13.0"
     },
     {
-      "bom-ref": "pkg:cargo/tauri-utils@2.10.4",
+      "bom-ref": "pkg:cargo/tauri-utils@2.11.0",
       "evidence": {
         "identity": [
           {
@@ -26115,7 +24871,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "28d1d33d4453c5df0bf1672dbc7ada69d8ed74f56a4316d964a4aa73d4ecd3ad"
+          "content": "4b3bb2217a2c5632f25a375c305f5a1f9b3beaa7b0614a21e79f297b6b3cbc92"
         }
       ],
       "licenses": [
@@ -26137,9 +24893,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tauri-utils@2.10.4",
+      "purl": "pkg:cargo/tauri-utils@2.11.0",
       "type": "library",
-      "version": "2.10.4"
+      "version": "2.11.0"
     },
     {
       "bom-ref": "pkg:cargo/tauri-winres@0.3.7",
@@ -27206,54 +25962,6 @@
       "version": "0.7.20"
     },
     {
-      "bom-ref": "pkg:cargo/toml@0.8.2",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "185d8ab0dfbb35cf1399a6344d8484209c088f75f8f68230da55d48d95d43e3d"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "toml",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/toml@0.8.2",
-      "type": "library",
-      "version": "0.8.2"
-    },
-    {
       "bom-ref": "pkg:cargo/toml@1.2.2+spec-1.1.0",
       "evidence": {
         "identity": [
@@ -27290,54 +25998,6 @@
       "version": "1.2.2+spec-1.1.0"
     },
     {
-      "bom-ref": "pkg:cargo/toml_datetime@0.6.3",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "7cda73e2f1397b1262d6dfdcef8aafae14d1de7748d66822d3bfeeb6d03e5e4b"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "toml_datetime",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/toml_datetime@0.6.3",
-      "type": "library",
-      "version": "0.6.3"
-    },
-    {
       "bom-ref": "pkg:cargo/toml_datetime@1.1.3+spec-1.1.0",
       "evidence": {
         "identity": [
@@ -27372,102 +26032,6 @@
       "purl": "pkg:cargo/toml_datetime@1.1.3%2Bspec-1.1.0",
       "type": "library",
       "version": "1.1.3+spec-1.1.0"
-    },
-    {
-      "bom-ref": "pkg:cargo/toml_edit@0.19.15",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "1b5bb770da30e5cbfde35a2d7b9b8a2c4b8ef89548a7a6aeab5c9a576e3e7421"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "toml_edit",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/toml_edit@0.19.15",
-      "type": "library",
-      "version": "0.19.15"
-    },
-    {
-      "bom-ref": "pkg:cargo/toml_edit@0.20.2",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "396e4d48bbb2b7554c944bde63101b5ae446cff6ec4a24227428f15eb72ef338"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "toml_edit",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/toml_edit@0.20.2",
-      "type": "library",
-      "version": "0.20.2"
     },
     {
       "bom-ref": "pkg:cargo/toml_edit@0.25.20+spec-1.1.0",
@@ -28097,7 +26661,7 @@
       "version": "0.5.2"
     },
     {
-      "bom-ref": "pkg:cargo/tray-icon@0.25.1",
+      "bom-ref": "pkg:cargo/tray-icon@0.27.0",
       "evidence": {
         "identity": [
           {
@@ -28118,7 +26682,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b2b9c52859a94554803ccd4a24b98f74148ebc73b90676d783f3490b1bff9d72"
+          "content": "19886363e700addca09f3787a1394eda88a80c89b9305f96effb9ea5ce09146d"
         }
       ],
       "licenses": [
@@ -28140,9 +26704,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/tray-icon@0.25.1",
+      "purl": "pkg:cargo/tray-icon@0.27.0",
       "type": "library",
-      "version": "0.25.1"
+      "version": "0.27.0"
     },
     {
       "bom-ref": "pkg:cargo/tree_magic_mini@3.2.2",
@@ -30078,54 +28642,6 @@
       "version": "1.1.0"
     },
     {
-      "bom-ref": "pkg:cargo/web_atoms@0.2.6",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "ba8b815c1b593dc0baf78dd0f4fc8fdb2de53198fb1163738093e9a311c33fb3"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        },
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "web_atoms",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/web_atoms@0.2.6",
-      "type": "library",
-      "version": "0.2.6"
-    },
-    {
       "bom-ref": "pkg:cargo/web_atoms@0.3.0",
       "evidence": {
         "identity": [
@@ -30174,7 +28690,7 @@
       "version": "0.3.0"
     },
     {
-      "bom-ref": "pkg:cargo/webkit2gtk@2.0.2",
+      "bom-ref": "pkg:cargo/webkit2gtk@3.0.0",
       "evidence": {
         "identity": [
           {
@@ -30195,7 +28711,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "a1027150013530fb2eaf806408df88461ae4815a45c541c8975e61d6f2fc4793"
+          "content": "d10c534cfa5ce140449e4317116730d99f11dad6fbbb9fbd50e12eec44a01570"
         }
       ],
       "licenses": [
@@ -30212,12 +28728,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/webkit2gtk@2.0.2",
+      "purl": "pkg:cargo/webkit2gtk@3.0.0",
       "type": "library",
-      "version": "2.0.2"
+      "version": "3.0.0"
     },
     {
-      "bom-ref": "pkg:cargo/webkit2gtk-sys@2.0.2",
+      "bom-ref": "pkg:cargo/webkit2gtk-sys@3.0.0",
       "evidence": {
         "identity": [
           {
@@ -30238,7 +28754,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "916a5f65c2ef0dfe12fff695960a2ec3d4565359fdbb2e9943c974e06c734ea5"
+          "content": "8b1f9b6c0d50840d7299df258bab498aaac1eb4fe10e0bdd327b9d175dec0f5a"
         }
       ],
       "licenses": [
@@ -30255,9 +28771,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/webkit2gtk-sys@2.0.2",
+      "purl": "pkg:cargo/webkit2gtk-sys@3.0.0",
       "type": "library",
-      "version": "2.0.2"
+      "version": "3.0.0"
     },
     {
       "bom-ref": "pkg:cargo/webpki-root-certs@1.0.12",
@@ -33386,49 +31902,6 @@
       "version": "0.53.1"
     },
     {
-      "bom-ref": "pkg:cargo/winnow@0.5.40",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "Cargo.lock",
-            "confidence": 0.6,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.6,
-                "technique": "manifest-analysis",
-                "value": "Cargo.lock"
-              }
-            ]
-          }
-        ]
-      },
-      "group": "",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "f593a95398737aeed53e489c785df13f3618e41dbcd6718c6addbf1395aa6876"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "name": "winnow",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "Cargo.lock"
-        }
-      ],
-      "purl": "pkg:cargo/winnow@0.5.40",
-      "type": "library",
-      "version": "0.5.40"
-    },
-    {
       "bom-ref": "pkg:cargo/winnow@1.0.5",
       "evidence": {
         "identity": [
@@ -33690,7 +32163,7 @@
       "version": "0.6.4"
     },
     {
-      "bom-ref": "pkg:cargo/wry@0.57.3",
+      "bom-ref": "pkg:cargo/wry@0.58.2",
       "evidence": {
         "identity": [
           {
@@ -33711,7 +32184,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ceb43f824178e8110e3181bfd478359c43b041452a9560d321bd8d121e468f86"
+          "content": "a9fadb3ce0a4ec6f7acddf364af8bbf14f5a1e532e5d5eed3b8141cdd3b3a774"
         }
       ],
       "licenses": [
@@ -33733,9 +32206,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/wry@0.57.3",
+      "purl": "pkg:cargo/wry@0.58.2",
       "type": "library",
-      "version": "0.57.3"
+      "version": "0.58.2"
     },
     {
       "bom-ref": "pkg:cargo/x11@2.21.0",
@@ -35541,20 +34014,20 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/atk-sys@0.18.2",
-        "pkg:cargo/glib@0.18.5",
+        "pkg:cargo/atk-sys@0.19.0",
+        "pkg:cargo/glib@0.22.11",
         "pkg:cargo/libc@0.2.191"
       ],
-      "ref": "pkg:cargo/atk@0.18.2"
+      "ref": "pkg:cargo/atk@0.19.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/atk-sys@0.18.2"
+      "ref": "pkg:cargo/atk-sys@0.19.0"
     },
     {
       "dependsOn": [],
@@ -35744,21 +34217,19 @@
     {
       "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
-        "pkg:cargo/cairo-sys-rs@0.18.2",
-        "pkg:cargo/glib@0.18.5",
-        "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/once_cell@1.21.4",
-        "pkg:cargo/thiserror@1.0.69"
+        "pkg:cargo/cairo-sys-rs@0.22.9",
+        "pkg:cargo/glib@0.22.11",
+        "pkg:cargo/libc@0.2.191"
       ],
-      "ref": "pkg:cargo/cairo-rs@0.18.5"
+      "ref": "pkg:cargo/cairo-rs@0.22.11"
     },
     {
       "dependsOn": [
-        "pkg:cargo/glib-sys@0.18.1",
+        "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/cairo-sys-rs@0.18.2"
+      "ref": "pkg:cargo/cairo-sys-rs@0.22.9"
     },
     {
       "dependsOn": [
@@ -35768,20 +34239,21 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/serde@1.0.229"
+        "pkg:cargo/serde@1.0.229",
+        "pkg:cargo/serde_core@1.0.229"
       ],
-      "ref": "pkg:cargo/cargo-platform@0.1.9"
+      "ref": "pkg:cargo/cargo-platform@0.3.3"
     },
     {
       "dependsOn": [
         "pkg:cargo/camino@1.2.6",
-        "pkg:cargo/cargo-platform@0.1.9",
+        "pkg:cargo/cargo-platform@0.3.3",
         "pkg:cargo/semver@1.0.28",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/thiserror@2.0.21"
       ],
-      "ref": "pkg:cargo/cargo_metadata@0.19.2"
+      "ref": "pkg:cargo/cargo_metadata@0.23.1"
     },
     {
       "dependsOn": [
@@ -35821,9 +34293,9 @@
     {
       "dependsOn": [
         "pkg:cargo/smallvec@1.16.6",
-        "pkg:cargo/target-lexicon@0.12.16"
+        "pkg:cargo/target-lexicon@0.13.5"
       ],
-      "ref": "pkg:cargo/cfg-expr@0.15.8"
+      "ref": "pkg:cargo/cfg-expr@0.20.11"
     },
     {
       "dependsOn": [],
@@ -36259,7 +34731,7 @@
         "pkg:cargo/selectors@0.41.0",
         "pkg:cargo/tendril@0.5.1"
       ],
-      "ref": "pkg:cargo/dom_query@0.29.0"
+      "ref": "pkg:cargo/dom_query@0.30.0"
     },
     {
       "dependsOn": [],
@@ -36519,88 +34991,81 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/cairo-rs@0.18.5",
-        "pkg:cargo/gdk-pixbuf@0.18.5",
-        "pkg:cargo/gdk-sys@0.18.2",
-        "pkg:cargo/gio@0.18.4",
-        "pkg:cargo/glib@0.18.5",
+        "pkg:cargo/cairo-rs@0.22.11",
+        "pkg:cargo/gdk-pixbuf@0.22.11",
+        "pkg:cargo/gdk-sys@0.19.0",
+        "pkg:cargo/gio@0.22.11",
+        "pkg:cargo/glib@0.22.11",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/pango@0.18.3"
+        "pkg:cargo/pango@0.22.9"
       ],
-      "ref": "pkg:cargo/gdk@0.18.2"
+      "ref": "pkg:cargo/gdk@0.19.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/gdk-pixbuf-sys@0.18.0",
-        "pkg:cargo/gio@0.18.4",
-        "pkg:cargo/glib@0.18.5",
-        "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/once_cell@1.21.4"
+        "pkg:cargo/gdk-pixbuf-sys@0.22.9",
+        "pkg:cargo/gio@0.22.11",
+        "pkg:cargo/glib@0.22.11",
+        "pkg:cargo/libc@0.2.191"
       ],
-      "ref": "pkg:cargo/gdk-pixbuf@0.18.5"
+      "ref": "pkg:cargo/gdk-pixbuf@0.22.11"
     },
     {
       "dependsOn": [
-        "pkg:cargo/gio-sys@0.18.1",
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
+        "pkg:cargo/gio-sys@0.22.11",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/gdk-pixbuf-sys@0.18.0"
+      "ref": "pkg:cargo/gdk-pixbuf-sys@0.22.9"
     },
     {
       "dependsOn": [
-        "pkg:cargo/cairo-sys-rs@0.18.2",
-        "pkg:cargo/gdk-pixbuf-sys@0.18.0",
-        "pkg:cargo/gio-sys@0.18.1",
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
+        "pkg:cargo/cairo-sys-rs@0.22.9",
+        "pkg:cargo/gdk-pixbuf-sys@0.22.9",
+        "pkg:cargo/gio-sys@0.22.11",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/pango-sys@0.18.0",
+        "pkg:cargo/pango-sys@0.22.11",
         "pkg:cargo/pkg-config@0.3.34",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/gdk-sys@0.18.2"
+      "ref": "pkg:cargo/gdk-sys@0.19.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/gdk-sys@0.18.2",
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
+        "pkg:cargo/gdk-sys@0.19.0",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/libc@0.2.191",
         "pkg:cargo/pkg-config@0.3.34",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/gdkwayland-sys@0.18.2"
+      "ref": "pkg:cargo/gdkwayland-sys@0.19.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/gdk@0.18.2",
-        "pkg:cargo/gdkx11-sys@0.18.2",
-        "pkg:cargo/gio@0.18.4",
-        "pkg:cargo/glib@0.18.5",
+        "pkg:cargo/gdk@0.19.0",
+        "pkg:cargo/gdkx11-sys@0.19.0",
+        "pkg:cargo/gio@0.22.11",
+        "pkg:cargo/glib@0.22.11",
         "pkg:cargo/libc@0.2.191",
         "pkg:cargo/x11@2.21.0"
       ],
-      "ref": "pkg:cargo/gdkx11@0.18.2"
+      "ref": "pkg:cargo/gdkx11@0.19.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/gdk-sys@0.18.2",
-        "pkg:cargo/glib-sys@0.18.1",
+        "pkg:cargo/cairo-sys-rs@0.22.9",
+        "pkg:cargo/gdk-sys@0.19.0",
+        "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/system-deps@6.2.2",
+        "pkg:cargo/system-deps@9.0.1",
         "pkg:cargo/x11@2.21.0"
       ],
-      "ref": "pkg:cargo/gdkx11-sys@0.18.2"
-    },
-    {
-      "dependsOn": [
-        "pkg:cargo/typenum@1.20.1",
-        "pkg:cargo/version_check@0.9.5"
-      ],
-      "ref": "pkg:cargo/generic-array@0.14.7"
+      "ref": "pkg:cargo/gdkx11-sys@0.19.0"
     },
     {
       "dependsOn": [
@@ -36643,25 +35108,23 @@
         "pkg:cargo/futures-core@0.3.34",
         "pkg:cargo/futures-io@0.3.34",
         "pkg:cargo/futures-util@0.3.34",
-        "pkg:cargo/gio-sys@0.18.1",
-        "pkg:cargo/glib@0.18.5",
+        "pkg:cargo/gio-sys@0.22.11",
+        "pkg:cargo/glib@0.22.11",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/once_cell@1.21.4",
         "pkg:cargo/pin-project-lite@0.2.18",
-        "pkg:cargo/smallvec@1.16.6",
-        "pkg:cargo/thiserror@1.0.69"
+        "pkg:cargo/smallvec@1.16.6"
       ],
-      "ref": "pkg:cargo/gio@0.18.4"
+      "ref": "pkg:cargo/gio@0.22.11"
     },
     {
       "dependsOn": [
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/system-deps@6.2.2",
-        "pkg:cargo/winapi@0.3.9"
+        "pkg:cargo/system-deps@9.0.1",
+        "pkg:cargo/windows-sys@0.61.2"
       ],
-      "ref": "pkg:cargo/gio-sys@0.18.1"
+      "ref": "pkg:cargo/gio-sys@0.22.11"
     },
     {
       "dependsOn": [
@@ -36671,35 +35134,31 @@
         "pkg:cargo/futures-executor@0.3.34",
         "pkg:cargo/futures-task@0.3.34",
         "pkg:cargo/futures-util@0.3.34",
-        "pkg:cargo/gio-sys@0.18.1",
-        "pkg:cargo/glib-macros@0.18.5",
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
+        "pkg:cargo/gio-sys@0.22.11",
+        "pkg:cargo/glib-macros@0.22.11",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/libc@0.2.191",
         "pkg:cargo/memchr@2.8.3",
-        "pkg:cargo/once_cell@1.21.4",
-        "pkg:cargo/smallvec@1.16.6",
-        "pkg:cargo/thiserror@1.0.69"
+        "pkg:cargo/smallvec@1.16.6"
       ],
-      "ref": "pkg:cargo/glib@0.18.5"
+      "ref": "pkg:cargo/glib@0.22.11"
     },
     {
       "dependsOn": [
-        "pkg:cargo/heck@0.4.1",
-        "pkg:cargo/proc-macro-crate@2.0.2",
-        "pkg:cargo/proc-macro-error@1.0.4",
+        "pkg:cargo/heck@0.5.0",
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
-        "pkg:cargo/syn@2.0.119"
+        "pkg:cargo/syn@3.0.10"
       ],
-      "ref": "pkg:cargo/glib-macros@0.18.5"
+      "ref": "pkg:cargo/glib-macros@0.22.11"
     },
     {
       "dependsOn": [
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/glib-sys@0.18.1"
+      "ref": "pkg:cargo/glib-sys@0.22.11"
     },
     {
       "dependsOn": [],
@@ -36722,54 +35181,53 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/glib-sys@0.18.1",
+        "pkg:cargo/glib-sys@0.22.11",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/gobject-sys@0.18.0"
+      "ref": "pkg:cargo/gobject-sys@0.22.9"
     },
     {
       "dependsOn": [
-        "pkg:cargo/atk@0.18.2",
-        "pkg:cargo/cairo-rs@0.18.5",
+        "pkg:cargo/atk@0.19.0",
+        "pkg:cargo/cairo-rs@0.22.11",
         "pkg:cargo/field-offset@0.3.6",
         "pkg:cargo/futures-channel@0.3.34",
-        "pkg:cargo/gdk-pixbuf@0.18.5",
-        "pkg:cargo/gdk@0.18.2",
-        "pkg:cargo/gio@0.18.4",
-        "pkg:cargo/glib@0.18.5",
-        "pkg:cargo/gtk-sys@0.18.2",
-        "pkg:cargo/gtk3-macros@0.18.2",
+        "pkg:cargo/gdk-pixbuf@0.22.11",
+        "pkg:cargo/gdk@0.19.0",
+        "pkg:cargo/gio@0.22.11",
+        "pkg:cargo/glib@0.22.11",
+        "pkg:cargo/gtk-sys@0.19.0",
+        "pkg:cargo/gtk3-macros@0.19.0",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/pango@0.18.3",
+        "pkg:cargo/pango@0.22.9",
         "pkg:cargo/pkg-config@0.3.34"
       ],
-      "ref": "pkg:cargo/gtk@0.18.2"
+      "ref": "pkg:cargo/gtk@0.19.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/atk-sys@0.18.2",
-        "pkg:cargo/cairo-sys-rs@0.18.2",
-        "pkg:cargo/gdk-pixbuf-sys@0.18.0",
-        "pkg:cargo/gdk-sys@0.18.2",
-        "pkg:cargo/gio-sys@0.18.1",
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
+        "pkg:cargo/atk-sys@0.19.0",
+        "pkg:cargo/cairo-sys-rs@0.22.9",
+        "pkg:cargo/gdk-pixbuf-sys@0.22.9",
+        "pkg:cargo/gdk-sys@0.19.0",
+        "pkg:cargo/gio-sys@0.22.11",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/pango-sys@0.18.0",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/pango-sys@0.22.11",
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/gtk-sys@0.18.2"
+      "ref": "pkg:cargo/gtk-sys@0.19.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/proc-macro-crate@1.3.1",
-        "pkg:cargo/proc-macro-error@1.0.4",
+        "pkg:cargo/proc-macro-crate@3.5.0",
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
-        "pkg:cargo/syn@2.0.119"
+        "pkg:cargo/syn@3.0.10"
       ],
-      "ref": "pkg:cargo/gtk3-macros@0.18.2"
+      "ref": "pkg:cargo/gtk3-macros@0.19.0"
     },
     {
       "dependsOn": [
@@ -37141,20 +35599,20 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/bitflags@1.3.2",
-        "pkg:cargo/glib@0.18.5",
-        "pkg:cargo/javascriptcore-rs-sys@1.1.1"
+        "pkg:cargo/bitflags@2.13.2",
+        "pkg:cargo/glib@0.22.11",
+        "pkg:cargo/javascriptcore-rs-sys@2.0.0"
       ],
-      "ref": "pkg:cargo/javascriptcore-rs@1.1.2"
+      "ref": "pkg:cargo/javascriptcore-rs@2.0.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/javascriptcore-rs-sys@1.1.1"
+      "ref": "pkg:cargo/javascriptcore-rs-sys@2.0.0"
     },
     {
       "dependsOn": [
@@ -37248,19 +35706,19 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/jsonptr@0.7.1",
+        "pkg:cargo/jsonptr@0.8.2",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/thiserror@2.0.21"
       ],
-      "ref": "pkg:cargo/json-patch@4.2.0"
+      "ref": "pkg:cargo/json-patch@5.0.0"
     },
     {
       "dependsOn": [
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154"
       ],
-      "ref": "pkg:cargo/jsonptr@0.7.1"
+      "ref": "pkg:cargo/jsonptr@0.8.2"
     },
     {
       "dependsOn": [
@@ -37295,21 +35753,17 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/glib@0.18.5",
-        "pkg:cargo/gtk-sys@0.18.2",
-        "pkg:cargo/gtk@0.18.2",
-        "pkg:cargo/libappindicator-sys@0.9.0",
-        "pkg:cargo/log@0.4.35"
+        "pkg:cargo/gtk@0.19.0",
+        "pkg:cargo/libappindicator-sys@0.10.0"
       ],
-      "ref": "pkg:cargo/libappindicator@0.9.0"
+      "ref": "pkg:cargo/libappindicator@0.10.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/gtk-sys@0.18.2",
-        "pkg:cargo/libloading@0.7.4",
-        "pkg:cargo/once_cell@1.21.4"
+        "pkg:cargo/gtk-sys@0.19.0",
+        "pkg:cargo/libloading@0.9.1"
       ],
-      "ref": "pkg:cargo/libappindicator-sys@0.9.0"
+      "ref": "pkg:cargo/libappindicator-sys@0.10.0"
     },
     {
       "dependsOn": [],
@@ -37326,7 +35780,7 @@
         "pkg:cargo/cfg-if@1.0.5",
         "pkg:cargo/windows-link@0.2.1"
       ],
-      "ref": "pkg:cargo/libloading@0.8.9"
+      "ref": "pkg:cargo/libloading@0.9.1"
     },
     {
       "dependsOn": [],
@@ -37457,19 +35911,19 @@
       "dependsOn": [
         "pkg:cargo/crossbeam-channel@0.5.17",
         "pkg:cargo/dpi@0.1.2",
-        "pkg:cargo/gtk@0.18.2",
+        "pkg:cargo/gtk@0.19.0",
         "pkg:cargo/keyboard-types@0.8.3",
+        "pkg:cargo/libc@0.2.191",
         "pkg:cargo/objc2-app-kit@0.3.2",
         "pkg:cargo/objc2-core-foundation@0.3.2",
         "pkg:cargo/objc2-foundation@0.3.2",
         "pkg:cargo/objc2@0.6.5",
-        "pkg:cargo/once_cell@1.21.4",
         "pkg:cargo/png@0.18.1",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/windows-sys@0.61.2"
       ],
-      "ref": "pkg:cargo/muda@0.20.0"
+      "ref": "pkg:cargo/muda@0.22.0"
     },
     {
       "dependsOn": [],
@@ -37663,6 +36117,7 @@
         "pkg:cargo/objc2-core-video@0.3.2",
         "pkg:cargo/objc2-foundation@0.3.2",
         "pkg:cargo/objc2-quartz-core@0.3.2",
+        "pkg:cargo/objc2-uniform-type-identifiers@0.3.2",
         "pkg:cargo/objc2@0.6.5"
       ],
       "ref": "pkg:cargo/objc2-app-kit@0.3.2"
@@ -37865,6 +36320,13 @@
     },
     {
       "dependsOn": [
+        "pkg:cargo/objc2-foundation@0.3.2",
+        "pkg:cargo/objc2@0.6.5"
+      ],
+      "ref": "pkg:cargo/objc2-uniform-type-identifiers@0.3.2"
+    },
+    {
+      "dependsOn": [
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/block2@0.6.2",
         "pkg:cargo/objc2-foundation@0.3.2",
@@ -37969,22 +36431,20 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/gio@0.18.4",
-        "pkg:cargo/glib@0.18.5",
-        "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/once_cell@1.21.4",
-        "pkg:cargo/pango-sys@0.18.0"
+        "pkg:cargo/gio@0.22.11",
+        "pkg:cargo/glib@0.22.11",
+        "pkg:cargo/pango-sys@0.22.11"
       ],
-      "ref": "pkg:cargo/pango@0.18.3"
+      "ref": "pkg:cargo/pango@0.22.9"
     },
     {
       "dependsOn": [
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/pango-sys@0.18.0"
+      "ref": "pkg:cargo/pango-sys@0.22.11"
     },
     {
       "dependsOn": [],
@@ -38158,24 +36618,6 @@
         "pkg:cargo/toml_edit@0.25.20+spec-1.1.0"
       ],
       "ref": "pkg:cargo/proc-macro-crate@3.5.0"
-    },
-    {
-      "dependsOn": [
-        "pkg:cargo/proc-macro-error-attr@1.0.4",
-        "pkg:cargo/proc-macro2@1.0.107",
-        "pkg:cargo/quote@1.0.47",
-        "pkg:cargo/syn@1.0.109",
-        "pkg:cargo/version_check@0.9.5"
-      ],
-      "ref": "pkg:cargo/proc-macro-error@1.0.4"
-    },
-    {
-      "dependsOn": [
-        "pkg:cargo/proc-macro2@1.0.107",
-        "pkg:cargo/quote@1.0.47",
-        "pkg:cargo/version_check@0.9.5"
-      ],
-      "ref": "pkg:cargo/proc-macro-error-attr@1.0.4"
     },
     {
       "dependsOn": [
@@ -38375,15 +36817,16 @@
       "dependsOn": [
         "pkg:cargo/block2@0.6.2",
         "pkg:cargo/dispatch2@0.3.1",
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
-        "pkg:cargo/gtk-sys@0.18.2",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
+        "pkg:cargo/gtk-sys@0.19.0",
         "pkg:cargo/js-sys@0.3.107",
         "pkg:cargo/libc@0.2.191",
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/objc2-app-kit@0.3.2",
         "pkg:cargo/objc2-core-foundation@0.3.2",
         "pkg:cargo/objc2-foundation@0.3.2",
+        "pkg:cargo/objc2-uniform-type-identifiers@0.3.2",
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/percent-encoding@2.3.2",
         "pkg:cargo/raw-window-handle@0.6.2",
@@ -38392,7 +36835,7 @@
         "pkg:cargo/web-sys@0.3.107",
         "pkg:cargo/windows-sys@0.61.2"
       ],
-      "ref": "pkg:cargo/rfd@0.17.2"
+      "ref": "pkg:cargo/rfd@0.18.0"
     },
     {
       "dependsOn": [
@@ -38823,22 +37266,22 @@
     {
       "dependsOn": [
         "pkg:cargo/futures-channel@0.3.34",
-        "pkg:cargo/gio@0.18.4",
-        "pkg:cargo/glib@0.18.5",
+        "pkg:cargo/gio@0.22.11",
+        "pkg:cargo/glib@0.22.11",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/soup3-sys@0.5.0"
+        "pkg:cargo/soup3-sys@0.9.0"
       ],
-      "ref": "pkg:cargo/soup3@0.5.0"
+      "ref": "pkg:cargo/soup3@0.9.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/gio-sys@0.18.1",
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
+        "pkg:cargo/gio-sys@0.22.11",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
         "pkg:cargo/libc@0.2.191",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/system-deps@7.0.8"
       ],
-      "ref": "pkg:cargo/soup3-sys@0.5.0"
+      "ref": "pkg:cargo/soup3-sys@0.9.0"
     },
     {
       "dependsOn": [],
@@ -38896,18 +37339,18 @@
         "pkg:cargo/stella-desktop-windows-signing@0.0.1",
         "pkg:cargo/sys-locale@0.3.2",
         "pkg:cargo/tar@0.4.46",
-        "pkg:cargo/tauri-build@2.7.6",
+        "pkg:cargo/tauri-build@2.8.0",
         "pkg:cargo/tauri-plugin-autostart@2.7.0",
         "pkg:cargo/tauri-plugin-clipboard-manager@2.5.0",
         "pkg:cargo/tauri-plugin-deep-link@2.6.3",
-        "pkg:cargo/tauri-plugin-dialog@2.8.4",
+        "pkg:cargo/tauri-plugin-dialog@2.9.0",
         "pkg:cargo/tauri-plugin-global-shortcut@2.4.1",
         "pkg:cargo/tauri-plugin-notification@2.8.1",
         "pkg:cargo/tauri-plugin-opener@2.7.3",
         "pkg:cargo/tauri-plugin-process@2.4.0",
         "pkg:cargo/tauri-plugin-single-instance@2.5.5",
         "pkg:cargo/tauri-plugin-updater@2.14.1",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/tokio-tungstenite@0.30.0",
         "pkg:cargo/tokio@1.54.1",
         "pkg:cargo/tower@0.5.3",
@@ -38940,7 +37383,7 @@
         "pkg:cargo/objc2-user-notifications@0.3.2",
         "pkg:cargo/objc2-web-kit@0.3.2",
         "pkg:cargo/objc2@0.6.5",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/tokio@1.54.1",
         "pkg:cargo/url@2.5.9",
         "pkg:cargo/windows-future@0.3.2",
@@ -39234,16 +37677,17 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/cfg-expr@0.15.8",
+        "pkg:cargo/cfg-expr@0.20.11",
         "pkg:cargo/heck@0.5.0",
         "pkg:cargo/pkg-config@0.3.34",
-        "pkg:cargo/toml@0.8.2",
+        "pkg:cargo/toml@1.2.2+spec-1.1.0",
         "pkg:cargo/version-compare@0.2.1"
       ],
-      "ref": "pkg:cargo/system-deps@6.2.2"
+      "ref": "pkg:cargo/system-deps@9.0.1"
     },
     {
       "dependsOn": [
+        "pkg:cargo/async-channel@2.5.0",
         "pkg:cargo/bitflags@2.13.2",
         "pkg:cargo/block2@0.6.2",
         "pkg:cargo/core-foundation@0.10.1",
@@ -39253,9 +37697,9 @@
         "pkg:cargo/dispatch2@0.3.1",
         "pkg:cargo/dlopen2@0.8.2",
         "pkg:cargo/dpi@0.1.2",
-        "pkg:cargo/gdkwayland-sys@0.18.2",
-        "pkg:cargo/gdkx11-sys@0.18.2",
-        "pkg:cargo/gtk@0.18.2",
+        "pkg:cargo/gdkwayland-sys@0.19.0",
+        "pkg:cargo/gdkx11-sys@0.19.0",
+        "pkg:cargo/gtk@0.19.0",
         "pkg:cargo/jni@0.21.1",
         "pkg:cargo/libc@0.2.191",
         "pkg:cargo/log@0.4.35",
@@ -39277,7 +37721,7 @@
         "pkg:cargo/windows@0.62.2",
         "pkg:cargo/x11-dl@2.21.0"
       ],
-      "ref": "pkg:cargo/tao@0.37.3"
+      "ref": "pkg:cargo/tao@0.38.0"
     },
     {
       "dependsOn": [
@@ -39297,7 +37741,7 @@
     },
     {
       "dependsOn": [],
-      "ref": "pkg:cargo/target-lexicon@0.12.16"
+      "ref": "pkg:cargo/target-lexicon@0.13.5"
     },
     {
       "dependsOn": [
@@ -39310,14 +37754,14 @@
         "pkg:cargo/embed_plist@1.2.2",
         "pkg:cargo/getrandom@0.3.4",
         "pkg:cargo/glob@0.3.4",
-        "pkg:cargo/gtk@0.18.2",
+        "pkg:cargo/gtk@0.19.0",
         "pkg:cargo/heck@0.5.0",
         "pkg:cargo/http@1.5.0",
         "pkg:cargo/jni@0.21.1",
         "pkg:cargo/libc@0.2.191",
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/mime@0.3.18",
-        "pkg:cargo/muda@0.20.0",
+        "pkg:cargo/muda@0.22.0",
         "pkg:cargo/objc2-app-kit@0.3.2",
         "pkg:cargo/objc2-foundation@0.3.2",
         "pkg:cargo/objc2-ui-kit@0.3.2",
@@ -39332,21 +37776,21 @@
         "pkg:cargo/serde_repr@0.1.21",
         "pkg:cargo/serialize-to-javascript@0.1.2",
         "pkg:cargo/swift-rs@1.0.9",
-        "pkg:cargo/tauri-build@2.7.6",
-        "pkg:cargo/tauri-macros@2.7.6",
-        "pkg:cargo/tauri-runtime-wry@2.12.5",
-        "pkg:cargo/tauri-runtime@2.12.4",
-        "pkg:cargo/tauri-utils@2.10.4",
+        "pkg:cargo/tauri-build@2.8.0",
+        "pkg:cargo/tauri-macros@2.8.0",
+        "pkg:cargo/tauri-runtime-wry@2.13.0",
+        "pkg:cargo/tauri-runtime@2.13.0",
+        "pkg:cargo/tauri-utils@2.11.0",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/tokio@1.54.1",
-        "pkg:cargo/tray-icon@0.25.1",
+        "pkg:cargo/tray-icon@0.27.0",
         "pkg:cargo/url@2.5.9",
-        "pkg:cargo/webkit2gtk@2.0.2",
+        "pkg:cargo/webkit2gtk@3.0.0",
         "pkg:cargo/webview2-com@0.39.1",
         "pkg:cargo/window-vibrancy@0.8.1",
         "pkg:cargo/windows@0.62.2"
       ],
-      "ref": "pkg:cargo/tauri@2.12.7"
+      "ref": "pkg:cargo/tauri@2.13.0"
     },
     {
       "dependsOn": [
@@ -39354,43 +37798,37 @@
         "pkg:cargo/cargo_toml@1.0.1",
         "pkg:cargo/dirs@7.0.0",
         "pkg:cargo/glob@0.3.4",
-        "pkg:cargo/heck@0.5.0",
-        "pkg:cargo/json-patch@4.2.0",
-        "pkg:cargo/schemars@0.8.22",
+        "pkg:cargo/json-patch@5.0.0",
         "pkg:cargo/semver@1.0.28",
-        "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/static_vcruntime@3.0.0",
         "pkg:cargo/strsim@0.11.1",
-        "pkg:cargo/tauri-utils@2.10.4",
+        "pkg:cargo/tauri-utils@2.11.0",
         "pkg:cargo/tauri-winres@0.3.7",
         "pkg:cargo/walkdir@2.5.1"
       ],
-      "ref": "pkg:cargo/tauri-build@2.7.6"
+      "ref": "pkg:cargo/tauri-build@2.8.0"
     },
     {
       "dependsOn": [
         "pkg:cargo/base64@0.23.1",
         "pkg:cargo/brotli@9.1.3",
         "pkg:cargo/ico@0.6.0",
-        "pkg:cargo/json-patch@4.2.0",
+        "pkg:cargo/json-patch@5.0.0",
         "pkg:cargo/plist@1.10.5",
         "pkg:cargo/png@0.18.1",
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
         "pkg:cargo/semver@1.0.28",
-        "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/sha2@0.11.1",
         "pkg:cargo/syn@2.0.119",
-        "pkg:cargo/tauri-utils@2.10.4",
+        "pkg:cargo/tauri-utils@2.11.0",
         "pkg:cargo/thiserror@2.0.21",
-        "pkg:cargo/time@0.3.55",
-        "pkg:cargo/url@2.5.9",
         "pkg:cargo/uuid@1.29.3",
         "pkg:cargo/walkdir@2.5.1"
       ],
-      "ref": "pkg:cargo/tauri-codegen@2.7.6"
+      "ref": "pkg:cargo/tauri-codegen@2.8.0"
     },
     {
       "dependsOn": [
@@ -39398,10 +37836,10 @@
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
         "pkg:cargo/syn@2.0.119",
-        "pkg:cargo/tauri-codegen@2.7.6",
-        "pkg:cargo/tauri-utils@2.10.4"
+        "pkg:cargo/tauri-codegen@2.8.0",
+        "pkg:cargo/tauri-utils@2.11.0"
       ],
-      "ref": "pkg:cargo/tauri-macros@2.7.6"
+      "ref": "pkg:cargo/tauri-macros@2.8.0"
     },
     {
       "dependsOn": [
@@ -39411,18 +37849,18 @@
         "pkg:cargo/schemars@0.8.22",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
-        "pkg:cargo/tauri-utils@2.10.4",
+        "pkg:cargo/tauri-utils@2.11.0",
         "pkg:cargo/walkdir@2.5.1"
       ],
-      "ref": "pkg:cargo/tauri-plugin@2.7.4"
+      "ref": "pkg:cargo/tauri-plugin@2.8.0"
     },
     {
       "dependsOn": [
         "pkg:cargo/auto-launch@0.6.0",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
-        "pkg:cargo/tauri-plugin@2.7.4",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri-plugin@2.8.0",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/thiserror@2.0.21"
       ],
       "ref": "pkg:cargo/tauri-plugin-autostart@2.7.0"
@@ -39433,8 +37871,8 @@
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
-        "pkg:cargo/tauri-plugin@2.7.4",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri-plugin@2.8.0",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/thiserror@2.0.21"
       ],
       "ref": "pkg:cargo/tauri-plugin-clipboard-manager@2.5.0"
@@ -39446,9 +37884,9 @@
         "pkg:cargo/rust-ini@0.21.3",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
-        "pkg:cargo/tauri-plugin@2.7.4",
-        "pkg:cargo/tauri-utils@2.10.4",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri-plugin@2.8.0",
+        "pkg:cargo/tauri-utils@2.11.0",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/tracing@0.1.44",
         "pkg:cargo/url@2.5.9",
@@ -39461,16 +37899,16 @@
       "dependsOn": [
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/raw-window-handle@0.6.2",
-        "pkg:cargo/rfd@0.17.2",
+        "pkg:cargo/rfd@0.18.0",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
-        "pkg:cargo/tauri-plugin-fs@2.7.1",
-        "pkg:cargo/tauri-plugin@2.7.4",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri-plugin-fs@2.8.0",
+        "pkg:cargo/tauri-plugin@2.8.0",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/url@2.5.9"
       ],
-      "ref": "pkg:cargo/tauri-plugin-dialog@2.8.4"
+      "ref": "pkg:cargo/tauri-plugin-dialog@2.9.0"
     },
     {
       "dependsOn": [
@@ -39484,14 +37922,14 @@
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/serde_repr@0.1.21",
-        "pkg:cargo/tauri-plugin@2.7.4",
-        "pkg:cargo/tauri-utils@2.10.4",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri-plugin@2.8.0",
+        "pkg:cargo/tauri-utils@2.11.0",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/toml@1.2.2+spec-1.1.0",
         "pkg:cargo/url@2.5.9"
       ],
-      "ref": "pkg:cargo/tauri-plugin-fs@2.7.1"
+      "ref": "pkg:cargo/tauri-plugin-fs@2.8.0"
     },
     {
       "dependsOn": [
@@ -39499,8 +37937,8 @@
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
-        "pkg:cargo/tauri-plugin@2.7.4",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri-plugin@2.8.0",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/thiserror@2.0.21"
       ],
       "ref": "pkg:cargo/tauri-plugin-global-shortcut@2.4.1"
@@ -39513,8 +37951,8 @@
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/serde_repr@0.1.21",
-        "pkg:cargo/tauri-plugin@2.7.4",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri-plugin@2.8.0",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/time@0.3.55",
         "pkg:cargo/url@2.5.9",
@@ -39532,8 +37970,8 @@
         "pkg:cargo/schemars@0.8.22",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
-        "pkg:cargo/tauri-plugin@2.7.4",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri-plugin@2.8.0",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/url@2.5.9",
         "pkg:cargo/windows@0.62.2",
@@ -39543,8 +37981,8 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/tauri-plugin@2.7.4",
-        "pkg:cargo/tauri@2.12.7"
+        "pkg:cargo/tauri-plugin@2.8.0",
+        "pkg:cargo/tauri@2.13.0"
       ],
       "ref": "pkg:cargo/tauri-plugin-process@2.4.0"
     },
@@ -39553,7 +37991,7 @@
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/tauri-plugin-deep-link@2.6.3",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/tokio@1.54.1",
         "pkg:cargo/tracing@0.1.44",
@@ -39580,8 +38018,8 @@
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
         "pkg:cargo/tar@0.4.46",
-        "pkg:cargo/tauri-plugin@2.7.4",
-        "pkg:cargo/tauri@2.12.7",
+        "pkg:cargo/tauri-plugin@2.8.0",
+        "pkg:cargo/tauri@2.13.0",
         "pkg:cargo/tempfile@3.27.0",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/time@0.3.55",
@@ -39596,7 +38034,7 @@
       "dependsOn": [
         "pkg:cargo/cookie@0.18.3",
         "pkg:cargo/dpi@0.1.2",
-        "pkg:cargo/gtk@0.18.2",
+        "pkg:cargo/gtk@0.19.0",
         "pkg:cargo/http@1.5.0",
         "pkg:cargo/jni@0.21.1",
         "pkg:cargo/objc2-ui-kit@0.3.2",
@@ -39605,18 +38043,18 @@
         "pkg:cargo/raw-window-handle@0.6.2",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/serde_json@1.0.154",
-        "pkg:cargo/tauri-utils@2.10.4",
+        "pkg:cargo/tauri-utils@2.11.0",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/url@2.5.9",
-        "pkg:cargo/webkit2gtk@2.0.2",
+        "pkg:cargo/webkit2gtk@3.0.0",
         "pkg:cargo/webview2-com@0.39.1",
         "pkg:cargo/windows@0.62.2"
       ],
-      "ref": "pkg:cargo/tauri-runtime@2.12.4"
+      "ref": "pkg:cargo/tauri-runtime@2.13.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/gtk@0.18.2",
+        "pkg:cargo/gtk@0.19.0",
         "pkg:cargo/http@1.5.0",
         "pkg:cargo/jni@0.21.1",
         "pkg:cargo/log@0.4.35",
@@ -39625,32 +38063,32 @@
         "pkg:cargo/percent-encoding@2.3.2",
         "pkg:cargo/raw-window-handle@0.6.2",
         "pkg:cargo/softbuffer@0.4.8",
-        "pkg:cargo/tao@0.37.3",
-        "pkg:cargo/tauri-runtime@2.12.4",
-        "pkg:cargo/tauri-utils@2.10.4",
+        "pkg:cargo/tao@0.38.0",
+        "pkg:cargo/tauri-runtime@2.13.0",
+        "pkg:cargo/tauri-utils@2.11.0",
         "pkg:cargo/url@2.5.9",
-        "pkg:cargo/webkit2gtk@2.0.2",
+        "pkg:cargo/webkit2gtk@3.0.0",
         "pkg:cargo/webview2-com@0.39.1",
         "pkg:cargo/windows@0.62.2",
-        "pkg:cargo/wry@0.57.3"
+        "pkg:cargo/wry@0.58.2"
       ],
-      "ref": "pkg:cargo/tauri-runtime-wry@2.12.5"
+      "ref": "pkg:cargo/tauri-runtime-wry@2.13.0"
     },
     {
       "dependsOn": [
         "pkg:cargo/anyhow@1.0.105",
         "pkg:cargo/brotli@9.1.3",
-        "pkg:cargo/cargo_metadata@0.19.2",
+        "pkg:cargo/cargo_metadata@0.23.1",
         "pkg:cargo/ctor@1.0.14",
-        "pkg:cargo/dom_query@0.28.0",
+        "pkg:cargo/dom_query@0.30.0",
         "pkg:cargo/dunce@1.0.5",
         "pkg:cargo/glob@0.3.4",
         "pkg:cargo/http@1.5.0",
         "pkg:cargo/infer@0.22.0",
-        "pkg:cargo/json-patch@4.2.0",
+        "pkg:cargo/json-patch@5.0.0",
         "pkg:cargo/log@0.4.35",
         "pkg:cargo/memchr@2.8.3",
-        "pkg:cargo/phf@0.13.1",
+        "pkg:cargo/phf@0.14.0",
         "pkg:cargo/plist@1.10.5",
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
@@ -39669,7 +38107,7 @@
         "pkg:cargo/uuid@1.29.3",
         "pkg:cargo/walkdir@2.5.1"
       ],
-      "ref": "pkg:cargo/tauri-utils@2.10.4"
+      "ref": "pkg:cargo/tauri-utils@2.11.0"
     },
     {
       "dependsOn": [
@@ -39980,20 +38418,19 @@
       "dependsOn": [
         "pkg:cargo/crossbeam-channel@0.5.17",
         "pkg:cargo/dirs@7.0.0",
-        "pkg:cargo/libappindicator@0.9.0",
-        "pkg:cargo/muda@0.20.0",
+        "pkg:cargo/libappindicator@0.10.0",
+        "pkg:cargo/muda@0.22.0",
         "pkg:cargo/objc2-app-kit@0.3.2",
         "pkg:cargo/objc2-core-foundation@0.3.2",
         "pkg:cargo/objc2-core-graphics@0.3.2",
         "pkg:cargo/objc2-foundation@0.3.2",
         "pkg:cargo/objc2@0.6.5",
-        "pkg:cargo/once_cell@1.21.4",
         "pkg:cargo/png@0.18.1",
         "pkg:cargo/serde@1.0.229",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/windows-sys@0.61.2"
       ],
-      "ref": "pkg:cargo/tray-icon@0.25.1"
+      "ref": "pkg:cargo/tray-icon@0.27.0"
     },
     {
       "dependsOn": [
@@ -40301,41 +38738,41 @@
     },
     {
       "dependsOn": [
-        "pkg:cargo/bitflags@1.3.2",
-        "pkg:cargo/cairo-rs@0.18.5",
-        "pkg:cargo/gdk-sys@0.18.2",
-        "pkg:cargo/gdk@0.18.2",
-        "pkg:cargo/gio-sys@0.18.1",
-        "pkg:cargo/gio@0.18.4",
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/glib@0.18.5",
-        "pkg:cargo/gobject-sys@0.18.0",
-        "pkg:cargo/gtk-sys@0.18.2",
-        "pkg:cargo/gtk@0.18.2",
-        "pkg:cargo/javascriptcore-rs@1.1.2",
+        "pkg:cargo/bitflags@2.13.2",
+        "pkg:cargo/cairo-rs@0.22.11",
+        "pkg:cargo/gdk-sys@0.19.0",
+        "pkg:cargo/gdk@0.19.0",
+        "pkg:cargo/gio-sys@0.22.11",
+        "pkg:cargo/gio@0.22.11",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/glib@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
+        "pkg:cargo/gtk-sys@0.19.0",
+        "pkg:cargo/gtk@0.19.0",
+        "pkg:cargo/javascriptcore-rs@2.0.0",
         "pkg:cargo/libc@0.2.191",
         "pkg:cargo/once_cell@1.21.4",
-        "pkg:cargo/soup3@0.5.0",
-        "pkg:cargo/webkit2gtk-sys@2.0.2"
+        "pkg:cargo/soup3@0.9.0",
+        "pkg:cargo/webkit2gtk-sys@3.0.0"
       ],
-      "ref": "pkg:cargo/webkit2gtk@2.0.2"
+      "ref": "pkg:cargo/webkit2gtk@3.0.0"
     },
     {
       "dependsOn": [
-        "pkg:cargo/bitflags@1.3.2",
-        "pkg:cargo/cairo-sys-rs@0.18.2",
-        "pkg:cargo/gdk-sys@0.18.2",
-        "pkg:cargo/gio-sys@0.18.1",
-        "pkg:cargo/glib-sys@0.18.1",
-        "pkg:cargo/gobject-sys@0.18.0",
-        "pkg:cargo/gtk-sys@0.18.2",
-        "pkg:cargo/javascriptcore-rs-sys@1.1.1",
+        "pkg:cargo/bitflags@2.13.2",
+        "pkg:cargo/cairo-sys-rs@0.22.9",
+        "pkg:cargo/gdk-sys@0.19.0",
+        "pkg:cargo/gio-sys@0.22.11",
+        "pkg:cargo/glib-sys@0.22.11",
+        "pkg:cargo/gobject-sys@0.22.9",
+        "pkg:cargo/gtk-sys@0.19.0",
+        "pkg:cargo/javascriptcore-rs-sys@2.0.0",
         "pkg:cargo/libc@0.2.191",
         "pkg:cargo/pkg-config@0.3.34",
-        "pkg:cargo/soup3-sys@0.5.0",
-        "pkg:cargo/system-deps@6.2.2"
+        "pkg:cargo/soup3-sys@0.9.0",
+        "pkg:cargo/system-deps@9.0.1"
       ],
-      "ref": "pkg:cargo/webkit2gtk-sys@2.0.2"
+      "ref": "pkg:cargo/webkit2gtk-sys@3.0.0"
     },
     {
       "dependsOn": [
@@ -40622,13 +39059,13 @@
         "pkg:cargo/cookie@0.18.3",
         "pkg:cargo/crossbeam-channel@0.5.17",
         "pkg:cargo/dirs@7.0.0",
-        "pkg:cargo/dom_query@0.29.0",
+        "pkg:cargo/dom_query@0.30.0",
         "pkg:cargo/dpi@0.1.2",
         "pkg:cargo/dunce@1.0.5",
-        "pkg:cargo/gdkx11@0.18.2",
-        "pkg:cargo/gtk@0.18.2",
+        "pkg:cargo/gdkx11@0.19.0",
+        "pkg:cargo/gtk@0.19.0",
         "pkg:cargo/http@1.5.0",
-        "pkg:cargo/javascriptcore-rs@1.1.2",
+        "pkg:cargo/javascriptcore-rs@2.0.0",
         "pkg:cargo/jni@0.21.1",
         "pkg:cargo/libc@0.2.191",
         "pkg:cargo/ndk@0.9.0",
@@ -40640,20 +39077,20 @@
         "pkg:cargo/objc2@0.6.5",
         "pkg:cargo/percent-encoding@2.3.2",
         "pkg:cargo/raw-window-handle@0.6.2",
-        "pkg:cargo/sha2@0.10.9",
-        "pkg:cargo/soup3@0.5.0",
+        "pkg:cargo/sha2@0.11.1",
+        "pkg:cargo/soup3@0.9.0",
         "pkg:cargo/tao-macros@0.1.4",
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/url@2.5.9",
-        "pkg:cargo/webkit2gtk-sys@2.0.2",
-        "pkg:cargo/webkit2gtk@2.0.2",
+        "pkg:cargo/webkit2gtk-sys@3.0.0",
+        "pkg:cargo/webkit2gtk@3.0.0",
         "pkg:cargo/webview2-com@0.39.1",
         "pkg:cargo/windows-core@0.62.2",
         "pkg:cargo/windows-version@0.1.7",
         "pkg:cargo/windows@0.62.2",
         "pkg:cargo/x11-dl@2.21.0"
       ],
-      "ref": "pkg:cargo/wry@0.57.3"
+      "ref": "pkg:cargo/wry@0.58.2"
     },
     {
       "dependsOn": [
