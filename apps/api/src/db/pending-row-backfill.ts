@@ -7,9 +7,9 @@
  * A backfill whose pending predicate is costly to probe across the whole
  * table declares `watermark`: each time the repair is seen complete (a pass
  * ends, or a migrate run reads nothing owed), the time is recorded, and from
- * then on only rows changed since it, less the backfill's own margin, are
- * probed and walked. A row an older release writes after that time is still
- * owed, so the next migrate run fills it.
+ * then on only rows changed since it, less `WATERMARK_LAG` and the
+ * backfill's own margin, are probed and walked. A row an older release writes
+ * after that time is still owed, so the next migrate run fills it.
  */
 
 import { panic } from "better-result";
@@ -58,13 +58,20 @@ type PendingRowBackfill = {
   /**
    * Probe only rows changed since the repair was last seen complete:
    * `changedSince(at)` is a predicate over `tableName` given `at`, a SQL
-   * `timestamptz` expression, and must hold for every row a writer can leave
-   * pending after `at`.
+   * `timestamptz` expression already held back by `WATERMARK_LAG`, and must
+   * hold for every row a writer can leave pending after `at`.
    */
   watermark?: { changedSince: (at: string) => string };
 };
 
 const SQL_NAME = /^[a-z0-9-]+$/u;
+/**
+ * How long before the recorded time rows are still probed. A writer's
+ * transaction stamps its times when it runs but shows its rows only when it
+ * commits, so a row committed after the watermark can carry a time before
+ * it; a transaction still open this long after its write is not expected.
+ */
+const WATERMARK_LAG = "interval '1 hour'";
 
 export const createPendingRowBackfill = (
   {
@@ -84,7 +91,7 @@ export const createPendingRowBackfill = (
   }
   /** The row recording when the repair was last seen complete. */
   const watermarkName = `${name}-observed`;
-  const watermarkAt = `(SELECT observed.updated_at
+  const watermarkAt = `(SELECT observed.updated_at - ${WATERMARK_LAG}
      FROM public.database_backfill_states AS observed
     WHERE observed.name = '${watermarkName}')`;
   const owed =

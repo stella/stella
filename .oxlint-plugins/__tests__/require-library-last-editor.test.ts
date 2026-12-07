@@ -254,6 +254,26 @@ describe.serial("require-library-last-editor", () => {
     ).toEqual([13, 14, 15, 16, 24].map((line) => lineAfterPreamble(line)));
   });
 
+  test("reads both statements a conditional may run", async () => {
+    expect(
+      await lint([
+        ...preamble,
+        'import { sql } from "drizzle-orm";',
+        'import { nonLibraryTableSql } from "@/api/lib/library/last-editor";',
+        "declare const db: { execute: (query: unknown) => Promise<unknown> };",
+        "declare const source: unknown;",
+        "declare const stateTable: never;",
+        "declare const tableName: string;",
+        "export const c = async () => {",
+        "  await db.execute(source === null ? sql`UPDATE invoices SET status = 'x'` : sql`UPDATE templates SET name = 'x'`);",
+        "  await db.execute(source === null ? sql`UPDATE invoices SET status = 'x'` : sql`UPDATE contacts SET name = 'x'`);",
+        `  await db.execute(source === null ? sql\`UPDATE \${nonLibraryTableSql(stateTable)} SET status = 'x'\` : sql\`WITH s AS (\${source}) UPDATE \${nonLibraryTableSql(stateTable)} SET status = 'x'\`);`,
+        `  await db.execute(source === null ? sql\`UPDATE invoices SET status = 'x'\` : sql\`UPDATE \${tableName} SET status = 'x'\`);`,
+        "};",
+      ]),
+    ).toEqual([8, 11].map((line) => lineAfterPreamble(line)));
+  });
+
   test("ignores tables outside the library", async () => {
     expect(
       await lint([

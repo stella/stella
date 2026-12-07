@@ -20,15 +20,20 @@
 //     `updatedAt` alone: the time a list shows belongs to the editor beside
 //     it;
 //   - raw SQL (a `sql` template, a string or a template run through
-//     `.execute`, `.query` or `.unsafe`) that inserts into or updates these
+//     `.execute`, `.query` or `.unsafe`, directly, through a `const`, or as
+//     either branch of a conditional) that inserts into or updates these
 //     tables, or a table it names through an interpolation the rule cannot
 //     trace, cannot show its editor and is reported, unless it is a write no
 //     person makes, carries the directive and leaves `updated_at` alone. A
 //     table typed as no library table (`nonLibraryTableSql`) is traced.
 //
-// Anything the rule cannot see through (a payload built elsewhere, a table
-// held in a local or a parameter, a builder handed elsewhere) is reported:
-// fail closed, then write it where the rule can read it.
+// A query-builder write the rule cannot see through (a payload built
+// elsewhere, a table held in a local or a parameter, a builder handed
+// elsewhere) is reported: fail closed, then write it where the rule can read
+// it. Raw SQL is read only where the call shows its text: a statement a
+// helper returns, `sql.raw` or `sql.join` builds, or a wrapper forwards as a
+// parameter is not checked, since about two hundred connection wrappers and
+// query helpers in the API pass statements that way.
 // `apps/api/src/lib/library/last-editor.ts` owns the write helper and the
 // read side.
 
@@ -127,24 +132,42 @@ const stableValue = (context: RuleContext, identifier: AstNode): unknown => {
   return variable === null ? null : stableInitializer(variable);
 };
 
-// The static text of a raw statement (a string, a template, or a tagged
-// `sql` template, directly or through a \`const\`), each interpolation as
-// `__slot_<n>__`, with the interpolated expressions.
-const rawSqlStatement = (
+type RawSqlStatement = { text: string; slots: unknown[] };
+
+// The static texts a raw statement may run (a string, a template, or a tagged
+// `sql` template, directly, through a \`const\`, or as either branch of a
+// conditional), each interpolation as `__slot_<n>__`, with the interpolated
+// expressions. `null` when any of them cannot be read.
+const rawSqlStatements = (
   context: RuleContext,
   node: unknown,
   depth = 0,
-): { text: string; slots: unknown[] } | null => {
+): RawSqlStatement[] | null => {
   const statement = unwrapExpression(node);
   if (statement === null || depth > MAX_RESOLVE_DEPTH) {
     return null;
   }
   if (isIdentifier(statement)) {
-    return rawSqlStatement(context, stableValue(context, statement), depth + 1);
+    return rawSqlStatements(
+      context,
+      stableValue(context, statement),
+      depth + 1,
+    );
+  }
+  if (statement.type === "ConditionalExpression") {
+    const consequent = rawSqlStatements(
+      context,
+      statement.consequent,
+      depth + 1,
+    );
+    const alternate = rawSqlStatements(context, statement.alternate, depth + 1);
+    return consequent === null || alternate === null
+      ? null
+      : [...consequent, ...alternate];
   }
   if (statement.type === "Literal") {
     return typeof statement.value === "string"
-      ? { text: statement.value, slots: [] }
+      ? [{ text: statement.value, slots: [] }]
       : null;
   }
   const template =
@@ -170,7 +193,7 @@ const rawSqlStatement = (
       return index === 0 ? raw : `__slot_${index - 1}__${raw}`;
     })
     .join("");
-  return { text, slots: template.expressions };
+  return [{ text, slots: template.expressions }];
 };
 
 // The table an interpolation names: an imported schema table, a table typed
@@ -208,7 +231,7 @@ const slotTarget = (
 // inserts into and updates nothing.
 const rawSqlTarget = (
   context: RuleContext,
-  statement: { text: string; slots: unknown[] },
+  statement: RawSqlStatement,
 ): TableTarget | null => {
   let target: TableTarget | null = null;
   for (const match of statement.text.matchAll(RAW_SQL_WRITE)) {
@@ -239,9 +262,7 @@ const isStampCall = (context: RuleContext, node: unknown): boolean => {
   }
   const resolved = resolveImport(context, call.callee);
   return (
-    resolved !== null &&
-    resolved.imported === STAMP_HELPER &&
-    resolved.moduleId === STAMP_MODULE
+    resolved?.imported === STAMP_HELPER && resolved.moduleId === STAMP_MODULE
   );
 };
 
@@ -571,7 +592,7 @@ const chainFrom = (context: RuleContext, start: AstNode, depth = 0): Chain => {
     }
     let escapes = false;
     for (const reference of variable.references) {
-      if (reference.init === true) {
+      if (reference.init) {
         continue;
       }
       const identifier: unknown = reference.identifier;
@@ -700,9 +721,7 @@ export default eslintCompatPlugin({
               commentLines.add(
                 context.sourceCode.getLocFromIndex(comment.range[0]).line,
               );
-              const reason = NONE_DIRECTIVE.exec(comment.value)?.groups?.[
-                "reason"
-              ];
+              const reason = NONE_DIRECTIVE.exec(comment.value)?.groups?.reason;
               const words = (reason ?? "")
                 .split(/\s+/u)
                 .filter((word) => /\p{L}/u.test(word));
@@ -724,10 +743,22 @@ export default eslintCompatPlugin({
               RAW_SQL_METHODS.has(method) &&
               isAstNode(node)
             ) {
-              const statement = rawSqlStatement(context, node.arguments.at(0));
-              const target =
-                statement === null ? null : rawSqlTarget(context, statement);
-              if (statement === null || target === null || target === "other") {
+              const statements = rawSqlStatements(
+                context,
+                node.arguments.at(0),
+              );
+              if (statements === null) {
+                return;
+              }
+              const targets = statements.map((statement) =>
+                rawSqlTarget(context, statement),
+              );
+              const target = targets.includes("library")
+                ? "library"
+                : targets.includes("unresolved")
+                  ? "unresolved"
+                  : null;
+              if (target === null) {
                 return;
               }
               const line = context.sourceCode.getLocFromIndex(
@@ -743,7 +774,11 @@ export default eslintCompatPlugin({
                       ? "unresolvedTable"
                       : "rawLibraryWrite",
                 });
-              } else if (RAW_SQL_TIME.test(statement.text)) {
+              } else if (
+                statements.some((statement) =>
+                  RAW_SQL_TIME.test(statement.text),
+                )
+              ) {
                 context.report({ node, messageId: "excusedMovesTime" });
               }
               return;

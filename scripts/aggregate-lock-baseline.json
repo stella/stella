@@ -375,7 +375,7 @@
     "file": "apps/api/scripts/seed-templates.ts",
     "fingerprint": "0aca6921a40018fe2bcfe044bf987d7b8901e8c1affc9c125c54fac051d42db6",
     "count": 1,
-    "reason": "Existing seed template insert transaction; reading names from the locale content pack changes its fingerprint without changing the transaction boundary."
+    "reason": "Existing seed template insert transaction; it now also records each seeded clause's and template's author as its last editor, with the same transaction boundary."
   },
   {
     "file": "apps/api/scripts/seed-templates.ts",
@@ -399,7 +399,7 @@
     "file": "apps/api/scripts/seed-templates.ts",
     "fingerprint": "b0fc02774ac582499f698c3a425a3704f82d768216f6798b7b35da9e9f8c9449",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/scripts/seed-templates.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
+    "reason": "transaction-boundary in apps/api/scripts/seed-templates.ts: Existing root transaction runner on db; opens the owning database transaction for this module. Its inserts now name each seeded item's author as its last editor; no additional acquisition."
   },
   {
     "file": "apps/api/scripts/seed-templates.ts",
@@ -550,7 +550,7 @@
     "file": "apps/api/src/db/migration-runner.ts",
     "fingerprint": "6d448128bfd999fecc73552bfb6e6440f6723109b6a07aa352349d3b597297c5",
     "count": 1,
-    "reason": "The preflight adoption update reads its receipts through jsonb_to_recordset instead of a VALUES list; same transaction boundary, same ledger rows, no additional acquisition."
+    "reason": "The preflight adoption update reads its receipts through jsonb_to_recordset instead of a VALUES list; same transaction boundary, same ledger rows, no additional acquisition. A line comment above the ledger write marks it as no library edit."
   },
   {
     "file": "apps/api/src/db/migration-runner.ts",
@@ -1481,7 +1481,7 @@
     "file": "apps/api/src/handlers/skills/resources/update.ts",
     "fingerprint": "d03272de8dee93374670abe532dd5a91ef27e8fed1db0dd138a3ec873b03262b",
     "count": 1,
-    "reason": "transaction-boundary in apps/api/src/handlers/skills/resources/update.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
+    "reason": "transaction-boundary in apps/api/src/handlers/skills/resources/update.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained. The content hash refresh now records the editing member as the skill's last editor; no additional acquisition."
   },
   {
     "file": "apps/api/src/handlers/skills/update.ts",

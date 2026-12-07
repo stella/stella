@@ -6,12 +6,18 @@
  * recorded, a second pass changes nothing, and a finished pass stays finished.
  * Only an item history can attribute is owed: a starter skill seeded later
  * never reopens a complete repair, while an audited edit a writer leaves
- * unstamped (the previous release, during a rollout) is owed and filled.
+ * unstamped (the previous release, during a rollout) is owed and filled, even
+ * when its transaction commits after the repair was seen complete.
  */
 
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { sql, type SQLChunk, TransactionRollbackError } from "drizzle-orm";
+import {
+  type SQL,
+  sql,
+  type SQLChunk,
+  TransactionRollbackError,
+} from "drizzle-orm";
 
 import type { Verdict } from "@stll/db-load-gate/health";
 
@@ -25,6 +31,7 @@ import type {
 } from "@/api/tests/security/test-utils";
 
 import { READ_COMMITTED_BEGIN } from "../lib/db/read-committed-unit";
+import { isRecord } from "../lib/type-guards";
 import { createLibraryLastEditorBackfills } from "./library-last-editor-backfill";
 
 type FixtureIds = Awaited<ReturnType<typeof getRlsFixture>>["ids"];
@@ -184,18 +191,39 @@ const insertEvent = async (
     VALUES (${newId()}, ${ids.orgA}, ${userId}, ${action}, ${resourceType}, ${resourceId}, ${performerType}, ${changes}::text::jsonb, ${at})`);
 };
 
+const field = (row: unknown, key: string): unknown =>
+  isRecord(row) ? row[key] : panic("Expected a row object");
+
+const textField = (row: unknown, key: string): string => {
+  const value = field(row, key);
+  return typeof value === "string" ? value : panic(`Expected text ${key}`);
+};
+
 const editorsOf = async (
   transaction: TestDatabaseTransaction,
   table: string,
   itemIds: readonly string[],
 ) => {
-  const rows = (
-    await transaction.execute(
-      sql`SELECT id::text AS id, updated_by AS "updatedBy", xmin::text AS xmin FROM ${sql.identifier(table)} WHERE id = ANY(string_to_array(${itemIds.join(",")}, ',')::uuid[])`,
-    )
-  ).rows as { id: string; updatedBy: string | null; xmin: string }[];
-  return Object.fromEntries(rows.map((row) => [row.id, row]));
+  const { rows } = await transaction.execute(
+    sql`SELECT id::text AS id, updated_by AS "updatedBy", xmin::text AS xmin FROM ${sql.identifier(table)} WHERE id = ANY(string_to_array(${itemIds.join(",")}, ',')::uuid[])`,
+  );
+  return Object.fromEntries(
+    rows.map((row) => {
+      const updatedBy = field(row, "updatedBy");
+      return [
+        textField(row, "id"),
+        {
+          updatedBy: updatedBy === null ? null : textField(row, "updatedBy"),
+          xmin: textField(row, "xmin"),
+        },
+      ];
+    }),
+  );
 };
+
+/** The time one statement reads, as text at full precision. */
+const timeOf = async (transaction: TestDatabaseTransaction, query: SQL) =>
+  textField((await transaction.execute(query)).rows.at(0), "at");
 
 test("a template takes the editor its history names, its creator if never edited, else no one", async () => {
   await withFixture(async (transaction) => {
@@ -484,11 +512,10 @@ test("a repair seen complete stays complete when a starter skill is seeded", asy
     await transaction.execute(sql`
       INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body)
       VALUES (${starter}, ${ids.orgA}, ${ids.userA1}, 'private', 'default', 'starter-fixture', 'Fixture', 'Fixture', repeat('a', 64), 'Fixture')`);
-    const [seeded] = (
-      await transaction.execute(
-        sql`SELECT created_at::text AS at FROM agent_skills WHERE id = ${starter}`,
-      )
-    ).rows as { at: string }[];
+    const seeded = await timeOf(
+      transaction,
+      sql`SELECT created_at::text AS at FROM agent_skills WHERE id = ${starter}`,
+    );
     for (const [action, changes] of [
       ["create", null],
       ["update", SETTING_CHANGE],
@@ -497,7 +524,7 @@ test("a repair seen complete stays complete when a starter skill is seeded", asy
         resourceType: "agent_skill",
         resourceId: starter,
         userId: ids.userA1,
-        at: seeded?.at ?? CREATED,
+        at: seeded,
         action,
         changes,
       });
@@ -527,16 +554,15 @@ test("an audited edit a writer leaves unstamped after the pass is owed and fille
     await transaction.execute(
       sql`UPDATE templates SET updated_at = now() WHERE id = ${edited}`,
     );
-    const [changed] = (
-      await transaction.execute(
-        sql`SELECT updated_at::text AS at FROM templates WHERE id = ${edited}`,
-      )
-    ).rows as { at: string }[];
+    const changed = await timeOf(
+      transaction,
+      sql`SELECT updated_at::text AS at FROM templates WHERE id = ${edited}`,
+    );
     await insertEvent(transaction, {
       resourceType: "template",
       resourceId: edited,
       userId: ids.userA2,
-      at: changed?.at ?? EDITED,
+      at: changed,
     });
     const [templates] = backfills();
     expect((await templates?.readCompletion(connection))?.type).toBe("pending");
@@ -544,6 +570,40 @@ test("an audited edit a writer leaves unstamped after the pass is owed and fille
     expect((await templates?.readCompletion(connection))?.type).toBe(
       "complete",
     );
+    expect(
+      (await editorsOf(transaction, "templates", [edited]))[edited]?.updatedBy,
+    ).toBe(ids.userA2);
+  });
+});
+
+test("an edit whose transaction commits after the repair is seen complete is still owed", async () => {
+  await withFixture(async (transaction) => {
+    const connection = onlineConnection(transaction);
+    await runAll(transaction);
+    // A slow writer stamped its edit and event ten minutes before the
+    // watermark, and its rows show only now.
+    const edited = newId();
+    await insertTemplate(transaction, {
+      id: edited,
+      createdAt: CREATED,
+      updatedAt: CREATED,
+    });
+    await transaction.execute(
+      sql`UPDATE templates SET updated_at = now() - interval '10 minutes' WHERE id = ${edited}`,
+    );
+    const changed = await timeOf(
+      transaction,
+      sql`SELECT updated_at::text AS at FROM templates WHERE id = ${edited}`,
+    );
+    await insertEvent(transaction, {
+      resourceType: "template",
+      resourceId: edited,
+      userId: ids.userA2,
+      at: changed,
+    });
+    const [templates] = backfills();
+    expect((await templates?.readCompletion(connection))?.type).toBe("pending");
+    expect((await templates?.repair(connection))?.type).toBe("complete");
     expect(
       (await editorsOf(transaction, "templates", [edited]))[edited]?.updatedBy,
     ).toBe(ids.userA2);

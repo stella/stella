@@ -83,11 +83,13 @@ const safeDbFor = (
 ): SafeDb =>
   asTestRaw<SafeDb>(createSafeDb(testDb, [], organizationId, userId));
 
-const contextFor = <TContext>(
+/** A context for `handler`, typed as the handler takes it. */
+const contextFor = <THandler extends (context: never) => unknown>(
+  _handler: THandler,
   userId: SafeId<"user">,
   fields: { body?: unknown; params?: unknown; query?: unknown },
 ) =>
-  skillHandlerContext<TContext>({
+  skillHandlerContext<Parameters<THandler>[0]>({
     testDb,
     organizationId: ids.orgA,
     userId,
@@ -227,7 +229,7 @@ describe("a person's change records them as the last editor", () => {
   test("renaming a template, a style set and a skill", async () => {
     const templateId = await seedTemplate(ids.userA1);
     await updateTemplate.handler(
-      contextFor<Parameters<typeof updateTemplate.handler>[0]>(ids.userA2, {
+      contextFor(updateTemplate.handler, ids.userA2, {
         params: { templateId },
         body: { name: "Engagement letter (2026)" },
       }),
@@ -236,7 +238,7 @@ describe("a person's change records them as the last editor", () => {
 
     const styleSetId = await seedStyleSet(ids.userA1);
     await updateStyleSet.handler(
-      contextFor<Parameters<typeof updateStyleSet.handler>[0]>(ids.userA2, {
+      contextFor(updateStyleSet.handler, ids.userA2, {
         params: { styleSetId },
         body: { name: "House style 2026" },
       }),
@@ -247,7 +249,7 @@ describe("a person's change records them as the last editor", () => {
     // reads a management role the fixture session does not carry.
     const skillId = await seedSkill(ids.userA2, "private");
     await updateSkill.handler(
-      contextFor<Parameters<typeof updateSkill.handler>[0]>(ids.userA1, {
+      contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
         body: { description: "Edited by its owner" },
       }),
@@ -296,7 +298,7 @@ describe("a write no person makes leaves the updated time alone", () => {
     const skillId = await seedSkill(ids.userA2, "private");
     const before = await editorOf(agentSkills, skillId);
     await updateSkill.handler(
-      contextFor<Parameters<typeof updateSkill.handler>[0]>(ids.userA1, {
+      contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
         body: { enabled: false, invocation: "manual" },
       }),
@@ -312,7 +314,7 @@ describe("a write no person makes leaves the updated time alone", () => {
     expect(await editorOf(agentSkills, skillId)).toEqual(before);
 
     await updateSkill.handler(
-      contextFor<Parameters<typeof updateSkill.handler>[0]>(ids.userA1, {
+      contextFor(updateSkill.handler, ids.userA1, {
         params: { skillId },
         body: { enabled: true, description: "Edited by its owner" },
       }),
@@ -403,7 +405,7 @@ describe("each library list returns the last editor as a member here", () => {
     expect(editorsIn(playbookPage.items, playbookIds)).toEqual(expected);
 
     const styleSetPage = await listStyleSets.handler(
-      contextFor<Parameters<typeof listStyleSets.handler>[0]>(ids.userA1, {
+      contextFor(listStyleSets.handler, ids.userA1, {
         query: { limit: 100 },
       }),
     );
@@ -413,7 +415,7 @@ describe("each library list returns the last editor as a member here", () => {
     expect(editorsIn(styleSetPage.items, styleSetIds)).toEqual(expected);
 
     const skillPage = await listSkills.handler(
-      contextFor<Parameters<typeof listSkills.handler>[0]>(ids.userA1, {
+      contextFor(listSkills.handler, ids.userA1, {
         query: { limit: 100 },
       }),
     );

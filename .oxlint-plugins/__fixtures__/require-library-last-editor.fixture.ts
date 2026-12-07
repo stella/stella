@@ -33,6 +33,8 @@ export const _maybeNobody = tx.insert(clauses).values({ title: "x", updatedBy: m
 export const _raw = db.execute(sql`UPDATE templates SET name = 'x'`);
 // oxlint-disable-next-line require-library-last-editor/require-library-last-editor
 export const _rawQuery = connection.query("UPDATE public.clauses SET title = 'x'");
+// oxlint-disable-next-line require-library-last-editor/require-library-last-editor
+export const _rawEither = db.execute(member === null ? sql`UPDATE invoices SET status = 'x'` : sql`UPDATE templates SET name = 'x'`);
 // last-editor: none - a usage counter, not a change to the item
 // oxlint-disable-next-line require-library-last-editor/require-library-last-editor
 export const _counterMovesTime = tx.update(templates).set({ useCount: 1, updatedAt: new Date() });
@@ -49,6 +51,8 @@ export const _counter = tx.update(templates).set({ useCount: 1 });
 export const _rawCounter = db.execute(sql`UPDATE templates SET use_count = use_count + 1`);
 // expect-clean: require-library-last-editor/require-library-last-editor
 export const _ledgerQuery = connection.query("UPDATE public.invoices SET status = 'x'");
+// expect-clean: require-library-last-editor/require-library-last-editor
+export const _ledgerEither = db.execute(member === null ? sql`UPDATE invoices SET status = 'x'` : sql`UPDATE contacts SET name = 'x'`);
 // expect-clean: require-library-last-editor/require-library-last-editor
 export const _other = tx.update(entities).set({ name: "x" });
 

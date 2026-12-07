@@ -45,8 +45,8 @@ export const LIBRARY_LAST_EDITOR_MIGRATION =
   "20261207120000_library_last_editor";
 
 const BATCH = 500;
-/** How far apart, in seconds, an edit's `updated_at` and its event may lie. */
-const AUDIT_WINDOW_SECONDS = 60;
+/** How far apart an edit's `updated_at` and its event may lie. */
+const AUDIT_WINDOW = "interval '60 seconds'";
 /** How far apart, in seconds, a never-edited item's two times lie. */
 const NEVER_EDITED_SECONDS = 1;
 /** Skill fields whose change is a setting of the skill, not an edit of it. */
@@ -107,14 +107,14 @@ const attributedEditorSql = ({
   tableName: table,
   resourceType,
   creator,
-  ...rest
+  excludeEvent,
 }: LibraryTable) => {
   const excluded =
-    "excludeEvent" in rest && rest.excludeEvent !== undefined
-      ? `AND NOT (${rest.excludeEvent(table)})`
-      : "";
-  // Compared as seconds apart, both columns read in the database.
-  const withinWindow = `abs(extract(epoch FROM event.created_at - ${table}.updated_at)) <= ${AUDIT_WINDOW_SECONDS}`;
+    excludeEvent === undefined ? "" : `AND NOT (${excludeEvent(table)})`;
+  // A range over the event's time, so each probe seeks the item's events in
+  // `audit_logs_org_resource_created_id_idx` instead of reading them all.
+  const withinWindow = `event.created_at BETWEEN ${table}.updated_at - ${AUDIT_WINDOW}
+                                   AND ${table}.updated_at + ${AUDIT_WINDOW}`;
   const neverEdited = `extract(epoch FROM ${table}.updated_at - ${table}.created_at) <= ${NEVER_EDITED_SECONDS}`;
   return `(SELECT editor.id
      FROM public."user" AS editor
@@ -158,8 +158,7 @@ const createLibraryLastEditorBackfill = (
       batchSize,
       // An edit's event may lie a window before the time it set.
       watermark: {
-        changedSince: (at) =>
-          `extract(epoch FROM ${table}.updated_at - ${at}) >= -${AUDIT_WINDOW_SECONDS}`,
+        changedSince: (at) => `${table}.updated_at - ${at} >= -${AUDIT_WINDOW}`,
       },
       batch: async ({ tx, size, cursor, owed }) => {
         const after = cursor === null ? "" : `AND ${table}.id > $2::uuid`;
