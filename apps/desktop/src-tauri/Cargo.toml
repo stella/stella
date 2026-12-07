@@ -142,10 +142,12 @@ opener = "0.9"
 notify = "9"
 regex = "1"
 ring = "0.17"
+# `socks` connects through the SOCKS proxies the system lists.
 reqwest = { version = "0.13", features = [
   "json",
   "multipart",
   "query",
+  "socks",
   "stream",
 ] }
 rustls = { version = "0.23", default-features = false, features = [
@@ -154,7 +156,6 @@ rustls = { version = "0.23", default-features = false, features = [
   "std",
   "tls12",
 ] }
-rustls-platform-verifier = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sys-locale = "0.3"
@@ -164,11 +165,10 @@ stella-desktop-pkcs11 = { path = "crates/pkcs11", version = "0.0.1" }
 stella-desktop-recording = { path = "crates/recording", version = "0.0.1" }
 stella-desktop-signing-core = { path = "crates/signing-core", version = "0.0.1" }
 tokio = { version = "1", features = ["full"] }
-# `__rustls-tls` takes the client configuration the runner builds with the
-# platform verifier, instead of a second root store.
+# Frames and handshakes only: the runner socket is a desktop HTTP request
+# upgraded (http_client), so the crate opens no connection of its own.
 tokio-tungstenite = { version = "0.30", default-features = false, features = [
-  "connect",
-  "__rustls-tls",
+  "handshake",
 ] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

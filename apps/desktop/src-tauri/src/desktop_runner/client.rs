@@ -7,26 +7,20 @@
 //! or not a socket is up; the socket sends what the journal hands it while
 //! connected and resends the journal's outbox after each `welcome`.
 
-use std::{
-  collections::HashMap,
-  sync::{Arc, OnceLock},
-  time::Duration,
-};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use futures_util::{SinkExt, StreamExt, future::BoxFuture};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use tokio::{
-  net::TcpStream,
   sync::{mpsc, watch},
   time::Instant,
 };
 use tokio_tungstenite::{
-  Connector, MaybeTlsStream, WebSocketStream,
+  WebSocketStream,
   tungstenite::{
     self, Message,
-    client::IntoClientRequest,
-    http::{HeaderName, HeaderValue},
     protocol::{
-      CloseFrame, WebSocketConfig, frame::coding::CloseCode as WireCloseCode,
+      CloseFrame, Role, WebSocketConfig, frame::coding::CloseCode as WireCloseCode,
     },
   },
 };
@@ -40,6 +34,7 @@ use super::journal::{
 };
 use super::state::{Backoff, RunnerState};
 use crate::device_proof::DeviceKey;
+use crate::http_client::{DesktopHttpClient, UpgradeError};
 use crate::runner_protocol::{
   ActiveRun, CloseCode, DESKTOP_ID_HEADER, DesktopMessage, HELLO_TIMEOUT,
   HarnessReport, HarnessStatus, Hello, LinkedFolderReport, LinkedFoldersStatus,
@@ -53,7 +48,7 @@ const FIRST_REPORTS_WAIT: Duration = Duration::from_secs(20);
 /// `hello` lists at most this many runs; the contract refuses more.
 const MAX_ACTIVE_RUNS: usize = 64;
 
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type Socket = WebSocketStream<reqwest::Upgraded>;
 
 /// What a connection attempt authenticates with.
 pub(crate) struct Authorized {
@@ -388,30 +383,30 @@ impl Runner {
       };
     }
     self.reattach();
-    let (request, secure) = match upgrade_request(&authorized, self.config.desktop_id) {
+    let (url, headers) = match upgrade_request(&authorized, self.config.desktop_id) {
       Ok(request) => request,
       Err(_invalid) => {
         tracing::warn!("desktop runner upgrade request could not be built");
         return Ended::Failed;
       }
     };
-    let connector = if secure {
-      match tls_connector() {
-        Ok(connector) => Some(connector),
-        Err(_tls) => {
-          tracing::warn!("desktop runner TLS configuration unavailable");
-          return Ended::Failed;
-        }
+    // The socket is a desktop request upgraded: it carries the desktop
+    // identity and reaches the API through the proxy every request to it
+    // takes.
+    let client = match DesktopHttpClient::new_for_upgrades() {
+      Ok(client) => client,
+      Err(_client) => {
+        tracing::warn!("desktop runner connection client could not be built");
+        return Ended::Failed;
       }
-    } else {
-      None
     };
-    let connect = tokio_tungstenite::connect_async_tls_with_config(
-      request,
-      Some(socket_config()),
-      true,
-      connector,
-    );
+    let connect = async {
+      let upgraded = client.upgrade_to_websocket(url, headers).await?;
+      Ok::<_, UpgradeError>(
+        WebSocketStream::from_raw_socket(upgraded, Role::Client, Some(socket_config()))
+          .await,
+      )
+    };
     let connect = tokio::time::timeout(self.config.timing.connect_timeout, connect);
     tokio::pin!(connect);
     let connected = loop {
@@ -426,7 +421,7 @@ impl Runner {
     // The handshake is done with the bearer; a rotation may proceed.
     drop(authorized);
     let mut socket = match connected {
-      Ok(Ok((socket, _response))) => socket,
+      Ok(Ok(socket)) => socket,
       Ok(Err(error)) => {
         log_connect_error(&error);
         return Ended::Failed;
@@ -1107,62 +1102,34 @@ fn socket_config() -> WebSocketConfig {
     .max_frame_size(Some(MAX_FRAME_BYTES))
 }
 
-/// The client configuration every `wss` connection uses: the system's
-/// certificate verification, as the desktop's HTTP client does.
-pub(super) fn tls_connector() -> Result<Connector, String> {
-  static CONFIG: OnceLock<Result<Arc<rustls::ClientConfig>, String>> = OnceLock::new();
-  CONFIG
-    .get_or_init(|| {
-      use rustls_platform_verifier::BuilderVerifierExt;
-      let provider = Arc::new(crate::http_client::tls_provider());
-      rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .and_then(BuilderVerifierExt::with_platform_verifier)
-        .map(|builder| Arc::new(builder.with_no_client_auth()))
-        .map_err(|error| error.to_string())
-    })
-    .clone()
-    .map(Connector::Rustls)
-}
-
-/// The upgrade request, and whether it goes over TLS. The DPoP proof is
-/// fresh for every attempt and names the API's public URL, path only.
+/// The upgrade request's URL and headers. The DPoP proof is fresh for
+/// every attempt and names the API's public URL, path only.
 fn upgrade_request(
   authorized: &Authorized,
   desktop_id: Uuid,
-) -> Result<(tungstenite::handshake::client::Request, bool), String> {
+) -> Result<(reqwest::Url, HeaderMap), String> {
   let public = format!("{}{PATH}", authorized.api_base_url.trim_end_matches('/'));
-  let (socket_url, secure) = if let Some(rest) = public.strip_prefix("https://") {
-    (format!("wss://{rest}"), true)
-  } else if let Some(rest) = public.strip_prefix("http://") {
-    (format!("ws://{rest}"), false)
-  } else {
-    return Err("the API base URL is not http(s)".to_owned());
-  };
   let target = reqwest::Url::parse(&public).map_err(|error| error.to_string())?;
+  if !matches!(target.scheme(), "http" | "https") {
+    return Err("the API base URL is not http(s)".to_owned());
+  }
   let proof = authorized.device_key.proof(
-    &reqwest::Request::new(reqwest::Method::GET, target),
+    &reqwest::Request::new(reqwest::Method::GET, target.clone()),
     Some(authorized.bearer.as_str()),
     None,
   )?;
-  let mut request = socket_url
-    .into_client_request()
-    .map_err(|error| error.to_string())?;
-  let headers = request.headers_mut();
+  let mut headers = HeaderMap::new();
   let value =
     |text: &str| HeaderValue::from_str(text).map_err(|error| error.to_string());
   let mut authorization = value(&format!("Bearer {}", authorized.bearer.as_str()))?;
   authorization.set_sensitive(true);
-  headers.insert(tungstenite::http::header::AUTHORIZATION, authorization);
+  headers.insert(reqwest::header::AUTHORIZATION, authorization);
   headers.insert(HeaderName::from_static("dpop"), value(&proof)?);
   headers.insert(
     HeaderName::from_static(DESKTOP_ID_HEADER),
     value(&desktop_id.to_string())?,
   );
-  for (name, identity) in crate::http_client::identity_headers() {
-    headers.insert(name, identity);
-  }
-  Ok((request, secure))
+  Ok((target, headers))
 }
 
 /// A read failed; a frame over the limit is answered with 1009 first.
@@ -1174,12 +1141,25 @@ async fn read_failed(socket: &mut Socket, error: &tungstenite::Error) -> Ended {
   Ended::Failed
 }
 
-fn log_connect_error(error: &tungstenite::Error) {
+/// Logs the kind only: the request's URL and headers carry tokens.
+fn log_connect_error(error: &UpgradeError) {
   match error {
-    tungstenite::Error::Http(response) => {
-      tracing::warn!(status = %response.status(), "desktop runner socket refused");
+    UpgradeError::Refused(status) => {
+      tracing::warn!(status = %status, "desktop runner socket refused");
     }
-    other => log_socket_error(other),
+    UpgradeError::Unaccepted => {
+      tracing::warn!("desktop runner socket upgrade was not accepted");
+    }
+    UpgradeError::Request(error) => {
+      let kind = if error.is_timeout() {
+        "timeout"
+      } else if error.is_connect() {
+        "connect"
+      } else {
+        "request"
+      };
+      tracing::warn!(kind, "desktop runner socket could not connect");
+    }
   }
 }
 
