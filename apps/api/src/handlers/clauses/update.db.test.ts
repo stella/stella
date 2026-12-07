@@ -860,7 +860,6 @@ test("stored legacy versions fill literal markers with warnings and remain tenan
       thirdPartyOutboundPermit: undefined,
       values: {},
       requiredFields: "enforce",
-      useRecording: "caller",
     });
     expect(result).toHaveProperty("file");
     if (!("file" in result)) {

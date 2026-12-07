@@ -28,7 +28,7 @@ import { DOCUMENT_TYPE_NOT_FOUND_MESSAGE } from "@/api/handlers/playbooks/assert
 import { createPlaybookDefinitionHandler } from "@/api/handlers/playbooks/create-shared";
 import {
   getPlaybookDefinitionHandler,
-  listPlaybookDefinitionsHandler,
+  listPlaybookDefinitionsPage,
 } from "@/api/handlers/playbooks/read";
 import { updatePlaybookDefinitionHandler } from "@/api/handlers/playbooks/update-shared";
 import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
@@ -1052,7 +1052,7 @@ const handleListPlaybooksTool: TypedMcpToolHandler<
 
   const organizationId = context.organizationId;
   const listed = await Result.gen(() =>
-    listPlaybookDefinitionsHandler({
+    listPlaybookDefinitionsPage({
       safeDb: context.safeDb,
       organizationId,
       ids: selection.ids?.map((id) => brandPersistedPlaybookDefinitionId(id)),

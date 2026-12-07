@@ -1,8 +1,11 @@
+import { panic } from "better-result";
+
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 
 import {
   ALL_TAB_GROUP_PREVIEW,
   LIBRARY_SORT_DEFAULT_DESC,
+  librarySortForKind,
 } from "@/lib/knowledge/intelligence-library.logic";
 import type {
   LibraryEntry,
@@ -24,7 +27,7 @@ import type {
 
 /** The sort a menu choice leads to: the open order again flips its
  *  direction; another order starts in its natural direction. */
-export const nextLibrarySort = (
+const nextLibrarySort = (
   current: LibrarySort,
   key: LibrarySortKey,
 ): LibrarySort =>
@@ -32,9 +35,50 @@ export const nextLibrarySort = (
     ? { key, desc: !current.desc }
     : { key, desc: LIBRARY_SORT_DEFAULT_DESC[key] };
 
+/**
+ * The order the address keeps after a menu choice on `tab`. The address keeps
+ * one order for every tab; a tab that shows another order in its place (the
+ * clauses tab shows last change for most used) keeps that order when the
+ * choice is the one it already shows, so the choice changes only the
+ * direction rather than replacing the order other tabs show.
+ */
+export const nextLibrarySortOnTab = (
+  kept: LibrarySort,
+  key: LibrarySortKey,
+  tab: LibraryTab,
+): LibrarySort => {
+  const shown = tab === "all" ? kept : librarySortForKind(kept, tab);
+  const next = nextLibrarySort(shown, key);
+  return shown.key !== kept.key && next.key === shown.key
+    ? { key: kept.key, desc: next.desc }
+    : next;
+};
+
 type CompareText = (left: string, right: string) => number;
 
-/** A group's order: built-in items first, then by the sort, then by name. */
+/** Two items by their last change in `direction` (-1 newest first), then
+ *  by title. */
+const compareUpdated = (
+  left: LibraryEntry,
+  right: LibraryEntry,
+  direction: number,
+  compareText: CompareText,
+): number => {
+  // The API writes every timestamp as UTC ISO text, which orders as
+  // written; an item with none (built-in) comes last.
+  const leftAt = left.updatedAt ?? "";
+  const rightAt = right.updatedAt ?? "";
+  if (leftAt !== rightAt) {
+    return (leftAt < rightAt ? -1 : 1) * direction;
+  }
+  return compareText(left.title, right.title);
+};
+
+/** The comparator factor of a direction: descending reverses. */
+const sortDirection = (desc: boolean): number => (desc ? -1 : 1);
+
+/** A group's order: built-in items first, then by the sort; items used
+ *  equally often follow the newest change first, then the name. */
 const compareEntries =
   (sort: LibrarySort, compareText: CompareText) =>
   (left: LibraryEntry, right: LibraryEntry): number => {
@@ -42,18 +86,32 @@ const compareEntries =
     if (leftBuiltIn !== (right.builtIn === true)) {
       return leftBuiltIn ? -1 : 1;
     }
-    const direction = sort.desc ? -1 : 1;
-    if (sort.key === "updated") {
-      // The API writes every timestamp as UTC ISO text, which orders as
-      // written; an item with none (built-in) comes last.
-      const leftAt = left.updatedAt ?? "";
-      const rightAt = right.updatedAt ?? "";
-      if (leftAt !== rightAt) {
-        return (leftAt < rightAt ? -1 : 1) * direction;
+    const direction = sortDirection(sort.desc);
+    switch (sort.key) {
+      case "used": {
+        const leftUses = left.usage?.uses ?? 0;
+        const rightUses = right.usage?.uses ?? 0;
+        if (leftUses !== rightUses) {
+          return (leftUses - rightUses) * direction;
+        }
+        return compareUpdated(
+          left,
+          right,
+          sortDirection(LIBRARY_SORT_DEFAULT_DESC.updated),
+          compareText,
+        );
       }
-      return compareText(left.title, right.title);
+      case "updated": {
+        return compareUpdated(left, right, direction, compareText);
+      }
+      case "name": {
+        return compareText(left.title, right.title) * direction;
+      }
+      default: {
+        sort.key satisfies never;
+        return panic(`Unhandled library sort: ${String(sort.key)}`);
+      }
     }
-    return compareText(left.title, right.title) * direction;
   };
 
 /**
@@ -84,9 +142,10 @@ export const buildLibraryView = ({
   const matches = createSearchQueryMatcher(query);
   const matchCounts = new Map<LibraryKind, number | null>();
   const groups: LibraryGroup[] = [];
-  const order = compareEntries(sort, compareText);
   for (const kind of kinds) {
     const read = reads[kind];
+    // A kind whose uses are not counted orders by last change instead.
+    const order = compareEntries(librarySortForKind(sort, kind), compareText);
     const shownOnTab = tab === "all" || tab === kind;
     // A failed read claims no count: what it holds may be out of date.
     const known = read.complete && !read.failed;

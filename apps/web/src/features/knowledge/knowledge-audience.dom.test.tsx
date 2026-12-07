@@ -124,14 +124,13 @@ const libraryTemplate = (name: string) => ({
   categoryId: null,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-02T00:00:00.000Z",
-  lastUsedAt: null,
-  useCount: 0,
   tags: null,
   languages: ["en"],
   whenToUse: null,
   whenNotToUse: null,
   authorName: "Member",
   authorImage: null,
+  usage: { uses: 0, people: 0, weekly: Array.from({ length: 13 }, () => 0) },
 });
 
 /** A member of organization A. */
