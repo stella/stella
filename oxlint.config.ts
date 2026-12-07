@@ -7805,13 +7805,20 @@ const config = defineConfig({
     },
     {
       // Valkey key positions belong to `@stll/redis-config/keys`, which owns
-      // the hashtag placement and the per-scope expiry policy. Tests are
-      // exempt so a fixture can pin a produced key shape as a literal.
+      // the hashtag placement, the per-scope expiry policy and the identities
+      // granted each scope; channel positions belong to
+      // `@stll/redis-config/channels`. Tests are exempt so a fixture can pin a
+      // produced key shape as a literal.
       files: [
         "apps/api/src/**/*.ts",
+        "apps/collab/src/**/*.ts",
         ".oxlint-plugins/__fixtures__/require-coordination-key.fixture.ts",
       ],
-      excludeFiles: ["apps/api/src/**/*.test.ts", "apps/api/src/tests/**/*.ts"],
+      excludeFiles: [
+        "apps/api/src/**/*.test.ts",
+        "apps/api/src/tests/**/*.ts",
+        "apps/collab/src/**/*.test.ts",
+      ],
       rules: {
         "require-coordination-key/require-coordination-key": "error",
       },

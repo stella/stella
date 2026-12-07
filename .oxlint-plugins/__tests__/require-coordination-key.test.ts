@@ -59,3 +59,36 @@ test("does not exempt a key-builder basename in another directory", async () => 
     ),
   ).toEqual([1]);
 });
+
+test("rejects spelled channels in raw pub/sub commands", async () => {
+  expect(
+    await lintSingleRule(
+      "require-coordination-key",
+      `redis.send("PUBLISH", ["sse:broadcast", message]);
+redis.send("SUBSCRIBE", [valkeyChannel("sse-broadcast"), \`desktop-runner:\${id}\`]);
+redis.send("PUBLISH", [valkeyChannel("sse-broadcast"), "message-literal"]);`,
+    ),
+  ).toEqual([1, 2]);
+});
+
+test("polices sendCommand and string concatenation like send", async () => {
+  expect(
+    await lintSingleRule(
+      "require-coordination-key",
+      `redis.sendCommand("GET", ["raw:" + id]);
+redis.send("DEL", [prefix + ":total", coordinationKey(scope)]);
+redis.sendCommand("SET", [coordinationKey(scope), "value" + id]);`,
+    ),
+  ).toEqual([1, 2]);
+});
+
+test("reads the keys of a script called through a client method", async () => {
+  expect(
+    await lintSingleRule(
+      "require-coordination-key",
+      `redis.eval(SCRIPT, 1, \`collab:authority:\${room}\`, holder);
+redis.evalsha(sha, 2, leaseKey(room), "raw", "argument");
+redis.eval(SCRIPT, 0, "argument");`,
+    ),
+  ).toEqual([1, 2]);
+});

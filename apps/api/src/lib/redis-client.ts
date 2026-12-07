@@ -4,6 +4,7 @@ import { RedisClient, type RedisOptions, sleep } from "bun";
 
 import { redisConnectionConfig } from "@stll/redis-config";
 import type { ValkeyChannel } from "@stll/redis-config/channels";
+import type { CoordinationKey } from "@stll/redis-config/keys";
 import {
   createStorePolicy,
   STORE_POLICY_MESSAGE,
@@ -217,6 +218,53 @@ class ConfiguredRedisClient
   }
 }
 
+/**
+ * Whether a Bun client method takes a key in its first position, or keys in
+ * every position: Bun types each key `KeyLike`.
+ */
+type TakesKeyFirst<Method> = Method extends (...args: infer Args) => unknown
+  ? Args extends [infer First, ...unknown[]]
+    ? RedisClient.KeyLike extends First
+      ? true
+      : false
+    : number extends Args["length"]
+      ? RedisClient.KeyLike extends Args[number]
+        ? true
+        : false
+      : false
+  : false;
+
+// Scripts take their keys after `numkeys`; `ping` echoes a message, not a
+// key.
+type KeyCommand = Exclude<
+  | {
+      [Name in keyof RedisClient]: TakesKeyFirst<RedisClient[Name]> extends true
+        ? Name
+        : never;
+    }[keyof RedisClient]
+  | "eval"
+  | "evalsha",
+  "ping"
+>;
+
+/**
+ * The client coordination code holds. Bun's key commands are left out but
+ * for `get`, `set` and `del`, which take only a key built by
+ * `@stll/redis-config/keys`; every other key reaches Valkey through `send`,
+ * whose key positions the `require-coordination-key` lint keeps on the same
+ * builder. Pub/sub takes only registry channels (see above). BullMQ keeps the
+ * full client through `createBullMqConnection`, since it owns its own keys.
+ */
+export type ValkeyClient = Omit<ConfiguredRedisClient, KeyCommand> & {
+  get: (key: CoordinationKey) => Promise<string | null>;
+  set: (
+    key: CoordinationKey,
+    value: string,
+    ...options: string[]
+  ) => Promise<string | null>;
+  del: (...keys: CoordinationKey[]) => Promise<number>;
+};
+
 type ClassifiedRedisClientOptions = {
   storeClass: StoreClass;
   overrides?: RedisClientOverrides | undefined;
@@ -309,8 +357,7 @@ const createClassifiedRedisClient = (
 
 export const createRedisClient = (
   options: ClassifiedRedisClientOptions,
-): ConfiguredRedisClient =>
-  createClassifiedRedisClient(configuredRedisUrl(), options);
+): ValkeyClient => createClassifiedRedisClient(configuredRedisUrl(), options);
 
 // On a Railway cold start the API container can win the race against its
 // own Redis/Valkey service, so the very first connection attempt hits
@@ -574,7 +621,7 @@ export const createBullMqConnection = ({
   // queue it needs rather than inheriting whatever the factory leaves unset. A
   // queue that wants its enqueues to fail fast still says so through
   // `overrides`.
-  const raw = createRedisClient({
+  const raw = createClassifiedRedisClient(configuredRedisUrl(), {
     storeClass,
     overrides: { enableOfflineQueue: true, ...overrides },
   });

@@ -7,7 +7,10 @@ import {
   serveCanonicalYjsRoom,
 } from "@stll/folio-core/controller/canonicalYjsRoom";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
-import { collabRoomAuthorityLeaseKey } from "@stll/redis-config/keys";
+import {
+  collabRoomAuthorityLeaseKey,
+  type CoordinationKey,
+} from "@stll/redis-config/keys";
 
 import { logCollabEvent } from "./log";
 
@@ -68,14 +71,16 @@ const systemLeaseClock: LeaseClock = {
 };
 
 /**
- * The one Redis command a lease takes: running a script on its key. Scripts
- * must run in the order they are sent, as on one connection: a room's release
- * then never runs before a lease request it sent earlier.
+ * The one Redis command a lease takes: running a script on its key, built by
+ * the key owner. Scripts must run in the order they are sent, as on one
+ * connection: a room's release then never runs before a lease request it sent
+ * earlier.
  */
 type LeaseRedis = {
   eval: (
     script: string,
-    numKeys: number,
+    numKeys: 1,
+    key: CoordinationKey,
     ...args: (number | string)[]
   ) => Promise<unknown>;
 };

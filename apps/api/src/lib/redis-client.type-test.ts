@@ -55,3 +55,25 @@ export const keysComeFromTheRegistry = () => {
   const built: CoordinationKey = publisherGateKeys("ris-bka").cooldownKey;
   return [raw, built];
 };
+
+// The client's typed key commands take only a built key; Bun's other key
+// commands are not on the client, so a key goes through `send`, where the
+// `require-coordination-key` lint polices it.
+export const clientKeyCommandsTakeBuiltKeys = async (client: Client) => {
+  const key = coordinationKey({ scope: "security-canary", slot: "alert" });
+  // @ts-expect-error A raw string is not a key.
+  await client.get("security-canary:{alert}");
+  // @ts-expect-error A template-built key bypasses the builder.
+  await client.set(`security-canary:{${key}}`, "1");
+  // @ts-expect-error Every key in a DEL list is built.
+  await client.del(key, "security-canary:{other}");
+  // @ts-expect-error Key commands outside get, set and del are not on the client.
+  await client.incr(key);
+  // @ts-expect-error A script call goes through send, keys and all.
+  await client.eval("return 1", 1, key);
+
+  await client.set(key, "1", "EX", "60");
+  await client.get(key);
+  await client.del(key);
+  await client.send("PING", []);
+};
