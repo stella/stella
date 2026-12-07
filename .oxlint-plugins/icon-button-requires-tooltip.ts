@@ -14,7 +14,11 @@
 // icon-only control rendered by a `Tooltip` (the web wrapper, which takes
 // `content` and `render`) or a `TooltipTrigger`, or sitting directly inside
 // one, still needs its own `aria-label` or `aria-labelledby`. On an icon-size
-// `Button` that label is also the tooltip, so the wrapper goes.
+// `Button` that label is also the tooltip, so the wrapper goes. The same holds
+// for a component-level `tooltip` prop: an icon-only control that carries one
+// and no name is reported too. On an icon-size `Button`, `aria-label` replaces
+// it; `tooltip` stays only for extra content such as a shortcut, beside the
+// `aria-label`.
 
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
@@ -467,6 +471,77 @@ const isUnnamedIconChild = (node: unknown): boolean =>
   isIconOnlyInteractive(node) &&
   ![node, ...renderedElements(node)].some(isNamed);
 
+// The element whose `render` this one is, when that element is a control or a
+// tooltip trigger: that outer element owns the report for the whole control.
+const isRenderOfControl = (node: unknown): boolean => {
+  if (!isAstNode(node)) {
+    return false;
+  }
+  const container = node.parent;
+  const attribute =
+    isAstNode(container) && container.type === "JSXExpressionContainer"
+      ? container.parent
+      : container;
+  if (
+    !isAstNode(attribute) ||
+    attribute.type !== "JSXAttribute" ||
+    getAttributeName(attribute) !== "render"
+  ) {
+    return false;
+  }
+  const openingElement = attribute.parent;
+  const owner = isAstNode(openingElement) ? openingElement.parent : null;
+  return isInteractiveElement(owner) || isTooltipTrigger(owner);
+};
+
+// `Button`'s `icon` prop draws a glyph with no label of its own.
+const hasIconProp = (node: unknown): boolean => {
+  const value = findAttribute(getOpeningElement(node), "icon")?.value;
+  return isIconElement(
+    isAstNode(value) && value.type === "JSXExpressionContainer"
+      ? value.expression
+      : value,
+  );
+};
+
+// A `tooltip` prop on the control (or on the element it renders as) names
+// nothing. An icon size shows no text, so it is icon-only unless it has
+// visible children, whatever glyph it draws.
+const isTooltipPropOnlyName = (node: unknown): boolean => {
+  if (!isInteractiveElement(node) || isRenderOfControl(node)) {
+    return false;
+  }
+  const rendered = renderedElements(node);
+  const elements = [node, ...rendered];
+  if (
+    !elements.some((element) =>
+      hasAttribute(getOpeningElement(element), TOOLTIP_ATTRS),
+    )
+  ) {
+    return false;
+  }
+  const iconOnly =
+    isIconOnlyInteractive(node) ||
+    (!hasVisibleText(node) &&
+      elements.some(
+        (element) => isIconSizeButton(element) || hasIconProp(element),
+      ));
+  return iconOnly && !elements.some(isNamed);
+};
+
+// One report per control: the wrapper shape first, then the prop shape.
+const tooltipNameMessage = (
+  node: unknown,
+): "tooltipOnlyName" | "tooltipPropOnlyName" | null => {
+  const wrapperOnly = isTooltipTrigger(node)
+    ? isUnnamedIconTrigger(node)
+    : isUnnamedIconChild(node);
+  if (wrapperOnly) {
+    return "tooltipOnlyName";
+  }
+  return isTooltipPropOnlyName(node) ? "tooltipPropOnlyName" : null;
+};
+
 export default eslintCompatPlugin({
   meta: { name: "icon-button-requires-tooltip" },
   rules: {
@@ -503,6 +578,8 @@ export default eslintCompatPlugin({
         messages: {
           tooltipOnlyName:
             "Tooltip content is not an accessible name: put aria-label on this icon-only control. On an icon-size Button the label is also its tooltip, so drop the Tooltip (extra content such as a shortcut goes in the Button's tooltip prop); otherwise keep the Tooltip and add aria-label.",
+          tooltipPropOnlyName:
+            "A tooltip prop is not an accessible name: put aria-label on this icon-only control. On an icon-size Button use aria-label in place of tooltip, since the label becomes the tooltip; keep tooltip only for extra content such as a shortcut, alongside aria-label. Elsewhere add aria-label next to tooltip.",
         },
       },
       createOnce(context) {
@@ -511,20 +588,17 @@ export default eslintCompatPlugin({
             return filenameForContext(context).endsWith(".tsx");
           },
           JSXElement(node) {
-            const unnamed = isTooltipTrigger(node)
-              ? isUnnamedIconTrigger(node)
-              : isUnnamedIconChild(node);
-            // Scoped to touched lines while the rollout lasts
-            // (scripts/guard-rollouts/tooltip-is-not-a-name.json).
+            const messageId = tooltipNameMessage(node);
+            // Scope comes from scripts/guard-rollouts/tooltip-is-not-a-name.json.
             if (
-              unnamed &&
+              messageId !== null &&
               guardEnforcesLine({
                 guard: "tooltip-is-not-a-name",
                 file: filenameForContext(context),
                 line: context.sourceCode.getLocFromIndex(node.range[0]).line,
               })
             ) {
-              context.report({ node, messageId: "tooltipOnlyName" });
+              context.report({ node, messageId });
             }
           },
         };

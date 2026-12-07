@@ -1,6 +1,7 @@
 import { Button } from "@stll/ui/button";
-import { SettingsIcon, XIcon } from "@stll/ui/icons";
+import { PrinterIcon, SettingsIcon, XIcon } from "@stll/ui/icons";
 import { MenuTrigger } from "@stll/ui/menu";
+import { PopoverTrigger } from "@stll/ui/popover";
 import {
   Tooltip as TooltipRoot,
   TooltipPopup,
@@ -54,9 +55,29 @@ export const Fixture = () => (
     </Button>
 
     {/* expect-clean: icon-button-requires-tooltip/icon-button-requires-tooltip */}
-    <Button size="icon" tooltip={t("settings")}>
+    <Button aria-label={t("settings")} size="icon" tooltip={t("shortcut")}>
       <SettingsIcon />
     </Button>
+
+    {/* oxlint-disable-next-line icon-button-requires-tooltip/tooltip-is-not-a-name -- fixture: a tooltip prop alone does not name an icon Button */}
+    <Button size="icon-xs" tooltip={t("print")}>
+      <PrinterIcon />
+    </Button>
+
+    {/* expect-clean: icon-button-requires-tooltip/tooltip-is-not-a-name */}
+    <Button aria-label={t("print")} size="icon-xs">
+      <PrinterIcon />
+    </Button>
+
+    {/* oxlint-disable-next-line icon-button-requires-tooltip/tooltip-is-not-a-name -- fixture: a tooltip prop on the rendered Button does not name the trigger */}
+    <MenuTrigger render={<Button size="icon-xs" tooltip={t("more")} />}>
+      <SettingsIcon />
+    </MenuTrigger>
+
+    {/* expect-clean: icon-button-requires-tooltip/tooltip-is-not-a-name */}
+    <PopoverTrigger aria-label={t("search")} tooltip={t("search")}>
+      <SettingsIcon />
+    </PopoverTrigger>
 
     {/* oxlint-disable-next-line icon-button-requires-tooltip/tooltip-is-not-a-name -- fixture: a tooltip around a menu trigger does not name it */}
     <Tooltip
