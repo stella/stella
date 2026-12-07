@@ -1,5 +1,16 @@
-import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { SAFE_AUTOFIX_RULES, safeAutofixRuleArgs } from "./autofix-safe-rules";
 import { requiresTauriAlignment } from "./check-tauri-package-alignment";
@@ -56,7 +67,7 @@ const autofixTriggerPaths = (): string[] | undefined => {
   }
   if (
     !Array.isArray(paths) ||
-    !paths.every((path): path is string => typeof path === "string")
+    !paths.every((entry): entry is string => typeof entry === "string")
   ) {
     throw new TypeError("autofix pull_request paths must be strings");
   }
@@ -357,6 +368,203 @@ describe("Dependabot Bun autofix boundary", () => {
     expect(workflow.indexOf(checkCall)).toBeLessThan(pushStep);
     expect(restrictionStep).toBeGreaterThan(changesetStep);
     expect(pushStep).toBeGreaterThan(restrictionStep);
+  });
+});
+
+describe("Dependabot image autofix boundary", () => {
+  const JOB = "dependabot-docker-autofix";
+  const INVENTORY = "scripts/ci-service-images.json";
+  const workflow = (): unknown =>
+    Bun.YAML.parse(readFileSync(WORKFLOW_URL, "utf-8"));
+  const job = (id: string) => {
+    const jobs = (() => {
+      const parsed = workflow();
+      return isRecord(parsed) ? parsed["jobs"] : undefined;
+    })();
+    const definition = isRecord(jobs) ? jobs[id] : undefined;
+    if (!isRecord(definition)) {
+      throw new TypeError(`autofix must declare ${id}`);
+    }
+    return definition;
+  };
+  const steps = () => workflowJobSteps(workflow(), JOB);
+  const stepIndex = (name: string) => {
+    const all = steps();
+    return all.indexOf(workflowStepByName(all, name));
+  };
+  const runOf = (name: string) => {
+    const run = workflowStepByName(steps(), name)["run"];
+    if (typeof run !== "string") {
+      throw new TypeError(`${name} must run a command`);
+    }
+    return run;
+  };
+
+  // Every module a script loads, followed through relative imports.
+  const importClosure = (entry: string) => {
+    const root = path.resolve(import.meta.dir, "..");
+    const seen = new Set<string>();
+    const pending = [entry];
+    for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+      if (seen.has(file)) {
+        continue;
+      }
+      seen.add(file);
+      if (!file.endsWith(".ts")) {
+        continue;
+      }
+      const text = readFileSync(path.join(root, file), "utf-8");
+      for (const [, specifier] of text.matchAll(
+        /\bfrom\s+"(\.{1,2}\/[^"]+)"/gu,
+      )) {
+        if (specifier === undefined) {
+          continue;
+        }
+        const target = path.join(path.dirname(file), specifier);
+        const resolved = [target, `${target}.ts`, `${target}/index.ts`].find(
+          (candidate) =>
+            existsSync(path.join(root, candidate)) &&
+            statSync(path.join(root, candidate)).isFile(),
+        );
+        if (resolved === undefined) {
+          throw new TypeError(`${file} imports a missing ${specifier}`);
+        }
+        pending.push(resolved);
+      }
+    }
+    return [...seen].toSorted();
+  };
+
+  test("runs only for Dependabot's Docker and Compose updates of this repository", () => {
+    const condition = job(JOB)["if"];
+    expect(typeof condition).toBe("string");
+    for (const clause of [
+      "github.actor != 'autofix-ci[bot]'",
+      "github.event.pull_request.user.login == 'dependabot[bot]'",
+      "github.event.pull_request.head.repo.full_name == github.repository",
+      // Dependabot names a branch after the ecosystem's package manager.
+      "startsWith(github.event.pull_request.head.ref, 'dependabot/docker/')",
+      "startsWith(github.event.pull_request.head.ref, 'dependabot/docker_compose/')",
+    ]) {
+      expect(condition).toContain(clause);
+    }
+    expect(condition).not.toContain("dependabot/bun/");
+    expect(job("dependabot-bun-autofix")["if"]).not.toContain(
+      "dependabot/docker",
+    );
+    expect(job(JOB)["permissions"]).toBeUndefined();
+    expect(JSON.stringify(job(JOB))).not.toContain("secrets.");
+    expect(
+      workflowStepByName(steps(), "Checkout Dependabot head")["with"],
+    ).toMatchObject({
+      "persist-credentials": false,
+      ref: `\${{ github.event.pull_request.head.sha }}`,
+    });
+  });
+
+  test("runs the base's inventory code and pushes only after the change guard", () => {
+    const trusted = runOf("Verify trusted inventory sources");
+    expect(trusted).toContain(`git diff --quiet "$BASE_SHA" "$HEAD_SHA" --`);
+    // bun reads bunfig.toml before it runs any script.
+    for (const file of [
+      "bunfig.toml",
+      ...importClosure("scripts/ci-service-images.ts"),
+    ]) {
+      expect(trusted.split(/\s+/u), file).toContain(file);
+    }
+    expect(runOf("Sync CI image inventory")).toBe(
+      "bun --no-install --no-env-file scripts/ci-service-images.ts --sync-sources",
+    );
+    expect(runOf("Validate CI image inventory")).toBe(
+      "bun --no-install --no-env-file scripts/ci-service-images.ts",
+    );
+    const order = [
+      "Checkout Dependabot head",
+      "Verify trusted inventory sources",
+      "Sync CI image inventory",
+      "Validate CI image inventory",
+      "Restrict inventory changes",
+      "Push inventory sync",
+    ].map(stepIndex);
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual(order.toSorted((left, right) => left - right));
+    expect(order.at(-1)).toBe(steps().length - 1);
+    expect(workflowStepByName(steps(), "Push inventory sync")["uses"]).toBe(
+      "autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a",
+    );
+  });
+
+  describe("the change guard", () => {
+    const roots: string[] = [];
+    afterEach(() => {
+      for (const root of roots.splice(0)) {
+        rmSync(root, { force: true, recursive: true });
+      }
+    });
+    const guard = (change: (root: string) => void) => {
+      const root = mkdtempSync(path.join(tmpdir(), "autofix-image-guard-"));
+      roots.push(root);
+      const git = (...args: string[]) => {
+        const result = Bun.spawnSync(["git", ...args], { cwd: root });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        return result.stdout.toString().trim();
+      };
+      git("init", "-q");
+      mkdirSync(path.join(root, "scripts"));
+      writeFileSync(path.join(root, INVENTORY), "[]\n");
+      writeFileSync(path.join(root, "docker-compose.yml"), "services: {}\n");
+      git("add", ".");
+      git(
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "head",
+      );
+      const head = git("rev-parse", "HEAD");
+      change(root);
+      return Bun.spawnSync(
+        ["bash", "-c", runOf("Restrict inventory changes")],
+        {
+          cwd: root,
+          env: { ...process.env, HEAD_SHA: head },
+        },
+      );
+    };
+
+    test("admits a synced inventory and nothing else", () => {
+      expect(guard(() => undefined).exitCode).toBe(0);
+      expect(
+        guard((root) => {
+          writeFileSync(path.join(root, INVENTORY), "[\n]\n");
+        }).exitCode,
+      ).toBe(0);
+      for (const [label, change] of [
+        [
+          "a tracked file",
+          (root: string) => {
+            writeFileSync(path.join(root, "docker-compose.yml"), "services:\n");
+          },
+        ],
+        [
+          "an untracked file",
+          (root: string) => {
+            writeFileSync(path.join(root, "scripts/extra.json"), "{}\n");
+          },
+        ],
+        [
+          "trailing whitespace in the inventory",
+          (root: string) => {
+            writeFileSync(path.join(root, INVENTORY), "[] \n");
+          },
+        ],
+      ] as const) {
+        const result = guard(change);
+        expect(result.exitCode, label).not.toBe(0);
+      }
+    });
   });
 });
 
