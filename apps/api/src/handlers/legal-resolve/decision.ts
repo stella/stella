@@ -301,6 +301,11 @@ type ResolveDecisionOptions = {
   admission: LawReadAdmission;
   country: string;
   identifier: string;
+  /**
+   * The caller's reading languages (`caseLawReadingLanguages`): which
+   * language version the resolved decision is read as.
+   */
+  readingLanguages: readonly string[];
   dependencies?: DecisionResolverDependencies;
 };
 
@@ -313,6 +318,7 @@ const resolveConstrainedDecision = async ({
   admission: _admission,
   country: countryInput,
   identifier,
+  readingLanguages,
   dependencies: {
     lookup = lookupDecisionsByIdentity,
     read = readDecisionReaderSource,
@@ -352,6 +358,7 @@ const resolveConstrainedDecision = async ({
     country,
     countries: CASE_LAW_SURFACE_COUNTRIES.identity,
     locator: decisionIdentityLocatorOf(intent),
+    readingLanguages,
   });
   const named = namesCourt(
     decisionConstraints({
@@ -377,6 +384,7 @@ const resolveConstrainedDecision = async ({
             family: intent.family,
             selector: { kind: "none" },
           },
+          readingLanguages,
         })
       : [];
   const holders = [

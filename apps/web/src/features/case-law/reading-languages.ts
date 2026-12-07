@@ -11,30 +11,21 @@ import { optionalOrganizationSettingsOptions } from "@/queries/organization-sett
 
 type PracticeJurisdictionEntry = { countryCode: string; isPrimary: boolean };
 
-/** The primary practice jurisdiction first, the others in the order stored. */
-const practiceCountriesOf = (
-  jurisdictions: readonly PracticeJurisdictionEntry[],
-): string[] =>
-  [
-    ...jurisdictions.filter(({ isPrimary }) => isPrimary),
-    ...jurisdictions.filter(({ isPrimary }) => !isPrimary),
-  ].map(({ countryCode }) => countryCode);
-
 const NO_JURISDICTIONS: readonly PracticeJurisdictionEntry[] = [];
 
 /**
  * The reading languages a caller outside React knows: the UI language, then
- * French. A route loader reads with these; the page that renders the rows
+ * English. A route loader reads with these; the page that renders the rows
  * asks again with the reader's practice jurisdictions once it has them.
  */
 export const defaultCaseLawReadingLanguages = (): readonly string[] =>
-  caseLawReadingLanguages({ uiLocale: getMessageLocale() });
+  caseLawReadingLanguages({ callerLanguage: getMessageLocale() });
 
 /**
  * The reader's languages, most preferred first: the UI language, then the
- * languages of their organization's practice jurisdictions, then French. A
+ * languages of their organization's practice jurisdictions, then English. A
  * reader without an account, or whose settings have not arrived, has the UI
- * language and French. Every surface that shows one version of a
+ * language and English. Every surface that shows one version of a
  * multilingual decision orders the versions by this.
  */
 export const useCaseLawReadingLanguages = (): readonly string[] => {
@@ -51,7 +42,7 @@ export const useCaseLawReadingLanguages = (): readonly string[] => {
     }),
   );
   // Settings that are loading, missing or failed add no language: the UI
-  // language and French still order every version, so nothing waits on them
+  // language and English still order every version, so nothing waits on them
   // and nothing breaks without them.
   let jurisdictions: readonly PracticeJurisdictionEntry[];
   switch (settingsView.type) {
@@ -68,7 +59,7 @@ export const useCaseLawReadingLanguages = (): readonly string[] => {
       return panic("Unhandled organization settings query state");
   }
   return caseLawReadingLanguages({
-    uiLocale,
-    practiceCountries: practiceCountriesOf(jurisdictions),
+    callerLanguage: uiLocale,
+    practiceJurisdictions: jurisdictions,
   });
 };

@@ -1,3 +1,4 @@
+import { caseLawReadingLanguages } from "./case-law-reading-languages";
 import { CASE_LAW_RESULT_DEPTH_MAX } from "./limits";
 
 /**
@@ -30,11 +31,9 @@ export const isCaseLawBrowsePeriodSplit = (count: number): boolean =>
   count > CASE_LAW_BROWSE_LISTING_DEPTH;
 
 /**
- * The language versions hub links stand for a multilingual decision by:
- * English, then French, whatever the visitor's language, so a crawler sees
- * one stable link per decision.
+ * The language versions hub links stand for a multilingual decision by: the
+ * order of a caller who states no language, whatever the visitor's language,
+ * so a crawler sees one stable link per decision.
  */
-export const CASE_LAW_BROWSE_READING_LANGUAGES: readonly string[] = [
-  "en",
-  "fr",
-];
+export const CASE_LAW_BROWSE_READING_LANGUAGES: readonly string[] =
+  caseLawReadingLanguages({});

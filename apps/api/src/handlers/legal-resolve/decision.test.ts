@@ -163,13 +163,19 @@ const noCoverage = async () => await Promise.resolve(null);
 describe("decision legal resolution", () => {
   test("returns every non-resolved envelope status", async () => {
     expect(
-      await resolveDecision({ admission, country: "CZE", identifier: "   " }),
+      await resolveDecision({
+        readingLanguages: ["en"],
+        admission,
+        country: "CZE",
+        identifier: "   ",
+      }),
     ).toEqual({
       status: "incomplete_identifier",
       missing: ["identifier"],
     });
     expect(
       await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "FRA",
         identifier: "ECLI:FR:CCASS:2024:1",
@@ -180,6 +186,7 @@ describe("decision legal resolution", () => {
     // A code that names no country answers like the law route does.
     expect(
       await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "XX",
         identifier: "3 Afs 41/2008 - 98",
@@ -189,6 +196,7 @@ describe("decision legal resolution", () => {
     });
     expect(
       await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZE",
         identifier: "ECLI:CZ:NSS:2008:3.AFS.41.2008.98",
@@ -204,6 +212,7 @@ describe("decision legal resolution", () => {
     });
     expect(
       await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZE",
         identifier: "3 Afs 41/2008 - 98",
@@ -237,6 +246,7 @@ describe("decision legal resolution", () => {
       courts: [{ court: "Vrchní soud v Olomouci" }],
     };
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZE",
       identifier: "Vrchní soud v Olomouci 5 Cmo 174/2025",
@@ -270,6 +280,7 @@ describe("decision legal resolution", () => {
 
   test("returns identity and text status for an exact identity, never the text", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZE",
       identifier: "3 Afs 41/2008 - 98",
@@ -321,6 +332,7 @@ describe("decision legal resolution", () => {
           const parsed = parseCaseLawDecisionAst(source)?.blocks ?? [];
           const served = toPlainCorpusText({ blocks: parsed, fulltext: null });
           const result = await resolveDecision({
+            readingLanguages: ["en"],
             admission,
             country: "CZE",
             identifier: "3 Afs 41/2008 - 98",
@@ -347,6 +359,7 @@ describe("decision legal resolution", () => {
 
   test("marks only licensed text as withheld", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZE",
       identifier: "3 Afs 41/2008 - 98",
@@ -367,6 +380,7 @@ describe("decision legal resolution", () => {
 
   test("finds the one decision a bare docket matches, even in a file that can hold more", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZE",
       identifier: "3 Afs 41/2008",
@@ -384,6 +398,7 @@ describe("decision legal resolution", () => {
   test("finds the one decision whose file matches when its sheet is not recorded", async () => {
     const unsheeted = { ...row("3 Afs 41/2008"), ecli: null };
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZE",
       identifier: "3 Afs 41/2008 - 98",
@@ -413,6 +428,7 @@ describe("decision legal resolution", () => {
     };
     expect(
       await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZE",
         identifier: "22 Ad 11/2023",
@@ -454,6 +470,7 @@ describe("decision legal resolution", () => {
     };
     expect(
       await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "EU",
         identifier: "C-144/04",
@@ -505,6 +522,7 @@ describe("decision legal resolution", () => {
       ],
     };
     const answer = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZE",
       identifier: docket,
@@ -522,6 +540,7 @@ describe("decision legal resolution", () => {
     expect(v.safeParse(legalResolveResponseSchema, answer).success).toBe(true);
     expect(
       await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZE",
         identifier: extended.publishedCaseNumber,
@@ -555,6 +574,7 @@ describe("decision legal resolution", () => {
       for (const sibling of siblings) {
         expect(
           await resolveDecision({
+            readingLanguages: ["en"],
             admission,
             country: "CZE",
             identifier: `${docket}-${String(sibling.sheet)}`,
@@ -596,6 +616,7 @@ describe("decision legal resolution", () => {
           ? [stored]
           : [];
       const result = await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "EU",
         identifier: caseNumber,
@@ -647,6 +668,7 @@ describe("decision legal resolution", () => {
         admission,
         country: "EU",
         identifier,
+        readingLanguages: ["en"],
         dependencies: {
           lookup: lookupIn(rows),
           read: readableDecision,
@@ -704,6 +726,7 @@ describe("decision legal resolution", () => {
     const bare = { ...row("3 Afs 41/2008"), ecli: null };
     expect(
       await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZE",
         identifier: "3 Afs 41/2008 - II.",
@@ -725,6 +748,7 @@ describe("decision legal resolution", () => {
     const second = { ...row("3 Afs 41/2008"), ecli: null };
     expect(
       await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZE",
         identifier: "3 Afs 41/2008 - 98",
@@ -745,6 +769,7 @@ describe("decision legal resolution", () => {
     const expected = noDecisionReviewFound();
     let reviewedIds: readonly string[] = [];
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZE",
       identifier: requested.caseNumber,
@@ -786,6 +811,7 @@ describe("decision legal resolution", () => {
 
   test("marks a missing read as unavailable, not licensed", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZE",
       identifier: "3 Afs 41/2008 - 98",
@@ -819,6 +845,7 @@ describe("decision legal resolution", () => {
     };
     for (const read of [bodyless, readableDecisionWith(decisionAst([]))]) {
       const result = await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZE",
         identifier: "3 Afs 41/2008 - 98",
@@ -838,6 +865,7 @@ describe("decision legal resolution", () => {
     for (const identifier of ["3 Afs 41", "3 Afs 41/2008 - 99"]) {
       expect(
         await resolveDecision({
+          readingLanguages: ["en"],
           admission,
           country: "CZE",
           identifier,
@@ -867,6 +895,7 @@ describe("decision legal resolution", () => {
       ],
     } satisfies DecisionIdentityRow;
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "EU",
       identifier: "ECLI:EU:C:2019:801",
@@ -918,6 +947,7 @@ const regionalHolders = () => [
 describe("a docket at other courts", () => {
   test("a named court with no holder never resolves another court's decision", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "KS Praha 65 A 3/2025-133",
@@ -954,6 +984,7 @@ describe("a docket at other courts", () => {
     "the named court resolves and exposes other docket holders: %s",
     async (identifier) => {
       const result = await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZ",
         identifier,
@@ -984,6 +1015,7 @@ describe("a docket at other courts", () => {
       panic("Missing regional fixture");
     }
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "KS České Budějovice 65 A 3/2025-226",
@@ -1015,6 +1047,7 @@ describe("a docket at other courts", () => {
       decisionDate: null,
     };
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "KS Praha 65 A 3/2025",
@@ -1050,6 +1083,7 @@ describe("a docket at other courts", () => {
         panic("Missing regional fixture");
       }
       const result = await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZ",
         identifier,
@@ -1082,6 +1116,7 @@ describe("a docket at other courts", () => {
         panic("Missing regional fixture");
       }
       const result = await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZ",
         identifier,
@@ -1108,6 +1143,7 @@ describe("a docket at other courts", () => {
       panic("Missing regional fixture");
     }
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "rozsudek 65 A 3/2025",
@@ -1133,6 +1169,7 @@ describe("a docket at other courts", () => {
         panic("Missing regional fixture");
       }
       const result = await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZ",
         identifier,
@@ -1153,6 +1190,7 @@ describe("a docket at other courts", () => {
       panic("Missing regional fixture");
     }
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "soud v Neznámově 65 A 3/2025",
@@ -1168,6 +1206,7 @@ describe("a docket at other courts", () => {
   });
   test("no court leaves a shared docket ambiguous", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "65 A 3/2025",
@@ -1178,6 +1217,7 @@ describe("a docket at other courts", () => {
   });
   test("an exact hit with no other holders carries no candidates noise", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "NSS 3 Afs 41/2008-98",
@@ -1191,6 +1231,7 @@ describe("a docket at other courts", () => {
   });
   test("one regional holder at the named court carries no candidates noise", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "KS České Budějovice 65 A 3/2025-226",
@@ -1207,6 +1248,7 @@ describe("a docket at other courts", () => {
   });
   test("a Slovak court name constrains its own docket grammar", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "SK",
       identifier: "Krajský súd v Bratislave 1S/1/2020",
@@ -1229,6 +1271,7 @@ describe("a docket at other courts", () => {
   });
   test("As and A registers never become other-court equivalents", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "KS Praha 65 A 3/2025",
@@ -1245,6 +1288,7 @@ describe("a docket at other courts", () => {
   });
   test("a single other-court holder is still a mismatch", async () => {
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "KS Praha 52 A 6/2023",
@@ -1302,6 +1346,7 @@ describe("a district court named around the docket", () => {
     async (identifier) => {
       const holder = elsewhere();
       const result = await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZE",
         identifier,
@@ -1345,6 +1390,7 @@ describe("a district court named around the docket", () => {
         "20 C 45/2026",
       );
       const result = await resolveDecision({
+        readingLanguages: ["en"],
         admission,
         country: "CZE",
         identifier,
@@ -1366,6 +1412,7 @@ describe("a district court named around the docket", () => {
   test("a court code the directory lacks is compared with the decision's ECLI", async () => {
     const holder = elsewhere();
     const named = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZE",
       identifier: "OSXQ 8 C 123/2024",
@@ -1399,6 +1446,7 @@ describe("a Supreme Court collection citation", () => {
     const civil = collectionRow("civil", "6 Cz 90/70");
     const locators: unknown[] = [];
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "č. 9/1971 Sb. rozh. obč.",
@@ -1420,6 +1468,7 @@ describe("a Supreme Court collection citation", () => {
     const civil = collectionRow("civil", "6 Cz 90/70");
     const criminal = collectionRow("criminal", "4 Tz 26/70");
     const result = await resolveDecision({
+      readingLanguages: ["en"],
       admission,
       country: "CZ",
       identifier: "R 9/1971",
