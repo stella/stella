@@ -272,7 +272,11 @@ export const InspectorPanel = ({
       if (editingDocxTabId === tabId && action) {
         action
           .cancel()
-          .then(() => {
+          .then((cancelled) => {
+            // A failed release keeps the tab and its lock: the person was told.
+            if (!cancelled) {
+              return undefined;
+            }
             docxActionsRef.current.delete(tabId);
             setEditingDocxTabId((current) =>
               current === tabId ? null : current,

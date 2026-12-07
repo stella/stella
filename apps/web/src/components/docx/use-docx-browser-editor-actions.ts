@@ -12,7 +12,8 @@ import type { DocxEditModeResult } from "./docx-browser-editor.logic";
 import type { EditSession } from "./use-edit-session";
 
 export type DocxBrowserEditorActions = {
-  cancel: () => Promise<void>;
+  /** Whether the session ended; a failure was already shown and reported. */
+  cancel: () => Promise<boolean>;
   finalize: () => Promise<boolean>;
   leave: () => Promise<boolean>;
   /**
@@ -37,7 +38,7 @@ type UseDocxBrowserEditorActionsOptions = {
   editSession: EditSession;
   editorRef: RefObject<DocxEditorRef | null>;
   flushPendingChanges: () => Promise<void>;
-  handleCancel: () => Promise<void>;
+  handleCancel: () => Promise<boolean>;
   handleFinalize: () => Promise<boolean>;
   isCollaborativeEditing: boolean;
   requestEditMode: () => Promise<DocxEditModeResult>;

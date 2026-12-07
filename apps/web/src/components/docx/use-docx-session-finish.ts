@@ -9,7 +9,6 @@ import { stellaToast } from "@stll/ui/toast";
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import { getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
 import { shouldFinalizeEditSession } from "./docx-browser-editor.logic";
@@ -176,53 +175,50 @@ export const useDocxSessionFinish = ({
   } = editSession;
   const t = useTranslations();
 
-  const cancelActiveSession = async () => {
+  /**
+   * Leaves the session without a version. A failure is the person's to see and
+   * is reported once, where they are told about it; the answer is whether the
+   * session ended, so no caller reports the same failure again.
+   */
+  const cancelActiveSession = async (): Promise<boolean> => {
     if (collaborationSession !== null) {
       if (collaborationState.status === "readOnly") {
         cancelCollaboration();
         onClose();
-        return;
+        return true;
       }
       const flushResult = await Result.tryPromise(
         async () => await collaborationSession.flushSnapshot(),
       );
       if (Result.isError(flushResult)) {
-        getAnalytics().captureError(flushResult.error, {
-          fingerprintKey: "useDocxSessionFinish:failure",
-          scope: { type: "handler", handlerId: "useDocxSessionFinish:failure" },
-        });
         notifyUserError(flushResult.error, t("common.networkError"));
-        throw flushResult.error;
+        return false;
       }
       if (
         flushResult.value.localMutationRevision !==
         collaborationSession.getLocalMutationRevision()
       ) {
-        const error = new CollaborationCloseCutError({
-          message: "The local collaboration state changed during close.",
-        });
-        getAnalytics().captureError(error, {
-          fingerprintKey: "useDocxSessionFinish:failure-2",
-          scope: {
-            type: "handler",
-            handlerId: "useDocxSessionFinish:failure-2",
-          },
-        });
-        notifyUserError(error, t("common.networkError"));
-        throw error;
+        notifyUserError(
+          new CollaborationCloseCutError({
+            message: "The local collaboration state changed during close.",
+          }),
+          t("common.networkError"),
+        );
+        return false;
       }
       cancelCollaboration();
       onClose();
-      return;
+      return true;
     }
 
-    const cancelResult = await Result.tryPromise(
-      async () => await cancelDesktopSession(),
+    const cancelResult = Result.flatten(
+      await Result.tryPromise(async () => await cancelDesktopSession()),
     );
     if (Result.isError(cancelResult)) {
       notifyUserError(cancelResult.error, t("common.networkError"));
-      throw cancelResult.error;
+      return false;
     }
+    return true;
   };
 
   const handleFinalize = async () => {
@@ -258,8 +254,7 @@ export const useDocxSessionFinish = ({
         hasPendingEditorChanges: ref?.hasPendingChanges() ?? false,
       })
     ) {
-      await cancelActiveSession();
-      return true;
+      return await cancelActiveSession();
     }
     // Changes were made, but the editor holding them is gone.
     if (!ref) {
@@ -282,8 +277,7 @@ export const useDocxSessionFinish = ({
         break;
       case "close":
         setAutosaveStatus("synced");
-        await cancelActiveSession();
-        return true;
+        return await cancelActiveSession();
       case "stay":
         setAutosaveStatus("pending");
         return false;
@@ -320,9 +314,12 @@ export const useDocxSessionFinish = ({
 
   const handleCancel = async () => {
     clearQueuedChangeCheckpoint();
-    await cancelActiveSession();
+    if (!(await cancelActiveSession())) {
+      return false;
+    }
     preservedLoadedBufferRef.current = null;
     hasSessionChangesRef.current = false;
+    return true;
   };
 
   return { handleCancel, handleFinalize };
