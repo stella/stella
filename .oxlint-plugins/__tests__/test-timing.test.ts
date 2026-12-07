@@ -567,6 +567,19 @@ describe("no-unpinned-lock-wait", () => {
     ).toEqual([]);
   });
 
+  test("does not count a pid compared with a column or a subquery as a pin", async () => {
+    expect(
+      await lintLockWait(
+        [
+          ...declarations,
+          `await locker.unsafe("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted");`,
+          `await locker.unsafe("SELECT 1 FROM pg_locks WHERE pid IN (SELECT pid FROM pg_stat_activity) AND NOT granted");`,
+          `await locker.unsafe("SELECT 1 FROM pg_locks l, pg_stat_activity a WHERE NOT l.granted AND a.pid = ANY (pg_blocking_pids(l.pid))");`,
+        ].join("\n"),
+      ),
+    ).toEqual([4, 5, 6]);
+  });
+
   test("does not count a holder named only through a blocked-anywhere test", async () => {
     expect(
       await lintLockWait(

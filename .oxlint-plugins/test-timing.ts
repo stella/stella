@@ -1594,9 +1594,12 @@ const inlineFixture = (
 const LOCKS_VIEW = /\bpg_locks\b/iu;
 const UNGRANTED_LOCK =
   /\bnot\s*(?:\(\s*)?(?:"?\w+"?\.)?"?granted\b|\bgranted"?\s*(?:=\s*(?:false\b|'f')|<>\s*true\b|is\s+(?:not\s+true|false)\b)/iu;
-// A waiting session named by pid, or a holder named among its blockers.
+// A waiting session named by pid, or a holder named among its blockers. The
+// named side is a value: a template substitution (read as `?`), a `$n`
+// parameter, a number or `pg_backend_pid()`; a column such as a join's
+// `a.pid = l.pid` names no session.
 const SESSION_PIN =
-  /\bpid"?\s*(?:=|in\b)|=\s*any\s*\(\s*(?:pg_catalog\.)?pg_blocking_pids\s*\(/iu;
+  /\bpid"?\s*(?:=\s*(?:\?|\$\d+|\d+\b|pg_backend_pid\s*\(\s*\))|in\s*\(\s*(?:\?|\$\d+|\d+\b)|=\s*any\s*\(\s*(?:\?|\$\d+))|(?:\?|\$\d+|\bpg_backend_pid\s*\(\s*\))\s*=\s*any\s*\(\s*(?:pg_catalog\.)?pg_blocking_pids\s*\(/iu;
 
 const isPlusChain = (node: unknown): node is AstNode =>
   isAstNode(node) && node.type === "BinaryExpression" && node.operator === "+";
