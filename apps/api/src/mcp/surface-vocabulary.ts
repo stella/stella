@@ -282,17 +282,16 @@ const SHRINK_ONLY_SECTION = "exceptions";
 const VOCABULARY_SECTION = "vocabulary";
 
 /**
- * The generated files that state the tool surface: every tool's name,
+ * The committed files that state the MCP tool surface: every tool's name,
  * description, annotations, input schema and output schema digest in each
  * mode and each tool family's output schema digest (the registry snapshot),
- * the tools the CLI is generated from, and every capability's input (the
- * route map). A change to a tool, a schema or a capability shows in one of
- * them.
+ * and the tools the CLI is generated from. A change to a tool or its schemas
+ * shows in one of them. Capability inputs are generated at build time and
+ * committed nowhere, so they are not read here.
  */
 export const TOOL_SURFACE_PATHS = [
   "apps/api/src/mcp/__snapshots__/registry-quality.test.ts.snap",
   "packages/cli/src/generated/registry-snapshot.json",
-  "packages/cli/src/generated/route-map.ts",
 ] as const;
 
 const tablesOf = (value: unknown): Map<string, unknown> =>
