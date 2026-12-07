@@ -129,6 +129,11 @@ export const REPLAY_ROW_OUTCOME = {
   MISSING_PAYLOAD: "missing-payload",
   /** The pipeline reported a retryable failure; the walk holds here. */
   RETRYABLE: "retryable",
+  /**
+   * A failure that is the row's own (its payload, its adapter result): the
+   * row is recorded with the failure's class and the walk goes on.
+   */
+  FAILED: "failed",
   /** The row held a document the re-parse says is not one; it is gone. */
   WITHDRAWN: "withdrawn",
   /** A corpus object outlived its delete, so the row kept its document. */

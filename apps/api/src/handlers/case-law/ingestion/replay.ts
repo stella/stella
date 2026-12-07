@@ -1126,6 +1126,8 @@ export type ReplayRowReport = {
   rejection?: StoredRawReparseRejection | undefined;
   /** Present on a `rejected` row whose text a shared text rule refused. */
   refusedTextRule?: SharedTextRuleId | undefined;
+  /** Present on a `failed` row: the class of its row-scoped failure. */
+  failure?: ReplayFailure | undefined;
   /** Present on a dry run's `would-apply`: what the write would change. */
   fieldPreview?: ReplayFieldPreview | undefined;
   /** Present on every dry-run row, whatever its outcome. */
@@ -1235,6 +1237,7 @@ export const replayResultLine = (row: ReplayRowReport): string =>
     outcome: row.outcome,
     rejection: row.rejection ?? null,
     refusedTextRule: row.refusedTextRule ?? null,
+    failure: row.failure?.code ?? null,
     detail: row.detail ?? null,
     fieldPreview: row.fieldPreview ?? null,
     ...(row.notCompared === undefined ? {} : { notCompared: row.notCompared }),
@@ -1276,6 +1279,7 @@ export const replayRowResult = (
       return { ...base, outcome: "rejected", reason: report.rejection };
     case REPLAY_ROW_OUTCOME.RETRYABLE:
     case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
+    case REPLAY_ROW_OUTCOME.FAILED:
       return null;
     default:
       report.outcome satisfies never;
@@ -1305,7 +1309,13 @@ export type ReplayRunReport = {
   resumeAfter: SafeId<"caseLawDecision"> | null;
   /** Why the run stopped before its limit, if it did. */
   haltReason: string | null;
+  /** The class of the failure that stopped the run, if one did. */
   failure?: ReplayFailure;
+  /**
+   * The class of the first row-scoped failure the run recorded and went on
+   * past. A run over one row reports that row's failure here.
+   */
+  rowFailure?: ReplayFailure;
 };
 
 export type ReplayWriteOutcomeCounts = {
@@ -1329,6 +1339,7 @@ const writeOutcomeOf = (
     case REPLAY_ROW_OUTCOME.MISSING_PAYLOAD:
     case REPLAY_ROW_OUTCOME.RETRYABLE:
     case REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE:
+    case REPLAY_ROW_OUTCOME.FAILED:
       return "failed";
     default:
       outcome satisfies never;
@@ -1351,6 +1362,7 @@ const emptyOutcomeCounts = (): Record<ReplayRowOutcome, number> => ({
   [REPLAY_ROW_OUTCOME.REJECTED]: 0,
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: 0,
   [REPLAY_ROW_OUTCOME.RETRYABLE]: 0,
+  [REPLAY_ROW_OUTCOME.FAILED]: 0,
   [REPLAY_ROW_OUTCOME.WITHDRAWN]: 0,
   [REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE]: 0,
   [REPLAY_ROW_OUTCOME.WOULD_WITHDRAW]: 0,
@@ -1396,6 +1408,7 @@ const REPLAY_OUTCOME_DISPOSITION = {
   [REPLAY_ROW_OUTCOME.REJECTED]: "problem",
   [REPLAY_ROW_OUTCOME.MISSING_PAYLOAD]: "problem",
   [REPLAY_ROW_OUTCOME.RETRYABLE]: "problem",
+  [REPLAY_ROW_OUTCOME.FAILED]: "problem",
   // A withdrawal is intended, and still a row that lost its text: it is
   // listed so the operator sees which decisions the run emptied.
   [REPLAY_ROW_OUTCOME.WITHDRAWN]: "problem",
@@ -2356,8 +2369,8 @@ type TextRuleRefusal = {
 /**
  * A plain-text refusal under a shared text rule, as every path that
  * re-derives a decision maps it ({@link plainTextRefusalOf}); `null` for a
- * refusal no shared rule makes, which is an adapter or projection defect
- * and stops the run.
+ * refusal no shared rule makes, which the walk records as the row's
+ * adapter failure.
  */
 const textRuleRefusal = (error: PlainTextError): TextRuleRefusal | null => {
   const { reason, refusedTextRule } = plainTextRefusalOf(error);
@@ -2389,8 +2402,51 @@ const refusedTextRow = (
 });
 
 /**
- * A plain-text refusal recorded as the row's, or the adapter failure that
- * stops the run: the same row-scoped failure as an adapter that throws it.
+ * One row's replay. A failure of the row's own is its recorded `failed` row,
+ * and the walk goes on; any other failure is returned and stops the run.
+ */
+const attemptReplayRow = async (
+  options: Parameters<typeof completeReplayRow>[0],
+): Promise<Result<ReplayRowReport, unknown>> => {
+  const attempt = (
+    await Result.tryPromise({
+      try: async () => await completeReplayRow(options),
+      catch: (cause) => cause,
+    })
+  ).andThen((result) => result);
+  if (Result.isOk(attempt)) {
+    return attempt;
+  }
+  const failed = rowOwnFailure(options.row, attempt.error);
+  return failed === null ? attempt : Result.ok(failed);
+};
+
+/**
+ * The `failed` row a row-scoped failure records, with that failure's class;
+ * null for a failure that says nothing about the row (a read that did not
+ * confirm absence, a database error), which stops the run instead.
+ */
+const rowOwnFailure = (
+  row: ReplayDecisionRow,
+  error: unknown,
+): (ReplayRowReport & { failure: ReplayFailure }) | null => {
+  const failure = classifyReplayFailure(error);
+  return failure.scope === "row"
+    ? {
+        id: row.id,
+        caseNumber: row.caseNumber,
+        language: row.language,
+        outcome: REPLAY_ROW_OUTCOME.FAILED,
+        failure,
+        detail: failureDetail(error).slice(0, FAILURE_DETAIL_LIMIT),
+      }
+    : null;
+};
+
+/**
+ * A plain-text refusal recorded as the row's: under a shared text rule, a
+ * rejection; under none, the same row-scoped adapter failure as an adapter
+ * that throws it, which the walk records as a failed row.
  */
 const plainTextRefusalResult = (
   row: ReplayDecisionRow,
@@ -2481,7 +2537,7 @@ const replayRow = async ({
   // Text the text rules refused: the adapter kept the record as a
   // quarantined observation under a placeholder docket. Asked before the
   // identity, which that placeholder would fail, so every adapter's
-  // refusal is recorded, or stops the run, the same way.
+  // refusal is recorded the same way.
   const { plainTextOutcome } = reparsed.result;
   if (plainTextOutcome.type === "item_build_failed") {
     return plainTextRefusalResult(row, plainTextOutcome.error);
@@ -3186,6 +3242,7 @@ export const replayCaseLawSource = async ({
   let visited = 0;
   let haltReason: string | null = null;
   let failure: ReplayFailure | undefined;
+  let rowFailure: ReplayFailure | undefined;
 
   const ran = (): ReplayRun => ({
     type: "ran",
@@ -3199,6 +3256,7 @@ export const replayCaseLawSource = async ({
       resumeAfter,
       haltReason,
       ...(failure === undefined ? {} : { failure }),
+      ...(rowFailure === undefined ? {} : { rowFailure }),
     },
   });
 
@@ -3213,30 +3271,24 @@ export const replayCaseLawSource = async ({
     if (row === undefined) {
       return { attempted, failed: null };
     }
-    const attempt = (
-      await Result.tryPromise({
-        try: async () =>
-          await completeReplayRow({
-            ...(signal === undefined ? {} : { signal }),
-            ...(s3Policy === undefined ? {} : { s3Policy }),
-            resolveSourceContract,
-            metadataUrlSchema: metadataUrlSchemaForAdapter(adapter.key),
-            capability,
-            readStoredRaw,
-            ...(expectedRawS3Key === undefined ? {} : { expectedRawS3Key }),
-            row,
-            rejectionPolicy,
-            scopedDb,
-            sourceId,
-            sourceLease,
-            fieldPreview,
-            withdraw,
-            corpus,
-            corpusBatch,
-          }),
-        catch: (cause) => cause,
-      })
-    ).andThen((result) => result);
+    const attempt = await attemptReplayRow({
+      ...(signal === undefined ? {} : { signal }),
+      ...(s3Policy === undefined ? {} : { s3Policy }),
+      resolveSourceContract,
+      metadataUrlSchema: metadataUrlSchemaForAdapter(adapter.key),
+      capability,
+      readStoredRaw,
+      ...(expectedRawS3Key === undefined ? {} : { expectedRawS3Key }),
+      row,
+      rejectionPolicy,
+      scopedDb,
+      sourceId,
+      sourceLease,
+      fieldPreview,
+      withdraw,
+      corpus,
+      corpusBatch,
+    });
     if (Result.isError(attempt)) {
       return { attempted, failed: { row, error: attempt.error } };
     }
@@ -3285,6 +3337,7 @@ export const replayCaseLawSource = async ({
     await onRow?.({ row, report: rowReport });
 
     visited += 1;
+    rowFailure ??= rowReport.failure;
     outcomes[rowReport.outcome] += 1;
     writeOutcomes[writeOutcomeOf(rowReport.outcome)] += 1;
     if (rowReport.rejection !== undefined) {

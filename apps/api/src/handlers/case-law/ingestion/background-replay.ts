@@ -341,7 +341,9 @@ const runReplayBatch = async ({
     replayed === null
       ? 1
       : replayed.outcomes.retryable + replayed.outcomes["withdraw-incomplete"];
-  let failure = replayed?.failure ?? null;
+  // A reservation is one row: the failure that stopped its run, or the
+  // row-scoped failure its run recorded, is that row's.
+  let failure = replayed?.failure ?? replayed?.rowFailure ?? null;
   if (signal?.aborted) {
     failure = replayFailure("tick-deadline");
   } else if (attempt.isErr()) {

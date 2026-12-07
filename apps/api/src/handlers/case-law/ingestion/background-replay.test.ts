@@ -59,6 +59,7 @@ const fixture = (
       rejected: 0,
       "missing-payload": 0,
       retryable: 0,
+      failed: 0,
       withdrawn: 0,
       "withdraw-incomplete": 0,
       "would-withdraw": 0,
@@ -567,6 +568,33 @@ test("a deferred throwing row yields to later rows within the same tick", async 
   });
   expect(state.counts().leased).toBe(false);
   expect(state.counts().slotted).toBe(false);
+});
+
+test("a row failure the replay recorded is the reservation's failure, never a completion", async () => {
+  const state = fixture(1);
+  const failures: unknown[] = [];
+  let completed = 0;
+  state.dependencies.completeBatch = async () => {
+    completed += 1;
+    return await Promise.resolve("applied" as const);
+  };
+  state.dependencies.recordFailure = async (_batch, failure) => {
+    failures.push(failure);
+    return await Promise.resolve("retryable" as const);
+  };
+  state.dependencies.replay = async (batch) => {
+    const report = state.success(batch);
+    report.outcomes.applied = 0;
+    report.outcomes.failed = 1;
+    report.rowFailure = replayFailure("adapter-exception");
+    return await Promise.resolve(report);
+  };
+  const report = await state.run(1);
+  expect(completed).toBe(0);
+  expect(failures).toEqual([
+    expect.objectContaining(replayFailure("adapter-exception")),
+  ]);
+  expect(report).toMatchObject({ attempted: 1, errors: 1, applied: 0 });
 });
 
 test("tick counts use the verified completion disposition rather than the replay claim", async () => {
