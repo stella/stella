@@ -37,7 +37,7 @@
       "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
     },
     "connectBudgetCeilings": {
-      "modelVisibleTokens": 60248,
+      "modelVisibleTokens": 60245,
       "modelVisibleTools": 80,
       "perToolConnectCharacters": 8110,
       "totalConnectCharacters": 157435

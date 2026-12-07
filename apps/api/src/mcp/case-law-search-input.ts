@@ -201,7 +201,7 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
           v.minLength(LIMITS.mcpNonEmptyMin),
           v.maxLength(LIMITS.mcpLanguageCodeMaxChars),
           v.description(
-            "A language code such as cs or en, read before your organization's languages and English. Each result is returned as its decision's version in the first of these it has, its snippet still in the language that matched. Ignored together with language.",
+            "A language code such as cs or en, read before your organization's languages and English: each result is its decision's version in the first of these it has, its snippet in the language that matched. Ignored with language.",
           ),
         ),
       ),

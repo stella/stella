@@ -633,9 +633,9 @@
       "name": "search_case_law",
       "nameChars": 15,
       "descriptionChars": 740,
-      "inputSchemaChars": 6269,
-      "totalChars": 7024,
-      "estimatedTokens": 2864
+      "inputSchemaChars": 6242,
+      "totalChars": 6997,
+      "estimatedTokens": 2853
     },
     {
       "name": "search_guidance",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157455,
-    "estimatedTokens": 62686
+    "characters": 157428,
+    "estimatedTokens": 62675
   }
 }
