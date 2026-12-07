@@ -472,7 +472,14 @@ const repositoryFilesNaming = (
   const listed = Bun.spawnSync(
     [
       "git",
+      // The parser expects `path\0match`; user config must not add fields.
+      "-c",
+      "grep.lineNumber=false",
+      "-c",
+      "grep.column=false",
       "grep",
+      "--no-color",
+      "--no-recurse-submodules",
       "-z",
       "--only-matching",
       "--untracked",
