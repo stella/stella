@@ -11,7 +11,6 @@ export const PUBLIC_LAW_SHARED_QUERY = {
   caseLawCoverageSources: "case-law.coverage-sources",
   caseLawDecisionRead: "case-law.decision-read",
   caseLawDecisionTextPresence: "case-law.decision-text-presence",
-  caseLawDocumentContext: "case-law.document-context",
   caseLawFtsConfigs: "case-law.fts-configs",
   caseLawLanguageAlternates: "case-law.language-alternates",
   caseLawNonRedistributableSources: "case-law.non-redistributable-sources",
