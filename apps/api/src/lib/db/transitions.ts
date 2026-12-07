@@ -1016,6 +1016,13 @@ type DefineKeyedTransitionsArgs<
     terminal: readonly Status<TTable>[];
     fence?: FenceKey<TTable>;
     invoiceLinkAuthority?: "revoke-on-leaving-issued";
+    /**
+     * Declares that no column depends on the state, so no CHECK has one to
+     * bind: every nullable column, each independent of the state.
+     * state-fields-coverage.test.ts requires it to match the table.
+     */
+    stateIndependentColumns?: readonly (keyof TTable["_"]["columns"] &
+      string)[];
   },
   TScope extends readonly (keyof TTable["_"]["columns"] & string)[] | undefined,
 > = {
@@ -1038,6 +1045,13 @@ export const defineKeyedTransitions = <
     terminal: readonly Status<TTable>[];
     fence?: FenceKey<TTable>;
     invoiceLinkAuthority?: "revoke-on-leaving-issued";
+    /**
+     * Declares that no column depends on the state, so no CHECK has one to
+     * bind: every nullable column, each independent of the state.
+     * state-fields-coverage.test.ts requires it to match the table.
+     */
+    stateIndependentColumns?: readonly (keyof TTable["_"]["columns"] &
+      string)[];
   },
   const TScope extends
     readonly (keyof TTable["_"]["columns"] & string)[] | undefined = undefined,
@@ -1110,6 +1124,13 @@ export const defineTransitions = <
     terminal: readonly Status<TTable>[];
     fence?: FenceKey<TTable>;
     invoiceLinkAuthority?: "revoke-on-leaving-issued";
+    /**
+     * Declares that no column depends on the state, so no CHECK has one to
+     * bind: every nullable column, each independent of the state.
+     * state-fields-coverage.test.ts requires it to match the table.
+     */
+    stateIndependentColumns?: readonly (keyof TTable["_"]["columns"] &
+      string)[];
   },
 >(
   table: NonLibraryTable<TTable>,

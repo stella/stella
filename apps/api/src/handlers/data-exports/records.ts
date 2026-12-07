@@ -64,6 +64,7 @@ export const SELLER_PROFILE_COLUMNS = {
   accountNumber: "export",
   defaultCurrency: "export",
   footerNotes: "export",
+  invoiceLayout: "export",
   email: "export",
   isDefault: "export",
   archivedAt: "export",

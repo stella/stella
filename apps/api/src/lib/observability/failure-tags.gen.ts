@@ -470,6 +470,7 @@ export const FAILURE_TAGS = [
   "RepeatedQueryFingerprintError",
   "ReplayArgumentsError",
   "ReplayStageError",
+  "ReplayWriteError",
   "ReportExportInspectionError",
   "ReportExportRequeueError",
   "RequestBodyTooLargeError",

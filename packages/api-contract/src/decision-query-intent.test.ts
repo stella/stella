@@ -305,6 +305,65 @@ describe("the hits that are the named decision", () => {
     });
   });
 
+  test("an EU number without its court letter names every case it can be", () => {
+    const eu = DECISION_DOCKET_GRAMMARS.EU;
+    const stored = [
+      hit("C-905/86", "ECLI:EU:C:1988:901"),
+      hit("905/86", "ECLI:EU:C:1988:901"),
+      hit("C-905/87", "ECLI:EU:C:1988:907"),
+      hit("C-812/95", "ECLI:EU:C:1996:905"),
+      hit("T-812/95", "ECLI:EU:T:1996:904"),
+      hit("C-812/96", "ECLI:EU:C:1997:906"),
+    ];
+    const casesOf = (entry: string) =>
+      exactDecisionMatches(identityOf(entry, eu), stored).map(
+        ({ caseNumber }) => caseNumber,
+      );
+    // Numbered before 1989: bare and `C-` spellings are one case, found under
+    // both, whichever is asked for.
+    for (const entry of ["905/86", "C-905/86", "Case 905/86", "věc 905/86"]) {
+      expect(casesOf(entry), entry).toEqual(["C-905/86", "905/86"]);
+    }
+    // From 1989 the bare number names each court's case of that number.
+    expect(casesOf("812/95")).toEqual(["C-812/95", "T-812/95"]);
+    // A letter names its own court's case only.
+    expect(casesOf("C-812/95")).toEqual(["C-812/95"]);
+    expect(casesOf("T-812/95")).toEqual(["T-812/95"]);
+    // Another spelling is the EU's key only: another jurisdiction's row
+    // under it is another case.
+    const elsewhere = { ...hit("905/86"), country: "POL" };
+    const inEu = { ...hit("905/86"), country: "EU" };
+    expect(
+      exactDecisionMatches(identityOf("C-905/86", eu), [elsewhere, inEu]),
+    ).toEqual([inEu]);
+    // A bare number is never read outside the EU scope.
+    expect(parseDecisionQuery("905/86")).not.toMatchObject({ kind: "docket" });
+    // The cases a bare number from 1989 names are offered, even one alone:
+    // the one held may be another court's case than the one meant.
+    const generalCourtOnly = [hit("T-812/95", "ECLI:EU:T:1996:904")];
+    expect(
+      resolveDecisionIdentity(identityOf("812/95", eu), generalCourtOnly, {
+        exactIdentityRead: "complete",
+      }),
+    ).toEqual({
+      status: "ambiguous",
+      candidates: generalCourtOnly,
+      reason: "court_unnamed",
+    });
+    expect(
+      resolveDecisionIdentity(identityOf("T-812/95", eu), generalCourtOnly, {
+        exactIdentityRead: "complete",
+      }),
+    ).toMatchObject({ status: "unique" });
+    // Numbered before 1989, the number names its court: one case, resolved.
+    const courtOfJustice = [hit("905/86", "ECLI:EU:C:1988:901")];
+    expect(
+      resolveDecisionIdentity(identityOf("C-905/86", eu), courtOfJustice, {
+        exactIdentityRead: "complete",
+      }),
+    ).toMatchObject({ status: "unique" });
+  });
+
   test("spacing, case, dash style and the sheet number do not change identity", () => {
     assertProperty(
       "spacing, case, dash style and the sheet number do not change identity",

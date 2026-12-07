@@ -1,5 +1,7 @@
 import {
+  DEFAULT_INVOICE_LAYOUT,
   INVOICE_LANGUAGES,
+  INVOICE_LAYOUTS,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_SOURCES,
   INVOICE_PAYMENT_INPUT_LIMITS,
@@ -7,6 +9,7 @@ import {
   INVOICE_SEND_LIMITS,
   INVOICE_STATUS,
   INVOICE_STATUSES,
+  type InvoiceLayout,
   type InvoiceStatus,
   NUMBER_SERIES_DOCUMENT_TYPES,
   TIME_ENTRY_ACTIVITY_GROUP,
@@ -689,6 +692,10 @@ export const billingCodes = p.pgTable(
   ],
 );
 
+const INVOICE_LAYOUT_SQL_VALUES = INVOICE_LAYOUTS.map((layout) =>
+  sql.raw(`'${layout}'`),
+);
+
 export const sellerProfiles = p.pgTable(
   "seller_profiles",
   {
@@ -717,6 +724,12 @@ export const sellerProfiles = p.pgTable(
     accountNumber: p.varchar("account_number", { length: 64 }),
     defaultCurrency: p.varchar("default_currency", { length: 3 }).notNull(),
     footerNotes: p.text("footer_notes"),
+    // Which template lays out this issuer's invoice PDFs.
+    invoiceLayout: p
+      .varchar("invoice_layout", { length: 16 })
+      .$type<InvoiceLayout>()
+      .notNull()
+      .default(DEFAULT_INVOICE_LAYOUT),
     isDefault: p.boolean("is_default").notNull().default(false),
     archivedAt: timestamptz("archived_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
@@ -742,6 +755,10 @@ export const sellerProfiles = p.pgTable(
     p.check(
       "seller_profiles_vat_payer_check",
       sql`NOT ${table.vatPayer} OR btrim(coalesce(${table.vatId}, '')) <> ''`,
+    ),
+    p.check(
+      "seller_profiles_invoice_layout_check",
+      sql`${table.invoiceLayout} IN (${sql.join(INVOICE_LAYOUT_SQL_VALUES, sql`, `)})`,
     ),
     ...reviewResetOwnerPolicies("seller_profiles"),
     ...orgPolicies(),

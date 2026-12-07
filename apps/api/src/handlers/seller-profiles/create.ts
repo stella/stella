@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
+import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { normalizeIban } from "@stll/invoicing";
 
 import { sellerProfiles } from "@/api/db/schema";
@@ -79,6 +80,7 @@ export default createSafeRootHandler(
             accountNumber: body.accountNumber ?? null,
             defaultCurrency: body.defaultCurrency,
             footerNotes: body.footerNotes ?? null,
+            invoiceLayout: body.invoiceLayout ?? DEFAULT_INVOICE_LAYOUT,
             isDefault: existingDefault === undefined,
           })
           .returning({

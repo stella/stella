@@ -5,20 +5,19 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
 import { member } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db-types";
-import {
-  documentProcessingRuns,
-  timeEntries,
-  workspaces,
-} from "@/api/db/schema";
+import { documentProcessingRuns, timeEntries } from "@/api/db/schema";
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import {
+  archiveMatter,
+  lockMatterForArchive,
+} from "@/api/lib/workspaces/status-transition";
 
 const config = {
   effect: "write",
@@ -67,22 +66,12 @@ export const archiveWorkspaceHandler = async function* ({
       // Lock the workspace before inspecting dispatches. OCR takes this same
       // lock immediately before it claims a run, so archive cannot race a
       // provider dispatch after the workspace becomes read-only.
-      const acquisition = await withAggregateRowQuery({
+      const { lock, matter } = await lockMatterForArchive({
         tx,
-        aggregate: "workspace",
-        id: { id: workspaceId, organizationId },
-        mode: "update",
-        select: (lockTx) =>
-          lockTx
-            .select({
-              id: workspaces.id,
-              organizationId: workspaces.organizationId,
-              status: workspaces.status,
-            })
-            .from(workspaces),
+        organizationId,
+        workspaceId,
       });
-      const workspace = acquisition.rows.at(0);
-      if (workspace?.status === WORKSPACE_STATUS.active) {
+      if (matter?.status === WORKSPACE_STATUS.active) {
         const runningOcrRuns = await tx
           .select({ id: documentProcessingRuns.id })
           .from(documentProcessingRuns)
@@ -124,37 +113,30 @@ export const archiveWorkspaceHandler = async function* ({
         }
       }
 
-      const updated = await tx
-        .update(workspaces)
-        .set({ status: WORKSPACE_STATUS.archived })
-        .where(
-          and(
-            eq(workspaces.id, workspaceId),
-            eq(workspaces.status, WORKSPACE_STATUS.active),
-          ),
-        )
-        .returning({ id: workspaces.id });
+      await archiveMatter({
+        lock,
+        recordTransitionAuditEvent: async (auditTx) => {
+          await recordAuditEvent(auditTx, {
+            action: AUDIT_ACTION.UPDATE,
+            resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+            resourceId: workspaceId,
+            changes: {
+              status: {
+                old: WORKSPACE_STATUS.active,
+                new: WORKSPACE_STATUS.archived,
+              },
+            },
+          });
+        },
+      });
 
       // Clear lastActiveWorkspaceId for members pointing to this
       // workspace so they don't get redirected to an archived workspace.
+      // audit: skip - navigation pointer cleanup; the archive transition above records the status change
       await tx
         .update(member)
         .set({ lastActiveWorkspaceId: null })
         .where(eq(member.lastActiveWorkspaceId, workspaceId));
-
-      if (updated.length > 0) {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
-          resourceId: workspaceId,
-          changes: {
-            status: {
-              old: WORKSPACE_STATUS.active,
-              new: WORKSPACE_STATUS.archived,
-            },
-          },
-        });
-      }
       return "archived" as const;
     }),
   );
