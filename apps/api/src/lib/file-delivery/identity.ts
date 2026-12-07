@@ -106,39 +106,57 @@ type AnySchema = v.GenericSchema & {
 const isSchema = (item: { kind: string }): item is v.GenericSchema =>
   item.kind === "schema";
 
+/** An object schema's entries, which every object kind carries. */
+const entriesOf = (schema: AnySchema): Record<string, v.GenericSchema> =>
+  schema.entries ??
+  panic(`A ${schema.type} schema carries no entries; read it by its kind`);
+
+/** A union, variant or intersection's options, which each of them carries. */
+const optionsOf = (schema: AnySchema): readonly v.GenericSchema[] =>
+  schema.options ??
+  panic(`A ${schema.type} schema carries no options; read it by its kind`);
+
 /**
  * Every schema one schema holds: its parts, and the schemas a pipe runs after
  * its first. The first is the schema itself, whose parts it already carries.
  */
 const childrenOf = (
   schema: AnySchema,
-): readonly (readonly [string, v.GenericSchema])[] => [
-  ...partsOf(schema),
-  ...(schema.pipe ?? [])
-    .slice(1)
-    .filter(isSchema)
-    .map((piped) => ["", piped] as const),
-];
+): readonly (readonly [string, v.GenericSchema])[] => {
+  const parts = partsOf(schema);
+  if (schema.pipe === undefined) {
+    return parts;
+  }
+  return [
+    ...parts,
+    ...schema.pipe
+      .slice(1)
+      .filter(isSchema)
+      .map((piped) => ["", piped] as const),
+  ];
+};
 
 /** The keys an object, or an intersection of objects, declares. */
 const declaredKeys = (schema: AnySchema): readonly string[] => {
   if (OBJECT_TYPES.has(schema.type)) {
-    return Object.keys(schema.entries ?? {});
+    return Object.keys(entriesOf(schema));
   }
   return schema.type === "intersect"
-    ? (schema.options ?? []).flatMap((option: AnySchema) =>
-        declaredKeys(option),
-      )
+    ? optionsOf(schema).flatMap((option: AnySchema) => declaredKeys(option))
     : [];
 };
 
 /** The schema an intersection or an object holds each declared key in. */
-const entryOf = (schema: AnySchema, key: string): unknown =>
-  OBJECT_TYPES.has(schema.type)
-    ? schema.entries?.[key]
-    : (schema.options ?? [])
+const entryOf = (schema: AnySchema, key: string): unknown => {
+  if (OBJECT_TYPES.has(schema.type)) {
+    return entriesOf(schema)[key];
+  }
+  return schema.type === "intersect"
+    ? optionsOf(schema)
         .map((option: AnySchema) => entryOf(option, key))
-        .find((entry) => entry !== undefined);
+        .find((entry) => entry !== undefined)
+    : undefined;
+};
 
 /** The schemas one schema holds by its kind, each with the path step to it. */
 const partsOf = (
@@ -150,7 +168,7 @@ const partsOf = (
   }
   if (OBJECT_TYPES.has(type)) {
     return [
-      ...Object.entries(schema.entries ?? {}).map(
+      ...Object.entries(entriesOf(schema)).map(
         ([key, entry]) => [`.${key}`, entry] as const,
       ),
       ...(schema.rest === undefined ? [] : [[".*", schema.rest] as const]),
@@ -221,7 +239,7 @@ export const adHocFileDeliveries = (
     // alone; each such object is reported at its own visit.
     const readWhole =
       schema.type !== "intersect" ||
-      (schema.options ?? []).every(
+      optionsOf(schema).every(
         (option: AnySchema) => fileKeysOf(declaredKeys(option)).length === 0,
       );
     const own = (readWhole ? fileKeysOf(declaredKeys(schema)) : []).filter(
