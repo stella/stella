@@ -1593,7 +1593,7 @@ const inlineFixture = (
 
 const LOCKS_VIEW = /\bpg_locks\b/iu;
 const UNGRANTED_LOCK =
-  /\bnot\s*\(?\s*(?:"?\w+"?\.)?"?granted\b|\bgranted"?\s*(?:=\s*(?:false\b|'f')|<>\s*true\b|is\s+(?:not\s+true|false)\b)/iu;
+  /\bnot\s*(?:\(\s*)?(?:"?\w+"?\.)?"?granted\b|\bgranted"?\s*(?:=\s*(?:false\b|'f')|<>\s*true\b|is\s+(?:not\s+true|false)\b)/iu;
 // A waiting session named by pid, or a holder named among its blockers.
 const SESSION_PIN =
   /\bpid"?\s*(?:=|in\b)|=\s*any\s*\(\s*(?:pg_catalog\.)?pg_blocking_pids\s*\(/iu;
