@@ -121,7 +121,7 @@ fn read(
   thread::spawn(move || {
     let start = Instant::now();
     let result =
-      capture_activity_window(i64::from(pid), titles_allowed, false, |_, _| true);
+      capture_activity_window(i64::from(pid), titles_allowed, false, |_| true);
     let _delivery = send.send((result, start.elapsed()));
   });
   let (result, elapsed) =

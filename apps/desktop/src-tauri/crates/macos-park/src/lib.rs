@@ -11,7 +11,9 @@
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod activity_window;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub use activity_window::{FocusedWindowDetails, capture_activity_window};
+pub use activity_window::{
+  FocusedWindowDetails, WindowSignals, capture_activity_window,
+};
 
 #[cfg(any(test, target_os = "macos", target_os = "windows"))]
 mod browser_page;
