@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import type { ReservedSQL, SQL } from "bun";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { getColumns, getTableName } from "drizzle-orm";
-import type { Column } from "drizzle-orm";
+import type { Column, InferInsertModel } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
@@ -63,11 +63,11 @@ const FIXTURE_WORKSPACE = `INSERT INTO workspaces (id, organization_id, name, re
 const FIXTURE_MEMBER = `INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES ('member', 'org', 'user', 'owner', now())`;
 /** The fixture organization's issuer profile, every required column set. */
 const FIXTURE_SELLER_PROFILE = {
-  id: ID,
+  id: toSafeId<"sellerProfile">(ID),
   organizationId: toSafeId<"organization">("org"),
   legalName: "Example Law Office",
   defaultCurrency: "EUR",
-} satisfies typeof sellerProfiles.$inferInsert;
+} satisfies InferInsertModel<typeof sellerProfiles>;
 const FIXTURE_CONTACT = `INSERT INTO contacts (id, organization_id, type, display_name) VALUES ('${CONTACT_ID}', 'org', 'organization', 'Client')`;
 /** A draft invoice billed to the fixture client, outside any matter. */
 const FIXTURE_CLIENT_INVOICE = `INSERT INTO invoices (id, organization_id, client_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${CONTACT_ID}', 'INV-1', '2026-09-30', 'EUR', 'draft')`;
@@ -283,7 +283,7 @@ const noRowSeed = (
 const typedNoRowSeed = <TTable extends PgTable>(
   table: TTable,
   constraint: string,
-  row: TTable["$inferInsert"],
+  row: InferInsertModel<TTable> & object,
   options?: NoRowOptions,
 ): NoRowSeed => {
   const columns: Record<string, Column> = getColumns(table);
