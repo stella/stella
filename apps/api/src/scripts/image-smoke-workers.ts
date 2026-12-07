@@ -142,7 +142,7 @@ const checkPdfWorker = async () => {
     timeoutMs: 30_000,
   });
   if (result.isErr()) {
-    panic(`pdf worker failed: ${result.error.message}`);
+    panic("pdf worker failed", result.error);
   }
   if (result.value !== "false") {
     panic("pdf worker misread a plain PDF's encryption");
@@ -155,7 +155,7 @@ const checkOfficeEvidenceWorker = async () => {
     "xlsx",
   );
   if (result.isErr()) {
-    panic(`office evidence worker failed: ${result.error.message}`);
+    panic("office evidence worker failed", result.error);
   }
   if (
     result.value.status !== "available" ||
@@ -187,7 +187,7 @@ const checkOcrSearchablePdfWorker = async () => {
     },
   );
   if (result.isErr()) {
-    panic(`searchable PDF worker failed: ${result.error.message}`);
+    panic("searchable PDF worker failed", result.error);
   }
   if (new TextDecoder().decode(result.value.subarray(0, 5)) !== "%PDF-") {
     panic("searchable PDF worker returned bytes that are not a PDF");
@@ -201,11 +201,15 @@ const checkRecordingReaderWorker = async () => {
     extension: "wav",
   });
   if (Result.isError(opened)) {
-    panic(`recording reader refused the sample: ${opened.error}`);
+    return typeof opened.error === "string"
+      ? panic(`recording reader refused the sample: ${opened.error}`)
+      : panic("recording reader worker failed", opened.error);
   }
   try {
     if (opened.value.durationMs !== 5000) {
-      panic(`recording reader measured ${opened.value.durationMs} ms of 5000`);
+      panic(
+        `recording reader measured ${String(opened.value.durationMs)} ms of 5000`,
+      );
     }
     const piece = await opened.value.next();
     if (Result.isError(piece) || piece.value === null) {
