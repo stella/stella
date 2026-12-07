@@ -17,6 +17,7 @@ const dispositions = {
   rejected: "rejected",
   "missing-payload": "rejected",
   retryable: null,
+  failed: null,
   withdrawn: "rejected",
   "withdraw-incomplete": null,
   "would-withdraw": "rejected",

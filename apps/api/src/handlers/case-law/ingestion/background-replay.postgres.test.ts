@@ -113,6 +113,7 @@ const applied = (batch: BackgroundReplayBatch): ReplayRunReport => ({
     rejected: 0,
     "missing-payload": 0,
     retryable: 0,
+    failed: 0,
     withdrawn: 0,
     "withdraw-incomplete": 0,
     "would-withdraw": 0,
