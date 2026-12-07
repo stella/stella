@@ -6,14 +6,8 @@ import {
   IMPORT_SOURCE_MANIFESTS,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 
-import { readObservedDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
-import {
-  absentDecisionTextFields,
-  TEXT_ABSENCE_REASON,
-} from "@/api/lib/case-law/decision-text";
 import {
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
@@ -135,16 +129,6 @@ describe("decision language identity", () => {
   test("refuses a decision of a document-keyed source without its document identity", () => {
     const languageIdentity =
       IMPORT_SOURCE_MANIFESTS["us-courtlistener"].languageIdentity;
-    const decision = plainTextIngestionResult({
-      caseNumber: "347 U.S. 483",
-      court: "Supreme Court of the United States",
-      country: "USA",
-      language: "en",
-      metadata: {},
-      textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
-      rawHash: "raw-hash",
-      documentAst: {},
-    });
     expect(() =>
       assertDecisionLanguageIdentity({
         languageIdentity,
@@ -152,7 +136,10 @@ describe("decision language identity", () => {
       }),
     ).not.toThrow();
     const error = refusal(() =>
-      readObservedDecision({ input: decision, languageIdentity }),
+      assertDecisionLanguageIdentity({
+        languageIdentity,
+        sourceDocumentId: undefined,
+      }),
     );
     expect(error).toBeInstanceOf(UnpersistableDecisionFieldError);
     expect(error).toMatchObject({

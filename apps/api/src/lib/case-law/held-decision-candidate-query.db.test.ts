@@ -5,7 +5,6 @@ import * as v from "valibot";
 
 import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
-import { DECISION_LANGUAGE_IDENTITY } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
@@ -109,7 +108,6 @@ const fixture = async (index: number) => {
   ) => {
     const observation = observeDecision({
       sourceId: collection.id,
-      languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
       input: plainTextIngestionResult(observedInput),
       heldDecisionAttachment: policy,
     }).unwrap();

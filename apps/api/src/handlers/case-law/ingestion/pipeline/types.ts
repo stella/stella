@@ -270,6 +270,7 @@ export type ProcessDecisionOptions = Omit<
   | "metadataUrlSchema"
   | "datePolicy"
   | "statedEcliIdentity"
+  | "languageIdentity"
   | "heldDecisionAttachment"
   | "retention"
   | "sourceFingerprintVersion"

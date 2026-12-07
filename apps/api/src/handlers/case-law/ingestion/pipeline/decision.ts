@@ -109,6 +109,7 @@ import {
   isIsirProceedingStruckOffTx,
   isIsirProceedingWithdrawal,
 } from "@/api/lib/legal-search/cz-isir-proceeding-store";
+import { assertDecisionLanguageIdentity } from "@/api/lib/legal-search/decision-language-identity";
 import { fitsDecisionSearchCandidateRow } from "@/api/lib/legal-search/ingestion-normalization";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
@@ -980,6 +981,11 @@ const processDecisionAttempt = async (
     return observed;
   }
   const observation = observed.value;
+  // A new row is keyed by what its source declares groups language versions.
+  assertDecisionLanguageIdentity({
+    languageIdentity: options.languageIdentity,
+    sourceDocumentId: observation.observed.sourceDocumentId,
+  });
   const fallbackFailure = unresolvedFallbackIdentity(observation, options);
   if (fallbackFailure !== null) {
     return fallbackFailure;

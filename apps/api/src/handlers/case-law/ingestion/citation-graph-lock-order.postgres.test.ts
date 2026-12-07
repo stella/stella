@@ -271,7 +271,6 @@ if (!databaseUrl || !enabled) {
           const observed = observeDecision({
             input: input("standalone", "b".repeat(64)),
             sourceId,
-            languageIdentity: languageIdentityForAdapter("cz-ns"),
           }).unwrap();
           const resolution = await scopedDb(
             async (tx) =>

@@ -144,7 +144,10 @@ import {
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
-import { decisionReplayIdentity } from "@/api/lib/legal-search/decision-language-identity";
+import {
+  assertDecisionLanguageIdentity,
+  decisionReplayIdentity,
+} from "@/api/lib/legal-search/decision-language-identity";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 /**
  * Re-parse decisions a source already ingested, from the raw payload stored
@@ -1859,13 +1862,16 @@ const readReplayRowChange = async ({
 }): Promise<Result<ReplayRowReading, unknown>> => {
   const observation = readObservedDecision({
     heldDecisionAttachment,
-    languageIdentity,
     metadataUrlSchema,
     input: reparsed,
   });
   if (Result.isError(observation)) {
     return observation;
   }
+  assertDecisionLanguageIdentity({
+    languageIdentity,
+    sourceDocumentId: observation.value.observed.sourceDocumentId,
+  });
   const { observed, persistedDecisionDate, storageIdentity } =
     observation.value;
   // The row holds the document its supplements were composed into, which

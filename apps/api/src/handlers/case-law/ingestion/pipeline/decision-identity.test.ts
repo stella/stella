@@ -11,7 +11,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
-import { DECISION_LANGUAGE_IDENTITY } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 
@@ -55,11 +54,7 @@ const decision = ({
   });
 
 const observed = (input: ReturnType<typeof decision>) =>
-  observeDecision({
-    input,
-    sourceId,
-    languageIdentity: DECISION_LANGUAGE_IDENTITY.ECLI_OR_DOCKET,
-  });
+  observeDecision({ input, sourceId });
 
 const PARDUBICE = "Krajský soud v Hradci Králové – pobočka v Pardubicích";
 

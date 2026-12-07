@@ -355,11 +355,7 @@ const resolutionOf = async (
   sourceId: SafeId<"caseLawSource">,
   input: IngestionResult,
 ) => {
-  const observed = observeDecision({
-    input,
-    sourceId,
-    languageIdentity: contractFor(null).languageIdentity,
-  }).unwrap();
+  const observed = observeDecision({ input, sourceId }).unwrap();
   return await scopedDb(
     async (tx) =>
       await resolveDecisionIdentityTx(tx, {
@@ -904,11 +900,7 @@ describe("an observation reaching another source's decision", () => {
     });
     // Planned as the owner would plan it, then written as another source:
     // only the update's own predicate stands between the two.
-    const observed = observeDecision({
-      input,
-      sourceId: host.id,
-      languageIdentity: contractFor(null).languageIdentity,
-    }).unwrap();
+    const observed = observeDecision({ input, sourceId: host.id }).unwrap();
     const resolution = await resolutionOf(host.id, input);
     const identity =
       resolution.type === DECISION_IDENTITY_OUTCOME.RESOLVED
@@ -968,7 +960,6 @@ describe("an observation reaching another source's decision", () => {
     const unchanged = observeDecision({
       input: observation({ sourceDocumentId: HOST_DOCUMENT_ID }),
       sourceId: host.id,
-      languageIdentity: contractFor(null).languageIdentity,
     }).unwrap().observed;
     expect(
       await resolveExistingDecisionPolicy({
@@ -1190,11 +1181,8 @@ describe("source-declared date observations", () => {
       panic("The stored observation must resolve");
     }
     const existing = resolution.existing;
-    const result = observeDecision({
-      input,
-      sourceId: source.id,
-      languageIdentity: contractFor(null).languageIdentity,
-    }).unwrap().observed;
+    const result = observeDecision({ input, sourceId: source.id }).unwrap()
+      .observed;
     const observedAt = new Date("2026-11-02T10:00:00Z");
     const observationOrder = 20n;
     // Frozen no-read-outcome statement from 6e253b98, before the optional

@@ -145,7 +145,6 @@ describe("decisionOrderingKeys", () => {
     const observed = Result.try(() =>
       observeDecision({
         metadataUrlSchema: czNs.metadataUrlSchema,
-        languageIdentity: czNs.languageIdentity,
         input: refused,
         sourceId,
         heldDecisionAttachment: czNs.heldDecisionAttachment,

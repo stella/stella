@@ -43,7 +43,7 @@ export const storeIngestedProjection = async ({
   sourceId: SafeId<"caseLawSource">;
 }): Promise<void> => {
   const { languageIdentity } = await readSourceContract(sourceId, scopedDb);
-  const observation = readObservedDecision({ input: result, languageIdentity });
+  const observation = readObservedDecision({ input: result });
   if (Result.isError(observation)) {
     return panic("A fixture's observation must be one the writer accepts", {
       cause: observation.error,
