@@ -71,6 +71,7 @@ export const bullMqQueueAclGrants = (): ValkeyAclGrant[] =>
         ...OTHER_PRODUCERS[queue],
       ];
       return {
+        entry: `queue:${queue}`,
         pattern: `${BULLMQ_KEY_PREFIX}:${queue}:*`,
         identities: [...new Set(identities)],
       };

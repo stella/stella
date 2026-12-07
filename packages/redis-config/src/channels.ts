@@ -116,7 +116,8 @@ const channelPattern = (entry: ChannelEntry): string => {
 
 /** The ACL channel globs every channel above needs, from its layout. */
 export const channelAclGrants = (): ValkeyAclGrant[] =>
-  Object.values(VALKEY_CHANNELS).map((entry) => ({
+  Object.entries(VALKEY_CHANNELS).map(([id, entry]) => ({
+    entry: `channel:${id}`,
     pattern: channelPattern(entry),
     identities: entry.identities,
   }));

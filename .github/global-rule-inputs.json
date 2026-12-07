@@ -312,6 +312,7 @@
     "scripts/validate-main-heavy-sha.test.ts",
     "scripts/valkey-acl-manifest.test.ts",
     "scripts/valkey-acl-manifest.ts",
+    "scripts/valkey-acl-reachability.test.ts",
     "scripts/verify-step.test.sh",
     "scripts/verify-workflow.test.ts",
     "scripts/verify.test.ts",

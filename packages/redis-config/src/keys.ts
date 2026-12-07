@@ -76,10 +76,11 @@ export const COORDINATION_SCOPES = {
   // longer than the window; the key is a single compare-and-set slot, is
   // rewritten on every sweep tick, and losing it costs one redundant pass
   // rather than any correctness. The sweep runs in the document-processing
-  // worker's reconciliation.
+  // worker's reconciliation; the API loads the same module for its
+  // scheduled document-processing tasks.
   "ocr-repair-cursor": {
     expiry: "unbounded",
-    identities: ["document-processing"],
+    identities: ["api", "document-processing"],
   },
 } as const satisfies Record<string, CoordinationScopeEntry>;
 
@@ -169,10 +170,11 @@ type FixedLayoutKeyFamily = {
  * every write to these keys carries a TTL.
  */
 export const FIXED_LAYOUT_KEY_FAMILIES = {
-  // Rolling workers share publisher pacing on these keys.
+  // Rolling workers share publisher pacing on these keys, and the plane
+  // worker paces the same publishers through the gate it vendors.
   "case-law-publisher-pacing": {
     patterns: [`${PUBLISHER_GATE_PREFIX}:*`, `{${PUBLISHER_GATE_PREFIX}:*}:*`],
-    identities: ["api"],
+    identities: ["api", "plane-worker"],
   },
   // During a rolling deploy, instances of two releases contend for one room's
   // lease; under two layouts both would serve and write the room's journal.
@@ -223,13 +225,20 @@ export const collabRoomAuthorityLeaseKey = (
 
 /** The ACL key globs every key family above needs, from its layout. */
 export const keyAclGrants = (): ValkeyAclGrant[] => [
-  ...Object.entries(COORDINATION_SCOPES).map(([scope, { identities }]) => ({
-    pattern: `${scope}:*`,
-    identities,
-  })),
-  ...Object.values(FIXED_LAYOUT_KEY_FAMILIES).flatMap(
-    ({ patterns, identities }) =>
-      patterns.map((pattern) => ({ pattern, identities })),
+  ...Object.entries(COORDINATION_SCOPES).map(
+    ([scope, { identities }]): ValkeyAclGrant => ({
+      entry: `key-scope:${scope}`,
+      pattern: `${scope}:*`,
+      identities,
+    }),
+  ),
+  ...Object.entries(FIXED_LAYOUT_KEY_FAMILIES).flatMap(
+    ([family, { patterns, identities }]) =>
+      patterns.map((pattern): ValkeyAclGrant => ({
+        entry: `key-family:${family}`,
+        pattern,
+        identities,
+      })),
   ),
 ];
 

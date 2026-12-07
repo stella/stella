@@ -34,6 +34,7 @@
       "mcp-gateway-ratelimit:*",
       "mcp-read-fence:*",
       "ocr-readiness:*",
+      "ocr-repair-cursor:*",
       "public-read-continuation:*",
       "security-canary:*",
       "sign-in-code-delivery:*",
@@ -70,5 +71,12 @@
     "channels": [
       "sse:broadcast"
     ]
+  },
+  "plane-worker": {
+    "keys": [
+      "case-law:publisher-gate:*",
+      "{case-law:publisher-gate:*}:*"
+    ],
+    "channels": []
   }
 }

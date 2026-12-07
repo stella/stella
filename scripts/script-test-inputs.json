@@ -531,6 +531,12 @@
       "apps/api/src/bullmq-queue-identities.ts",
       "packages/redis-config/**"
     ],
+    "scripts/valkey-acl-reachability.test.ts": [
+      "apps/api/Dockerfile",
+      "apps/api/src/**",
+      "apps/collab/src/**",
+      "packages/**"
+    ],
     "scripts/verify-fast.test.ts": [
       "scripts/verify-fast.ts",
       "scripts/verify-error.ts"

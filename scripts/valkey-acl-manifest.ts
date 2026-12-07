@@ -61,6 +61,7 @@ export const valkeyAclManifest = (): Record<ValkeyIdentity, ValkeyAclEntry> => {
     api: entry("api"),
     collaboration: entry("collaboration"),
     "document-processing": entry("document-processing"),
+    "plane-worker": entry("plane-worker"),
   };
 };
 

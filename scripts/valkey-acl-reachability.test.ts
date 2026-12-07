@@ -1,0 +1,276 @@
+// Each Valkey identity's grants against the code its processes load: every
+// registry entry a process's import closure uses is granted to its identity,
+// and every entry granted to an identity is used somewhere in that closure.
+import { panic } from "better-result";
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { compareCodeUnit } from "@stll/collation";
+import { channelAclGrants, VALKEY_CHANNELS } from "@stll/redis-config/channels";
+import * as keyOwner from "@stll/redis-config/keys";
+import {
+  VALKEY_IDENTITIES,
+  type ValkeyAclGrant,
+  type ValkeyIdentity,
+  type ValkeyRegistryEntry,
+} from "@stll/redis-config/valkey-identity";
+
+import { BULLMQ_QUEUE_HOSTS } from "../apps/api/src/bullmq-queue-hosts.ts";
+import { bullMqQueueAclGrants } from "../apps/api/src/bullmq-queue-identities.ts";
+import { buildImportGraph } from "./api-test-impact.ts";
+
+const ROOT = path.join(import.meta.dirname, "..");
+
+/**
+ * The modules each identity's processes start from. The API, worker and
+ * collaboration entrypoints are the bundles apps/api/Dockerfile builds and
+ * the infrastructure runs; the plane worker lives in its own repository and
+ * loads only the gate module it vendors.
+ */
+const IDENTITY_ENTRYPOINTS = {
+  api: [
+    "apps/api/src/server.ts",
+    "apps/api/src/scripts/file-derivative-worker.ts",
+    "apps/api/src/scripts/replay-tick.ts",
+  ],
+  collaboration: ["apps/collab/src/index.ts"],
+  "document-processing": ["apps/api/src/scripts/document-processing-worker.ts"],
+  "plane-worker": ["apps/api/src/lib/rate-limit/publisher-request-gate.ts"],
+} as const satisfies Record<ValkeyIdentity, readonly string[]>;
+
+const BUNDLED_IDENTITIES = [
+  "api",
+  "collaboration",
+  "document-processing",
+] as const satisfies readonly ValkeyIdentity[];
+
+// The registries themselves spell every entry; only their users count.
+const REGISTRY_MODULES = new Set([
+  "apps/api/src/bullmq-queue-hosts.ts",
+  "apps/api/src/bullmq-queue-identities.ts",
+  "packages/redis-config/src/channels.ts",
+  "packages/redis-config/src/keys.ts",
+]);
+
+/**
+ * Modules that open a queue whose name arrives at run time. Each named queue
+ * is reached through its producer or its worker host instead.
+ */
+const DYNAMIC_QUEUE_MODULES = {
+  "apps/api/src/lib/bullmq-queue.ts":
+    "The queue factories; every caller names its queue.",
+  "apps/api/src/lib/scheduler/bullmq.ts":
+    "Dispatches scheduled jobs onto the queues their schedules name.",
+} as const satisfies Record<string, string>;
+
+const FAMILY_BUILDERS = {
+  "case-law-publisher-pacing": "publisherGateKeys",
+  "collab-room-authority": "collabRoomAuthorityLeaseKey",
+} as const satisfies Record<
+  keyof typeof keyOwner.FIXED_LAYOUT_KEY_FAMILIES,
+  string
+>;
+
+type ChannelId = keyof typeof VALKEY_CHANNELS;
+type LibraryChannel = {
+  [Id in ChannelId]: (typeof VALKEY_CHANNELS)[Id]["layout"] extends "library"
+    ? Id
+    : never;
+}[ChannelId];
+
+const usesHocuspocusRedis = (code: string) =>
+  code.includes('from "@hocuspocus/extension-redis"') &&
+  /\bFOLIO_COLLAB_REDIS_SCOPE\b/u.test(code);
+
+// Channels a dependency builds from options a module passes it.
+const LIBRARY_CHANNEL_USERS = {
+  "collab-room": usesHocuspocusRedis,
+  "collab-reply": usesHocuspocusRedis,
+} as const satisfies Record<LibraryChannel, (code: string) => boolean>;
+
+const escape = (text: string) =>
+  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+// A string literal as the transpiler prints it, and as a pattern.
+const quoted = (text: string) => `"${text}"`;
+const quotedPattern = (text: string) => `"${escape(text)}"`;
+
+// Key owner exports spelling a scope, e.g. the collaboration prefix.
+const scopeConstants = (scope: string): string[] =>
+  Object.entries(keyOwner)
+    .filter(([, value]) => value === scope)
+    .map(([name]) => name);
+
+const queueFactoryCall = /\b(?:createLazyBullMqQueue|new Queue)\(/u;
+const keyBuilderCall = /\b(?:coordinationKey|unboundedCoordinationKey)\(/u;
+const workerHostCall = /\bcreateBullMqWorkerHost\(\s*"([^"]+)"/gu;
+
+type ModuleUse = { entries: Set<ValkeyRegistryEntry>; dynamicQueue: boolean };
+
+const transpilers = {
+  ts: new Bun.Transpiler({ loader: "ts" }),
+  tsx: new Bun.Transpiler({ loader: "tsx" }),
+};
+
+/**
+ * The registry entries a module uses: a key scope its key builder calls name,
+ * a fixed-layout family whose builder it calls, a channel it builds or hands
+ * a library, a queue it opens by name or a worker host it starts.
+ */
+const moduleUse = (file: string): ModuleUse => {
+  const entries = new Set<ValkeyRegistryEntry>();
+  if (REGISTRY_MODULES.has(file) || !/\.[cm]?tsx?$/u.test(file)) {
+    return { entries, dynamicQueue: false };
+  }
+  const source = readFileSync(path.join(ROOT, file), "utf-8");
+  const code = (
+    file.endsWith("x") ? transpilers.tsx : transpilers.ts
+  ).transformSync(source.replace(/^#![^\n]*/u, ""));
+  const buildsKeys = keyBuilderCall.test(code);
+  for (const scope of Object.keys(keyOwner.COORDINATION_SCOPES)) {
+    const named =
+      (buildsKeys && code.includes(quoted(scope))) ||
+      new RegExp(`\\bscope:\\s*${quotedPattern(scope)}`, "u").test(code) ||
+      scopeConstants(scope).some((name) =>
+        new RegExp(`\\b${name}\\b`, "u").test(code),
+      );
+    if (named) {
+      entries.add(`key-scope:${scope}`);
+    }
+  }
+  for (const [family, builder] of Object.entries(FAMILY_BUILDERS)) {
+    if (new RegExp(`\\b${builder}\\(`, "u").test(code)) {
+      entries.add(`key-family:${family}`);
+    }
+  }
+  for (const [id, entry] of Object.entries(VALKEY_CHANNELS)) {
+    const used =
+      entry.layout === "library"
+        ? Object.entries(LIBRARY_CHANNEL_USERS).some(
+            ([library, uses]) => library === id && uses(code),
+          )
+        : new RegExp(
+            `\\b(?:valkeyChannel|memberChannel)\\(\\s*${quotedPattern(id)}`,
+            "u",
+          ).test(code);
+    if (used) {
+      entries.add(`channel:${id}`);
+    }
+  }
+  let dynamicQueue = false;
+  if (queueFactoryCall.test(code)) {
+    const named = Object.keys(BULLMQ_QUEUE_HOSTS).filter((queue) =>
+      code.includes(quoted(queue)),
+    );
+    for (const queue of named) {
+      entries.add(`queue:${queue}`);
+    }
+    dynamicQueue = named.length === 0;
+  }
+  for (const [, host] of code.matchAll(workerHostCall)) {
+    for (const [queue, queueHost] of Object.entries(BULLMQ_QUEUE_HOSTS)) {
+      if (queueHost === host) {
+        entries.add(`queue:${queue}`);
+      }
+    }
+  }
+  return { entries, dynamicQueue };
+};
+
+const grants: readonly ValkeyAclGrant[] = [
+  ...keyOwner.keyAclGrants(),
+  ...channelAclGrants(),
+  ...bullMqQueueAclGrants(),
+];
+
+const grantedEntries = (identity: ValkeyIdentity) =>
+  [
+    ...new Set(
+      grants
+        .filter(({ identities }) => identities.includes(identity))
+        .map(({ entry }) => entry),
+    ),
+  ].toSorted(compareCodeUnit);
+
+const sortedSet = (values: Iterable<string>) =>
+  [...new Set(values)].toSorted(compareCodeUnit);
+
+const identities = Object.keys(VALKEY_IDENTITIES).filter(
+  (identity): identity is ValkeyIdentity =>
+    Object.hasOwn(IDENTITY_ENTRYPOINTS, identity),
+);
+
+const analysis = (() => {
+  const graph = buildImportGraph(
+    ROOT,
+    Object.values(IDENTITY_ENTRYPOINTS).flat(),
+  );
+  const uses = new Map<string, ModuleUse>();
+  const moduleUseOf = (file: string) => {
+    let use = uses.get(file);
+    if (use === undefined) {
+      use = moduleUse(file);
+      uses.set(file, use);
+    }
+    return use;
+  };
+  const reached = new Map<ValkeyIdentity, Map<ValkeyRegistryEntry, string>>();
+  const dynamicQueueModules = new Set<string>();
+  for (const identity of identities) {
+    const byEntry = new Map<ValkeyRegistryEntry, string>();
+    for (const start of IDENTITY_ENTRYPOINTS[identity]) {
+      for (const file of [...graph.closure(start)].toSorted(compareCodeUnit)) {
+        const use = moduleUseOf(file);
+        if (use.dynamicQueue) {
+          dynamicQueueModules.add(file);
+        }
+        for (const entry of use.entries) {
+          if (!byEntry.has(entry)) {
+            byEntry.set(entry, file);
+          }
+        }
+      }
+    }
+    reached.set(identity, byEntry);
+  }
+  return { failed: graph.failed, reached, dynamicQueueModules };
+})();
+
+test("each process's entrypoints are the ones its image builds", () => {
+  const dockerfile = readFileSync(
+    path.join(ROOT, "apps/api/Dockerfile"),
+    "utf-8",
+  );
+  for (const identity of BUNDLED_IDENTITIES) {
+    for (const entrypoint of IDENTITY_ENTRYPOINTS[identity]) {
+      expect({ entrypoint, built: dockerfile.includes(entrypoint) }).toEqual({
+        entrypoint,
+        built: true,
+      });
+    }
+  }
+  expect(sortedSet(analysis.failed)).toEqual([]);
+});
+
+test("modules that open a queue by a run-time name are the declared ones", () => {
+  expect(sortedSet(analysis.dynamicQueueModules)).toEqual(
+    sortedSet(Object.keys(DYNAMIC_QUEUE_MODULES)),
+  );
+});
+
+test.each(identities)(
+  "%s is granted exactly the registry entries its code uses",
+  (identity) => {
+    const reached =
+      analysis.reached.get(identity) ?? panic(`No closure for ${identity}`);
+    const granted = grantedEntries(identity);
+    const used = sortedSet(reached.keys());
+    expect({
+      identity,
+      usedButNotGranted: used
+        .filter((entry) => !granted.includes(entry))
+        .map((entry) => `${entry} (${reached.get(entry) ?? ""})`),
+      grantedButUnused: granted.filter((entry) => !reached.has(entry)),
+    }).toEqual({ identity, usedButNotGranted: [], grantedButUnused: [] });
+  },
+);

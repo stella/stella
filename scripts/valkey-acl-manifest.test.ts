@@ -5,6 +5,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import {
+  FIXED_LAYOUT_KEY_FAMILIES,
+  publisherGateKeys,
+} from "@stll/redis-config/keys";
 
 import {
   BULLMQ_QUEUE_HOSTS,
@@ -115,6 +119,24 @@ test("each identity's patterns are sorted, unique and plain globs", () => {
       for (const pattern of patterns) {
         expect(pattern).toMatch(/^[^\s?[\]\\]+$/u);
       }
+    }
+  }
+});
+
+test("the plane worker is granted the publisher gate's keys and nothing else", () => {
+  const plane = committed()["plane-worker"] ?? panic("no plane-worker entry");
+  expect(plane).toEqual({
+    keys: FIXED_LAYOUT_KEY_FAMILIES[
+      "case-law-publisher-pacing"
+    ].patterns.toSorted(compareCodeUnit),
+    channels: [],
+  });
+  for (const slot of ["ris-bka", "cz-ns", "a:b", "*"]) {
+    for (const key of Object.values(publisherGateKeys(slot))) {
+      expect({
+        key,
+        granted: plane.keys.some((pattern) => matchesValkeyGlob(pattern, key)),
+      }).toEqual({ key, granted: true });
     }
   }
 });
