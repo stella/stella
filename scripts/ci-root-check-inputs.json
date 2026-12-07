@@ -365,8 +365,12 @@
     ],
     "Valkey ACL manifest": [
       "packages/redis-config/**",
+      "packages/collation/**",
+      "packages/scripts/src/offline-check-startup.ts",
       "apps/api/src/bullmq-queue-hosts.ts",
       "apps/api/src/bullmq-queue-identities.ts",
+      "scripts/offline-check-startup.ts",
+      "scripts/offline-network-preload.ts",
       "scripts/valkey-acl-manifest.ts",
       "scripts/valkey-acl-manifest.test.ts",
       "bunfig.toml"
