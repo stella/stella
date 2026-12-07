@@ -2817,6 +2817,8 @@
   "common.organizationName": "Organization name",
   "common.organizations": "Organizations",
   "common.outOfDate": "Out of date",
+  "common.outlineCollapse": "Collapse {entry}",
+  "common.outlineExpand": "Expand {entry}",
   "common.page": "Page {page}",
   "common.paymentRetryNotice": "Payment issue. Update your payment method by {date} to keep access.",
   "common.permissionCount": "{count, plural, one {# permission} other {# permissions}}",
