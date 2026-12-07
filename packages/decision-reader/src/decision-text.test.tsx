@@ -285,7 +285,13 @@ test("publisher annotations retain accessible activation with a plaintext or abs
       expect(markup).toContain("Open saved publisher annotation");
       expect(markup).toContain(note);
       expect(markup).toContain('class="sr-only"');
-      expect(markup.match(/Open saved publisher annotation/gu)).toHaveLength(1);
+      // One control, named by the note's words and labelled once.
+      expect(
+        markup.match(/aria-label="Open saved publisher annotation: “[^"]+”"/gu),
+      ).toHaveLength(1);
+      expect(markup.match(/>Open saved publisher annotation</gu)).toHaveLength(
+        1,
+      );
       if (fulltext !== null && anchorId === "fulltext:0") {
         expect(markup).not.toContain("Judgment plaintext.");
         expect(markup.match(/data-anchor="fulltext:0"/gu)).toHaveLength(1);
@@ -1826,4 +1832,53 @@ test("an answer in the folded head matter keeps its control, found by expanding 
     )?.[0] ?? panic("Missing the answer's button in the folded panel");
   expect(button).not.toContain('tabindex="-1"');
   expect(placements.drawnAnswerIds.has(answer.id)).toBe(true);
+});
+
+test("an answer the text does not draw is named by its words without repeating them in the article", () => {
+  const quote = "rozhodnutí 1 As 1/2026";
+  const answer = {
+    id: "listed-answer",
+    blockAnchorId: "p-7",
+    quote,
+    startOffset: text.indexOf(quote),
+    endOffset: text.indexOf(quote) + quote.length,
+    kind: "highlight",
+    color: "sky",
+    style: "underline",
+    activationLabel: "Open listed answer",
+  } as const;
+  // Placed without the answer, so the text draws none and the hidden list
+  // is its only control.
+  const placements = prepareDecisionTextPlacements({
+    adapters: fakeReaderAdapters,
+    blocks: ast.blocks,
+    annotationAnchors: [],
+    citationAnchors: [],
+    provisionAnchors: [],
+    statuteCitationAnchors: [],
+    unresolvedCitationAnchors: [],
+  });
+  const markup = renderToStaticMarkup(
+    <DecisionReaderProvider adapters={fakeReaderAdapters}>
+      <DecisionText
+        annotationAnchors={[answer]}
+        decision={decision}
+        decisionId={decision.id}
+        isHydrated
+        onAnnotationActivate={() => undefined}
+        placements={placements}
+      />
+    </DecisionReaderProvider>,
+  );
+  expect(placements.drawnAnswerIds.has(answer.id)).toBe(false);
+  const article =
+    /<article[\s\S]*<\/article>/u.exec(markup)?.[0] ??
+    panic("Missing the decision article");
+  const button =
+    /<button[^>]*aria-label="Open listed answer: “rozhodnutí 1 As 1\/2026”"[^>]*>([\s\S]*?)<\/button>/u.exec(
+      article,
+    ) ?? panic("Missing the listed answer's named button");
+  expect(button[1]?.replaceAll(/<[^>]+>/gu, "")).toBe("Open listed answer");
+  const articleText = article.replaceAll(/<[^>]+>/gu, "");
+  expect(articleText.split(quote)).toHaveLength(2);
 });

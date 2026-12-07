@@ -47,6 +47,8 @@ export const useWebReaderMessages = (): ReaderMessages => {
       t("statutes.provisionPartTextUnavailable", { provisionLabel }),
     provisionEffectiveFrom: (date) =>
       t("statutes.provisionEffectiveFrom", { date }),
+    openWithQuote: (label, quote) =>
+      t("legalReader.annotations.openWithQuote", { label, quote }),
     formatValidityDate: (date) => formatValidityDate(date, format),
     provisionActText: ({ statuteTitle }) => statuteTitle,
     formatLabelList: (labels) =>

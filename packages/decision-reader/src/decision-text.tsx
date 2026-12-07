@@ -1611,19 +1611,27 @@ export const DecisionText = ({
                 .filter(
                   (annotation) => !placements.drawnAnswerIds.has(annotation.id),
                 )
-                .map((annotation) => (
-                  <Button
-                    key={annotation.id}
-                    onClick={() => onAnnotationActivate(annotation.id)}
-                  >
-                    {annotation.activationLabel ??
-                      (annotation.kind === "comment"
-                        ? messages["folio.comment"]
-                        : messages["legalReader.annotations.highlight"])}{" "}
-                    {/* Named by its own words, so marks of one kind differ. */}
-                    <q>{annotation.activationTitle ?? annotation.quote}</q>
-                  </Button>
-                ))}
+                .map((annotation) => {
+                  const label =
+                    annotation.activationLabel ??
+                    (annotation.kind === "comment"
+                      ? messages["folio.comment"]
+                      : messages["legalReader.annotations.highlight"]);
+                  // Named by its own words, so marks of one kind differ; the
+                  // words go in the name, never again as text in the article.
+                  return (
+                    <Button
+                      aria-label={messages.openWithQuote(
+                        label,
+                        annotation.activationTitle ?? annotation.quote,
+                      )}
+                      key={annotation.id}
+                      onClick={() => onAnnotationActivate(annotation.id)}
+                    >
+                      {label}
+                    </Button>
+                  );
+                })}
             </div>
           )}
           <DecisionReference
