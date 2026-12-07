@@ -313,6 +313,10 @@ const isPreparedDocumentAst = (
  * The docket is read against its jurisdiction's grammar here too, for the
  * same reason (`observedDocketOf`). The adapter's metadata keeps the docket
  * as the publisher wrote it.
+ *
+ * Whether the source can identify the decision is not asked here but where
+ * a decision is observed (`readObservedDecision`), which every path that
+ * keys a row goes through; the direct callers refresh a row already stored.
  */
 export const sanitizeResult = (
   result: RawIngestionResult,
