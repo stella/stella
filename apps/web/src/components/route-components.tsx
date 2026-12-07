@@ -242,7 +242,6 @@ export const DefaultErrorComponent = ({
             ? t("common.reconnecting")
             : t("common.connectionLostDescription")
         }
-        status="error"
         title={t("common.connectionLost")}
       />
     );
@@ -457,7 +456,6 @@ const UnauthorizedError = () => {
 
   return (
     <StatusMessage
-      status="error"
       title={t("errors.api.unauthorized")}
       actionButton={
         <Button
@@ -473,7 +471,6 @@ const UnauthorizedError = () => {
 };
 
 export type StatusMessageProps = {
-  status: "success" | "error";
   title: string;
   description?: string;
   actionButton?: React.ReactNode;
@@ -481,7 +478,6 @@ export type StatusMessageProps = {
 };
 
 export const StatusMessage = ({
-  status,
   title,
   description,
   actionButton,
@@ -493,12 +489,7 @@ export const StatusMessage = ({
       className,
     )}
   >
-    <StellaMark
-      className={cn(
-        "size-10",
-        status === "error" ? "text-muted-foreground" : "text-foreground-muted",
-      )}
-    />
+    <StellaMark className="text-muted-foreground size-10" />
     <div className="flex flex-col items-center gap-y-1.5">
       <h1 className="text-foreground text-lg font-medium">{title}</h1>
       {description && (
