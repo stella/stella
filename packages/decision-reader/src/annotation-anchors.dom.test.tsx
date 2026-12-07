@@ -58,7 +58,11 @@ const mount = async (view: ReactNode) => {
   const activations: string[] = [];
   await act(async () => {
     root.render(
-      <AnswerActivationProvider activate={(id) => activations.push(id)}>
+      <AnswerActivationProvider
+        activate={(id) => {
+          activations.push(id);
+        }}
+      >
         {view}
       </AnswerActivationProvider>,
     );

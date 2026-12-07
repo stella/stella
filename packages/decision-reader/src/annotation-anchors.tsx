@@ -159,7 +159,7 @@ const AnswerRun = ({
 }: {
   answers: readonly AnnotationAnchorSource[];
   children: ReactNode;
-}) => {
+}): ReactNode => {
   const anchor = useRef<HTMLSpanElement>(null);
   const placement = useContext(AnswerPlacementContext);
   const { activate, choice, press } = useAnswerPress(answers, anchor);
