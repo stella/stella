@@ -78,7 +78,7 @@ const WALK_COMPLETE = "walked";
 /** The floor before a deferred walk is tried again. */
 const RETRY_FLOOR_MS = 1000;
 
-export const CITATION_RULE_STATE_CONSTRAINT = {
+const CITATION_RULE_STATE_CONSTRAINT = {
   tableName: TABLE_NAME,
   ...CITATION_RULE_REQUIRES_RESOLVED,
 } as const satisfies OnlineCheckConstraint;
