@@ -496,4 +496,56 @@ describe("Dependabot dependency groups", () => {
       "update-types": ["version-update:semver-minor"],
     });
   });
+
+  // A Dockerfile outside the list never gets base image updates, and a
+  // directory without one fails every update run.
+  test("watches the directory of every tracked Dockerfile", async () => {
+    const dependabot: unknown = Bun.YAML.parse(
+      await Bun.file(
+        new URL("../.github/dependabot.yml", import.meta.url),
+      ).text(),
+    );
+    if (!isRecord(dependabot) || !Array.isArray(dependabot["updates"])) {
+      throw new TypeError("Dependabot config must contain an updates array");
+    }
+    const updates = dependabot["updates"].filter(isRecord);
+    const dockerUpdates = updates.filter(
+      (update) => update["package-ecosystem"] === "docker",
+    );
+    expect(dockerUpdates).toHaveLength(1);
+    const watched = readStringArray(
+      dockerUpdates[0]?.["directories"],
+      "docker directories",
+    );
+
+    const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
+      cwd: repositoryRoot,
+    });
+    expect(tracked.exitCode).toBe(0);
+    const files = tracked.stdout.toString().split("\0").filter(Boolean);
+    const dockerfileDirectories = [
+      ...new Set(
+        files
+          .filter((file) => {
+            const name = file.split("/").at(-1) ?? "";
+            return /dockerfile/iu.test(name) && !name.endsWith(".dockerignore");
+          })
+          .map((file) => `/${file.split("/").slice(0, -1).join("/")}`),
+      ),
+    ].toSorted();
+
+    expect(watched).toEqual(dockerfileDirectories);
+
+    const composeFiles = files.filter((file) =>
+      /(^|\/)(docker-)?compose[^/]*\.ya?ml$/u.test(file),
+    );
+    const composeDirectories = updates
+      .filter((update) => update["package-ecosystem"] === "docker-compose")
+      .map((update) => update["directory"]);
+    for (const file of composeFiles) {
+      expect(composeDirectories).toContain(
+        `/${file.split("/").slice(0, -1).join("/")}`,
+      );
+    }
+  });
 });
