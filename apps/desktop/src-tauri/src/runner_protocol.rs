@@ -216,8 +216,8 @@ wire_values!(RunOutcome {
   NeedsLogin => "needs_login",
 });
 
-/// Why a run's harness session cannot be resumed. `SessionNotSaved`: the
-/// harness could not save the session's latest turns.
+// Why a run's harness session cannot be resumed. `SessionNotSaved`: the
+// harness could not save the session's latest turns.
 wire_values!(SessionLossReason {
   SessionNotSaved => "session_not_saved",
 });
