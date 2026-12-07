@@ -47,7 +47,18 @@ export const drainStreamTail = async (
     joined.set(chunk, tail.byteLength);
     tail = joined.subarray(Math.max(0, joined.byteLength - maxBytes));
   }
-  return new TextDecoder().decode(tail).trim();
+  // The cut can land inside a character: skip its UTF-8 continuation bytes
+  // (0x80 to 0xbf) and start at the next one.
+  let start = 0;
+  const isContinuation = (byte: number | undefined) =>
+    byte !== undefined && byte >= 0x80 && byte < 0xc0;
+  while (start < tail.byteLength && isContinuation(tail[start])) {
+    start += 1;
+  }
+  const decoded = Result.try(() =>
+    new TextDecoder("utf-8", { fatal: true }).decode(tail.subarray(start)),
+  );
+  return decoded.isOk() ? decoded.value.trim() : "(stderr is not UTF-8)";
 };
 
 /**

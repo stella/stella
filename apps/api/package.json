@@ -6,7 +6,10 @@
   "imports": {
     "#quickjs-release-asyncify.wasm": "@jitl/quickjs-wasmfile-release-asyncify/wasm",
     "#text-shaper.wasm": "@stll/folio-core/text-shaping/wasm",
-    "#typst-ts-web-compiler.wasm": "@myriaddreamin/typst-ts-web-compiler/wasm"
+    "#typst-ts-web-compiler.wasm": {
+      "types": "./src/lib/billing/invoice-pdf/typst/compiler-wasm-file.d.ts",
+      "default": "@myriaddreamin/typst-ts-web-compiler/wasm"
+    }
   },
   "scripts": {
     "build": "bun run generate:capability-runtime && bun run build:visual-sandbox",

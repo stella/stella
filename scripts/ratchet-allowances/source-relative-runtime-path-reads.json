@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 5,
+  "reason": "The new no-source-relative-runtime-path rule fails closed over every module the API image bundles; five modules read their own location on purpose and say why: the migrator (its directory layout is mirrored in the image), the legal-atlas runner (its sibling bundle ships beside it), a dev-only route, a dev-only log, and a script that a release build replaces with stamps."
+}

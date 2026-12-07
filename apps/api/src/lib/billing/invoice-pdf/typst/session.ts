@@ -74,8 +74,9 @@ type TypstRenderRejection =
  */
 export type TypstRendererExit = {
   stage: "start" | "render";
-  exitCode: number | null;
-  signalCode: string | null;
+  exitCode: Subprocess["exitCode"];
+  /** As Bun reports it; the log token spells it as `SubprocessError` does. */
+  signalCode: Subprocess["signalCode"];
 };
 
 /** A bounded token for logs: `start_exit_1`, `render_SIGSEGV`, `start_timeout`. */
@@ -85,7 +86,7 @@ export const typstRendererExitCode = ({
   signalCode,
 }: TypstRendererExit) => {
   if (signalCode !== null) {
-    return `${stage}_${signalCode}`;
+    return `${stage}_${String(signalCode)}`;
   }
   return exitCode === null
     ? `${stage}_timeout`

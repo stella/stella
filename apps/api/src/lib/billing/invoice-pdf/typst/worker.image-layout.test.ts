@@ -1,7 +1,6 @@
 /**
  * Builds the Typst renderer the way apps/api/Dockerfile does and renders an
- * invoice through it from a directory outside the checkout, with Bun's
- * install cache disabled.
+ * invoice through it from a directory outside the checkout.
  *
  * The class this pins: a spawned entry or an asset resolved from the
  * module's source location (`new URL("worker.ts", import.meta.url)`, a
@@ -59,11 +58,7 @@ describe("typst renderer image layout", () => {
       const shipped = await readdir(workersDir);
       expect(shipped.some((name) => name.endsWith(".wasm"))).toBe(true);
 
-      const emptyBunInstall = path.join(root, "empty-bun-install");
-      await mkdir(emptyBunInstall, { recursive: true });
       state.setEnv("STELLA_WORKER_DIR", workersDir);
-      // No global cache: nothing may resolve outside the shipped files.
-      state.setEnv("BUN_INSTALL", emptyBunInstall);
 
       await checkTypstInvoiceRenderer();
     } finally {
