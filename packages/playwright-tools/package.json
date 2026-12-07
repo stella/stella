@@ -23,7 +23,7 @@
     "report": "PLAYWRIGHT_HTML_OUTPUT_DIR=../../apps/web/playwright-report bun --bun playwright merge-reports --reporter html ../../apps/web/all-blob-reports"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:"
   }
