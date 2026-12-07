@@ -234,9 +234,17 @@ const isStandaloneRunnerPath = (runner: string): boolean =>
   !runner.startsWith("../") &&
   /^(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.[cm]?[jt]sx?$/u.test(runner);
 
-const readCiGateTestRunners = async (): Promise<CiGateTestRunner[]> => {
+/**
+ * A declared runner also names the service connection variables its suites
+ * read (`requiredEnv`); the runner refuses to start without them.
+ */
+type DeclaredCiGateTestRunner = CiGateTestRunner & {
+  requiredEnv: readonly string[];
+};
+
+const readCiGateTestRunners = async (): Promise<DeclaredCiGateTestRunner[]> => {
   const glob = new Bun.Glob(PACKAGE_JSON_GLOB);
-  const runners: CiGateTestRunner[] = [];
+  const runners: DeclaredCiGateTestRunner[] = [];
   for await (const relativePath of glob.scan({ cwd: REPO_ROOT })) {
     const packageJson: unknown = JSON.parse(
       await Bun.file(path.resolve(REPO_ROOT, relativePath)).text(),
@@ -279,10 +287,23 @@ const readCiGateTestRunners = async (): Promise<CiGateTestRunner[]> => {
           `${relativePath}#scripts.${script} must invoke its declared runner`,
         );
       }
+      const requiredEnv = declaration["requiredEnv"];
+      if (
+        !Array.isArray(requiredEnv) ||
+        !requiredEnv.every(
+          (name): name is string =>
+            typeof name === "string" && /^[A-Z][A-Z0-9_]*$/u.test(name),
+        )
+      ) {
+        throw new TypeError(
+          `${relativePath}#ciGateTestRunners.${script}.requiredEnv must list environment variable names`,
+        );
+      }
       runners.push({
         gate: requireString(declaration, "gate", relativePath),
         gateValue: requireString(declaration, "gateValue", relativePath),
         packageRoot,
+        requiredEnv,
         runner,
         script,
         testFileGlob: requireString(declaration, "testFileGlob", relativePath),
@@ -311,12 +332,15 @@ const readWorkflows = async (): Promise<Workflow[]> => {
 type WorkflowStep = {
   allowsFailure: boolean;
   env: unknown;
+  /** Workflow- and job-level `env` the step inherits. */
+  inheritedEnvironments: readonly unknown[];
   isUnconditional: boolean;
   run: string;
   workingDirectory: string;
 };
 
 type Workflow = {
+  path: string;
   text: string;
   environments: unknown[];
   steps: WorkflowStep[];
@@ -342,7 +366,7 @@ const compileWorkflow = ({
   const steps: WorkflowStep[] = [];
   const jobs = parsed["jobs"];
   if (!isRecord(jobs)) {
-    return { text, environments, steps };
+    return { path: workflowPath, text, environments, steps };
   }
 
   for (const job of Object.values(jobs)) {
@@ -350,6 +374,7 @@ const compileWorkflow = ({
       continue;
     }
     environments.push(job["env"]);
+    const inheritedEnvironments = [parsed["env"], job["env"]];
     const jobContinueOnError = job["continue-on-error"];
     const jobAllowsFailure =
       jobContinueOnError !== undefined && jobContinueOnError !== false;
@@ -378,6 +403,7 @@ const compileWorkflow = ({
       const stepContinueOnError = step["continue-on-error"];
       steps.push({
         env,
+        inheritedEnvironments,
         allowsFailure:
           jobAllowsFailure ||
           (stepContinueOnError !== undefined && stepContinueOnError !== false),
@@ -389,7 +415,7 @@ const compileWorkflow = ({
       });
     }
   }
-  return { text, environments, steps };
+  return { path: workflowPath, text, environments, steps };
 };
 
 const environmentSetsGate = (
@@ -424,6 +450,65 @@ const workflowRunsPackageScript = (
           environmentSetsGate(env, runner))),
   );
 };
+
+const commandInvokes = (run: string, command: string): boolean =>
+  run
+    .split("\n")
+    .map((line) => line.trim())
+    .some((line) => line === command || line.startsWith(`${command} `));
+
+const environmentDefines = (environment: unknown, name: string): boolean => {
+  if (!isRecord(environment)) {
+    return false;
+  }
+  const value = environment[name];
+  return (
+    (typeof value === "string" && value.trim().length > 0) ||
+    typeof value === "number"
+  );
+};
+
+/**
+ * Every step that runs a declared runner sets the service connection
+ * variables its suites read, in its own, its job's or its workflow's `env`.
+ * Without this, a job can run the suites with no service behind them: the
+ * test environment's localhost default hides the missing variable and each
+ * suite waits for its deadline instead of failing.
+ */
+type RunnerEnvironmentDeclaration = Pick<
+  DeclaredCiGateTestRunner,
+  "packageRoot" | "requiredEnv" | "runner" | "script"
+>;
+
+const stepsRunningRunner = (
+  workflow: Workflow,
+  runner: RunnerEnvironmentDeclaration,
+): WorkflowStep[] =>
+  workflow.steps.filter(
+    ({ run, workingDirectory }) =>
+      workingDirectory === runner.packageRoot &&
+      (commandInvokes(run, `bun run ${runner.script}`) ||
+        commandInvokes(run, `bun ${runner.runner}`)),
+  );
+
+const missingRunnerEnvironment = (
+  workflow: Workflow,
+  runner: RunnerEnvironmentDeclaration,
+): string[] =>
+  stepsRunningRunner(workflow, runner).flatMap(
+    ({ env, inheritedEnvironments, run }) =>
+      runner.requiredEnv
+        .filter(
+          (name) =>
+            ![env, ...inheritedEnvironments].some((environment) =>
+              environmentDefines(environment, name),
+            ),
+        )
+        .map(
+          (name) =>
+            `${workflow.path}: \`${run.trim().split("\n")[0]}\` needs ${name}`,
+        ),
+  );
 
 type RunnerCoversOptions = {
   declaration: GateDeclaration;
@@ -1115,6 +1200,97 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
 
     expect(workflowRunsPackageScript(separateSteps, runner)).toBe(false);
     expect(workflowRunsPackageScript(sameUnnamedStep, runner)).toBe(true);
+  });
+
+  test.each([
+    {
+      jobEnv: "",
+      stepEnv: "",
+      run: "bun run test:postgres --workers=4",
+      missing: ["REDIS_URL"],
+    },
+    {
+      jobEnv: "\n      REDIS_URL: redis://127.0.0.1:6379",
+      stepEnv: "",
+      run: "bun run test:postgres",
+      missing: [],
+    },
+    {
+      jobEnv: "",
+      stepEnv: "\n          REDIS_URL: redis://127.0.0.1:6379",
+      run: "bun run test:postgres --workers=4",
+      missing: [],
+    },
+    {
+      jobEnv: "",
+      stepEnv: '\n          REDIS_URL: ""',
+      run: "bun run test:postgres",
+      missing: ["REDIS_URL"],
+    },
+    {
+      jobEnv: "",
+      stepEnv: "",
+      run: "bun scripts/run-postgres-tests.ts",
+      missing: ["REDIS_URL"],
+    },
+    {
+      jobEnv: "",
+      stepEnv: "",
+      run: "bun run test:postgres-extra",
+      missing: [],
+    },
+  ])(
+    "a step running a declared runner sets its service environment: %o",
+    ({ jobEnv, stepEnv, run, missing }) => {
+      const workflow = compileWorkflow({
+        path: ".github/workflows/nightly.yml",
+        text: `env:
+  DATABASE_URL: postgres://127.0.0.1:5432/stella
+jobs:
+  postgres-suites:
+    runs-on: ubuntu-latest
+    env:${jobEnv || " {}"}
+    steps:
+      - working-directory: apps/api
+        env:${stepEnv || " {}"}
+        run: ${run}`,
+      });
+      expect(
+        missingRunnerEnvironment(workflow, {
+          packageRoot: "apps/api",
+          requiredEnv: ["DATABASE_URL", "REDIS_URL"],
+          runner: "scripts/run-postgres-tests.ts",
+          script: "test:postgres",
+        }),
+      ).toEqual(
+        missing.map(
+          (name) => `.github/workflows/nightly.yml: \`${run}\` needs ${name}`,
+        ),
+      );
+    },
+  );
+
+  test("every workflow step running a declared runner sets its service environment", async () => {
+    const [workflows, runners] = await Promise.all([
+      readWorkflows(),
+      readCiGateTestRunners(),
+    ]);
+    // Sanity: each declared runner is still recognized where CI runs it, so
+    // an empty result below means covered, not undetected.
+    const unrecognized = runners
+      .filter(
+        (runner) =>
+          !workflows.some(
+            (workflow) => stepsRunningRunner(workflow, runner).length > 0,
+          ),
+      )
+      .map(({ script }) => script);
+    expect(unrecognized).toEqual([]);
+
+    const missing = workflows.flatMap((workflow) =>
+      runners.flatMap((runner) => missingRunnerEnvironment(workflow, runner)),
+    );
+    expect(missing.toSorted()).toEqual([]);
   });
 
   // The repository-wide source scan needs headroom for filesystem contention.
