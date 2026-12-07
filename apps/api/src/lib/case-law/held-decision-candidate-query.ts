@@ -183,7 +183,13 @@ export const readHeldDecisionCandidates = async (
             expectedSpellings: heldDocketStrings([
               ...new Set([
                 path.caseNumber,
-                ...decisionDocketFamilySpellings(path.caseNumber, country),
+                ...decisionDocketFamilySpellings(
+                  path.caseNumber,
+                  country,
+                  // A held decision is the case its docket names, never
+                  // another court's case of the number.
+                  "same_case",
+                ),
               ]),
             ]),
           }),
