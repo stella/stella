@@ -2738,7 +2738,7 @@ const handleLinkMatterContactTool: TypedMcpToolHandler<
   }
   return toolDataResult(
     projectionPayload(LINK_MATTER_CONTACT_LINK_PROJECTION, {
-      workspaceContactId: created.value.id,
+      matterContactId: created.value.id,
     }),
   );
 };

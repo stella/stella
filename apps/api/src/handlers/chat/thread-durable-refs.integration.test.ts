@@ -81,7 +81,7 @@ for (const matter of matters) {
 return found;`;
 /** Reads the document the listing showed as `ent_1`, in a new script. */
 const READ_FIRST_DOCUMENT_SCRIPT = `const document = await external_read_document({ document_id: "ent_1" });
-return { id: document.entityId, name: document.name };`;
+return { id: document.documentId, name: document.name };`;
 
 const codeCall = (toolCallId: string, typescriptCode: string) => ({
   arguments: JSON.stringify({ typescriptCode }),

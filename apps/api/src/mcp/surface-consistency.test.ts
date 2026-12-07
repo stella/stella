@@ -26,14 +26,17 @@ import {
   MCP_ALIAS_ARRAY_ITEMS,
   MCP_DEPRECATED_ALIASES,
   MCP_DEPRECATED_SINGLE_READS,
-  MCP_LIST_DETAIL_INPUT,
-  MCP_LIST_IDS_INPUT,
   type McpDeprecatedAlias,
   resolveDeprecatedInputAliases,
 } from "@stll/api-contract/mcp-deprecated-aliases";
+import {
+  MCP_LIST_DETAIL_INPUT,
+  MCP_LIST_IDS_INPUT,
+} from "@stll/api-contract/mcp-list-selection";
 
 import {
   CHECK_COUNTERPARTY_PROJECTION,
+  LIST_MATTERS_PROJECTION,
   LIST_TEMPLATES_PROJECTION,
   READ_CASE_LAW_DECISION_PROJECTION,
 } from "@/api/lib/chat/projections";
@@ -314,6 +317,7 @@ const MODEL_VISIBLE_TOKEN_TARGET = 25_000;
 const PAYLOAD_SCHEMAS_THE_WIRE_LEAVES_OPEN: Readonly<Record<string, unknown>> =
   {
     check_counterparty: CHECK_COUNTERPARTY_PROJECTION,
+    list_matters: LIST_MATTERS_PROJECTION,
     list_templates: LIST_TEMPLATES_PROJECTION,
     read_case_law_decision: READ_CASE_LAW_DECISION_PROJECTION,
   };
@@ -345,6 +349,26 @@ const payloadEntriesAt = (
   return isRecord(entries) ? payloadEntriesAt(entries[segment], rest) : [];
 };
 
+/**
+ * Where a row's object lies in the payload: an earlier one-record answer's
+ * root key copied from a detail field is read at that field.
+ */
+const payloadPathOf = (alias: McpDeprecatedAlias): readonly string[] => {
+  const [root, ...rest] = alias.within;
+  const single = MCP_DEPRECATED_SINGLE_READS.find(
+    (row) => row.tool === alias.tool,
+  );
+  if (single === undefined) {
+    return alias.within;
+  }
+  for (const source of single.legacy) {
+    if (source.from === "detail-field" && source.key === root) {
+      return [single.items, "[]", "detail", source.field, ...rest];
+    }
+  }
+  return alias.within;
+};
+
 describe("MCP deprecated aliases", () => {
   test("every alias is listed beside the name that replaced it", () => {
     const listed = {
@@ -368,7 +392,7 @@ describe("MCP deprecated aliases", () => {
           : undefined;
       const reachesReplacement =
         payloadSchema !== undefined &&
-        payloadEntriesAt(payloadSchema, alias.within).some(
+        payloadEntriesAt(payloadSchema, payloadPathOf(alias)).some(
           (entries) => alias.new in entries,
         );
       return reachesReplacement

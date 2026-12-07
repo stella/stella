@@ -174,11 +174,10 @@ const LIST_MATTERS_DETAIL_PROJECTION = v.strictObject({
     taskCount: v.number(),
     recentEntities: v.array(
       v.strictObject({
-        // The overview handler's item field is `entityId`, not `id`
-        // (`readOverviewHandler` returns `{ entityId: e.id, ... }`). Every
+        // The overview handler's `entityId`, named as inputs take it. Every
         // recent entity belongs to the one matter a full read serves, so
         // its workspace is that record's `id`.
-        entityId: chatEntityRef({ from: "outputPath", path: "matters.0.id" }),
+        documentId: chatEntityRef({ from: "outputPath", path: "matters.0.id" }),
         // The entity's own name (often a file name): content, not a handle.
         name: contentText(),
         kind: v.string(),
@@ -209,7 +208,7 @@ const LIST_MATTERS_DETAIL_PROJECTION = v.strictObject({
       // The matter-contact link id, so link_matter_contact can unlink a
       // precise role even when the contact holds several: a handle, no chat
       // ref kind.
-      workspaceContactId: passthroughId(),
+      matterContactId: passthroughId(),
       contactId: chatRef("contact"),
       displayName: v.string(),
       role: v.string(),
@@ -305,7 +304,7 @@ export const LIST_CONTACTS_PROJECTION = v.strictObject({
  * search_across_matters. Source of truth: `handleSearchAcrossMattersTool`
  * (`stella-tools.ts`) mapping the search provider's hits. Hits span multiple
  * matters, so each entity recovers its workspace from the sibling
- * `workspaceId` field.
+ * `matterId` field.
  */
 export const SEARCH_ACROSS_MATTERS_PROJECTION = v.strictObject({
   totalCount: v.number(),
@@ -313,8 +312,8 @@ export const SEARCH_ACROSS_MATTERS_PROJECTION = v.strictObject({
   nextCursor: v.nullable(v.string()),
   hits: v.array(
     v.strictObject({
-      entityId: chatEntityRef({ from: "sibling", key: "workspaceId" }),
-      workspaceId: chatRef("matter"),
+      documentId: chatEntityRef({ from: "sibling", key: "matterId" }),
+      matterId: chatRef("matter"),
       workspaceName: v.string(),
       // The index title: the entity name, else its file name or the start
       // of its text, so it is document content like the headline.
@@ -336,7 +335,7 @@ export const READ_CONTENT_ACROSS_MATTERS_PROJECTION = v.strictObject({
     v.array(
       v.strictObject({
         position: v.number(),
-        entityId: chatEntityRef({ from: "outputPath", path: "workspaceId" }),
+        documentId: chatEntityRef({ from: "outputPath", path: "matterId" }),
       }),
     ),
   ),
@@ -344,13 +343,13 @@ export const READ_CONTENT_ACROSS_MATTERS_PROJECTION = v.strictObject({
   // The output entity is the request's own `document_id` input, so hydration
   // reuses the dehydrated ref; the sibling source (the hand entry's
   // declaration, kept verbatim) only backs a non-echo payload.
-  entityId: chatEntityRef({ from: "sibling", key: "workspaceId" }),
+  documentId: chatEntityRef({ from: "sibling", key: "matterId" }),
   kind: v.picklist(ENTITY_KINDS),
   name: contentText(),
   text: contentText(),
   truncated: v.boolean(),
   nextCursor: v.nullable(v.string()),
-  workspaceId: chatRef("matter"),
+  matterId: chatRef("matter"),
 });
 
 /**
@@ -661,7 +660,7 @@ const documentSearchIndexStateProjection = v.variant("status", [
  * plus the version-history page when `include_versions` was requested.
  */
 export const READ_DOCUMENT_DEFAULT_PROJECTION = v.strictObject({
-  entityId: readDocumentEntityId(),
+  documentId: readDocumentEntityId(),
   kind: v.string(),
   name: contentText(),
   fields: v.array(documentFieldProjection),
@@ -674,7 +673,7 @@ export const READ_DOCUMENT_DEFAULT_PROJECTION = v.strictObject({
 
 /** read_document, `version_id` branch: one version's metadata + fields. */
 export const READ_DOCUMENT_VERSION_PROJECTION = v.strictObject({
-  entityId: readDocumentEntityId(),
+  documentId: readDocumentEntityId(),
   name: contentText(),
   version: v.strictObject({
     id: passthroughId(),
@@ -692,7 +691,7 @@ export const READ_DOCUMENT_VERSION_PROJECTION = v.strictObject({
  * between two versions.
  */
 export const READ_DOCUMENT_DIFF_PROJECTION = v.strictObject({
-  entityId: readDocumentEntityId(),
+  documentId: readDocumentEntityId(),
   name: contentText(),
   diff: v.strictObject({
     // Entity-version handles, no chat ref kind.
@@ -3182,11 +3181,11 @@ export const SAVE_TASK_PROJECTION = v.strictObject({
 });
 
 /**
- * link_matter_contact: link returns `{ workspaceContactId }` (a join-row
+ * link_matter_contact: link returns `{ matterContactId }` (a join-row
  * handle, not a tenant ref); unlink returns `{ unlinked: true }`.
  */
 export const LINK_MATTER_CONTACT_LINK_PROJECTION = v.strictObject({
-  workspaceContactId: passthroughId(),
+  matterContactId: passthroughId(),
 });
 
 export const LINK_MATTER_CONTACT_UNLINK_PROJECTION = v.strictObject({
@@ -3405,11 +3404,11 @@ const reformatDetailsEntries = {
 };
 
 export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
-  entityId: chatEntityRef({
+  documentId: chatEntityRef({
     from: "inputEntityWorkspace",
     param: "document_id",
   }),
-  entityVersionId: passthroughId(),
+  versionId: passthroughId(),
   ...reformatDetailsEntries,
 });
 

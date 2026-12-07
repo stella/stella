@@ -358,8 +358,8 @@ const MATTER_FIXTURES: MatterFixtures = {
       totalCount: hits.length,
       nextCursor: null,
       hits: hits.map((doc) => ({
-        entityId: doc.id,
-        workspaceId: doc.matterId,
+        documentId: doc.id,
+        matterId: doc.matterId,
         workspaceName: matterOf(doc.matterId)?.name ?? "",
         name: doc.name,
         kind: "document",
@@ -379,13 +379,13 @@ const MATTER_FIXTURES: MatterFixtures = {
     }
     return success({
       charCount: doc.text.length,
-      entityId: doc.id,
+      documentId: doc.id,
       kind: "document",
       name: doc.name,
       text: doc.text,
       truncated: false,
       nextCursor: null,
-      workspaceId: doc.matterId,
+      matterId: doc.matterId,
     });
   },
 };

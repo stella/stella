@@ -58,7 +58,7 @@ const base64url = (value: object): string =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
 
 const makeJwt = (claims: Record<string, unknown>): string =>
-  `${base64url({ alg: "none", typ: "JWT" })}.${base64url(claims)}.sig`;
+  `${base64url({ alg: "EdDSA", typ: "JWT" })}.${base64url(claims)}.sig`;
 
 const jwtWithOrg = (orgId: string | undefined): string =>
   makeJwt({

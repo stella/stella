@@ -136,6 +136,11 @@
       "fullRangeSeconds": 49,
       "peakRssMiB": 5887
     },
+    "Crypto algorithm census": {
+      "minutes": 30,
+      "samples": 0,
+      "peakRssMiB": 4096
+    },
     "Custom lint rule coverage": {
       "minutes": 17,
       "samples": 10,
