@@ -12,6 +12,7 @@ import type { OnlineIndexConfig } from "../env-online-index";
 import { getPgErrorCode, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import { withGatedTestClients } from "../tests/gated-test-database";
+import { countHeldLockWaiters } from "../tests/helpers/held-lock-waiters";
 import { runGatedTableWork, setRowLevelSecurity } from "./online-ddl";
 import {
   createOnlineIndexGate,
@@ -1212,16 +1213,18 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
       const queued = fixture.owner
         .unsafe(`LOCK TABLE public.${fixture.table} IN ACCESS EXCLUSIVE MODE`)
         .execute();
+      // Read on the blocker, whose row update holds the table's lock.
       const queuedRequests = async () =>
-        await fixture.observer<
-          { pid: number }[]
-        >`SELECT pid FROM pg_locks WHERE locktype = 'relation' AND relation = ${`public.${fixture.table}`}::regclass AND NOT granted`;
+        await countHeldLockWaiters(
+          async (text) => await fixture.blocker.unsafe<unknown[]>(text),
+          { locktypes: ["relation"] },
+        );
       await waitForExternalState({
         description: "a lock request queues on the table",
         intervalMs: 5,
-        read: async () => (await queuedRequests()).length > 0,
+        read: async () => (await queuedRequests()) > 0,
       });
-      expect(await queuedRequests()).toHaveLength(1);
+      expect(await queuedRequests()).toBe(1);
       const gate = createOnlineIndexGate({
         connection: fixture.connection,
         observer: fixture.observation,

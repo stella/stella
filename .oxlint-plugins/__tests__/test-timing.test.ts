@@ -522,6 +522,63 @@ describe("no-file-existence-wait", () => {
   });
 });
 
+describe("no-unpinned-lock-wait", () => {
+  const lintLockWait = lintWith("no-unpinned-lock-wait");
+  const declarations = [
+    "declare const locker: { unsafe: (text: string) => Promise<unknown> };",
+    "declare const sql: (text: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;",
+    "declare const pid: number;",
+  ];
+
+  test("reports a read of every session's ungranted locks", async () => {
+    expect(
+      await lintLockWait(
+        [
+          ...declarations,
+          // The advisory wait read before `countHeldLockWaiters`.
+          `await locker.unsafe("SELECT count(*) > 0 AS waiting FROM pg_locks WHERE locktype = 'advisory' AND NOT granted");`,
+          "await sql`SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple') LIMIT 1`;",
+          "await sql`SELECT 1 FROM pg_catalog.pg_locks",
+          `  WHERE locktype = 'advisory' AND classid = \${pid} AND NOT granted`,
+          "`;",
+          `await locker.unsafe("select 1 from pg_locks l where not l.granted");`,
+          `await locker.unsafe("SELECT 1 FROM pg_locks WHERE locktype = " + String(pid) + " AND granted IS FALSE");`,
+          `await locker.unsafe("SELECT 1 FROM pg_locks WHERE NOT (granted)");`,
+          `await locker.unsafe('SELECT 1 FROM pg_locks l WHERE l."granted" = false');`,
+        ].join("\n"),
+      ),
+    ).toEqual([4, 5, 6, 9, 10, 11, 12]);
+  });
+
+  test("accepts a read that names the waiting session or the holder", async () => {
+    expect(
+      await lintLockWait(
+        [
+          ...declarations,
+          `await sql\`SELECT 1 FROM pg_locks WHERE pid = \${pid} AND NOT granted\`;`,
+          `await locker.unsafe("SELECT 1 FROM pg_locks l WHERE l.pid IN ($1, $2) AND NOT l.granted");`,
+          `await sql\`SELECT count(*) FROM pg_locks l WHERE NOT l.granted AND \${pid} = ANY (pg_blocking_pids(l.pid))\`;`,
+          `await locker.unsafe("SELECT count(*) FROM pg_locks l WHERE NOT l.granted AND pg_backend_pid() = ANY (pg_catalog.pg_blocking_pids(l.pid))");`,
+          // Held locks, and prose that is not a lock read.
+          `await locker.unsafe("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted");`,
+          `const prose = "the scope was not granted";`,
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("does not count a holder named only through a blocked-anywhere test", async () => {
+    expect(
+      await lintLockWait(
+        [
+          ...declarations,
+          `await locker.unsafe("SELECT 1 FROM pg_locks l WHERE NOT l.granted AND cardinality(pg_blocking_pids(l.pid)) > 0");`,
+        ].join("\n"),
+      ),
+    ).toEqual([4]);
+  });
+});
+
 describe("tagged reasons", () => {
   test("a tagged reason needs the tag and a word", () => {
     const reason = taggedComment(["real-time"]);

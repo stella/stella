@@ -855,6 +855,7 @@ const fixtureRuleOverrides = [
     "test-timing/no-literal-wait-timeout",
     "test-timing/no-unreasoned-timeout",
     "test-timing/no-file-existence-wait",
+    "test-timing/no-unpinned-lock-wait",
   ]),
   fixtureRuleOverride("no-untyped-updates.fixture.ts", [
     "no-untyped-updates/no-untyped-updates",
@@ -2985,6 +2986,19 @@ const config = defineConfig({
         "test-timing/no-real-time-wait": "error",
         "test-timing/no-polling-loop": "error",
         "test-timing/no-file-existence-wait": "error",
+      },
+    },
+    {
+      // A lock wait a test observes names its session: the Postgres suites
+      // share one server, and `pg_locks` lists every session on it.
+      files: [
+        "**/*.{test,spec}.{ts,tsx,mts,cts,js,mjs}",
+        "apps/api/src/tests/**/*.ts",
+      ],
+      // The rule's own tests hold the rejected SQL as input text.
+      excludeFiles: [".oxlint-plugins/__tests__/**"],
+      rules: {
+        "test-timing/no-unpinned-lock-wait": "error",
       },
     },
     {
