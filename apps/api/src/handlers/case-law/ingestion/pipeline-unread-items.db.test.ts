@@ -4284,6 +4284,7 @@ describe("a listed item whose read stays unavailable", () => {
       const plan = await scopedDb(async (tx) => {
         await tx.execute(sql`SET LOCAL enable_seqscan = off`);
         await tx.execute(sql`SET LOCAL enable_sort = off`);
+        await tx.execute(sql`SET LOCAL enable_incremental_sort = off`);
         return await tx.execute(
           sql`EXPLAIN (COSTS OFF) ${selectDocumentCanary(tx, { sourceId, state })}`,
         );

@@ -179,6 +179,7 @@ if (!databaseUrl || !enabled) {
         // Prove the index can supply the filter and order independently of table statistics.
         await tx.execute(sql`SET LOCAL enable_seqscan = off`);
         await tx.execute(sql`SET LOCAL enable_sort = off`);
+        await tx.execute(sql`SET LOCAL enable_incremental_sort = off`);
         for (const skippedCanaries of [
           [],
           [{ id: lastId, reason: "removed" as const }],
