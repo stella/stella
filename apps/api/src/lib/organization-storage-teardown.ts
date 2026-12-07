@@ -42,7 +42,10 @@ import {
   preserveBufferObjectCleanupIntents,
   releaseObjectCleanupIntentsForLifecycle,
 } from "@/api/lib/buffer-intent-reconciliation";
-import { lockOrganizationObjectIntentsForLifecycle } from "@/api/lib/db/aggregate-lock";
+import {
+  lockMatterAccessWorkspaceRows,
+  lockOrganizationObjectIntentsForLifecycle,
+} from "@/api/lib/db/aggregate-lock";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
 import {
@@ -999,6 +1002,17 @@ export const recordOrganizationStorageTeardown = async ({
   // already out. Without this an upload could publish after its keys were
   // read and survive the cascade with no row naming it.
   const workspaceIds = workspaceRows.map(({ id }) => id);
+  // FOR UPDATE, not the plain UPDATE below alone: a writer holds the matter
+  // row FOR KEY SHARE (its status read, or the foreign-key check of a row it
+  // inserts), which a plain UPDATE does not wait for. Only FOR UPDATE waits
+  // every such writer out, so none that saw the matter active publishes after
+  // the seal. The organization row lock already keeps new matters out.
+  await lockMatterAccessWorkspaceRows({
+    tx,
+    organizationId,
+    workspaceIds,
+    mode: "update",
+  });
   if (workspaceIds.length > 0) {
     // audit: skip — internal seal wrapping the organization deletion the
     // endpoint already answers for.
