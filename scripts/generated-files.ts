@@ -1742,7 +1742,7 @@ const GENERATOR_DECLARATIONS = [
     outputKind: "derived",
     outputs: [
       "packages/cli/capabilities/**",
-      "packages/cli/.cache/capability-catalog-input-hash",
+      ...CI_GENERATED_OUTPUTS.capabilityCatalog,
     ],
     inputs: [
       "apps/api/src/**",

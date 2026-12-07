@@ -5,10 +5,10 @@
 // a checkout keeps whatever an earlier export left there. CLI registry codegen
 // projects them into committed files (the tool reference, the agent skill);
 // shards exported before a merge or an edit would rewrite those files from the
-// old source. `--stamp`, run right after the export, records a hash of the
-// export's tracked inputs; without it, the script refuses unless the inputs
-// still hash to the stamp. The input set is the capability-catalog generator's
-// own inputs minus every generator's outputs, which later generators rewrite
+// old source. `--stamp`, run right after every export into the repository's
+// shard directory, records a hash of the export's tracked inputs; without it,
+// the script refuses unless the inputs still hash to the stamp. The input set
+// is the capability-catalog generator's own inputs minus every generator's outputs, which later generators rewrite
 // without changing what the export reads; the bytes hashed are the working
 // tree's, so an edit, a merge or a deleted handler all change the hash.
 
@@ -18,6 +18,7 @@ import path from "node:path";
 
 import { createSha256 } from "@stll/sha256/bun";
 
+import { CI_GENERATED_OUTPUTS } from "../packages/scripts/src/generated-files";
 import {
   generatedInputGit,
   generatedInputTreeHash,
@@ -30,8 +31,7 @@ import {
 } from "./generated-files";
 
 const CATALOG_GENERATOR_ID = "capability-catalog";
-export const CATALOG_INPUT_STAMP =
-  "packages/cli/.cache/capability-catalog-input-hash";
+const [CATALOG_INPUT_STAMP] = CI_GENERATED_OUTPUTS.capabilityCatalog;
 
 type CatalogInputHashOptions = {
   root: string;
@@ -95,12 +95,12 @@ export const writeCatalogInputStamp = ({
   writeFileSync(stampPath, `${catalogInputHash(options)}\n`);
 };
 
-if (import.meta.main) {
+const repositoryCatalogOptions = (root: string): CatalogFreshnessOptions => {
   const catalog =
     GENERATORS.find(({ id }) => id === CATALOG_GENERATOR_ID) ??
     panic(`Generator ${CATALOG_GENERATOR_ID} is not registered`);
-  const options = {
-    root: path.resolve(import.meta.dirname, ".."),
+  return {
+    root,
     inputs: effectiveGeneratorInputs(catalog),
     derivedOutputs: GENERATORS.flatMap(({ outputs, cacheOutputs = [] }) => [
       ...outputs,
@@ -108,6 +108,12 @@ if (import.meta.main) {
     ]),
     stamp: CATALOG_INPUT_STAMP,
   };
+};
+
+if (import.meta.main) {
+  const options = repositoryCatalogOptions(
+    path.resolve(import.meta.dirname, ".."),
+  );
   if (process.argv.includes("--stamp")) {
     writeCatalogInputStamp(options);
     process.exit(0);

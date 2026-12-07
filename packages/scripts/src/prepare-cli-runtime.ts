@@ -24,6 +24,14 @@ const catalog = Bun.spawnSync(
 if (childExitStatus(catalog) !== 0) {
   process.exit(childExitStatus(catalog));
 }
+// Registry codegen reads these shards only through the input stamp.
+const stamp = Bun.spawnSync(
+  ["bun", "scripts/capability-catalog-freshness.ts", "--stamp"],
+  { cwd: root, stdout: "inherit", stderr: "inherit" },
+);
+if (childExitStatus(stamp) !== 0) {
+  process.exit(childExitStatus(stamp));
+}
 if (prepared) {
   process.exit(0);
 }

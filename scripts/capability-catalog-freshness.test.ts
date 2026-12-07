@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -95,4 +96,37 @@ test("shards with no stamp are refused, not assumed fresh", async () => {
       status: "unstamped",
     });
   });
+});
+
+// Every command that exports into the repository's shard directory (no
+// `--out`) must stamp after it, or registry codegen refuses the shards it left.
+test("every export into the repository's shard directory stamps", () => {
+  const repoRoot = path.resolve(import.meta.dir, "..");
+  const listed = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: repoRoot });
+  expect(listed.exitCode).toBe(0);
+  const exporters = listed.stdout
+    .toString()
+    .split("\0")
+    .filter(
+      (file) =>
+        /\.(?:ts|json|ya?ml|sh)$/u.test(file) &&
+        !file.includes(".test.") &&
+        file !== "apps/api/scripts/export-capability-catalog.ts",
+    )
+    .filter((file) => {
+      const source = readFileSync(path.join(repoRoot, file), "utf-8");
+      return (
+        source.includes("export-capability-catalog.ts") &&
+        source.includes("--catalog-only") &&
+        !source.includes('"--out"')
+      );
+    });
+  expect(exporters.length).toBeGreaterThan(0);
+  const unstamped = exporters.filter(
+    (file) =>
+      !/capability-catalog-freshness\.ts"?(?:,\s*"|\s+)--stamp/u.test(
+        readFileSync(path.join(repoRoot, file), "utf-8"),
+      ),
+  );
+  expect(unstamped).toEqual([]);
 });

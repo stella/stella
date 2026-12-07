@@ -25,6 +25,8 @@ export const MCP_APP_DIRECTORY_OUTPUTS = [
 ] as const;
 
 export const CI_GENERATED_OUTPUTS = {
+  // The input hash the shard export stamps; registry codegen checks it.
+  capabilityCatalog: ["packages/cli/.cache/capability-catalog-input-hash"],
   capabilityRuntime: [
     "apps/api/src/mcp/generated/capability-dispatch.ts",
     "apps/api/src/mcp/generated/capability-catalog.ts",
