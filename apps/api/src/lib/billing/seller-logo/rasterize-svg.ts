@@ -51,7 +51,7 @@ const MARGIN_MAX_ALPHA = 8;
  * light logo on transparency) keeps its opaque pixels instead. Null when no
  * pixel is visible at all.
  */
-export const inkRegion = ({
+const inkRegion = ({
   pixels,
   width,
 }: {
