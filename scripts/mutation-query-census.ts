@@ -75,6 +75,11 @@ const CACHE_EFFECTS = new Set([
   "removeQueries",
 ]);
 const METHODS = new Set(["get", "post", "put", "patch", "delete", "head"]);
+/** Auth client routes that change no cached resource, so a mutation reaching
+ *  them owes no contract write. Any other auth client call stays unresolved
+ *  until a contract declares it. `/get-session` may extend the session's
+ *  expiry, which no query reads. */
+const AUTH_CLIENT_READ_ROUTES: ReadonlySet<string> = new Set(["/get-session"]);
 const EXCLUDED_DIRECTORIES = new Set([
   "__tests__",
   "__fixtures__",
@@ -111,6 +116,30 @@ type SourceInput = { file: string; text: string };
 type Environment = Map<ts.Node, Value>;
 type Value = { node: ts.Node; env: Environment };
 type ImportBinding = { module: string; imported: string };
+/** The module a destructuring initializer exposes as a namespace: a
+ *  namespace import (`const { a } = ns`) or a dynamic import
+ *  (`const { a } = await import("m")`). */
+const destructuredNamespaceModule = (
+  initializer: ts.Expression,
+  imports: ReadonlyMap<string, ImportBinding>,
+): string | undefined => {
+  if (ts.isIdentifier(initializer)) {
+    const imported = imports.get(initializer.text);
+    return imported?.imported === "*" ? imported.module : undefined;
+  }
+  if (
+    !ts.isAwaitExpression(initializer) ||
+    !ts.isCallExpression(initializer.expression) ||
+    initializer.expression.expression.kind !== ts.SyntaxKind.ImportKeyword ||
+    initializer.expression.arguments.length !== 1
+  ) {
+    return undefined;
+  }
+  const specifier = initializer.expression.arguments.at(0);
+  return specifier && ts.isStringLiteral(specifier)
+    ? specifier.text
+    : undefined;
+};
 type Binding = {
   name: string;
   node: ts.Node;
@@ -344,15 +373,17 @@ const indexModule = ({ file, text }: SourceInput): Module => {
     if (
       ts.isVariableDeclaration(node) &&
       ts.isObjectBindingPattern(node.name) &&
-      node.initializer &&
-      ts.isIdentifier(node.initializer)
+      node.initializer
     ) {
-      const imported = imports.get(node.initializer.text);
-      if (imported?.imported === "*") {
+      const namespaceModule = destructuredNamespaceModule(
+        node.initializer,
+        imports,
+      );
+      if (namespaceModule !== undefined) {
         for (const element of node.name.elements) {
           if (ts.isIdentifier(element.name)) {
             imports.set(element.name.text, {
-              module: imported.module,
+              module: namespaceModule,
               imported: element.propertyName
                 ? (propertyName(element.propertyName) ?? element.name.text)
                 : element.name.text,
@@ -569,7 +600,11 @@ class CallScanner {
       return;
     }
     const route = this.analyzer.routeOf(node);
-    if (!route && this.analyzer.authClientOperation(node)) {
+    const auth = route ? undefined : this.analyzer.authClientOperation(node);
+    if (
+      auth &&
+      !(auth.type === "proven" && AUTH_CLIENT_READ_ROUTES.has(auth.route))
+    ) {
       this.unknown("unresolved-auth-plugin-endpoint", node);
     }
     if (this.analyzer.isExecutingReader(node)) {

@@ -252,6 +252,51 @@ test("auth plugin contracts cannot hide a missing conditional write or unknown r
   }
 });
 
+test("a session read before a declared write is no unresolved operation, and only from the canonical client", () => {
+  const sessionThenDelete =
+    '{ await authClient.getSession({ query: { disableCookieCache: true } }); return action === "delete" ? await authClient.organization.delete({ organizationId }) : await authClient.organization.leave({ organizationId }); }';
+  for (const sources of [
+    authPluginSources({ operation: sessionThenDelete }),
+    authPluginSources({
+      imported: "",
+      operation: sessionThenDelete.replace(
+        "{ ",
+        '{ const { authClient } = await import("@/lib/auth-client"); ',
+      ),
+    }),
+  ]) {
+    const census = inspectMutationQuerySources(sources);
+    expect(census.mutations.flatMap(({ unresolved }) => unresolved)).toEqual(
+      [],
+    );
+    expect(violations(sources)).toEqual([]);
+  }
+  for (const unproven of [
+    authPluginSources({
+      imported: "",
+      operation: sessionThenDelete.replace(
+        "{ ",
+        '{ const { authClient } = await import("@/lib/untrusted-client"); ',
+      ),
+    }),
+    authPluginSources({
+      imported: 'import { authClient } from "@/lib/untrusted-client";',
+      operation: sessionThenDelete,
+    }),
+    authPluginSources({
+      operation:
+        '{ await authClient.updateSession({}); return action === "delete" ? await authClient.organization.delete({ organizationId }) : await authClient.organization.leave({ organizationId }); }',
+    }),
+  ]) {
+    expect(
+      inspectMutationQuerySources(unproven)
+        .mutations.flatMap(({ unresolved }) => unresolved)
+        .some(({ reason }) => reason === "unresolved-auth-plugin-endpoint"),
+    ).toBe(true);
+    assertInvalidCannotBeBaselined(violations(unproven));
+  }
+});
+
 test("auth plugin route normalization covers declared camel-case RPC methods as a class", () => {
   for (const [member, route] of [
     ["updateMemberRole", "/organization/update-member-role"],
