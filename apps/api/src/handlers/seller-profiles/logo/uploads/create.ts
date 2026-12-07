@@ -49,6 +49,11 @@ const config = {
   ),
   params: sellerProfileParams,
   body: bodySchema,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Reads one issuer profile and signs an upload URL; writes no database row.",
+  },
 } satisfies HandlerConfig;
 
 export default createSafeRootHandler(

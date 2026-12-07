@@ -77,6 +77,11 @@ const config = {
   realtime: sellerProfileRealtimeUpdates,
   params: sellerProfileParams,
   body: bodySchema,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "One conditional update of the profile's logo columns, applied only when the stored upload is newer, audited in the same transaction.",
+  },
 } satisfies HandlerConfig;
 
 export default createSafeRootHandler(

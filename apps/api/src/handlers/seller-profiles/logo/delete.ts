@@ -28,6 +28,11 @@ const config = {
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   realtime: sellerProfileRealtimeUpdates,
   params: sellerProfileParams,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "One guarded update clearing the profile's logo columns, audited in the same transaction.",
+  },
 } satisfies HandlerConfig;
 
 export default createSafeRootHandler(
