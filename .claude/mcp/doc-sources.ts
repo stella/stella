@@ -444,11 +444,6 @@ const PROBED_WITHOUT_LLMS_TXT = [
     ["https://raw.githubusercontent.com/yisibl/resvg-js/HEAD/llms.txt"],
   ],
   [
-    // Built from the same repository as the native binding.
-    "@resvg/resvg-wasm",
-    ["https://raw.githubusercontent.com/yisibl/resvg-js/HEAD/llms.txt"],
-  ],
-  [
     "@shadcn/lint",
     ["https://raw.githubusercontent.com/shadcn-ui/lint/HEAD/llms.txt"],
   ],
@@ -738,6 +733,14 @@ const noLlmsTxt = ([dependency, urls]: readonly [
 export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
   noLlmsTxt,
 ).concat(
+  {
+    checkedAt: "2026-12-07T00:00:00.000Z",
+    dependency: "@resvg/resvg-wasm",
+    explanation:
+      "https://raw.githubusercontent.com/yisibl/resvg-js/HEAD/llms.txt returns 404. See the WebAssembly build's README at https://github.com/yisibl/resvg-js/blob/HEAD/wasm/README.md and the type declarations in the package.",
+    expiresAt: "2027-01-06T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
   {
     checkedAt: "2026-12-01T00:00:00.000Z",
     dependency: "unicode-segmenter",
