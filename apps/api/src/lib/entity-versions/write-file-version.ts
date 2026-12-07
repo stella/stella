@@ -17,10 +17,7 @@ import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  withAggregateParentBatch,
-  withAggregateRowQuery,
-} from "@/api/lib/db/aggregate-lock";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import type { DocumentSource } from "@/api/lib/document-source";
 import { authorizeBufferWrite } from "@/api/lib/entities/buffer-write-authority";
@@ -268,26 +265,19 @@ type LockFileVersionParentsOptions = Pick<
   "tx" | "organizationId" | "workspaceId"
 > & { mode: "key share" | "update" };
 
+// Every mode reads the workspace status under its lock: archiving takes the
+// row FOR UPDATE, so the status cannot change before this write commits.
 const lockFileVersionParents = async ({
   tx,
   organizationId,
   workspaceId,
   mode,
 }: LockFileVersionParentsOptions) => {
-  if (mode === "key share") {
-    await withAggregateParentBatch({
-      tx,
-      organizationIds: [],
-      workspaceIds: [workspaceId],
-      mode,
-    });
-    return null;
-  }
   const workspaceLock = await withAggregateRowQuery({
     tx,
     aggregate: "workspace",
     id: { id: workspaceId, organizationId },
-    mode: "update",
+    mode,
     select: (lockTx) =>
       lockTx
         .select({
@@ -404,7 +394,10 @@ export const writeFileVersion = async ({
   const targetsFileProperty =
     locksFileProperty ||
     writePolicy.type === "append-derived-file-from-version";
-  if (locksFileProperty && !workspaceAcceptsWrites(lockedWorkspace?.status)) {
+  if (
+    lockedWorkspace === null ||
+    !workspaceAcceptsWrites(lockedWorkspace.status)
+  ) {
     return { status: "workspace-not-active" };
   }
   const entityLock = await withAggregateRowQuery({
@@ -531,12 +524,6 @@ export const writeFileVersion = async ({
     return { status: "missing-file-field" };
   }
 
-  const workspace =
-    lockedWorkspace ??
-    (await tx.query.workspaces.findFirst({
-      where: { id: { eq: workspaceId } },
-      columns: { reference: true, status: true },
-    }));
   const versionNumber = await nextEntityVersionNumber(tx, {
     entityId,
     workspaceId,
@@ -544,7 +531,7 @@ export const writeFileVersion = async ({
   const stamp = buildVersionStamp({
     docSequence: lockedEntity.docSequence,
     versionNumber,
-    workspaceReference: workspace?.reference ?? null,
+    workspaceReference: lockedWorkspace.reference,
   });
 
   await insertEntityVersion(tx, {
