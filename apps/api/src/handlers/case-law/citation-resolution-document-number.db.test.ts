@@ -20,7 +20,6 @@ import {
 import { reopenCitationsForDecisionIdentifiers } from "@/api/handlers/case-law/citation-arrivals";
 import {
   classifyCitationsBeforeWrite,
-  reopenCitationsResolvedTo,
   resolveCitationsForDecision,
   settleReopenedCitations,
 } from "@/api/handlers/case-law/citation-resolution";
@@ -37,6 +36,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { reopenCitationsResolvedTo } from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   IDENTIFIER_RETYPES,
   retypeLinkedTypes,
@@ -512,7 +512,11 @@ test("re-parsing a holder keeps both a retyped and a not yet retyped citation of
     .set({ parserVersion: RETYPE.sinceParserVersion })
     .where(eq(caseLawDecisions.id, holder));
   await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
-    const reopened = await reopenCitationsResolvedTo(tx, holder);
+    const reopened = await reopenCitationsResolvedTo(
+      tx,
+      [holder],
+      () => undefined,
+    );
     expect(reopened.citationIds.toSorted()).toEqual(
       [retyped, notYetRetyped].toSorted(),
     );
