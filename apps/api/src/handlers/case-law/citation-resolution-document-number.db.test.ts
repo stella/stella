@@ -558,6 +558,55 @@ test("a holder of the new type arriving contests a link to a holder not yet re-p
   });
 });
 
+test("a later holder arriving with its number under the old type answers a reference number", async () => {
+  const citingOwn = createSafeId<"caseLawDecision">();
+  const later = createSafeId<"caseLawDecision">();
+  const waiting = createSafeId<"caseLawCitation">();
+  const record = {
+    spisová_značka: "R0913/2019/VZ",
+    číslo_jednací: "R0913/2019/VZ-01313/2020/310/WXy",
+  };
+  await storeDecision(
+    citingOwn,
+    { spisová_značka: "S0914/2019/VZ", číslo_jednací: "29300/2019/521" },
+    "2019-10-04",
+  );
+  const [citation] = citationsOf(
+    "rozhodnutím předsedy Úřadu č. j. ÚOHS-R0913/2019/VZ-01313/2020/310/WXy",
+  );
+  await db.insert(caseLawCitations).values({
+    ...citation!,
+    id: waiting,
+    citingDecisionId: citingOwn,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+  });
+
+  // Written by a parser from before the retype, dated after the citing text.
+  await storePreRetypeDecision(later, record, "2020-03-03");
+  const rows = await db
+    .select({
+      type: caseLawDecisionIdentifiers.type,
+      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
+    })
+    .from(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, later));
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
+    const reopened = await reopenCitationsForDecisionIdentifiers(tx, {
+      identifiers: rows,
+      decisionId: later,
+      jurisdiction: "CZE",
+      decisionDate: "2020-03-03",
+    });
+    expect(reopened.citationIds).toEqual([waiting]);
+    await settleReopenedCitations(tx, [reopened]);
+  });
+  expect(await outcomeOf(waiting)).toEqual({
+    cited: later,
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
+  });
+});
+
 test("only reference numbers are document numbers", () => {
   expect(
     Object.values(DECISION_IDENTIFIER_TYPES).filter(

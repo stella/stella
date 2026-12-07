@@ -585,6 +585,14 @@ const cases: Case[] = [
     expect: { status: "unmatched", blocked: false },
   },
   {
+    name: "a reference number of another source answers no citation stored before the retype",
+    reference: { identifierType: FILE_NUMBER },
+    holders: [
+      { identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }] },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
     name: "a re-parsed holder's file-number value answers no reference number",
     reference: { identifierType: REFERENCE_NUMBER },
     holders: [

@@ -1830,9 +1830,15 @@ export const reopenCitationsForDecisionKey = async (
  * declared reach when unmarked, through its court-country marker when marked,
  * and not older than the arrival unless the arriving identifier is a document
  * number, which a citation names whatever the dates say
- * (`order-exempt-document-number`).
+ * (`order-exempt-document-number`). Where the citation is joined by its own
+ * number, a document-number citation is exempt as well, whichever type of a
+ * retype pair the arriving row still stores its number under.
  */
-const citingReachedSql = sql`
+const citingReachedSql = ({
+  joinedByOwnNumber,
+}: {
+  joinedByOwnNumber: boolean;
+}): SQL => sql`
   (
        (
              citation.cited_court_country IS NULL
@@ -1846,7 +1852,11 @@ const citingReachedSql = sql`
      OR arriving.decision_date IS NULL
      OR citing.decision_date >= arriving.decision_date
      OR arriving.type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
-     OR citation.identifier_type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
+     ${
+       joinedByOwnNumber
+         ? sql`OR citation.identifier_type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})`
+         : sql``
+     }
       )`;
 
 /** One arrival as the reopen statement reads it. */
@@ -1880,7 +1890,7 @@ const UNKEYED_REVIVABLE_SQL = sql`
           ON citing.id = citation.citing_decision_id
        WHERE citation.identifier_match_key IS NULL
          AND ${citationReopenableByKeySql(sql.raw("citation.resolution_status"))}
-         AND ${citingReachedSql}`;
+         AND ${citingReachedSql({ joinedByOwnNumber: true })}`;
 
 type ReopenStatementOptions = {
   arriving: readonly ArrivingRow[];
@@ -1920,7 +1930,7 @@ export const reopenForArrivalsSql = ({
         JOIN ${caseLawDecisions} citing
           ON citing.id = citation.citing_decision_id
        WHERE ${citationReopenableByKeySql(sql.raw("citation.resolution_status"))}
-         AND ${citingReachedSql}
+         AND ${citingReachedSql({ joinedByOwnNumber: true })}
       ${unkeyed}
     ),
     contestable AS MATERIALIZED (
@@ -1935,7 +1945,7 @@ export const reopenForArrivalsSql = ({
         JOIN ${caseLawDecisions} citing
           ON citing.id = citation.citing_decision_id
        WHERE citation.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
-         AND ${citingReachedSql}
+         AND ${citingReachedSql({ joinedByOwnNumber: false })}
     ),
     revived AS (
       UPDATE ${caseLawCitations} citation

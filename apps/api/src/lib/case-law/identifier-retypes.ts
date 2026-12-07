@@ -57,9 +57,9 @@ const ofRetypedSourceSql = (holder: SQLWrapper, adapterKey: AdapterKey) =>
  * - A citation typed `to` reads `from` identifiers on rows the parser has not
  *   written again since the retype (a row without a stamp is one of them).
  *   This retires row by row as the source is re-parsed.
- * - A citation typed `from` reads `to` identifiers on rows written since: a
- *   citation stored before the retype, until it is extracted or reconciled
- *   again under the type it now gets. A value read this way equals the
+ * - A citation typed `from` reads the source's `to` identifiers, which only a
+ *   parser since the retype writes: a citation stored before the retype,
+ *   until it is extracted or reconciled again under the type it now gets. A value read this way equals the
  *   stored one in full or not at all, and the time rule holds for it, since
  *   `from` is not a document-number type; a value that is really of `from`'s
  *   kind is never stored under `to`, so it gains nothing here.
@@ -82,7 +82,6 @@ export const identifierTypeReadSql = ({
       sql`(
             ${citationType} = ${from}
         AND ${identifier}.type = ${to}
-        AND ${stamp} >= ${sinceParserVersion}
         AND ${ofRetypedSourceSql(holder, adapterKey)}
       )`,
     ],
