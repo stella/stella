@@ -4,8 +4,8 @@ import path from "node:path";
 import * as v from "valibot";
 
 import {
+  NPM_RELEASE_TARGET,
   npmReleaseGraphProblems,
-  npmReleaseWorkflow,
   readNpmReleaseGraph,
   renderNpmReleaseEventPolicy,
   renderNpmReleaseJobs,
@@ -13,6 +13,7 @@ import {
 } from "./generate-npm-release-jobs";
 import { evaluate } from "./github-expression";
 import { ALL_PACKAGE_ORDER, npmReleaseJobId } from "./publish-packages";
+import { stellaSharedCallPattern } from "./stella-shared-ref";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const workflowSource = () =>
@@ -193,7 +194,7 @@ describe("generated npm publishing dependency graph", () => {
         continue;
       }
       publishers += 1;
-      expect(job.uses).toBe(npmReleaseWorkflow());
+      expect(job.uses).toMatch(stellaSharedCallPattern(NPM_RELEASE_TARGET));
       expect(job.steps).toBeUndefined();
       expect(job["runs-on"]).toBeUndefined();
     }
@@ -298,7 +299,7 @@ describe("generated npm publishing dependency graph", () => {
     ).jobs;
     for (const { directory } of graph) {
       const job = jobs[npmReleaseJobId(directory)];
-      expect(job?.uses).toBe(npmReleaseWorkflow());
+      expect(job?.uses).toMatch(stellaSharedCallPattern(NPM_RELEASE_TARGET));
       expect(job?.steps).toBeUndefined();
       expect(job?.permissions).toEqual({
         actions: "read",

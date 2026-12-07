@@ -14,9 +14,13 @@ import {
   checkWorkflowPrivilegeSource,
   unusedWorkflowPrivilegeExemptions,
 } from "./check-workflow-pr-write-token";
-import { npmReleaseWorkflow } from "./generate-npm-release-jobs";
+import {
+  NPM_RELEASE_TARGET,
+  npmReleaseWorkflow,
+} from "./generate-npm-release-jobs";
 import {
   stellaSharedBumpSteps,
+  stellaSharedCallPattern,
   stellaSharedRef,
   stellaSharedShift,
 } from "./stella-shared-ref";
@@ -65,15 +69,11 @@ describe("the stella/.github pin read from the workflow YAML", () => {
     );
   });
 
+  // Reading a pin succeeds only while every caller holds one full SHA.
   test("the repository's own callers agree on each pin the code reads", () => {
-    const publish = readFileSync(
-      path.join(ROOT, ".github/workflows/publish-npm.yml"),
-      "utf-8",
-    );
-    expect(publish).toContain(`uses: ${npmReleaseWorkflow()} `);
-    expect(stellaSharedRef(ACTION)).toMatch(
-      /^stella\/\.github\/\.github\/actions\/signed-commit@[0-9a-f]{40}$/u,
-    );
+    for (const target of [NPM_RELEASE_TARGET, ACTION]) {
+      expect(stellaSharedRef(target)).toMatch(stellaSharedCallPattern(target));
+    }
   });
 
   test("fails when no workflow or action calls the shared ref", () => {
@@ -106,6 +106,63 @@ describe("the stella/.github pin read from the workflow YAML", () => {
     });
     expect(() => stellaSharedRef(ACTION, root)).toThrow(
       "must be called at one full commit SHA, found main",
+    );
+  });
+
+  test("ignores the ref's text inside a run script", () => {
+    const root = repository({
+      ".github/workflows/publish.yml": `${caller(OLD)}      - run: |
+          uses: stella/.github/${ACTION}@${NEW}
+          echo "uses: stella/.github/${ACTION}@${NEW}"
+`,
+    });
+    expect(stellaSharedRef(ACTION, root)).toBe(
+      `stella/.github/${ACTION}@${OLD}`,
+    );
+  });
+
+  test("catches a divergent call written in flow style, quoted or through an alias", () => {
+    for (const [label, text] of [
+      [
+        "flow-style step",
+        `jobs:\n  x:\n    steps: [{ "uses": "stella/.github/${ACTION}@${NEW}" }]\n`,
+      ],
+      [
+        "quoted key",
+        `jobs:\n  x:\n    steps:\n      - "uses": 'stella/.github/${ACTION}@${NEW}'\n`,
+      ],
+      [
+        "aliased scalar",
+        `x-pin: &pin stella/.github/${ACTION}@${NEW}\njobs:\n  x:\n    steps:\n      - uses: *pin\n`,
+      ],
+      [
+        "parallel group",
+        `jobs:\n  y:\n    steps:\n      - parallel:\n          - { uses: "stella/.github/${ACTION}@${NEW}" }\n`,
+      ],
+      [
+        "composite action",
+        `runs:\n  using: composite\n  steps: [{ uses: "stella/.github/${ACTION}@${NEW}" }]\n`,
+      ],
+    ] as const) {
+      const root = repository({
+        ".github/workflows/publish.yml": caller(OLD),
+        [label === "composite action"
+          ? ".github/actions/other/action.yml"
+          : ".github/workflows/other.yml"]: text,
+      });
+      expect(() => stellaSharedRef(ACTION, root), label).toThrow(
+        `must be called at one full commit SHA, found ${NEW}`,
+      );
+    }
+  });
+
+  test("fails on a file it cannot parse rather than skipping its calls", () => {
+    const root = repository({
+      ".github/workflows/publish.yml": caller(OLD),
+      ".github/workflows/broken.yml": "jobs:\n  x: [unclosed\n",
+    });
+    expect(() => stellaSharedRef(ACTION, root)).toThrow(
+      ".github/workflows/broken.yml is not valid YAML",
     );
   });
 });

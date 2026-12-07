@@ -16,7 +16,7 @@ import * as v from "valibot";
 import { loadChangesetPolicy } from "./changeset-guard";
 import { publishedPackageNames } from "./check-published-package-lists";
 import {
-  npmReleaseWorkflow,
+  NPM_RELEASE_TARGET,
   readNpmReleaseGraph,
 } from "./generate-npm-release-jobs";
 import {
@@ -26,6 +26,7 @@ import {
   selectPublishPackages,
 } from "./publish-package-selection";
 import { ALL_PACKAGE_ORDER } from "./publish-packages";
+import { stellaSharedCallPattern } from "./stella-shared-ref";
 
 const workspaceDependencies = async (
   packageName: string,
@@ -193,7 +194,28 @@ describe("publish package selection", () => {
     expect(workflow).toContain(
       `artifact-run-id: ${String.fromCodePoint(36)}{{ inputs.artifact_run_id || '' }}`,
     );
-    expect(workflow).toContain(`uses: ${npmReleaseWorkflow()}`);
+    // Every job the prior run's artifacts reach publishes them through the
+    // shared release workflow, never through steps of its own.
+    const recovery = Object.values(
+      v.parse(
+        v.object({
+          jobs: v.record(
+            v.string(),
+            v.looseObject({
+              uses: v.optional(v.string()),
+              steps: v.optional(v.unknown()),
+              with: v.optional(v.record(v.string(), v.unknown())),
+            }),
+          ),
+        }),
+        Bun.YAML.parse(workflow),
+      ).jobs,
+    ).filter((job) => job.with?.["artifact-run-id"] !== undefined);
+    expect(recovery.length).toBeGreaterThan(0);
+    for (const job of recovery) {
+      expect(job.uses).toMatch(stellaSharedCallPattern(NPM_RELEASE_TARGET));
+      expect(job.steps).toBeUndefined();
+    }
   });
 
   test("selects an explicit historical recovery package without requiring new tooling in old source", async () => {

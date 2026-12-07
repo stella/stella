@@ -17,28 +17,70 @@ class StellaSharedRefError extends Error {
 
 type YamlSource = { file: string; text: string };
 
-const escape = (text: string) =>
-  text.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+// Every `uses` a runner executes: a job's reusable workflow, a job's steps
+// and a composite action's steps, through parallel groups. Parsing resolves
+// quoting, flow style, anchors and aliases; text in a `run:` script is not
+// a call.
+const callsIn = (document: unknown): string[] => {
+  const steps = (list: unknown): string[] =>
+    Array.isArray(list)
+      ? list.flatMap((step) => {
+          if (!isRecord(step)) {
+            return [];
+          }
+          return [
+            ...(typeof step["uses"] === "string" ? [step["uses"]] : []),
+            ...steps(step["parallel"]),
+          ];
+        })
+      : [];
+  if (!isRecord(document)) {
+    return [];
+  }
+  const jobs = isRecord(document["jobs"])
+    ? Object.values(document["jobs"])
+    : [];
+  return [
+    ...jobs.flatMap((job) =>
+      isRecord(job)
+        ? [
+            ...(typeof job["uses"] === "string" ? [job["uses"]] : []),
+            ...steps(job["steps"]),
+          ]
+        : [],
+    ),
+    ...(isRecord(document["runs"]) ? steps(document["runs"]["steps"]) : []),
+  ];
+};
 
 /**
- * `stella/.github/<target>@<sha>` from the `uses:` references in the given
- * YAML. Fails unless every reference names the same full commit SHA, and at
- * least one exists.
+ * `stella/.github/<target>@<sha>` from the calls in the given workflow and
+ * action YAML. Fails unless every call names the same full commit SHA, and
+ * at least one exists.
  */
 export const stellaSharedRefIn = (
   target: string,
   sources: readonly YamlSource[],
 ) => {
   const name = `${REPOSITORY}/${target}`;
-  const pattern = new RegExp(
-    String.raw`^\s*(?:-\s+)?uses:\s*["']?${escape(name)}@([^\s"'#]+)`,
-    "gmu",
-  );
   const refs = new Map<string, string[]>();
   for (const { file, text } of sources) {
-    for (const match of text.matchAll(pattern)) {
-      const ref = match[1] ?? "";
-      refs.set(ref, [...(refs.get(ref) ?? []), file]);
+    let document: unknown;
+    try {
+      document = Bun.YAML.parse(text);
+    } catch (error) {
+      throw new StellaSharedRefError(
+        `${file} is not valid YAML, so its ${name} calls cannot be read: ${String(error)}`,
+      );
+    }
+    for (const call of callsIn(document)) {
+      if (call.startsWith(`${name}@`)) {
+        const ref = call.slice(name.length + 1);
+        refs.set(ref, [...(refs.get(ref) ?? []), file]);
+      }
     }
   }
   const [only, ...others] = refs.keys();
@@ -56,6 +98,10 @@ export const stellaSharedRefIn = (
   }
   return `${name}@${only}`;
 };
+
+/** A call of `stella/.github/<target>` at any full commit SHA. */
+export const stellaSharedCallPattern = (target: string) =>
+  new RegExp(`^${RegExp.escape(`${REPOSITORY}/${target}`)}@[0-9a-f]{40}$`, "u");
 
 /** The pinned reference the repository's workflows and actions call. */
 export const stellaSharedRef = (target: string, root = ROOT) =>

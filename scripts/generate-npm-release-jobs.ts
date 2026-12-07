@@ -11,11 +11,11 @@ import { stellaSharedRef } from "./stella-shared-ref";
 // the pin; a copy here would drift from it on every bump. Read on first use:
 // the release pack job loads this module from a sparse tooling checkout that
 // holds no workflow YAML, and needs only the package graph.
+export const NPM_RELEASE_TARGET =
+  ".github/workflows/npm-independent-release.yml";
 let npmReleaseWorkflowRef: string | undefined;
 export const npmReleaseWorkflow = () => {
-  npmReleaseWorkflowRef ??= stellaSharedRef(
-    ".github/workflows/npm-independent-release.yml",
-  );
+  npmReleaseWorkflowRef ??= stellaSharedRef(NPM_RELEASE_TARGET);
   return npmReleaseWorkflowRef;
 };
 const START = "  # npm-release-jobs:start";
