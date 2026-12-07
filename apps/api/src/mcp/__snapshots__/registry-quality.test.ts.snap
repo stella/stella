@@ -3101,7 +3101,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
+    "description": "Create a document or folder, or update one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To save a tool's delivered file, pass its downloadUrl as download_url: with matter_id it files a new document (named after the file unless name is set), with document_id alone it becomes that document's new version. Pass document_id to update: name renames; parent_id moves it into a folder, move_to_root to the matter root; version_id with label and/or description annotates a version. Creating returns entityId, a version versionId, an update updated.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -8654,7 +8654,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "run_playbook": "eb4b63ae55bc4b85",
   "save_clause": "636b5bfc7ea2c39a",
   "save_contact": "de7bdb96b3cac476",
-  "save_document": "cc2b397c1ba5e04b",
+  "save_document": "88d484032e0d99be",
   "save_filled_template": "ec087b0e39a6e568",
   "save_matter": "13b301051c1cb151",
   "save_playbook": "35aebc9e51eecacf",
@@ -11779,7 +11779,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
+    "description": "Create a document or folder, or update one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To save a tool's delivered file, pass its downloadUrl as download_url: with matter_id it files a new document (named after the file unless name is set), with document_id alone it becomes that document's new version. Pass document_id to update: name renames; parent_id moves it into a folder, move_to_root to the matter root; version_id with label and/or description annotates a version. Creating returns entityId, a version versionId, an update updated.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -17067,7 +17067,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "run_playbook": "eb4b63ae55bc4b85",
   "save_clause": "636b5bfc7ea2c39a",
   "save_contact": "de7bdb96b3cac476",
-  "save_document": "cc2b397c1ba5e04b",
+  "save_document": "88d484032e0d99be",
   "save_filled_template": "ec087b0e39a6e568",
   "save_matter": "13b301051c1cb151",
   "save_playbook": "35aebc9e51eecacf",
@@ -17251,7 +17251,7 @@ exports[`MCP registry quality (documents surface) tool surface snapshot (name, s
       "destructiveHint": "Save document can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Save document is confined to the private workspace or a bounded computation."
     },
-    "description": "Create a document or folder, or update an existing one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To file a tool's delivered file, pass its downloadUrl as download_url with matter_id and optional parent_id. The delivered filename is used when name is omitted. Pass document_id to update: set name to rename; parent_id to move it into a folder or move_to_root to move it to the matter root; version_id with label and/or description to annotate a version. An update needs at least one change. Creating returns entityId; updating returns updated.",
+    "description": "Create a document or folder, or update one. Omit document_id to create: pass matter_id and name, optionally a parent_id folder and kind ('document' by default, or 'folder'). To save a tool's delivered file, pass its downloadUrl as download_url: with matter_id it files a new document (named after the file unless name is set), with document_id alone it becomes that document's new version. Pass document_id to update: name renames; parent_id moves it into a folder, move_to_root to the matter root; version_id with label and/or description annotates a version. Creating returns entityId, a version versionId, an update updated.",
     "annotations": {
       "title": "Save document",
       "destructiveHint": true,
@@ -18325,7 +18325,7 @@ exports[`MCP registry quality (documents surface) output schema digest snapshot 
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
   "read_document": "1a1ebf62ff4b3ab3",
   "read_file_delivery_text": "ce7b471be8e91a2d",
-  "save_document": "cc2b397c1ba5e04b",
+  "save_document": "88d484032e0d99be",
   "set_field_value": "154646e7c6e49d34",
   "upload_document_version": "57a5963d42305b41",
   "write_capability": "b259d63ef197ef05",
