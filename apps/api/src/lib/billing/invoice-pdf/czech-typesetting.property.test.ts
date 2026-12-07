@@ -25,7 +25,7 @@ const text = fc
   })
   .map((parts) => parts.map(([word, space]) => word + space).join(""));
 
-test("Czech typesetting only turns spaces into no-break spaces, once", () => {
+test("czech typesetting replaces spaces only and is idempotent", () => {
   assertProperty(
     "czech typesetting replaces spaces only and is idempotent",
     fc.property(text, (input) => {

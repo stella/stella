@@ -897,6 +897,12 @@ const SEEDS = {
     "organization_settings_invoice_language_check",
     `INSERT INTO organization_settings (id, organization_id) VALUES ('${ID}', 'org')`,
   ),
+  seller_profiles_invoice_layout_check: noRowSeed(
+    "seller_profiles",
+    "seller_profiles_invoice_layout_check",
+    `INSERT INTO seller_profiles (id, organization_id, legal_name) VALUES ('${ID}', 'org', 'Example Law Office')`,
+    { scoped: true },
+  ),
   organization_access_states_origin_domain: noRowSeed(
     "organization_access_states",
     "organization_access_states_origin_domain",

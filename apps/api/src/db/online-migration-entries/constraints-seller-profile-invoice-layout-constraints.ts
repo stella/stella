@@ -4,7 +4,7 @@ import { SELLER_PROFILE_INVOICE_LAYOUT_CONSTRAINTS } from "../seller-profile-inv
 export default {
   id: "constraints-seller-profile-invoice-layout-constraints",
   revision: 1653,
-  lifecycle: "finalized",
+  lifecycle: "pending",
   type: "constraints",
   values: [...SELLER_PROFILE_INVOICE_LAYOUT_CONSTRAINTS],
 } satisfies OnlineMigrationEntry;

@@ -121,7 +121,7 @@ describe("EPC QR payment payload", () => {
     expect(isSepaIban("BR1800360305000010009795493C1")).toBe(false);
   });
 
-  test("stays within the byte budget, one line per field", () => {
+  test("EPC QR payload stays within its byte budget with one line per field", () => {
     assertProperty(
       "EPC QR payload stays within its byte budget with one line per field",
       fc.property(
