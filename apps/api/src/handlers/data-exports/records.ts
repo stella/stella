@@ -434,6 +434,7 @@ export const CLAUSE_COLUMNS = {
   searchVector: "omit",
   currentVersion: "export",
   createdBy: "export",
+  updatedBy: "export",
   createdAt: "export",
   updatedAt: "export",
 } as const satisfies ColumnMap<typeof clauses>;
@@ -480,6 +481,7 @@ export const TEMPLATE_COLUMNS = {
   originType: "export",
   origin: "export",
   createdBy: "export",
+  updatedBy: "export",
   createdAt: "export",
   updatedAt: "export",
 } as const satisfies ColumnMap<typeof templates>;

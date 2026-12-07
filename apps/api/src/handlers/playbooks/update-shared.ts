@@ -17,6 +17,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { assertUnchangedSince } from "@/api/lib/optimistic-concurrency";
 import type { ModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import type {
@@ -51,6 +52,8 @@ type UpdatePlaybookDefinitionArgs = {
   managedAIResidency: ManagedAIResidency | null;
   orgAIConfigStatus: OrgAIConfigStatus;
   promptCachingEnabled: boolean | null;
+  /** The person saving it, recorded as its last editor. */
+  editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   body: UpdatePlaybookDefinitionBody;
 };
@@ -65,6 +68,7 @@ export const updatePlaybookDefinitionHandler = async function* ({
   managedAIResidency,
   orgAIConfigStatus,
   promptCachingEnabled,
+  editorId,
   recordAuditEvent,
   body,
 }: UpdatePlaybookDefinitionArgs): SafeHandlerGenerator<{ updatedAt: string }> {
@@ -152,7 +156,6 @@ export const updatePlaybookDefinitionHandler = async function* ({
         return Result.err(documentType.error);
       }
 
-      const updatedAt = new Date();
       const [row] = await tx
         .update(playbookDefinitions)
         .set({
@@ -166,7 +169,7 @@ export const updatePlaybookDefinitionHandler = async function* ({
           status: "draft",
           approvedAt: null,
           approvedBy: null,
-          updatedAt,
+          ...libraryEdit(editorId),
         })
         .where(
           and(

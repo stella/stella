@@ -11,6 +11,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { assertPositionsValid } from "@/api/lib/workflow/playbook-positions-validation";
 
 const restorePlaybookVersionParamsSchema = v.object({
@@ -54,6 +55,7 @@ const restorePlaybookVersion = createSafeRootHandler(
   async function* ({
     safeDb,
     session,
+    user,
     params,
     recordAuditEvent,
     getActiveWorkspaceIds,
@@ -130,7 +132,7 @@ const restorePlaybookVersion = createSafeRootHandler(
             status: "draft",
             approvedAt: null,
             approvedBy: null,
-            updatedAt: new Date(),
+            ...libraryEdit(user.id),
           })
           .where(
             and(

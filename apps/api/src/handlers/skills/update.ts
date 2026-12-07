@@ -23,6 +23,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { includes } from "@/api/lib/type-guards";
@@ -358,7 +359,7 @@ const updateSkill = createSafeRootHandler(
 
         await tx
           .update(agentSkills)
-          .set(updates)
+          .set({ ...updates, ...libraryEdit(user.id) })
           .where(eq(agentSkills.id, params.skillId));
 
         await recordAuditEvent(tx, {

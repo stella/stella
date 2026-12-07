@@ -20,6 +20,12 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  LIBRARY_EDITOR_COLUMNS,
+  libraryEditorJoins,
+  toLibraryEditor,
+} from "@/api/lib/library/last-editor";
+import type { MemberSummary } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import {
   createCursorPage,
@@ -124,7 +130,7 @@ const decodeSkillCursor = (cursor: string): SkillCursor | null => {
 type SkillLastEdit =
   | {
       type: "user";
-      user: { id: string; name: string; image: string | null };
+      user: MemberSummary;
       at: Date;
     }
   | { type: "stella"; at: Date }
@@ -288,6 +294,7 @@ const listSkills = createSafeRootHandler(
             editorId: user.id,
             editorName: user.name,
             editorImage: user.image,
+            ...LIBRARY_EDITOR_COLUMNS,
           })
           .from(agentSkills)
           .leftJoinLateral(latestRevision, sql`true`)
@@ -299,6 +306,18 @@ const listSkills = createSafeRootHandler(
             ),
           )
           .leftJoin(user, eq(user.id, member.userId))
+          .leftJoin(
+            ...libraryEditorJoins(
+              agentSkills.updatedBy,
+              session.activeOrganizationId,
+            ).member,
+          )
+          .leftJoin(
+            ...libraryEditorJoins(
+              agentSkills.updatedBy,
+              session.activeOrganizationId,
+            ).user,
+          )
           .where(and(...conditions))
           .orderBy(
             desc(agentSkills.enabled),
@@ -352,9 +371,17 @@ const listSkills = createSafeRootHandler(
           editorId,
           editorName,
           editorImage,
+          updatedById,
+          updatedByName,
+          updatedByImage,
           ...skill
         }) => ({
           ...skill,
+          updatedBy: toLibraryEditor({
+            updatedById,
+            updatedByName,
+            updatedByImage,
+          }),
           lastEdit: readSkillLastEdit({
             at: lastEditAt,
             authorId: lastEditAuthorId,

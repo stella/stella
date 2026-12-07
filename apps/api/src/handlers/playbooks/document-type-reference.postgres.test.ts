@@ -366,6 +366,7 @@ if (!databaseUrl || !runPostgresTests) {
                 orgAIConfigStatus: ORG_AI_CONFIG_STATUS.ok,
                 managedAIResidency: "eu" as const,
                 promptCachingEnabled: false,
+                editorId: fixture.userId,
                 recordAuditEvent,
               };
               const playbookId = createSafeId<"playbookDefinition">();

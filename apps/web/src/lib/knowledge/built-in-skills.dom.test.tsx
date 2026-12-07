@@ -67,6 +67,7 @@ const UNUSED = {
 };
 
 const installedRow = {
+  updatedBy: null,
   lastEdit: null,
   id: toSafeId<"agentSkill">("skill-1"),
   scope: "team",

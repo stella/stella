@@ -69,6 +69,13 @@ export const agentSkills = p.pgTable(
     // unique per (org, user). Null means "no command" and never
     // collides.
     command: p.varchar({ length: 50 }),
+    // Who last changed the skill, written with `updated_at` by every
+    // person's edit (`libraryEdit` in lib/library/last-editor.ts). Null when
+    // no person is known: system writes (starter seeding) and older rows
+    // history cannot attribute.
+    updatedBy: p.text("updated_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
       .notNull()

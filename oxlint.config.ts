@@ -792,6 +792,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-chat-table-write.fixture.ts", [
     "no-chat-table-write/no-chat-table-write",
   ]),
+  fixtureRuleOverride("require-library-last-editor.fixture.ts", [
+    "require-library-last-editor/require-library-last-editor",
+  ]),
   fixtureRuleOverride("no-chat-turn-time-order.fixture.ts", [
     "no-chat-turn-time-order/no-chat-turn-time-order",
   ]),
@@ -2380,6 +2383,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-model-timeout-abort-signal.ts",
     "./.oxlint-plugins/no-module-url-pathname.ts",
     "./.oxlint-plugins/require-audit-on-mutation.ts",
+    "./.oxlint-plugins/require-library-last-editor.ts",
     "./.oxlint-plugins/require-running-entry-guard.ts",
     "./.oxlint-plugins/require-worker-database-login-posture.ts",
     "./.oxlint-plugins/require-billing-cap-crossings.ts",
@@ -4361,6 +4365,15 @@ const config = defineConfig({
         "prefer-bun-native/no-buffer-string-encoding": "error",
         "prefer-bun-native/no-headers-from-entries": "error",
         "no-raw-sha256/no-raw-sha256": ["error", { hmacTarget: "bun" }],
+      },
+    },
+    {
+      // A library item records who last changed it beside when: every write
+      // to one names its editor (`lib/library/last-editor.ts`).
+      files: ["apps/api/src/**/*.ts"],
+      excludeFiles: ["apps/api/src/**/*.test.ts", "apps/api/src/tests/**"],
+      rules: {
+        "require-library-last-editor/require-library-last-editor": "error",
       },
     },
     {

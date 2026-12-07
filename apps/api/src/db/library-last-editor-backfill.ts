@@ -1,0 +1,180 @@
+/**
+ * Library items stored before they recorded their last editor get one where
+ * history can name it, and stay without one where it cannot.
+ *
+ * An item's last editor is the person behind its latest create, update or
+ * delete audit event at or before its `updated_at`, and only when that event
+ * lies within `AUDIT_WINDOW` of `updated_at`. Every edit stamps `updated_at`
+ * and records its event in the same transaction, so the two sit milliseconds
+ * apart. A latest event far from `updated_at` means a change history did not
+ * record came after it, and the item keeps no editor rather than naming the
+ * wrong person. Events a service performed name no person and are skipped.
+ *
+ * Without such an event, an item never changed after it was created (its
+ * `updated_at` within `NEVER_EDITED` of `created_at`) takes its creator, where
+ * the table records one. Every other item keeps no editor.
+ *
+ * Only an item without an editor that history can attribute is pending, so a
+ * pass ends when none is left and a re-run changes nothing. Each batch writes
+ * only `updated_by`, guarded by `updated_by IS NULL`: an edit that lands
+ * first keeps its editor.
+ */
+
+import { panic } from "better-result";
+
+import { isRecord } from "@/api/lib/type-guards";
+
+import {
+  createPendingRowBackfill,
+  type PendingRowBackfillOptions,
+} from "./pending-row-backfill";
+
+export const LIBRARY_LAST_EDITOR_MIGRATION =
+  "20261207120000_library_last_editor";
+
+const BATCH = 500;
+/** How far apart an edit's `updated_at` and its audit event may lie. */
+const AUDIT_WINDOW = "interval '60 seconds'";
+/** How far apart `created_at` and `updated_at` lie on a never-edited item. */
+const NEVER_EDITED = "interval '1 second'";
+
+type LibraryTable = {
+  tableName: string;
+  /** `AUDIT_RESOURCE_TYPE` of the item's events. */
+  resourceType: string;
+  /** The item's creator, or `NULL` where the table records none. */
+  creator: (table: string) => string;
+  /** Events that are not an edit by the person they name. */
+  excludeEvent?: (table: string) => string;
+};
+
+const LIBRARY_TABLES = [
+  {
+    tableName: "templates",
+    resourceType: "template",
+    creator: (table) => `${table}.created_by`,
+  },
+  {
+    tableName: "clauses",
+    resourceType: "clause",
+    creator: (table) => `${table}.created_by`,
+  },
+  {
+    tableName: "style_sets",
+    resourceType: "style_set",
+    creator: (table) => `${table}.created_by`,
+  },
+  {
+    // The owner of a starter skill stella seeded did not write it, and its
+    // seeding records a create event in the owner's name.
+    tableName: "agent_skills",
+    resourceType: "agent_skill",
+    creator: (table) =>
+      `CASE WHEN ${table}.origin NOT IN ('default', 'bundled') THEN ${table}.user_id END`,
+    excludeEvent: (table) =>
+      `${table}.origin IN ('default', 'bundled') AND event.action = 'create'`,
+  },
+  {
+    // A playbook records no creator, so history alone names its editor.
+    tableName: "playbook_definitions",
+    resourceType: "playbook",
+    creator: () => "NULL",
+  },
+] as const satisfies readonly LibraryTable[];
+
+/** The editor history attributes to a row of `table`, or NULL. */
+const attributedEditorSql = ({
+  tableName: table,
+  resourceType,
+  creator,
+  ...rest
+}: LibraryTable) => {
+  const excluded =
+    "excludeEvent" in rest && rest.excludeEvent !== undefined
+      ? `AND NOT (${rest.excludeEvent(table)})`
+      : "";
+  // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
+  const notAfterEdit = `event.created_at <= ${table}.updated_at + ${AUDIT_WINDOW}`;
+  // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
+  const nearEdit = `latest.created_at >= ${table}.updated_at - ${AUDIT_WINDOW}`;
+  // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- stored columns compared in the database, never a JS Date
+  const neverEdited = `${table}.updated_at <= ${table}.created_at + ${NEVER_EDITED}`;
+  return `COALESCE(
+    (SELECT latest.user_id
+       FROM (SELECT event.user_id, event.created_at
+               FROM public.audit_logs AS event
+              WHERE event.organization_id = ${table}.organization_id
+                AND event.resource_type = '${resourceType}'
+                AND event.resource_id = ${table}.id::text
+                AND event.action IN ('create', 'update', 'delete')
+                AND event.performer_type <> 'service'
+                AND ${notAfterEdit}
+                ${excluded}
+              ORDER BY event.created_at DESC, event.id DESC
+              LIMIT 1) AS latest
+      WHERE ${nearEdit}
+        AND EXISTS (SELECT 1 FROM public."user" AS editor WHERE editor.id = latest.user_id)),
+    CASE WHEN ${neverEdited}
+         THEN ${creator(table)} END
+  )`;
+};
+
+const decodeId = (row: unknown): string =>
+  isRecord(row) && typeof row["id"] === "string"
+    ? row["id"]
+    : panic("Invalid library item row");
+
+const createLibraryLastEditorBackfill = (
+  library: LibraryTable,
+  { batchSize = BATCH, ...options }: PendingRowBackfillOptions = {},
+) => {
+  const table = library.tableName;
+  const editor = attributedEditorSql(library);
+  const pending = `${table}.updated_by IS NULL AND (${editor}) IS NOT NULL`;
+  return createPendingRowBackfill(
+    {
+      name: `library-last-editor-${table.replaceAll("_", "-")}`,
+      introducedBy: LIBRARY_LAST_EDITOR_MIGRATION,
+      tableName: table,
+      pending,
+      reason: `${table} stored before last editors await the editor history names`,
+      batchSize,
+      batch: async ({ tx, size, cursor }) => {
+        const after = cursor === null ? "" : `AND ${table}.id > $2::uuid`;
+        const ids = (
+          await tx.query(
+            `SELECT ${table}.id::text AS id
+               FROM public.${table}
+              WHERE ${pending} ${after}
+              ORDER BY ${table}.id
+              LIMIT $1`,
+            cursor === null ? [size] : [size, cursor],
+          )
+        ).map(decodeId);
+        const last = ids.at(-1);
+        if (last === undefined) {
+          return { cursor: null, done: true, value: 0 };
+        }
+        // One joined parameter: the migrate connection binds no arrays.
+        await tx.query(
+          `UPDATE public.${table}
+              SET updated_by = ${editor}
+            WHERE ${table}.id = ANY(string_to_array($1, ',')::uuid[])
+              AND ${table}.updated_by IS NULL`,
+          [ids.join(",")],
+        );
+        return { cursor: last, done: false, value: ids.length };
+      },
+    },
+    options,
+  );
+};
+
+export const createLibraryLastEditorBackfills = (
+  options: PendingRowBackfillOptions = {},
+) =>
+  LIBRARY_TABLES.map((library) =>
+    createLibraryLastEditorBackfill(library, options),
+  );
+
+export const LIBRARY_LAST_EDITOR_BACKFILLS = createLibraryLastEditorBackfills();

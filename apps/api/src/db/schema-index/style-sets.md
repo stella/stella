@@ -16,9 +16,10 @@ style_sets.scanState                         storedFileScanState  null          
 style_sets.cleanup_s3_key                    varchar              null              style-sets.ts:26
 style_sets.size_bytes                        integer              not null          style-sets.ts:27
 style_sets.created_by                        text                 fk,not null       style-sets.ts:28
-style_sets.created_at                        timestamptz          default,not null  style-sets.ts:32
-style_sets.updated_at                        timestamptz          default,not null  style-sets.ts:33
-style_sets.deleted_at                        timestamptz          null              style-sets.ts:34
-style_sets.deletion_cleanup_attempt_count    integer              default,not null  style-sets.ts:36  Retry count for storage cleanup after this row becomes a tombstone.
-style_sets.deletion_cleanup_next_attempt_at  timestamptz          null              style-sets.ts:41  Earliest time the tombstone cleanup may run again after a failure.
+style_sets.updated_by                        text                 fk,null           style-sets.ts:35  Who last changed the style set, written with `updated_at` by every person's edit (`libraryEdit` in lib/library/last-editor.ts).
+style_sets.created_at                        timestamptz          default,not null  style-sets.ts:38
+style_sets.updated_at                        timestamptz          default,not null  style-sets.ts:39
+style_sets.deleted_at                        timestamptz          null              style-sets.ts:40
+style_sets.deletion_cleanup_attempt_count    integer              default,not null  style-sets.ts:42  Retry count for storage cleanup after this row becomes a tombstone.
+style_sets.deletion_cleanup_next_attempt_at  timestamptz          null              style-sets.ts:47  Earliest time the tombstone cleanup may run again after a failure.
 ```

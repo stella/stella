@@ -830,6 +830,7 @@ const handleSaveClauseTool: TypedMcpToolHandler<
       safeDb: context.safeDb,
       organizationId,
       clauseId,
+      editorId: context.userId,
       recordAuditEvent: context.recordAuditEvent,
       body: {
         ...(input.title === undefined ? {} : { title: input.title }),
@@ -1509,6 +1510,7 @@ const handleSavePlaybookTool: TypedMcpToolHandler<
         organizationId,
         accessibleWorkspaceIds: context.accessibleWorkspaceIds,
         ...orgSettings,
+        editorId: context.userId,
         recordAuditEvent: context.recordAuditEvent,
         body: {
           name,
@@ -1629,6 +1631,7 @@ const handleSavePlaybookTool: TypedMcpToolHandler<
       accessibleWorkspaceIds: context.accessibleWorkspaceIds,
       playbookId,
       ...orgSettings,
+      editorId: context.userId,
       recordAuditEvent: context.recordAuditEvent,
       body: {
         name,

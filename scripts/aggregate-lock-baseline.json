@@ -1479,7 +1479,7 @@
   },
   {
     "file": "apps/api/src/handlers/skills/resources/update.ts",
-    "fingerprint": "07a25acf766baa7c2d674cce6a23b8b4b2d512d6ad2f1c4050ac4a95746782b8",
+    "fingerprint": "d03272de8dee93374670abe532dd5a91ef27e8fed1db0dd138a3ec873b03262b",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/handlers/skills/resources/update.ts: Legacy savepoint on tx; migrate through the aggregate savepoint owner so the parent lock history is retained."
   },

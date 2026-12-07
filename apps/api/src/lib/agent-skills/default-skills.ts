@@ -60,6 +60,7 @@ export const seedDefaultSkills = async ({
     command: skill.command,
   }));
 
+  // last-editor: none - starter skills stella seeds for a new member
   const inserted = await tx
     .insert(agentSkills)
     .values(rows)
