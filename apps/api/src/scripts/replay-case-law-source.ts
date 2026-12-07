@@ -77,12 +77,37 @@ type PrintReplayReportOptions = {
   report: ReplayRunReport;
   bound: ReplayVisitBound;
   apply: boolean;
+  /** Whether a dry run previewed its rows, which it does into a results file. */
+  previewed: boolean;
+};
+
+const printCitationTotals = (
+  { citations, lawLinks }: ReplayRunReport,
+  apply: boolean,
+): void => {
+  console.log("--- outgoing citations (distinct keys) ---");
+  console.log(`rows compared:       ${citations.compared}`);
+  console.log(`rows losing:         ${citations.losing}`);
+  console.log(`lost:                ${citations.lost}`);
+  console.log(`gained:              ${citations.gained}`);
+  console.log(`accepted losses:     ${citations.accepted}`);
+  // References with no stable key are never compared: their count is the
+  // comparison's blind spot.
+  console.log(
+    `without a key:       ${citations.keyless.before} held, ${citations.keyless.after} after`,
+  );
+  if (!apply) {
+    console.log("--- provision references (counted, not compared) ---");
+    console.log(`rows re-extracted:   ${lawLinks.reextracted}`);
+    console.log(`references held:     ${lawLinks.stored}`);
+  }
 };
 
 const printReplayReport = ({
   report,
   bound,
   apply,
+  previewed,
 }: PrintReplayReportOptions): void => {
   console.log("--- outcomes ---");
   for (const [outcome, count] of Object.entries(report.outcomes)) {
@@ -104,6 +129,11 @@ const printReplayReport = ({
   // The outcome counts above cover every row; only the listing is capped.
   if (report.omittedProblems > 0) {
     console.log(`and ${report.omittedProblems} more problem rows, not listed`);
+  }
+  if (apply || previewed) {
+    printCitationTotals(report, apply);
+  } else {
+    console.log("citations:           not compared; needs --results-out");
   }
   console.log(
     `visited:             ${report.visited} of ${bound.type === "all" ? "all" : `at most ${bound.limit}`}`,
@@ -141,6 +171,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
     after,
     apply,
     bound,
+    citationLossPolicy,
     leaseWaitMinutes,
     pageSize,
     rejectionPolicy,
@@ -209,6 +240,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   console.log(`=== REPLAY ${adapterKey} (${source.name}) ===`);
   console.log(`mode:                ${apply ? "apply" : "dry run"}`);
   console.log(`rejected rows:       ${rejectionPolicy}`);
+  console.log(`lost citations:      ${citationLossPolicy}`);
   console.log(`replayable locally:  ${split.storedLocally}`);
   console.log(`needs a re-fetch:    ${split.needsRefetch}`);
   if (scope.type === "celex") {
@@ -256,6 +288,7 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
           after,
           scope,
           rejectionPolicy,
+          citationLossPolicy,
           recordRow,
         }),
       catch: (cause) => cause,
@@ -311,9 +344,20 @@ const runCaseLawSourceReplay = async (): Promise<void> => {
   }
   const { report } = replayed.value;
 
-  printReplayReport({ report, bound, apply });
+  printReplayReport({
+    report,
+    bound,
+    apply,
+    previewed: resultsFile !== null,
+  });
 
-  process.exit(report.haltReason === null ? 0 : 1);
+  // A held row is unfinished work the operator has to decide on.
+  process.exit(
+    report.haltReason === null &&
+      report.outcomes[REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS] === 0
+      ? 0
+      : 1,
+  );
 };
 
 await runScriptWithErrorOutput(runCaseLawSourceReplay);
