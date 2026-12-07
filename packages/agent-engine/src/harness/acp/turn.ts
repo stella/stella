@@ -274,6 +274,12 @@ type SubagentStep = {
   writing: string;
   /** Messages between sessions in the child's transcript, by id. */
   messages: Map<string, { sender: string | null; text: string }>;
+  /**
+   * Opened only to show messages the child changed after the step they
+   * first showed in ended, while it did no other work: it ends completed
+   * with the turn, since nothing in it was cut short.
+   */
+  revisionOnly: boolean;
 };
 
 /**
@@ -965,7 +971,18 @@ export class AcpTurnSession {
         this.subagentUpdate(child.id, update);
         return;
       case "session_message": {
-        const step = this.messageStep(child, update.messageId);
+        const text =
+          update.content === undefined
+            ? null
+            : acpEntriesText(update.content ?? []);
+        const shown = child.messageSteps
+          .get(update.messageId)
+          ?.messages.get(update.messageId)?.text;
+        const step = this.messageStep(
+          child,
+          update.messageId,
+          text !== null && text !== shown,
+        );
         if (step === null) {
           return;
         }
@@ -975,10 +992,7 @@ export class AcpTurnSession {
             update.senderSessionId === undefined
               ? (message?.sender ?? null)
               : update.senderSessionId,
-          text:
-            update.content === undefined
-              ? (message?.text ?? "")
-              : acpEntriesText(update.content ?? []),
+          text: text ?? message?.text ?? "",
         });
         return;
       }
@@ -987,7 +1001,7 @@ export class AcpTurnSession {
         if (text === null) {
           return;
         }
-        const step = this.messageStep(child, update.messageId);
+        const step = this.messageStep(child, update.messageId, text !== "");
         if (step === null) {
           return;
         }
@@ -1146,13 +1160,17 @@ export class AcpTurnSession {
   /**
    * The child's open step, opened if it has none: inside the call that
    * started it, else inside the step of the session that announced it
-   * (opened first), else on the main thread.
+   * (opened first), else on the main thread. `revision`: asked for only to
+   * show a message changed after its step ended, which is no new work.
    */
-  private subagentStep(child: ChildSession): SubagentStep {
+  private subagentStep(child: ChildSession, revision = false): SubagentStep {
     // A step that opens now stands where it is: what the child held goes
     // before it (and opens it first).
     this.release(child);
     if (child.step !== null) {
+      if (!revision) {
+        child.step.revisionOnly = false;
+      }
       return child.step;
     }
     const parentCallId = this.stepParentOf(child);
@@ -1181,6 +1199,7 @@ export class AcpTurnSession {
       written: new SubagentConversation(),
       writing: "",
       messages: new Map(),
+      revisionOnly: revision,
     };
     child.step = step;
     this.emit({ type: "tool.started", toolCall: call });
@@ -1189,18 +1208,36 @@ export class AcpTurnSession {
 
   /**
    * The step a message of `child`'s transcript belongs to: the one it first
-   * showed in, else the child's open step. `null` once that step ended: its
-   * result was given at its end, and a step has one result (the chat keeps
-   * the first), so a later change to the message is not shown. It is never
-   * moved to another step either; the protocol log keeps the update.
+   * showed in while that step is open, else the child's open step (opened
+   * if none).
+   *
+   * A step's result is given once, at its end, and every reader of the
+   * turn keeps one result per step. So a message that changes after its
+   * step ended moves, as it now reads, to the child's open step (or a new
+   * one, `revisionOnly` while the child does nothing else), and shows
+   * there, live and after a reload alike; the ended step keeps what it
+   * showed. A change that leaves the text as it was (`changesText` false,
+   * such as naming the sender) has nothing new to show: `null`.
    */
   private messageStep(
     child: ChildSession,
     messageId: string,
+    changesText: boolean,
   ): SubagentStep | null {
-    const owner = child.messageSteps.get(messageId) ?? this.subagentStep(child);
-    child.messageSteps.set(messageId, owner);
-    return owner === child.step ? owner : null;
+    const owner = child.messageSteps.get(messageId);
+    if (owner !== undefined && owner === child.step) {
+      return owner;
+    }
+    if (owner !== undefined && !changesText) {
+      return null;
+    }
+    const step = this.subagentStep(child, owner !== undefined);
+    const earlier = owner?.messages.get(messageId);
+    if (earlier !== undefined && !step.messages.has(messageId)) {
+      step.messages.set(messageId, earlier);
+    }
+    child.messageSteps.set(messageId, step);
+    return step;
   }
 
   /**
@@ -1414,6 +1451,16 @@ export class AcpTurnSession {
     }
     const shown = this.open(call);
     call.done = true;
+    // A step shown in it only for a changed message has nothing more to
+    // wait for: it ends first, as a step inside a call does.
+    for (const child of this.children.values()) {
+      if (
+        child.step?.revisionOnly === true &&
+        child.step.call.parentCallId === shown.id
+      ) {
+        this.endSubagentStep(child, "completed");
+      }
+    }
     this.emit({
       type: "tool.completed",
       toolCall: shown,
@@ -1446,7 +1493,10 @@ export class AcpTurnSession {
     this.releaseAll();
     this.closeCallsWhere(() => true, ending);
     for (const child of [...this.children.values()].toReversed()) {
-      this.endSubagentStep(child, ending);
+      this.endSubagentStep(
+        child,
+        child.step?.revisionOnly === true ? "completed" : ending,
+      );
     }
   }
 
