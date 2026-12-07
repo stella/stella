@@ -20,6 +20,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import * as v from "valibot";
 
 import {
   MCP_ALIAS_ARRAY_ITEMS,
@@ -36,9 +37,14 @@ import {
   LIST_TEMPLATES_PROJECTION,
   READ_CASE_LAW_DECISION_PROJECTION,
 } from "@/api/lib/chat/projections";
+import { fileDeliverySchema } from "@/api/lib/file-delivery/delivery";
+import { adHocFileDeliveries } from "@/api/lib/file-delivery/identity";
+import { FILE_DELIVERY_LEGACY_SHAPES } from "@/api/lib/file-delivery/output-aliases";
 import { isRecord } from "@/api/lib/type-guards";
 import { measureConnectTool } from "@/api/mcp/connect-tool-weights";
+import { MCP_MODES } from "@/api/mcp/constants";
 import { withDeprecatedOutputAliases } from "@/api/mcp/deprecated-aliases";
+import { DYNAMIC_TOOL_FAMILY_POLICIES } from "@/api/mcp/gateway/dynamic-tool-policy";
 import {
   resolveMcpToolOutputContract,
   toMcpTools,
@@ -1185,6 +1191,61 @@ describe("MCP surface consistency", () => {
       openCapabilityInputObjects(repositoryCapabilityCatalog),
       "A capability's request has a different number of objects that take keys they do not declare. A new request object refuses the keys it does not name (a strict object); openCapabilityInputObjects only falls, and a capability that closed one lowers its count.",
     ).toEqual(SURFACE_EXCEPTIONS.openCapabilityInputObjects);
+  });
+
+  test("every file a tool returns is the shared FileDelivery schema itself", () => {
+    const sources = [
+      ...new Map(
+        MCP_MODES.flatMap((mode) =>
+          listStaticMcpToolDefinitions(mode).flatMap(({ name }) => {
+            const contract = resolveMcpToolOutputContract(name, mode);
+            return contract === undefined
+              ? []
+              : [[contract.outputSchemaSource, name] as const];
+          }),
+        ),
+      ),
+      ...Object.entries(DYNAMIC_TOOL_FAMILY_POLICIES).flatMap(
+        ([family, policy]) =>
+          policy.owner === "stella"
+            ? [[policy.output.outputSchemaSource, `${family}_*`] as const]
+            : [],
+      ),
+    ];
+    const census = (legacy: ReadonlySet<unknown>) =>
+      sources.flatMap(([schema, name]) =>
+        adHocFileDeliveries(
+          schema,
+          { delivery: fileDeliverySchema, legacy },
+          name,
+        ),
+      );
+    expect(
+      census(FILE_DELIVERY_LEGACY_SHAPES),
+      "A tool's output describes a file in a shape of its own. Every file a tool hands over (a download link, inline bytes, or two of FileDelivery's keys) is `fileDeliverySchema` from `lib/file-delivery/delivery.ts` itself, not a copy, a spread of its entries or a pick: a client reads one shape for every file. Put `download: fileDeliverySchema` in the output and build the value with deliverFile.",
+    ).toEqual([]);
+    // The census reads the tools that do return files.
+    expect(
+      sources.filter(
+        ([schema]) =>
+          adHocFileDeliveries(schema, {
+            delivery: v.never(),
+            legacy: FILE_DELIVERY_LEGACY_SHAPES,
+          }).length > 0,
+      ).length,
+    ).toBeGreaterThan(0);
+    // An earlier shape kept for one release excuses a place, or goes.
+    const legacy = [...FILE_DELIVERY_LEGACY_SHAPES];
+    expect(
+      legacy
+        .map((shape, index) => ({
+          index,
+          places: census(new Set(legacy.filter((other) => other !== shape))),
+        }))
+        .filter(({ places }) => places.length === 0)
+        .map(({ index }) => index),
+      "An entry of FILE_DELIVERY_LEGACY_SHAPES (by position) describes no file any tool returns; delete it with its path.",
+    ).toEqual([]);
   });
 
   test("the default audience stays inside its connect budget", () => {

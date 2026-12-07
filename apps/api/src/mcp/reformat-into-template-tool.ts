@@ -29,7 +29,10 @@ import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { readEntityVersionFile } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { validateDocxBuffer } from "@/api/lib/entity-versions/validate-docx-buffer";
-import { fileDeliveryTextInput } from "@/api/lib/file-delivery/delivery";
+import {
+  fileDeliverySchema,
+  fileDeliveryTextInput,
+} from "@/api/lib/file-delivery/delivery";
 import {
   FILE_DELIVERY_LEGACY_PATHS,
   fileDeliveryOutputAliases,
@@ -282,11 +285,22 @@ export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_TOOL_DEFINITION =
     scope: "stella:read",
   });
 
+/**
+ * The chat reads the delivery through its own projection; a client is handed
+ * the file as every other file tool hands it.
+ */
+const REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_SCHEMA = v.strictObject({
+  ...REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION.entries,
+  download: fileDeliverySchema,
+});
+
 export const REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_CONTRACT =
-  defineChatProjectionMcpToolOutput(REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION);
+  defineChatProjectionMcpToolOutput(
+    REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_SCHEMA,
+  );
 
 type ReformatIntoTemplateDownloadOutput = v.InferInput<
-  typeof REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION
+  typeof REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_SCHEMA
 >;
 
 /** The version a reformat reads, with its one DOCX file. */
@@ -937,7 +951,7 @@ export const handleReformatIntoTemplateDownloadTool = async (
   }
 
   return toolDataResult(
-    projectionPayload(REFORMAT_INTO_TEMPLATE_DOWNLOAD_PROJECTION, {
+    projectionPayload(REFORMAT_INTO_TEMPLATE_DOWNLOAD_OUTPUT_SCHEMA, {
       download: stored.value.delivery,
       ...fileDeliveryOutputAliases.fileName.project(stored.value.delivery),
       template,
