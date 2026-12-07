@@ -280,7 +280,8 @@ export const corpusStatusResponseSchema = v.object({
   decisions: v.number(),
   updatedAt: date,
   health: countryHealth,
-  syncedAt: date,
+  latestSourceSyncAt: date,
+  sourcesBehind: v.pipe(v.number(), v.integer(), v.minValue(0)),
   ingestionRun: v.nullable(ingestionRun),
   sources: v.pipe(
     v.array(
@@ -535,6 +536,8 @@ const countryCoverage = {
     ),
   ),
   health: countryHealth,
+  latestSourceSyncAt: date,
+  sourcesBehind: v.pipe(v.number(), v.integer(), v.minValue(0)),
   stored,
   addedLastWeek: numberOrNull,
   completeness,

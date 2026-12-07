@@ -1697,6 +1697,19 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
       v.strictObject({
         country: v.string(),
         availability: v.picklist(["searchable", "in-preparation"]),
+        // The country's headline: its state, when its case law last changed
+        // (the newest sync among the sources expected to update) and how
+        // many of those sources are behind; each source states its own time.
+        health: v.picklist([
+          "current",
+          "delayed",
+          "stalled",
+          "disabled",
+          "snapshot",
+          "unknown",
+        ]),
+        latestSourceSyncAt: v.nullable(v.string()),
+        sourcesBehind: v.number(),
         censusVerdict: v.picklist(CENSUS_VERDICTS),
         decisions: v.number(),
         decisionYearFrom: v.nullable(v.number()),

@@ -81,8 +81,10 @@ export type CaseLawCorpusStatus = {
    * the page cannot disagree about whether the country is current.
    */
   health: CaseLawCountryHealth;
-  /** The instant `health` speaks for; see `CaseLawCountryFreshness`. */
-  syncedAt: string | null;
+  /** When the country's case law was last updated; see `CaseLawCountryFreshness`. */
+  latestSourceSyncAt: string | null;
+  /** Sources expected to update that are not current; each is in `sources`. */
+  sourcesBehind: number;
   /**
    * Whether ingestion is reaching the sources at all; null when the status
    * could not be read, which states nothing about it.
@@ -252,7 +254,7 @@ type CorpusStatusLoad = CorpusUpdatedAtRead & {
  */
 export type CaseLawCorpusSnapshot = Omit<
   CaseLawCorpusStatus,
-  "health" | "ingestionRun" | "sources" | "syncedAt"
+  "health" | "ingestionRun" | "latestSourceSyncAt" | "sources" | "sourcesBehind"
 > & {
   /** When any shown source last recorded a cycle. */
   lastEventAt: Date | null;
@@ -453,7 +455,8 @@ const EMPTY_STATUS: CaseLawCorpusStatus = {
   decisions: 0,
   updatedAt: null,
   health: CASE_LAW_COVERAGE_HEALTH.UNKNOWN,
-  syncedAt: null,
+  latestSourceSyncAt: null,
+  sourcesBehind: 0,
   ingestionRun: null,
   sources: [],
 };

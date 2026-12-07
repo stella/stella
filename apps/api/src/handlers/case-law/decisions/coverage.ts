@@ -18,6 +18,7 @@ import {
   ADAPTER_KEYS,
   CASE_LAW_SOURCE_ROWS_BOUND,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { compareCodeUnit } from "@stll/collation";
 import { classifyFailure } from "@stll/errors";
 
 import { caseLawSources } from "@/api/db/schema";
@@ -27,6 +28,7 @@ import {
   readCaseLawArrivalsQuery,
 } from "@/api/handlers/case-law/decisions/coverage-arrivals";
 import {
+  CASE_LAW_COVERAGE_HEALTH,
   type CaseLawCountryCompleteness,
   caseLawCountryCompleteness,
   caseLawCountryFreshness,
@@ -203,6 +205,10 @@ type CaseLawCoverageCountryBase = {
   /** ISO 3166-1 alpha-3, or `EU` for the Court of Justice. */
   country: CaseLawJurisdiction;
   health: CaseLawCountryHealth;
+  /** When the country's case law was last updated (`CaseLawCountryFreshness`). */
+  latestSourceSyncAt: string | null;
+  /** Sources expected to update that are not current. */
+  sourcesBehind: number;
   /**
    * Everything the corpus holds for the country, listing-only rows included,
    * summed from what the ingestion side counted per source. `asOf` is the
@@ -959,7 +965,7 @@ export const loadCaseLawCoverage = async ({
   )) {
     const base = {
       country,
-      health: caseLawCountryFreshness(entry.sources, now).health,
+      ...caseLawCountryFreshness(entry.sources, now),
       stored: { decisions: entry.stored, asOf: entry.storedAsOf },
       addedLastWeek: sumOfKnown(
         entry.sources.map(({ addedLastWeek }) => addedLastWeek),
@@ -1121,6 +1127,39 @@ const withCurrentCensusYearBasis = (
  * Preserve other coverage in a stored snapshot while retiring any old
  * decision-year claims for the publication-month pilot.
  */
+/**
+ * The headline of a country stored before it carried one, from its stored
+ * sources: the same sources expected to update (a live edition, not switched
+ * off) that `caseLawCountryFreshness` reads when the summary is built.
+ */
+const storedCountryHeadline = (
+  sources: unknown,
+): Pick<CaseLawCoverageCountryBase, "latestSourceSyncAt" | "sourcesBehind"> => {
+  const expected = (isUnknownArray(sources) ? sources : []).filter(
+    (source) =>
+      isRecord(source) &&
+      isRecord(source["edition"]) &&
+      source["edition"]["type"] === "live" &&
+      isRecord(source["health"]) &&
+      source["health"]["state"] !== CASE_LAW_COVERAGE_HEALTH.DISABLED,
+  );
+  const syncs = expected.flatMap((source) =>
+    isRecord(source) && typeof source["lastSyncAt"] === "string"
+      ? [source["lastSyncAt"]]
+      : [],
+  );
+  return {
+    // ISO 8601 UTC instants compare correctly as strings.
+    latestSourceSyncAt: syncs.toSorted(compareCodeUnit).at(-1) ?? null,
+    sourcesBehind: expected.filter(
+      (source) =>
+        isRecord(source) &&
+        isRecord(source["health"]) &&
+        source["health"]["state"] !== CASE_LAW_COVERAGE_HEALTH.CURRENT,
+    ).length,
+  };
+};
+
 const withCurrentCoverageBasis = (summary: unknown): unknown => {
   if (!isRecord(summary) || !isRecord(summary["answer"])) {
     return summary;
@@ -1196,6 +1235,9 @@ const withCurrentCoverageBasis = (summary: unknown): unknown => {
           updatedSources = normalized;
         }
         return {
+          ...(country["latestSourceSyncAt"] === undefined
+            ? storedCountryHeadline(updatedSources)
+            : {}),
           ...country,
           censusVerdict: retiredYearCoverage
             ? "unmeasured"

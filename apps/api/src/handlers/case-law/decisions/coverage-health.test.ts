@@ -742,7 +742,11 @@ describe("country health", () => {
         ],
         NOW,
       ),
-    ).toEqual({ health: CASE_LAW_COVERAGE_HEALTH.SNAPSHOT, syncedAt: null });
+    ).toEqual({
+      health: CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
+      latestSourceSyncAt: null,
+      sourcesBehind: 0,
+    });
   });
 
   test("a source never synced and failing is an exception, weighed as stalled", () => {
@@ -757,6 +761,34 @@ describe("country health", () => {
     ).toBe(CASE_LAW_COVERAGE_HEALTH.DELAYED);
   });
 
+  test("a country states its newest sync and counts the source behind it", () => {
+    const yesterday = new Date(NOW.getTime() - DAY_IN_MS).toISOString();
+    const stalledSince = new Date(NOW.getTime() - 17 * DAY_IN_MS).toISOString();
+    expect(
+      caseLawCountryFreshness(
+        [
+          {
+            health: { state: "current", lastSyncAt: yesterday },
+            publishedDecisions: 900_000,
+          },
+          {
+            health: { state: "current", lastSyncAt: yesterday },
+            publishedDecisions: 160_000,
+          },
+          {
+            health: { state: "stalled", lastSyncAt: stalledSince },
+            publishedDecisions: 4000,
+          },
+        ],
+        NOW,
+      ),
+    ).toEqual({
+      health: CASE_LAW_COVERAGE_HEALTH.DELAYED,
+      latestSourceSyncAt: yesterday,
+      sourcesBehind: 1,
+    });
+  });
+
   test("every combination of up to three sources and weights reads as the rule states", () => {
     const weights = [0, 1, 10] as const;
     let cases = 0;
@@ -765,12 +797,14 @@ describe("country health", () => {
     ) => {
       const country = caseLawCountryFreshness(sources, NOW);
       expect(country.health).toBe(expectedCountry(sources));
-      // The oldest sync among the sources expected to update.
-      const syncs = sources.flatMap(({ health }) =>
-        health.state === CASE_LAW_COVERAGE_HEALTH.DISABLED ||
-        health.state === CASE_LAW_COVERAGE_HEALTH.SNAPSHOT ||
-        !("lastSyncAt" in health) ||
-        health.lastSyncAt === null
+      const expected = sources.filter(
+        ({ health }) =>
+          health.state !== CASE_LAW_COVERAGE_HEALTH.DISABLED &&
+          health.state !== CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
+      );
+      // The newest sync among the sources expected to update.
+      const syncs = expected.flatMap(({ health }) =>
+        !("lastSyncAt" in health) || health.lastSyncAt === null
           ? []
           : [health.lastSyncAt],
       );
@@ -779,8 +813,16 @@ describe("country health", () => {
         country.health !== CASE_LAW_COVERAGE_HEALTH.DISABLED &&
         country.health !== CASE_LAW_COVERAGE_HEALTH.SNAPSHOT
       ) {
-        expect(country.syncedAt).toBe(syncs.toSorted().at(0) ?? null);
+        expect(country.latestSourceSyncAt).toBe(
+          syncs.toSorted().at(-1) ?? null,
+        );
       }
+      // Every source expected to update that is not current is behind.
+      expect(country.sourcesBehind).toBe(
+        expected.filter(
+          ({ health }) => health.state !== CASE_LAW_COVERAGE_HEALTH.CURRENT,
+        ).length,
+      );
       cases += 1;
     };
     check([]);

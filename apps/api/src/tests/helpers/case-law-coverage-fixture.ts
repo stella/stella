@@ -31,6 +31,8 @@ const publisherCensus = {
 const base = {
   censusVerdict: "unmeasured",
   health: "current",
+  latestSourceSyncAt: storedAsOf,
+  sourcesBehind: 0,
   stored: { decisions: 150, asOf: storedAsOf },
   addedLastWeek: 5,
   unreadParts: [],
@@ -157,6 +159,12 @@ const expectedSources = [
   },
 ] as const;
 
+const expectedHeadline = {
+  health: "current",
+  latestSourceSyncAt: storedAsOf,
+  sourcesBehind: 0,
+} as const;
+
 export const CASE_LAW_COVERAGE_EXPECTED = {
   asOf,
   freshness: CASE_LAW_COVERAGE_FIXTURE.freshness,
@@ -166,6 +174,7 @@ export const CASE_LAW_COVERAGE_EXPECTED = {
     {
       country: "CZE",
       availability: "searchable",
+      ...expectedHeadline,
       censusVerdict: "unmeasured",
       decisions: 100,
       decisionYearFrom: 1993,
@@ -180,6 +189,7 @@ export const CASE_LAW_COVERAGE_EXPECTED = {
     {
       country: "SVK",
       availability: "in-preparation",
+      ...expectedHeadline,
       censusVerdict: "unmeasured",
       decisions: 150,
       decisionYearFrom: null,
@@ -190,6 +200,7 @@ export const CASE_LAW_COVERAGE_EXPECTED = {
     {
       country: "EU",
       availability: "searchable",
+      ...expectedHeadline,
       censusVerdict: "unmeasured",
       decisions: 0,
       decisionYearFrom: null,

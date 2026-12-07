@@ -168,7 +168,14 @@ describe("the coverage page states what it counts", () => {
       <CaseLawCoveragePage
         coverage={{
           ...COVERAGE,
-          countries: [{ ...CZECHIA, sources: [NEARLY_COMPLETE] }],
+          countries: [
+            {
+              ...CZECHIA,
+              health: "current",
+              sourcesBehind: 0,
+              sources: [NEARLY_COMPLETE],
+            },
+          ],
         }}
       />,
     );
@@ -343,6 +350,9 @@ describe("the coverage page states what it counts", () => {
           countries: [
             {
               ...CZECHIA,
+              // The API counts no switched-off source as behind.
+              health: "current",
+              sourcesBehind: 0,
               sources: [
                 NEARLY_COMPLETE,
                 {
@@ -503,7 +513,15 @@ describe("the coverage page states what it counts", () => {
       <CaseLawCoveragePage
         coverage={{
           ...COVERAGE,
-          countries: [{ ...CZECHIA, sources: [snapshot] }],
+          countries: [
+            {
+              ...CZECHIA,
+              health: "snapshot",
+              latestSourceSyncAt: null,
+              sourcesBehind: 0,
+              sources: [snapshot],
+            },
+          ],
         }}
       />,
     );

@@ -63,7 +63,8 @@ const PAUSED = {
   decisions: 1_068_464,
   updatedAt: daysAgo(4),
   health: "delayed",
-  syncedAt: daysAgo(4),
+  latestSourceSyncAt: daysAgo(4),
+  sourcesBehind: 6,
   ingestionRun: { state: "running" },
   sources: [
     source(
@@ -114,7 +115,8 @@ const PAUSED = {
 const CURRENT = {
   ...PAUSED,
   health: "current",
-  syncedAt: daysAgo(0.25),
+  latestSourceSyncAt: daysAgo(0.25),
+  sourcesBehind: 0,
   sources: [
     source(
       "cz-ns",
@@ -173,13 +175,46 @@ afterAll(async () => {
 });
 
 describe("the case-law freshness badge", () => {
-  test("names its subject and how long ago it was updated", () => {
+  test("names its subject, how long ago it was updated and how many sources are behind", () => {
     mount(PAUSED);
 
-    expect(trigger().textContent).toBe("Case law updated 4 days ago");
+    expect(trigger().textContent).toBe(
+      "Case law updated 4 days ago · 6 sources behind",
+    );
     // The state is spoken too, so the dot's colour is never the only signal.
     expect(trigger().getAttribute("aria-label")).toBe(
-      "Case law updated 4 days ago. Delayed",
+      "Case law updated 4 days ago · 6 sources behind. Delayed",
+    );
+  });
+
+  test("one stalled collection never holds back the country's update time", async () => {
+    mount({
+      ...CURRENT,
+      health: "delayed",
+      latestSourceSyncAt: daysAgo(0.25),
+      sourcesBehind: 1,
+      sources: [
+        ...CURRENT.sources,
+        source(
+          "cz-ns-sbirka",
+          "Nejvyšší soud",
+          "https://sbirka.nsoud.cz",
+          "stalled",
+          daysAgo(17),
+        ),
+      ],
+    });
+
+    expect(trigger().textContent).toBe(
+      "Case law updated 6 hours ago · 1 source behind",
+    );
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+    // The source behind keeps its own time in the details.
+    const list = screen.getByRole("list", { name: "Sources not up to date" });
+    expect(list.querySelector("li")?.textContent).toBe(
+      "Nejvyšší soud · sbirka.nsoud.cz17 days ago",
     );
   });
 
@@ -197,7 +232,13 @@ describe("the case-law freshness badge", () => {
     ["disabled", "Case law updates switched off"],
     ["unknown", "Case law update time unknown"],
   ] as const)("a %s country says why it has no update time", (health, text) => {
-    mount({ ...PAUSED, health, syncedAt: null, sources: [] });
+    mount({
+      ...PAUSED,
+      health,
+      latestSourceSyncAt: null,
+      sourcesBehind: 0,
+      sources: [],
+    });
 
     expect(trigger().textContent).toBe(text);
   });

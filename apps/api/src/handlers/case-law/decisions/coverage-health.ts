@@ -364,16 +364,18 @@ const countryWeighing = (
   }
 };
 
-/** One country's headline: its state and the instant that state speaks for. */
-type CaseLawCountryFreshness = {
+/** One country's headline: its state, when it last changed, what lags. */
+export type CaseLawCountryFreshness = {
   health: CaseLawCountryHealth;
   /**
-   * The oldest last sync among the sources expected to update, ISO 8601;
-   * null when none of them has synced. A country is current only when every
-   * one of them is, so this is within the current window whenever the
-   * country reads current.
+   * When the country's case law was last updated: the newest last sync among
+   * the sources expected to update, ISO 8601; null when none of them has
+   * synced. It never speaks for the sources behind it, which `sourcesBehind`
+   * counts and each source states with its own time.
    */
-  syncedAt: string | null;
+  latestSourceSyncAt: string | null;
+  /** How many of the sources expected to update are not current. */
+  sourcesBehind: number;
 };
 
 const exceeds = (
@@ -436,25 +438,38 @@ export const caseLawCountryFreshness = (
         ];
   });
   if (judged.length === 0) {
-    return { health: unexpectedCountryHealth(sources), syncedAt: null };
+    return {
+      health: unexpectedCountryHealth(sources),
+      latestSourceSyncAt: null,
+      sourcesBehind: 0,
+    };
   }
 
   // ISO 8601 UTC instants compare correctly as strings.
-  const syncedAt =
+  const latestSourceSyncAt =
     judged
       .flatMap(({ lastSyncAt }) => (lastSyncAt === null ? [] : [lastSyncAt]))
       .toSorted(compareCodeUnit)
-      .at(0) ?? null;
-  if (
-    judged.every(({ health }) => health === CASE_LAW_COVERAGE_HEALTH.CURRENT)
-  ) {
-    return { health: CASE_LAW_COVERAGE_HEALTH.CURRENT, syncedAt };
+      .at(-1) ?? null;
+  const sourcesBehind = judged.filter(
+    ({ health }) => health !== CASE_LAW_COVERAGE_HEALTH.CURRENT,
+  ).length;
+  if (sourcesBehind === 0) {
+    return {
+      health: CASE_LAW_COVERAGE_HEALTH.CURRENT,
+      latestSourceSyncAt,
+      sourcesBehind,
+    };
   }
   // Nothing expected has synced or failed yet: nothing to judge.
   if (
     judged.every(({ health }) => health === CASE_LAW_COVERAGE_HEALTH.UNKNOWN)
   ) {
-    return { health: CASE_LAW_COVERAGE_HEALTH.UNKNOWN, syncedAt: null };
+    return {
+      health: CASE_LAW_COVERAGE_HEALTH.UNKNOWN,
+      latestSourceSyncAt: null,
+      sourcesBehind,
+    };
   }
 
   const unweighted = judged.every(
@@ -476,7 +491,8 @@ export const caseLawCountryFreshness = (
     health: exceeds(stalled, total, COUNTRY_STALLED_MAJORITY)
       ? CASE_LAW_COVERAGE_HEALTH.STALLED
       : CASE_LAW_COVERAGE_HEALTH.DELAYED,
-    syncedAt,
+    latestSourceSyncAt,
+    sourcesBehind,
   };
 };
 
