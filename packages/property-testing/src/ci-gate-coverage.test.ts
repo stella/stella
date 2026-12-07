@@ -236,7 +236,8 @@ const isStandaloneRunnerPath = (runner: string): boolean =>
 
 /**
  * A declared runner also names the service connection variables its suites
- * read (`requiredEnv`); the runner refuses to start without them.
+ * read (`requiredEnv`); runners built on `runGatedTests` refuse to start
+ * without them, and every workflow step that runs one must set them.
  */
 type DeclaredCiGateTestRunner = CiGateTestRunner & {
   requiredEnv: readonly string[];
