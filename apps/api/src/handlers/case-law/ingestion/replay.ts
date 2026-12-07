@@ -2910,6 +2910,11 @@ const completeReplayRow = async (
   if (report.isErr()) {
     return report;
   }
+  // A refusal writes nothing, so one met after the run was told to stop is
+  // left to the next run, like the row's failure.
+  if (report.value.refusedTextRule !== undefined) {
+    options.signal?.throwIfAborted();
+  }
   await options.sourceLease?.beforeDatabaseMark();
   return report;
 };

@@ -1760,75 +1760,91 @@ describe("replay of a source", () => {
     ]);
   });
 
-  test("a row whose adapter fails because the run was told to stop is not recorded as failed", async () => {
-    const sourceId = await createSource();
-    const rows = [121, 122, 123].map((n) => ({
-      id: createSafeId<"caseLawDecision">(),
-      sub: n,
-      caseNumber: `C-${n}/26`,
-    }));
-    for (const row of rows) {
-      await insertDecision({
+  test.each([
+    {
+      fault: "an unexpected error",
+      error: () => new TypeError("adapter interrupted"),
+    },
+    {
+      fault: "a shared-rule refusal",
+      error: () =>
+        new PlainTextError({
+          message: "refused: control-character",
+          reason: "control-character",
+        }),
+    },
+  ])(
+    "a row whose adapter throws $fault once the run was told to stop is not recorded",
+    async ({ error }) => {
+      const sourceId = await createSource();
+      const rows = [121, 122, 123].map((n) => ({
+        id: createSafeId<"caseLawDecision">(),
+        sub: n,
+        caseNumber: `C-${n}/26`,
+      }));
+      for (const row of rows) {
+        await insertDecision({
+          sourceId,
+          ...row,
+          storedRaw: true,
+          sourceHash: `stored-hash-${row.sub}`,
+        });
+      }
+      const [first, middle] = rows;
+      if (first === undefined || middle === undefined) {
+        throw new TypeError("Expected three fixture rows");
+      }
+      const controller = new AbortController();
+      const recorded: ReplayRowReport[] = [];
+      const run = await replayCaseLawSource({
+        fieldPreview: false,
+        signal: controller.signal,
+        adapter: stubAdapter({
+          reparse: (stored) => {
+            if (stored.caseNumber === middle.caseNumber) {
+              // The tick's deadline passes while the adapter works.
+              controller.abort();
+              throw error();
+            }
+            return {
+              type: "parsed",
+              result: plainTextIngestionResult({
+                caseNumber: stored.caseNumber,
+                court: stored.court,
+                country: "EU",
+                language: stored.language,
+                metadata: reparsedMetadata(stored.metadata),
+                textFields: absentDecisionTextFields(
+                  TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+                ),
+                rawHash: `new-${stored.caseNumber}`,
+                documentAst: EMPTY_AST,
+              }),
+            };
+          },
+        }),
+        scopedDb,
         sourceId,
-        ...row,
-        storedRaw: true,
-        sourceHash: `stored-hash-${row.sub}`,
-      });
-    }
-    const [first, middle] = rows;
-    if (first === undefined || middle === undefined) {
-      throw new TypeError("Expected three fixture rows");
-    }
-    const controller = new AbortController();
-    const recorded: ReplayRowReport[] = [];
-    const run = await replayCaseLawSource({
-      fieldPreview: false,
-      signal: controller.signal,
-      adapter: stubAdapter({
-        reparse: (stored) => {
-          if (stored.caseNumber === middle.caseNumber) {
-            // The tick's deadline passes while the adapter works.
-            controller.abort();
-            throw new TypeError("adapter interrupted");
-          }
-          return {
-            type: "parsed",
-            result: plainTextIngestionResult({
-              caseNumber: stored.caseNumber,
-              court: stored.court,
-              country: "EU",
-              language: stored.language,
-              metadata: reparsedMetadata(stored.metadata),
-              textFields: absentDecisionTextFields(
-                TEXT_ABSENCE_REASON.NOT_PUBLISHED,
-              ),
-              rawHash: `new-${stored.caseNumber}`,
-              documentAst: EMPTY_AST,
-            }),
-          };
+        scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+        readStoredRaw: storedRawReader([]),
+        sourceLease: null,
+        bound: { type: "all" },
+        pageSize: 10,
+        recordRow: async (row) => {
+          recorded.push(row);
+          await Promise.resolve();
         },
-      }),
-      scopedDb,
-      sourceId,
-      scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
-      readStoredRaw: storedRawReader([]),
-      sourceLease: null,
-      bound: { type: "all" },
-      pageSize: 10,
-      recordRow: async (row) => {
-        recorded.push(row);
-        await Promise.resolve();
-      },
-    });
-    if (run.type !== "ran") {
-      throw new TypeError("Expected the capable adapter to run");
-    }
-    // The run stops behind the row; the row is left to the next run.
-    expect(run.report.haltReason).toContain(middle.caseNumber);
-    expect(run.report.resumeAfter).toBe(first.id);
-    expect(run.report.outcomes[REPLAY_ROW_OUTCOME.FAILED]).toBe(0);
-    expect(recorded.map(({ id }) => id)).toEqual([first.id]);
-  });
+      });
+      if (run.type !== "ran") {
+        throw new TypeError("Expected the capable adapter to run");
+      }
+      // The run stops behind the row; the row is left to the next run.
+      expect(run.report.haltReason).toContain(middle.caseNumber);
+      expect(run.report.resumeAfter).toBe(first.id);
+      expect(run.report.outcomes[REPLAY_ROW_OUTCOME.FAILED]).toBe(0);
+      expect(recorded.map(({ id }) => id)).toEqual([first.id]);
+    },
+  );
 
   test("a quarantined text is recorded as the row's before the identity check", async () => {
     const sourceId = await createSource();
