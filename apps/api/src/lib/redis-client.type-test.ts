@@ -67,13 +67,34 @@ export const clientKeyCommandsTakeBuiltKeys = async (client: Client) => {
   await client.set(`security-canary:{${key}}`, "1");
   // @ts-expect-error Every key in a DEL list is built.
   await client.del(key, "security-canary:{other}");
-  // @ts-expect-error Key commands outside get, set and del are not on the client.
-  await client.incr(key);
-  // @ts-expect-error A script call goes through send, keys and all.
-  await client.eval("return 1", 1, key);
 
   await client.set(key, "1", "EX", "60");
   await client.get(key);
   await client.del(key);
   await client.send("PING", []);
 };
+
+// Bun's other key commands, scripts among them, are not on the client: none
+// of these names survives an Extract against the client's members.
+const REMOVED_KEY_COMMANDS = [
+  "incr",
+  "hset",
+  "eval",
+  "evalsha",
+  "mget",
+] as const;
+type OnTheClient<Names extends string> = Extract<Names, keyof Client>;
+
+export const removedKeyCommands: [
+  OnTheClient<(typeof REMOVED_KEY_COMMANDS)[number]>,
+] extends [never]
+  ? typeof REMOVED_KEY_COMMANDS
+  : never = REMOVED_KEY_COMMANDS;
+
+// @ts-expect-error get stays on the client, taking a built key.
+export const getIsRemoved: [OnTheClient<"get">] extends [never] ? true : never =
+  true;
+// @ts-expect-error send stays on the client for every other command.
+export const sendIsRemoved: [OnTheClient<"send">] extends [never]
+  ? true
+  : never = true;
