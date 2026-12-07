@@ -399,6 +399,103 @@ minimumReleaseAgeExcludes = [
     expect(result.bunfig).not.toContain("2026-08-05T09:16:56.212Z");
   });
 
+  test("drops the reason of an expired entry and keeps the block's own comments", () => {
+    const bunfig = `
+[install]
+minimumReleaseAge = 432_000
+minimumReleaseAgeExcludes = [
+  # Temporary third-party exceptions carry their admission instant.
+  "serde-shim", # quarantine-expires: 2026-08-01T00:00:00.000Z
+  # First-party packages share a release cadence.
+  "@stll/native", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
+  # Taken early for the url patch release; form_urlencoded ships with it.
+  "url", # quarantine-expires: 2026-08-02T00:00:00.000Z
+  "form_urlencoded", # quarantine-expires: 2026-08-02T00:00:00.000Z
+  # Taken early for the cookie patch release.
+  "cookie", # quarantine-expires: 2026-08-03T00:00:00.000Z
+  # Taken early for the drizzle-kit fix.
+  "drizzle-kit", # quarantine-expires: 2099-01-01T00:00:00.000Z
+]
+`;
+    const result = pruneExpiredExcludes({
+      bunfig,
+      now: new Date("2026-08-05T00:00:00.000Z"),
+    });
+
+    expect(result.pruned).toEqual([
+      "serde-shim",
+      "url",
+      "form_urlencoded",
+      "cookie",
+    ]);
+    expect(result.bunfig).toBe(`
+[install]
+minimumReleaseAge = 432_000
+minimumReleaseAgeExcludes = [
+  # Temporary third-party exceptions carry their admission instant.
+  # First-party packages share a release cadence.
+  "@stll/native", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
+  # Taken early for the drizzle-kit fix.
+  "drizzle-kit", # quarantine-expires: 2099-01-01T00:00:00.000Z
+]
+`);
+  });
+
+  test("keeps a reason while one entry it covers remains", () => {
+    const bunfig = createBunfig(`# Taken early for the url patch release.
+  "url", # quarantine-expires: 2026-08-02T00:00:00.000Z
+  "form_urlencoded", # quarantine-expires: 2099-01-01T00:00:00.000Z`);
+    const result = pruneExpiredExcludes({
+      bunfig,
+      now: new Date("2026-08-05T00:00:00.000Z"),
+    });
+
+    expect(result.pruned).toEqual(["url"]);
+    expect(result.bunfig).toContain("# Taken early for the url patch release.");
+    expect(result.bunfig).toContain('"form_urlencoded"');
+  });
+
+  test("drops a reason that no entry follows", () => {
+    const bunfig = `
+[install]
+minimumReleaseAgeExcludes = [
+  "@stll/native", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
+  # Taken early for the cookie patch release.
+]
+`;
+    const result = pruneExpiredExcludes({
+      bunfig,
+      now: new Date("2026-08-05T00:00:00.000Z"),
+    });
+
+    expect(result.pruned).toEqual([]);
+    expect(result.bunfig).not.toContain("cookie");
+    expect(result.bunfig).toContain('"@stll/native"');
+  });
+
+  // The prune could not tell this reason from the block's introduction, so it
+  // would outlive the entry it explains.
+  test("rejects a temporary exclude straight under the introduction", () => {
+    const result = checkQuarantineExcludes({
+      bunfig: `
+[install]
+minimumReleaseAge = 432_000
+minimumReleaseAgeExcludes = [
+  # Temporary third-party exceptions carry their admission instant.
+  # Taken early for the url patch release.
+  "url", # quarantine-expires: 2099-01-01T00:00:00.000Z
+  "@stll/native", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
+]
+`,
+      lockfile,
+      now: new Date("2026-08-04T10:37:00.000Z"),
+    });
+
+    expect(result.errors).toEqual([
+      expect.stringContaining('temporary exclude "url" straight under'),
+    ]);
+  });
+
   test("leaves a malformed annotation for the guard to report", () => {
     const bunfig = createBunfig('"better-result", # quarantine-expires: nope');
     const result = pruneExpiredExcludes({
