@@ -69,6 +69,10 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
   mcp: { type: "capability", reason: "file_transport", consumesServices: true },
+  contentDelivery: {
+    type: "none",
+    reason: "Reads the caller's own upload to store it; returns no file bytes.",
+  },
   params: sellerProfileParams,
   body: bodySchema,
 } satisfies HandlerConfig;

@@ -149,7 +149,8 @@ const uploadSellerLogo = async ({
     method: "PUT",
     headers: upload.headers,
     body: file,
-    timeoutMs: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS,
+    // The response body is never read: storing reports a failed upload.
+    timeout: { type: "headers", ms: DOCUMENT_UPLOAD_PUT_TIMEOUT_MS },
   });
   return invokeCapability("seller-profiles.logo.update", async (request) =>
     unwrapApiResponse(
