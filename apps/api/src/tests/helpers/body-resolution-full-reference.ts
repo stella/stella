@@ -134,7 +134,7 @@ export const readFullOutputReference = async () => {
   }
   const raw: unknown = JSON.parse(new TextDecoder().decode(bytes));
   const snapshot = v.parse(schema, raw);
-  const hydrations = new Map(snapshot.hydrations);
+  const hydrations: ReadonlyMap<number, number> = new Map(snapshot.hydrations);
   if (hydrations.size !== snapshot.hydrations.length) {
     panic("Duplicate reference hydration counter");
   }
@@ -176,7 +176,7 @@ export const readFullOutputReference = async () => {
   };
   return {
     sha256: sha256Hex(bytes),
-    hydrations: hydrations as ReadonlyMap<number, number>,
+    hydrations,
     hydrationStartsFor: (cell: number) => hydrations.get(cell),
     entries: snapshot.frames.map(([cell, phase, , scope]) => ({
       cell,
