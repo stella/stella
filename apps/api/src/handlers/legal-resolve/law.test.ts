@@ -160,6 +160,39 @@ describe("law citation resolution", () => {
     });
   });
 
+  test("labels a version that opens after today as not yet in force", async () => {
+    const statusOn = async (
+      validFrom: string,
+      validTo: string | null,
+      today: string,
+    ) => {
+      const result = await resolveCzechLaw(
+        {
+          collection: "sb",
+          year: "2024",
+          number: "1",
+          section: "12 a",
+          asOf: "2027-01-02",
+        },
+        { ...dependencies("par_12a", validFrom, validTo), today: () => today },
+      );
+      return result.status === "resolved" &&
+        result.document.kind === "provision"
+        ? result.document.versionStatus
+        : result.status;
+    };
+    expect(await statusOn("2027-01-01", null, "2026-12-07")).toBe(
+      "not_yet_in_force",
+    );
+    expect(await statusOn("2027-01-01", "2028-01-01", "2026-12-31")).toBe(
+      "not_yet_in_force",
+    );
+    expect(await statusOn("2027-01-01", null, "2027-01-01")).toBe("current");
+    expect(await statusOn("2027-01-01", "2028-01-01", "2028-01-01")).toBe(
+      "outdated",
+    );
+  });
+
   test("returns the provision reader URL", async () => {
     const result = await resolveCzechLaw(
       { collection: "sb", year: "2024", number: "1", section: "12 a" },

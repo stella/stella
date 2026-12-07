@@ -4442,7 +4442,7 @@
               "required": ["from", "to"]
             },
             "versionStatus": {
-              "examples": ["current", "outdated"],
+              "examples": ["current", "not_yet_in_force", "outdated"],
               "type": "string"
             },
             "blocks": {
@@ -4814,7 +4814,7 @@
               "required": ["from", "to"]
             },
             "versionStatus": {
-              "examples": ["current", "outdated"],
+              "examples": ["current", "not_yet_in_force", "outdated"],
               "type": "string"
             },
             "blocks": {
