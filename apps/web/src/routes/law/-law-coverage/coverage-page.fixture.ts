@@ -105,7 +105,10 @@ export const CZECHIA = {
   availability: "searchable",
   censusVerdict: "unmeasured",
   country: "CZE",
+  // As the API states it for the three sources below: one delayed.
   health: "delayed",
+  latestSourceSyncAt: OBSERVED_AT,
+  sourcesBehind: 1,
   stored: { decisions: 1996, asOf: COUNTED_AT },
   addedLastWeek: 12,
   searchable: 1900,
@@ -160,6 +163,8 @@ export const IN_PREPARATION: CaseLawCoverageCountry = {
   censusVerdict: "unmeasured",
   country: "SVK",
   health: "current",
+  latestSourceSyncAt: OBSERVED_AT,
+  sourcesBehind: 0,
   stored: { decisions: 0, asOf: null },
   addedLastWeek: 0,
   completeness: {

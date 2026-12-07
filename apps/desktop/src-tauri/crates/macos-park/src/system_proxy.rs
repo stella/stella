@@ -52,6 +52,26 @@ impl ProxyProtocol {
       Self::Socks5 => "socks5h",
     }
   }
+
+  /// The protocol Windows speaks to a SOCKS entry of its proxy settings or
+  /// of an auto-config answer. WinINet, which owns those settings, speaks
+  /// SOCKS 4 to an entry that states no version, and a WinHTTP auto-proxy
+  /// answer names one SOCKS scheme for every version.
+  pub(crate) const fn windows_socks(version: SocksVersion) -> Self {
+    match version {
+      SocksVersion::Four | SocksVersion::Unstated => Self::Socks4,
+      SocksVersion::Five => Self::Socks5,
+    }
+  }
+}
+
+/// The SOCKS version a proxy entry states. An entry that says only `SOCKS`
+/// states none; the platform whose settings hold it decides what is spoken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SocksVersion {
+  Four,
+  Five,
+  Unstated,
 }
 
 /// A proxy the desktop can connect through.
@@ -234,7 +254,8 @@ pub fn system_proxy_for(url: &url::Url) -> SystemRoute {
 /// The list holds entries separated by semicolons or whitespace, each either
 /// `host[:port]` for every scheme or `scheme=host[:port]` for one. A
 /// scheme's own entry wins over a shared one, which wins over a `socks=`
-/// entry (SOCKS 4 unless it says `socks5://`); among equals the first wins.
+/// entry (a SOCKS entry whose version is its server scheme's, else
+/// unstated); among equals the first wins.
 pub(crate) fn proxy_from_list(list: &str, scheme: TargetScheme) -> Option<Proxy> {
   let mut shared = None;
   let mut socks = None;
@@ -245,16 +266,16 @@ pub(crate) fn proxy_from_list(list: &str, scheme: TargetScheme) -> Option<Proxy>
     match entry.split_once('=') {
       Some((name, server)) => {
         if name.eq_ignore_ascii_case(scheme.name()) {
-          if let Some(proxy) = parse_server(server, ProxyProtocol::Http) {
+          if let Some(proxy) = parse_server(server, ServerScheme::Http) {
             return Some(proxy);
           }
         } else if name.eq_ignore_ascii_case("socks") && socks.is_none() {
-          socks = parse_server(server, ProxyProtocol::Socks4);
+          socks = parse_server(server, ServerScheme::Socks(SocksVersion::Unstated));
         }
       }
       None => {
         if shared.is_none() {
-          shared = parse_server(entry, ProxyProtocol::Http);
+          shared = parse_server(entry, ServerScheme::Http);
         }
       }
     }
@@ -262,13 +283,14 @@ pub(crate) fn proxy_from_list(list: &str, scheme: TargetScheme) -> Option<Proxy>
   shared.or(socks)
 }
 
-/// One `[scheme://]host[:port]` server, speaking `protocol` unless its
-/// scheme names another; the protocol's usual port when none is given.
-fn parse_server(server: &str, protocol: ProxyProtocol) -> Option<Proxy> {
-  let (protocol, server) = match server.split_once("://") {
-    Some((scheme, rest)) => (protocol_named(scheme)?, rest),
-    None => (protocol, server),
+/// One `[scheme://]host[:port]` server of the `scheme` its entry implies
+/// unless it names its own; the protocol's usual port when none is given.
+fn parse_server(server: &str, scheme: ServerScheme) -> Option<Proxy> {
+  let (scheme, server) = match server.split_once("://") {
+    Some((named, rest)) => (ServerScheme::named(named)?, rest),
+    None => (scheme, server),
   };
+  let protocol = scheme.protocol();
   let server = server.trim_end_matches('/');
   let (host, port) = if let Some(bracketed) = server.strip_prefix('[') {
     let (host, rest) = bracketed.split_once(']')?;
@@ -289,16 +311,34 @@ fn parse_server(server: &str, protocol: ProxyProtocol) -> Option<Proxy> {
   proxy_at(protocol, host, port)
 }
 
-fn protocol_named(scheme: &str) -> Option<ProxyProtocol> {
-  [
-    ("http", ProxyProtocol::Http),
-    ("https", ProxyProtocol::Https),
-    ("socks", ProxyProtocol::Socks4),
-    ("socks4", ProxyProtocol::Socks4),
-    ("socks5", ProxyProtocol::Socks5),
-  ]
-  .into_iter()
-  .find_map(|(name, protocol)| scheme.eq_ignore_ascii_case(name).then_some(protocol))
+/// A server scheme a Windows proxy list names (`scheme://host`), or the one
+/// its entry implies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ServerScheme {
+  Http,
+  Https,
+  Socks(SocksVersion),
+}
+
+impl ServerScheme {
+  fn named(scheme: &str) -> Option<Self> {
+    match scheme.to_ascii_lowercase().as_str() {
+      "http" => Some(Self::Http),
+      "https" => Some(Self::Https),
+      "socks" => Some(Self::Socks(SocksVersion::Unstated)),
+      "socks4" => Some(Self::Socks(SocksVersion::Four)),
+      "socks5" => Some(Self::Socks(SocksVersion::Five)),
+      _ => None,
+    }
+  }
+
+  const fn protocol(self) -> ProxyProtocol {
+    match self {
+      Self::Http => ProxyProtocol::Http,
+      Self::Https => ProxyProtocol::Https,
+      Self::Socks(version) => ProxyProtocol::windows_socks(version),
+    }
+  }
 }
 
 /// A proxy at `host` and `port`, when the host is a plausible name or
@@ -346,8 +386,7 @@ pub(crate) fn winhttp_hop(
   let protocol = match scheme {
     WinHttpScheme::Http => ProxyProtocol::Http,
     WinHttpScheme::Https => ProxyProtocol::Https,
-    // An auto-config `SOCKS` entry is version 4, as WinINet reads it.
-    WinHttpScheme::Socks => ProxyProtocol::Socks4,
+    WinHttpScheme::Socks => ProxyProtocol::windows_socks(SocksVersion::Unstated),
     WinHttpScheme::Ftp => return Some(Hop::Unsupported(UnsupportedProxy::Ftp)),
     WinHttpScheme::Other(scheme) => {
       return Some(Hop::Unsupported(UnsupportedProxy::Other(format!(
@@ -493,6 +532,36 @@ mod tests {
     );
     for list in ["", "  ;; ", "host.test:0", "host.test:http", "a/b:8080"] {
       assert_eq!(proxy_from_list(list, TargetScheme::Https), None, "{list}");
+    }
+  }
+
+  #[test]
+  fn a_socks_entry_speaks_the_version_it_states_and_windows_reads_the_rest() {
+    for (list, protocol) in [
+      ("socks=socks.test", ProxyProtocol::Socks4),
+      ("socks=socks://socks.test", ProxyProtocol::Socks4),
+      ("socks=socks4://socks.test", ProxyProtocol::Socks4),
+      ("socks=SOCKS5://socks.test", ProxyProtocol::Socks5),
+      ("socks://socks.test", ProxyProtocol::Socks4),
+      ("socks4://socks.test", ProxyProtocol::Socks4),
+      ("socks5://socks.test", ProxyProtocol::Socks5),
+    ] {
+      assert_eq!(
+        proxy_from_list(list, TargetScheme::Https),
+        proxy(protocol, "socks.test", 1080),
+        "{list}"
+      );
+    }
+    for (version, protocol) in [
+      (SocksVersion::Four, ProxyProtocol::Socks4),
+      (SocksVersion::Five, ProxyProtocol::Socks5),
+      (SocksVersion::Unstated, ProxyProtocol::Socks4),
+    ] {
+      assert_eq!(
+        ProxyProtocol::windows_socks(version),
+        protocol,
+        "{version:?}"
+      );
     }
   }
 

@@ -60,6 +60,12 @@ updates:
       prefix: "chore"
     reviewers:
       - "jan-kubica"
+    ignore:
+      # PostgreSQL follows the RDS engine major in stella-infra; its major
+      # moves there and here together.
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
     groups:
       minor-and-patch:
         patterns:
@@ -83,6 +89,15 @@ updates:
       prefix: "chore"
     reviewers:
       - "jan-kubica"
+    ignore:
+      # PostgreSQL follows the RDS engine major and Gotenberg the ECS sidecar
+      # image in stella-infra; their majors move there and here together.
+      - dependency-name: "postgres"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "gotenberg/gotenberg"
+        update-types:
+          - "version-update:semver-major"
     groups:
       minor-and-patch:
         patterns:
