@@ -9,37 +9,32 @@ export type ReplayWriterOwner = {
 export const REPLAY_WRITER_REGISTRY = [
   {
     file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 1253,
+    line: 1257,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 1638,
+    line: 1622,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 2058,
+    line: 2042,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 2104,
+    line: 2094,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 2143,
+    line: 2129,
     kind: "pending",
   },
   {
     file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 2178,
-    kind: "pending",
-  },
-  {
-    file: "apps/api/src/handlers/case-law/citation-resolution.ts",
-    line: 2228,
+    line: 2179,
     kind: "pending",
   },
   {
@@ -164,7 +159,7 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/handlers/case-law/ingestion/pipeline/decision-row-update.ts",
-    line: 735,
+    line: 738,
     kind: "pending",
   },
   {
@@ -252,32 +247,41 @@ export const REPLAY_WRITER_REGISTRY = [
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 674,
+    line: 659,
+    kind: "transition",
+    invariant: {
+      file: "apps/api/src/lib/case-law/replay-write-contracts.postgres.test.ts",
+      test: "a sampled scoped transition writes only rows that change state",
+    },
+  },
+  {
+    file: "apps/api/src/lib/db/transitions.ts",
+    line: 765,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 1474,
+    line: 1565,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2057,
+    line: 2148,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2131,
+    line: 2222,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2197,
+    line: 2288,
     kind: "pending",
   },
   {
     file: "apps/api/src/lib/db/transitions.ts",
-    line: 2246,
+    line: 2337,
     kind: "pending",
   },
   {

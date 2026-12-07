@@ -584,7 +584,7 @@ export const transitionScopedCount = async <
     WITH changed AS (
       UPDATE ${nonLibraryTableSql<TTable>(spec.table)}
       SET ${sql.join(assignments, sql`, `)}
-      WHERE ${where}
+      WHERE (${where})
         AND ${state} IN (${sql.join(
           options.from.map((from) => sql`${sql.param(from, state)}`),
           sql`, `,
@@ -601,6 +601,97 @@ export const transitionScopedCount = async <
     await recordTransitionAuditEvent(tx, count);
   }
   return count;
+};
+
+/**
+ * A set-based transition over every row `where` selects: one statement,
+ * which returns how many rows moved and the keys of at most `sample` of
+ * them, so a caller can act on a bounded handful in the same transaction
+ * while the change itself stays out of JS memory. The audit records the
+ * count once.
+ */
+export const transitionScopedSample = async <
+  TTx extends { execute: (query: SQL) => PromiseLike<unknown> },
+  TTable extends ScopedStateTable,
+  TKey extends ColumnKey<TTable>,
+  TState extends ColumnKey<TTable>,
+  const TEdges extends Readonly<
+    Record<StateValue<TTable, TState>, readonly StateValue<TTable, TState>[]>
+  >,
+>({
+  tx,
+  spec,
+  where,
+  sample,
+  options,
+  recordTransitionAuditEvent,
+}: {
+  /**
+   * Only `execute` is used: the migrate-time decision-date repair reaches this
+   * on a raw connection (`decision-date-ceiling-repair.ts`), so the owner
+   * cannot demand a drizzle transaction; callers hold one by contract.
+   */
+  tx: TTx;
+  /** A lifecycle keyed by one column, so a sampled key names one row. */
+  spec: ScopedTransitionSpec<TTable, TKey, readonly [], TState, TEdges>;
+  where: SQL;
+  sample: number;
+  options: ScopedMove<TEdges> & { set?: Readonly<Record<string, unknown>> };
+  recordTransitionAuditEvent: (tx: TTx, count: number) => void | Promise<void>;
+}): Promise<{ count: number; sampled: readonly string[] }> => {
+  if (!Number.isSafeInteger(sample) || sample < 0) {
+    panic("A transition sample must be a non-negative integer");
+  }
+  // Every written row changes state, so replaying the statement writes
+  // nothing: the replay-writer registry classifies it on that invariant.
+  const sources: readonly string[] = options.from;
+  if (sources.includes(options.to)) {
+    panic("A sampled transition cannot keep a row in its state");
+  }
+  const { state, assignments, columns } = scopedTransitionAssignments(
+    spec,
+    options,
+  );
+  const key = columns[spec.key];
+  if (key === undefined) {
+    panic("Declared identity column is missing");
+  }
+  const rows = await tx.execute(sql`
+    WITH changed AS (
+      UPDATE ${nonLibraryTableSql<TTable>(spec.table)}
+      SET ${sql.join(assignments, sql`, `)}
+      WHERE (${where})
+        AND ${state} IN (${sql.join(
+          options.from.map((from) => sql`${sql.param(from, state)}`),
+          sql`, `,
+        )})
+      RETURNING ${key}::text AS key
+    )
+    SELECT
+      (SELECT count(*)::double precision FROM changed) AS count,
+      (SELECT coalesce(array_agg(picked.key), ARRAY[]::text[])
+         FROM (SELECT key FROM changed LIMIT ${sample}) picked) AS sampled
+  `);
+  const row = returnedTransitionRows(rows).at(0);
+  const count = row?.["count"];
+  const sampled: unknown = row?.["sampled"];
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
+    panic("Transition count returned an invalid aggregate");
+  }
+  if (
+    !Array.isArray(sampled) ||
+    sampled.length > Math.min(count, sample) ||
+    sampled.some((value) => typeof value !== "string")
+  ) {
+    panic("Transition sample returned invalid keys");
+  }
+  if (count > 0) {
+    await recordTransitionAuditEvent(tx, count);
+  }
+  return {
+    count,
+    sampled: sampled.filter((value) => typeof value === "string"),
+  };
 };
 
 /** One UPDATE handles a bounded set of complete composite identities. */

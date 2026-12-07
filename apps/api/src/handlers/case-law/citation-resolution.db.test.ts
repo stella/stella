@@ -11,6 +11,7 @@ import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import {
   type CitationResolutionCursor,
@@ -18,7 +19,6 @@ import {
   reopenCitationsForDecisionKey,
   reopenCitationsForKeys,
   reopenCitationsFrom,
-  reopenCitationsResolvedTo,
   resolveCitationBatch,
   resolveCitationsForDecision,
   tryResolveCitationBatch,
@@ -37,6 +37,10 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  recordCitationReopenRun,
+  reopenCitationsResolvedTo,
+} from "@/api/lib/case-law/citation-resolution-transitions";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -1291,11 +1295,23 @@ test("a decision whose identity changes re-queues the edges drawn to it and keep
     status: CITATION_RESOLUTION_STATUS.RESOLVED,
   });
 
+  const reopenRuns = async () =>
+    await db
+      .select({ id: systemAuditRuns.id, counts: systemAuditRuns.counts })
+      .from(systemAuditRuns)
+      .where(eq(systemAuditRuns.actor, "system:case-law-citation-reopen"));
+  const runsBefore = new Set((await reopenRuns()).map(({ id }) => id));
   expect(
     await runCitationGraphTransaction(db.transaction.bind(db), async (tx) =>
-      reopenCitationsResolvedTo(tx, movedTarget),
+      reopenCitationsResolvedTo(tx, [movedTarget], recordCitationReopenRun),
     ),
   ).toMatchObject({ reopened: 1 });
+  // The reopen is recorded as its own run, in the same transaction.
+  expect(
+    (await reopenRuns())
+      .filter(({ id }) => !runsBefore.has(id))
+      .map(({ counts }) => counts),
+  ).toEqual([{ reopenedCitations: 1 }]);
   // Queued for another answer, and still linked until it comes: the decision
   // must not lose its incoming citations for as long as the queue takes.
   expect(await rowOf(movedCitation)).toMatchObject({

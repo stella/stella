@@ -22,7 +22,6 @@ import type { Transaction } from "@/api/db/types";
 import {
   reopenCitationsForKeys,
   reopenCitationsFrom,
-  reopenCitationsResolvedTo,
   settleReopenedCitations,
 } from "@/api/handlers/case-law/citation-resolution";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
@@ -56,6 +55,10 @@ import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-pol
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberKeysMatch } from "@/api/lib/case-law/case-number-match-key";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  recordCitationReopenRun,
+  reopenCitationsResolvedTo,
+} from "@/api/lib/case-law/citation-resolution-transitions";
 import { writeDecisionAnchorRedirectsTx } from "@/api/lib/case-law/decision-anchor-redirects";
 import {
   DECISION_IDENTIFIER_CLAIM,
@@ -791,7 +794,11 @@ const reopenMovedIdentityTx = async (
   // against the identity this decision no longer has, and the announce
   // path deliberately excludes its own links, so nothing else would
   // ever ask about them again.
-  const incoming = await reopenCitationsResolvedTo(tx, existing.id);
+  const incoming = await reopenCitationsResolvedTo(
+    tx,
+    [existing.id],
+    recordCitationReopenRun,
+  );
   // And, when this source writes graph rows, the edges this decision
   // *makes*. Its jurisdiction and date are the resolver's policy and time
   // filters, so moving either changes what those citations may match.

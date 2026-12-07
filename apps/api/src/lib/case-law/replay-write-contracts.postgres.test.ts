@@ -16,6 +16,7 @@ import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawDecisionJudges,
   caseLawDecisions,
@@ -39,6 +40,11 @@ import { writeOrderedDocumentHold } from "@/api/handlers/case-law/ingestion/pipe
 import { setSourceReportedTotal } from "@/api/handlers/case-law/ingestion/source-totals";
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import { createSafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  CITATION_ARRIVAL_SETTLE_CAP,
+  reopenCitationsResolvedTo,
+} from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   replayRawWrite,
   replayWrite,
@@ -655,6 +661,186 @@ if (!databaseUrl || !enabled) {
         ),
         { numRuns: 20 },
       );
+    });
+  });
+  test("a sampled scoped transition writes only rows that change state", async () => {
+    await fixture(async (db, _sourceId, decisionId) => {
+      const statuses = [
+        "pending",
+        "resolved",
+        "unmatched",
+        "ambiguous",
+      ] as const;
+      await assertProperty(
+        "a sampled scoped transition writes only rows that change state",
+        fc.asyncProperty(
+          fc.array(fc.constantFrom(...statuses), { maxLength: 12 }),
+          async (states) => {
+            await db
+              .delete(caseLawCitations)
+              .where(eq(caseLawCitations.citingDecisionId, decisionId));
+            const rows = states.map((status, index) => ({
+              id: createSafeId<"caseLawCitation">(),
+              citingDecisionId: decisionId,
+              citedDecisionId: decisionId,
+              citationText: `sp. zn. ${index + 1} As 1/2026`,
+              resolutionStatus: status,
+              resolutionRuleId: status === "resolved" ? "unique-key" : null,
+            }));
+            if (rows.length > 0) {
+              await db.insert(caseLawCitations).values(rows);
+            }
+            const versions = async () =>
+              new Map(
+                (
+                  await db
+                    .select({
+                      id: caseLawCitations.id,
+                      status: caseLawCitations.resolutionStatus,
+                      rule: caseLawCitations.resolutionRuleId,
+                      cited: caseLawCitations.citedDecisionId,
+                      xmin: sql<string>`xmin::text`,
+                    })
+                    .from(caseLawCitations)
+                    .where(eq(caseLawCitations.citingDecisionId, decisionId))
+                ).map((row) => [row.id, row]),
+              );
+            const before = await versions();
+            const recorded: number[] = [];
+            const reopened = await runCitationGraphTransaction(
+              db.transaction.bind(db),
+              async (tx) =>
+                await reopenCitationsResolvedTo(
+                  tx,
+                  [decisionId],
+                  (_tx, count) => {
+                    recorded.push(count);
+                  },
+                ),
+            );
+            const after = await versions();
+            const moved = rows.filter(
+              (row) => row.resolutionStatus === "resolved",
+            );
+            expect(reopened.reopened).toBe(moved.length);
+            expect(recorded).toEqual(moved.length === 0 ? [] : [moved.length]);
+            expect(reopened.citationIds).toHaveLength(
+              Math.min(moved.length, CITATION_ARRIVAL_SETTLE_CAP),
+            );
+            const movedIds = new Set(moved.map(({ id }) => id));
+            expect(reopened.citationIds.every((id) => movedIds.has(id))).toBe(
+              true,
+            );
+            for (const row of rows) {
+              const was = before.get(row.id) ?? panic("Citation missing");
+              const now = after.get(row.id) ?? panic("Citation missing");
+              if (movedIds.has(row.id)) {
+                expect(now).toMatchObject({
+                  status: "pending",
+                  rule: null,
+                  cited: decisionId,
+                });
+              } else {
+                // A row outside the source state is never written.
+                expect(now).toEqual(was);
+              }
+            }
+          },
+        ),
+        { numRuns: 20 },
+      );
+      await db
+        .delete(caseLawCitations)
+        .where(eq(caseLawCitations.citingDecisionId, decisionId));
+    });
+  });
+  test("a reopen across many hosts moves every resolved citation in one statement", async () => {
+    await fixture(async (db, sourceId, decisionId) => {
+      const sizes = [1, 100, 1000] as const;
+      const perHost = 20;
+      const hosts = (
+        await db
+          .insert(caseLawDecisions)
+          .values(
+            Array.from({ length: 1101 }, (_, index) => ({
+              id: createSafeId<"caseLawDecision">(),
+              sourceId,
+              caseNumber: `${index + 1} Cdo 1/2026`,
+              country: "CZE",
+              language: "cs",
+              court: "Test court",
+            })),
+          )
+          .returning({ id: caseLawDecisions.id })
+      ).map(({ id }) => id);
+      await db.execute(sql`INSERT INTO ${caseLawCitations}
+        (id, citing_decision_id, cited_decision_id, citation_text, resolution_status, resolution_rule_id)
+        SELECT gen_random_uuid(), ${decisionId}::uuid, host, 'sp. zn. 1 Cdo 1/2026', 'resolved', 'unique-key'
+        FROM unnest(string_to_array(${hosts.join(",")}, ',')::uuid[]) AS host,
+             generate_series(1, ${perHost})`);
+      await db.execute(sql`ANALYZE ${caseLawCitations}`);
+      let offset = 0;
+      for (const size of sizes) {
+        const batch = hosts.slice(offset, offset + size);
+        offset += size;
+        const recorded: number[] = [];
+        const param = batch.join(",");
+        // The selection the reopen's UPDATE makes, measured before it runs.
+        const explained = executedRows(
+          await db.execute(sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+            SELECT ${caseLawCitations.id} FROM ${caseLawCitations}
+            WHERE (${caseLawCitations.citedDecisionId} IS NOT NULL
+              AND ${caseLawCitations.citedDecisionId} = ANY(string_to_array(${param}, ',')::uuid[]))
+              AND ${caseLawCitations.resolutionStatus} IN ('resolved')`),
+        );
+        const { reopened, elapsedMs } = await runCitationGraphTransaction(
+          db.transaction.bind(db),
+          async (tx) => {
+            // Database time, so the measurement needs no ambient clock.
+            const { at: started } = v.parse(
+              v.object({ at: v.string() }),
+              executedRows(
+                await tx.execute(sql`SELECT clock_timestamp()::text AS at`),
+              ).at(0),
+            );
+            const result = await reopenCitationsResolvedTo(
+              tx,
+              batch,
+              (_tx, count) => {
+                recorded.push(count);
+              },
+            );
+            const { ms } = v.parse(
+              v.object({ ms: v.number() }),
+              executedRows(
+                await tx.execute(
+                  sql`SELECT round(extract(epoch FROM clock_timestamp() - ${started}::timestamptz) * 1000)::double precision AS ms`,
+                ),
+              ).at(0),
+            );
+            return { reopened: result, elapsedMs: ms };
+          },
+        );
+        expect(reopened.reopened).toBe(size * perHost);
+        expect(recorded).toEqual([size * perHost]);
+        expect(reopened.citationIds).toHaveLength(
+          Math.min(size * perHost, CITATION_ARRIVAL_SETTLE_CAP),
+        );
+        // Times and the plan are logged for diagnosis only: timings on shared
+        // runners are noise. The counts above gate.
+        console.info(
+          JSON.stringify({
+            event: "citation_reopen_hosts",
+            hosts: size,
+            reopened: reopened.reopened,
+            elapsedMs,
+            selectionPlan: explained.at(0),
+          }),
+        );
+      }
+      await db
+        .delete(caseLawCitations)
+        .where(eq(caseLawCitations.citingDecisionId, decisionId));
     });
   });
   test("ordered hold transitions preserve the publication cursor under the source lease", async () => {

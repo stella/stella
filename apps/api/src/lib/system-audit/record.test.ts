@@ -1,4 +1,7 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 import { systemAuditRuns } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -108,4 +111,34 @@ test("every system actor id has the shape the database accepts", () => {
     expect(counts.length).toBeGreaterThan(0);
     expect(new Set(counts).size).toBe(counts.length);
   }
+});
+
+test("a statement-only connection records the same row in one scalar-bound statement", async () => {
+  const statements: SQL[] = [];
+
+  expect(
+    await recordSystemAudit(
+      {
+        execute: async (query: SQL) => {
+          statements.push(query);
+        },
+      },
+      "system:file-comparison-sweep",
+      { subject: RUN_ID, counts: { sweptUploads: 3 } },
+    ),
+  ).toBe(true);
+
+  expect(statements).toHaveLength(1);
+  const query = new PgDialect().sqlToQuery(
+    statements.at(0) ?? panic("No audit statement"),
+  );
+  expect(query.sql).toMatch(
+    /^INSERT INTO (?:"public"\.)?"system_audit_runs" \("id", "actor", "subject", "counts"\) VALUES \(\$1::uuid, \$2, \$3, \$4::text::jsonb\)$/u,
+  );
+  expect(query.params).toEqual([
+    expect.any(String),
+    "system:file-comparison-sweep",
+    RUN_ID,
+    JSON.stringify({ sweptUploads: 3 }),
+  ]);
 });

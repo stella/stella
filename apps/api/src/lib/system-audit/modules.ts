@@ -66,6 +66,8 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:legislation-expression-id-backfill",
   "apps/api/src/db/search-history-country-repair.ts":
     "system:search-history-country-repair",
+  "apps/api/src/lib/case-law/citation-resolution-transitions.ts":
+    "system:case-law-citation-reopen",
   "apps/api/src/lib/scheduler/tasks/system-audit-retention.ts":
     "system:audit-retention",
   "apps/api/src/handlers/case-law/polarity/form-repair.ts":

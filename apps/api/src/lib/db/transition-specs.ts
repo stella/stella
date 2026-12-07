@@ -36,6 +36,7 @@ import {
   workObligations,
 } from "@/api/db/schema";
 import { SESSION_SIGN_IN_REVIEW_TRANSITIONS } from "@/api/lib/auth/session-sign-in-review-transitions";
+import { CASE_LAW_CITATION_RESOLUTION_TRANSITIONS } from "@/api/lib/case-law/citation-resolution-transitions";
 import { DATA_EXPORT_TRANSITIONS } from "@/api/lib/db/data-export-transition-spec";
 import {
   FLOW_RUN_STEP_TRANSITIONS_V1,
@@ -578,7 +579,7 @@ export const TRANSITIONS = {
   caseLawCitationResolutionCensusRuns: {
     unmanaged: UNMANAGED_REASONS.workerRun,
   },
-  caseLawCitations: { unmanaged: UNMANAGED_REASONS.projection },
+  caseLawCitations: CASE_LAW_CITATION_RESOLUTION_TRANSITIONS,
   caseLawCorpusUploadIntents: { unmanaged: UNMANAGED_REASONS.fileLifecycle },
   caseLawDecisionIdentifierBackfills: {
     unmanaged: UNMANAGED_REASONS.workerRun,
