@@ -5,6 +5,7 @@ import {
   exactDecisionMatches,
   resolveDecisionIdentity,
 } from "@stll/api-contract/decision-query-intent";
+import type { DecisionIdentityResolution } from "@stll/api-contract/decision-query-intent";
 import { decisionReporterGrammarForJurisdiction } from "@stll/api-contract/decision-reporter-grammar";
 import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
 import {
@@ -246,6 +247,35 @@ const decisionDocument = async ({
   };
 };
 
+/**
+ * The one candidate of an ambiguous answer that is the decision asked for,
+ * or null. A printed sheet no stored decision is known to carry: one
+ * decision in the file is the one the reader asked for (a part selector
+ * leaves the whole file open, so a lone candidate may be a sibling under
+ * another part). A number that leaves its court open, read with the court
+ * the reader named: the court is no longer open, so one decision there is
+ * it. Several are left open.
+ */
+const admittedLoneCandidate = <TRow>(
+  resolution: Extract<
+    DecisionIdentityResolution<TRow>,
+    { status: "ambiguous" }
+  >,
+  {
+    constrained,
+    printedSheet,
+  }: { constrained: boolean; printedSheet: boolean },
+): TRow | null => {
+  const [only, ...rest] = resolution.candidates;
+  if (only === undefined || rest.length > 0) {
+    return null;
+  }
+  const admitted =
+    (resolution.reason === "selector_unmatched" && printedSheet) ||
+    (resolution.reason === "court_unnamed" && constrained);
+  return admitted ? only : null;
+};
+
 const ambiguousDecisionCandidates = (
   rows: readonly DecisionIdentityRow[],
   completeness: "complete" | "truncated",
@@ -427,21 +457,21 @@ const resolveConstrainedDecision = async ({
           reason: "no_exact_identity",
         });
       case "ambiguous": {
-        // A printed sheet no stored decision is known to carry. One decision
-        // in the file is the one the reader asked for; several are left open.
+        const lone = admittedLoneCandidate(resolution, {
+          constrained,
+          printedSheet:
+            intent.kind === "docket" && intent.selector.kind === "sheet",
+        });
+        if (lone !== null) {
+          return await admit(lone);
+        }
+        // A printed sheet or part no stored decision is known to carry, with
+        // no lone candidate the reader asked for: nothing answers to it.
         if (resolution.reason === "selector_unmatched") {
-          // Only a printed sheet narrows the open candidates to decisions with
-          // no recorded sheet; a part selector leaves the whole file open, so a
-          // lone candidate may be a sibling under another part.
-          const [only, ...rest] = resolution.candidates;
-          const printedSheet =
-            intent.kind === "docket" && intent.selector.kind === "sheet";
-          return printedSheet && only !== undefined && rest.length === 0
-            ? await admit(only)
-            : withOtherCourts({
-                status: "not_found",
-                reason: "no_exact_identity",
-              });
+          return withOtherCourts({
+            status: "not_found",
+            reason: "no_exact_identity",
+          });
         }
         return withOtherCourts(
           ambiguousDecisionCandidates(resolution.candidates, "complete"),

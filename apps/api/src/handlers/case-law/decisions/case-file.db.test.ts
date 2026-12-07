@@ -2,6 +2,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
+
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { listCaseFileDocuments } from "@/api/handlers/case-law/decisions/case-file";
 import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
@@ -32,6 +34,21 @@ const subject = {
   language: "en",
   languageGroupKey: "file-judgment",
 } as const;
+
+/** An EU decision of `caseNumber` at the Court of Justice, in its own group. */
+const euDecision = (caseNumber: string, languageGroupKey: string) =>
+  ({
+    caseNumber,
+    caseNumberType: "case-number",
+    country: "EU",
+    court: "Court of Justice",
+    courtId: null,
+    sourceId,
+    language: "en",
+    languageGroupKey,
+  }) as const;
+const oldCase = euDecision("905/86", "eu-old-bare");
+const laterCase = euDecision("812/95", "eu-later-bare");
 
 // timeout: boots the PGlite engine with the full schema and seeds a full case-file page before assertions.
 beforeAll(async () => {
@@ -140,6 +157,26 @@ beforeAll(async () => {
       sourceDocumentId: `file-document-${String(index)}`,
     })),
   );
+  await db.insert(caseLawDecisions).values(
+    [
+      oldCase,
+      euDecision("C-905/86", "eu-old-lettered"),
+      laterCase,
+      // Another court's case of the number, under a court name the file
+      // shares, so only the reading of the docket keeps it out.
+      euDecision("T-812/95", "eu-later-other-court"),
+    ].map((row) => ({
+      ...row,
+      id: createSafeId<"caseLawDecision">(),
+      citationKey: citationKeyOf(row.caseNumber),
+      docketFamilyKey: docketFamilyKeyOf(row.caseNumber, "EU"),
+      decisionType: "judgment",
+      decisionDate: row.caseNumber.endsWith("/86")
+        ? "1988-02-09"
+        : "1996-05-02",
+      sourceDocumentId: `eu-file-${row.languageGroupKey}`,
+    })),
+  );
 }, 120_000);
 
 afterAll(async () => {
@@ -205,4 +242,23 @@ test("case file collapses languages and pages every document without crossing co
     "en",
     "fr",
   ]);
+});
+
+test("an EU decision's file is its own case under each of its spellings, never another court's", async () => {
+  const groupsOf = async (decision: typeof oldCase | typeof laterCase) => {
+    const page = await withPublicLawReaderRole(
+      drizzle({ client }),
+      async (tx) => await listCaseFileDocuments({ tx, decision, cursor: null }),
+    );
+    if (page === false) {
+      throw new TypeError("Valid first page was rejected");
+    }
+    return page.items
+      .map(({ languageGroupKey }) => languageGroupKey)
+      .toSorted();
+  };
+  // Numbered before 1989: the bare and the `C-` spelling are one case.
+  expect(await groupsOf(oldCase)).toEqual(["eu-old-bare", "eu-old-lettered"]);
+  // From 1989 a bare number is its own case only.
+  expect(await groupsOf(laterCase)).toEqual(["eu-later-bare"]);
 });

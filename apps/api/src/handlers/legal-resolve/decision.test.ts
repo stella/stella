@@ -609,6 +609,95 @@ describe("decision legal resolution", () => {
     expect(ecjCaseNumber("61978CJ0120", ["Case 120/78."])).toBe("120/78");
   });
 
+  test("reads a Court of Justice number without its letter under every case it can name", async () => {
+    const eu = (caseNumber: string, ecli: string, decisionType: string) => ({
+      ...row(caseNumber),
+      id: createSafeId<"caseLawDecision">(),
+      country: "EU",
+      court: caseNumber.startsWith("T-") ? "General Court" : "Court of Justice",
+      courtAbbreviation: null,
+      decisionType,
+      ecli,
+      language: "en",
+    });
+    // Stored under either spelling, as the corpus holds a case of the 1980s.
+    const opinion = eu("C-905/86", "ECLI:EU:C:1987:902", "opinion");
+    const judgment = eu("905/86", "ECLI:EU:C:1988:901", "judgment");
+    const courtOfJustice = eu("C-812/95", "ECLI:EU:C:1996:905", "judgment");
+    const generalCourt = eu("T-812/95", "ECLI:EU:T:1996:904", "judgment");
+    const corpus = [opinion, judgment, courtOfJustice, generalCourt];
+    // Only the rows the lookup reads under the reference's keys.
+    const lookupIn =
+      (
+        rows: readonly (typeof corpus)[number][],
+      ): typeof lookupDecisionsByIdentity =>
+      async ({ locator }) =>
+        locator.kind === "docket"
+          ? rows.filter(({ caseNumber }) =>
+              docketFamilyCitationKeys(locator, "EU").includes(
+                bareCitationKey(caseNumber),
+              ),
+            )
+          : [];
+    const resolve = async (
+      identifier: string,
+      rows: readonly (typeof corpus)[number][] = corpus,
+    ) =>
+      await resolveDecision({
+        admission,
+        country: "EU",
+        identifier,
+        dependencies: {
+          lookup: lookupIn(rows),
+          read: readableDecision,
+          readCoverage: async () => null,
+        },
+      });
+    const idsOf = (result: Awaited<ReturnType<typeof resolve>>) =>
+      result.status === "ambiguous"
+        ? result.candidates.map(({ decisionId }) => decisionId)
+        : result.status;
+    // Before 1989 the bare number and the `C-` number are one case.
+    for (const identifier of ["905/86", "C-905/86", "Case 905/86"]) {
+      expect([identifier, idsOf(await resolve(identifier))]).toEqual([
+        identifier,
+        [opinion.id, judgment.id],
+      ]);
+    }
+    expect(await resolve("905/86", [judgment])).toMatchObject({
+      status: "resolved",
+    });
+    expect(await resolve("C-905/86", [judgment])).toMatchObject({
+      status: "resolved",
+    });
+    // From 1989 the bare number names a case at either court: the candidates
+    // held are offered, never `not_found` while one is.
+    expect(new Set(idsOf(await resolve("812/95")))).toEqual(
+      new Set([courtOfJustice.id, generalCourt.id]),
+    );
+    // Even one held is offered, not chosen: it may be another court's case.
+    expect(await resolve("812/95", [generalCourt])).toMatchObject({
+      status: "ambiguous",
+      candidates: [{ decisionId: generalCourt.id }],
+    });
+    // Naming the court closes it: one case there is the case named.
+    expect(await resolve("General Court 812/95")).toMatchObject({
+      status: "resolved",
+      document: { decisionId: generalCourt.id },
+    });
+    // The Court of Justice named, under any of its directory names, is that
+    // court: its case of the number is the one named.
+    for (const named of ["Court of Justice 812/95", "SDEU 812/95"]) {
+      expect(await resolve(named), named).toMatchObject({
+        status: "resolved",
+        document: { decisionId: courtOfJustice.id },
+      });
+    }
+    // A letter still names its own court's case only.
+    expect(await resolve("C-812/95")).toMatchObject({ status: "resolved" });
+    expect(await resolve("T-812/95")).toMatchObject({ status: "resolved" });
+  });
+
   test("never resolves a printed part to the one decision of its file", async () => {
     // A part selector leaves the whole file open, so a lone candidate may be
     // a sibling under another part.

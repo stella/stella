@@ -12,6 +12,8 @@ import {
 import {
   canonicalDecisionIdentifierKey,
   DECISION_DOCKET_GRAMMARS,
+  decisionDocketLeavesCourtOpen,
+  equivalentDecisionDocketFamilies,
   foldDecisionIdentifierInput,
 } from "./decision-docket-grammar";
 import type {
@@ -512,6 +514,26 @@ const decisionIdentifierComparisonKey = (
   canonicalDecisionIdentifierKey(value);
 
 /**
+ * Every key a requested docket's file may be stored under: its own, then each
+ * its grammar names as the same case or, where the reference leaves the court
+ * open, as a case it can name (`equivalentDecisionDocketFamilies`), the keys
+ * the lookup read its rows by.
+ */
+const decisionIdentifierComparisonKeys = (
+  value: string,
+  grammar: DecisionDocketGrammar | undefined,
+): ReadonlySet<string> => {
+  const family = readDecisionDocketReference(value, { grammar })?.family;
+  return new Set(
+    family === undefined || grammar === undefined
+      ? [decisionIdentifierComparisonKey(value, grammar)]
+      : equivalentDecisionDocketFamilies(family, grammar, "every_case").map(
+          ({ canonical }) => canonical,
+        ),
+  );
+};
+
+/**
  * The identity of a structured citation: case, spacing and punctuation are
  * typography. The same folding the identifier column is written with.
  */
@@ -625,7 +647,24 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
         identifier.kind === "reference"
           ? storedReferenceMatchKey(value)
           : caseNumberMatchKey(decisionIdentifierComparisonKey(value, grammar));
-      const wanted = keyOf(identifier.value);
+      const wanted = new Set([keyOf(identifier.value)]);
+      // The other spellings the docket's grammar names are that
+      // jurisdiction's keys: another jurisdiction's row under one of them is
+      // a different case.
+      const equivalents =
+        identifier.kind === "docket"
+          ? {
+              keys: new Set(
+                [
+                  ...decisionIdentifierComparisonKeys(
+                    identifier.value,
+                    grammar,
+                  ),
+                ].map(caseNumberMatchKey),
+              ),
+              country: identifier.jurisdiction,
+            }
+          : null;
       const wantedUs = new Set(
         normalizeUsDocketKeys(
           identifier.kind === "docket" ? identifier.family : identifier.value,
@@ -637,7 +676,11 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
             wantedUs.has(storedReferenceMatchKey(key)),
           );
         const matches = (value: string) =>
-          keyOf(value) === wanted ||
+          wanted.has(keyOf(value)) ||
+          (equivalents !== null &&
+            (hit.country === undefined ||
+              hit.country === equivalents.country) &&
+            equivalents.keys.has(keyOf(value))) ||
           (hit.country === US_REPORTER_JURISDICTION &&
             (identifier.kind === "reference" || identifier.kind === "docket") &&
             matchesUsDocket(value));
@@ -687,7 +730,10 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
  *   `selector_unmatched` is a sheet or part that no candidate is known to
  *   carry, so the file's decisions come back rather than one of them, even
  *   when the file shows one; for a sheet, only those whose sheet is unknown,
- *   since one known under another sheet is not the decision named.
+ *   since one known under another sheet is not the decision named;
+ *   `court_unnamed` is a number that leaves its court open (an EU number from
+ *   1989 without its letter), whose candidates come back even when one is
+ *   held, since it may be another court's case than the one meant.
  * - `incomplete_identifier`: a bare docket finding exactly one decision
  *   where stored dockets can still carry their sheet
  *   (`DECISION_DOCKETS_STORED_WITH_SHEETS`), so the file may hold members the
@@ -717,7 +763,8 @@ export type DecisionIdentityResolution<THit> =
   | {
       readonly status: "ambiguous";
       readonly candidates: readonly THit[];
-      readonly reason: "several" | "selector_unmatched" | "candidate_limit";
+      readonly reason:
+        "several" | "selector_unmatched" | "candidate_limit" | "court_unnamed";
     }
   | {
       readonly status: "incomplete_identifier";
@@ -989,6 +1036,23 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
     return { status: "none" };
   }
   if (selector.kind === "none") {
+    // A number that leaves its court open names a case at each court: the
+    // one held may be another court's case than the one meant, so even a
+    // lone candidate is offered, never chosen.
+    const familyGrammar = DECISION_DOCKET_GRAMMARS[identifier.jurisdiction];
+    const requested = readDecisionDocketReference(identifier.family, {
+      grammar: familyGrammar,
+    });
+    if (
+      requested !== null &&
+      decisionDocketLeavesCourtOpen(requested.family, familyGrammar)
+    ) {
+      return {
+        status: "ambiguous",
+        candidates: family,
+        reason: "court_unnamed",
+      };
+    }
     const [only, ...rest] = family;
     if (
       only !== undefined &&
@@ -1003,11 +1067,10 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
         });
         return (
           stored?.selector.kind === "none" &&
-          stored.family.canonical ===
-            decisionIdentifierComparisonKey(
-              identifier.family,
-              DECISION_DOCKET_GRAMMARS[identifier.jurisdiction],
-            )
+          decisionIdentifierComparisonKeys(
+            identifier.family,
+            DECISION_DOCKET_GRAMMARS[identifier.jurisdiction],
+          ).has(stored.family.canonical)
         );
       }) === true
     ) {

@@ -105,9 +105,12 @@ const expectedUnscopedKeys = (intent: DecisionIdentifierIntent): string[] => {
   const family =
     intent.kind === "docket"
       ? [
-          ...decisionDocketFamilySpellings(intent.family, undefined).flatMap(
-            (spelling) =>
-              [spelling, ...decisionDocketTailSpellings(spelling)].map(keyOf),
+          ...decisionDocketFamilySpellings(
+            intent.family,
+            undefined,
+            "every_case",
+          ).flatMap((spelling) =>
+            [spelling, ...decisionDocketTailSpellings(spelling)].map(keyOf),
           ),
           ...normalizeUsDocketKeys(intent.family, "reference"),
         ]
@@ -512,3 +515,20 @@ describe.each(
     }
   },
 );
+
+test("an unscoped docket is also read under the spellings its own grammar names", () => {
+  // Read without a country, a Czech docket is still the Czech grammar's: its
+  // absent-senate zero spelling is read as a scoped read reads it.
+  const locator = {
+    family: "Ts 42/2003",
+    selector: { kind: "none" },
+    docketJurisdiction: "CZE",
+  } as const;
+  expect(docketFamilyCitationKeys(locator)).toContain(keyOf("0 Ts 42/2003"));
+  expect(docketFamilyCitationKeys(locator)).toEqual(
+    expect.arrayContaining(docketFamilyCitationKeys(locator, "CZE")),
+  );
+  // A locator no grammar read keeps the unscoped keys alone.
+  const { docketJurisdiction: _, ...unread } = locator;
+  expect(docketFamilyCitationKeys(unread)).not.toContain(keyOf("0 Ts 42/2003"));
+});

@@ -16,6 +16,7 @@ import {
 } from "@/api/db/schema";
 import { lookupDecisionsByIdentity } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
+import { findDecisionIdsByIdentity } from "@/api/handlers/case-law/decisions/search";
 import {
   citationKeyOf,
   normalizeDecisionIdentifierValueIn,
@@ -79,6 +80,66 @@ const statedLanguageVersions = translatedVersions("ECLI:EU:C:2005:709", [
   "de",
   "en",
 ]);
+
+/**
+ * A Court of Justice case of the 1980s whose versions are stored under the
+ * number the Court gave it then and under the `C-` it was later given, and a
+ * General Court case of a number from 1989.
+ */
+const oldCaseOpinionId = createSafeId<"caseLawDecision">();
+const oldCaseBareJudgmentId = createSafeId<"caseLawDecision">();
+const oldCaseLetteredJudgmentId = createSafeId<"caseLawDecision">();
+const generalCourtId = createSafeId<"caseLawDecision">();
+const bareOnlyId = createSafeId<"caseLawDecision">();
+/** A version keyed by its case file alone, which no spelling reaches. */
+const familyKeyOnlyId = createSafeId<"caseLawDecision">();
+const oldCaseRows = [
+  {
+    id: bareOnlyId,
+    caseNumber: "904/78",
+    court: "Court of Justice",
+    ecli: "ECLI:EU:C:1979:903",
+    language: "en",
+  },
+  {
+    id: oldCaseOpinionId,
+    caseNumber: "C-905/86",
+    court: "Court of Justice",
+    ecli: "ECLI:EU:C:1987:902",
+    language: "en",
+  },
+  {
+    id: oldCaseBareJudgmentId,
+    caseNumber: "905/86",
+    court: "Court of Justice",
+    ecli: "ECLI:EU:C:1988:901",
+    language: "en",
+  },
+  {
+    id: oldCaseLetteredJudgmentId,
+    caseNumber: "C-905/86",
+    court: "Court of Justice",
+    ecli: "ECLI:EU:C:1988:901",
+    language: "fr",
+  },
+  {
+    id: generalCourtId,
+    caseNumber: "T-812/95",
+    court: "General Court",
+    ecli: "ECLI:EU:T:1996:904",
+    language: "en",
+  },
+] as const;
+
+/** An EU docket's locator as the EU grammar reads it. */
+const euDocketLocator = (value: string, family: string) =>
+  ({
+    kind: "docket",
+    value,
+    family,
+    selector: { kind: "none" },
+    docketJurisdiction: "EU",
+  }) as const;
 
 /** A bare docket's locator: the case file, nothing singling a decision out. */
 const docketLocator = (value: string) =>
@@ -325,6 +386,37 @@ beforeAll(
           }) satisfies typeof caseLawDecisions.$inferInsert,
       ),
     );
+    await db.insert(caseLawDecisions).values(
+      oldCaseRows.map(
+        ({ caseNumber, court, ecli, id, language }) =>
+          ({
+            id,
+            sourceId: euSourceId,
+            caseNumber,
+            citationKey: citationKeyOf(caseNumber),
+            docketFamilyKey: docketFamilyKeyOf(caseNumber, "EU"),
+            court,
+            country: "EU",
+            decisionDate: "1988-02-09",
+            ecli,
+            language,
+            languageGroupKey: ecli,
+          }) satisfies typeof caseLawDecisions.$inferInsert,
+      ),
+    );
+    await db.insert(caseLawDecisions).values({
+      id: familyKeyOnlyId,
+      sourceId: euSourceId,
+      caseNumber: "C-905/86",
+      citationKey: null,
+      docketFamilyKey: docketFamilyKeyOf("C-905/86", "EU"),
+      court: "Court of Justice",
+      country: "EU",
+      decisionDate: "1988-03-01",
+      ecli: "ECLI:EU:C:1988:905",
+      language: "en",
+      languageGroupKey: "ECLI:EU:C:1988:905",
+    } satisfies typeof caseLawDecisions.$inferInsert);
     await db.insert(caseLawDecisionIdentifiers).values([
       // Two parallel references on one decision: a joined case's docket and
       // the reporter citation the publisher prints beside it.
@@ -386,6 +478,96 @@ beforeAll(
 
 afterAll(async () => {
   await client.close();
+});
+
+test("an EU case of the 1980s is read under both spellings and its case file key", async () => {
+  const eclisOf = (rows: readonly { ecli: string | null }[]) =>
+    new Set(rows.map(({ ecli }) => ecli));
+  // The third is keyed by its case file alone (no citation key): only the
+  // family-key read reaches it.
+  const bothDecisions = new Set([
+    "ECLI:EU:C:1987:902",
+    "ECLI:EU:C:1988:901",
+    "ECLI:EU:C:1988:905",
+  ]);
+  for (const [value, family, country] of [
+    ["905/86", "905/86", "EU"],
+    ["Case 905/86", "905/86", "EU"],
+    ["C-905/86", "C-905/86", "EU"],
+  ] as const) {
+    const rows = await lookupDecisionsByIdentity({
+      caseLawDb,
+      country,
+      locator: euDocketLocator(value, family),
+    });
+    expect(eclisOf(rows), `${value} ${String(country)}`).toEqual(bothDecisions);
+  }
+  // The judgment's versions stored under either spelling are one decision.
+  const judgment = await lookupDecisionsByIdentity({
+    caseLawDb,
+    country: "EU",
+    locator: euDocketLocator("905/86", "905/86"),
+  });
+  const judgmentIds = new Set(
+    judgment
+      .filter(({ ecli }) => ecli === "ECLI:EU:C:1988:901")
+      .flatMap(({ id, languageAlternates }) => [
+        id,
+        ...languageAlternates.map((alternate) => alternate.id),
+      ]),
+  );
+  expect(judgmentIds).toEqual(
+    new Set([oldCaseBareJudgmentId, oldCaseLetteredJudgmentId]),
+  );
+  // A search without a country reads a lettered number under the grammar
+  // that read it, so a case stored only under its bare number is found.
+  for (const country of ["EU", undefined] as const) {
+    expect(
+      await findDecisionIdsByIdentity({
+        caseLawDb,
+        country,
+        identity: {
+          type: "identifier",
+          kind: "docket",
+          jurisdiction: "EU",
+          value: "C-904/78",
+          family: "C-904/78",
+          selector: { kind: "none" },
+        },
+      }),
+      String(country),
+    ).toEqual([bareOnlyId]);
+  }
+});
+
+test("an EU number from 1989 without its letter offers the one case held, never choosing it", async () => {
+  const rows = await lookupDecisionsByIdentity({
+    caseLawDb,
+    country: "EU",
+    locator: euDocketLocator("812/95", "812/95"),
+  });
+  expect(rows.map(({ id }) => id)).toEqual([generalCourtId]);
+  expect(
+    resolveDecisionIdentity(
+      {
+        type: "identifier",
+        kind: "docket",
+        value: "812/95",
+        family: "812/95",
+        selector: { kind: "none" },
+        jurisdiction: "EU",
+      },
+      rows,
+      { exactIdentityRead: rows[0]?.exactIdentityRead },
+    ),
+  ).toMatchObject({ status: "ambiguous", reason: "court_unnamed" });
+  // Its letter names the General Court's case alone.
+  const lettered = await lookupDecisionsByIdentity({
+    caseLawDb,
+    country: "EU",
+    locator: euDocketLocator("T-812/95", "T-812/95"),
+  });
+  expect(lettered.map(({ id }) => id)).toEqual([generalCourtId]);
 });
 
 test("a docket stored only as a parallel identifier resolves to its decision", async () => {

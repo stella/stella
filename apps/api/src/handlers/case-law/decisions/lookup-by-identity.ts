@@ -29,6 +29,7 @@ import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
+import type { DecisionDocketReach } from "@stll/api-contract/decision-docket-grammar";
 import {
   decisionDocketFamilySpellings,
   type DecisionDocketSelector,
@@ -108,6 +109,12 @@ export type DecisionIdentityLocator =
       family: string;
       selector: DecisionDocketSelector;
       docketJurisdiction?: string;
+      /**
+       * How far the docket is read (`equivalentDecisionDocketFamilies`):
+       * every case it may name when absent, the case named alone for a
+       * reader of one decision's own file.
+       */
+      reach?: DecisionDocketReach;
     }
   | { kind: "ecli"; value: string }
   | { kind: "reporter"; value: string }
@@ -153,19 +160,22 @@ const docketSpellingsOf = (
   {
     family,
     selector,
+    reach = "every_case",
   }: Pick<
     Extract<DecisionIdentityLocator, { kind: "docket" }>,
-    "family" | "selector"
+    "family" | "selector" | "reach"
   >,
   jurisdiction: string | undefined,
 ): string[] =>
-  decisionDocketFamilySpellings(family, jurisdiction).flatMap((spelling) => [
-    spelling,
-    ...decisionDocketTailSpellings(spelling),
-    ...(selector.kind === "sheet"
-      ? [`${spelling}-${selector.value}`, `${spelling} - ${selector.value}`]
-      : []),
-  ]);
+  decisionDocketFamilySpellings(family, jurisdiction, reach).flatMap(
+    (spelling) => [
+      spelling,
+      ...decisionDocketTailSpellings(spelling),
+      ...(selector.kind === "sheet"
+        ? [`${spelling}-${selector.value}`, `${spelling} - ${selector.value}`]
+        : []),
+    ],
+  );
 
 const docketCitationKeys = (
   value: string,
@@ -187,7 +197,7 @@ const docketCitationKeys = (
 export const docketFamilyCitationKeys = (
   locator: Pick<
     Extract<DecisionIdentityLocator, { kind: "docket" }>,
-    "family" | "selector" | "docketJurisdiction"
+    "family" | "selector" | "docketJurisdiction" | "reach"
   >,
   jurisdiction?: string,
   scope: "all" | "legacy" = "all",
@@ -195,9 +205,14 @@ export const docketFamilyCitationKeys = (
   if (scope === "all" && readsUsReporterCitations(jurisdiction)) {
     return normalizeUsDocketKeys(locator.family, "reference");
   }
-  const mainKeys = docketSpellingsOf(locator, jurisdiction).map(
-    bareCitationKey,
-  );
+  // Unscoped, the docket is also read under the jurisdiction whose grammar
+  // read it, so the other spellings that grammar names are read too.
+  const mainKeys = [
+    ...docketSpellingsOf(locator, jurisdiction),
+    ...(jurisdiction === undefined && locator.docketJurisdiction !== undefined
+      ? docketSpellingsOf(locator, locator.docketJurisdiction)
+      : []),
+  ].map(bareCitationKey);
   const usKeys =
     scope === "all" &&
     jurisdiction === undefined &&
@@ -711,7 +726,11 @@ export const decisionIdsNamedBy = ({
       inArray(
         publishedCaseLawDecisions.docketFamilyKey,
         locator.kind === "docket" && country !== undefined
-          ? docketFamilyKeysToRead(locator.family, country)
+          ? docketFamilyKeysToRead(
+              locator.family,
+              country,
+              locator.reach ?? "every_case",
+            )
           : [familyKey],
       ),
     );
@@ -886,6 +905,7 @@ export const lookupDecisionsByIdentity = async ({
       const caseNumberKeys = decisionDocketFamilySpellings(
         locator.value,
         country,
+        locator.reach ?? "every_case",
       )
         .flatMap((spelling) => docketCitationKeys(spelling, country))
         .filter((key) => key.length > 0);

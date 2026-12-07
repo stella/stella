@@ -9,6 +9,8 @@ import {
   canonicalDecisionIdentifierKey,
   DECISION_DOCKET_GRAMMARS,
   decisionDocketGrammarForJurisdiction,
+  decisionDocketLeavesCourtOpen,
+  equivalentDecisionDocketFamilies,
   foldDecisionIdentifierInput,
   formatDecisionDocket,
   parseDecisionDocket,
@@ -422,7 +424,8 @@ describe("declared decision docket grammars", () => {
         caseNumber: formatted,
       });
     }
-    // The letter names another case: `C-120/78` never keys as `120/78`.
+    // Each spelling keeps its own stored key; the two name one case, which
+    // `equivalentDecisionDocketFamilies` reads under both.
     expect(scoped("120/78")?.canonical).not.toBe(scoped("C-120/78")?.canonical);
     // Bare, any number over a two-digit year: never claimed unscoped.
     for (const text of ["120/78", "Case 302/87", "1/20"]) {
@@ -430,6 +433,105 @@ describe("declared decision docket grammars", () => {
     }
     for (const text of ["120/1978", "120/7", "C120/78", "120/78 P", "/78"]) {
       expect(scoped(text), text).toBeNull();
+    }
+  });
+
+  test("an EU number without its court letter reads every case file it can name", () => {
+    const grammar = DECISION_DOCKET_GRAMMARS.EU;
+    const familiesOf = (
+      docket: string,
+      reach: "same_case" | "every_case" = "every_case",
+    ) => {
+      const family = parseDecisionDocket(docket, { grammar });
+      return family === null
+        ? null
+        : equivalentDecisionDocketFamilies(family, grammar, reach).map(
+            ({ formatted, canonical }) => [formatted, canonical],
+          );
+    };
+    const leavesCourtOpen = (docket: string) => {
+      const family = parseDecisionDocket(docket, { grammar });
+      return family !== null && decisionDocketLeavesCourtOpen(family, grammar);
+    };
+    // Before 1989 the Court of Justice was the only court: a bare number and
+    // its later `C-` spelling are one case, read under both, either way round.
+    expect(familiesOf("905/86")).toEqual([
+      ["905/86", "905/86"],
+      ["C-905/86", "c-905/86"],
+    ]);
+    expect(familiesOf("C-905/86")).toEqual([
+      ["C-905/86", "c-905/86"],
+      ["905/86", "905/86"],
+    ]);
+    expect(
+      familiesOf("Case 926/62")?.map(([, canonical]) => canonical),
+    ).toEqual(["926/62", "c-926/62"]);
+    expect(familiesOf("věc 901/88")?.map(([, canonical]) => canonical)).toEqual(
+      ["901/88", "c-901/88"],
+    );
+    // Both spellings are the same case, so a reader of the case alone reads
+    // both, and the number names its court.
+    expect(familiesOf("905/86", "same_case")).toEqual(familiesOf("905/86"));
+    expect(leavesCourtOpen("905/86")).toBe(false);
+    expect(leavesCourtOpen("901/88")).toBe(false);
+    // From 1989 a bare number names a case at either court, and at the Civil
+    // Service Tribunal while it sat (2005 to 2016).
+    expect(familiesOf("901/89")?.map(([, canonical]) => canonical)).toEqual([
+      "901/89",
+      "c-901/89",
+      "t-901/89",
+    ]);
+    expect(familiesOf("812/95")?.map(([, canonical]) => canonical)).toEqual([
+      "812/95",
+      "c-812/95",
+      "t-812/95",
+    ]);
+    expect(familiesOf("900/09")?.map(([, canonical]) => canonical)).toEqual([
+      "900/09",
+      "c-900/09",
+      "t-900/09",
+      "f-900/09",
+    ]);
+    expect(familiesOf("967/18")?.map(([, canonical]) => canonical)).toEqual([
+      "967/18",
+      "c-967/18",
+      "t-967/18",
+    ]);
+    // Each of those is another case: a reader of the one case named reads
+    // none of them, and the number leaves its court open.
+    for (const docket of ["901/89", "812/95", "900/09", "967/18"]) {
+      expect(familiesOf(docket, "same_case"), docket).toHaveLength(1);
+      expect(leavesCourtOpen(docket), docket).toBe(true);
+    }
+    // A lettered number names its own court's case only.
+    for (const docket of [
+      "C-967/18",
+      "T-913/99",
+      "F-900/09",
+      "C-9921/25 P",
+      "T-901/89",
+      "C-901/89",
+    ]) {
+      expect(familiesOf(docket), docket).toHaveLength(1);
+      expect(leavesCourtOpen(docket), docket).toBe(false);
+    }
+    // No pre-1989 `T-` or `F-` case exists to be the bare one.
+    expect(familiesOf("T-904/78")).toHaveLength(1);
+    // Every other grammar keys each spelling of a file alike.
+    for (const [jurisdiction, docket] of [
+      ["CZE", "21 Cdo 641/2018"],
+      ["SVK", "5Cdo/12/2019"],
+      ["POL", "II CSK 1/99"],
+    ] as const) {
+      const other = DECISION_DOCKET_GRAMMARS[jurisdiction];
+      const family = parseDecisionDocket(docket, { grammar: other });
+      expect(family, docket).not.toBeNull();
+      if (family !== null) {
+        expect(
+          equivalentDecisionDocketFamilies(family, other, "every_case"),
+        ).toEqual([family]);
+        expect(decisionDocketLeavesCourtOpen(family, other)).toBe(false);
+      }
     }
   });
 

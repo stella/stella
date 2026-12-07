@@ -6,6 +6,7 @@ import {
   CZE_ZERO_SENATE_PREFIX_SPELLINGS,
   DECISION_DOCKET_GRAMMARS,
   decisionDocketGrammarForJurisdiction,
+  equivalentDecisionDocketFamilies,
   foldDecisionIdentifierInput,
   parseDecisionDocket,
   storedDecisionDocketOf,
@@ -13,6 +14,7 @@ import {
 import type {
   DecisionDocketGrammar,
   DecisionDocketJurisdiction,
+  DecisionDocketReach,
   ParsedDecisionDocket,
 } from "./decision-docket-grammar";
 
@@ -394,10 +396,14 @@ export const docketFamilyKeyOf = (
   );
 };
 
-/** Equivalent printed family spellings, including the Czech absent-senate zero. */
+/**
+ * Equivalent printed family spellings, including the Czech absent-senate zero,
+ * read as far as `reach` says (`equivalentDecisionDocketFamilies`).
+ */
 export const decisionDocketFamilySpellings = (
   caseNumber: string,
   jurisdiction: string | undefined,
+  reach: DecisionDocketReach,
 ): string[] => {
   const grammar =
     jurisdiction === undefined
@@ -412,7 +418,11 @@ export const decisionDocketFamilySpellings = (
   }
   const { formatted, canonical } = reference.family;
   if (jurisdiction !== "CZE") {
-    return [formatted];
+    return equivalentDecisionDocketFamilies(
+      reference.family,
+      grammar,
+      reach,
+    ).map((family) => family.formatted);
   }
   let bare = formatted.replace(/^0+(?:\s+0+)*\s*(?=\p{L})/u, "");
   if (grammar.parse(bare) === null) {
@@ -437,22 +447,35 @@ export const decisionDocketFamilySpellings = (
   ];
 };
 
-/** Indexed family keys include pre-canonicalization Czech zero-senate rows. */
+/**
+ * Indexed family keys, read as far as `reach` says; they include
+ * pre-canonicalization Czech zero-senate rows.
+ */
 export const docketFamilyKeysToRead = (
   caseNumber: string,
   jurisdiction: string,
+  reach: DecisionDocketReach,
 ): string[] => {
   const canonical = docketFamilyKeyOf(caseNumber, jurisdiction);
   if (canonical === null) {
     return [];
   }
   if (jurisdiction !== "CZE") {
-    return [canonical];
+    const grammar = decisionDocketGrammarForJurisdiction(jurisdiction);
+    const reference =
+      grammar === null
+        ? null
+        : readDecisionDocketReference(caseNumber, { grammar });
+    return grammar === null || reference === null
+      ? [canonical]
+      : equivalentDecisionDocketFamilies(reference.family, grammar, reach).map(
+          (family) => family.canonical,
+        );
   }
   return [
     ...new Set([
       canonical,
-      ...decisionDocketFamilySpellings(caseNumber, jurisdiction).map(
+      ...decisionDocketFamilySpellings(caseNumber, jurisdiction, reach).map(
         (spelling) =>
           canonicalDecisionIdentifierKey(spelling).replaceAll(".", ""),
       ),
