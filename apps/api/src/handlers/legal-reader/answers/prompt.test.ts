@@ -486,6 +486,7 @@ describe("reader answer evidence", () => {
     "Viz `n10`, [zdroj](https://example.org/doc#n10) a www.example.org/a#n7.",
     "Kód ``n10`` a `n7\nn10`.",
     "```\nodst. n10\n```",
+    "```\nodst. n10",
     "[zdroj](https://example.org/a_(b)#n10)",
     `Nedokončeno [[${decisionId}#n10`,
   ])(
@@ -527,6 +528,20 @@ describe("reader answer evidence", () => {
           content: `V odst. p-12 citovaného rozsudku [[${relatedId}#p-12]].`,
         },
       ],
+    });
+    expect(result.content).toBe(
+      "Odst. p-12 citovaného rozsudku to zúžil, odst. 7 ne.",
+    );
+  });
+
+  test("an anchor an earlier message kept in prose is left as written", () => {
+    // Turn one kept "p-12" beside a related citation; turn two names it
+    // again without a marker and must not turn it into this decision's 9.
+    const result = validateReaderAnswerCitations({
+      content: "Odst. p-12 citovaného rozsudku to zúžil, odst. n7 ne.",
+      allowed: [],
+      decision: numbered,
+      thread: [{ content: "V odst. p-12 a p-13 citovaného rozsudku se píše…" }],
     });
     expect(result.content).toBe(
       "Odst. p-12 citovaného rozsudku to zúžil, odst. 7 ne.",

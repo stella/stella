@@ -126,22 +126,33 @@ type ValidateReaderAnswerCitationsOptions = {
 };
 
 // Text in prose that is not words: code (a fence or a span of any number of
-// backticks, across lines), a link's destination (one level of parentheses
-// inside it), an address, or a marker the stream left unclosed. Nothing in
-// it is renamed.
+// backticks, across lines; an unclosed run is code to the end), a link's
+// destination (one level of parentheses inside it), an address, or a marker
+// the stream left unclosed. Nothing in it is renamed.
 const VERBATIM_SPAN =
-  /(`+)[\s\S]*?\1|\]\((?:[^()\s]|\([^()\s]*\))*\)|(?:https?:\/\/|www\.)\S+|\[\[[^\]\n]*/giu;
+  /(`+)(?:[\s\S]*?\1|[\s\S]*$)|\]\((?:[^()\s]|\([^()\s]*\))*\)|(?:https?:\/\/|www\.)\S+|\[\[[^\]\n]*/giu;
 
 const CITATION_MARKER = /\[\[([^#[\]\n]+)#([^[\]\n]+)\]\]/gu;
+
+/** A pattern matching each of `words` whole, never inside a longer word. */
+const wholeWords = (words: readonly string[]) =>
+  new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:${words
+      .toSorted((left, right) => right.length - left.length)
+      .map(escapeRegExp)
+      .join("|")})(?![\\p{L}\\p{N}])`,
+    "gu",
+  );
 
 /**
  * The prose with every paragraph anchor it names replaced by the number the
  * court printed, which is what the reader shows: an answer that writes
  * "odst. n10" despite the instruction still reads "odst. 10". An anchor stays
  * as written when it has no printed number (no name a reader knows), when it
- * is all digits (prose cannot tell it from a printed number), and when
- * another decision the model has seen uses it too (a tool excerpt now, or a
- * citation earlier in the thread), where it names another paragraph.
+ * is all digits (prose cannot tell it from a printed number), when another
+ * decision the model has seen uses it too (a tool excerpt now, or a citation
+ * earlier in the thread), and when an earlier message kept it in prose, which
+ * happens only for such an anchor.
  */
 const proseNamingPrintedNumbers = ({
   allowed,
@@ -173,18 +184,20 @@ const proseNamingPrintedNumbers = ({
         : [[paragraphId, String(number)] as const],
     ),
   );
+  if (numbers.size > 0) {
+    const threadProse = thread
+      .map(({ content }) => content.replaceAll(CITATION_MARKER, " "))
+      .join("\n");
+    for (const [kept] of threadProse.matchAll(
+      wholeWords([...numbers.keys()]),
+    )) {
+      numbers.delete(kept);
+    }
+  }
   if (numbers.size === 0) {
     return (prose: string) => prose;
   }
-  // Each anchor whole, never inside a longer word or anchor; the longest
-  // first, so "p-12" is never read as "p-1".
-  const anchors = new RegExp(
-    `(?<![\\p{L}\\p{N}])(?:${[...numbers.keys()]
-      .toSorted((left, right) => right.length - left.length)
-      .map(escapeRegExp)
-      .join("|")})(?![\\p{L}\\p{N}])`,
-    "gu",
-  );
+  const anchors = wholeWords([...numbers.keys()]);
   const rename = (words: string) =>
     words.replaceAll(anchors, (anchor) => numbers.get(anchor) ?? anchor);
   return (prose: string) => {
