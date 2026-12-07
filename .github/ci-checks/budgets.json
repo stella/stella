@@ -678,6 +678,11 @@
       "fullRangeSeconds": 2,
       "peakRssMiB": 108
     },
+    "Valkey ACL manifest": {
+      "minutes": 30,
+      "samples": 0,
+      "peakRssMiB": 4096
+    },
     "Suppression waiver ledger": {
       "minutes": 5,
       "samples": 10,

@@ -363,6 +363,14 @@
       "scripts/codemod-icons.test.ts",
       "bunfig.toml"
     ],
+    "Valkey ACL manifest": [
+      "packages/redis-config/**",
+      "apps/api/src/bullmq-queue-hosts.ts",
+      "apps/api/src/bullmq-queue-identities.ts",
+      "scripts/valkey-acl-manifest.ts",
+      "scripts/valkey-acl-manifest.test.ts",
+      "bunfig.toml"
+    ],
     "Suppression waiver ledger": [
       "apps/*/src/**",
       "apps/*/scripts/**",
