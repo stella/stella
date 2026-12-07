@@ -138,8 +138,7 @@ export const plannedReplayCitations = ({
     type: "rewritten",
     ...keySetOf(
       references.map((reference) => ({
-        normalizedIdentifierValue:
-          reference.identifiers[0]?.normalizedValue ?? null,
+        normalizedIdentifierValue: reference.identifiers[0].normalizedValue,
         citationKey: reference.citationKey,
       })),
     ),
