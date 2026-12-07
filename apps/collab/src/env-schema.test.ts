@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 
 import {
   collabEnvInvariantViolation,
+  envCollabServerSchema,
   isSecureCollabRedisUrl,
   isSecureStellaApiUrl,
 } from "./env-schema";
@@ -27,6 +29,18 @@ describe("Stella API transport", () => {
 });
 
 describe("Redis transport", () => {
+  test("the collaboration environment verifies certificates by default and honours an opt-out", () => {
+    const redisTls = v.pick(v.object(envCollabServerSchema), [
+      "REDIS_TLS_REJECT_UNAUTHORIZED",
+    ]);
+    expect(v.parse(redisTls, {})).toEqual({
+      REDIS_TLS_REJECT_UNAUTHORIZED: true,
+    });
+    expect(
+      v.parse(redisTls, { REDIS_TLS_REJECT_UNAUTHORIZED: "false" }),
+    ).toEqual({ REDIS_TLS_REJECT_UNAUTHORIZED: false });
+  });
+
   test.each([
     "rediss://redis.example.test:6379",
     "rediss://redis.example.test:6379/0",
