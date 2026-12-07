@@ -747,6 +747,7 @@ const crawlCaller: Caller = {
     const run = await Result.tryPromise({
       try: async () =>
         await runIngestionPipeline({
+          checkPublisherProceedings: undefined,
           acquireStoredTotalAdmission: async () => "held",
           source: sourceLease.source,
           sourceLease,
@@ -833,6 +834,7 @@ describe("crawl cancellation", () => {
           const sourceLease = await leaseFor(sourceId);
           try {
             const result = await runIngestionPipeline({
+              checkPublisherProceedings: undefined,
               source: sourceLease.source,
               sourceLease,
               scopedDb: interruptedDb,
@@ -904,6 +906,7 @@ describe("crawl cancellation", () => {
         });
       try {
         const result = await runIngestionPipeline({
+          checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,
           scopedDb,
@@ -958,6 +961,7 @@ describe("crawl cancellation", () => {
       });
     try {
       const paused = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,
         scopedDb,
@@ -977,6 +981,7 @@ describe("crawl cancellation", () => {
       expect(await sourceCursor(sourceId)).toBe(sourceLease.source.syncCursor);
       expect(await ledgerRows(sourceId)).toEqual([]);
       const resumed = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,
         scopedDb,
@@ -1008,6 +1013,7 @@ describe("crawl cancellation", () => {
       });
     try {
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,
         scopedDb,
@@ -1039,6 +1045,7 @@ describe("crawl cancellation", () => {
     let batches = 0;
     try {
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,
         scopedDb,
@@ -1077,6 +1084,7 @@ describe("crawl cancellation", () => {
       });
     try {
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source: sourceLease.source,
         sourceLease,
         scopedDb: failedDb,

@@ -74,6 +74,7 @@ test("a real pipeline deadline admits one exact count and persists its pair", as
     });
     try {
       await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         scopedDb,
         source: lease.source,
         sourceLease: lease,
@@ -171,6 +172,7 @@ test("a pipeline run without a cycle budget holds its own source and says so", a
       });
     try {
       await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         scopedDb,
         source: lease.source,
         sourceLease: lease,

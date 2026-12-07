@@ -111,6 +111,10 @@ import {
 import { rememberIsirStrikeOffs } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import type { ParkReconciliationItemResult } from "@/api/lib/legal-search/reconciliation-store";
+import {
+  REMOVALS_ENABLED_CONFIG,
+  WITHHELD_DESCRIPTOR,
+} from "@/api/tests/helpers/controlled-source-row";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -417,6 +421,8 @@ const checkedAtBySlice = async (
 
 type RunUnitOptions = {
   sourceId: SafeId<"caseLawSource">;
+  /** The fixture key declares no source controls. */
+  adapterKey?: string;
   reconciliation?: SourceReconciliation;
   sliceIngestBudget?: number;
   /** Shared across turns only where a test is about what a failure leaves. */
@@ -431,6 +437,7 @@ type RunUnitOptions = {
 };
 
 const runUnitWith = async ({
+  adapterKey = "engine-fixture",
   now = () => NOW,
   reconciliation = stubReconciliation,
   fetchDelayMs = 0,
@@ -444,7 +451,7 @@ const runUnitWith = async ({
   scope = scopedDb,
 }: RunUnitOptions) =>
   await runReconciliationWorkUnit({
-    adapterKey: "engine-fixture",
+    adapterKey,
     sourceId,
     reconciliation,
     reparseStoredRaw: undefined,
@@ -894,6 +901,7 @@ test("the HUDOC crawl observes a reconciliation refusal hold before contacting t
       { scopedDb: ingestionScopedDb, sourceId },
       async (sourceLease) =>
         await runIngestionPipeline({
+          checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,
           scopedDb: ingestionScopedDb,
@@ -2758,6 +2766,71 @@ test("rows below a configured floor are no longer the source's backlog", async (
   expect(listed).toEqual([]);
 });
 
+/** Frees the cz-isir key, which one source row may hold at a time. */
+const retireIsirRows = async () =>
+  await db
+    .update(caseLawSources)
+    .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
+    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.CZ_ISIR));
+
+/** A source row under the cz-isir key, which declares source controls. */
+const seedIsirSource = async (
+  controlled: boolean,
+): Promise<SafeId<"caseLawSource">> => {
+  await retireIsirRows();
+  const sourceId = await seedSource(controlled ? REMOVALS_ENABLED_CONFIG : {});
+  await db
+    .update(caseLawSources)
+    .set({
+      adapterKey: ADAPTER_KEYS.CZ_ISIR,
+      ...(controlled ? { descriptor: WITHHELD_DESCRIPTOR } : {}),
+    })
+    .where(eq(caseLawSources.id, sourceId));
+  return sourceId;
+};
+
+test.each(["a bare row", "no row", "a controlled row of another key"] as const)(
+  "an adapter that declares source controls lists nothing for %s",
+  async (row) => {
+    const sourceId = await {
+      "a bare row": async () => await seedIsirSource(false),
+      "no row": async () =>
+        await Promise.resolve(createSafeId<"caseLawSource">()),
+      "a controlled row of another key": async () => {
+        const id = await seedSource(REMOVALS_ENABLED_CONFIG);
+        await db
+          .update(caseLawSources)
+          .set({ descriptor: WITHHELD_DESCRIPTOR })
+          .where(eq(caseLawSources.id, id));
+        return id;
+      },
+    }[row]();
+
+    const outcome = await runUnitWith({
+      sourceId,
+      adapterKey: ADAPTER_KEYS.CZ_ISIR,
+    });
+
+    expect(outcome).toEqual({ type: "misconfigured" });
+    expect(listed).toEqual([]);
+  },
+);
+
+test("a source row that carries its controls is walked behind the proceeding check", async () => {
+  const sourceId = await seedIsirSource(true);
+
+  const outcome = await runUnitWith({
+    sourceId,
+    adapterKey: ADAPTER_KEYS.CZ_ISIR,
+  });
+
+  expect(outcome.type).not.toBe("misconfigured");
+  expect(listed).not.toEqual([]);
+  for (const request of listed) {
+    expect(request.checkPublisherProceedings).toBeFunction();
+  }
+});
+
 test("a floor nothing can walk holds the source rather than being ignored", async () => {
   const sourceId = await seedSource({
     reconciliation: { firstSlice: "the last two years" },
@@ -3973,6 +4046,7 @@ test.each(["scope change", "strike-off"] as const)(
       })
       .where(eq(caseLawSources.id, sourceId));
     if (reason === "strike-off") {
+      await retireIsirRows();
       await db
         .update(caseLawSources)
         .set({ adapterKey: ADAPTER_KEYS.CZ_ISIR })
