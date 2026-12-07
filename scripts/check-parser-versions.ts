@@ -259,6 +259,8 @@ type RecordVersionOwner = SourceOwner & {
   name: string;
   /** The file that declares the constant. */
   file: string;
+  /** The registered source modules whose output carries these records. */
+  stampedIn: readonly string[];
 };
 
 /** A dependency patch that `patchedDependencies` applies. */
@@ -1136,6 +1138,7 @@ class StaticTree {
         ...this.outputOf(file),
         name,
         file,
+        stampedIn: [...stampedIn].toSorted(),
       });
     }
     errors.push(...this.importErrors, ...this.schemaErrors);
@@ -1438,8 +1441,8 @@ type OwnerComparison = {
   previous: SourceOwner;
   current: SourceOwner;
   scope: "source" | "record";
-  /** A record stream's declaring file, which a source carrying it reaches. */
-  declaration?: string;
+  /** A record stream's stamping source modules, whose output carries it. */
+  stampedIn?: readonly string[];
 };
 
 type ParserVersionCheck = {
@@ -1651,7 +1654,7 @@ export const readParserVersionCheck = ({
         previous,
         current,
         scope: "record",
-        declaration: current.file,
+        stampedIn: current.stampedIn,
       });
     }
   }
@@ -1667,7 +1670,7 @@ export const readParserVersionCheck = ({
 
 type UnchangedClaim = Pick<
   OwnerComparison,
-  "scope" | "key" | "label" | "declaration"
+  "scope" | "key" | "label" | "stampedIn"
 > & {
   /** The file whose marker waived the change. */
   marked: string;
@@ -1682,20 +1685,16 @@ type OwnerVersions = ReadonlyMap<string, SourceOwner>;
 const unchangedClaimLedger = () => {
   const markedFiles = new Set<string>();
   const claimedSources = new Set<string>();
-  // Per record stream: its declaring file and each file whose marker waived
-  // one of its changes.
-  const recordClaims = new Map<string, string[]>();
+  // Per record stream with a waived change: the modules stamping it.
+  const recordClaims = new Map<string, readonly string[]>();
   return {
-    add: ({ scope, key, label, marked, declaration }: UnchangedClaim): void => {
+    add: ({ scope, key, label, marked, stampedIn }: UnchangedClaim): void => {
       markedFiles.add(marked);
       if (scope === "source") {
         claimedSources.add(key);
-        return;
+      } else {
+        recordClaims.set(label, stampedIn ?? []);
       }
-      recordClaims.set(label, [
-        ...(recordClaims.get(label) ?? [declaration ?? marked]),
-        marked,
-      ]);
     },
     read: (before: OwnerVersions, after: OwnerVersions) => {
       // A marker on a file speaks for every source reaching it that kept its
@@ -1704,6 +1703,15 @@ const unchangedClaimLedger = () => {
       const provers = [...after].filter(
         ([key, owner]) => before.get(key)?.version === owner.version,
       );
+      // A record stream is proven through the sources whose output carries
+      // it: those stamping it that kept their version. With none, nothing
+      // can prove its marker.
+      const carriers = [...recordClaims].map(([label, stampedIn]) => ({
+        label,
+        keys: provers
+          .filter(([, owner]) => stampedIn.includes(owner.module))
+          .map(([key]) => key),
+      }));
       const unchangedClaims = [
         ...new Set([
           ...claimedSources,
@@ -1712,19 +1720,12 @@ const unchangedClaimLedger = () => {
               [...owner.parsers].some((file) => markedFiles.has(file)),
             )
             .map(([key]) => key),
+          ...carriers.flatMap(({ keys }) => keys),
         ]),
       ].toSorted();
-      // A record stream is proven through a source whose output carries it:
-      // one that kept its version and reaches the stream's declaration and
-      // every marked file. With none, nothing can prove the marker.
-      const unprovableClaims = [...recordClaims]
-        .filter(
-          ([, files]) =>
-            !provers.some(([, owner]) =>
-              files.every((file) => owner.parsers.has(file)),
-            ),
-        )
-        .map(([label]) => label)
+      const unprovableClaims = carriers
+        .filter(({ keys }) => keys.length === 0)
+        .map(({ label }) => label)
         .toSorted();
       return { unchangedClaims, unprovableClaims };
     },
