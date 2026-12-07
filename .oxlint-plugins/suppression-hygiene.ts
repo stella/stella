@@ -63,6 +63,24 @@ export const UNWAIVABLE_RULES = {
 const DIRECTIVE_RE =
   /^\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?=\s|$)/u;
 
+/**
+ * The rules a comment's disable directive names, across every line of a
+ * block comment, up to its `--` description; none when it is not one.
+ */
+export const directiveRuleIds = (commentText: string): string[] => {
+  const directive = DIRECTIVE_RE.exec(commentText);
+  if (directive === null) {
+    return [];
+  }
+  const start = directive[0].length;
+  const trailer = commentText.indexOf("--", start);
+  return [
+    ...commentText
+      .slice(start, trailer === -1 ? undefined : trailer)
+      .matchAll(/[^\s,*]+/gu),
+  ].map((match) => match[0]);
+};
+
 const isComment = (value) =>
   typeof value === "object" &&
   value !== null &&
@@ -237,18 +255,7 @@ export default eslintCompatPlugin({
         return {
           Program() {
             for (const comment of context.sourceCode.getAllComments()) {
-              const directive = DIRECTIVE_RE.exec(comment.value);
-              if (directive === null) {
-                continue;
-              }
-              const start = directive[0].length;
-              const trailer = comment.value.indexOf("--", start);
-              const rules = [
-                ...comment.value
-                  .slice(start, trailer === -1 ? undefined : trailer)
-                  .matchAll(/[^\s,]+/gu),
-              ].map((match) => match[0]);
-              for (const rule of rules) {
+              for (const rule of directiveRuleIds(comment.value)) {
                 if (Object.hasOwn(UNWAIVABLE_RULES, rule)) {
                   context.report({
                     node: comment,

@@ -40,6 +40,7 @@ const CONTROL_COMPONENTS = new Set([
   "Link",
   "MenuCheckboxItem",
   "MenuItem",
+  "MenuLinkItem",
   "MenuRadioItem",
   "Radio",
   "SidebarMenuButton",
@@ -49,12 +50,28 @@ const CONTROL_COMPONENTS = new Set([
 ]);
 
 /**
- * Inside a control, a component named `…Button` or `…Link` is taken for the
- * control it is named after. Only inside: as the outer element the name is
- * not enough, since a wrapper may be named for the button it renders beside
- * its children.
+ * A component named `…Button` or `…Link` is taken for the control it is named
+ * after, inside a control and around one: a wrapper that renders its button
+ * beside its children, not around them, is named for what it is instead.
  */
 const CONTROL_COMPONENT_SUFFIX = /^[A-Z]\w*(?:Button|Link)$/u;
+
+/**
+ * A primitive's `…Trigger` renders a button (or a link) unless its `render`
+ * hands it another element. A context menu's trigger is the region the menu
+ * opens over, not a control.
+ */
+const TRIGGER_COMPONENT = /^[A-Z]\w*Trigger$/u;
+const NON_CONTROL_TRIGGERS = new Set(["ContextMenuTrigger"]);
+/** Hover triggers: their default element is a control, a `render` element
+ *  that is none (a span around text) makes them none. */
+const RENDER_DECIDES_TRIGGERS = new Set([
+  "PreviewCardTrigger",
+  "TooltipTrigger",
+]);
+
+/** Props whose handler makes an element with an unseen spread a control. */
+const ACTIVATION_HANDLERS = new Set(["onClick", "onKeyDown", "onKeyUp"]);
 
 /** ARIA widget roles: an element taking one is a control. */
 const CONTROL_ROLES = new Set([
@@ -135,18 +152,58 @@ const attributeValue = (opening: AstNode, wanted: string): unknown => {
   return undefined;
 };
 
-/** The JSX element a `render` prop hands its owner, when it is one. */
-const renderedElement = (opening: AstNode): AstNode | null => {
-  const value = attributeValue(opening, "render");
-  if (!isAstNode(value) || value.type !== "JSXExpressionContainer") {
-    return null;
+/** The JSX elements an expression can evaluate to: every branch of a
+ *  conditional, the right side of `&&`, both sides of `??` and `||`. */
+const jsxElementsOf = (expression: unknown): AstNode[] => {
+  if (!isAstNode(expression)) {
+    return [];
   }
-  const expression = value.expression;
-  return isAstNode(expression) &&
+  if (
     expression.type === "JSXElement" &&
     isAstNode(expression.openingElement)
-    ? expression.openingElement
-    : null;
+  ) {
+    return [expression.openingElement];
+  }
+  if (expression.type === "ConditionalExpression") {
+    return [
+      ...jsxElementsOf(expression.consequent),
+      ...jsxElementsOf(expression.alternate),
+    ];
+  }
+  if (expression.type === "LogicalExpression") {
+    return expression.operator === "&&"
+      ? jsxElementsOf(expression.right)
+      : [...jsxElementsOf(expression.left), ...jsxElementsOf(expression.right)];
+  }
+  if (expression.type === "ParenthesizedExpression") {
+    return jsxElementsOf(expression.expression);
+  }
+  return [];
+};
+
+/** The JSX elements a `render` prop can hand its owner. */
+const renderedElements = (opening: AstNode): AstNode[] => {
+  const value = attributeValue(opening, "render");
+  return isAstNode(value) && value.type === "JSXExpressionContainer"
+    ? jsxElementsOf(value.expression)
+    : [];
+};
+
+const hasSpread = (opening: AstNode): boolean =>
+  Array.isArray(opening.attributes) &&
+  opening.attributes.some(
+    (attribute: unknown) =>
+      isAstNode(attribute) && attribute.type === "JSXSpreadAttribute",
+  );
+
+const hasActivationHandler = (opening: AstNode): boolean =>
+  [...ACTIVATION_HANDLERS].some(
+    (handler) => attributeValue(opening, handler) !== undefined,
+  );
+
+const roleOf = (opening: AstNode): string | null => {
+  const [role] = literalValuesOf(attributeValue(opening, "role"));
+  return typeof role === "string" ? role : null;
 };
 
 const hasControlRole = (opening: AstNode): boolean =>
@@ -166,25 +223,41 @@ const controlName = (opening: AstNode): string | null => {
   if (name === null) {
     return null;
   }
+  // A control keeps its role whatever element it renders.
   if (
     CONTROL_ELEMENTS.has(name) ||
     CONTROL_COMPONENTS.has(name) ||
+    CONTROL_COMPONENT_SUFFIX.test(name) ||
+    (TRIGGER_COMPONENT.test(name) &&
+      !NON_CONTROL_TRIGGERS.has(name) &&
+      !RENDER_DECIDES_TRIGGERS.has(name)) ||
     hasControlRole(opening)
   ) {
     return name;
   }
-  const rendered = renderedElement(opening);
-  return rendered !== null && controlName(rendered) !== null ? name : null;
+  // Any other owner is the element it renders: a control when any branch
+  // of its `render` is one, and a hover trigger with no `render` is its
+  // default button or link.
+  const rendered = renderedElements(opening);
+  if (rendered.length === 0) {
+    return RENDER_DECIDES_TRIGGERS.has(name) ? name : null;
+  }
+  return rendered.some((element) => controlName(element) !== null)
+    ? name
+    : null;
 };
 
-/** Whether an element inside a control would be a second target. */
+/** Whether an element inside a control would be a second target. An element
+ *  whose role the rule cannot see (a spread) is one when it handles a press. */
 const isNestedTarget = (opening: AstNode): boolean => {
   const name = jsxName(opening.name);
   return (
     controlName(opening) !== null ||
-    (name !== null &&
-      (FIELD_ELEMENTS.has(name) || CONTROL_COMPONENT_SUFFIX.test(name))) ||
-    isFocusable(opening)
+    (name !== null && FIELD_ELEMENTS.has(name)) ||
+    isFocusable(opening) ||
+    (hasSpread(opening) &&
+      attributeValue(opening, "role") === undefined &&
+      hasActivationHandler(opening))
   );
 };
 
@@ -203,7 +276,7 @@ const hasFlag = (opening: AstNode, flag: string): boolean => {
  * continues above the owner. The one child of an `asChild` owner is that
  * owner too.
  */
-const enclosingControl = (element: AstNode): string | null => {
+const enclosingControl = (element: AstNode): AstNode | null => {
   let current: unknown = element.parent;
   let child: unknown = element;
   while (isAstNode(current)) {
@@ -222,9 +295,8 @@ const enclosingControl = (element: AstNode): string | null => {
         isAstNode(child) &&
         child.type === "JSXElement" &&
         hasFlag(current.openingElement, "asChild");
-      const name = mergesWithChild ? null : controlName(current.openingElement);
-      if (name !== null) {
-        return name;
+      if (!mergesWithChild && controlName(current.openingElement) !== null) {
+        return current.openingElement;
       }
     }
     child = current;
@@ -283,10 +355,20 @@ export default eslintCompatPlugin({
             if (outer === null) {
               return;
             }
+            // A tree item owns the group of tree items under it.
+            if (
+              roleOf(outer) === "treeitem" &&
+              roleOf(opening) === "treeitem"
+            ) {
+              return;
+            }
             context.report({
               node: opening,
               messageId: "nested",
-              data: { inner: jsxName(opening.name) ?? "element", outer },
+              data: {
+                inner: jsxName(opening.name) ?? "element",
+                outer: controlName(outer) ?? "element",
+              },
             });
           },
         };

@@ -19,6 +19,15 @@
     "--deny",
     "suppression-hygiene/no-unwaivable-suppression",
     "apps/web/src",
-    "packages/ui/src"
+    "apps/desktop/src",
+    "apps/landing/src",
+    "apps/outlook/src",
+    "apps/playground/src",
+    "packages/chat/src",
+    "packages/decision-reader/src",
+    "packages/markdown-editor/src",
+    "packages/mcp-apps/src",
+    "packages/ui/src",
+    "packages/workspace-ui/src"
   ]
 }

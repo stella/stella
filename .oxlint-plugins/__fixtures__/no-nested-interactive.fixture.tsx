@@ -10,6 +10,9 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { MenuLinkItem } from "@stll/ui/menu";
+import { PopoverTrigger } from "@stll/ui/popover";
+import { PreviewCardTrigger } from "@stll/ui/preview-card";
 import { TooltipTrigger } from "@stll/ui/tooltip";
 
 const OpenButton = ({ children }: { children: ReactNode }) => (
@@ -59,6 +62,22 @@ export const _flagged = ({
       {/* oxlint-disable-next-line no-nested-interactive/no-nested-interactive */}
       <Box tabIndex={name.length > 0 ? 0 : -1}>{name}</Box>
     </Button>
+    <PreviewCardTrigger render={name.length > 0 ? <Button /> : <div />}>
+      {/* oxlint-disable-next-line no-nested-interactive/no-nested-interactive */}
+      <a href="/matters">{name}</a>
+    </PreviewCardTrigger>
+    <PopoverTrigger>
+      {/* oxlint-disable-next-line no-nested-interactive/no-nested-interactive */}
+      <Link to="/matters">{name}</Link>
+    </PopoverTrigger>
+    <MenuLinkItem>
+      {/* oxlint-disable-next-line no-nested-interactive/no-nested-interactive */}
+      <Button onClick={toggle}>{name}</Button>
+    </MenuLinkItem>
+    <Button>
+      {/* oxlint-disable-next-line no-nested-interactive/no-nested-interactive */}
+      <Box {...{ "data-row": name }} onClick={toggle} />
+    </Button>
   </>
 );
 
@@ -83,5 +102,16 @@ export const _allowed = ({
     </Button>
     {/* expect-clean: no-nested-interactive/no-nested-interactive */}
     <Button tooltip={<a href="/help">{name}</a>}>{name}</Button>
+    <div role="tree">
+      <div aria-selected={false} role="treeitem">
+        {name}
+        <div role="group">
+          {/* expect-clean: no-nested-interactive/no-nested-interactive */}
+          <div aria-selected={false} role="treeitem">
+            {name}
+          </div>
+        </div>
+      </div>
+    </div>
   </>
 );

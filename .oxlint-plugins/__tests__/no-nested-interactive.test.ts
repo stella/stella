@@ -84,10 +84,67 @@ describe("no-nested-interactive", () => {
           '  <div><Button onClick={toggle} /><Link to="/x" /></div>',
           '  <Button tooltip={<a href="/help" />}>Help</Button>',
           "  <Button><span tabIndex={-1} /><Icon /></Button>",
-          "  <DictateButton><SendButton /></DictateButton>",
+          "  <TooltipTrigger render={<span />}><Button /></TooltipTrigger>",
+          "  <ContextMenuTrigger><Button /></ContextMenuTrigger>",
+          "  <Button><span {...rest} /></Button>",
+          '  <div role="treeitem"><div role="group"><div role="treeitem" /></div></div>',
           "</>;",
         ].join("\n"),
       ),
     ).toEqual([]);
+  });
+  test("an owner is a control when any branch of its render is one", async () => {
+    expect(
+      await lint(
+        [
+          "const page = <>",
+          "  <PreviewCardTrigger render={open ? <Button /> : <div />}>",
+          '    <a href="/x" />',
+          "  </PreviewCardTrigger>",
+          '  <Tooltip render={ready && <Button />}><Link to="/x" /></Tooltip>',
+          "</>;",
+        ].join("\n"),
+      ),
+    ).toEqual([3, 5]);
+  });
+
+  test("a trigger with no render, a link item and a named wrapper are controls", async () => {
+    expect(
+      await lint(
+        [
+          "const page = <>",
+          '  <PopoverTrigger><Link to="/x" /></PopoverTrigger>',
+          '  <TooltipTrigger><a href="/x" /></TooltipTrigger>',
+          "  <MenuLinkItem><Button /></MenuLinkItem>",
+          "  <DictateButton><SendButton /></DictateButton>",
+          "</>;",
+        ].join("\n"),
+      ),
+    ).toEqual([2, 3, 4, 5]);
+  });
+
+  test("an element whose role a spread hides is a control when it handles a press", async () => {
+    expect(
+      await lint(
+        [
+          "const page = <Button>",
+          "  <span {...rest} onClick={open} />",
+          "</Button>;",
+        ].join("\n"),
+      ),
+    ).toEqual([2]);
+  });
+
+  test("a tree item holds tree items, but no other control", async () => {
+    expect(
+      await lint(
+        [
+          '<div role="treeitem">',
+          '  <div role="group"><div role="treeitem" /></div>',
+          "  <Button />",
+          "</div>;",
+        ].join("\n"),
+      ),
+    ).toEqual([3]);
   });
 });
