@@ -777,7 +777,6 @@
         "importedToast": "{count, plural, =0 {# palavras adicionadas.} one {# palavra adicionada.} many {# palavras adicionadas.} other {# palavras adicionadas.}}",
         "invalid": "Uma palavra não pode conter quebras de linha nem caracteres de controle.",
         "matchingCount": "{count, plural, =0 {# palavras correspondentes} one {# palavra correspondente} many {# palavras correspondentes} other {# palavras correspondentes}}",
-        "noMatch": "Nenhuma palavra corresponde a “{search}”.",
         "pasteLabel": "Palavras a adicionar",
         "pastePlaceholder": "Uma palavra por linha",
         "review": "Revisar palavras",

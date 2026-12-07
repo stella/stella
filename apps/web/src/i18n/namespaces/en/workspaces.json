@@ -588,6 +588,7 @@
     "duplicateWithContent": "Duplicate with content",
     "duplicatingRow": "Duplicating the row…",
     "duplicatingWorkspace": "Duplicating matter",
+    "emptyArchivedMatters": "No archived matters",
     "emptyDocuments": {
       "description": "Upload documents to enable table extraction, document organization, in-browser editing, and search across this matter.",
       "title": "Upload your first documents"

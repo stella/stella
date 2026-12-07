@@ -588,6 +588,7 @@
     "duplicateWithContent": "Duplikuj z zawartością",
     "duplicatingRow": "Powielanie wiersza…",
     "duplicatingWorkspace": "Duplikowanie sprawy",
+    "emptyArchivedMatters": "Brak zarchiwizowanych spraw",
     "emptyDocuments": {
       "description": "Prześlij dokumenty, aby włączyć wyodrębnianie tabel, porządkowanie dokumentów, edycję w przeglądarce i wyszukiwanie w tej sprawie.",
       "title": "Prześlij pierwsze dokumenty"

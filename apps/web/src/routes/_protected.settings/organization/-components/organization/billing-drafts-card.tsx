@@ -12,18 +12,13 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Field, FieldLabel } from "@stll/ui/field";
-import {
-  List,
-  ListEmpty,
-  ListItem,
-  ListItemContent,
-  ListItemTitle,
-} from "@stll/ui/list";
+import { List, ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
 import { SearchField } from "@stll/ui/search-field";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
+import { CollectionEmpty } from "@/components/collection-empty";
 import { ContactPicker } from "@/components/contact-picker";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -362,22 +357,18 @@ export const BillingDraftsCard = () => {
         {!files.isPending &&
           !files.isError &&
           files.data.items.length === 0 && (
-            <ListEmpty>
-              <span>{t("common.noResults")}</span>
-              {search.length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setSearch("");
-                    setCursor(undefined);
-                  }}
-                >
-                  {t("common.clearSearch")}
-                </Button>
-              )}
-            </ListEmpty>
+            <CollectionEmpty
+              filters={null}
+              layout="list"
+              noRecords={t("workspaces.filesystem.noFilesYet")}
+              search={{
+                query: search,
+                onClear: () => {
+                  setSearch("");
+                  setCursor(undefined);
+                },
+              }}
+            />
           )}
       </List>
       {(cursor !== undefined || nextCursor) && (

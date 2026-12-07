@@ -4,10 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
 import {
   List,
-  ListEmpty,
   ListItem,
   ListItemActions,
   ListItemContent,
@@ -23,6 +21,7 @@ import {
   nativeToolDescriptionKey,
   nativeToolLabelKey,
 } from "@/components/catalogue/native-tool-label";
+import { CollectionEmpty } from "@/components/collection-empty";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { matchesConnectionQuery } from "@/lib/account/connections.logic";
@@ -98,19 +97,12 @@ export const NativeToolsList = () => {
             <NativeToolRow key={tool.slug} tool={tool} canEdit={canEdit} />
           ))}
           {visible.length === 0 && (
-            <ListEmpty>
-              <span>{t("common.noResults")}</span>
-              {search.length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setSearch("")}
-                >
-                  {t("common.clearSearch")}
-                </Button>
-              )}
-            </ListEmpty>
+            <CollectionEmpty
+              filters={null}
+              layout="list"
+              noRecords={t("common.noResults")}
+              search={{ query: search, onClear: () => setSearch("") }}
+            />
           )}
         </List>
       )}

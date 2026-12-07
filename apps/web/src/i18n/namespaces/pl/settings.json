@@ -777,7 +777,6 @@
         "importedToast": "{count, plural, one {Dodano # słowo.} few {Dodano # słowa.} many {Dodano # słów.} other {Dodano # słowa.}}",
         "invalid": "Słowo nie może zawierać podziałów wiersza ani znaków sterujących.",
         "matchingCount": "{count, plural, one {# pasujące słowo} few {# pasujące słowa} many {# pasujących słów} other {# pasującego słowa}}",
-        "noMatch": "Żadne słowo nie pasuje do „{search}”.",
         "pasteLabel": "Słowa do dodania",
         "pastePlaceholder": "Jedno słowo w wierszu",
         "review": "Sprawdź słowa",

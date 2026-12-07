@@ -588,6 +588,7 @@
     "duplicateWithContent": "Dubliuoti su turiniu",
     "duplicatingRow": "Dubliuojama eilutė…",
     "duplicatingWorkspace": "Byla dubliuojama",
+    "emptyArchivedMatters": "Archyvuotų bylų nėra",
     "emptyDocuments": {
       "description": "Įkelkite dokumentus, kad galėtumėte išgauti lenteles, tvarkyti dokumentus, redaguoti naršyklėje ir ieškoti šioje byloje.",
       "title": "Įkelkite pirmuosius dokumentus"

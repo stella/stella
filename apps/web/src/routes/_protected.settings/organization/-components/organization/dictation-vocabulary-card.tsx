@@ -22,7 +22,6 @@ import { DownloadIcon, Trash2Icon, UploadIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import {
   List,
-  ListEmpty,
   ListGroup,
   ListGroupAction,
   ListGroupCount,
@@ -37,6 +36,7 @@ import {
 import { SearchField } from "@stll/ui/search-field";
 import { stellaToast } from "@stll/ui/toast";
 
+import { CollectionEmpty } from "@/components/collection-empty";
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -276,13 +276,14 @@ export const DictationVocabularyCard = () => {
           </ListItem>
         ))}
         {list.isSuccess && words.length === 0 && (
-          <ListEmpty>
-            {serverSearch.length === 0
-              ? t("settings.organization.dictation.empty")
-              : t("settings.organization.dictation.noMatch", {
-                  search: serverSearch,
-                })}
-          </ListEmpty>
+          <CollectionEmpty
+            filters={null}
+            layout="list"
+            noRecords={t("settings.organization.dictation.empty")}
+            // The query the empty result answers, not keystrokes still
+            // waiting out the debounce.
+            search={{ query: serverSearch, onClear: () => setSearch("") }}
+          />
         )}
       </List>
       <SettledQueryViewFeedback view={queryView(list)} />

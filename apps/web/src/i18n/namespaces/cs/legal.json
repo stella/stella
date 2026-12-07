@@ -872,7 +872,6 @@
       "mostUsed": "Nejpoužívanější",
       "new": "Vytvořit",
       "newLabel": "Vytvořit položku",
-      "noMatches": "V knihovně nic neodpovídá „{query}“",
       "searchPlaceholder": "Hledat v knihovně",
       "usage": "{uses, plural, one {# použití} few {# použití} many {# použití} other {# použití}} od {people, plural, one {# osoby} few {# osob} many {# osoby} other {# osob}} za posledních 90 dní",
       "usageNone": "Za posledních 90 dní nepoužito",

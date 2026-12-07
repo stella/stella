@@ -777,7 +777,6 @@
         "importedToast": "{count, plural, one {Pridané # slovo.} few {Pridané # slová.} many {Pridaných # slova.} other {Pridaných # slov.}}",
         "invalid": "Slovo nesmie obsahovať zalomenie riadka ani riadiace znaky.",
         "matchingCount": "{count, plural, one {# zodpovedajúce slovo} few {# zodpovedajúce slová} many {# zodpovedajúceho slova} other {# zodpovedajúcich slov}}",
-        "noMatch": "Hľadaniu „{search}“ nezodpovedá žiadne slovo.",
         "pasteLabel": "Slová na pridanie",
         "pastePlaceholder": "Jedno slovo na riadok",
         "review": "Skontrolovať slová",

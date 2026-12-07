@@ -777,7 +777,6 @@
         "importedToast": "{count, plural, one {# Wort hinzugefügt.} other {# Wörter hinzugefügt.}}",
         "invalid": "Ein Wort darf keine Zeilenumbrüche oder Steuerzeichen enthalten.",
         "matchingCount": "{count, plural, one {# passendes Wort} other {# passende Wörter}}",
-        "noMatch": "Keine Wörter passen zu „{search}“.",
         "pasteLabel": "Hinzuzufügende Wörter",
         "pastePlaceholder": "Ein Wort pro Zeile",
         "review": "Wörter prüfen",

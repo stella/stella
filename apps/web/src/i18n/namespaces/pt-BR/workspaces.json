@@ -588,6 +588,7 @@
     "duplicateWithContent": "Duplicar com conteúdo",
     "duplicatingRow": "Duplicando a linha…",
     "duplicatingWorkspace": "Duplicando caso",
+    "emptyArchivedMatters": "Nenhum caso arquivado",
     "emptyDocuments": {
       "description": "Envie documentos para habilitar extração de tabelas, organização de documentos, edição no navegador e pesquisa neste caso.",
       "title": "Envie seus primeiros documentos"

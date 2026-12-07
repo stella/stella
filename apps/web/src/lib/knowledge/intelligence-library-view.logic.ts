@@ -197,6 +197,5 @@ export const buildLibraryView = ({
     groups,
     tabCounts,
     searching,
-    nothingMatches: searching && groups.length === 0,
   };
 };

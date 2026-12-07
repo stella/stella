@@ -872,7 +872,6 @@
       "mostUsed": "Am häufigsten verwendet",
       "new": "Neu",
       "newLabel": "Neues Element",
-      "noMatches": "Nichts in der Bibliothek passt zu „{query}“",
       "searchPlaceholder": "Bibliothek durchsuchen",
       "usage": "{uses, plural, one {# Verwendung} other {# Verwendungen}} durch {people, plural, one {# Person} other {# Personen}} in den letzten 90 Tagen",
       "usageNone": "In den letzten 90 Tagen nicht verwendet",

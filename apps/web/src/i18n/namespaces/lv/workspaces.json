@@ -588,6 +588,7 @@
     "duplicateWithContent": "Dublēt ar saturu",
     "duplicatingRow": "Rinda tiek dublēta…",
     "duplicatingWorkspace": "Dublē lietu",
+    "emptyArchivedMatters": "Nav arhivētu lietu",
     "emptyDocuments": {
       "description": "Augšupielādējiet dokumentus, lai iespējotu tabulu izguvi, dokumentu kārtošanu, rediģēšanu pārlūkā un meklēšanu šajā lietā.",
       "title": "Augšupielādējiet pirmos dokumentus"

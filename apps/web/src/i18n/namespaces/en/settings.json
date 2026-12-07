@@ -777,7 +777,6 @@
         "importedToast": "{count, plural, one {Added # word.} other {Added # words.}}",
         "invalid": "A word can't contain line breaks or control characters.",
         "matchingCount": "{count, plural, one {# matching word} other {# matching words}}",
-        "noMatch": "No words match “{search}”.",
         "pasteLabel": "Words to add",
         "pastePlaceholder": "One word per line",
         "review": "Review words",

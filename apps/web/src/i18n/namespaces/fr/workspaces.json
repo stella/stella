@@ -588,6 +588,7 @@
     "duplicateWithContent": "Dupliquer avec le contenu",
     "duplicatingRow": "Duplication de la ligne…",
     "duplicatingWorkspace": "Duplication du dossier",
+    "emptyArchivedMatters": "Aucun dossier archivé",
     "emptyDocuments": {
       "description": "Importez des documents pour activer l’extraction de tableaux, l’organisation des documents, la modification dans le navigateur et la recherche dans ce dossier.",
       "title": "Importez vos premiers documents"

@@ -588,6 +588,7 @@
     "duplicateWithContent": "Másolás tartalommal",
     "duplicatingRow": "Sor másolása…",
     "duplicatingWorkspace": "Ügy másolása folyamatban",
+    "emptyArchivedMatters": "Nincsenek archivált ügyek",
     "emptyDocuments": {
       "description": "Töltsön fel dokumentumokat a táblázatok kinyeréséhez, a dokumentumok rendszerezéséhez, a böngészőn belüli szerkesztéshez és az ügyön belüli kereséshez.",
       "title": "Töltse fel az első dokumentumokat"

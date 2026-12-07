@@ -777,7 +777,6 @@
         "importedToast": "{count, plural, one {Lisati # sõna.} other {Lisati # sõna.}}",
         "invalid": "Sõna ei tohi sisaldada reavahetusi ega juhtmärke.",
         "matchingCount": "{count, plural, one {# vastav sõna} other {# vastavat sõna}}",
-        "noMatch": "Otsingule „{search}” ei vasta ükski sõna.",
         "pasteLabel": "Lisatavad sõnad",
         "pastePlaceholder": "Üks sõna real",
         "review": "Vaata sõnad üle",

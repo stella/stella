@@ -777,7 +777,6 @@
         "importedToast": "{count, plural, zero {Pievienoti # vārdi.} one {Pievienots # vārds.} other {Pievienoti # vārdi.}}",
         "invalid": "Vārds nedrīkst saturēt rindiņu pārtraukumus vai vadības rakstzīmes.",
         "matchingCount": "{count, plural, zero {# atbilstoši vārdi} one {# atbilstošs vārds} other {# atbilstoši vārdi}}",
-        "noMatch": "Neviens vārds neatbilst “{search}”.",
         "pasteLabel": "Pievienojamie vārdi",
         "pastePlaceholder": "Viens vārds rindiņā",
         "review": "Pārskatīt vārdus",

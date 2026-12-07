@@ -777,7 +777,6 @@
         "importedToast": "{count, plural, one {Pridėtas # žodis.} few {Pridėti # žodžiai.} many {Pridėta # žodžio.} other {Pridėta # žodžių.}}",
         "invalid": "Žodyje negali būti eilučių lūžių ar valdymo simbolių.",
         "matchingCount": "{count, plural, one {# atitinkantis žodis} few {# atitinkantys žodžiai} many {# atitinkančio žodžio} other {# atitinkančių žodžių}}",
-        "noMatch": "Joks žodis neatitinka „{search}“.",
         "pasteLabel": "Pridedami žodžiai",
         "pastePlaceholder": "Po vieną žodį eilutėje",
         "review": "Peržiūrėti žodžius",

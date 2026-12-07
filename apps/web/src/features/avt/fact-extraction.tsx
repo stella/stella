@@ -32,7 +32,6 @@ import { XIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import {
   List,
-  ListEmpty,
   ListGroup,
   ListGroupHeader,
   ListGroupHeading,
@@ -52,6 +51,8 @@ import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import type { CollectionSearch } from "@/components/collection-empty";
 import { DocumentIcon } from "@/components/document-icon";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type { RunSizeConfirmationDetail } from "@/components/usage/run-size-confirmation";
@@ -203,7 +204,7 @@ const ExtractFactsForm = ({
               disabled={extraction.starting}
               onToggle={toggle}
               picked={entityIds}
-              search={search}
+              search={{ query: search, onClear: () => setSearch("") }}
               workspaceId={workspaceId}
             />
             <p
@@ -257,7 +258,7 @@ const ExtractFactsForm = ({
 type DocumentChoicesProps = {
   workspaceId: string;
   picked: readonly string[];
-  search: string;
+  search: CollectionSearch;
   disabled: boolean;
   onToggle: (entityId: string) => void;
 };
@@ -281,7 +282,7 @@ const DocumentChoices = ({
     return <QueryViewFeedback view={filesView} />;
   }
   const files = filesView.type === "items" ? filesView.items : [];
-  const documents = pickableDocuments(files, search);
+  const documents = pickableDocuments(files, search.query);
   const chosen = picked.flatMap((entityId) => {
     const file = files.find((entry) => entry.entityId === entityId);
     return file === undefined ? [] : [file];
@@ -316,7 +317,12 @@ const DocumentChoices = ({
         <ScrollArea axis="vertical" className="h-64">
           <ul className="divide-y">
             {documents.length === 0 && (
-              <ListEmpty>{t("common.noResults")}</ListEmpty>
+              <CollectionEmpty
+                filters={null}
+                layout="list"
+                noRecords={t("chat.composerMenu.noFiles")}
+                search={search}
+              />
             )}
             {documents.map((document) => {
               const checked = picked.includes(document.entityId);

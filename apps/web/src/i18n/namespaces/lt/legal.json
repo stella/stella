@@ -872,7 +872,6 @@
       "mostUsed": "Dažniausiai naudojami",
       "new": "Kurti",
       "newLabel": "Kurti elementą",
-      "noMatches": "Bibliotekoje niekas neatitinka „{query}“",
       "searchPlaceholder": "Ieškoti bibliotekoje",
       "usage": "Per pastarąsias 90 dienų {uses, plural, one {# panaudojimas} few {# panaudojimai} many {# panaudojimo} other {# panaudojimų}}, {people, plural, one {# žmogus} few {# žmonės} many {# žmogaus} other {# žmonių}}",
       "usageNone": "Per pastarąsias 90 dienų nenaudota",

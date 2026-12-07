@@ -588,6 +588,7 @@
     "duplicateWithContent": "Duplicar con contenido",
     "duplicatingRow": "Duplicando la fila…",
     "duplicatingWorkspace": "Duplicando asunto",
+    "emptyArchivedMatters": "No hay asuntos archivados",
     "emptyDocuments": {
       "description": "Suba documentos para habilitar la extracción de tablas, la organización de documentos, la edición en el navegador y la búsqueda en este asunto.",
       "title": "Suba sus primeros documentos"

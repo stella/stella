@@ -588,6 +588,7 @@
     "duplicateWithContent": "Dubleeri koos sisuga",
     "duplicatingRow": "Rida dubleeritakse…",
     "duplicatingWorkspace": "Toimiku dubleerimine",
+    "emptyArchivedMatters": "Arhiveeritud toimikuid pole",
     "emptyDocuments": {
       "description": "Laadige dokumendid üles, et võimaldada tabelite eraldamist, dokumentide korrastamist, brauseris redigeerimist ja otsingut selles toimikus.",
       "title": "Laadige üles esimesed dokumendid"

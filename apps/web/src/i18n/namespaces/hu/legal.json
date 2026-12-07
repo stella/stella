@@ -872,7 +872,6 @@
       "mostUsed": "Leggyakrabban használt",
       "new": "Új",
       "newLabel": "Új elem",
-      "noMatches": "A könyvtárban semmi sem felel meg ennek: „{query}”",
       "searchPlaceholder": "Keresés a könyvtárban",
       "usage": "{people, plural, one {# személy} other {# személy}} {uses, plural, one {# alkalommal} other {# alkalommal}} használta az elmúlt 90 napban",
       "usageNone": "Az elmúlt 90 napban nem használták",

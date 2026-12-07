@@ -872,7 +872,6 @@
       "mostUsed": "Les plus utilisés",
       "new": "Nouveau",
       "newLabel": "Nouvel élément",
-      "noMatches": "Rien dans la bibliothèque ne correspond à « {query} »",
       "searchPlaceholder": "Rechercher dans la bibliothèque",
       "usage": "{uses, plural, one {# utilisation} many {# utilisations} other {# utilisations}} par {people, plural, one {# personne} many {# personnes} other {# personnes}} ces 90 derniers jours",
       "usageNone": "Non utilisé ces 90 derniers jours",

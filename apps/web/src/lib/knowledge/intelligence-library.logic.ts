@@ -199,8 +199,6 @@ export type LibraryView = {
    *  `null` where a kind's read failed or stopped short. */
   tabCounts: Record<LibraryTab, number | null>;
   searching: boolean;
-  /** Whether a query is active and nothing matches it anywhere. */
-  nothingMatches: boolean;
 };
 
 // The Knowledge section each kind's items live in. Skills live in Tools,

@@ -777,7 +777,6 @@
         "importedToast": "{count, plural, one {# szó hozzáadva.} other {# szó hozzáadva.}}",
         "invalid": "Egy szó nem tartalmazhat sortörést vagy vezérlőkaraktert.",
         "matchingCount": "{count, plural, one {# egyező szó} other {# egyező szó}}",
-        "noMatch": "Egy szó sem felel meg ennek: „{search}”.",
         "pasteLabel": "Hozzáadandó szavak",
         "pastePlaceholder": "Soronként egy szó",
         "review": "Szavak áttekintése",

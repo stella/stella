@@ -872,7 +872,6 @@
       "mostUsed": "Most used",
       "new": "New",
       "newLabel": "New item",
-      "noMatches": "Nothing in the library matches “{query}”",
       "searchPlaceholder": "Search the library",
       "usage": "{uses, plural, one {# use} other {# uses}} by {people, plural, one {# person} other {# people}} in the last 90 days",
       "usageNone": "Not used in the last 90 days",

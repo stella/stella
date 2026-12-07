@@ -588,6 +588,7 @@
     "duplicateWithContent": "Mit Inhalt duplizieren",
     "duplicatingRow": "Zeile wird dupliziert…",
     "duplicatingWorkspace": "Akte wird dupliziert",
+    "emptyArchivedMatters": "Keine archivierten Akten",
     "emptyDocuments": {
       "description": "Laden Sie Dokumente hoch, um Tabellenextraktion, Dokumentorganisation, Bearbeitung im Browser und Suche in dieser Akte zu ermöglichen.",
       "title": "Laden Sie Ihre ersten Dokumente hoch"

@@ -53,6 +53,7 @@ import {
 } from "@stll/ui/tooltip";
 import { cn } from "@stll/ui/utils";
 
+import { CollectionEmpty } from "@/components/collection-empty";
 import {
   COLLECTION_SEARCH_FIELD_CLASS,
   CollectionCreateContent,
@@ -669,20 +670,14 @@ export const IntelligenceLibraryView = ({
 
       <ScrollArea axis="vertical" className="min-h-0 flex-1">
         <IntelligenceLibraryBody>
-          {view.nothingMatches ? (
+          {view.groups.length === 0 ? (
             <List>
-              <ListEmpty>
-                <span className="min-w-0 flex-1">
-                  {t("knowledge.library.noMatches", { query: query.trim() })}
-                </span>
-                <Button
-                  onClick={() => onQueryChange("")}
-                  size="xs"
-                  variant="muted"
-                >
-                  {t("common.clearSearch")}
-                </Button>
-              </ListEmpty>
+              <CollectionEmpty
+                filters={null}
+                layout="list"
+                noRecords={t("common.noResults")}
+                search={{ query, onClear: () => onQueryChange("") }}
+              />
             </List>
           ) : (
             view.groups.map((group) => (

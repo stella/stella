@@ -872,7 +872,6 @@
       "mostUsed": "Enim kasutatud",
       "new": "Uus",
       "newLabel": "Uus üksus",
-      "noMatches": "Teegis ei vasta miski päringule „{query}“",
       "searchPlaceholder": "Otsi teegist",
       "usage": "Viimase 90 päeva jooksul {uses, plural, one {# kasutus} other {# kasutust}}, {people, plural, one {# kasutaja} other {# kasutajat}}",
       "usageNone": "Viimase 90 päeva jooksul kasutamata",

@@ -101,7 +101,10 @@ import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { mergeLayout } from "@/lib/workspaces/view-layout";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
-import { EmptyState } from "@/routes/_protected.workspaces/$workspaceId/-components/empty-state";
+import {
+  EmptyState,
+  FilteredEmptyState,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/empty-state";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import {
@@ -702,6 +705,20 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   }, [handleMoveEntitiesToRoot, rootFolderAnnouncementName]);
 
   if (data.length === 0) {
+    // As in the table layout: filters that hide every file are a miss, not
+    // an empty matter asking for its first upload.
+    if (filters.length > 0) {
+      return (
+        <FilteredEmptyState
+          onClearFilters={() =>
+            updateView.mutate({
+              viewId: view.id,
+              layout: mergeLayout(view.layout, { filters: [] }),
+            })
+          }
+        />
+      );
+    }
     return (
       <EmptyState
         icon={FileIcon}

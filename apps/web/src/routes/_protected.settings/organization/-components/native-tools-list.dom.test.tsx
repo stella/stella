@@ -175,7 +175,10 @@ test("native tool inventory filters locally without case or accents and clears s
   expect(screen.getByRole("switch", { name: "Český registr" })).toBeDefined();
   fireEvent.change(search, { target: { value: "unmatched" } });
   expect(screen.queryByRole("switch")).toBeNull();
-  expect(screen.getByText(messages.common.noResults)).toBeDefined();
+  expect(
+    screen.getByText(messages.search.noResults.replace("{query}", "unmatched")),
+  ).toBeDefined();
+  expect(screen.queryByText(messages.common.noResults)).toBeNull();
   const clearButtons = screen.getAllByRole("button", {
     name: messages.common.clearSearch,
   });

@@ -15,6 +15,7 @@ import {
 import { EntityActions } from "@stll/ui/entity-actions";
 import { PlusIcon } from "@stll/ui/icons";
 
+import { CollectionEmpty } from "@/components/collection-empty";
 import { EmptyScreen } from "@/components/empty-screen";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormattingLocale } from "@/i18n/formatting-context";
@@ -37,7 +38,10 @@ import { MATTER_CARD_GRID_CLASS } from "@/routes/_protected.workspaces/-componen
 import { MattersTable } from "@/routes/_protected.workspaces/-components/matters-table";
 import { MattersToolbar } from "@/routes/_protected.workspaces/-components/matters-toolbar";
 import { ActiveFilterChips } from "@/routes/_protected.workspaces/-filters/active-filter-chips";
-import { applyMattersFilters } from "@/routes/_protected.workspaces/-filters/filter-pipeline";
+import {
+  applyMattersFilters,
+  isMattersFiltersActive,
+} from "@/routes/_protected.workspaces/-filters/filter-pipeline";
 import { filterWorkspacesBySearch } from "@/routes/_protected.workspaces/-filters/matters-search.logic";
 import { useMatterClientDrop } from "@/routes/_protected.workspaces/-hooks/use-matter-client-drop";
 import {
@@ -96,6 +100,9 @@ const MattersContent = ({
   const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
   const resetMatterVisibilityState = useConfigStore((s) => s.updateMatters);
   const toggleGroupCollapsed = useConfigStore((s) => s.toggleGroupCollapsed);
+  const clearAllMattersFilters = useConfigStore(
+    (s) => s.clearAllMattersFilters,
+  );
   const navigate = useNavigate();
   const focusClient = routeApi.useSearch({ select: (s) => s.focusClient });
 
@@ -275,25 +282,38 @@ const MattersContent = ({
               />
             );
           }
-          if (workspaces.length === 0 && status === WORKSPACE_STATUS.active) {
-            return (
-              <EmptyScreen
-                className="min-h-full"
-                description={t("workspaces.emptyMatters.description")}
-                primaryAction={{
-                  label: t("workspaces.createNewWorkspace"),
-                  icon: PlusIcon,
-                  onClick: (event) =>
-                    openCreateMatter({ opener: event.currentTarget }),
-                }}
-                title={t("workspaces.emptyMatters.title")}
-              />
-            );
-          }
           return (
-            <div className="text-muted-foreground flex flex-1 items-center justify-center p-8 text-sm">
-              {t("common.empty")}
-            </div>
+            <CollectionEmpty
+              filters={{
+                active: isMattersFiltersActive(filters),
+                onClear: clearAllMattersFilters,
+              }}
+              layout="page"
+              noRecords={
+                status === WORKSPACE_STATUS.active ? (
+                  <EmptyScreen
+                    className="min-h-full"
+                    description={t("workspaces.emptyMatters.description")}
+                    primaryAction={{
+                      label: t("workspaces.createNewWorkspace"),
+                      icon: PlusIcon,
+                      onClick: (event) =>
+                        openCreateMatter({ opener: event.currentTarget }),
+                    }}
+                    title={t("workspaces.emptyMatters.title")}
+                  />
+                ) : (
+                  t("workspaces.emptyArchivedMatters")
+                )
+              }
+              search={{
+                query: search,
+                onClear: () => {
+                  setSearch("");
+                  searchRef.current?.focus();
+                },
+              }}
+            />
           );
         })()}
       </MattersPageShell>

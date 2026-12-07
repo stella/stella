@@ -588,6 +588,7 @@
     "duplicateWithContent": "Duplikovat s obsahem",
     "duplicatingRow": "Vytváří se kopie řádku…",
     "duplicatingWorkspace": "Duplikování spisu",
+    "emptyArchivedMatters": "Žádné archivované spisy",
     "emptyDocuments": {
       "description": "Nahrajte dokumenty a získejte extrakci tabulek, organizaci dokumentů, úpravy přímo v prohlížeči a vyhledávání napříč tímto spisem.",
       "title": "Nahrajte první dokumenty"

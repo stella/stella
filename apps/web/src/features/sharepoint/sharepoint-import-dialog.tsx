@@ -40,7 +40,6 @@ import {
 } from "@stll/ui/icons";
 import {
   List,
-  ListEmpty,
   ListItem,
   ListItemActions,
   ListItemContent,
@@ -55,6 +54,8 @@ import { SearchField } from "@stll/ui/search-field";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { CollectionEmpty } from "@/components/collection-empty";
+import type { CollectionSearch } from "@/components/collection-empty";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -701,10 +702,14 @@ type PagedList<TItem> =
 /** The shared frame of every listing: loading, failure, rows, load more. */
 const PagedRows = <TItem,>({
   list,
+  search,
   empty,
   children,
 }: {
   list: PagedList<TItem>;
+  /** The search the listing answers; null for a listing without one. */
+  search: CollectionSearch | null;
+  /** What an empty listing says while nothing narrows it. */
   empty: string;
   children: (items: readonly TItem[]) => ReactNode;
 }) => {
@@ -728,7 +733,14 @@ const PagedRows = <TItem,>({
         <div className="flex flex-col gap-2">
           <List>
             {children(list.items)}
-            {list.items.length === 0 && <ListEmpty>{empty}</ListEmpty>}
+            {list.items.length === 0 && (
+              <CollectionEmpty
+                filters={null}
+                layout="list"
+                noRecords={empty}
+                search={search}
+              />
+            )}
           </List>
           {list.hasNextPage && (
             <Button
@@ -852,12 +864,16 @@ const SitesList = ({
         </List>
       )}
       <PagedRows
-        empty={
-          search.length === 0
-            ? t("sharepoint.picker.noFollowedSites")
-            : t("common.noResults")
-        }
+        empty={t("sharepoint.picker.noFollowedSites")}
         list={list}
+        search={{
+          query: search,
+          onClear: () => {
+            setDraft("");
+            commitSearch.cancel();
+            setSearch("");
+          },
+        }}
       >
         {(sites) =>
           sites.map((site) => (
@@ -897,7 +913,11 @@ const DrivesList = ({
     useInfiniteQuery(sharepointDrivesOptions(viewer, siteId)),
   );
   return (
-    <PagedRows empty={t("sharepoint.picker.noLibraries")} list={list}>
+    <PagedRows
+      empty={t("sharepoint.picker.noLibraries")}
+      list={list}
+      search={null}
+    >
       {(drives) =>
         drives.map((drive) => (
           <NavigationRow
@@ -941,7 +961,11 @@ const FolderList = ({
     ),
   );
   return (
-    <PagedRows empty={t("sharepoint.picker.emptyFolder")} list={list}>
+    <PagedRows
+      empty={t("sharepoint.picker.emptyFolder")}
+      list={list}
+      search={null}
+    >
       {(items) =>
         items.map((item) => {
           const action = sharepointItemAction(item.kind);
