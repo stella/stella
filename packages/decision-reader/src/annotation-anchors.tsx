@@ -1,5 +1,5 @@
 import { createContext, useContext, useRef, useState } from "react";
-import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import type {
   ReaderAnnotationColor as AnnotationColor,
@@ -110,19 +110,9 @@ const useAnswerPress = (
 ) => {
   const activate = useContext(AnswerActivationContext);
   const [choosing, setChoosing] = useState(false);
-  const press = (event: MouseEvent<HTMLElement>) => {
-    // Words dragged over to select them are a selection, not a press. A key
-    // press (a click with no pointer count) always opens, whatever is
-    // still selected.
-    const selection = event.currentTarget.ownerDocument.getSelection();
-    if (
-      event.detail > 0 &&
-      selection !== null &&
-      !selection.isCollapsed &&
-      anchor.current?.contains(selection.anchorNode ?? null) === true
-    ) {
-      return;
-    }
+  // A drag that selects the words is no press: the run's label keeps it
+  // from its button (`ButtonTextRun`).
+  const press = () => {
     const [only, ...others] = answers;
     if (only !== undefined && others.length === 0) {
       activate?.(only.id);
