@@ -1167,7 +1167,7 @@
     "openedResumed": "Editing resumed on this device",
     "openedSaveNormally": "Save normally",
     "openedTitle": "Opened in stella desktop",
-    "proxyBlockedBody": "For some connections they list only proxies stella cannot use. In your system's proxy settings, add an HTTP, HTTPS or SOCKS proxy or allow a direct connection, or ask your IT administrator.",
+    "proxyBlockedBody": "For some connections, your system's proxy settings list only proxies stella cannot use. Add an HTTP, HTTPS or SOCKS proxy there or allow a direct connection, or ask your IT administrator.",
     "proxyBlockedTitle": "Your proxy settings block stella",
     "recoveryResetBody": "stella desktop reset its local recovery state after a storage error. Reopen any draft from stella if needed.",
     "recoveryResetTitle": "Local recovery data was reset",

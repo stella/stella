@@ -1167,7 +1167,7 @@
     "openedResumed": "Rediģēšana atsākta šajā ierīcē",
     "openedSaveNormally": "Saglabājiet kā parasti",
     "openedTitle": "Atvērts stella desktop",
-    "proxyBlockedBody": "Dažiem savienojumiem tajos norādīti tikai starpniekserveri, kurus stella nevar izmantot. Sistēmas starpniekservera iestatījumos pievienojiet HTTP, HTTPS vai SOCKS starpniekserveri vai atļaujiet tiešu savienojumu, vai vērsieties pie IT administratora.",
+    "proxyBlockedBody": "Sistēmas starpniekservera iestatījumos dažiem savienojumiem norādīti tikai starpniekserveri, kurus stella nevar izmantot. Pievienojiet tajos HTTP, HTTPS vai SOCKS starpniekserveri vai atļaujiet tiešu savienojumu, vai vērsieties pie IT administratora.",
     "proxyBlockedTitle": "Starpniekservera iestatījumi bloķē lietotni stella",
     "recoveryResetBody": "stella desktop atiestatīja savu lokālo atkopšanas stāvokli pēc glabāšanas kļūdas. Ja nepieciešams, atkārtoti atveriet melnrakstu no stella.",
     "recoveryResetTitle": "Lokālie atkopšanas dati tika atiestatīti",

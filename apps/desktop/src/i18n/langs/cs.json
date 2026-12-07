@@ -1167,7 +1167,7 @@
     "openedResumed": "Úpravy obnoveny na tomto zařízení",
     "openedSaveNormally": "Ukládejte jako obvykle",
     "openedTitle": "Otevřeno ve stella desktop",
-    "proxyBlockedBody": "Pro některá připojení uvádí jen proxy servery, které stella nemůže použít. V systémovém nastavení proxy přidejte proxy server HTTP, HTTPS nebo SOCKS nebo povolte přímé připojení, případně se obraťte na správce IT.",
+    "proxyBlockedBody": "Systémové nastavení proxy uvádí pro některá připojení jen proxy servery, které stella nemůže použít. Přidejte v něm proxy server HTTP, HTTPS nebo SOCKS nebo povolte přímé připojení, případně se obraťte na správce IT.",
     "proxyBlockedTitle": "Nastavení proxy blokuje aplikaci stella",
     "recoveryResetBody": "stella desktop po chybě úložiště resetoval svůj lokální stav obnovy. V případě potřeby znovu otevřete koncept z aplikace stella.",
     "recoveryResetTitle": "Lokální data obnovy byla resetována",

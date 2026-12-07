@@ -11,7 +11,10 @@
 
 use std::{
   collections::HashMap,
-  sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError},
+  sync::{
+    Arc, LazyLock, Mutex, OnceLock, PoisonError,
+    atomic::{AtomicBool, Ordering},
+  },
   time::{Duration, Instant},
 };
 
@@ -56,20 +59,63 @@ static SYSTEM_PROXY_ROUTES: LazyLock<Arc<ProxyRoutes>> = LazyLock::new(|| {
   ))
 });
 
-/// Told each time the system's settings block a destination, once per
-/// lookup rather than per request, so the user can be told what to change.
-static BLOCKED_ROUTE_NOTICE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+/// What a destination the system's settings block tells the user, once per
+/// lookup rather than per request, so they can be told what to change.
+static BLOCKED_ROUTE_NOTICE: BlockedRouteNotice = BlockedRouteNotice::new();
 
 /// Sets what a blocked destination tells the user; the first caller wins.
+/// A destination blocked before it was set is told to it once, now.
 pub(crate) fn on_blocked_route(notice: impl Fn() + Send + Sync + 'static) {
-  if BLOCKED_ROUTE_NOTICE.set(Box::new(notice)).is_err() {
-    tracing::warn!("a blocked-route notice was already set; keeping the first");
-  }
+  BLOCKED_ROUTE_NOTICE.set(Box::new(notice));
 }
 
 fn noticing_blocked_route() {
-  if let Some(notice) = BLOCKED_ROUTE_NOTICE.get() {
-    notice();
+  BLOCKED_ROUTE_NOTICE.blocked();
+}
+
+/// The notice for blocked destinations, set once the app can show one. A
+/// destination blocked before that (a crash report sent before the app's
+/// setup, say) is kept, since its cached route may hold off the next lookup
+/// for a while, and told to the notice once it is set.
+struct BlockedRouteNotice {
+  notice: OnceLock<Box<dyn Fn() + Send + Sync>>,
+  blocked_before: AtomicBool,
+}
+
+impl BlockedRouteNotice {
+  const fn new() -> Self {
+    Self {
+      notice: OnceLock::new(),
+      blocked_before: AtomicBool::new(false),
+    }
+  }
+
+  fn set(&self, notice: Box<dyn Fn() + Send + Sync>) {
+    if self.notice.set(notice).is_err() {
+      tracing::warn!("a blocked-route notice was already set; keeping the first");
+      return;
+    }
+    self.tell_blocked_before();
+  }
+
+  fn blocked(&self) {
+    if let Some(notice) = self.notice.get() {
+      notice();
+      return;
+    }
+    self.blocked_before.store(true, Ordering::Release);
+    // The notice may have been set since it was read: whichever side takes
+    // the flag tells it.
+    self.tell_blocked_before();
+  }
+
+  /// Tell the notice, once set, of a destination blocked before it was.
+  fn tell_blocked_before(&self) {
+    if let Some(notice) = self.notice.get()
+      && self.blocked_before.swap(false, Ordering::AcqRel)
+    {
+      notice();
+    }
   }
 }
 
@@ -1456,5 +1502,35 @@ mod tests {
       }
     ));
     assert_eq!(given, [PROXY_PROBE_TIMEOUT, PROXY_PROBE_TIMEOUT / 2]);
+  }
+
+  #[test]
+  fn a_destination_blocked_before_the_notice_is_set_is_told_to_it_once() {
+    let notice = BlockedRouteNotice::new();
+    let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    notice.blocked();
+    notice.blocked();
+    let counter = Arc::clone(&told);
+    notice.set(Box::new(move || {
+      counter.fetch_add(1, Ordering::Relaxed);
+    }));
+    // Two early lookups are one blocked setting: told once, at set.
+    assert_eq!(told.load(Ordering::Relaxed), 1);
+    // From then on each blocked lookup tells it; the notice paces itself.
+    notice.blocked();
+    assert_eq!(told.load(Ordering::Relaxed), 2);
+  }
+
+  #[test]
+  fn a_notice_set_before_any_block_is_told_nothing_until_one() {
+    let notice = BlockedRouteNotice::new();
+    let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = Arc::clone(&told);
+    notice.set(Box::new(move || {
+      counter.fetch_add(1, Ordering::Relaxed);
+    }));
+    assert_eq!(told.load(Ordering::Relaxed), 0);
+    notice.blocked();
+    assert_eq!(told.load(Ordering::Relaxed), 1);
   }
 }
