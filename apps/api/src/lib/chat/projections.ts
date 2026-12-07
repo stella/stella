@@ -3196,7 +3196,8 @@ export const LINK_MATTER_CONTACT_PROJECTION = v.union([
 /**
  * save_document: create returns `{ entityId }` (a new document whose
  * workspace is the resolved `matter_id`, required on create); update returns
- * `{ updated: true }`.
+ * `{ updated: true }`; a delivered file saved onto `document_id` returns its
+ * version.
  */
 export const SAVE_DOCUMENT_CREATE_PROJECTION = v.strictObject({
   entityId: chatEntityRef({ from: "inputParam", param: "matter_id" }),
@@ -3206,9 +3207,16 @@ export const SAVE_DOCUMENT_UPDATE_PROJECTION = v.strictObject({
   updated: v.literal(true),
 });
 
+/** A delivered file saved onto `document_id` returns the version it became. */
+export const SAVE_DOCUMENT_VERSION_PROJECTION = v.strictObject({
+  versionId: passthroughId(),
+  versionNumber: v.pipe(v.number(), v.integer(), v.minValue(1)),
+});
+
 export const SAVE_DOCUMENT_PROJECTION = v.union([
   projectionBranch(SAVE_DOCUMENT_CREATE_PROJECTION),
   projectionBranch(SAVE_DOCUMENT_UPDATE_PROJECTION),
+  projectionBranch(SAVE_DOCUMENT_VERSION_PROJECTION),
 ]);
 
 /** set_field_value returns `{}`. */
