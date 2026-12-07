@@ -19,6 +19,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { archiveMatter } from "@/api/lib/workspaces/status-transition";
 
 const config = {
   effect: "write",
@@ -124,37 +125,32 @@ export const archiveWorkspaceHandler = async function* ({
         }
       }
 
-      const updated = await tx
-        .update(workspaces)
-        .set({ status: WORKSPACE_STATUS.archived })
-        .where(
-          and(
-            eq(workspaces.id, workspaceId),
-            eq(workspaces.status, WORKSPACE_STATUS.active),
-          ),
-        )
-        .returning({ id: workspaces.id });
+      await archiveMatter({
+        tx,
+        organizationId,
+        workspaceId,
+        recordTransitionAuditEvent: async (auditTx) => {
+          await recordAuditEvent(auditTx, {
+            action: AUDIT_ACTION.UPDATE,
+            resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+            resourceId: workspaceId,
+            changes: {
+              status: {
+                old: WORKSPACE_STATUS.active,
+                new: WORKSPACE_STATUS.archived,
+              },
+            },
+          });
+        },
+      });
 
       // Clear lastActiveWorkspaceId for members pointing to this
       // workspace so they don't get redirected to an archived workspace.
+      // audit: skip - navigation pointer cleanup; the archive transition above records the status change
       await tx
         .update(member)
         .set({ lastActiveWorkspaceId: null })
         .where(eq(member.lastActiveWorkspaceId, workspaceId));
-
-      if (updated.length > 0) {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
-          resourceId: workspaceId,
-          changes: {
-            status: {
-              old: WORKSPACE_STATUS.active,
-              new: WORKSPACE_STATUS.archived,
-            },
-          },
-        });
-      }
       return "archived" as const;
     }),
   );

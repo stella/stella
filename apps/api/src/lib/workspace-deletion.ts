@@ -41,6 +41,7 @@ import {
   requireNoHold,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import { roleReachesMatterSql } from "@/api/lib/workspaces/matter-visibility";
+import { sealMattersForDeletion } from "@/api/lib/workspaces/status-transition";
 
 const WORKSPACE_DELETION_DEADLOCK_RETRIES = 2;
 
@@ -266,18 +267,15 @@ export const executeAuthorizedWorkspaceDeletion = async (
         }
 
         // audit: skip; internal write fence for the DELETE event below.
-        const fenced = await tx
-          .update(workspaces)
-          .set({ status: WORKSPACE_STATUS.deleting })
-          .where(
-            and(
-              eq(workspaces.id, workspaceId),
-              not(
-                workspaceRetainsBillingHistory({ organizationId, workspaceId }),
-              ),
-            ),
-          )
-          .returning({ id: workspaces.id });
+        const fenced = await sealMattersForDeletion({
+          tx,
+          organizationId,
+          workspaceIds: [workspaceId],
+          from: [WORKSPACE_STATUS.active],
+          guard: not(
+            workspaceRetainsBillingHistory({ organizationId, workspaceId }),
+          ),
+        });
         if (fenced.length === 0) {
           throw new WorkspaceBillingHistoryError({
             message:

@@ -1,16 +1,15 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { workspaces } from "@/api/db/schema";
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { reopenArchivedMatter } from "@/api/lib/workspaces/status-transition";
 
 const config = {
   effect: "write",
@@ -42,30 +41,23 @@ export const unarchiveWorkspaceHandler = async function* ({
 }: UnarchiveWorkspaceHandlerProps) {
   yield* Result.await(
     safeDb(async (tx) => {
-      const updated = await tx
-        .update(workspaces)
-        .set({ status: WORKSPACE_STATUS.active })
-        .where(
-          and(
-            eq(workspaces.id, workspaceId),
-            eq(workspaces.status, WORKSPACE_STATUS.archived),
-          ),
-        )
-        .returning({ id: workspaces.id });
-
-      if (updated.length > 0) {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
-          resourceId: workspaceId,
-          changes: {
-            status: {
-              old: WORKSPACE_STATUS.archived,
-              new: WORKSPACE_STATUS.active,
+      await reopenArchivedMatter({
+        tx,
+        workspaceId,
+        recordTransitionAuditEvent: async (auditTx) => {
+          await recordAuditEvent(auditTx, {
+            action: AUDIT_ACTION.UPDATE,
+            resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
+            resourceId: workspaceId,
+            changes: {
+              status: {
+                old: WORKSPACE_STATUS.archived,
+                new: WORKSPACE_STATUS.active,
+              },
             },
-          },
-        });
-      }
+          });
+        },
+      });
     }),
   );
 
