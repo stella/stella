@@ -13,7 +13,7 @@ describe("redis connection options", () => {
     expect(
       redisConnectionOptions({
         url: "rediss://10.0.0.5:6379",
-        rejectUnauthorized: false,
+        settings: { REDIS_TLS_REJECT_UNAUTHORIZED: false },
       }),
     ).toEqual({
       tls: { rejectUnauthorized: false },
@@ -24,7 +24,7 @@ describe("redis connection options", () => {
     expect(
       redisConnectionOptions({
         url: "redis://localhost:6379",
-        rejectUnauthorized: false,
+        settings: { REDIS_TLS_REJECT_UNAUTHORIZED: false },
       }),
     ).toEqual({});
   });
@@ -34,8 +34,8 @@ test("applies the enforced driver options", () => {
   expect(
     redisConnectionOptions({
       url: "rediss://redis.example.test:6379",
-      rejectUnauthorized: false,
       settings: {
+        REDIS_TLS_REJECT_UNAUTHORIZED: false,
         REDIS_CONNECTION_ENFORCED: true,
         REDIS_USERNAME: "service",
         REDIS_PASSWORD: "example-value",

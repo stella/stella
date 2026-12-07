@@ -29,13 +29,16 @@ describe("Stella API transport", () => {
 });
 
 describe("Redis transport", () => {
-  test("verifies TLS certificates unless the deployment opts out", () => {
+  test("the collaboration environment verifies certificates by default and honours an opt-out", () => {
+    const redisTls = v.pick(v.object(envCollabServerSchema), [
+      "REDIS_TLS_REJECT_UNAUTHORIZED",
+    ]);
+    expect(v.parse(redisTls, {})).toEqual({
+      REDIS_TLS_REJECT_UNAUTHORIZED: true,
+    });
     expect(
-      v.parse(envCollabServerSchema.REDIS_TLS_REJECT_UNAUTHORIZED, undefined),
-    ).toBe(true);
-    expect(
-      v.parse(envCollabServerSchema.REDIS_TLS_REJECT_UNAUTHORIZED, "false"),
-    ).toBe(false);
+      v.parse(redisTls, { REDIS_TLS_REJECT_UNAUTHORIZED: "false" }),
+    ).toEqual({ REDIS_TLS_REJECT_UNAUTHORIZED: false });
   });
 
   test.each([

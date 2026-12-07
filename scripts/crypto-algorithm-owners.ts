@@ -174,13 +174,6 @@ export const CRYPTO_ALGORITHM_OWNERS = {
     sites: ["public-key"],
     weakAlgorithms: [],
   },
-  "apps/api/src/lib/redis-options.ts": {
-    reason: "operator-tls-opt-out",
-    counterpart:
-      "Redis endpoint certificate verification (REDIS_TLS_REJECT_UNAUTHORIZED, default true)",
-    sites: ["tls-override"],
-    weakAlgorithms: [],
-  },
   "apps/api/src/lib/scouts/document-deadlines.logic.ts": {
     reason: "persisted-identifier",
     counterpart: "Stored deadline signal dedupe keys (deadline:v1)",
@@ -213,13 +206,6 @@ export const CRYPTO_ALGORITHM_OWNERS = {
     sites: ["public-key"],
     weakAlgorithms: [],
   },
-  "apps/api/src/server.ts": {
-    reason: "operator-tls-opt-out",
-    counterpart:
-      "Redis endpoint certificate verification (REDIS_TLS_REJECT_UNAUTHORIZED, default true)",
-    sites: ["tls-override"],
-    weakAlgorithms: [],
-  },
   "apps/api/src/tests/fixtures/signature-files.ts": {
     reason: "legacy-verification",
     counterpart:
@@ -232,27 +218,6 @@ export const CRYPTO_ALGORITHM_OWNERS = {
     counterpart: "Amazon SQS ReceiveMessage MD5OfBody, checked by the AWS SDK",
     sites: [],
     weakAlgorithms: ["MD5"],
-  },
-  "apps/collab/src/index.ts": {
-    reason: "operator-tls-opt-out",
-    counterpart:
-      "Redis endpoint certificate verification (REDIS_TLS_REJECT_UNAUTHORIZED, default true)",
-    sites: ["tls-override"],
-    weakAlgorithms: [],
-  },
-  "apps/collab/src/redis-options.ts": {
-    reason: "operator-tls-opt-out",
-    counterpart:
-      "Redis endpoint certificate verification (rejectUnauthorized option, default true)",
-    sites: ["tls-override"],
-    weakAlgorithms: [],
-  },
-  "apps/collab/src/server.ts": {
-    reason: "operator-tls-opt-out",
-    counterpart:
-      "Redis endpoint certificate verification (redisTlsRejectUnauthorized option, default true)",
-    sites: ["tls-override"],
-    weakAlgorithms: [],
   },
   "apps/mobile/scripts/publish-update.ts": {
     reason: "external-protocol",
@@ -276,7 +241,7 @@ export const CRYPTO_ALGORITHM_OWNERS = {
   "packages/redis-config/src/connection.ts": {
     reason: "operator-tls-opt-out",
     counterpart:
-      "Redis endpoint certificate verification (rejectUnauthorized option, default true)",
+      "Redis endpoint certificate verification (REDIS_TLS_REJECT_UNAUTHORIZED, default true; enforced mode always verifies)",
     sites: ["tls-override"],
     weakAlgorithms: [],
   },
