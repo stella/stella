@@ -18,7 +18,15 @@
  *   (`cited_court_country`) reaches that state's holding and nothing else.
  * - **Time.** A decision cannot cite one published after it. This is the
  *   rule that catches a coincidental key collision with a later case, which
- *   is otherwise indistinguishable from a real citation.
+ *   is otherwise indistinguishable from a real citation. A document number
+ *   (`DECISION_DOCUMENT_NUMBER_TYPES`, never a case or file number) is the
+ *   one exception: it numbers one issued document, so a citation naming it
+ *   whole names that document whatever the dates say, as a legal-force stamp
+ *   added to a decision later names its appeal decision. When no holder
+ *   passes the time rule and exactly one later decision holds the cited
+ *   document number, the link goes there under its own rule
+ *   (`order-exempt-document-number`); several later holders leave the row
+ *   ambiguous.
  * - **Uniqueness.** A key matching more than one decision is ambiguous, and
  *   an ambiguous link is worse than none: it puts a wrong edge in the
  *   citation graph and thus a wrong number in the authority ranking. Those
@@ -98,7 +106,10 @@ import {
 } from "@stll/api-contract/decision-query-intent";
 import type { DecisionSheetSource } from "@stll/api-contract/decision-query-intent";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_DOCUMENT_NUMBER_TYPES,
+  DECISION_IDENTIFIER_TYPES,
+} from "@stll/legal-ast/decision-identifier";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -558,6 +569,22 @@ const reachesHolderSql = (holder: SQL): SQL => sql`coalesce(
     false
   )`;
 
+/** The identifier types a citation names one issued document by. */
+const DOCUMENT_NUMBER_TYPES_SQL = sql`ARRAY[${sql.join(
+  DECISION_DOCUMENT_NUMBER_TYPES.map((type) => sql`${type}`),
+  sql`, `,
+)}]::varchar[]`;
+
+/**
+ * Which holders a read takes by date. `not-after-citing` is the time rule:
+ * holders not dated after the citing decision, undated ones included.
+ * `document-number-after-citing` is what the time rule leaves out of a
+ * document-number citation: its holders dated after the citing decision,
+ * read only for `order-exempt-document-number`. Nothing else is ever read
+ * past the time rule, and the legacy case-number bridge never is.
+ */
+type HolderOrder = "not-after-citing" | "document-number-after-citing";
+
 type CitationMatchingHoldersSqlOptions = {
   holder: SQL;
   citationKey: SQL;
@@ -567,8 +594,90 @@ type CitationMatchingHoldersSqlOptions = {
   citingDate: SQL;
   citingLanguage: SQL;
   jurisdictionPredicate: SQL;
+  order: HolderOrder;
   limit: number;
 };
+
+const holderOrderSql = ({
+  holder,
+  identifierType,
+  citingDate,
+  order,
+}: Pick<
+  CitationMatchingHoldersSqlOptions,
+  "holder" | "identifierType" | "citingDate" | "order"
+>): SQL => {
+  switch (order) {
+    case "not-after-citing":
+      return sql`(
+             ${holder}.decision_date IS NULL
+          OR ${citingDate} IS NULL
+          OR ${citingDate} >= ${holder}.decision_date
+           )`;
+    case "document-number-after-citing":
+      return sql`${identifierType} = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
+       AND ${citingDate} < ${holder}.decision_date`;
+    default: {
+      order satisfies never;
+      return panic(`Unhandled holder order: ${String(order)}`);
+    }
+  }
+};
+
+/**
+ * The legacy case-number bridge: holders under `citation_key` that no
+ * case-number identifier row covers yet. Time-ruled only, since a case
+ * number is never a document number.
+ */
+const legacyCaseNumberHoldersSql = ({
+  holder,
+  citationKey,
+  identifierType,
+  citingDecisionId,
+  citingDate,
+  jurisdictionPredicate,
+}: Pick<
+  CitationMatchingHoldersSqlOptions,
+  | "holder"
+  | "citationKey"
+  | "identifierType"
+  | "citingDecisionId"
+  | "citingDate"
+  | "jurisdictionPredicate"
+>): SQL => sql`
+    UNION ALL
+    SELECT ${holder}.id,
+           ${holder}.court,
+           ${holder}.decision_type,
+           ${holder}.ecli,
+           ${holder}.decision_date,
+           ${holder}.language,
+           ${holderSheetColumnsSql(holder)},
+           ${languageGroupWorkKeySql({
+             id: sql`${holder}.id`,
+             languageGroupKey: sql`${holder}.language_group_key`,
+           })} AS work_key
+      FROM ${caseLawDecisions} ${holder}
+     WHERE (${identifierType} IS NULL OR ${identifierType} = 'case-number')
+       AND ${caseNumberKeysMatchSql(sql`${holder}.citation_key`, citationKey)}
+       AND ${jurisdictionPredicate}
+       AND ${holder}.id <> ${citingDecisionId}
+       AND ${holderOrderSql({
+         holder,
+         identifierType,
+         citingDate,
+         order: "not-after-citing",
+       })}
+       AND NOT EXISTS (
+         SELECT 1
+         FROM ${caseLawDecisionIdentifiers} existing_identifier
+         WHERE existing_identifier.decision_id = ${holder}.id
+           AND existing_identifier.type = 'case-number'
+           AND ${caseNumberKeysMatchSql(
+             sql.raw("existing_identifier.normalized_value"),
+             citationKey,
+           )}
+       )`;
 
 /**
  * Holders of one citation identity through two independently indexed paths.
@@ -576,8 +685,10 @@ type CitationMatchingHoldersSqlOptions = {
  * Keeping the canonical-identifier and legacy case-number bridges as UNION
  * branches is load-bearing. Combining them with OR lets PostgreSQL choose a
  * corpus scan for each citation. The caller supplies only the jurisdiction
- * predicate, so allowed-candidate and blocked-candidate diagnostics cannot
- * drift into different identity matching logic.
+ * predicate and the date side, so allowed-candidate, blocked-candidate and
+ * later-document diagnostics cannot drift into different identity matching
+ * logic. The identity is the whole key either way: a document number matches
+ * only the holder of that number, never a holder of a part of it.
  */
 const citationMatchingHoldersSql = ({
   holder,
@@ -588,6 +699,7 @@ const citationMatchingHoldersSql = ({
   citingDate,
   citingLanguage,
   jurisdictionPredicate,
+  order,
   limit,
 }: CitationMatchingHoldersSqlOptions): SQL => sql`
   SELECT DISTINCT ON (candidate.work_key)
@@ -622,43 +734,19 @@ const citationMatchingHoldersSql = ({
        )}
        AND ${jurisdictionPredicate}
        AND ${holder}.id <> ${citingDecisionId}
-       AND (
-             ${holder}.decision_date IS NULL
-          OR ${citingDate} IS NULL
-          OR ${citingDate} >= ${holder}.decision_date
-           )
-    UNION ALL
-    SELECT ${holder}.id,
-           ${holder}.court,
-           ${holder}.decision_type,
-           ${holder}.ecli,
-           ${holder}.decision_date,
-           ${holder}.language,
-           ${holderSheetColumnsSql(holder)},
-           ${languageGroupWorkKeySql({
-             id: sql`${holder}.id`,
-             languageGroupKey: sql`${holder}.language_group_key`,
-           })} AS work_key
-      FROM ${caseLawDecisions} ${holder}
-     WHERE (${identifierType} IS NULL OR ${identifierType} = 'case-number')
-       AND ${caseNumberKeysMatchSql(sql`${holder}.citation_key`, citationKey)}
-       AND ${jurisdictionPredicate}
-       AND ${holder}.id <> ${citingDecisionId}
-       AND (
-             ${holder}.decision_date IS NULL
-          OR ${citingDate} IS NULL
-          OR ${citingDate} >= ${holder}.decision_date
-           )
-       AND NOT EXISTS (
-         SELECT 1
-         FROM ${caseLawDecisionIdentifiers} existing_identifier
-         WHERE existing_identifier.decision_id = ${holder}.id
-           AND existing_identifier.type = 'case-number'
-           AND ${caseNumberKeysMatchSql(
-             sql.raw("existing_identifier.normalized_value"),
-             citationKey,
-           )}
-       )
+       AND ${holderOrderSql({ holder, identifierType, citingDate, order })}
+    ${
+      order === "not-after-citing"
+        ? legacyCaseNumberHoldersSql({
+            holder,
+            citationKey,
+            identifierType,
+            citingDecisionId,
+            citingDate,
+            jurisdictionPredicate,
+          })
+        : sql``
+    }
   ) candidate
   -- Language manifestations are one judgment, not competing decisions.
   -- Keep one representative per group and prefer the language of the citing
@@ -692,6 +780,11 @@ const classificationCtes = (batch: SQL): SQL => sql`
            m.sheet_id,
            m.date_id,
            j.blocked,
+           -- No holder passed the time rule, and the citation named a whole
+           -- document number: its later holders, counted to two. One is the
+           -- document it names; two leave the row ambiguous.
+           CASE WHEN m.n = 0 THEN later.n ELSE 0 END AS later_n,
+           later.sole_id AS later_id,
            -- The text named the sheet the decision sits on, and exactly one
            -- candidate answers to it. The sheet is part of the decision's
            -- own published identity rather than a word about it, and it is
@@ -825,11 +918,32 @@ const classificationCtes = (batch: SQL): SQL => sql`
               citingDate: sql.raw("b.citing_date"),
               citingLanguage: sql.raw("b.citing_language"),
               jurisdictionPredicate: reachesHolderSql(sql.raw("cited")),
+              order: "not-after-citing",
               limit: CITATION_CANDIDATE_SCAN_CAP,
             })}
               ) holder
           ) k
       ) m ON true
+      LEFT JOIN LATERAL (
+        SELECT count(*)::int AS n,
+               (array_agg(later_holder.id))[1] AS sole_id
+          FROM (
+            ${citationMatchingHoldersSql({
+              holder: sql.raw("later_cited"),
+              citationKey: sql.raw("b.citation_key"),
+              identifierType: sql.raw("b.identifier_type"),
+              normalizedIdentifierValue: sql.raw(
+                "b.normalized_identifier_value",
+              ),
+              citingDecisionId: sql.raw("b.citing_decision_id"),
+              citingDate: sql.raw("b.citing_date"),
+              citingLanguage: sql.raw("b.citing_language"),
+              jurisdictionPredicate: reachesHolderSql(sql.raw("later_cited")),
+              order: "document-number-after-citing",
+              limit: 2,
+            })}
+          ) later_holder
+      ) later ON true
       LEFT JOIN LATERAL (
         SELECT 1 AS blocked
           FROM (
@@ -844,6 +958,7 @@ const classificationCtes = (batch: SQL): SQL => sql`
               citingDate: sql.raw("b.citing_date"),
               citingLanguage: sql.raw("b.citing_language"),
               jurisdictionPredicate: sql`NOT ${reachesHolderSql(sql.raw("other"))}`,
+              order: "not-after-citing",
               limit: 1,
             })}
           ) blocked_candidate
@@ -859,6 +974,7 @@ const classificationCtes = (batch: SQL): SQL => sql`
            c.blocked,
            CASE
              WHEN c.n = 1 THEN c.sole_id
+             WHEN c.later_n = 1 THEN c.later_id
              WHEN c.sheet_matched THEN c.sheet_id
              WHEN c.date_matched THEN c.date_id
              WHEN c.identity_contradicted THEN NULL
@@ -870,6 +986,8 @@ const classificationCtes = (batch: SQL): SQL => sql`
            -- the arm that drew its edge, an unresolved row names none.
            CASE
              WHEN c.n = 1 THEN ${CITATION_RESOLUTION_RULE.UNIQUE_KEY}::text
+             WHEN c.later_n = 1
+               THEN ${CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER}::text
              WHEN c.sheet_matched
                THEN ${CITATION_RESOLUTION_RULE.SHEET_NUMBER}::text
              WHEN c.date_matched
@@ -882,13 +1000,14 @@ const classificationCtes = (batch: SQL): SQL => sql`
                THEN ${CITATION_RESOLUTION_RULE.ONE_FILE_MERITS}::text
            END AS rule_id,
            CASE
-             WHEN c.n = 1 OR c.sheet_matched OR c.date_matched
+             WHEN c.n = 1 OR c.later_n = 1 OR c.sheet_matched OR c.date_matched
                THEN ${CITATION_RESOLUTION_STATUS.RESOLVED}::text
              WHEN c.identity_contradicted
                THEN ${CITATION_RESOLUTION_STATUS.AMBIGUOUS}::text
              WHEN c.hinted OR c.court_hinted OR c.one_file
                THEN ${CITATION_RESOLUTION_STATUS.RESOLVED}::text
-             WHEN c.n > 1 THEN ${CITATION_RESOLUTION_STATUS.AMBIGUOUS}::text
+             WHEN c.n > 1 OR c.later_n > 1
+               THEN ${CITATION_RESOLUTION_STATUS.AMBIGUOUS}::text
              ELSE ${CITATION_RESOLUTION_STATUS.UNMATCHED}::text
            END AS status
       FROM candidates c
@@ -1684,7 +1803,9 @@ export const reopenCitationsForDecisionKey = async (
 /**
  * A citation the arrival can answer: reached through its jurisdiction's
  * declared reach when unmarked, through its court-country marker when marked,
- * and not older than the arrival.
+ * and not older than the arrival unless the arriving identifier is a document
+ * number, which a citation names whatever the dates say
+ * (`order-exempt-document-number`).
  */
 const citingReachedSql = sql`
   (
@@ -1699,6 +1820,7 @@ const citingReachedSql = sql`
         citing.decision_date IS NULL
      OR arriving.decision_date IS NULL
      OR citing.decision_date >= arriving.decision_date
+     OR arriving.type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
       )`;
 
 /** One arrival as the reopen statement reads it. */

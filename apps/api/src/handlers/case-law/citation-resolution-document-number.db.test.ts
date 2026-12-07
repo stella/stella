@@ -1,0 +1,268 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+
+import {
+  DECISION_IDENTIFIER_TYPES,
+  isDecisionDocumentNumberType,
+} from "@stll/legal-ast/decision-identifier";
+
+import {
+  caseLawCitations,
+  caseLawDecisionIdentifiers,
+  caseLawDecisions,
+  caseLawSources,
+} from "@/api/db/schema";
+import { reopenCitationsForDecisionIdentifiers } from "@/api/handlers/case-law/citation-arrivals";
+import {
+  classifyCitationsBeforeWrite,
+  settleReopenedCitations,
+} from "@/api/handlers/case-law/citation-resolution";
+import {
+  CITATION_RESOLUTION_RULE,
+  CITATION_RESOLUTION_STATUS,
+} from "@/api/handlers/case-law/citation-resolution-status";
+import { citationReferenceIdentity } from "@/api/handlers/case-law/citations/decision-references";
+import { czUohsDecisionIdentifiers } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
+import {
+  extractCitations,
+  normalizeDecisionIdentifierIn,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+/**
+ * A reference number names one issued document, so a citation naming it whole
+ * names that document even when the document is dated after the citing text:
+ * a first-instance decision's legal-force stamp, added once its appeal is
+ * decided, names the appeal decision. The file number names the proceeding
+ * and every decision in it, so a file number held only by a later decision of
+ * the file stays unlinked.
+ *
+ * Every number below is synthetic. The citing side is read by the extractor
+ * and keyed as ingestion keys it; the holders store the identifiers the
+ * authority's adapter emits.
+ *
+ * Mutation: with the later-holder arm removed from the resolver, the two
+ * document-number cases fail and the file-number cases still pass.
+ */
+
+let client: Awaited<ReturnType<typeof createTestPglite>>;
+let db: ReturnType<typeof drizzle>;
+
+const sourceId = createSafeId<"caseLawSource">();
+const citing = createSafeId<"caseLawDecision">();
+
+const base = {
+  sourceId,
+  court: "Úřad pro ochranu hospodářské soutěže",
+  country: "CZE",
+  language: "cs",
+  fulltext: "text",
+  decisionType: "rozhodnutí",
+};
+
+type AuthorityRecord = { spisová_značka: string; číslo_jednací: string };
+
+/** A decision with the identifiers the authority's adapter emits for it. */
+const storeDecision = async (
+  id: SafeId<"caseLawDecision">,
+  record: AuthorityRecord,
+  decisionDate: string,
+) => {
+  const identifiers = czUohsDecisionIdentifiers(record);
+  await db.insert(caseLawDecisions).values({
+    ...base,
+    id,
+    caseNumber: identifiers[0].value,
+    decisionDate,
+    sourceDocumentId: id,
+    slug: id,
+    languageGroupKey: id,
+  });
+  const rows = identifiers.map((identifier) => ({
+    decisionId: id,
+    type: identifier.type,
+    value: identifier.value,
+    normalizedValue: normalizeDecisionIdentifierIn("CZE", identifier),
+  }));
+  await db.insert(caseLawDecisionIdentifiers).values(rows);
+  return rows;
+};
+
+/** The citing text's citations, in the columns the pipeline writes. */
+const citationsOf = (text: string) =>
+  extractCitations([{ index: 0, text }]).map((citation) => {
+    const { citationKey, normalizedValue } = citationReferenceIdentity({
+      ...citation,
+      citingJurisdiction: "CZE",
+    });
+    return {
+      id: createSafeId<"caseLawCitation">(),
+      citationText: citation.citationText,
+      citationKey,
+      identifierType: citation.identifierType,
+      normalizedIdentifierValue: normalizedValue,
+      citedDecisionTypeHint: citation.citedDecisionTypeHint,
+      citedCourtHint: citation.citedCourtHint,
+      citedCourtCountry: citation.citedCourtCountry,
+      citedSheetNumber: citation.citedSheetNumber,
+      citedDecisionDate: citation.citedDecisionDate,
+    };
+  });
+
+const APPEAL = {
+  spisová_značka: "R0901/2019/VZ",
+  číslo_jednací: "R0901/2019/VZ-00301/2020/310/ABc",
+};
+const LATER_BARE = {
+  spisová_značka: "S0902/2019/VZ",
+  číslo_jednací: "00402/2020/541",
+};
+const LATER_OF_FILE = {
+  spisová_značka: "S0903/2019/VZ",
+  číslo_jednací: "S0903/2019/VZ-00503/2020/542/DEf",
+};
+
+const CITING_TEXT = [
+  "Toto rozhodnutí nabylo právní moci ve spojení s rozhodnutím předsedy",
+  "Úřadu č. j. ÚOHS-R0901/2019/VZ-00301/2020/310/ABc.",
+  "Úřad pro ochranu hospodářské soutěže vydal rozhodnutí č. j.",
+  "ÚOHS-00402/2020/541.",
+  "Řízení vede pod sp. zn. ÚOHS-S0903/2019/VZ.",
+].join(" ");
+
+const appeal = createSafeId<"caseLawDecision">();
+const laterBare = createSafeId<"caseLawDecision">();
+const laterOfFile = createSafeId<"caseLawDecision">();
+
+beforeAll(async () => {
+  client = await createTestPglite();
+  db = drizzle({ client });
+  await db
+    .insert(caseLawSources)
+    .values([{ id: sourceId, adapterKey: "cz-uohs", name: "authority" }]);
+  await storeDecision(
+    citing,
+    { spisová_značka: "S0900/2019/VZ", číslo_jednací: "28000/2019/541" },
+    "2019-09-20",
+  );
+  await storeDecision(appeal, APPEAL, "2020-01-11");
+  await storeDecision(laterBare, LATER_BARE, "2020-02-03");
+  await storeDecision(laterOfFile, LATER_OF_FILE, "2020-03-04");
+});
+
+afterAll(async () => {
+  await client.close();
+});
+
+test("a whole reference number names its later document; a file number does not", async () => {
+  const citations = citationsOf(CITING_TEXT);
+  expect(
+    Object.fromEntries(
+      citations.map(({ citationText, identifierType }) => [
+        citationText,
+        identifierType,
+      ]),
+    ),
+  ).toEqual({
+    "ÚOHS-R0901/2019/VZ-00301/2020/310/ABc":
+      DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    "ÚOHS-00402/2020/541": DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    "ÚOHS-S0903/2019/VZ": DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+  });
+
+  const classified = await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) =>
+      await classifyCitationsBeforeWrite(tx, {
+        citingDecisionId: citing,
+        citations,
+      }),
+  );
+  const outcome = (printed: string) =>
+    classified.get(
+      citations.find(({ citationText }) => citationText === printed)?.id ??
+        "missing",
+    );
+
+  expect(outcome("ÚOHS-R0901/2019/VZ-00301/2020/310/ABc")).toEqual({
+    citedDecisionId: appeal,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+    resolutionRuleId: CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
+  });
+  // A bare reference number, printed without its file number, is the same
+  // kind of identifier.
+  expect(outcome("ÚOHS-00402/2020/541")).toEqual({
+    citedDecisionId: laterBare,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+    resolutionRuleId: CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
+  });
+  // The file number names every decision of the proceeding, and the only one
+  // held is dated after the citing text: no link.
+  expect(outcome("ÚOHS-S0903/2019/VZ")).toEqual({
+    citedDecisionId: null,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+    resolutionRuleId: null,
+  });
+});
+
+test("a later document arriving answers the reference number waiting for it", async () => {
+  const waiting = createSafeId<"caseLawCitation">();
+  const later = createSafeId<"caseLawDecision">();
+  const record = {
+    spisová_značka: "R0904/2019/VZ",
+    číslo_jednací: "R0904/2019/VZ-00604/2020/310/GHi",
+  };
+  const [citation] = citationsOf(
+    "rozhodnutím předsedy Úřadu č. j. ÚOHS-R0904/2019/VZ-00604/2020/310/GHi",
+  );
+  expect(citation?.identifierType).toBe(
+    DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+  );
+  await db.insert(caseLawCitations).values({
+    ...citation!,
+    id: waiting,
+    citingDecisionId: citing,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+  });
+
+  const rows = await storeDecision(later, record, "2020-05-06");
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
+    const reopened = await reopenCitationsForDecisionIdentifiers(tx, {
+      identifiers: rows.map(({ type, normalizedValue }) => ({
+        type,
+        normalizedValue,
+      })),
+      decisionId: later,
+      jurisdiction: "CZE",
+      decisionDate: "2020-05-06",
+    });
+    expect(reopened.citationIds).toEqual([waiting]);
+    await settleReopenedCitations(tx, [reopened]);
+  });
+
+  const [row] = await db
+    .select({
+      cited: caseLawCitations.citedDecisionId,
+      status: caseLawCitations.resolutionStatus,
+      rule: caseLawCitations.resolutionRuleId,
+    })
+    .from(caseLawCitations)
+    .where(eq(caseLawCitations.id, waiting));
+  expect(row).toEqual({
+    cited: later,
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
+  });
+});
+
+test("only reference numbers are document numbers", () => {
+  expect(
+    Object.values(DECISION_IDENTIFIER_TYPES).filter(
+      isDecisionDocumentNumberType,
+    ),
+  ).toEqual([DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER]);
+});

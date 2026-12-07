@@ -63,6 +63,7 @@ export const CITATION_RESOLUTION_RULES = [
   "type-hint",
   "court-hint",
   "one-file-merits",
+  "order-exempt-document-number",
 ] as const;
 
 export type CitationResolutionRule = (typeof CITATION_RESOLUTION_RULES)[number];
@@ -84,6 +85,12 @@ export const CITATION_RESOLUTION_RULE = {
   COURT_HINT: "court-hint",
   /** Several holders in one file; the single merits decision took the link. */
   ONE_FILE_MERITS: "one-file-merits",
+  /**
+   * No holder passed the time rule; the citation named a whole document
+   * number (`DECISION_DOCUMENT_NUMBER_TYPES`), and exactly one later decision
+   * holds it.
+   */
+  ORDER_EXEMPT_DOCUMENT_NUMBER: "order-exempt-document-number",
 } as const satisfies ConstantMap<CitationResolutionRule>;
 
 // Listed by name rather than looped so the return type proves every rule has
@@ -108,6 +115,9 @@ export const countsByRule = (
   ),
   [CITATION_RESOLUTION_RULE.ONE_FILE_MERITS]: read(
     CITATION_RESOLUTION_RULE.ONE_FILE_MERITS,
+  ),
+  [CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER]: read(
+    CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
   ),
 });
 

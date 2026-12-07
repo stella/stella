@@ -14,8 +14,6 @@ import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
-
 import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
 import { courtNameKeySql } from "@/api/handlers/case-law/citation-court-hint";
 import {
@@ -31,7 +29,6 @@ import { isRecord } from "@/api/lib/type-guards";
 
 /** A reference in the columns a citation row stores it under. */
 export type StoredReference = ResolvableReference & {
-  identifierType: DecisionIdentifierType | null;
   normalizedValue: string | null;
 };
 

@@ -5,6 +5,7 @@ import {
   CASE_LAW_JURISDICTIONS,
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
 import {
@@ -129,6 +130,7 @@ const resolve = (
     },
     reference: {
       citationKey: "29cdo/3317/2007",
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       hints: { ...generated.hints, courtCountry },
     },
     holders,

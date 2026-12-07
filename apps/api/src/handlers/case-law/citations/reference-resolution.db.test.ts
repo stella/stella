@@ -140,6 +140,8 @@ const NS = "Nejvyšší soud";
 const US = "Ústavní soud";
 const NS_SR = "Najvyšší súd SR";
 const SLOVAK = { country: "SVK", language: "sk" } as const;
+const REFERENCE_NUMBER = DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER;
+const FILE_NUMBER = DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER;
 const [nalez, usneseni] = ["nález", "usnesení"];
 
 const cases: Case[] = [
@@ -355,6 +357,87 @@ const cases: Case[] = [
       {},
     ],
     expect: { status: "resolved", rule: "unique-key", target: "ecli" },
+  },
+  {
+    name: "a document number held only by a later decision",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "appeal",
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: {
+      status: "resolved",
+      rule: "order-exempt-document-number",
+      target: "appeal",
+    },
+  },
+  {
+    name: "a document number held by two later decisions",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+      {
+        decisionDate: "2023-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "ambiguous" },
+  },
+  {
+    name: "a document number held earlier and later keeps the earlier holder",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "earlier",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "earlier" },
+  },
+  {
+    name: "a later document-number holder the citing jurisdiction does not reach",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        country: "SVK",
+        court: NS_SR,
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a file number held only by a later decision of the file",
+    reference: { identifierType: FILE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a case number held only by a later decision",
+    reference: { identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        identifiers: [{ type: "case-number", normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
   },
   {
     name: "a key held as a case-number identifier and under the bridge",
