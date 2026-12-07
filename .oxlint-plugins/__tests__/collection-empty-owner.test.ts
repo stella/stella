@@ -142,6 +142,22 @@ test("a searchable list's load-more and retry rows are rows, not empty states", 
   ]);
 });
 
+test("a miss beside fallback rows goes through the owner's miss note", async () => {
+  const source = [
+    "const A = ({ query }) => (",
+    "  <>",
+    '    <SearchField clearLabel={t("common.clearSearch")} value={query} />',
+    "    <CollectionMissNote",
+    "      query={query}",
+    '      line={(missed) => t("sso.picker.noMatch", { query: missed })}',
+    "    />",
+    '    <p>{t("sso.picker.noMatch", { query })}</p>',
+    "  </>",
+    ");",
+  ].join("\n");
+  expect(await lintSingleRule(RULE, source, { sourcePath: PAGE })).toEqual([8]);
+});
+
 test("the same rows are fine where no search field can empty them", async () => {
   const source = [
     "const A = ({ query, rows }) => (",

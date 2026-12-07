@@ -11,6 +11,7 @@ import { collectionEmptyReason } from "@/components/collection-empty.logic";
 import type {
   CollectionFiltersState,
   CollectionSearchState,
+  SearchQuery,
 } from "@/components/collection-empty.logic";
 
 /** The collection's search box: its text as typed, and how to empty it. */
@@ -217,3 +218,29 @@ export const CollectionEmpty = ({
     </div>
   );
 };
+
+/**
+ * A search miss beside rows that stay: the search matched nothing, and the
+ * collection still lists its fallback (every generic option), so it is not
+ * empty and keeps no Clear search of its own. One line, worded by the caller
+ * and handed the query to name; nothing while the search is empty.
+ * `collection-empty-owner` accepts miss copy here and nowhere else beside a
+ * search field.
+ */
+export const CollectionMissNote = ({
+  query,
+  line,
+}: {
+  query: SearchQuery;
+  /** The miss, naming `query`. */
+  line: (query: SearchQuery) => string;
+}): ReactNode =>
+  query === "" ? null : (
+    <p
+      className="text-muted-foreground text-sm"
+      data-collection-empty="no-matches"
+      role="status"
+    >
+      {line(query)}
+    </p>
+  );

@@ -1057,6 +1057,7 @@
           "description": "Pasirinkite paslaugą, kurioje jūsų organizacija valdo naudotojų paskyras. Naudojant Microsoft 365, tai yra Microsoft Entra ID.",
           "entraHint": "Microsoft 365, anksčiau Azure Active Directory",
           "googleHint": "Jūsų organizacijos valdomos Google paskyros",
+          "noMatch": "\"{query}\" sąraše nėra. Prijunkite jį toliau per bendrąjį SAML 2.0 arba OpenID Connect.",
           "oktaHint": "Okta Workforce Identity Cloud",
           "otherOidc": "Kitas teikėjas – OpenID Connect",
           "otherOidcHint": "Išdavėjo URL, kliento ID ir kliento slaptasis raktas",
@@ -1065,8 +1066,7 @@
           "searchLabel": "Ieškoti teikėjų",
           "shareLink": "Kopijuoti sąrankos vadovo nuorodą",
           "shareQuestion": "Ar sąranką užbaigs kitas administratorius?",
-          "title": "Tapatybės teikėjas",
-          "unlistedProvider": "Šio teikėjo sąraše nėra. Prijunkite jį toliau per bendrąjį SAML 2.0 arba OpenID Connect."
+          "title": "Tapatybės teikėjas"
         },
         "saml": {
           "acsUrlLabel": "ACS adresas (atsakymo URL)",

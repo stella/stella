@@ -31,6 +31,11 @@ import type { ESTree } from "@oxlint/plugins";
 //                                         named `*FirstUseScreen`, and itself
 //                                         rendered only as a noRecords)
 //   <SearchField clearLabel={t("common.clearSearch")} />
+//   <CollectionMissNote query={query}
+//     line={(missed) => t("sso.picker.noMatch", { query: missed })} />
+//                                        (a miss beside fallback rows that
+//                                         stay listed: the owner's one line,
+//                                         handed the query to name)
 
 import {
   elementName,
@@ -88,9 +93,13 @@ const isCollectionNoRecords = (node: unknown): boolean => {
   return holder?.prop === "noRecords" && holder.element === "CollectionEmpty";
 };
 
-// Whether `node` is in any prop of a `CollectionEmpty` (its `noRecords` copy).
+// The owner's elements whose props word an empty state or a miss.
+const OWNER_ELEMENTS = new Set(["CollectionEmpty", "CollectionMissNote"]);
+
+// Whether `node` is in any prop of an owner element: `CollectionEmpty`'s
+// `noRecords` copy, or the line `CollectionMissNote` names the query in.
 const isCollectionProp = (node: unknown): boolean =>
-  enclosingProp(node)?.element === "CollectionEmpty";
+  OWNER_ELEMENTS.has(enclosingProp(node)?.element ?? "");
 
 // The name of the function `node` is the body of, when it has one.
 const enclosingFunctionName = (node: unknown): string | null => {

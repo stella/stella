@@ -1057,6 +1057,7 @@
           "description": "Choose the service in which your organization manages user accounts. For Microsoft 365, this is Microsoft Entra ID.",
           "entraHint": "Microsoft 365, formerly Azure Active Directory",
           "googleHint": "Google accounts managed by your organization",
+          "noMatch": "\"{query}\" is not listed. Connect it through generic SAML 2.0 or OpenID Connect below.",
           "oktaHint": "Okta Workforce Identity Cloud",
           "otherOidc": "Other provider – OpenID Connect",
           "otherOidcHint": "Issuer URL, client ID and client secret",
@@ -1065,8 +1066,7 @@
           "searchLabel": "Search providers",
           "shareLink": "Copy link to the setup guide",
           "shareQuestion": "Will another administrator complete the setup?",
-          "title": "Identity provider",
-          "unlistedProvider": "This provider is not listed. Connect it through generic SAML 2.0 or OpenID Connect below."
+          "title": "Identity provider"
         },
         "saml": {
           "acsUrlLabel": "ACS URL (Reply URL)",
