@@ -83,7 +83,7 @@ actual typed HTTP error, and the full MCP result. The source reference is
 its fixed decoder restores the deterministic decision identity and reconstructs
 every original string, including the complete HTML. No text is replaced by a
 hash or truncated. Full output data SHA-256:
-`df235a92084bd2ea871cc2bc48727f3f43ee725deeb43311231e90ba94aabc6e`.
+`c552b4a115e80ae3ff2c92a6f328545cf01afed1a193b041e151e0b3891564f4`.
 
 Every comparison of recorded and current reader markup first removes the
 `class` attribute from both sides; the stored snapshot keeps its recorded
