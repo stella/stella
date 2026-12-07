@@ -75,14 +75,18 @@ against a real client aimed at a closed port.
    duplicated, and out-of-order messages, and reconcile from the database on
    reconnect. [review]
 
-Enforced by: `packages/redis-config/src/keys.ts` builds every non-queue key
-and brands the result, so a raw string cannot reach a key position; the
-`require-coordination-key` oxlint rule rejects string literals in the key
-argument of a Valkey command outside that module; and the API client takes
-only channels built by `packages/redis-config/src/channels.ts`. Both
-registries name the identities using each entry, and
-`bun scripts/valkey-acl-manifest.ts --check` keeps the ACL manifest
-(`packages/redis-config/valkey-acl.gen.json`) in step with them.
+Enforced by: `packages/redis-config/src/keys.ts` builds and brands every
+non-queue key, and `packages/redis-config/src/channels.ts` every channel. The
+API client's key commands, pub/sub methods and `send` take only those brands:
+`send` takes only the commands `packages/redis-config/src/commands.ts` lists,
+each typed in its key and channel positions, so a plain string variable
+reaches neither (`apps/api/src/lib/redis-client.type-test.ts`). A script's
+keys follow `numkeys`, beyond the types; there the `require-coordination-key`
+oxlint rule rejects string literals. Both registries name the identities
+using each entry, and CI's
+`bun --preload ./scripts/offline-network-preload.ts scripts/valkey-acl-manifest.ts --check`
+keeps the ACL manifest (`packages/redis-config/valkey-acl.gen.json`) in step
+with them.
 
 **Queue keys are the documented exception.** BullMQ owns its own key layout
 under a prefix, and changing that prefix strands every in-flight job. The
