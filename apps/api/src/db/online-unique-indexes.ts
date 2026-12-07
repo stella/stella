@@ -373,7 +373,7 @@ export const FALLBACK_DECISION_UNIQUE_INDEXES = [
  */
 export const LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES = [
   {
-    introducedBy: "20261207100000_library_usage_org_keys",
+    introducedBy: "20261207120001_library_usage_org_keys",
     createSql:
       'CREATE UNIQUE INDEX CONCURRENTLY "agent_skills_id_org_uidx" ON public."agent_skills" USING btree ("id", "organization_id")',
     definitionBody: "ON public.agent_skills USING btree (id, organization_id)",
@@ -382,7 +382,7 @@ export const LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES = [
     tableName: "agent_skills",
   },
   {
-    introducedBy: "20261207100000_library_usage_org_keys",
+    introducedBy: "20261207120001_library_usage_org_keys",
     createSql:
       'CREATE UNIQUE INDEX CONCURRENTLY "style_sets_id_org_uidx" ON public."style_sets" USING btree ("id", "organization_id")',
     definitionBody: "ON public.style_sets USING btree (id, organization_id)",
