@@ -3,6 +3,10 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
+  ADAPTER_KEYS,
+  PARSER_VERSIONS,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
   DECISION_IDENTIFIER_TYPES,
   isDecisionDocumentNumberType,
 } from "@stll/legal-ast/decision-identifier";
@@ -16,6 +20,8 @@ import {
 import { reopenCitationsForDecisionIdentifiers } from "@/api/handlers/case-law/citation-arrivals";
 import {
   classifyCitationsBeforeWrite,
+  reopenCitationsResolvedTo,
+  resolveCitationsForDecision,
   settleReopenedCitations,
 } from "@/api/handlers/case-law/citation-resolution";
 import {
@@ -31,6 +37,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -78,6 +85,7 @@ const storeDecision = async (
     id,
     caseNumber: identifiers[0].value,
     decisionDate,
+    parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.CZ_UOHS],
     sourceDocumentId: id,
     slug: id,
     languageGroupKey: id,
@@ -112,6 +120,39 @@ const citationsOf = (text: string) =>
       citedDecisionDate: citation.citedDecisionDate,
     };
   });
+
+/**
+ * A decision as the parser before the retype stored it: its reference number
+ * under the file-number type, beside the file number.
+ */
+const storePreRetypeDecision = async (
+  id: SafeId<"caseLawDecision">,
+  record: AuthorityRecord,
+  decisionDate: string,
+) => {
+  const [RETYPE] = IDENTIFIER_RETYPES;
+  const identifiers = czUohsDecisionIdentifiers(record).map(({ value }) => ({
+    type: RETYPE.from,
+    value,
+  }));
+  await db.insert(caseLawDecisions).values({
+    ...base,
+    id,
+    caseNumber: identifiers[0]?.value ?? "missing",
+    decisionDate,
+    parserVersion: RETYPE.sinceParserVersion - 1,
+    sourceDocumentId: id,
+    slug: id,
+    languageGroupKey: id,
+  });
+  await db.insert(caseLawDecisionIdentifiers).values(
+    identifiers.map((identifier) => ({
+      decisionId: id,
+      ...identifier,
+      normalizedValue: normalizeDecisionIdentifierIn("CZE", identifier),
+    })),
+  );
+};
 
 /** Store a holder of `record` and settle what its arrival reopens. */
 const arrive = async (
@@ -314,6 +355,206 @@ test("a second holder arriving contests a link the exemption made; an earlier on
     cited: earlier,
     status: CITATION_RESOLUTION_STATUS.RESOLVED,
     rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
+  });
+});
+
+test("a retyped citation keeps its link to a holder its source has not re-parsed", async () => {
+  const citingOwn = createSafeId<"caseLawDecision">();
+  const stored = createSafeId<"caseLawDecision">();
+  const linked = createSafeId<"caseLawCitation">();
+  const record = {
+    spisová_značka: "S0906/2019/VZ",
+    číslo_jednací: "S0906/2019/VZ-00806/2019/520/MNo",
+  };
+  await storeDecision(
+    citingOwn,
+    { spisová_značka: "R0907/2019/VZ", číslo_jednací: "29000/2019/321" },
+    "2019-10-01",
+  );
+  await storePreRetypeDecision(stored, record, "2019-06-01");
+  const [citation] = citationsOf(
+    "Úřad pro ochranu hospodářské soutěže rozhodl rozhodnutím č. j. ÚOHS-S0906/2019/VZ-00806/2019/520/MNo",
+  );
+  expect(citation?.identifierType).toBe(
+    DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+  );
+  // The row as the reconciliation leaves it: retyped from its text, its
+  // outcome cleared for the walk to settle again.
+  await db.insert(caseLawCitations).values({
+    ...citation!,
+    id: linked,
+    citingDecisionId: citingOwn,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+  });
+  await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) => await resolveCitationsForDecision(tx, citingOwn),
+  );
+  expect(await outcomeOf(linked)).toEqual({
+    cited: stored,
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
+  });
+
+  // A later decision not re-parsed yet: its whole reference number, stored
+  // under the old type, still names it past the time rule; its file number,
+  // which names the proceeding, does not.
+  const later = createSafeId<"caseLawDecision">();
+  await storePreRetypeDecision(
+    later,
+    {
+      spisová_značka: "R0908/2019/VZ",
+      číslo_jednací: "R0908/2019/VZ-01008/2020/310/OPq",
+    },
+    "2020-02-02",
+  );
+  const citations = citationsOf(
+    "rozhodnutím předsedy Úřadu č. j. ÚOHS-R0908/2019/VZ-01008/2020/310/OPq, sp. zn. ÚOHS-R0908/2019/VZ",
+  );
+  const classified = await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) =>
+      await classifyCitationsBeforeWrite(tx, {
+        citingDecisionId: citingOwn,
+        citations,
+      }),
+  );
+  expect(
+    Object.fromEntries(
+      citations.map(({ id, citationText, identifierType }) => [
+        citationText,
+        { identifierType, ...classified.get(id) },
+      ]),
+    ),
+  ).toEqual({
+    "ÚOHS-R0908/2019/VZ-01008/2020/310/OPq": {
+      identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+      citedDecisionId: later,
+      resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+      resolutionRuleId: CITATION_RESOLUTION_RULE.ORDER_EXEMPT_DOCUMENT_NUMBER,
+    },
+    "ÚOHS-R0908/2019/VZ": {
+      identifierType: DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER,
+      citedDecisionId: null,
+      resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+      resolutionRuleId: null,
+    },
+  });
+});
+
+test("re-parsing a holder keeps both a retyped and a not yet retyped citation of it", async () => {
+  const citingOwn = createSafeId<"caseLawDecision">();
+  const holder = createSafeId<"caseLawDecision">();
+  const retyped = createSafeId<"caseLawCitation">();
+  const notYetRetyped = createSafeId<"caseLawCitation">();
+  const record = {
+    spisová_značka: "S0909/2019/VZ",
+    číslo_jednací: "S0909/2019/VZ-00909/2019/520/RSt",
+  };
+  const [RETYPE] = IDENTIFIER_RETYPES;
+  await storeDecision(
+    citingOwn,
+    { spisová_značka: "R0910/2019/VZ", číslo_jednací: "29100/2019/321" },
+    "2019-10-02",
+  );
+  await storePreRetypeDecision(holder, record, "2019-06-02");
+  const [citation] = citationsOf(
+    "Úřad pro ochranu hospodářské soutěže rozhodl rozhodnutím č. j. ÚOHS-S0909/2019/VZ-00909/2019/520/RSt",
+  );
+  // One row as extracted now; one as stored before the retype, with the
+  // same reference number under the old type.
+  await db.insert(caseLawCitations).values([
+    {
+      ...citation!,
+      id: retyped,
+      citingDecisionId: citingOwn,
+      resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+    },
+    {
+      ...citation!,
+      id: notYetRetyped,
+      identifierType: RETYPE.from,
+      citingDecisionId: citingOwn,
+      resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+    },
+  ]);
+  await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) => await resolveCitationsForDecision(tx, citingOwn),
+  );
+  const linked = {
+    cited: holder,
+    status: CITATION_RESOLUTION_STATUS.RESOLVED,
+    rule: CITATION_RESOLUTION_RULE.UNIQUE_KEY,
+  };
+  expect(await outcomeOf(retyped)).toEqual(linked);
+  expect(await outcomeOf(notYetRetyped)).toEqual(linked);
+
+  // The source re-parses the holder: its reference number moves to the new
+  // type and its stamp to the parser that writes it. The rewrite reopens
+  // what was resolved to it, as the pipeline does.
+  await db
+    .delete(caseLawDecisionIdentifiers)
+    .where(eq(caseLawDecisionIdentifiers.decisionId, holder));
+  await db.insert(caseLawDecisionIdentifiers).values(
+    czUohsDecisionIdentifiers(record).map((identifier) => ({
+      decisionId: holder,
+      ...identifier,
+      normalizedValue: normalizeDecisionIdentifierIn("CZE", identifier),
+    })),
+  );
+  await db
+    .update(caseLawDecisions)
+    .set({ parserVersion: RETYPE.sinceParserVersion })
+    .where(eq(caseLawDecisions.id, holder));
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
+    const reopened = await reopenCitationsResolvedTo(tx, holder);
+    expect(reopened.citationIds.toSorted()).toEqual(
+      [retyped, notYetRetyped].toSorted(),
+    );
+    await settleReopenedCitations(tx, [reopened]);
+  });
+  expect(await outcomeOf(retyped)).toEqual(linked);
+  expect(await outcomeOf(notYetRetyped)).toEqual(linked);
+});
+
+test("a holder of the new type arriving contests a link to a holder not yet re-parsed", async () => {
+  const citingOwn = createSafeId<"caseLawDecision">();
+  const stored = createSafeId<"caseLawDecision">();
+  const arriving = createSafeId<"caseLawDecision">();
+  const linked = createSafeId<"caseLawCitation">();
+  const record = {
+    spisová_značka: "S0911/2019/VZ",
+    číslo_jednací: "S0911/2019/VZ-01111/2019/520/TUv",
+  };
+  await storeDecision(
+    citingOwn,
+    { spisová_značka: "R0912/2019/VZ", číslo_jednací: "29200/2019/321" },
+    "2019-10-03",
+  );
+  await storePreRetypeDecision(stored, record, "2019-06-03");
+  const [citation] = citationsOf(
+    "Úřad pro ochranu hospodářské soutěže rozhodl rozhodnutím č. j. ÚOHS-S0911/2019/VZ-01111/2019/520/TUv",
+  );
+  await db.insert(caseLawCitations).values({
+    ...citation!,
+    id: linked,
+    citingDecisionId: citingOwn,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+  });
+  await runCitationGraphTransaction(
+    db.transaction.bind(db),
+    async (tx) => await resolveCitationsForDecision(tx, citingOwn),
+  );
+  expect((await outcomeOf(linked))?.cited).toBe(stored);
+
+  // A second decision holding the same whole number, stored by the new
+  // parser: the number no longer names one decision.
+  expect(await arrive(arriving, record, "2019-06-04")).toEqual([linked]);
+  expect(await outcomeOf(linked)).toEqual({
+    cited: null,
+    status: CITATION_RESOLUTION_STATUS.AMBIGUOUS,
+    rule: null,
   });
 });
 

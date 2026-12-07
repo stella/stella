@@ -165,6 +165,10 @@ import {
   tryCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import { languageGroupWorkKeySql } from "@/api/lib/case-law/decision-work";
+import {
+  identifierTypeReadSql,
+  retypeLinkedTypesSql,
+} from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -727,7 +731,11 @@ const citationMatchingHoldersSql = ({
       FROM ${caseLawDecisionIdentifiers} identifier
       JOIN ${caseLawDecisions} ${holder}
         ON ${holder}.id = identifier.decision_id
-     WHERE identifier.type = coalesce(${identifierType}, 'case-number')
+     WHERE ${identifierTypeReadSql({
+       identifier: sql.raw("identifier"),
+       holder,
+       citationType: identifierType,
+     })}
        AND ${caseNumberKeysMatchSql(
          sql.raw("identifier.normalized_value"),
          effectiveCitationIdentifierValueSql(
@@ -1838,6 +1846,7 @@ const citingReachedSql = sql`
      OR arriving.decision_date IS NULL
      OR citing.decision_date >= arriving.decision_date
      OR arriving.type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
+     OR citation.identifier_type = ANY (${DOCUMENT_NUMBER_TYPES_SQL})
       )`;
 
 /** One arrival as the reopen statement reads it. */
@@ -1860,7 +1869,7 @@ const UNKEYED_REVIVABLE_SQL = sql`
         JOIN ${caseLawCitations} citation
           ON ${effectiveCitationIdentifierTypeSql(
             sql.raw("citation.identifier_type"),
-          )} = arriving.type
+          )} = ANY (${retypeLinkedTypesSql(sql.raw("arriving.type"))})
          AND ${citationIdentifierMatchKeySql({
            normalizedIdentifierValue: sql.raw(
              "citation.normalized_identifier_value",
@@ -1906,7 +1915,7 @@ export const reopenForArrivalsSql = ({
         JOIN ${caseLawCitations} citation
           ON ${effectiveCitationIdentifierTypeSql(
             sql.raw("citation.identifier_type"),
-          )} = arriving.type
+          )} = ANY (${retypeLinkedTypesSql(sql.raw("arriving.type"))})
          AND citation.identifier_match_key = arriving.match_key
         JOIN ${caseLawDecisions} citing
           ON citing.id = citation.citing_decision_id
@@ -1918,7 +1927,7 @@ export const reopenForArrivalsSql = ({
       SELECT citation.id
         FROM arriving
         JOIN ${caseLawDecisionIdentifiers} holder
-          ON holder.type = arriving.type
+          ON holder.type = ANY (${retypeLinkedTypesSql(sql.raw("arriving.type"))})
          AND ${caseNumberMatchKeySql(sql.raw("holder.normalized_value"))} = arriving.match_key
          AND holder.decision_id <> arriving.decision_id
         JOIN ${caseLawCitations} citation

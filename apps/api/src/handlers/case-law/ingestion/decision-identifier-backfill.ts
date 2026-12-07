@@ -54,6 +54,7 @@ import {
 import { assertCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
 import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";
+import { retypeLinkedTypesSql } from "@/api/lib/case-law/identifier-retypes";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -829,9 +830,9 @@ const writeDecisionIdentifierPage = async (
     WHERE ${settledCitationSql(sql.raw("citation.resolution_status"))}
       AND EXISTS (
         SELECT 1 FROM moved_identities changed
-        WHERE changed.type = ${effectiveCitationIdentifierTypeSql(
+        WHERE ${effectiveCitationIdentifierTypeSql(
           sql.raw("citation.identifier_type"),
-        )}
+        )} = ANY (${retypeLinkedTypesSql(sql.raw("changed.type"))})
           AND ${caseNumberKeysMatchSql(
             sql.raw("changed.normalized_value"),
             effectiveCitationIdentifierValueSql(

@@ -51,6 +51,7 @@ import { bareCitationKey } from "@/api/handlers/case-law/ingestion/citation-extr
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { readReferenceHolders } from "@/api/tests/helpers/citation-reference-holders";
@@ -72,6 +73,9 @@ const dbOf = ({ db }: Matrix): Db =>
   db ?? panic("the suite's database is not open");
 
 const sourceId = createSafeId<"caseLawSource">();
+/** The source whose parser moved reference numbers off the file-number type. */
+const [RETYPE] = IDENTIFIER_RETYPES;
+const retypedSourceId = createSafeId<"caseLawSource">();
 
 type HolderSpec = {
   /** Referenced by `expect.target`. */
@@ -95,6 +99,11 @@ type HolderSpec = {
    */
   sheetNumber?: string;
   metadata?: Record<string, unknown>;
+  /**
+   * Stored by the source whose parser moved reference numbers off the
+   * file-number type, by a parser before or since that move.
+   */
+  retypedSourceParser?: "unstamped" | "before-retype" | "since-retype";
 };
 
 type ReferenceSpec = {
@@ -513,6 +522,117 @@ const cases: Case[] = [
     expect: { status: "resolved", rule: "unique-key", target: "undated" },
   },
   {
+    name: "a reference number a holder not yet re-parsed stores under the file-number type",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "stored",
+        retypedSourceParser: "before-retype",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "stored" },
+  },
+  {
+    name: "a reference number an unstamped holder of the source stores under the file-number type",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "stored",
+        retypedSourceParser: "unstamped",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "stored" },
+  },
+  {
+    name: "a reference number held under each type by a holder before and one since the retype",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        retypedSourceParser: "before-retype",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+      {
+        retypedSourceParser: "since-retype",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "ambiguous" },
+  },
+  {
+    name: "a citation stored before the retype reads a re-parsed holder's reference number",
+    reference: { identifierType: FILE_NUMBER },
+    holders: [
+      {
+        name: "reparsed",
+        retypedSourceParser: "since-retype",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "reparsed" },
+  },
+  {
+    name: "a citation stored before the retype stays under the time rule for a later re-parsed holder",
+    reference: { identifierType: FILE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        retypedSourceParser: "since-retype",
+        identifiers: [{ type: REFERENCE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a re-parsed holder's file-number value answers no reference number",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        retypedSourceParser: "since-retype",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a file-number value of another source answers no reference number",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      { identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }] },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a reference number a later holder not yet re-parsed stores under the file-number type",
+    reference: { identifierType: REFERENCE_NUMBER },
+    holders: [
+      {
+        name: "appeal",
+        decisionDate: "2022-01-01",
+        retypedSourceParser: "before-retype",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: {
+      status: "resolved",
+      rule: "order-exempt-document-number",
+      target: "appeal",
+    },
+  },
+  {
+    name: "a file number a later holder not yet re-parsed stores stays under the time rule",
+    reference: { identifierType: FILE_NUMBER },
+    holders: [
+      {
+        decisionDate: "2022-01-01",
+        retypedSourceParser: "before-retype",
+        identifiers: [{ type: FILE_NUMBER, normalizedValue: "$key" }],
+      },
+    ],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
     name: "a key held as a case-number identifier and under the bridge",
     holders: [
       {
@@ -889,7 +1009,16 @@ const writeCase = async (
     const country = holder.country ?? "CZE";
     await db.insert(caseLawDecisions).values({
       id,
-      sourceId,
+      ...(holder.retypedSourceParser === undefined
+        ? { sourceId }
+        : {
+            sourceId: retypedSourceId,
+            parserVersion: {
+              unstamped: null,
+              "before-retype": RETYPE.sinceParserVersion - 1,
+              "since-retype": RETYPE.sinceParserVersion,
+            }[holder.retypedSourceParser],
+          }),
       sourceDocumentId: id,
       slug: id,
       caseNumber,
@@ -996,11 +1125,14 @@ const openMatrix = async (
       );
     });
   }
-  await db.insert(caseLawSources).values({
-    id: sourceId,
-    adapterKey: "reference-resolution-parity",
-    name: "reference resolution parity",
-  });
+  await db.insert(caseLawSources).values([
+    {
+      id: sourceId,
+      adapterKey: "reference-resolution-parity",
+      name: "reference resolution parity",
+    },
+    { id: retypedSourceId, adapterKey: RETYPE.adapterKey, name: "retyped" },
+  ]);
   matrix.client = client;
   matrix.db = db;
 };
