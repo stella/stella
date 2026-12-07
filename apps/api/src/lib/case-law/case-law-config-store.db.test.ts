@@ -54,8 +54,10 @@ test("the court weight upsert keeps one row per country, pattern and instance", 
 
   await upsert(CZE_ROWS);
   // The second run re-ranks every row, the row for any instance included.
+  // Tiers run 1 to 4, so `5 - tier` moves every one and stays in range.
   const reranked = CZE_ROWS.map((row) => ({
     ...row,
+    tier: 5 - row.tier,
     tierLabel: `${row.tierLabel}-again`,
     weight: row.weight + 1,
   }));
