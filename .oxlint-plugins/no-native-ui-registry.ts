@@ -33,6 +33,12 @@ export type NativePatterns = {
    */
   readonly roles?: readonly string[];
   /**
+   * Roles read from the web `role` attribute only. React Native has no anchor
+   * element: its inline link is a `<Text accessibilityRole="link">`, which is
+   * what that renderer is for, so `accessibilityRole` leaves these alone.
+   */
+  readonly webRoles?: readonly string[];
+  /**
    * `type` values on `<input>` and on the `@stll/ui` `Input`, which forwards
    * `type` to the native control it renders.
    */
@@ -118,11 +124,17 @@ export const NO_NATIVE_UI_REGISTRY = {
       "and separators no lexical pattern tells apart from other link rows",
   ),
   "browser-clock": notComponent("a test clock for browser tests"),
-  button: native("Button from @stll/ui/button", {
-    elements: ["button"],
-    roles: ["button"],
-    inputTypes: ["button", "image", "reset", "submit"],
-  }),
+  // A role="link" span is the same hand-rolled control: Button with
+  // `render={<Link />}`, or a router Link or <a href> on its own.
+  button: native(
+    "Button from @stll/ui/button, or a router Link (Button render={<Link />} to look like one) for a link",
+    {
+      elements: ["button"],
+      roles: ["button"],
+      webRoles: ["link"],
+      inputTypes: ["button", "image", "reset", "submit"],
+    },
+  ),
   "calendar-primitives": owned(
     DATE_INPUT_RULE,
     "the native date pickers are reported there",

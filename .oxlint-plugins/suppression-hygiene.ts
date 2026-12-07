@@ -17,6 +17,14 @@
 //     an alias, but one directive with one spelling keeps every
 //     suppression findable with a single search.
 //
+//   no-unwaivable-suppression — rejects a directive that names a rule in
+//     UNWAIVABLE_RULES. These rules have no legitimate exception: the markup
+//     they reject is always rewritable, so a waiver is a defect with a
+//     comment on it. A directive with no rule list is
+//     unicorn/no-abusive-eslint-disable's. Enabled for the surfaces that
+//     render through @stll/ui; the regression fixtures still suppress these
+//     rules on purpose.
+//
 // `@ts-ignore` / `@ts-expect-error` hygiene is enforced separately by
 // the native `typescript/ban-ts-comment` rule in oxlint.config.ts.
 //
@@ -39,6 +47,21 @@ const FOREIGN_RE = /\b(?:biome-ignore|oxfmt-ignore)\b/u;
 // Anchored at the comment start, where oxlint reads a directive, so prose
 // that mentions the spelling mid-sentence stays allowed.
 const LEGACY_SPELLING_RE = /^\s*(eslint-(?:disable|enable))\b/u;
+
+// Rules no directive may silence, each with the reason a waiver is never
+// right. One list: extend it here, not with per-file configuration.
+export const UNWAIVABLE_RULES = {
+  "no-native-ui/no-native-button":
+    "a control that is not a Button (a role=button row, a hand-rolled " +
+    "button) loses the keyboard, focus and disabled behaviour Button owns; " +
+    "put a Button inside the row instead",
+  "no-nested-interactive/no-nested-interactive":
+    "a control inside a control is one target to assistive technology and " +
+    "one press reaches both; render them as siblings",
+};
+
+const DIRECTIVE_RE =
+  /^\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?=\s|$)/u;
 
 const isComment = (value) =>
   typeof value === "object" &&
@@ -195,6 +218,44 @@ export default eslintCompatPlugin({
                   messageId: "legacySpelling",
                   data: { kind },
                 });
+              }
+            }
+          },
+        };
+      },
+    },
+    "no-unwaivable-suppression": {
+      meta: {
+        type: "problem",
+        messages: {
+          unwaivable:
+            "`{{rule}}` cannot be suppressed: {{reason}}. Fix the markup and " +
+            "drop the directive.",
+        },
+      },
+      createOnce(context) {
+        return {
+          Program() {
+            for (const comment of context.sourceCode.getAllComments()) {
+              const directive = DIRECTIVE_RE.exec(comment.value);
+              if (directive === null) {
+                continue;
+              }
+              const start = directive[0].length;
+              const trailer = comment.value.indexOf("--", start);
+              const rules = [
+                ...comment.value
+                  .slice(start, trailer === -1 ? undefined : trailer)
+                  .matchAll(/[^\s,]+/gu),
+              ].map((match) => match[0]);
+              for (const rule of rules) {
+                if (Object.hasOwn(UNWAIVABLE_RULES, rule)) {
+                  context.report({
+                    node: comment,
+                    messageId: "unwaivable",
+                    data: { rule, reason: Reflect.get(UNWAIVABLE_RULES, rule) },
+                  });
+                }
               }
             }
           },

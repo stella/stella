@@ -10,6 +10,7 @@
 //
 //   elements     <hr />, <select>, <details>, ...            (intrinsic tags)
 //   roles        role="switch", role={open ? "dialog" : x}   (any element)
+//   webRoles     role="link"                    (the web attribute only)
 //   inputTypes   <input type="checkbox" />, <Input type="number" />
 //   attributes   <div popover />, <span title="..." />       (intrinsic only)
 //
@@ -319,8 +320,11 @@ const nativeRule = (module: string): CreateOnceRule => {
           }
           for (const attribute of attributesOf(node)) {
             if (ROLE_ATTRIBUTES.has(attribute.name)) {
-              const role = literalStringsOf(attribute.value).find((value) =>
-                patterns.roles?.includes(value),
+              const role = literalStringsOf(attribute.value).find(
+                (value) =>
+                  patterns.roles?.includes(value) === true ||
+                  (attribute.name === "role" &&
+                    patterns.webRoles?.includes(value) === true),
               );
               if (role !== undefined) {
                 report(attribute.node, `${attribute.name}="${role}"`);
