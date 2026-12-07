@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -67,6 +67,24 @@ export const ProvisionCitingDecisions = ({
   // the range blocks the filter and says why, as the native field did.
   const [yearOutOfRange, setYearOutOfRange] = useState(false);
   const yearErrorId = useId();
+  const courtFieldRef = useRef<HTMLInputElement>(null);
+  // The fields hold what is typed and stay mounted, so focus stays in them
+  // through a submit. A filter change from outside (Back, a link, Clear
+  // search) puts the filters the list is read with back into them.
+  const filtersShown = JSON.stringify([
+    filters.citingCourt,
+    filters.citingYear,
+  ]);
+  const [filtersSeen, setFiltersSeen] = useState(filtersShown);
+  const [courtDraft, setCourtDraft] = useState(filters.citingCourt ?? "");
+  const [yearDraft, setYearDraft] = useState<number | null>(
+    filters.citingYear ?? null,
+  );
+  if (filtersSeen !== filtersShown) {
+    setFiltersSeen(filtersShown);
+    setCourtDraft(filters.citingCourt ?? "");
+    setYearDraft(filters.citingYear ?? null);
+  }
   // The court as the list is read with it, whatever the address held.
   const court = toSearchQuery(filters.citingCourt ?? "");
   const readFilters = readProvisionCitingSearch({
@@ -108,7 +126,6 @@ export const ProvisionCitingDecisions = ({
       <Form
         density="compact"
         layout="inline"
-        key={JSON.stringify(filters)}
         onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
@@ -143,7 +160,9 @@ export const ProvisionCitingDecisions = ({
           aria-label={t("common.court")}
           className="min-w-24 flex-1"
           size="sm"
-          defaultValue={filters.citingCourt ?? ""}
+          onChange={(event) => setCourtDraft(event.target.value)}
+          ref={courtFieldRef}
+          value={courtDraft}
           maxLength={PROVISION_CITING_FILTER_LIMITS.courtChars}
           name="court"
           placeholder={t("statutes.citingDecisionsCourtPlaceholder")}
@@ -152,7 +171,8 @@ export const ProvisionCitingDecisions = ({
         <NumberInput
           allowOutOfRange
           className="w-24"
-          defaultValue={filters.citingYear}
+          onValueChange={setYearDraft}
+          value={yearDraft}
           // A year, not a quantity: no thousands separator.
           format={{ useGrouping: false }}
           inputProps={{
@@ -251,9 +271,7 @@ export const ProvisionCitingDecisions = ({
                   citingCourt: undefined,
                 }),
               ),
-            // The filter form remounts with every filter change (its key),
-            // so there is no field left to hand focus back to.
-            field: null,
+            field: courtFieldRef,
           }}
         />
       )}

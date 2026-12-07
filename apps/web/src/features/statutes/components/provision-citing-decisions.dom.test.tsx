@@ -21,6 +21,7 @@ const { act, cleanup, fireEvent, render, waitFor } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
+const { useState } = await import("react");
 const { createTranslator, IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { buildFormattingLocale, buildMessageLocale } =
@@ -122,12 +123,15 @@ const mount = async ({
   messages = en,
   filters = initialFilters,
   onFiltersChange = () => undefined,
+  holdsFilters = false,
 }: {
   client: InstanceType<typeof QueryClient>;
   locale?: UiLocale;
   messages?: typeof en;
   filters?: ProvisionCitingSearch;
   onFiltersChange?: (filters: ProvisionCitingSearch) => void;
+  /** Feed each change back as the new filters, as the page's address does. */
+  holdsFilters?: boolean;
 }) => {
   const formattingLocale = buildFormattingLocale({
     lang: locale,
@@ -143,18 +147,23 @@ const mount = async ({
     regionalFormat: "auto",
     numberingSystem: "auto",
   });
-  const root = router.createRootRoute({
-    component: () => (
+  const Host = () => {
+    const [held, setHeld] = useState(filters);
+    return (
       <ProvisionCitingDecisions
         anchorId={provision.anchorId}
         eli={provision.eli}
         jurisdiction={provision.jurisdiction}
         currentVersionValidFrom={currentVersionValidFrom}
-        filters={filters}
-        onFiltersChange={onFiltersChange}
+        filters={holdsFilters ? held : filters}
+        onFiltersChange={(next) => {
+          onFiltersChange(next);
+          setHeld(next);
+        }}
       />
-    ),
-  });
+    );
+  };
+  const root = router.createRootRoute({ component: Host });
   const appRouter = router.createRouter({
     routeTree: root,
     history: router.createMemoryHistory({ initialEntries: ["/"] }),
@@ -389,3 +398,36 @@ for (const [locale, messages] of [
     ).toEqual([false, true]);
   });
 }
+
+test("submitting the court keeps focus in its field, and Clear search hands it back", async () => {
+  const client = createClient();
+  seed(client, [firstDecision]);
+  const courtFilters = readProvisionCitingSearch({
+    ...initialFilters,
+    citingCourt: "Supreme Court",
+  });
+  seed(client, [], null, courtFilters);
+  const ui = await mount({ client, holdsFilters: true });
+  const court = ui.getByRole("searchbox", { name: en.common.court });
+
+  court.focus();
+  fireEvent.change(court, { target: { value: " Supreme Court " } });
+  fireEvent.submit(court);
+
+  const missLine = en.search.noResults.replace(
+    "{query}",
+    () => "Supreme Court",
+  );
+  await waitFor(() => expect(ui.queryByText(missLine) === null).toBe(false));
+  // The form stays mounted through its own submit.
+  expect(court.isConnected).toBe(true);
+  expect(document.activeElement === court).toBe(true);
+
+  court.blur();
+  fireEvent.click(ui.getByRole("button", { name: en.common.clearSearch }));
+  await waitFor(() =>
+    expect(ui.getAllByRole("link", { name: /1 C 11\/2020/u }).length).toBe(1),
+  );
+  expect(court instanceof HTMLInputElement && court.value).toBe("");
+  expect(document.activeElement === court).toBe(true);
+});
