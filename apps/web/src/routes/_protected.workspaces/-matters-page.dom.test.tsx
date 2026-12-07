@@ -312,7 +312,7 @@ describe("matters page empty states", () => {
 
     expect(shows(ui, messages.workspaces.emptyMatters.title)).toBe(true);
     expect(emptyStateKind(ui)).toBeNull();
-    expect(ui.container.textContent?.includes(MISS_PREFIX)).toBe(false);
+    expect(ui.container.textContent.includes(MISS_PREFIX)).toBe(false);
     expect(unexpected).toEqual([]);
   });
 });

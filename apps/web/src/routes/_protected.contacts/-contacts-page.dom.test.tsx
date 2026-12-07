@@ -341,7 +341,7 @@ describe("contacts page empty states", () => {
 
     expect(hasText(ui, messages.contacts.emptyTitle)).toBe(true);
     expect(emptyStateKind(ui)).toBeNull();
-    expect(ui.container.textContent?.includes(MISS_PREFIX)).toBe(false);
+    expect(ui.container.textContent.includes(MISS_PREFIX)).toBe(false);
     expect(sentQueries().every((query) => query === null)).toBe(true);
     expect(sentQueries().length > 0).toBe(true);
     expect(unexpected).toEqual([]);

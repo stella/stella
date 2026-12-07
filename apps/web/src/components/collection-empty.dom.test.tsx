@@ -14,6 +14,7 @@ const { Menu, MenuItem, MenuPopup, MenuTrigger } =
 const { IntlProvider } = await import("use-intl");
 const { CollectionEmpty } = await import("./collection-empty");
 const { toSearchQuery } = await import("./collection-empty.logic");
+const { detached } = await import("@/lib/detached");
 const { EmptyScreen } = await import("./empty-screen");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
@@ -143,12 +144,13 @@ test("an empty list row says the same things inside a list", () => {
   expect(none.queryByRole("button")).toBeNull();
 });
 
-const nextFrame = () =>
-  new Promise<void>((resolve) => {
+const nextFrame = async () => {
+  await new Promise<void>((resolve) => {
     requestAnimationFrame(() => {
       resolve();
     });
   });
+};
 
 // A row that shows whatever the search, ahead of the ones it narrows (as a
 // picker's "all" choice does), so the cleared list moves the rows under the
@@ -180,9 +182,14 @@ const DeferredMenu = ({ listCleared }: { listCleared: Promise<void> }) => {
             noRecords="No rows"
             search={{
               query: toSearchQuery(query),
-              onClear: async () => {
-                await listCleared;
-                setQuery("");
+              onClear: () => {
+                detached(
+                  (async () => {
+                    await listCleared;
+                    setQuery("");
+                  })(),
+                  "collection-empty.deferred-clear",
+                );
               },
               field,
             }}
