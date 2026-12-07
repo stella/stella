@@ -3,7 +3,7 @@ import { SELLER_PROFILE_LOGO_CONSTRAINTS } from "../seller-profile-logo-constrai
 
 export default {
   id: "constraints-seller-profile-logo-constraints",
-  revision: 1655,
+  revision: 1656,
   lifecycle: "pending",
   type: "constraints",
   values: [...SELLER_PROFILE_LOGO_CONSTRAINTS],
