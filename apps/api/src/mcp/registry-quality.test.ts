@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/mcp-tool-name";
 import type { PermissionInput } from "@stll/permissions";
 import { assertProperty } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { SKILL_SLUG_MAX_LENGTH } from "@/api/handlers/skills/slug";
@@ -574,6 +575,19 @@ describe.each(SURFACES)(
       // snapshot diff. Registry order is the advertised wire order, so
       // reorders are surface changes too.
       expect(serializeToolSurface(definitions)).toMatchSnapshot();
+    });
+
+    test("output schema digest snapshot", () => {
+      // The surface snapshot leaves output schemas out for size; a digest per
+      // tool still makes any change to one a reviewable line.
+      expect(
+        Object.fromEntries(
+          toMcpTools(definitions, { mode }).map((tool) => [
+            tool.name,
+            outputSchemaDigest(tool.outputSchema),
+          ]),
+        ),
+      ).toMatchSnapshot();
     });
 
     test("every wire tool carries a display title and explicit safety hints", () => {
@@ -1276,6 +1290,10 @@ describe("MCP wire schemas under an independent validator", () => {
   });
 });
 
+/** A short digest of an advertised output schema, `null` where none is. */
+const outputSchemaDigest = (schema: unknown): string | null =>
+  schema === undefined ? null : sha256Hex(JSON.stringify(schema)).slice(0, 16);
+
 const serializeToolSurface = (
   definitions: readonly McpToolDefinition[],
 ): string =>
@@ -1595,6 +1613,19 @@ describe("MCP dynamic tool-family coherence", () => {
       ),
     ).toBe("external_mcp");
     expect(dynamicToolNamespaceOf("list_matters")).toBeUndefined();
+  });
+
+  test("family output schema digest snapshot", () => {
+    expect(
+      Object.fromEntries(
+        Object.entries(DYNAMIC_TOOL_FAMILY_POLICIES).map(([family, policy]) => [
+          family,
+          policy.owner === "stella"
+            ? outputSchemaDigest(policy.output.outputSchema)
+            : null,
+        ]),
+      ),
+    ).toMatchSnapshot();
   });
 
   test("every Stella-owned family derives its advertised schema from its runtime source", () => {
