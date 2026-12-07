@@ -8,6 +8,8 @@ import {
 import {
   courtWeightEntryMatches,
   courtWeightFromMap,
+  DECISION_INSTANCE_COLUMN,
+  decisionInstanceProjectionSql,
   flattenCourtWeightEntries,
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
@@ -108,6 +110,29 @@ describe("courtWeightFromMap", () => {
       weight: 8,
       tier: 3,
     });
+  });
+});
+
+describe("decisionInstanceProjectionSql", () => {
+  test("reads the instance only for a court a scoped entry names", () => {
+    const projected = decisionInstanceProjectionSql(
+      "d",
+      flattenCourtWeightEntries(buildMap()),
+    );
+    // One pattern test per scoped pattern, however many entries share it.
+    expect(projected).toBe(
+      `CASE WHEN d.court ~* '${/^úřad$/iu.source}' THEN d.metadata->>'decisionInstance' END AS ${DECISION_INSTANCE_COLUMN}`,
+    );
+  });
+
+  test("a registry without scoped entries reads no metadata", () => {
+    const unscoped = flattenCourtWeightEntries(buildMap()).filter(
+      (entry) => entry.instance === null,
+    );
+    expect(decisionInstanceProjectionSql("d", unscoped)).toBe(
+      `NULL::text AS ${DECISION_INSTANCE_COLUMN}`,
+    );
+    expect(decisionInstanceProjectionSql("d", [])).not.toContain("metadata");
   });
 });
 

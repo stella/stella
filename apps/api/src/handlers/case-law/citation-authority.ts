@@ -53,7 +53,8 @@ import {
 } from "@/api/handlers/case-law/citation-score";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
-  decisionInstanceSql,
+  DECISION_INSTANCE_COLUMN,
+  decisionInstanceProjectionSql,
   flattenCourtWeightEntries,
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightEntry } from "@/api/lib/case-law/court-weights";
@@ -101,7 +102,8 @@ type CitationContributionAliases = {
   citation: string;
   /**
    * The decision that made the citation: a row carrying its `country`,
-   * `court`, `court_id`, `metadata` and `decision_date`.
+   * `court`, `court_id`, `decision_date`, and its stated instance as
+   * `DECISION_INSTANCE_COLUMN` (`decisionInstanceProjectionSql`).
    */
   citing: string;
 };
@@ -146,7 +148,7 @@ export const citationContributionWeight: CitationContributionWeight = ({
         countryColumn: `${aliases.citing}.country`,
         courtColumn: `${aliases.citing}.court`,
         courtIdColumn: `${aliases.citing}.court_id`,
-        instanceColumn: decisionInstanceSql(aliases.citing),
+        instanceColumn: `${aliases.citing}.${DECISION_INSTANCE_COLUMN}`,
         entries: courtWeightEntries,
       })})
       * (1.0 / (1 + COALESCE(
@@ -306,9 +308,7 @@ export const recomputeCitationAuthorityBatch = async (
                  citing_d.country,
                  citing_d.court,
                  citing_d.court_id,
-                 -- The weight reads the stated instance only where a court
-                 -- pattern scoped to an instance matches first.
-                 citing_d.metadata,
+                 ${sql.raw(decisionInstanceProjectionSql("citing_d", courtWeightEntries))},
                  citing_d.decision_date
             FROM ${workAnchoredCitationsSql({
               direction: "incoming",

@@ -134,6 +134,38 @@ export const courtWeightEntryMatches = (
 export const decisionInstanceSql = (decisionAlias: string): string =>
   `${decisionAlias}.metadata->>${sqlLiteral(DECISION_INSTANCE_METADATA_KEY)}`;
 
+/** The column a relation projects a decision's stated instance as. */
+export const DECISION_INSTANCE_COLUMN = "decision_instance";
+
+/**
+ * A decision's stated instance for a relation to project as
+ * `DECISION_INSTANCE_COLUMN`, in place of its whole metadata. It is read only
+ * for a court an instance-scoped entry names and NULL for every other, so the
+ * common row reads no metadata. Every scoped entry tests its pattern before
+ * the instance, so that NULL never changes a rank. A code constant, never
+ * input.
+ */
+export const decisionInstanceProjectionSql = (
+  decisionAlias: string,
+  entries: readonly CourtWeightEntry[],
+): string => {
+  const scopedPatterns = [
+    ...new Set(
+      entries
+        .filter((entry) => entry.instance !== null)
+        .map((entry) => entry.pattern.source),
+    ),
+  ];
+  const named = scopedPatterns
+    .map((pattern) => `${decisionAlias}.court ~* ${sqlLiteral(pattern)}`)
+    .join(" OR ");
+  const value =
+    scopedPatterns.length === 0
+      ? `${SQL_NULL}::text`
+      : `CASE WHEN ${named} THEN ${decisionInstanceSql(decisionAlias)} END`;
+  return `${value} AS ${DECISION_INSTANCE_COLUMN}`;
+};
+
 /**
  * The instance column for a reader that holds a court name and no decision
  * (a facet bucket, a catalog entry): only the entries for any instance rank
