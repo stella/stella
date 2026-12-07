@@ -1615,6 +1615,29 @@ const GENERATOR_DECLARATIONS = [
     after: [],
   },
   {
+    // A release PR records the promotion in the manifest; this drops the
+    // exemptions that release now carries in the same PR.
+    id: "online-migration-lifecycle-exemptions",
+    outputKind: "committed",
+    outputs: ["scripts/online-migration-lifecycle-exemptions.json"],
+    inputs: [
+      "scripts/check-online-migration-lifecycle.ts",
+      "scripts/online-migration-lifecycle.ts",
+      "scripts/resolve-promoted-release.ts",
+      "scripts/promoted-release-policy.ts",
+      "scripts/offline-check-startup.ts",
+      "packages/scripts/src/offline-check-startup.ts",
+      "apps/landing/src/data/changelog-release-dates.json",
+      "apps/api/src/db/online-migration-entries/*.ts",
+    ],
+    write: ["bun", "scripts/check-online-migration-lifecycle.ts", "--write"],
+    check: null,
+    checkedBy: "Check migration coverage",
+    checkedWith: ["bash", "scripts/check-migrations.sh"],
+    autofix: true,
+    after: [],
+  },
+  {
     id: "online-unique-index-names",
     outputKind: "committed",
     outputs: ["apps/api/src/db/online-unique-indexes.ts"],
