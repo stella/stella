@@ -5,7 +5,6 @@ import path from "node:path";
 import * as v from "valibot";
 
 const root = path.resolve(import.meta.dir, "..");
-const MANAGED_PATHS = "scripts/ratchet-allowances/*.json";
 
 const workflowSchema = v.looseObject({
   jobs: v.looseObject({
@@ -14,13 +13,14 @@ const workflowSchema = v.looseObject({
         v.looseObject({
           id: v.optional(v.string()),
           run: v.optional(v.string()),
+          with: v.optional(v.looseObject({ paths: v.optional(v.string()) })),
         }),
       ),
     }),
   }),
 });
 
-const pruneScript = async () => {
+const pruneSteps = async () => {
   const workflow = v.parse(
     workflowSchema,
     Bun.YAML.parse(
@@ -29,17 +29,26 @@ const pruneScript = async () => {
       ).text(),
     ),
   );
-  const script = workflow.jobs.prune.steps.find(
-    ({ id }) => id === "prune",
-  )?.run;
+  const steps = workflow.jobs.prune.steps;
+  const script = steps.find(({ id }) => id === "prune")?.run;
   if (script === undefined) {
     throw new Error("prune step has no script");
   }
-  return script;
+  // The signed-commit step stages exactly the pathspec it is given.
+  const managedPaths = steps
+    .find(({ id }) => id === "removal-pr")
+    ?.with?.paths?.trim();
+  if (managedPaths === undefined || managedPaths.includes("\n")) {
+    throw new Error("removal-pr step must commit one managed pathspec");
+  }
+  return { script, managedPaths };
 };
 
 const git = (cwd: string, ...args: string[]) => {
-  const result = Bun.spawnSync(["git", ...args], { cwd, stderr: "pipe" });
+  const result = Bun.spawnSync(["git", "-c", "commit.gpgsign=false", ...args], {
+    cwd,
+    stderr: "pipe",
+  });
   return {
     exitCode: result.exitCode,
     stdout: result.stdout.toString(),
@@ -48,6 +57,7 @@ const git = (cwd: string, ...args: string[]) => {
 };
 
 test("prune step leaves removals in the working tree for the managed pathspec", async () => {
+  const { script, managedPaths } = await pruneSteps();
   const dir = await mkdtemp(path.join(os.tmpdir(), "ratchet-prune-"));
   try {
     await mkdir(path.join(dir, "scripts/ratchet-allowances"), {
@@ -58,9 +68,9 @@ test("prune step leaves removals in the working tree for the managed pathspec", 
       "{}\n",
     );
     await writeFile(path.join(dir, "README.md"), "fixture\n");
-    git(dir, "init", "-q");
-    git(dir, "add", ".");
-    git(
+    expect(git(dir, "init", "-q").exitCode).toBe(0);
+    expect(git(dir, "add", ".").exitCode).toBe(0);
+    const commit = git(
       dir,
       "-c",
       "user.email=fixture@example.invalid",
@@ -70,14 +80,15 @@ test("prune step leaves removals in the working tree for the managed pathspec", 
       "-qm",
       "fixture",
     );
+    expect(commit.exitCode).toBe(0);
 
     const output = path.join(dir, ".output");
-    const run = Bun.spawnSync(["bash", "-c", await pruneScript()], {
+    const run = Bun.spawnSync(["bash", "-c", script], {
       cwd: dir,
       env: {
         ...process.env,
         GITHUB_OUTPUT: output,
-        GITHUB_STEP_SUMMARY: output,
+        GITHUB_STEP_SUMMARY: path.join(dir, ".summary"),
       },
       stderr: "pipe",
     });
@@ -86,10 +97,10 @@ test("prune step leaves removals in the working tree for the managed pathspec", 
 
     // refresh-pr-decision.sh compares the working tree with the index.
     expect(
-      git(dir, "diff", "--name-only", "--", MANAGED_PATHS).stdout.trim(),
+      git(dir, "diff", "--name-only", "--", managedPaths).stdout.trim(),
     ).toBe("scripts/ratchet-allowances/example.json");
     // The commit step stages the managed pathspec itself.
-    const add = git(dir, "add", "--all", "--", MANAGED_PATHS);
+    const add = git(dir, "add", "--all", "--", managedPaths);
     expect(add.exitCode).toBe(0);
     expect(git(dir, "diff", "--cached", "--name-status").stdout.trim()).toBe(
       "D\tscripts/ratchet-allowances/example.json",
