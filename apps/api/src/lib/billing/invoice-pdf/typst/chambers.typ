@@ -47,26 +47,28 @@
     set text(size: 7.5pt, fill: muted)
     align(center, running-header)
   },
-  footer: {
-    set text(size: 7.5pt, fill: muted)
-    line(length: 100%, stroke: hairline)
-    v(2.5mm, weak: true)
-    // The register entry and other standing notes, then the page.
-    if data.footerNotes != none {
-      align(center, data.footerNotes)
-      v(1.5mm, weak: true)
-    }
-    align(center, if document-name != none [#document-name #sym.dot.c #page-of] else { page-of })
-  },
 )
+#show: fitted-footer.with(width: 166mm, bottom: 24mm, muted: muted, notes => {
+  set text(size: 7.5pt, fill: muted)
+  line(length: 100%, stroke: hairline)
+  v(2.5mm, weak: true)
+  // The register entry and other standing notes, then the page.
+  if notes != none {
+    align(center, notes)
+    v(1.5mm, weak: true)
+  }
+  align(center, if document-name != none [#document-name #sym.dot.c #page-of] else { page-of })
+})
 
-// 1. Letterhead: the logo, or the seller's name; its address, IDs and VAT
+// 1. Letterhead: the logo when there is one, then the seller's name; its address, IDs and VAT
 // status on one line under it; a double rule.
 #align(center, {
   if data.logo != none {
     logo(height: 8mm, max-width: 70mm)
-  } else if data.sellerName != none {
-    text(size: 16pt, text(tracking: 0.02em, data.sellerName))
+  }
+  if data.sellerName != none {
+    if data.logo != none { v(3mm, weak: true) }
+    text(size: if data.logo != none { 11pt } else { 16pt }, tracking: 0.02em, data.sellerName)
   }
   if data.seller != none {
     v(3mm, weak: true)
@@ -135,8 +137,8 @@
 #let item-body(line) = {
   prose(line.description)
   let details = (
-    ..if quantities and line.quantity != none and line.unitPrice != none {
-      ([#line.quantity #sym.times #line.unitPrice],)
+    ..if quantities and (line.quantity != none or line.unitPrice != none) {
+      ((line.quantity, line.unitPrice).filter(part => part != none).join[ #sym.times ],)
     } else { () },
     ..if vat-payer {
       ([#data.labels.vat #line.vatRate#if line.noteMark != none { super(str(line.noteMark)) }: #line.vat],)

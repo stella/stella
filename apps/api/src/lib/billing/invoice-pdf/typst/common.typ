@@ -161,3 +161,21 @@
     data.legalNotes.map(note => if note.mark != none [#super(str(note.mark))#h(2pt)#prose(note.text)] else { prose(note.text) }).join(linebreak())
   }
 }
+
+// The page footer: the standing notes (register entry and the like) with the
+// page line. The bottom margin grows to hold it, so no note runs off the
+// sheet; notes too long to repeat on every page print once after the
+// document instead, and the footer keeps only the page line.
+#let fitted-footer(width: none, bottom: none, muted: none, max-height: 40mm, footer, body) = context {
+  let full = footer(data.footerNotes)
+  let height = measure(width: width, full).height
+  if data.footerNotes == none or height <= max-height {
+    set page(footer: full, margin: (bottom: calc.max(bottom, height + 12mm)))
+    body
+  } else {
+    set page(footer: footer(none))
+    body
+    v(6mm, weak: true)
+    block(width: 100%, text(size: 7.5pt, fill: muted, prose(data.footerNotes)))
+  }
+}

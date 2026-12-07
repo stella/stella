@@ -10,6 +10,7 @@ import { cents } from "@stll/money";
 import { invoicePaymentState } from "@/api/lib/billing/invoice-payment-amounts";
 
 import { buildInvoicePaymentPayload } from "../render-helpers";
+import type { RenderInvoicePdfOptions } from "../render-helpers";
 import { buildInvoiceTemplateData, qrSvg } from "./data";
 import { CEE_DIACRITICS, DUMMY_ISDOC, invoiceFixture } from "./fixtures";
 import { PDFA_PRODUCER } from "./pdfa";
@@ -33,10 +34,10 @@ const isdoc = {
 // Extraction may turn the no-break spaces of formatted amounts into spaces.
 const spaces = (value: string) => value.replaceAll(/[\u00A0\u202F]/gu, " ");
 
-const render = async (lineCount: number, layout: InvoiceLayout) => {
+const renderInvoice = async (invoice: RenderInvoicePdfOptions) => {
   const outcome = (
     await renderInvoiceWithTypst({
-      invoice: invoiceFixture(lineCount, layout),
+      invoice,
       session,
       attachments: [isdoc],
       createdAt: CREATED_AT,
@@ -51,6 +52,8 @@ const render = async (lineCount: number, layout: InvoiceLayout) => {
     pages: pdf.extractText().map(({ text }) => spaces(text)),
   };
 };
+const render = async (lineCount: number, layout: InvoiceLayout) =>
+  renderInvoice(invoiceFixture(lineCount, layout));
 
 describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
   describe("Typst invoice renderer", () => {
@@ -203,6 +206,30 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       expect(pages.at(-1)).toContain(
         `${data.labels.page} ${count} ${data.labels.pageOf} ${count}`,
       );
+    });
+
+    test("repeats standing notes on every page while they fit and prints longer ones once", async () => {
+      const fixture = invoiceFixture(60, layout);
+      const withNotes = (footerNotes: string) => ({
+        ...fixture,
+        seller: { ...fixture.seller, footerNotes },
+      });
+      const marker = "REG-12345";
+      const sentence = "Zapsáno v obchodním rejstříku vedeném krajským soudem.";
+
+      const short = await renderInvoice(
+        withNotes(`${sentence} ${sentence} ${marker}`),
+      );
+      expect(short.pages.length).toBeGreaterThan(2);
+      for (const page of short.pages) {
+        expect(page).toContain(marker);
+      }
+
+      const long = await renderInvoice(
+        withNotes(`${`${sentence} `.repeat(60)}${marker}`),
+      );
+      expect(long.pages.join("\n").split(marker)).toHaveLength(2);
+      expect(long.pages.at(-1)).toContain(marker);
     });
 
     test("writes PDF/A-3b identification, an sRGB output intent and the ISDOC attachment", async () => {
@@ -512,7 +539,9 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       const text = await textOfInvoice(input);
       expect(text).not.toContain("Dodavatel není plátcem DPH.");
       expect(text.match(/Neplátce DPH/gu)).toHaveLength(1);
-      expect(text.toLocaleLowerCase("cs")).not.toContain("dph %");
+      // No rate prints: neither clarity's rate column nor chambers' rate
+      // under each line.
+      expect(text.toLocaleLowerCase("cs")).not.toMatch(/dph(?: \d+)? %/u);
       expect(text).not.toContain(INVOICE_PDF_LABELS.cs.net);
       expect(text).toContain(spaces(data.totals.gross));
     });

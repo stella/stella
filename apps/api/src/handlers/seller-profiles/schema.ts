@@ -1,9 +1,11 @@
 import * as v from "valibot";
 
 import {
+  DEFAULT_INVOICE_LAYOUT,
   INVOICE_LAYOUTS,
   PARTY_IDENTIFIER_MAX_LENGTH,
 } from "@stll/api-contract";
+import type { InvoiceLayout } from "@stll/api-contract";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
@@ -44,10 +46,14 @@ const bic = v.pipe(
 const accountNumber = v.pipe(v.string(), v.maxLength(64));
 const footerNotes = v.pipe(v.string(), v.maxLength(10_000));
 const registrationText = v.pipe(v.string(), v.maxLength(10_000));
+const INVOICE_LAYOUT_DESCRIPTIONS = {
+  clarity: "sans-serif, payment details at the foot",
+  chambers: "serif letterhead, labels in a hanging column",
+} as const satisfies Record<InvoiceLayout, string>;
 const invoiceLayout = v.pipe(
   v.picklist(INVOICE_LAYOUTS),
   v.description(
-    "How this issuer's invoice PDFs are laid out: clarity (sans-serif, payment details at the foot) or chambers (serif letterhead, labels in a hanging column). Defaults to clarity.",
+    `How this issuer's invoice PDFs are laid out: ${INVOICE_LAYOUTS.map((layout) => `${layout} (${INVOICE_LAYOUT_DESCRIPTIONS[layout]})`).join(" or ")}. Defaults to ${DEFAULT_INVOICE_LAYOUT}.`,
   ),
 );
 

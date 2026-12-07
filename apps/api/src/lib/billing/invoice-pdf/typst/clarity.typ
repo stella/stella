@@ -42,20 +42,20 @@
     set text(size: 7.5pt, fill: muted)
     running-header
   },
-  footer: {
-    set text(size: 7.5pt, fill: muted)
-    line(length: 100%, stroke: footer-rule)
-    v(3mm, weak: true)
-    grid(
-      columns: (1fr, auto),
-      column-gutter: 8mm,
-      align: (start + bottom, end + bottom),
-      // The register entry and other standing notes.
-      if data.footerNotes != none { data.footerNotes },
-      if document-name != none [#document-name #sym.dot.c #page-of] else { page-of },
-    )
-  },
 )
+#show: fitted-footer.with(width: 174mm, bottom: 24mm, muted: muted, notes => {
+  set text(size: 7.5pt, fill: muted)
+  line(length: 100%, stroke: footer-rule)
+  v(3mm, weak: true)
+  grid(
+    columns: (1fr, auto),
+    column-gutter: 8mm,
+    align: (start + bottom, end + bottom),
+    // The register entry and other standing notes.
+    if notes != none { notes },
+    if document-name != none [#document-name #sym.dot.c #page-of] else { page-of },
+  )
+})
 
 // 1. Header: the seller's logo, or its name when there is none, on the start
 // side; the title on the end side, on the logo's baseline.
