@@ -4890,6 +4890,12 @@ jobs:
         # is a build defect.
         run: bun scripts/bundle-baseline.ts --check-duplicates
 
+      - name: Supported browser API check
+        # Blocking: the build lowers syntax only, so a built-in API newer than
+        # the supported browser range (apps/web/scripts/browser-range.ts)
+        # ships as written and throws in those browsers.
+        run: bun scripts/web-browser-api-check.ts
+
       - name: Prod-deps web boot smoke
         # apps/web/Dockerfile's runner installs --production (deps-prod stage).
         # Reproduce that clean production tree and boot dist/runtime.js: a
