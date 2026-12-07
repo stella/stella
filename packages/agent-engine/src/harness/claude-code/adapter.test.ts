@@ -1385,6 +1385,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
     if (opened?.type !== "session.started") {
       throw new Error("The first turn did not open a session.");
     }
+    const sentBefore = harness.received().length;
     const next = await turnOf(
       turnInput(harness.workspaceDir, {
         continuation: { type: "resume", sessionId: opened.sessionId },
@@ -1400,8 +1401,9 @@ describe("Claude Code adapter over stream-json stdio", () => {
       continuation: { type: "resume_unavailable", reason: "session_not_saved" },
     });
     // The portable transcript travels with the fresh start.
-    const prompts = harness.received().filter(({ type }) => type === "user");
-    expect(JSON.stringify(prompts[1]?.message)).toContain("Find the leases.");
+    expect(promptOf(harness.received().slice(sentBefore))).toContain(
+      "Find the leases.",
+    );
     expect(terminal(next)?.type).toBe("turn.completed");
     // The notice is about the session, never a step of either turn.
     expect(
