@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -57,6 +57,7 @@ export const NativeToolsList = () => {
   const t = useTranslations();
   const nativeToolCopy = useNativeToolCopy();
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const query = toSearchQuery(search);
   const { activeOrganizationId } = useAuthenticatedUser();
   const view = queryView(useQuery(mcpConnectorsOptions(activeOrganizationId)));
@@ -78,6 +79,7 @@ export const NativeToolsList = () => {
   return (
     <>
       <SearchField
+        ref={searchFieldRef}
         aria-label={t("common.search")}
         clearLabel={t("common.clearSearch")}
         onValueChange={setSearch}
@@ -103,7 +105,11 @@ export const NativeToolsList = () => {
               filters={null}
               layout="list"
               noRecords={t("common.noResults")}
-              search={{ query, onClear: () => setSearch("") }}
+              search={{
+                query,
+                onClear: () => setSearch(""),
+                field: searchFieldRef,
+              }}
             />
           )}
         </List>

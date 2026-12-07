@@ -1,10 +1,11 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { ListEmpty } from "@stll/ui/list";
+import { MenuItem } from "@stll/ui/menu";
 
 import { collectionEmptyReason } from "@/components/collection-empty.logic";
 import type {
@@ -15,6 +16,12 @@ import type {
 /** The collection's search box: its text as typed, and how to empty it. */
 export type CollectionSearch = CollectionSearchState & {
   readonly onClear: () => void;
+  /**
+   * The search field, which Clear search hands focus back to so the reader
+   * can type the next query. Null only where clearing removes the field
+   * itself (a find bar that closes with its search).
+   */
+  readonly field: RefObject<HTMLInputElement | null> | null;
   /** What else to try when the search misses, for a search with options. */
   readonly missHint?: string;
 };
@@ -43,8 +50,11 @@ export type CollectionEmptyProps = CollectionEmptyNarrowing &
         noRecords: ReactElement | string;
       }
     | {
-        /** The empty row inside a `List`. */
-        layout: "list";
+        /**
+         * `list`: the empty row inside a `List`. `menu`: the empty part of a
+         * menu, whose Clear search is a menu item the arrow keys reach.
+         */
+        layout: "list" | "menu";
         noRecords: string;
       }
   );
@@ -76,6 +86,13 @@ export const CollectionEmpty = ({
       if (layout === "list") {
         return <ListEmpty>{noRecords}</ListEmpty>;
       }
+      if (layout === "menu") {
+        return (
+          <p className="text-muted-foreground px-2 py-1.5 text-sm">
+            {noRecords}
+          </p>
+        );
+      }
       if (typeof noRecords !== "string") {
         return noRecords;
       }
@@ -92,7 +109,14 @@ export const CollectionEmpty = ({
         hint: reason.search.missHint,
         clear: {
           label: t("common.clearSearch"),
-          onClear: reason.search.onClear,
+          onClear: () => {
+            reason.search.onClear();
+            const { field } = reason.search;
+            field?.current?.focus();
+            // Inside a menu, focus moves again while the cleared list
+            // re-renders; hand it back once that has run.
+            queueMicrotask(() => field?.current?.focus());
+          },
         },
       };
       break;
@@ -124,15 +148,35 @@ export const CollectionEmpty = ({
     );
   }
 
+  if (layout === "menu") {
+    return (
+      <div data-collection-empty={reason.kind}>
+        <p className="text-muted-foreground px-2 py-1.5 text-sm" role="status">
+          {miss.line}
+        </p>
+        <MenuItem closeOnClick={false} onClick={miss.clear.onClear}>
+          {miss.clear.label}
+        </MenuItem>
+      </div>
+    );
+  }
+
   if (layout === "inline") {
     return (
       <div
         className="flex flex-col items-start gap-1.5"
         data-collection-empty={reason.kind}
       >
-        <p className="text-muted-foreground text-sm" role="status">
-          {miss.line}
-        </p>
+        <div>
+          <p className="text-muted-foreground text-sm" role="status">
+            {miss.line}
+          </p>
+          {miss.hint && (
+            <p className="text-foreground-strong-muted mt-0.5 text-xs">
+              {miss.hint}
+            </p>
+          )}
+        </div>
         <Button onClick={miss.clear.onClear} size="xs" variant="outline">
           {miss.clear.label}
         </Button>

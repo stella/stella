@@ -203,6 +203,7 @@ export const ChatHistoryPage = ({
   const userId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.id,
   });
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const [searchField, setSearchField] = useState(() =>
     initialSearchFieldState(search.q),
   );
@@ -246,11 +247,14 @@ export const ChatHistoryPage = ({
     type: "closed",
   });
 
+  // The search the lists are read with and the empty state names; the URL
+  // keeps the field's text as typed.
+  const query = toSearchQuery(search.q ?? "");
   const pinnedThreadsQuery = useInfiniteQuery({
     ...groupedChatThreadsOptions({
       activeOrganizationId,
       pinState: CHAT_THREAD_PIN_STATE.pinned,
-      search: search.q,
+      search: query || undefined,
       userId,
       workspaceId: search.matter,
     }),
@@ -263,7 +267,7 @@ export const ChatHistoryPage = ({
   const threadsQuery = useInfiniteQuery({
     ...groupedChatThreadsOptions({
       activeOrganizationId,
-      search: search.q,
+      search: query || undefined,
       userId,
       workspaceId: search.matter,
     }),
@@ -315,6 +319,7 @@ export const ChatHistoryPage = ({
         toolbar={
           <>
             <SearchField
+              ref={searchFieldRef}
               aria-label={t("common.search")}
               clearLabel={t("common.clearSearch")}
               maxLength={SEARCH_QUERY_MAX_LENGTH}
@@ -389,8 +394,9 @@ export const ChatHistoryPage = ({
               (thread) => thread.pinState === CHAT_THREAD_PIN_STATE.unpinned,
             )}
             search={{
-              query: toSearchQuery(search.q ?? ""),
+              query,
               onClear: clearSearch,
+              field: searchFieldRef,
             }}
             onDelete={(thread) => setDeleteDialog({ type: "confirm", thread })}
             onLeave={(thread) => setLeaveDialog({ open: true, thread })}

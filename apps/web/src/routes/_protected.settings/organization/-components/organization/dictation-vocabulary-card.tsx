@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   useInfiniteQuery,
@@ -69,6 +69,7 @@ export const DictationVocabularyCard = () => {
   const { activeOrganizationId } = useAuthenticatedUser();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   // The search the list was read with: the typed text once it settles.
   const [serverSearch, setServerSearch] = useState(toSearchQuery(""));
   const settleSearch = useDebouncedCallback((value: string) => {
@@ -210,6 +211,7 @@ export const DictationVocabularyCard = () => {
       <AddWordForm canEdit={canEdit} full={max !== undefined && total >= max} />
       <div className="flex flex-wrap items-center gap-2">
         <SearchField
+          ref={searchFieldRef}
           aria-label={t("settings.organization.dictation.searchPlaceholder")}
           clearLabel={t("common.clearSearch")}
           groupClassName="min-w-0 flex-1"
@@ -296,6 +298,7 @@ export const DictationVocabularyCard = () => {
                 settleSearch.cancel();
                 setServerSearch(toSearchQuery(""));
               },
+              field: searchFieldRef,
             }}
           />
         )}

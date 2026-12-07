@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { Form } from "@stll/ui/form";
@@ -41,6 +43,7 @@ export const OutlineJumpField = ({
   value,
 }: OutlineJumpFieldProps) => {
   const t = useTranslations();
+  const fieldRef = useRef<HTMLInputElement>(null);
 
   const moveSelection = (step: number) => {
     onSelectedIndexChange(
@@ -58,6 +61,7 @@ export const OutlineJumpField = ({
       role="search"
     >
       <Input
+        ref={fieldRef}
         aria-label={t("statutes.outlineJumpLabel")}
         className="h-7 text-xs"
         onChange={(event) => onValueChange(event.target.value)}
@@ -87,6 +91,7 @@ export const OutlineJumpField = ({
             search={{
               query: toSearchQuery(value),
               onClear: () => onValueChange(""),
+              field: fieldRef,
             }}
           />
         </div>

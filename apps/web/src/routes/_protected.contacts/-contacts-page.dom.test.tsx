@@ -259,7 +259,7 @@ describe("contacts page empty states", () => {
       ]),
     );
 
-    await type(ui, "  arbitration  ");
+    await typeAndSettle(ui, "  arbitration  ");
 
     await testing.waitFor(() =>
       expect(hasText(ui, missLine("arbitration"))).toBe(true),
@@ -281,7 +281,7 @@ describe("contacts page empty states", () => {
         DVORAK.displayName,
       ]),
     );
-    await type(ui, "arbitration");
+    await typeAndSettle(ui, "arbitration");
     await testing.waitFor(() =>
       expect(hasText(ui, missLine("arbitration"))).toBe(true),
     );
@@ -303,6 +303,8 @@ describe("contacts page empty states", () => {
       ]),
     );
     expect(inputValue(searchBox(ui))).toBe("");
+    // Focus is back in the field for the next query.
+    expect(document.activeElement === searchBox(ui)).toBe(true);
     expect(emptyStateKind(ui)).toBeNull();
     expect(hasText(ui, missLine("arbitration"))).toBe(false);
     expect(unexpected).toEqual([]);

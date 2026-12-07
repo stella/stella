@@ -5,6 +5,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register();
 
+const { createRef } = await import("react");
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { CollectionEmpty } = await import("./collection-empty");
@@ -39,13 +40,15 @@ const renderPage = ({
 }) => {
   const clearSearch = mock(() => {});
   const clearFilters = mock(() => {});
+  const field = createRef<HTMLInputElement>();
   const view = render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <input aria-label="Search" dir="ltr" ref={field} type="search" />
       <CollectionEmpty
         filters={{ active: filtersActive, onClear: clearFilters }}
         layout="page"
         noRecords={firstUseScreen}
-        search={{ query: toSearchQuery(query), onClear: clearSearch }}
+        search={{ query: toSearchQuery(query), onClear: clearSearch, field }}
       />
     </IntlProvider>,
   );
@@ -61,6 +64,8 @@ test("a search that matches nothing names the query and offers to clear it, neve
     view.getByRole("button", { name: messages.common.clearSearch }),
   );
   expect(clearSearch).toHaveBeenCalledTimes(1);
+  // The owner hands focus back to the field for the next query.
+  expect(document.activeElement === view.getByRole("searchbox")).toBe(true);
 });
 
 test("a search miss under active filters still answers the search first", () => {
@@ -103,7 +108,11 @@ test("an empty list row says the same things inside a list", () => {
             filters={null}
             layout="list"
             noRecords={messages.settings.organization.dictation.empty}
-            search={{ query: toSearchQuery(query), onClear: clearSearch }}
+            search={{
+              query: toSearchQuery(query),
+              onClear: clearSearch,
+              field: null,
+            }}
           />
         </ul>
       </IntlProvider>,

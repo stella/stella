@@ -13,6 +13,7 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { compareByLocale } from "@stll/collation";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { IntelligenceLibraryView } from "@/features/knowledge/views/intelligence-library-view";
 import type { LibraryKindStatus } from "@/features/knowledge/views/intelligence-library-view";
@@ -357,7 +358,7 @@ export const MemberKnowledgeLanding = () => {
   const view = buildLibraryView({
     compareText: compareByLocale(formattingLocale),
     kinds,
-    query,
+    query: toSearchQuery(query),
     reads: {
       skills: skills.read,
       templates: templates.read,

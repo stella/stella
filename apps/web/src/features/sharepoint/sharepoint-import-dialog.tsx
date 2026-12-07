@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 
 import {
   useInfiniteQuery,
@@ -833,6 +833,7 @@ const SitesList = ({
   const viewer = useSharepointViewer();
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState(toSearchQuery(""));
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const commitSearch = useDebouncedCallback(
     (value: string) => setSearch(toSearchQuery(value)),
     SITE_SEARCH_DEBOUNCE_MS,
@@ -844,6 +845,7 @@ const SitesList = ({
   return (
     <div className="flex flex-col gap-3">
       <SearchField
+        ref={searchFieldRef}
         aria-label={t("sharepoint.picker.searchSites")}
         clearLabel={t("common.clearSearch")}
         onValueChange={(value) => {
@@ -874,6 +876,7 @@ const SitesList = ({
             commitSearch.cancel();
             setSearch(toSearchQuery(""));
           },
+          field: searchFieldRef,
         }}
       >
         {(sites) =>

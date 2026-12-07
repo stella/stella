@@ -177,6 +177,7 @@ export const BillingDraftsCard = () => {
     displayName: string;
   } | null>(null);
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const query = toSearchQuery(search);
   const [cursor, setCursor] = useState<string | undefined>();
   const [editing, setEditing] = useState<KnowledgeFile | null>(null);
@@ -320,6 +321,7 @@ export const BillingDraftsCard = () => {
         {t("navigation.knowledge")}
       </Link>
       <SearchField
+        ref={searchFieldRef}
         value={search}
         onValueChange={(value) => {
           setSearch(value);
@@ -370,6 +372,7 @@ export const BillingDraftsCard = () => {
                   setSearch("");
                   setCursor(undefined);
                 },
+                field: searchFieldRef,
               }}
             />
           )}

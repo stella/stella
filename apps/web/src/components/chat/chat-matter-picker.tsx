@@ -519,18 +519,17 @@ export const ChatMatterPicker = ({
                 return null;
               }
               return (
-                <div className="p-3">
-                  <CollectionEmpty
-                    filters={null}
-                    layout="inline"
-                    noRecords={t("inspector.matterPicker.empty")}
-                    search={{
-                      // The search the groups answer.
-                      query: toSearchQuery(deferredSearch),
-                      onClear: () => setSearch(""),
-                    }}
-                  />
-                </div>
+                <CollectionEmpty
+                  filters={null}
+                  layout="menu"
+                  noRecords={t("inspector.matterPicker.empty")}
+                  search={{
+                    // The search the groups answer.
+                    query: toSearchQuery(deferredSearch),
+                    onClear: () => setSearch(""),
+                    field: searchRef,
+                  }}
+                />
               );
             }
             return groups.map((group) => (

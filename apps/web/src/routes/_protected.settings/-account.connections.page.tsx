@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -34,6 +34,7 @@ import {
 export function ConnectionsPage() {
   const t = useTranslations();
   const [typed, setTyped] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const trimmedQuery = toSearchQuery(typed);
   const isSearching = trimmedQuery.length > 0;
   const integrations = useIntegrations(trimmedQuery);
@@ -48,6 +49,7 @@ export function ConnectionsPage() {
     <ConnectionsPageShell
       search={
         <SearchField
+          ref={searchFieldRef}
           aria-label={t("settings.connections.searchPlaceholder")}
           clearLabel={t("common.clearSearch")}
           onValueChange={setTyped}
@@ -73,7 +75,11 @@ export function ConnectionsPage() {
             layout="inline"
             // Unreachable: with no search, the integrations group always shows.
             noRecords={t("common.noResults")}
-            search={{ query: trimmedQuery, onClear: () => setTyped("") }}
+            search={{
+              query: trimmedQuery,
+              onClear: () => setTyped(""),
+              field: searchFieldRef,
+            }}
           />
           <Link
             className="text-muted-foreground text-sm underline-offset-4 hover:underline"

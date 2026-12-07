@@ -137,3 +137,24 @@ test("the title and search sit above the scrolling matters, never over them", as
   expect(viewport.contains(header)).toBe(false);
   expect(header.nextElementSibling).toBe(viewport);
 });
+
+test("a search that matches no matter offers Clear search as a menu item", async () => {
+  await openPicker();
+  const search = screen.getByPlaceholderText(
+    en.inspector.matterPicker.searchPlaceholder,
+  );
+  fireEvent.change(search, { target: { value: "zzz-no-matter" } });
+  await waitFor(() =>
+    expect(
+      screen.queryByText(
+        en.search.noResults.replace("{query}", () => "zzz-no-matter"),
+      ) === null,
+    ).toBe(false),
+  );
+  // A menu item, so the menu's arrow keys reach it like any row.
+  const clear = screen.getByRole("menuitem", { name: en.common.clearSearch });
+  fireEvent.click(clear);
+  await waitFor(() => expect(screen.getByText("Matter 0")).toBeTruthy());
+  expect(search instanceof HTMLInputElement && search.value).toBe("");
+  expect(document.activeElement === search).toBe(true);
+});

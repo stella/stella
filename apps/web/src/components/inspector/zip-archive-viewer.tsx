@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -52,6 +52,7 @@ export const ZipArchiveViewer = ({
   );
   const { open, openPart, close } = useOpenFilePart(parts);
   const [typed, setTyped] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const query = toSearchQuery(typed);
   const shown = data.files.filter(({ fileName, folder }) =>
     listRowMatches([fileName, folder], query),
@@ -103,6 +104,7 @@ export const ZipArchiveViewer = ({
           </Button>
           {data.files.length >= LIST_SEARCH_MIN_ROWS ? (
             <SearchField
+              ref={searchFieldRef}
               aria-label={t("inspector.fileParts.search")}
               clearLabel={t("common.clearSearch")}
               onValueChange={setTyped}
@@ -115,7 +117,11 @@ export const ZipArchiveViewer = ({
               filters={null}
               layout="inline"
               noRecords={t("inspector.fileParts.noFilesInside")}
-              search={{ query, onClear: () => setTyped("") }}
+              search={{
+                query,
+                onClear: () => setTyped(""),
+                field: searchFieldRef,
+              }}
             />
           ) : null}
           <ContainedFileList

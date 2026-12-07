@@ -310,10 +310,8 @@ const MattersContent = ({
               }
               search={{
                 query,
-                onClear: () => {
-                  setSearch("");
-                  searchRef.current?.focus();
-                },
+                onClear: () => setSearch(""),
+                field: searchRef,
               }}
             />
           );

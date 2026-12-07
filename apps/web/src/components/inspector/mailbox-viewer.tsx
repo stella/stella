@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -168,6 +168,7 @@ export const MailboxViewer = ({
   );
   const { open, openPart, close } = useOpenFilePart(parts);
   const [typed, setTyped] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const query = toSearchQuery(typed);
   const shown = data.messages.flatMap((message, position) =>
     listRowMatches(
@@ -222,6 +223,7 @@ export const MailboxViewer = ({
               </h2>
               {data.messages.length >= LIST_SEARCH_MIN_ROWS ? (
                 <SearchField
+                  ref={searchFieldRef}
                   aria-label={t("inspector.mailbox.search")}
                   clearLabel={t("common.clearSearch")}
                   onValueChange={setTyped}
@@ -242,7 +244,11 @@ export const MailboxViewer = ({
                   filters={null}
                   layout="inline"
                   noRecords={t("inspector.mailbox.noMessages")}
-                  search={{ query, onClear: () => setTyped("") }}
+                  search={{
+                    query,
+                    onClear: () => setTyped(""),
+                    field: searchFieldRef,
+                  }}
                 />
               ) : (
                 <ul className="divide-y rounded-lg border">

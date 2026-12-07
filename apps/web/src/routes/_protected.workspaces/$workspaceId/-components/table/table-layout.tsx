@@ -197,6 +197,8 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
           // The deferred find: the term the rows on screen answer.
           query: toSearchQuery(find.highlight?.term ?? ""),
           onClear: clearFind,
+          // Clearing a find closes its bar: no field remains to focus.
+          field: null,
           missHint: t("workspaces.views.noFindResultsHint"),
         }}
       />

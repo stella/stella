@@ -67,6 +67,12 @@ export const ProvisionCitingDecisions = ({
   // the range blocks the filter and says why, as the native field did.
   const [yearOutOfRange, setYearOutOfRange] = useState(false);
   const yearErrorId = useId();
+  // The court as the list is read with it, whatever the address held.
+  const court = toSearchQuery(filters.citingCourt ?? "");
+  const readFilters = readProvisionCitingSearch({
+    ...filters,
+    citingCourt: court || undefined,
+  });
   const {
     data,
     fetchNextPage,
@@ -78,7 +84,7 @@ export const ProvisionCitingDecisions = ({
   } = useInfiniteQuery(
     citingDecisionsInfiniteOptions(
       { anchor: anchorId, eli, jurisdiction },
-      filters,
+      readFilters,
     ),
   );
   const leadingQuery = useQuery(
@@ -87,7 +93,8 @@ export const ProvisionCitingDecisions = ({
   // A court or year narrows the list to what matches; the leading read was
   // not narrowed, so its decisions keep their mark but not the list's head.
   const pinLeading =
-    filters.citingCourt === undefined && filters.citingYear === undefined;
+    readFilters.citingCourt === undefined &&
+    readFilters.citingYear === undefined;
   const loaded = optionalArray(data?.pages).flatMap((page) => page.items);
   const decisions = orderCitingDecisions({
     leading: optionalArray(leadingQuery.data),
@@ -105,7 +112,7 @@ export const ProvisionCitingDecisions = ({
         onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
-          const court = fields.get("court");
+          const courtField = fields.get("court");
           const year = fields.get("year");
           const yearValue =
             typeof year === "string" && year !== "" ? Number(year) : undefined;
@@ -120,10 +127,12 @@ export const ProvisionCitingDecisions = ({
           }
           onFiltersChange(
             readProvisionCitingSearch({
+              // The court the list is read with is the one the empty state
+              // names: both trimmed by the search owner.
               citingCourt:
-                typeof court === "string" && court.trim() !== ""
-                  ? court
-                  : undefined,
+                toSearchQuery(
+                  typeof courtField === "string" ? courtField : "",
+                ) || undefined,
               citingYear: yearValue,
               citingSort: filters.citingSort,
             }),
@@ -234,7 +243,7 @@ export const ProvisionCitingDecisions = ({
           noRecords={t("statutes.citingDecisionsNone")}
           search={{
             // The court field: the text filter the list was read with.
-            query: toSearchQuery(filters.citingCourt ?? ""),
+            query: court,
             onClear: () =>
               onFiltersChange(
                 readProvisionCitingSearch({
@@ -242,6 +251,9 @@ export const ProvisionCitingDecisions = ({
                   citingCourt: undefined,
                 }),
               ),
+            // The filter form remounts with every filter change (its key),
+            // so there is no field left to hand focus back to.
+            field: null,
           }}
         />
       )}

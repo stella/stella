@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { toSearchQuery } from "@/components/collection-empty.logic";
 import { groupedChatThreadsOptions } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
@@ -41,7 +42,8 @@ export const Route = createFileRoute("/_protected/chat/history")({
           context.queryClient,
           groupedChatThreadsOptions({
             activeOrganizationId: context.user.activeOrganizationId,
-            search: deps.q,
+            // Trimmed as the page reads it, so the prefetch is the page's query.
+            search: toSearchQuery(deps.q ?? "") || undefined,
             userId: context.user.id,
             workspaceId: deps.matter,
           }),

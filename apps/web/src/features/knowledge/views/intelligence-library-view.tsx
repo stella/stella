@@ -493,6 +493,7 @@ export const IntelligenceLibraryView = ({
 }: IntelligenceLibraryViewProps) => {
   const t = useTranslations();
   const format = useFormatter();
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   // The one list of types both switches read: the tabs from `sm`, the menu
   // below it.
   // A tab whose count is not known (a read that failed or is not all in)
@@ -571,6 +572,7 @@ export const IntelligenceLibraryView = ({
         }
         search={
           <SearchField
+            ref={searchFieldRef}
             aria-label={t("knowledge.library.searchPlaceholder")}
             clearLabel={t("common.clearSearch")}
             groupClassName={COLLECTION_SEARCH_FIELD_CLASS}
@@ -685,6 +687,7 @@ export const IntelligenceLibraryView = ({
                 search={{
                   query: toSearchQuery(query),
                   onClear: () => onQueryChange(""),
+                  field: searchFieldRef,
                 }}
               />
             </List>

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import { useRef, useState } from "react";
+import type { ComponentProps, ReactNode, RefObject } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import {
@@ -109,9 +109,11 @@ const ARES_NATIVE_TOOL_SLUG = "ares";
 
 /** The contacts search, in the box its pending face reserves. */
 const ContactsSearchField = ({
+  fieldRef,
   value,
   onValueChange,
 }: {
+  fieldRef: RefObject<HTMLInputElement | null>;
   value: string;
   onValueChange: (value: string) => void;
 }) => {
@@ -125,6 +127,7 @@ const ContactsSearchField = ({
       maxLength={SEARCH_QUERY_MAX_LENGTH}
       onValueChange={onValueChange}
       placeholder={t("contacts.search")}
+      ref={fieldRef}
       value={value}
     />
   );
@@ -193,6 +196,7 @@ export function ContactsPage() {
   const [filter, setFilter] = useState<ContactFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
 
   const updateSearch = useDebouncedCallback((value: string) => {
@@ -333,6 +337,7 @@ export function ContactsPage() {
         }
         search={
           <ContactsSearchField
+            fieldRef={searchRef}
             onValueChange={changeSearch}
             value={searchQuery}
           />
@@ -367,6 +372,7 @@ export function ContactsPage() {
               changeSearch("");
               setDebouncedQuery("");
             },
+            field: searchRef,
           }}
         />
       ) : (

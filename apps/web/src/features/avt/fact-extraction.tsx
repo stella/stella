@@ -132,6 +132,7 @@ const ExtractFactsForm = ({
   const format = useFormatter();
   const [entityIds, setEntityIds] = React.useState<string[]>([]);
   const [search, setSearch] = React.useState("");
+  const searchFieldRef = React.useRef<HTMLInputElement>(null);
   const [instruction, setInstruction] = React.useState("");
   // Set when the run's estimate needs a go-ahead; a changed choice of
   // documents changes the estimate, so it is asked for again.
@@ -193,6 +194,7 @@ const ExtractFactsForm = ({
         <DialogPanel className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <SearchField
+              ref={searchFieldRef}
               aria-label={t("common.search")}
               clearLabel={t("common.cancel")}
               disabled={extraction.starting}
@@ -208,6 +210,7 @@ const ExtractFactsForm = ({
               search={{
                 query: toSearchQuery(search),
                 onClear: () => setSearch(""),
+                field: searchFieldRef,
               }}
               workspaceId={workspaceId}
             />

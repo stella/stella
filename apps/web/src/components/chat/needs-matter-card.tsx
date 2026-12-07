@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -361,6 +361,7 @@ const MatterPickerSection = ({
 }: MatterPickerSectionProps) => {
   const t = useTranslations();
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const deferredSearch = useDeferredValue(search);
   const [selectedMatterId, setSelectedMatterId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -407,6 +408,7 @@ const MatterPickerSection = ({
         <p className="text-xs">{t("chat.createDocument.pickMatterPrompt")}</p>
 
         <SearchField
+          ref={searchFieldRef}
           clearLabel={t("common.clearSearch")}
           dir={contentDir(search)}
           disabled={isSubmitting || isDownloading}
@@ -445,9 +447,12 @@ const MatterPickerSection = ({
               return panic("Unhandled matter query state");
           }
           if (filtered.length === 0) {
-            // A failed refetch has said so above; an empty cache is not an
-            // empty answer.
-            if (view.refetchError !== undefined) {
+            // A failed refetch has said so above; an empty cache with no
+            // search is not an empty answer. A search still names its miss.
+            if (
+              view.refetchError !== undefined &&
+              toSearchQuery(deferredSearch) === ""
+            ) {
               return null;
             }
             return (
@@ -460,6 +465,7 @@ const MatterPickerSection = ({
                     // The search `filtered` answers.
                     query: toSearchQuery(deferredSearch),
                     onClear: () => setSearch(""),
+                    field: searchFieldRef,
                   }}
                 />
               </div>

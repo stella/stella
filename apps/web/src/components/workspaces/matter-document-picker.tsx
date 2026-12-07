@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -55,6 +55,7 @@ export const MatterDocumentPicker = ({
 }: MatterDocumentPickerProps) => {
   const t = useTranslations();
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const [initialPickedEntityIds] = useState(() => [...pickedEntityIds]);
   const filesQuery = useQuery(workspaceFilesOptions(workspaceId));
   const filesView = queryView(filesQuery);
@@ -123,6 +124,7 @@ export const MatterDocumentPicker = ({
         {heading}
       </span>
       <SearchField
+        ref={searchFieldRef}
         aria-label={t("common.search")}
         placeholder={t("common.search")}
         clearLabel={t("common.cancel")}
@@ -158,7 +160,11 @@ export const MatterDocumentPicker = ({
                 filters={null}
                 layout="inline"
                 noRecords={t("workspaces.noDocxOrPdfFiles")}
-                search={{ query, onClear: () => setSearch("") }}
+                search={{
+                  query,
+                  onClear: () => setSearch(""),
+                  field: searchFieldRef,
+                }}
               />
             )}
           </div>

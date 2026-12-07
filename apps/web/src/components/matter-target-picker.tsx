@@ -443,6 +443,7 @@ export const MatterTargetPicker = ({
 }: MatterTargetPickerProps) => {
   const t = useTranslations();
   const [search, setSearch] = useState("");
+  const searchFieldRef = useRef<HTMLInputElement>(null);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const dataQuery = useQuery(workspacesOptions(activeOrganizationId));
   const dataView = queryView(dataQuery);
@@ -472,6 +473,7 @@ export const MatterTargetPicker = ({
       <div className="space-y-2">
         <Label>{t("workspaces.copyToMatter.targetMatter")}</Label>
         <Input
+          ref={searchFieldRef}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t("inspector.matterPicker.searchPlaceholder")}
           type="search"
@@ -498,6 +500,7 @@ export const MatterTargetPicker = ({
                       search={{
                         query: toSearchQuery(search),
                         onClear: () => setSearch(""),
+                        field: searchFieldRef,
                       }}
                     />
                   </div>
