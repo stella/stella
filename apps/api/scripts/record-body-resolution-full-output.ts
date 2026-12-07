@@ -11,7 +11,12 @@
  *
  * It records exactly the frames the snapshot already holds, in their order,
  * and the same hydration counters; adding or dropping a recorded cell is a
- * change to the oracle, not a re-record.
+ * change to the oracle, not a re-record. Only `preserve` frames take the
+ * current output: a `supplemented` frame is the output before an intended
+ * change, which the oracle compares the current output against, so it keeps
+ * its recorded value. Within a preserve frame, every field and web view the
+ * oracle reads as equal keeps its recorded bytes, so the diff shows only what
+ * the oracle compares.
  */
 import { panic } from "better-result";
 import { rm } from "node:fs/promises";
@@ -27,7 +32,11 @@ import {
   readFullOutputReference,
 } from "@/api/tests/helpers/body-resolution-full-reference";
 import { runBodyOracleWorker } from "@/api/tests/helpers/body-resolution-oracle-run";
-import { BODY_ORACLE_SHARD_COUNT } from "@/api/tests/helpers/body-resolution-oracle-snapshot";
+import {
+  BODY_ORACLE_SHARD_COUNT,
+  canonicalOracleJson,
+  oracleComparableSurface,
+} from "@/api/tests/helpers/body-resolution-oracle-snapshot";
 import type { BodyResolutionOracleRow } from "@/api/tests/helpers/body-resolution-oracle-worker";
 
 const PIN_FILE = path.resolve(
@@ -48,6 +57,46 @@ const replaceOnce = (text: string, from: string, to: string, file: string) => {
   return text.replace(from, () => to);
 };
 
+const comparable = (value: unknown) =>
+  canonicalOracleJson(oracleComparableSurface(value));
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** `current`, keeping the recorded value of each field and web view that the
+ *  oracle reads as equal (it ignores `class` attributes). */
+const keepRecordedWhereEqual = (
+  recorded: unknown,
+  current: unknown,
+): unknown => {
+  if (comparable(recorded) === comparable(current)) {
+    return recorded;
+  }
+  if (!isRecord(recorded) || !isRecord(current)) {
+    return current;
+  }
+  return Object.fromEntries(
+    Object.entries(current).map(([key, item]) => {
+      const before = recorded[key];
+      if (
+        key === "web" &&
+        Array.isArray(item) &&
+        Array.isArray(before) &&
+        item.length === before.length
+      ) {
+        return [
+          key,
+          item.map((view: unknown, index) =>
+            comparable({ web: [before[index]] }) === comparable({ web: [view] })
+              ? before[index]
+              : view,
+          ),
+        ];
+      }
+      return [key, comparable(before) === comparable(item) ? before : item];
+    }),
+  );
+};
+
 const reference = await readFullOutputReference();
 const rows = new Map<number, BodyResolutionOracleRow>();
 for (let shard = 0; shard < BODY_ORACLE_SHARD_COUNT; shard += 1) {
@@ -64,6 +113,11 @@ const rowOf = (cell: number) =>
 const frames = reference.entries.map(
   ({ cell, phase, scope }): FullOutputReferenceFrame => {
     const row = rowOf(cell);
+    const identity = row.inputReceipt.id.toString();
+    const recorded = reference.require(cell, phase, identity).value;
+    if (scope === "supplemented") {
+      return { cell, phase, scope, identity, value: recorded };
+    }
     const current = row.result[phase];
     if (!("fullOutput" in current) || current.fullOutput === null) {
       return panic(`Cell ${cell} ${phase} produced no full output`);
@@ -72,8 +126,8 @@ const frames = reference.entries.map(
       cell,
       phase,
       scope,
-      identity: row.inputReceipt.id.toString(),
-      value: current.fullOutput,
+      identity,
+      value: keepRecordedWhereEqual(recorded, current.fullOutput),
     };
   },
 );

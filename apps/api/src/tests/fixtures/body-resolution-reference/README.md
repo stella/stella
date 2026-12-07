@@ -105,7 +105,9 @@ To re-record the full outputs, run from `apps/api`:
     bun scripts/record-body-resolution-full-output.ts
 
 It replays all four slices through the current reader, records exactly the
-frames and hydration counters the file already holds, rewrites
+frames and hydration counters the file already holds (supplemented frames keep
+their recorded pre-change output, and preserve-frame fields and views the
+oracle reads as equal keep their recorded bytes), rewrites
 `full-output-snapshot.json`, and moves the digest above and in
 `body-resolution-full-reference.ts` together. Run it only with a deliberate
 change to what the reader renders, and state that change and its reason in the
