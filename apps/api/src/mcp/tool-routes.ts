@@ -603,7 +603,7 @@ export const TOOL_ROUTES = {
     {
       intent: { verb: "reformat", entity: "house style", selector: "save" },
       request:
-        "Put this stored contract into our house style and save it beside the original.",
+        "In one call, put this stored contract into our house style and save it beside the original.",
       loser: "reformat_into_template_download",
     },
   ],
@@ -681,7 +681,8 @@ export const TOOL_ROUTES = {
   save_filled_template: [
     {
       intent: { verb: "save", entity: "filled template", selector: "values" },
-      request: "Fill the NDA for these parties and save it into the matter.",
+      request:
+        "In one call, fill the NDA for these parties and save the DOCX into the matter.",
       loser: "fill_template",
     },
   ],
