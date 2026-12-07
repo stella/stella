@@ -85,7 +85,8 @@ export const sendPublisherPart = async <T>(
   if (source === undefined) {
     return Result.err(
       new AdapterFetchError({
-        message: "Publisher part read requires a bound source",
+        message:
+          "Publisher part read requires a bound source: run it inside withPublisherPartSource, or as a bun test from apps/api",
         adapterKey,
         cursor: null,
       }),

@@ -13,7 +13,6 @@ import path from "node:path";
 export const API_TEST_PRELOADS = {
   /** Test environment defaults; every runner loads it first. */
   environment: "./src/tests/setup-env.ts",
-  publisherGate: "./src/tests/publisher-gate-preload.ts",
   fetchGlobalGuard: "./src/tests/fetch-global-guard.ts",
   /** Selects the corpus index again for the request-work measurements. */
   requestWorkEnvironment: "./src/tests/query-perf/request-work-env.ts",

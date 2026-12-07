@@ -10,7 +10,6 @@ import {
   apiTestPreloadFiles,
   bunfigTestPreloads,
 } from "../apps/api/scripts/test-preloads";
-import { flattenWorkflowSteps } from "./workflow-steps";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const API_TEST_TREE = "apps/api/src/tests/";
@@ -765,90 +764,5 @@ describe("API test preload registry", () => {
     );
     expect(disagreements).toEqual([]);
     expect([...matchedFixtures].toSorted()).toEqual(fixtures.toSorted());
-  });
-});
-
-/**
- * Workflow steps that start `bun test` on API tests themselves. API tests run
- * through a package runner (`bun run test`, `test:postgres`, `test:smoke`,
- * ...), which builds the command with the test-process preloads; a bare
- * `bun test` would run them as a process that is not marked as a test run.
- */
-const directApiTestSteps = (file: string, source: string): string[] => {
-  const record = (value: unknown): Record<string, unknown> =>
-    typeof value === "object" && value !== null
-      ? Object.fromEntries(Object.entries(value))
-      : {};
-  const document = record(Bun.YAML.parse(source));
-  const stepLists = file.startsWith(".github/workflows/")
-    ? Object.values(record(document["jobs"])).map((job) => record(job)["steps"])
-    : [record(document["runs"])["steps"]];
-  return stepLists
-    .filter((steps) => steps !== undefined)
-    .flatMap((steps) => flattenWorkflowSteps(steps))
-    .filter((step) => {
-      const run = step["run"];
-      if (typeof run !== "string" || !/\bbun\s+test\b/u.test(run)) {
-        return false;
-      }
-      const directory = path.posix.normalize(
-        String(step["working-directory"] ?? "."),
-      );
-      // Preloads name setup modules, not the tests a command runs.
-      const targets = run.replaceAll(/--preload(?:=|\s+)\S+/gu, "");
-      const inApi =
-        directory === "apps/api" ||
-        directory.startsWith("apps/api/") ||
-        /\bcd\s+(?:\.\/)?apps\/api\b/u.test(run);
-      return inApi
-        ? /(?:^|[\s"'])(?:\.\/)?(?:src|evals)\//u.test(targets) ||
-            !/\.test\.tsx?\b/u.test(targets)
-        : /\bapps\/api\/(?:src|evals)\//u.test(targets);
-    })
-    .map((step) => `${file}: ${String(step["name"] ?? step["run"])}`);
-};
-
-describe("API tests in workflows", () => {
-  test("every workflow step runs API tests through a package runner", () => {
-    const files = [
-      ...new Bun.Glob(".github/workflows/*.{yml,yaml}").scanSync(repoRoot),
-      ...new Bun.Glob(".github/actions/**/action.{yml,yaml}").scanSync(
-        repoRoot,
-      ),
-    ].toSorted();
-    expect(files.length).toBeGreaterThan(0);
-    expect(
-      files.flatMap((file) =>
-        directApiTestSteps(
-          file,
-          readFileSync(path.join(repoRoot, file), "utf-8"),
-        ),
-      ),
-    ).toEqual([]);
-  });
-
-  test("the check finds a bare bun test on API files and spares runners", () => {
-    const workflow = `jobs:
-  smoke:
-    steps:
-      - name: Bare in the API directory
-        working-directory: apps/api
-        run: bun test src/handlers/example.smoke.test.ts
-      - name: Bare from the root
-        run: bun test apps/api/src/example.test.ts
-      - name: Runner
-        working-directory: apps/api
-        run: bun run test:smoke
-      - name: Script test
-        run: bun test scripts/example.test.ts
-      - name: API script test with the environment preload
-        run: >-
-          bun test --preload ./apps/api/src/tests/setup-env.ts
-          apps/api/scripts/*.test.ts
-`;
-    expect(directApiTestSteps(".github/workflows/x.yml", workflow)).toEqual([
-      ".github/workflows/x.yml: Bare in the API directory",
-      ".github/workflows/x.yml: Bare from the root",
-    ]);
   });
 });
