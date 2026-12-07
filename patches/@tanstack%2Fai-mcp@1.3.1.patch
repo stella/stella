@@ -7,7 +7,7 @@ Regression: apps/api/src/lib/mcp-upstream/tanstack-ai-mcp-timeout.test.ts.
 diff --git a/dist/esm/client.js b/dist/esm/client.js
 --- a/dist/esm/client.js
 +++ b/dist/esm/client.js
-@@ -118,7 +118,8 @@ var MCPClientImpl = class {
+@@ -115,7 +115,8 @@
  		if (this.#closed) throw new MCPConnectionError("MCP client is closed");
  		const isDefs = Array.isArray(defsOrOptions);
  		const options = isDefs ? maybeOptions : defsOrOptions ?? {};
@@ -20,7 +20,7 @@ diff --git a/dist/esm/client.js b/dist/esm/client.js
 diff --git a/dist/esm/tools.js b/dist/esm/tools.js
 --- a/dist/esm/tools.js
 +++ b/dist/esm/tools.js
-@@ -122,7 +122,7 @@ async function callMcpTool(client, mcpName, args, taskRequired, signal, inputRes
+@@ -121,7 +121,7 @@
  		arguments: args,
  		task: {},
  		...requestMetaParams(meta)
@@ -29,7 +29,7 @@ diff --git a/dist/esm/tools.js b/dist/esm/tools.js
  	const options = {
  		...sdkRequestOptions(requestOptions, signal),
  		allowInputRequired: true,
-@@ -205,34 +205,34 @@ var passThroughResult = { "~standard": {
+@@ -204,34 +204,34 @@
  	}
  } };
  var defaultPollMs = 1e3;
@@ -71,7 +71,7 @@ diff --git a/dist/esm/tools.js b/dist/esm/tools.js
  		case "failed":
  		case "cancelled": throw terminalTaskError(current);
  		default: {
-@@ -241,21 +241,21 @@ async function pollTask(client, mcpName, task, signal) {
+@@ -240,21 +240,21 @@
  		}
  	}
  }
@@ -99,7 +99,7 @@ diff --git a/dist/esm/tools.js b/dist/esm/tools.js
  }
  /**
  * The SDK options for one request: the client `requestOptions` plus the
-@@ -309,8 +309,8 @@ async function sdkRequest(client, method, params, signal, requestOptions) {
+@@ -308,8 +308,8 @@
  		throw error;
  	}
  }
@@ -113,7 +113,7 @@ diff --git a/dist/esm/tools.js b/dist/esm/tools.js
 diff --git a/dist/esm/types.d.ts b/dist/esm/types.d.ts
 --- a/dist/esm/types.d.ts
 +++ b/dist/esm/types.d.ts
-@@ -250,6 +250,8 @@ export interface MCPClientOptions {
+@@ -250,6 +250,8 @@
      experimental_events?: MCPEventsOptions;
  }
  export interface ToolsOptions {
@@ -125,7 +125,7 @@ diff --git a/dist/esm/types.d.ts b/dist/esm/types.d.ts
 diff --git a/src/client.ts b/src/client.ts
 --- a/src/client.ts
 +++ b/src/client.ts
-@@ -449,7 +449,8 @@ class MCPClientImpl<TServer extends ServerDescriptor> implements Omit<
+@@ -444,7 +444,8 @@
        : // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
          ((defsOrOptions as ToolsOptions) ?? {}) // SDK interop: defsOrOptions may be undefined at runtime even though TS types it as ToolsOptions here
  
@@ -138,7 +138,7 @@ diff --git a/src/client.ts b/src/client.ts
 diff --git a/src/tools.ts b/src/tools.ts
 --- a/src/tools.ts
 +++ b/src/tools.ts
-@@ -173,7 +173,7 @@ export async function callMcpTool(
+@@ -172,7 +172,7 @@
        signal,
        requestOptions,
      )
@@ -147,7 +147,7 @@ diff --git a/src/tools.ts b/src/tools.ts
    }
  
    const options = {
-@@ -309,12 +309,13 @@ async function finishToolCall(
+@@ -308,12 +308,13 @@
    mcpName: string,
    raw: unknown,
    signal?: AbortSignal,
@@ -162,7 +162,7 @@ diff --git a/src/tools.ts b/src/tools.ts
    }
    if (isCallToolResult(raw)) return raw
    throw missingTaskResult(mcpName)
-@@ -325,6 +326,7 @@ async function pollTask(
+@@ -324,6 +325,7 @@
    mcpName: string,
    task: TaskState,
    signal?: AbortSignal,
@@ -170,7 +170,7 @@ diff --git a/src/tools.ts b/src/tools.ts
  ) {
    let current = task
    try {
-@@ -336,19 +338,19 @@ async function pollTask(
+@@ -335,19 +337,19 @@
          // A spec 2025 task sends its input request on tasks/result, as a
          // request to the client. This client does not answer those requests,
          // so stop here. Polling again would never end.
@@ -193,7 +193,7 @@ diff --git a/src/tools.ts b/src/tools.ts
        throw abortReason(signal)
      }
      throw error
-@@ -356,7 +358,7 @@ async function pollTask(
+@@ -355,7 +357,7 @@
  
    switch (current.status) {
      case 'completed':
@@ -202,24 +202,26 @@ diff --git a/src/tools.ts b/src/tools.ts
      case 'failed':
      case 'cancelled':
        throw terminalTaskError(current)
-@@ -372,8 +374,9 @@ async function taskResult(
+@@ -371,8 +373,9 @@
    mcpName: string,
    taskId: string,
    signal?: AbortSignal,
-+  requestOptions?: MCPClientOptions['requestOptions'],
- ) {
+-) {
 -  const result = await taskRequest(client, 'tasks/result', { taskId }, signal)
++  requestOptions?: MCPClientOptions['requestOptions'],
++) {
 +  const result = await taskRequest(client, 'tasks/result', { taskId }, signal, requestOptions)
    throwIfInputRequired(result)
    if (!isCallToolResult(result)) throw missingTaskResult(mcpName)
    return result
-@@ -384,24 +387,24 @@ async function readPolledTask(
+@@ -383,24 +386,24 @@
    taskId: string,
    mcpName: string,
    signal?: AbortSignal,
-+  requestOptions?: MCPClientOptions['requestOptions'],
- ) {
+-) {
 -  const body = await taskRequest(client, 'tasks/get', { taskId }, signal)
++  requestOptions?: MCPClientOptions['requestOptions'],
++) {
 +  const body = await taskRequest(client, 'tasks/get', { taskId }, signal, requestOptions)
    throwIfInputRequired(body)
    const task = readTaskState(body)
@@ -236,14 +238,15 @@ diff --git a/src/tools.ts b/src/tools.ts
    method: string,
    params: Record<string, unknown>,
    signal?: AbortSignal,
-+  requestOptions?: MCPClientOptions['requestOptions'],
- ) {
+-) {
 -  return sdkRequest(client, method, params, signal)
++  requestOptions?: MCPClientOptions['requestOptions'],
++) {
 +  return sdkRequest(client, method, params, signal, requestOptions)
  }
  
  /**
-@@ -474,8 +477,8 @@ async function sdkRequest(
+@@ -473,8 +476,8 @@
    }
  }
  
@@ -257,7 +260,7 @@ diff --git a/src/tools.ts b/src/tools.ts
 diff --git a/src/types.ts b/src/types.ts
 --- a/src/types.ts
 +++ b/src/types.ts
-@@ -260,6 +260,8 @@ export interface MCPClientOptions {
+@@ -253,6 +253,8 @@
  }
  
  export interface ToolsOptions {

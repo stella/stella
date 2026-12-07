@@ -24,7 +24,7 @@ and packages/chat connect-failure.test.ts (a stop during that drain).
 diff --git a/dist/esm/chat-client.d.ts b/dist/esm/chat-client.d.ts
 --- a/dist/esm/chat-client.d.ts
 +++ b/dist/esm/chat-client.d.ts
-@@ -566,6 +566,8 @@ export declare class ChatClient<TTools extends ReadonlyArray<AnyClientTool> = an
+@@ -510,6 +510,8 @@
      /** Run a client tool, then add its result and continue the loop. */
      private runClientTool;
      private addToolResultForClientTool;
@@ -36,7 +36,7 @@ diff --git a/dist/esm/chat-client.d.ts b/dist/esm/chat-client.d.ts
 diff --git a/dist/esm/chat-client.js b/dist/esm/chat-client.js
 --- a/dist/esm/chat-client.js
 +++ b/dist/esm/chat-client.js
-@@ -1560,7 +1560,11 @@ var ChatClient = class {
+@@ -1265,7 +1265,11 @@
  			} catch (error) {
  				const isAbort = error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
  				if (!attached && !isAbort) refused = true;
@@ -48,8 +48,8 @@ diff --git a/dist/esm/chat-client.js b/dist/esm/chat-client.js
 +				}
  			} finally {
  				clearTimeout(connectTimer);
- 				if (this.tailing && !this.disposed) {
-@@ -2331,6 +2335,18 @@ var ChatClient = class {
+ 				if (!attached && refused && this.tailing && !this.disposed) {
+@@ -1887,6 +1891,18 @@
  		}
  		await this.checkForContinuation();
  	}
@@ -71,7 +71,7 @@ diff --git a/dist/esm/chat-client.js b/dist/esm/chat-client.js
 diff --git a/dist/esm/connection-adapters.js b/dist/esm/connection-adapters.js
 --- a/dist/esm/connection-adapters.js
 +++ b/dist/esm/connection-adapters.js
-@@ -614,6 +614,10 @@ function normalizeConnectionAdapter(connection) {
+@@ -600,6 +600,10 @@
  					model: "connect-wrapper"
  				}), runContext.runId);
  			} catch (err) {

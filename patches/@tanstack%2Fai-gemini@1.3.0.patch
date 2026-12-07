@@ -2,8 +2,7 @@
    content_filter instead of ending with no terminal event.
    Upstream PR to be opened; remove when released. A stream with no finish
    reason ends upstream in a RUN_ERROR (code truncated-stream) since 1.2.3.
-3. The terminal event (RUN_FINISHED, or the RUN_ERROR of max_tokens and the
-   other abnormal finishes) carries the candidate's finishReason as
+3. The terminal event carries the candidate's finishReason as
    metadata.providerStopReason, so the service decides every finish reason from
    the SDK's union (apps/api/src/lib/chat/provider-stop-reasons.ts) instead
    of reading an unhandled one as "stop". Remove when upstream exposes the
@@ -19,9 +18,10 @@
 
 
 diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
+index 117883a92c9ac18c0f811d5a7c1f55bf68e204ad..89dc4f0d8c206b3788e1c54ce09ed91398ee8579 100644
 --- a/dist/esm/adapters/text.js
 +++ b/dist/esm/adapters/text.js
-@@ -431,7 +431,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+@@ -430,7 +430,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  				error,
  				source: "gemini.structuredOutput"
  			});
@@ -30,7 +30,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  		}
  	}
  	/**
-@@ -658,6 +658,20 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+@@ -657,6 +657,20 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  					parentRunId: options.parentRunId
  				};
  			}
@@ -51,15 +51,15 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  			if (chunk.candidates?.[0]?.groundingMetadata) groundingMetadata = chunk.candidates[0].groundingMetadata;
  			if (chunk.candidates?.[0]?.content?.parts) {
  				const parts = chunk.candidates[0].content.parts;
-@@ -790,6 +804,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+@@ -787,6 +801,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  						timestamp: Date.now(),
- 						message: errorMessage,
- 						code: errorCode,
+ 						message: "The response was cut off because the maximum token limit was reached.",
+ 						code: "max_tokens",
 +						metadata: { providerStopReason: finishReason },
  						error: {
- 							message: errorMessage,
- 							code: errorCode
-@@ -802,7 +817,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+ 							message: "The response was cut off because the maximum token limit was reached.",
+ 							code: "max_tokens"
+@@ -799,7 +814,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  				seen.reported = true;
  				yield {
  					type: EventType.RUN_FINISHED,
@@ -69,6 +69,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  						...reportedModel && { model: reportedModel }
  					} },
 diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
+index 1bc57e521ce2071c45a1491818ffb93db1ed98ef..96374991fb99c8150d5cbdd4118218e6b4eee64e 100644
 --- a/dist/esm/model-meta.d.ts
 +++ b/dist/esm/model-meta.d.ts
 @@ -347,6 +347,15 @@ declare const GEMINI_3_5_FLASH_LITE: {
@@ -127,6 +128,7 @@ diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
  /**
   * Runtime map from chat model name to its supported input modalities, for the
 diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
+index 05e8a41b3a10c711f8be95d71a92e754a4ad22cc..e085073609c2d72e4c3c95317436eb031ea5027f 100644
 --- a/dist/esm/model-meta.js
 +++ b/dist/esm/model-meta.js
 @@ -811,8 +811,23 @@ var GEMINI_4_ARGON = {
