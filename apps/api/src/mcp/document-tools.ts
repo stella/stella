@@ -71,6 +71,7 @@ import {
   readOwnedFileDelivery,
 } from "@/api/lib/file-delivery/owned-source";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
+import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import {
   detectFileEncryption,
   ENCRYPTED_CONTENT_MESSAGE,
@@ -1480,7 +1481,7 @@ const readDeliveredFile = async ({
 }): Promise<
   | {
       status: "ok";
-      bytes: Uint8Array;
+      bytes: ScannedFile["bytes"];
       fileName: string;
       mimeType: string;
       encryption: NonNullable<ReturnType<typeof uploadFileEncryption>>;

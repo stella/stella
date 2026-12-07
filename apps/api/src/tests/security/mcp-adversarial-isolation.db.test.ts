@@ -1437,11 +1437,10 @@ describe("MCP adversarial runtime isolation", () => {
           versionId: expect.stringMatching(/./u),
           versionNumber: 2,
         });
-        expect(versions.map(({ id }) => id)).toContain(
-          isRecord(saved.structuredContent)
-            ? saved.structuredContent["versionId"]
-            : undefined,
-        );
+        const savedVersionId = isRecord(saved.structuredContent)
+          ? saved.structuredContent["versionId"]
+          : undefined;
+        expect(versions.some(({ id }) => id === savedVersionId)).toBe(true);
 
         expectDenied(
           await callTool(collabA, "save_document", {
