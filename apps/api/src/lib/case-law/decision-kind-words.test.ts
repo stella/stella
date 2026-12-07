@@ -23,8 +23,8 @@ const LANGUAGES = [
 
 describe("decision kind words and stored decision types", () => {
   test("every language with kind words is compared", () => {
-    expect(LANGUAGES.toSorted()).toEqual(
-      Object.keys(DECISION_KIND_WORDS).toSorted(),
+    expect(Object.keys(DECISION_KIND_WORDS).toSorted()).toEqual(
+      LANGUAGES.toSorted(),
     );
   });
 
