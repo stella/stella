@@ -226,14 +226,25 @@ describe("online migration entry contract", () => {
         path.join(db, name),
       );
     }
-    copyFileSync(
-      path.join(root, "scripts/generate-online-migration-entries.ts"),
-      path.join(directory, "scripts/generate-online-migration-entries.ts"),
-    );
-    writeFileSync(
-      path.join(directory, "scripts/online-migration-legacy-revisions.json"),
-      JSON.stringify({ ids: baseIds }),
-    );
+    for (const name of [
+      "generate-online-migration-entries.ts",
+      "online-migration-legacy-revisions.ts",
+    ]) {
+      copyFileSync(
+        path.join(root, "scripts", name),
+        path.join(directory, "scripts", name),
+      );
+    }
+    const writeLedger = (ledger: unknown) =>
+      writeFileSync(
+        path.join(directory, "scripts/online-migration-legacy-revisions.json"),
+        JSON.stringify(ledger),
+      );
+    writeLedger({
+      revisions: Object.fromEntries(
+        baseIds.map((id, index) => [id, (index + 1) * 10]),
+      ),
+    });
     symlinkSync(
       path.join(root, "node_modules"),
       path.join(directory, "node_modules"),
@@ -277,11 +288,18 @@ describe("online migration entry contract", () => {
         mkdirSync(folder, { recursive: true });
         writeFileSync(path.join(folder, "migration.sql"), "SELECT 1;\n");
       }
-      writeFileSync(
-        path.join(db, "online-migration-entries", `${id}.ts`),
+      writeSource(
+        id,
         `export default ${JSON.stringify(fixtureEntry(id, order), null, 2)};\n`,
       );
     };
+    const writeSource = (id: string, source: string) =>
+      writeFileSync(
+        path.join(db, "online-migration-entries", `${id}.ts`),
+        source,
+      );
+    const remove = (id: string) =>
+      rmSync(path.join(db, "online-migration-entries", `${id}.ts`));
     const add = (id: string, order: FixtureOrder) => {
       write(id, order);
       generate();
@@ -304,25 +322,34 @@ describe("online migration entry contract", () => {
       add(id, { revision: (index + 1) * 10 });
     }
     commit();
-    return { git, generate, generateResult, check, write, add, commit };
+    return {
+      git,
+      generate,
+      generateResult,
+      check,
+      write,
+      writeSource,
+      writeLedger,
+      remove,
+      add,
+      commit,
+    };
   };
 
   test("the generator admits only stamped new entries naming a real migration", () => {
     const directory = mkdtempSync(path.join(tmpdir(), "online-entry-order-"));
     try {
-      const { write, generateResult, add } = createFixtureRepository(directory);
-      const refused = (id: string, order: FixtureOrder, message: string) => {
-        write(id, order, { migration: false });
+      const { write, writeSource, generateResult, remove, add } =
+        createFixtureRepository(directory);
+      const expectRefused = (id: string, message: string) => {
         const result = generateResult();
         expect(result.status).toBe(1);
         expect(result.stderr).toContain(`${id}: ${message}`);
-        rmSync(
-          path.join(
-            directory,
-            "apps/api/src/db/online-migration-entries",
-            `${id}.ts`,
-          ),
-        );
+      };
+      const refused = (id: string, order: FixtureOrder, message: string) => {
+        write(id, order, { migration: false });
+        expectRefused(id, message);
+        remove(id);
       };
       refused("n", { revision: 1000 }, "new entries take no revision");
       refused(
@@ -330,13 +357,63 @@ describe("online migration entry contract", () => {
         stamped("20261207000000"),
         "introducedBy names 20261207000000_fixture, which is not a migration",
       );
+      // The check reads the evaluated entry, whatever spells the field.
+      writeSource(
+        "n",
+        [
+          'const folder = "20261207000002_fixture";',
+          'const base = { lifecycle: "pending", type: "indexes", values: [] };',
+          'export default { ...base, id: "n", introducedBy: folder };',
+          "",
+        ].join("\n"),
+      );
+      expectRefused(
+        "n",
+        "introducedBy names 20261207000002_fixture, which is not a migration",
+      );
+      writeSource(
+        "n",
+        'export default { id: "n", lifecycle: "pending", type: "indexes", values: [] };\n',
+      );
+      expectRefused("n", "set introducedBy to the migration folder");
+      writeSource(
+        "n",
+        'export default { id: "other", introducedBy: "20261207000000_fixture", lifecycle: "pending", type: "indexes", values: [] };\n',
+      );
+      expectRefused("n", "the entry's id must equal its file name");
+      remove("n");
       add("n", stamped("20261207000000"));
-      // A legacy entry cannot trade its frozen revision for a stamp.
+      // A legacy entry keeps its revision and cannot trade it for a stamp.
       refused(
         "d",
         stamped("20261207000001"),
-        "a legacy entry keeps its frozen integer revision",
+        "a legacy entry keeps its frozen revision 10 and sets no introducedBy",
       );
+      refused(
+        "d",
+        { revision: 11 },
+        "a legacy entry keeps its frozen revision 10 and sets no introducedBy",
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("the generator refuses a malformed legacy ledger", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "online-entry-ledger-"));
+    try {
+      const { writeLedger, generateResult } =
+        createFixtureRepository(directory);
+      for (const [ledger, message] of [
+        [{ ids: baseIds }, 'must hold a "revisions" object'],
+        [{ revisions: { d: "10" } }, "d must map to a positive integer"],
+        [{ revisions: { d: 0 } }, "d must map to a positive integer"],
+      ] as const) {
+        writeLedger(ledger);
+        const result = generateResult();
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(message);
+      }
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -43,9 +43,9 @@ export type OnlineLifecycle =
  * hand-picked integer keep it (`revision`, frozen in
  * `scripts/online-migration-legacy-revisions.json`); every later entry names
  * the drizzle migration that introduced it (`introducedBy`, its folder name)
- * and runs after all of them, in migration order, ties broken by id. The
- * migration stamp is unique and moved by the restamp tool, so no two entries
- * can claim one position.
+ * and runs after all of them, in migration folder order, ties broken by id.
+ * The restamp tool stamps a new migration after main's and moves this
+ * reference with it, so no number is picked by hand.
  */
 export type OnlineEntryOrder =
   | { revision: number; introducedBy?: never }

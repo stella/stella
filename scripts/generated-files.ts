@@ -1638,6 +1638,7 @@ const GENERATOR_DECLARATIONS = [
     inputs: [
       "scripts/generate-online-migration-entries.ts",
       "scripts/online-migration-legacy-revisions.json",
+      "scripts/online-migration-legacy-revisions.ts",
       "apps/api/src/db/online-migration-entries/*.ts",
       "apps/api/drizzle/*/migration.sql",
     ],

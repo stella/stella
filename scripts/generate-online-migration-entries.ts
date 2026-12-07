@@ -1,5 +1,10 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import {
+  LEGACY_REVISIONS_LEDGER,
+  parseLegacyRevisions,
+} from "./online-migration-legacy-revisions";
 
 const directory = fileURLToPath(
   new URL("../apps/api/src/db/online-migration-entries/", import.meta.url),
@@ -11,69 +16,78 @@ const output = fileURLToPath(
     import.meta.url,
   ),
 );
-const legacyLedger: unknown = JSON.parse(
+const legacyRevisions = parseLegacyRevisions(
   readFileSync(
-    fileURLToPath(
-      new URL("online-migration-legacy-revisions.json", import.meta.url),
-    ),
+    fileURLToPath(new URL(`../${LEGACY_REVISIONS_LEDGER}`, import.meta.url)),
     "utf-8",
   ),
-);
-const legacyIds = new Set(
-  typeof legacyLedger === "object" &&
-    legacyLedger !== null &&
-    "ids" in legacyLedger &&
-    Array.isArray(legacyLedger.ids)
-    ? legacyLedger.ids.filter((id): id is string => typeof id === "string")
-    : [],
+  LEGACY_REVISIONS_LEDGER,
 );
 
-// Top-level entry fields sit at two-space indent; nested values declare their
-// own `introducedBy` deeper, so these patterns read only the entry's own.
-const ENTRY_ID = /^ {2}"?id"?: "([^"]+)",?$/mu;
-const ENTRY_REVISION = /^ {2}"?revision"?:/mu;
-const ENTRY_INTRODUCED_BY =
-  /^ {2}"?introducedBy"?: "([0-9]{14}_[a-z0-9_-]+)",?$/mu;
+/** A drizzle migration folder name: its 14-digit stamp, then its name. */
+const MIGRATION_FOLDER = /^[0-9]{14}_[a-z0-9_-]+$/u;
 
 const stems = readdirSync(directory)
   .filter((name) => name.endsWith(".ts"))
   .toSorted()
   .map((name) => name.slice(0, -3));
 
-const problems: string[] = [];
-const ids = new Set<string>();
-for (const stem of stems) {
-  const source = readFileSync(`${directory}${stem}.ts`, "utf-8");
-  const id = ENTRY_ID.exec(source)?.at(1);
-  if (id !== stem) {
-    problems.push(`${stem}: the entry's id must equal its file name`);
-  } else if (ids.has(id)) {
-    problems.push(`${stem}: duplicate entry id`);
+const fieldOf = (value: unknown, field: string): unknown => {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
   }
-  ids.add(stem);
-  const introducedBy = ENTRY_INTRODUCED_BY.exec(source)?.at(1);
-  if (legacyIds.has(stem)) {
-    if (!ENTRY_REVISION.test(source) || introducedBy !== undefined) {
+  const read: unknown = Reflect.get(value, field);
+  return read;
+};
+
+// Checks the evaluated entries, not their source text, so no spelling of a
+// field (a constant, a spread, a wrapped line) passes unchecked.
+const problemsOf = async (stem: string): Promise<string[]> => {
+  const loaded: unknown = await import(
+    pathToFileURL(`${directory}${stem}.ts`).href
+  );
+  const entry = fieldOf(loaded, "default");
+  const revision = fieldOf(entry, "revision");
+  const introducedBy = fieldOf(entry, "introducedBy");
+  const problems: string[] = [];
+  if (fieldOf(entry, "id") !== stem) {
+    problems.push("the entry's id must equal its file name");
+  }
+  const frozen = legacyRevisions.get(stem);
+  if (frozen !== undefined) {
+    if (revision !== frozen || introducedBy !== undefined) {
       problems.push(
-        `${stem}: a legacy entry keeps its frozen integer revision`,
+        `a legacy entry keeps its frozen revision ${frozen} and sets no introducedBy`,
       );
     }
-    continue;
+    return problems;
   }
-  if (ENTRY_REVISION.test(source)) {
+  if (revision !== undefined) {
     problems.push(
-      `${stem}: new entries take no revision; set introducedBy to the migration folder that introduces the entry`,
+      "new entries take no revision; set introducedBy to the migration folder that introduces the entry",
     );
-  } else if (introducedBy === undefined) {
+  } else if (
+    typeof introducedBy !== "string" ||
+    !MIGRATION_FOLDER.test(introducedBy)
+  ) {
     problems.push(
-      `${stem}: set introducedBy to the migration folder that introduces the entry`,
+      "set introducedBy to the migration folder that introduces the entry",
     );
   } else if (!existsSync(`${drizzle}${introducedBy}/migration.sql`)) {
     problems.push(
-      `${stem}: introducedBy names ${introducedBy}, which is not a migration in apps/api/drizzle; re-stamp with --update-references`,
+      `introducedBy names ${introducedBy}, which is not a migration in apps/api/drizzle; re-stamp with --update-references`,
     );
   }
-}
+  return problems;
+};
+
+const problems = (
+  await Promise.all(
+    stems.map(async (stem) =>
+      (await problemsOf(stem)).map((problem) => `${stem}: ${problem}`),
+    ),
+  )
+).flat();
 if (problems.length > 0) {
   process.stderr.write(
     `Online migration entries are invalid:\n${problems.map((problem) => `- ${problem}`).join("\n")}\n`,

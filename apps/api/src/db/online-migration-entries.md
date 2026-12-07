@@ -11,24 +11,29 @@ Each entry has a stable descriptive id (its file name), a lifecycle, a phase
 `constraints`), that phase's values, and its place in the phase. A new entry
 sets `introducedBy` to the folder name of the drizzle migration it belongs to,
 for example `introducedBy: "20261207220247_case_law_held_attachment_declaring_index"`.
-Entries run in migration order, two entries of one migration by id; array
-order inside an entry preserves its owner's order. The stamp is unique and the
-restamp tool moves it with `--update-references`, so no number is picked by
-hand and parallel branches cannot claim the same place.
+When the change adds no migration, name the newest one in `apps/api/drizzle`.
+Entries run in migration folder order, two entries of one migration by id;
+array order inside an entry preserves its owner's order. The restamp tool
+gives a new migration a stamp after main's and moves `introducedBy` with it
+(`--update-references`), so no number is picked by hand and parallel branches
+cannot claim the same place.
 
 Entries that shipped before this rule keep their hand-picked integer
-`revision`, listed in `scripts/online-migration-legacy-revisions.json`. They
-run first, in revision order; the list is frozen and gains no ids. The
-generator refuses a `revision` on any other entry, an `introducedBy` that
-names no migration in `apps/api/drizzle`, a legacy entry without its revision,
-and an id that differs from its file name. Repair checkpoint names keep their
-meaning independently of this order.
+`revision`, recorded with its value in
+`scripts/online-migration-legacy-revisions.json`. They run first, in revision
+order. The ledger only shrinks: `scripts/check-online-migration-legacy-revisions.ts`
+refuses an id or value the base branch does not hold. The generator loads each
+entry and refuses a `revision` on an entry outside the ledger, a legacy entry
+whose revision differs from the ledger, an `introducedBy` that names no
+migration in `apps/api/drizzle`, and an id that differs from its file name.
+Repair checkpoint names keep their meaning independently of this order.
 
 The generator writes a deterministic sorted export index, and its checker
 requires an exact match. Independent additions at separate positions merge
 normally. If adjacent exports conflict, keep both entry modules and regenerate
 the index; never resolve generated exports by hand. Execution order always
-comes from revisions, independently of export order or filesystem enumeration.
+comes from legacy revisions and then `introducedBy`, independently of export
+order or filesystem enumeration.
 Entry modules must have no side effects; importing them only declares work,
 and the runner owns execution.
 
