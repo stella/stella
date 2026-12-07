@@ -19,13 +19,15 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
-import { executedRows } from "@/api/lib/db/executed-rows";
 import { escapeLike } from "@/api/lib/escape-like";
-import { isRecord } from "@/api/lib/type-guards";
 import {
   openGatedTestDatabase,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import {
+  disableSortedPlansOtherThanIndexes,
+  expectSourceLedCanaryPlan,
+} from "@/api/tests/helpers/document-canary-plan";
 
 import {
   buildEuCompletionPageQuery,
@@ -178,12 +180,8 @@ if (!databaseUrl || !enabled) {
       } as const;
       await db.transaction(async (tx) => {
         // Prove an index can supply the filter and order independently of table
-        // statistics. Incremental Sort has its own switch: with it on, an index
-        // that orders by a prefix of the key qualifies, and which index the
-        // planner then picks depends on costs.
-        await tx.execute(sql`SET LOCAL enable_seqscan = off`);
-        await tx.execute(sql`SET LOCAL enable_sort = off`);
-        await tx.execute(sql`SET LOCAL enable_incremental_sort = off`);
+        // statistics.
+        await disableSortedPlansOtherThanIndexes(tx);
         for (const skippedCanaries of [
           [],
           [{ id: lastId, reason: "removed" as const }],
@@ -196,25 +194,9 @@ if (!databaseUrl || !enabled) {
               skippedCanaries,
             },
           });
-          const lines = executedRows(
+          expectSourceLedCanaryPlan(
             await tx.execute(sql`EXPLAIN (COSTS OFF) ${query}`),
-          ).map((row) =>
-            isRecord(row) ? String(row["QUERY PLAN"]) : String(row),
           );
-          // The decisions come from one source's index, read newest first,
-          // so the order needs no sort of any kind.
-          const decisionsScan = lines.findIndex((line) =>
-            /Index (?:Only )?Scan Backward using \w+ on case_law_decisions\b/u.test(
-              line,
-            ),
-          );
-          expect(decisionsScan).toBeGreaterThanOrEqual(0);
-          expect(lines[decisionsScan + 1]).toMatch(
-            /^\s*Index Cond: \(source_id = /u,
-          );
-          const plan = lines.join("\n");
-          expect(plan).not.toContain("Seq Scan");
-          expect(plan).not.toContain("Sort");
         }
       });
     });
