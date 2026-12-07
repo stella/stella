@@ -36,6 +36,17 @@ describe("Redis connection policy", () => {
         .REDIS_TLS_REJECT_UNAUTHORIZED;
     expect(parse(undefined)).toBe(true);
     expect(parse("false")).toBe(false);
+    expect(parse("0")).toBe(false);
+    expect(parse("FALSE")).toBe(false);
+    expect(parse("1")).toBe(true);
+    // A typo fails at startup instead of silently choosing either mode.
+    for (const invalid of ["", "garbage"]) {
+      expect(
+        v.safeParse(redisSettingsSchema, {
+          REDIS_TLS_REJECT_UNAUTHORIZED: invalid,
+        }).success,
+      ).toBe(false);
+    }
     for (const settingsInput of [
       {},
       v.parse(redisSettingsSchema, {}),
