@@ -1,5 +1,14 @@
 # @stll/chat
 
+## 0.6.32
+
+### Patch Changes
+
+- [#10191](https://github.com/stella/stella/pull/10191) [`1287a17`](https://github.com/stella/stella/commit/1287a17812c38cb920779c8e0b03eb0ef53437f5) Thanks [@dependabot](https://github.com/apps/dependabot)! - Install tldts 7.6.3, temporal-polyfill 1.0.9 and lucide-react 1.84.0.
+- Updated dependencies [[`fc9ffa9`](https://github.com/stella/stella/commit/fc9ffa90fe0a8ae70af9f1bc8dc8edbed80431b6), [`654ef33`](https://github.com/stella/stella/commit/654ef33a87d33db3ffe46d63ea0b1efa1df85ceb), [`49f0288`](https://github.com/stella/stella/commit/49f0288f9227748def5de136d3ce9b9caaff0569), [`bdb54e1`](https://github.com/stella/stella/commit/bdb54e18055919a1bd34d53f1b158bf68f601c8f), [`b4c47ae`](https://github.com/stella/stella/commit/b4c47ae4779457dd42d2226c3f74fc4b1106ec69), [`1287a17`](https://github.com/stella/stella/commit/1287a17812c38cb920779c8e0b03eb0ef53437f5)]:
+  - @stll/ui@0.106.0
+  - @stll/ai-catalog@0.20.0
+
 ## 0.6.31
 
 ### Patch Changes

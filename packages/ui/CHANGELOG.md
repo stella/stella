@@ -1,5 +1,21 @@
 # @stll/ui
 
+## 0.106.0
+
+### Minor Changes
+
+- [#10269](https://github.com/stella/stella/pull/10269) [`fc9ffa9`](https://github.com/stella/stella/commit/fc9ffa90fe0a8ae70af9f1bc8dc8edbed80431b6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The sign-in tint `--auth-gradient-end` follows the local time of day when the root carries `data-sky` (`dawn`, `golden` or `dusk`); without it the daytime tint shows. The new `@stll/ui/auth-sky.logic` entry exports the phases, the local hour each starts at and `authSkyPhaseAt(hour)`.
+
+- [#10270](https://github.com/stella/stella/pull/10270) [`654ef33`](https://github.com/stella/stella/commit/654ef33a87d33db3ffe46d63ea0b1efa1df85ceb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SplitButton` takes `menuDisabledReason`: a disabled menu trigger stays focusable and shows why it cannot open, the same way a disabled primary action shows its `disabledReason`.
+
+- [#10290](https://github.com/stella/stella/pull/10290) [`b4c47ae`](https://github.com/stella/stella/commit/b4c47ae4779457dd42d2226c3f74fc4b1106ec69) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Primitives take their accessible names from the consumer instead of fixed English text. `ComboboxInput` requires `triggerLabel` while its trigger shows and `clearLabel` with `showClear`; `ComboboxChip` requires `removeLabel`; `SheetPopup` requires `closeLabel` unless `showCloseButton={false}`; `ToastProvider` requires `closeLabel`; `Pagination` and `Breadcrumb` require `aria-label`, and `PaginationPrevious` and `PaginationNext` require `label`. `ColorPicker`, `ColorPickerContent` and `HexColorPicker` take a `labels` object in place of `moreLabel`, a shown "no color" button takes `clearLabel`, `ColorPicker` requires `presets`, and `DEFAULT_PRESETS` entries carry a `name` for the consumer to label.
+
+### Patch Changes
+
+- [#10284](https://github.com/stella/stella/pull/10284) [`49f0288`](https://github.com/stella/stella/commit/49f0288f9227748def5de136d3ce9b9caaff0569) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A switch-style `MenuCheckboxItem` slides its thumb toward the inline end in right-to-left locales, the same way `Switch` does, and a press stretches the thumb into the track in both directions.
+
+- [#10191](https://github.com/stella/stella/pull/10191) [`1287a17`](https://github.com/stella/stella/commit/1287a17812c38cb920779c8e0b03eb0ef53437f5) Thanks [@dependabot](https://github.com/apps/dependabot)! - Install tldts 7.6.3, temporal-polyfill 1.0.9 and lucide-react 1.84.0.
+
 ## 0.105.0
 
 ### Minor Changes

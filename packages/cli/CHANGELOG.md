@@ -1,5 +1,23 @@
 # @stll/cli
 
+## 8.14.1
+
+### Patch Changes
+
+- [#10247](https://github.com/stella/stella/pull/10247) [`ab9cd0b`](https://github.com/stella/stella/commit/ab9cd0b38211cabbca5e03f7e6131f36b23535ab) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A long act's outline from `legislation read` keeps every division heading (part, title, chapter) before its sections, and `outlineOmitted` counts the divisions and provisions it left out.
+
+- [#10168](https://github.com/stella/stella/pull/10168) [`c15ec4e`](https://github.com/stella/stella/commit/c15ec4e9442a9291395bc781b577858095826452) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `template configure-fields` takes a described field back as it stands: a described field states its branch condition as `visible_when` (null for none), and an entry stating another condition than the document's is reported and not applied.
+
+- [#10137](https://github.com/stella/stella/pull/10137) [`d8a26ef`](https://github.com/stella/stella/commit/d8a26ef6ea9d5657c87684c454bdafb39bcabe85) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The case-law coverage tool states each source's health and completeness and whether ingestion is running, with a sentence for each.
+
+- [#10251](https://github.com/stella/stella/pull/10251) [`1fd3e9a`](https://github.com/stella/stella/commit/1fd3e9a30cf77173af1f1b76a14d8fd9c61e367a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `legislation read` takes `--query`: it lists every provision of the act that uses a term, in any inflection, with its anchor, the part and title it sits in, and a snippet.
+
+- [#10249](https://github.com/stella/stella/pull/10249) [`5ba454b`](https://github.com/stella/stella/commit/5ba454b436dea8ebfa938f5e4d7c2793ddfcea02) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Statute provision reads name the headings each found provision sits under, outermost first, ending with its own designation and caption.
+
+- [#10191](https://github.com/stella/stella/pull/10191) [`1287a17`](https://github.com/stella/stella/commit/1287a17812c38cb920779c8e0b03eb0ef53437f5) Thanks [@dependabot](https://github.com/apps/dependabot)! - Install tldts 7.6.3, temporal-polyfill 1.0.9 and lucide-react 1.84.0.
+
+- [#10254](https://github.com/stella/stella/pull/10254) [`343f536`](https://github.com/stella/stella/commit/343f5364c5be0fe2d0a45d43dc464edc8dfe1db1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Statute provision reads in Czech and Slovak acts name the terms a provision defines, with the provisions that use them, and the terms it uses that the act defines elsewhere.
+
 ## 8.14.0
 
 ### Minor Changes

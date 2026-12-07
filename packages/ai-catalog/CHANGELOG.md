@@ -1,5 +1,11 @@
 # @stll/ai-catalog
 
+## 0.20.0
+
+### Minor Changes
+
+- [#10187](https://github.com/stella/stella/pull/10187) [`bdb54e1`](https://github.com/stella/stella/commit/bdb54e18055919a1bd34d53f1b158bf68f601c8f) Thanks [@stella-provenance-updater](https://github.com/apps/stella-provenance-updater)! - Refresh upstream model rates and request capabilities.
+
 ## 0.19.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @stll/business-registries
 
+## 0.16.1
+
+### Patch Changes
+
+- [#10191](https://github.com/stella/stella/pull/10191) [`1287a17`](https://github.com/stella/stella/commit/1287a17812c38cb920779c8e0b03eb0ef53437f5) Thanks [@dependabot](https://github.com/apps/dependabot)! - Install tldts 7.6.3, temporal-polyfill 1.0.9 and lucide-react 1.84.0.
+
 ## 0.16.0
 
 ### Minor Changes
