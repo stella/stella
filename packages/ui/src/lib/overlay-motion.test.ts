@@ -31,7 +31,7 @@ const OWNED_VALUES = [
   ANCHORED_POPUP_MOTION,
   DIALOG_MOTION,
   TOAST_MOTION,
-].flatMap((owner) => Object.values(owner));
+].flatMap((owner) => Object.values<string>(owner));
 
 /** Splits `a:b-[x:y]:c` into its variants and utility, ignoring `:` inside brackets. */
 const splitClass = (token: string) => {
