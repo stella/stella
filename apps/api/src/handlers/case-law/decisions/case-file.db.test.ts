@@ -245,7 +245,7 @@ test("case file collapses languages and pages every document without crossing co
 });
 
 test("an EU decision's file is its own case under each of its spellings, never another court's", async () => {
-  const groupsOf = async (decision: typeof oldCase | typeof laterCase) => {
+  const groupsOf = async (decision: ReturnType<typeof euDecision>) => {
     const page = await withPublicLawReaderRole(
       drizzle({ client }),
       async (tx) => await listCaseFileDocuments({ tx, decision, cursor: null }),
@@ -253,12 +253,12 @@ test("an EU decision's file is its own case under each of its spellings, never a
     if (page === false) {
       throw new TypeError("Valid first page was rejected");
     }
-    return page.items
-      .map(({ languageGroupKey }) => languageGroupKey)
-      .toSorted();
+    return new Set(page.items.map(({ languageGroupKey }) => languageGroupKey));
   };
   // Numbered before 1989: the bare and the `C-` spelling are one case.
-  expect(await groupsOf(oldCase)).toEqual(["eu-old-bare", "eu-old-lettered"]);
+  expect(await groupsOf(oldCase)).toEqual(
+    new Set(["eu-old-bare", "eu-old-lettered"]),
+  );
   // From 1989 a bare number is its own case only.
-  expect(await groupsOf(laterCase)).toEqual(["eu-later-bare"]);
+  expect(await groupsOf(laterCase)).toEqual(new Set(["eu-later-bare"]));
 });

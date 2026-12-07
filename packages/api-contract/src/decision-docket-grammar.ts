@@ -781,7 +781,15 @@ const euDocketReadings = (canonical: string): DecisionDocketReadings => {
     return ONLY_ITS_OWN_CASE;
   }
   const bare = `${number}/${yearDigits}`;
-  const twoDigitYear = Number(yearDigits);
+  const read = parseIntegerToken(yearDigits, {
+    sign: "unsigned",
+    min: 0,
+    max: 99,
+  });
+  if (read.isErr()) {
+    return ONLY_ITS_OWN_CASE;
+  }
+  const twoDigitYear = read.value;
   const year =
     twoDigitYear >= EU_TWENTIETH_CENTURY_FROM
       ? 1900 + twoDigitYear

@@ -500,7 +500,7 @@ test("an EU case of the 1980s is read under both spellings and its case file key
       country,
       locator: euDocketLocator(value, family),
     });
-    expect(eclisOf(rows), `${value} ${String(country)}`).toEqual(bothDecisions);
+    expect(eclisOf(rows), `${value} ${country}`).toEqual(bothDecisions);
   }
   // The judgment's versions stored under either spelling are one decision.
   const judgment = await lookupDecisionsByIdentity({
