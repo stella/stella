@@ -28,9 +28,17 @@ const stateKeysOf = (spec: Record<string, unknown>): string[] => {
     : ["status"];
 };
 
+// A spec may declare that no column depends on its state.
+const stateIndependentColumnsOf = (spec: Record<string, unknown>) =>
+  isRecord(spec["options"]) &&
+  Array.isArray(spec["options"]["stateIndependentColumns"])
+    ? spec["options"]["stateIndependentColumns"]
+    : undefined;
+
 /**
  * Managed tables with no CHECK that names a state column and tests a column
- * for null: their states may carry fields nothing binds to them.
+ * for null, and no declaration that their states carry nothing: their states
+ * may carry fields nothing binds to them.
  */
 const tablesWithoutStateFields = () =>
   Object.entries(TRANSITIONS).flatMap(([name, decision]) => {
@@ -41,7 +49,11 @@ const tablesWithoutStateFields = () =>
     const table = specs.at(0)?.["table"];
     if (
       !is(table, PgTable) ||
-      specs.every((spec) => spec["kind"] === "fixed")
+      specs.every(
+        (spec) =>
+          spec["kind"] === "fixed" ||
+          stateIndependentColumnsOf(spec) !== undefined,
+      )
     ) {
       return [];
     }
@@ -67,6 +79,41 @@ test("every managed lifecycle declares what its states carry, or is listed as no
   expect(tablesWithoutStateFields().toSorted()).toEqual(
     [...undeclared.tables].toSorted(),
   );
+});
+
+/**
+ * A spec that declares its states carry nothing lists every nullable column of
+ * its table, so a column added later needs its own decision.
+ */
+const stateIndependenceMismatches = () =>
+  Object.entries(TRANSITIONS).flatMap(([name, decision]) =>
+    specsOf(decision)
+      .filter(isRecord)
+      .flatMap((spec) => {
+        const declared = stateIndependentColumnsOf(spec)?.map(String);
+        const { table } = spec;
+        if (declared === undefined) {
+          return [];
+        }
+        const nullable = is(table, PgTable)
+          ? Object.entries(getColumns(table))
+              .filter(([, column]) => !column.notNull)
+              .map(([key]) => key)
+          : [];
+        const mismatch = {
+          name,
+          declared: declared.toSorted(),
+          nullable: nullable.toSorted(),
+        };
+        return is(table, PgTable) &&
+          Bun.deepEquals(mismatch.declared, mismatch.nullable)
+          ? []
+          : [mismatch];
+      }),
+  );
+
+test("a spec declaring state-independent columns lists every nullable column", () => {
+  expect(stateIndependenceMismatches()).toEqual([]);
 });
 
 test("the not-yet-declared list only shrinks from the merge base", () => {

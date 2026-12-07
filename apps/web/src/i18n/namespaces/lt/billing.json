@@ -461,6 +461,17 @@
       "invalidBic": "Įveskite galiojantį BIC.",
       "invalidCurrency": "Įveskite trijų raidžių valiutos kodą.",
       "invalidIban": "Įveskite galiojantį IBAN.",
+      "invoiceLayout": "Sąskaitos išdėstymas",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Centruota antraštė šriftu su užraitais, skyrių pavadinimai šoniniame stulpelyje, eilutės pastraipomis.",
+          "title": "Klasikinis"
+        },
+        "clarity": {
+          "description": "Šriftas be užraitų, viršuje mokėtina suma šalia abiejų šalių, mokėjimo duomenys poraštėje.",
+          "title": "Aiškus"
+        }
+      },
       "legalName": "Oficialus pavadinimas",
       "registerEntry": "Registro įrašas",
       "registrationId": "Registracijos numeris",

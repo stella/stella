@@ -461,6 +461,17 @@
       "invalidBic": "أدخل رمز BIC صالحًا.",
       "invalidCurrency": "أدخل رمز عملة من ثلاثة أحرف.",
       "invalidIban": "أدخل رقم IBAN صالحًا.",
+      "invoiceLayout": "تخطيط الفاتورة",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "ترويسة في المنتصف بخط ذي زوائد، وعناوين الأقسام في عمود جانبي، والبنود في فقرات.",
+          "title": "كلاسيكي"
+        },
+        "clarity": {
+          "description": "خط بلا زوائد، والمبلغ المستحق بجانب الطرفين في الأعلى، وبيانات الدفع في التذييل.",
+          "title": "واضح"
+        }
+      },
       "legalName": "الاسم القانوني",
       "registerEntry": "القيد في السجل",
       "registrationId": "رقم التسجيل",

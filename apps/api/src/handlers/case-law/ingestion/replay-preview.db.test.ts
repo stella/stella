@@ -1203,6 +1203,8 @@ describe("what a preview costs, and when it is given", () => {
       language: report.language,
       outcome: REPLAY_ROW_OUTCOME.WOULD_APPLY,
       rejection: null,
+      refusedTextRule: null,
+      failure: null,
       detail: null,
       fieldPreview: report.fieldPreview,
       notCompared: [...REPLAY_NOT_COMPARED],

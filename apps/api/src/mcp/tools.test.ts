@@ -49,6 +49,7 @@ import type {
   SearchPageReach,
   SearchPaginationOutcome,
 } from "@stll/api-contract/search";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import {
   CZ_INSOLVENCY_SOURCE,
   CZ_VAT_RELIABILITY_SOURCE,
@@ -14367,14 +14368,15 @@ describe("OpenAI-compatible MCP tools", () => {
   // (unarchive); it must still go through.
   const createWorkspaceUnarchiveScopedDb = () =>
     asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      mock(async (callback: (tx: unknown) => unknown) => {
-        const builder = {
-          set: () => builder,
-          where: () => builder,
-          returning: async () => [{ id: WORKSPACE_ID }],
-        };
-        return await callback({ update: () => builder });
-      }),
+      mock(
+        async (callback: (tx: unknown) => unknown) =>
+          await callback({
+            // The transition engine's one UPDATE ... RETURNING statement.
+            execute: async () => [
+              { id: WORKSPACE_ID, status: WORKSPACE_STATUS.active },
+            ],
+          }),
+      ),
     );
 
   test("save_matter allows unarchiving an archived matter", async () => {

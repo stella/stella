@@ -461,6 +461,17 @@
       "invalidBic": "Adjon meg érvényes BIC-kódot.",
       "invalidCurrency": "Adjon meg hárombetűs pénznemkódot.",
       "invalidIban": "Adjon meg érvényes IBAN-t.",
+      "invoiceLayout": "Számla elrendezése",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Középre zárt, talpas betűs fejléc, a szakaszok címei oldalsó oszlopban, a tételek bekezdésekként.",
+          "title": "Klasszikus"
+        },
+        "clarity": {
+          "description": "Talpatlan betűtípus, felül a fizetendő összeg a két fél adatai mellett, alul a fizetési adatok.",
+          "title": "Áttekinthető"
+        }
+      },
       "legalName": "Hivatalos név",
       "registerEntry": "Cégjegyzékbejegyzés",
       "registrationId": "Nyilvántartási szám",

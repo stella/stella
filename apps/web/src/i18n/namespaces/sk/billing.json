@@ -461,6 +461,17 @@
       "invalidBic": "Zadajte platný BIC.",
       "invalidCurrency": "Zadajte trojpísmenový kód meny.",
       "invalidIban": "Zadajte platný IBAN.",
+      "invoiceLayout": "Rozloženie faktúry",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Hlavička na stred v pätkovom písme, názvy oddielov v bočnom stĺpci a položky ako odseky.",
+          "title": "Klasické"
+        },
+        "clarity": {
+          "description": "Bezpätkové písmo, hore suma na úhradu vedľa dodávateľa a odberateľa, platobné údaje v päte.",
+          "title": "Prehľadné"
+        }
+      },
       "legalName": "Oficiálny názov",
       "registerEntry": "Zápis v registri",
       "registrationId": "IČO",

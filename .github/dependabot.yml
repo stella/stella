@@ -34,8 +34,19 @@ updates:
       - "jan-kubica"
       - "nnad3N"
 
+  # Every directory holding a tracked Dockerfile, sorted; the dependabot
+  # config test fails when a Dockerfile is added or removed without this list.
   - package-ecosystem: "docker"
-    directory: "/apps/api"
+    directories:
+      - "/apps/api"
+      - "/apps/legal-atlas-runner"
+      - "/apps/skill-runner"
+      - "/apps/visual-preview"
+      - "/apps/web"
+      - "/docker/audit"
+      - "/docker/ocr-models"
+      - "/docker/postgres"
+      - "/packages/agent-engine/docker"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -57,76 +68,7 @@ updates:
           - "minor"
           - "patch"
 
-  - package-ecosystem: "docker"
-    directory: "/apps/web"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "03:00"
-      timezone: "Europe/Prague"
-    cooldown:
-      default-days: 5
-    labels:
-      - "📦 dependencies"
-    commit-message:
-      prefix: "chore"
-    reviewers:
-      - "jan-kubica"
-    groups:
-      minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
-    directory: "/apps/legal-atlas-runner"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "03:00"
-      timezone: "Europe/Prague"
-    cooldown:
-      default-days: 5
-    labels:
-      - "📦 dependencies"
-    commit-message:
-      prefix: "chore"
-    reviewers:
-      - "jan-kubica"
-    groups:
-      minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
-    directory: "/packages/agent-engine/docker"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "03:00"
-      timezone: "Europe/Prague"
-    cooldown:
-      default-days: 5
-    labels:
-      - "📦 dependencies"
-    commit-message:
-      prefix: "chore"
-    reviewers:
-      - "jan-kubica"
-    groups:
-      minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "docker"
+  - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:
       interval: "weekly"

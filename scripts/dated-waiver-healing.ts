@@ -557,15 +557,16 @@ export const executeProbeCommand = async ({
   // The probe owns a process group, not a PID: launchers such as
   // `bun <package-bin>` run the real tool as a child, which a PID kill would
   // orphan to keep running beside every later attempt.
-  const proc = Bun.spawn([...command], {
-    cwd,
-    env,
-    stdout: "pipe",
-    stderr: "pipe",
-    detached: true,
-  });
-  const group = attachTestProcessShutdown({
-    child: proc,
+  const { child: proc, ...group } = attachTestProcessShutdown({
+    spawn: () => ({
+      child: Bun.spawn([...command], {
+        cwd,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+        detached: true,
+      }),
+    }),
     termination: "group",
     onWarning: (message) => {
       console.warn(redactProbeOutput(message, secrets));
