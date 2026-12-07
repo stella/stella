@@ -295,13 +295,19 @@ class TurnStepIds {
   }
 }
 
+type SubagentUpdate = Extract<
+  AcpSessionUpdate,
+  { sessionUpdate: "subagent_update" }
+>;
+
 /** A call's key in the turn: the session that made it and the id it gave. */
 const callKey = (session: string, toolCallId: string) =>
   JSON.stringify([session, toolCallId]);
 
 /**
- * A child session the agent announced in this turn (`subagent_update`): the
- * only sessions besides the turn's own whose updates the turn reads.
+ * A child session the agent announced (`subagent_update`) in this turn or
+ * in the history a load replayed: the only sessions besides the turn's own
+ * whose updates the turn reads.
  */
 type ChildSession = {
   id: string;
@@ -310,8 +316,9 @@ type ChildSession = {
   title: string | null;
   description: string | null;
   /**
-   * The folder the child works in, as its announcing session said; its
-   * relative paths are read against it. `null` while none is known.
+   * The folder the child works in, as its announcing session said; `null`
+   * while it reported none or cleared it, and then it works in its
+   * parent's (`AcpTurnSession.cwdOf`).
    */
   cwd: string | null;
   /**
@@ -319,10 +326,17 @@ type ChildSession = {
    * content (`session`): the call that started it, which its steps sit in.
    */
   startedBy: TrackedCall | null;
+  /**
+   * The child's updates held until the call that names it arrives, so its
+   * first step opens inside that call; `null` once the step's place is
+   * settled (`AcpTurnSession.release`). The child asking a question, going
+   * idle, or the prompt's end settles it where it stands.
+   */
+  pending: AcpSessionUpdate[] | null;
   step: SubagentStep | null;
   /**
    * The step each message of the child's transcript first showed in: a
-   * later change to the message stays there, after that step ended too.
+   * later change to the message belongs there, never in a later step.
    */
   messageSteps: Map<string, SubagentStep>;
 };
@@ -506,12 +520,12 @@ export class AcpTurnSession {
   private readonly lifecycle: HarnessTurnLifecycle<AcpClient>;
   private readonly options: AcpTurnOptions;
   private sessionId: string | null = null;
-  /** Updates for a session being loaded replay its history: not this turn's. */
+  /** While a session loads, every update replays history: not this turn's. */
   private replaying: string | null = null;
   /** Calls by `callKey`: each session's call ids are its own. */
   private readonly calls = new Map<string, TrackedCall>();
   private readonly stepIds = new TurnStepIds();
-  /** Child sessions announced in this turn, by session id. */
+  /** Child sessions announced in this turn or its replay, by session id. */
   private readonly children = new Map<string, ChildSession>();
   private subagentStepCount = 0;
   private readonly permissions = new Map<string, PendingPermission>();
@@ -690,6 +704,7 @@ export class AcpTurnSession {
         // The earlier prompt had already ended into background work: the
         // turn waits on that work again, as it did before the steer.
         if (steer.heldBefore && !this.lifecycle.ended) {
+          this.releaseAll();
           this.heldForBackground = true;
           this.maybeSettleBackground(false);
         }
@@ -789,26 +804,54 @@ export class AcpTurnSession {
       return;
     }
     const { sessionId, update } = parsed.output;
-    if (sessionId === this.replaying) {
-      return;
-    }
-    // Updates of a session neither the turn's nor announced in it
-    // (replayed, or never announced) are not this turn's.
-    const child = this.sessionOf(sessionId);
-    if (child === undefined) {
-      return;
-    }
     // A kind stella does not read, or one a newer protocol shaped
     // differently, is dropped: it never ends the turn.
     const known = v.safeParse(AcpSessionUpdateSchema, update);
-    if (!known.success) {
+    if (this.replaying !== null) {
+      if (known.success) {
+        this.replayed(this.replaying, sessionId, known.output);
+      }
+      return;
+    }
+    // Updates of a session neither the turn's nor announced to it are not
+    // this turn's.
+    const child = this.sessionOf(sessionId);
+    if (child === undefined || !known.success) {
       return;
     }
     if (child === null) {
       this.update(sessionId, known.output);
+    } else if (
+      child.pending !== null &&
+      known.output.sessionUpdate !== "subagent_update"
+    ) {
+      // Its own announcements are read at once: they open no step.
+      child.pending.push(known.output);
     } else {
       this.childUpdate(child, known.output);
     }
+  }
+
+  /**
+   * An update of the history `session/load` replays: none of it is this
+   * turn's work, but a child announced there is announced on the
+   * connection (the agent need not announce it again), so who owns it and
+   * the folder it works in are kept for its live updates and questions.
+   * Its replayed state is history: it ends no step and opens none.
+   */
+  private replayed(
+    replaying: string,
+    sessionId: string,
+    update: AcpSessionUpdate,
+  ) {
+    if (
+      update.sessionUpdate !== "subagent_update" ||
+      (sessionId !== replaying && !this.children.has(sessionId))
+    ) {
+      return;
+    }
+    // Its starting call is in the history: no call will name it live.
+    this.announce(sessionId, update, { held: false });
   }
 
   private update(sessionId: string, update: AcpSessionUpdate) {
@@ -923,6 +966,9 @@ export class AcpTurnSession {
         return;
       case "session_message": {
         const step = this.messageStep(child, update.messageId);
+        if (step === null) {
+          return;
+        }
         const message = step.messages.get(update.messageId);
         step.messages.set(update.messageId, {
           sender:
@@ -942,6 +988,9 @@ export class AcpTurnSession {
           return;
         }
         const step = this.messageStep(child, update.messageId);
+        if (step === null) {
+          return;
+        }
         const message = step.messages.get(update.messageId);
         step.messages.set(update.messageId, {
           sender: message?.sender ?? null,
@@ -966,22 +1015,25 @@ export class AcpTurnSession {
   }
 
   /**
-   * `outer` (the turn's session or a child announced in it) announces the
-   * child `update.sessionId`, or patches what it said about it. A child
-   * keeps the session that announced it first: an update from another
-   * session, or one naming the turn's session or `outer` itself, changes
-   * nothing.
+   * `outer` (the turn's session or a child announced to it) announces the
+   * child `update.sessionId`, or patches what it said about it: the child,
+   * or `null` when the update changes nothing. A child keeps the session
+   * that announced it first: an update from another session, or one naming
+   * the turn's session or `outer` itself, changes nothing. A field left out
+   * stays as it was; `null` clears it.
    */
-  private subagentUpdate(
+  private announce(
     outer: string,
-    update: Extract<AcpSessionUpdate, { sessionUpdate: "subagent_update" }>,
-  ) {
-    if (update.sessionId === this.sessionId || update.sessionId === outer) {
-      return;
+    update: SubagentUpdate,
+    { held }: { held: boolean },
+  ): ChildSession | null {
+    const own = this.sessionId ?? this.replaying;
+    if (update.sessionId === own || update.sessionId === outer) {
+      return null;
     }
     const known = this.children.get(update.sessionId);
     if (known !== undefined && known.parent !== outer) {
-      return;
+      return null;
     }
     const child: ChildSession = known ?? {
       id: update.sessionId,
@@ -990,6 +1042,7 @@ export class AcpTurnSession {
       description: null,
       cwd: null,
       startedBy: null,
+      pending: held ? [] : null,
       step: null,
       messageSteps: new Map(),
     };
@@ -1003,6 +1056,19 @@ export class AcpTurnSession {
       child.cwd = update.cwd;
     }
     this.children.set(child.id, child);
+    return child;
+  }
+
+  /** `outer` announces or patches a child; its state ends its step. */
+  private subagentUpdate(outer: string, update: SubagentUpdate) {
+    // While the prompt runs, a new child's updates wait for the call that
+    // names it; once the prompt answered, nothing is left to name it.
+    const child = this.announce(outer, update, {
+      held: !this.heldForBackground,
+    });
+    if (child === null) {
+      return;
+    }
     const state = update.state?.state;
     if (state === undefined || !isAcpSubagentState(state)) {
       // No state, a cleared one, or one stella does not know: whether the
@@ -1010,8 +1076,8 @@ export class AcpTurnSession {
       return;
     }
     switch (state) {
-      // The step opens with the child's first update, not its state: by
-      // then the call that started it has had the chance to name it.
+      // The step opens with the child's work, not its state: the call that
+      // starts it may name it later still.
       case "running":
       case "requires_action":
         return;
@@ -1039,7 +1105,31 @@ export class AcpTurnSession {
       const child = this.children.get(entry.sessionId);
       if (child?.parent === call.session && child.startedBy === null) {
         child.startedBy = call;
+        this.release(child);
       }
+    }
+  }
+
+  /**
+   * The child's held updates are read, its first step opening where it
+   * stands now: in the call that names it if one did, else as
+   * `subagentStep` falls back. Every update after reads at once.
+   */
+  private release(child: ChildSession) {
+    const held = child.pending;
+    if (held === null) {
+      return;
+    }
+    child.pending = null;
+    for (const update of held) {
+      this.childUpdate(child, update);
+    }
+  }
+
+  /** Every child still held is placed: nothing is left to name it. */
+  private releaseAll() {
+    for (const child of this.children.values()) {
+      this.release(child);
     }
   }
 
@@ -1059,6 +1149,9 @@ export class AcpTurnSession {
    * (opened first), else on the main thread.
    */
   private subagentStep(child: ChildSession): SubagentStep {
+    // A step that opens now stands where it is: what the child held goes
+    // before it (and opens it first).
+    this.release(child);
     if (child.step !== null) {
       return child.step;
     }
@@ -1096,12 +1189,18 @@ export class AcpTurnSession {
 
   /**
    * The step a message of `child`'s transcript belongs to: the one it first
-   * showed in, else the child's open step.
+   * showed in, else the child's open step. `null` once that step ended: its
+   * result was given at its end, and a step has one result (the chat keeps
+   * the first), so a later change to the message is not shown. It is never
+   * moved to another step either; the protocol log keeps the update.
    */
-  private messageStep(child: ChildSession, messageId: string): SubagentStep {
+  private messageStep(
+    child: ChildSession,
+    messageId: string,
+  ): SubagentStep | null {
     const owner = child.messageSteps.get(messageId) ?? this.subagentStep(child);
     child.messageSteps.set(messageId, owner);
-    return owner;
+    return owner === child.step ? owner : null;
   }
 
   /**
@@ -1110,6 +1209,8 @@ export class AcpTurnSession {
    * end, and then its step.
    */
   private childIdle(child: ChildSession, ending: AcpToolEnding) {
+    // Its step ends now, so it shows now, named or not.
+    this.release(child);
     this.cancelPermissions((pending) => pending.call.session === child.id);
     this.closeCallsWhere(
       (call) => call.session === child.id,
@@ -1191,6 +1292,32 @@ export class AcpTurnSession {
     return sessionId === this.sessionId ? null : this.children.get(sessionId);
   }
 
+  /**
+   * The folder `session` works in: the run's folder for the turn's own
+   * session; for a child, the one it reported, else (none reported, or
+   * cleared) its parent's, up the announcing sessions. `null` when the
+   * chain leaves the sessions the turn knows.
+   */
+  private cwdOf(session: string): string | null {
+    let current = session;
+    // Each child's parent was known before it: the chain is a tree, and
+    // walking it never takes more steps than there are children.
+    for (let depth = 0; depth <= this.children.size; depth += 1) {
+      if (current === this.sessionId) {
+        return this.options.workspaceDir;
+      }
+      const child = this.children.get(current);
+      if (child === undefined) {
+        return null;
+      }
+      if (child.cwd !== null) {
+        return child.cwd;
+      }
+      current = child.parent;
+    }
+    return null;
+  }
+
   /** The subagent step a new call of `child` is made in. */
   private parentCallOf(child: ChildSession | null): string | null {
     return child === null ? null : this.subagentStep(child).call.id;
@@ -1207,6 +1334,11 @@ export class AcpTurnSession {
     session: string,
     child: ChildSession | null,
   ): { call: TrackedCall; changed: boolean } {
+    if (child !== null) {
+      // A question of a held child shows now: what it held goes first, so
+      // a call it already reported keeps its id.
+      this.release(child);
+    }
     const key = callKey(session, fields.toolCallId);
     const tracked = this.calls.get(key);
     const id =
@@ -1306,10 +1438,12 @@ export class AcpTurnSession {
   }
 
   /**
-   * Every call the turn left open ends with it, then every subagent step,
-   * a nested one before the step it sits under.
+   * Every child still held shows, every call the turn left open ends with
+   * it, then every subagent step, a nested one before the step it sits
+   * under.
    */
   private closeCalls(ending: "interrupted" | "failed") {
+    this.releaseAll();
     this.closeCallsWhere(() => true, ending);
     for (const child of [...this.children.values()].toReversed()) {
       this.endSubagentStep(child, ending);
@@ -1395,8 +1529,7 @@ export class AcpTurnSession {
       call: state,
       policy: this.options.policy,
       workspaceDir: this.options.workspaceDir,
-      // The turn's own session works in the run's folder.
-      cwd: child === null ? this.options.workspaceDir : child.cwd,
+      cwd: this.cwdOf(request.sessionId),
       unreadablePaths: this.options.unreadablePaths,
       mcpNames: this.options.mcpNames,
     });
@@ -1471,11 +1604,10 @@ export class AcpTurnSession {
         "The request did not offer this decision.",
       );
     }
-    this.permissions.delete(response.requestId);
-    this.lifecycle.client?.respond(pending.jsonRpcId, {
-      outcome: { outcome: "selected", optionId: option.id },
+    this.closePermission(response.requestId, pending, {
+      outcome: "selected",
+      optionId: option.id,
     });
-    this.emit({ type: "interaction.resolved", requestId: response.requestId });
     if (response.decision === "deny") {
       this.complete(pending.call, "declined");
     }
@@ -1497,11 +1629,7 @@ export class AcpTurnSession {
       if (pending.jsonRpcId !== parsed.output.requestId) {
         continue;
       }
-      this.permissions.delete(requestId);
-      this.lifecycle.client?.respond(pending.jsonRpcId, {
-        outcome: { outcome: "cancelled" },
-      });
-      this.emit({ type: "interaction.resolved", requestId });
+      this.closePermission(requestId, pending, { outcome: "cancelled" });
       return;
     }
   }
@@ -1514,15 +1642,27 @@ export class AcpTurnSession {
     which: (pending: PendingPermission) => boolean = () => true,
   ) {
     for (const [requestId, pending] of this.permissions) {
-      if (!which(pending)) {
-        continue;
+      if (which(pending)) {
+        this.closePermission(requestId, pending, { outcome: "cancelled" });
       }
-      this.permissions.delete(requestId);
-      this.lifecycle.client?.respond(pending.jsonRpcId, {
-        outcome: { outcome: "cancelled" },
-      });
-      this.emit({ type: "interaction.resolved", requestId });
     }
+  }
+
+  /**
+   * The one way a pending question closes: the agent gets `outcome`, chat
+   * sees it resolved, and a turn held for background work checks again
+   * whether anything still holds it, since the question may have been the
+   * last thing that did.
+   */
+  private closePermission(
+    requestId: string,
+    pending: PendingPermission,
+    outcome: AcpPermissionOutcome,
+  ) {
+    this.permissions.delete(requestId);
+    this.lifecycle.client?.respond(pending.jsonRpcId, { outcome });
+    this.emit({ type: "interaction.resolved", requestId });
+    this.maybeSettleBackground(false);
   }
 
   /** The turn's usage: every prompt's tokens, the last context reported. */
@@ -1578,7 +1718,12 @@ export class AcpTurnSession {
   }
 
   private maybeSettleBackground(usageUpdated: boolean) {
-    if (!this.heldForBackground || this.lifecycle.ended) {
+    // A stop ends the turn interrupted, never settled.
+    if (
+      !this.heldForBackground ||
+      this.lifecycle.ended ||
+      this.lifecycle.interrupting
+    ) {
       return;
     }
     if (this.hasHeldCompletionBlocker()) {
@@ -1659,6 +1804,9 @@ export class AcpTurnSession {
     if (this.lifecycle.ended) {
       return;
     }
+    // The prompt answered: no call is left to name a held child. Its work
+    // is the turn's, for how the turn ends and what it waits on.
+    this.releaseAll();
     this.cancelPermissions();
     if (Result.isError(answer)) {
       const { error } = answer;
