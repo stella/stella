@@ -11,7 +11,7 @@
 
 use std::{
   collections::HashMap,
-  sync::{Arc, LazyLock, Mutex, PoisonError},
+  sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError},
   time::{Duration, Instant},
 };
 
@@ -45,10 +45,33 @@ const PROXY_ENVIRONMENT: [&str; 6] = [
 static SYSTEM_PROXY_ROUTES: LazyLock<Arc<ProxyRoutes>> = LazyLock::new(|| {
   let reachability = Reachability::new(Box::new(accepts_connections), PROXY_ROUTE_TTL);
   Arc::new(ProxyRoutes::new(
-    Box::new(move |destination| system_proxy_for(destination, &reachability)),
+    Box::new(move |destination| {
+      let route = system_proxy_for(destination, &reachability);
+      if route == Route::Blocked {
+        noticing_blocked_route();
+      }
+      route
+    }),
     PROXY_ROUTE_TTL,
   ))
 });
+
+/// Told each time the system's settings block a destination, once per
+/// lookup rather than per request, so the user can be told what to change.
+static BLOCKED_ROUTE_NOTICE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Sets what a blocked destination tells the user; the first caller wins.
+pub(crate) fn on_blocked_route(notice: impl Fn() + Send + Sync + 'static) {
+  if BLOCKED_ROUTE_NOTICE.set(Box::new(notice)).is_err() {
+    tracing::warn!("a blocked-route notice was already set; keeping the first");
+  }
+}
+
+fn noticing_blocked_route() {
+  if let Some(notice) = BLOCKED_ROUTE_NOTICE.get() {
+    notice();
+  }
+}
 
 /// The TLS provider of every desktop connection: aws-lc-rs, which with
 /// `prefer-post-quantum` offers the hybrid X25519MLKEM768 key share first.

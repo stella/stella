@@ -1167,6 +1167,8 @@
     "openedResumed": "استُؤنف التحرير على هذا الجهاز",
     "openedSaveNormally": "احفظ كالمعتاد",
     "openedTitle": "تم الفتح في stella desktop",
+    "proxyBlockedBody": "لبعض الاتصالات لا تذكر إلا خوادم وكيل لا يستطيع stella استخدامها. في إعدادات الوكيل في النظام، أضف وكيل HTTP أو HTTPS أو SOCKS أو اسمح بالاتصال المباشر، أو تواصل مع مسؤول تقنية المعلومات.",
+    "proxyBlockedTitle": "إعدادات الوكيل تحظر stella",
     "recoveryResetBody": "أعاد stella desktop ضبط حالة الاسترداد المحلية بعد خطأ في التخزين. أعد فتح أي مسودة من stella عند الحاجة.",
     "recoveryResetTitle": "تمت إعادة ضبط بيانات الاسترداد المحلية",
     "revisionCreatedBody": "تم حفظ {fileName} بوصفه الإصدار {versionNumber}. انتهى التحرير على سطح المكتب",

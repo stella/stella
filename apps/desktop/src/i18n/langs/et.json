@@ -1167,6 +1167,8 @@
     "openedResumed": "Redigeerimine jätkub sellel seadmel",
     "openedSaveNormally": "Salvestage tavapäraselt",
     "openedTitle": "Avatud stella desktop-is",
+    "proxyBlockedBody": "Mõne ühenduse jaoks on seal ainult puhverserverid, mida stella kasutada ei saa. Lisage süsteemi puhverserveri seadetes HTTP-, HTTPS- või SOCKS-puhverserver või lubage otseühendus või pöörduge IT-administraatori poole.",
+    "proxyBlockedTitle": "Puhverserveri seaded blokeerivad rakenduse stella",
     "recoveryResetBody": "stella desktop lähtestas oma kohaliku taastamise oleku pärast salvestusviga. Vajadusel avage mustand uuesti rakendusest stella.",
     "recoveryResetTitle": "Kohalikud taasteandmed lähtestati",
     "revisionCreatedBody": "{fileName} salvestatud versioonina {versionNumber}. Töölaua muutmine lõpetatud",
