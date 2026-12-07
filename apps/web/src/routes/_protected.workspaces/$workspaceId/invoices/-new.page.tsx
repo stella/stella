@@ -53,11 +53,19 @@ export function NewInvoicePage() {
   return (
     <NewInvoiceShell
       back={
-        <Link params={{ workspaceId }} to="/workspaces/$workspaceId/invoices">
-          <Button aria-label={t("common.back")} size="icon" variant="ghost">
-            <NewInvoiceBackIcon />
-          </Button>
-        </Link>
+        <Button
+          aria-label={t("common.back")}
+          render={
+            <Link
+              params={{ workspaceId }}
+              to="/workspaces/$workspaceId/invoices"
+            />
+          }
+          size="icon"
+          variant="ghost"
+        >
+          <NewInvoiceBackIcon />
+        </Button>
       }
     >
       <ScrollArea className="flex-1">

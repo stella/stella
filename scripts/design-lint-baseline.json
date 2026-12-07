@@ -524,8 +524,6 @@
     "scripts/tanstack-drift.ts": 3
   },
   "no-native-ui/no-native-button": {
-    "apps/web/src/components/catalogue/catalogue-row.tsx": 1,
-    "apps/web/src/components/file-tree/file-tree.tsx": 1,
     "packages/decision-reader/src/annotation-anchors.tsx": 1
   },
   "no-native-ui/no-native-dialog": {

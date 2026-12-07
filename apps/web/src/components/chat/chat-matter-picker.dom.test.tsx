@@ -137,3 +137,20 @@ test("the title and search sit above the scrolling matters, never over them", as
   expect(viewport.contains(header)).toBe(false);
   expect(header.nextElementSibling).toBe(viewport);
 });
+
+test("a matter's toggle and its open-in-new-tab link are sibling menu items", async () => {
+  await openPicker();
+  const toggle = screen.getByRole("menuitemcheckbox", { name: "Matter 0" });
+  const links = screen.getAllByRole("menuitem", {
+    name: en.common.openInNewTab,
+  });
+  expect(links).toHaveLength(MATTER_COUNT);
+  const [link] = links;
+  if (link === undefined) {
+    throw new Error("Expected an open-in-new-tab link per matter");
+  }
+  expect(link.tagName).toBe("A");
+  expect(toggle.contains(link)).toBe(false);
+  expect(toggle.parentElement?.contains(link)).toBe(true);
+  expect(toggle.querySelector("a, button, [role=menuitem]")).toBeNull();
+});

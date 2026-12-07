@@ -376,21 +376,15 @@ const BillingCodesPanel = ({
                   {/* A matter shows the team's codes but changes only its own. */}
                   {code.scope === owner.scope && (
                     <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
-                      <Button
-                        className="size-7"
-                        onClick={() =>
-                          writes.update({ id: code.id, active: !code.active })
-                        }
-                        size="icon"
-                        title={
-                          code.active
-                            ? t("billing.codes.inactive")
-                            : commonT("active")
-                        }
-                        variant="ghost"
-                      >
-                        <Checkbox checked={code.active} />
-                      </Button>
+                      <span className="flex size-7 items-center justify-center">
+                        <Checkbox
+                          aria-label={commonT("active")}
+                          checked={code.active}
+                          onCheckedChange={(active) =>
+                            writes.update({ id: code.id, active })
+                          }
+                        />
+                      </span>
                       <Button
                         aria-label={t("common.delete")}
                         className="size-7"

@@ -87,6 +87,9 @@ const renderAnnotation = (
       )}
       data-annotation-id={annotation.id}
       aria-label={annotation.activationLabel}
+      // The one role="button" left in the backlog: an activatable mark is a
+      // run of the law's text that wraps across lines, and a button's box
+      // cannot break across lines the way inline text does.
       role={annotation.activationLabel === undefined ? undefined : "button"}
       tabIndex={annotation.activationLabel === undefined ? undefined : 0}
       onKeyDown={

@@ -7,7 +7,6 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { compareByLocale } from "@stll/collation";
-import { Button } from "@stll/ui/button";
 import { ExternalLinkIcon } from "@stll/ui/icons";
 import { resolveMatterColor } from "@stll/ui/matter-colors";
 import { MatterIcon } from "@stll/ui/matter-icon";
@@ -15,6 +14,7 @@ import {
   Menu,
   MenuCheckboxItem,
   MenuGroup,
+  MenuLinkItem,
   MenuPopup,
   MenuTrigger,
 } from "@stll/ui/menu";
@@ -202,46 +202,40 @@ const MatterCheckboxItem = ({
   onToggle: () => void;
 }) => {
   const t = useTranslations();
+  // The toggle and the link are sibling menu items, never one inside the
+  // other. The link shows only on the row under the pointer or keyboard
+  // highlight (and on touch), so a long list reads as names rather than a
+  // column of buttons; it keeps its space so names never reflow.
   return (
-    <MenuCheckboxItem
-      checked={checked}
-      className={cn(TRUNCATING_ITEM_CLASS, "group/matter-row")}
-      closeOnClick={false}
-      onClick={onToggle}
-    >
-      <span className="flex min-w-0 items-center gap-2">
-        <MatterIcon className="size-3.5 shrink-0" matter={matter} />
-        <TruncatedText className="flex-1 text-sm" dir="auto">
-          {matter.name}
-        </TruncatedText>
-        {/* No tooltip: a tooltip's popup would portal its pointer events
-            through this menu item and toggle the matter. The label names
-            the link. Shown only on the row under the pointer or keyboard
-            highlight (and its own focus), so a long list reads as names
-            rather than a column of buttons; it keeps its space so names
-            never reflow, and stays visible where there is no hover. */}
-        <Button
-          aria-label={t("common.openInNewTab")}
-          className="ms-auto opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-data-highlighted/matter-row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-          onClick={(e) => {
-            e.stopPropagation();
-          }}
-          render={
-            <Link
-              params={{ workspaceId: matter.id }}
-              rel="noreferrer"
-              target="_blank"
-              to="/workspaces/$workspaceId"
-            />
-          }
-          size="icon-xs"
-          tooltip={false}
-          variant="outline"
-        >
-          <ExternalLinkIcon className="size-3.5" />
-        </Button>
-      </span>
-    </MenuCheckboxItem>
+    <div className="group/matter-row flex min-w-0 items-center" role="none">
+      <MenuCheckboxItem
+        checked={checked}
+        className={cn(TRUNCATING_ITEM_CLASS, "min-w-0 flex-1")}
+        closeOnClick={false}
+        onClick={onToggle}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <MatterIcon className="size-3.5 shrink-0" matter={matter} />
+          <TruncatedText className="flex-1 text-sm" dir="auto">
+            {matter.name}
+          </TruncatedText>
+        </span>
+      </MenuCheckboxItem>
+      <MenuLinkItem
+        aria-label={t("common.openInNewTab")}
+        className="shrink-0 opacity-0 transition-opacity group-hover/matter-row:opacity-100 group-has-data-highlighted/matter-row:opacity-100 pointer-coarse:opacity-100"
+        render={
+          <Link
+            params={{ workspaceId: matter.id }}
+            rel="noreferrer"
+            target="_blank"
+            to="/workspaces/$workspaceId"
+          />
+        }
+      >
+        <ExternalLinkIcon className="size-3.5" />
+      </MenuLinkItem>
+    </div>
   );
 };
 

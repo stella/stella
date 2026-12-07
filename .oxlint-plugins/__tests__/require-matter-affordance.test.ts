@@ -50,9 +50,9 @@ const cases = [
       "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx",
   },
   {
-    title: "allows the separate open-in-new-tab icon in the chat matter picker",
+    title: "allows the sibling open-in-new-tab item in the chat matter picker",
     source:
-      'const view = <Button render={<Link to="/workspaces/$workspaceId" target="_blank" />} />;',
+      'const view = <MenuLinkItem render={<Link to="/workspaces/$workspaceId" target="_blank" />} />;',
     lines: [],
     sourcePath: "apps/web/src/components/chat/chat-matter-picker.tsx",
   },

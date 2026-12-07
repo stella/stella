@@ -4,10 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
-import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { CONTROL_SIZE } from "@stll/ui/control-size";
 import { Input } from "@stll/ui/input";
+import { Label } from "@stll/ui/label";
 import { MenuSection } from "@stll/ui/menu-section";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -101,35 +101,32 @@ export const TimeFacetGroup = ({
       {TIME_PRESETS.map((preset) => {
         const isActive = time?.mode === "preset" && time.preset === preset;
         return (
-          <Button
-            key={preset}
-            onClick={() => onPresetChange(preset)}
-            size="row"
-            variant="ghost"
-          >
-            <Checkbox checked={isActive} tabIndex={-1} />
+          <Label key={preset} variant="choice">
+            <Checkbox
+              checked={isActive}
+              onCheckedChange={() => onPresetChange(preset)}
+            />
             <TruncatedText className="flex-1">
               {t(TIME_PRESET_TRANSLATION_KEYS[preset])}
             </TruncatedText>
-          </Button>
+          </Label>
         );
       })}
-      <Button
-        onClick={() => {
-          if (isCustom) {
-            onClearCustom();
-          } else {
-            onCustomChange({});
-          }
-        }}
-        size="row"
-        variant="ghost"
-      >
-        <Checkbox checked={isCustom} tabIndex={-1} />
+      <Label variant="choice">
+        <Checkbox
+          checked={isCustom}
+          onCheckedChange={() => {
+            if (isCustom) {
+              onClearCustom();
+            } else {
+              onCustomChange({});
+            }
+          }}
+        />
         <TruncatedText className="flex-1">
           {t("search.timeFilterCustom")}
         </TruncatedText>
-      </Button>
+      </Label>
       {isCustom && (
         <div className="px-2">
           <DateRangeFilter
@@ -176,20 +173,18 @@ const FacetBucketList = ({
   return (
     <>
       {buckets.map((bucket) => (
-        <Button
-          key={bucket.value}
-          onClick={() => onChange(bucket.value)}
-          size="row"
-          variant="ghost"
-        >
-          <Checkbox checked={selected.includes(bucket.value)} tabIndex={-1} />
+        <Label key={bucket.value} variant="choice">
+          <Checkbox
+            checked={selected.includes(bucket.value)}
+            onCheckedChange={() => onChange(bucket.value)}
+          />
           <TruncatedText className="flex-1">
             {bucket.label ?? bucket.value}
           </TruncatedText>
           <span className="text-muted-foreground tabular-nums">
             {bucket.countLabel ?? format.number(bucket.count)}
           </span>
-        </Button>
+        </Label>
       ))}
     </>
   );

@@ -1,4 +1,7 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useId } from "react";
+
+import { Link } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -7,7 +10,6 @@ import { ChevronRightIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { useFormatter } from "@/i18n/formatting-context";
-import { detached } from "@/lib/detached";
 import type { WorkspaceGroup } from "@/lib/workspaces/types";
 import {
   CLIENT_GROUP_BAND_CLASS,
@@ -28,61 +30,55 @@ export const ClientGroupHeader = ({
   collapsed,
   onToggle,
 }: ClientGroupHeaderProps) => {
-  const navigate = useNavigate();
+  const t = useTranslations();
   const format = useFormatter();
+  const titleId = useId();
+  const groupName =
+    group.type === "personal" ? personalLabel : group.clientName;
   const matterCount = group.workspaces.length;
 
   return (
-    <Button
+    <div
       className="sticky top-0 z-10 col-span-full flex"
       data-group-id={group.groupId}
-      onClick={onToggle}
-      variant="plain"
     >
-      {/* The sticky band the matters scroll under. */}
-      <span className={CLIENT_GROUP_BAND_CLASS}>
-        <DirectionalIcon
-          className={cn(
-            "text-muted-foreground size-3.5 shrink-0 transition-transform",
-            !collapsed && "rotate-90",
+      {/* The sticky band the matters scroll under. The toggle and the client
+          link are siblings: the toggle's hit area stretches over the band
+          (its ::after), and the link sits above it. */}
+      <div className={cn(CLIENT_GROUP_BAND_CLASS, "relative")}>
+        <Button
+          aria-expanded={!collapsed}
+          aria-labelledby={titleId}
+          className="static flex shrink-0 after:absolute after:inset-0"
+          onClick={onToggle}
+          tooltip={t(
+            collapsed ? "common.outlineExpand" : "common.outlineCollapse",
+            {
+              entry: groupName,
+            },
           )}
-          flip={collapsed}
-          icon={ChevronRightIcon}
-        />
-        <h3 className={CLIENT_GROUP_TITLE_CLASS}>
+          variant="plain"
+        >
+          <DirectionalIcon
+            className={cn(
+              "text-muted-foreground size-3.5 shrink-0 transition-transform",
+              !collapsed && "rotate-90",
+            )}
+            flip={collapsed}
+            icon={ChevronRightIcon}
+          />
+        </Button>
+        <h3 className={CLIENT_GROUP_TITLE_CLASS} id={titleId}>
           {group.type === "personal" ? (
             <span>{personalLabel}</span>
           ) : (
-            <span
-              aria-label={group.clientName}
-              className="hover:underline"
-              onClick={(e) => {
-                e.stopPropagation();
-                detached(
-                  navigate({
-                    to: "/contacts/$contactId",
-                    params: { contactId: group.clientId },
-                  }),
-                  "client-group-header.navigate",
-                );
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.stopPropagation();
-                  detached(
-                    navigate({
-                      to: "/contacts/$contactId",
-                      params: { contactId: group.clientId },
-                    }),
-                    "client-group-header.navigate",
-                  );
-                }
-              }}
-              role="link"
-              tabIndex={0}
+            <Link
+              className="relative z-10 hover:underline"
+              params={{ contactId: group.clientId }}
+              to="/contacts/$contactId"
             >
               <BidiText>{group.clientName}</BidiText>
-            </span>
+            </Link>
           )}
         </h3>
         <span className={CLIENT_GROUP_COUNT_CLASS}>
@@ -96,7 +92,7 @@ export const ClientGroupHeader = ({
             </BidiText>
           </>
         )}
-      </span>
-    </Button>
+      </div>
+    </div>
   );
 };

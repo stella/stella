@@ -1,5 +1,6 @@
 import { useTranslations } from "use-intl";
 
+import { Button } from "@stll/ui/button";
 import { PlusIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
@@ -17,7 +18,7 @@ import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-comp
 const selectColId = getInternalColId("select");
 // Add-row is chrome, not data: it recedes (muted, single hairline border) and
 // surfaces on hover so it doesn't compete with the rows above it.
-const bottomRowClassName = `sticky bottom-0 z-20 cursor-pointer text-muted-foreground hover:text-foreground ${TOOLBAR_ROW_HEIGHT}`;
+const bottomRowClassName = `sticky bottom-0 z-20 text-muted-foreground hover:text-foreground ${TOOLBAR_ROW_HEIGHT}`;
 
 type BottomRowProps = {
   workspaceId: string;
@@ -33,50 +34,51 @@ export const BottomRow = ({
   const t = useTranslations();
 
   return (
-    <AddEntityMenu
-      onFolderCreated={onFolderCreated}
-      uploadOnly
-      render={
-        <WorkspaceGridRow
-          className={cn(bottomRowClassName)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              event.currentTarget.click();
-            }
-          }}
-          // oxlint-disable-next-line no-native-ui/no-native-button -- the add row is a row of the workspace grid: its pinned cells must follow the grid's column template and sticky offsets, which a Button wrapping block cells cannot
-          role="button"
-          tabIndex={0}
-          {...guideAnchor(GUIDE_ANCHORS.documentsUpload)}
-        >
-          <WorkspaceGridCell
-            className="z-10 flex items-center justify-center border-t"
-            style={{
-              insetInlineStart: table.getColumn(selectColId)?.getStart("start"),
-              position: "sticky",
-            }}
-          >
-            <PlusIcon className="size-3.5" />
-          </WorkspaceGridCell>
-          <WorkspaceGridCell
-            className="z-10 flex items-center border-e-0 border-t text-sm"
-            style={{
-              insetInlineStart: table.getColumn(selectColId)?.getSize(),
-              position: "sticky",
-            }}
-          >
-            {t("workspaces.uploadDocuments")}
-          </WorkspaceGridCell>
-          <WorkspaceGridCell
-            aria-hidden="true"
-            className="border-t"
-            role="presentation"
-            style={{ gridColumn: "3 / -1" }}
-          />
-        </WorkspaceGridRow>
-      }
-      workspaceId={workspaceId}
-    />
+    <WorkspaceGridRow
+      className={cn(bottomRowClassName)}
+      {...guideAnchor(GUIDE_ANCHORS.documentsUpload)}
+    >
+      <WorkspaceGridCell
+        aria-hidden="true"
+        className="z-10 flex items-center justify-center border-t"
+        role="presentation"
+        style={{
+          insetInlineStart: table.getColumn(selectColId)?.getStart("start"),
+          position: "sticky",
+        }}
+      >
+        <PlusIcon className="size-3.5" />
+      </WorkspaceGridCell>
+      <WorkspaceGridCell
+        className="z-10 flex items-stretch border-e-0 border-t p-0 text-sm"
+        style={{
+          insetInlineStart: table.getColumn(selectColId)?.getSize(),
+          position: "sticky",
+        }}
+      >
+        {/* The row stays a grid row; its one control is this button, so the
+            label names it and the grid keeps its row semantics. */}
+        <AddEntityMenu
+          onFolderCreated={onFolderCreated}
+          render={
+            <Button
+              className="flex w-full min-w-0 items-center"
+              focusRing="inside"
+              variant="plain"
+            >
+              <span className="px-2">{t("workspaces.uploadDocuments")}</span>
+            </Button>
+          }
+          uploadOnly
+          workspaceId={workspaceId}
+        />
+      </WorkspaceGridCell>
+      <WorkspaceGridCell
+        aria-hidden="true"
+        className="border-t"
+        role="presentation"
+        style={{ gridColumn: "3 / -1" }}
+      />
+    </WorkspaceGridRow>
   );
 };

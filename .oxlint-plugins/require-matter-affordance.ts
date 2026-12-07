@@ -111,11 +111,11 @@ export default eslintCompatPlugin({
             }
 
             // The picker already displays the tile and name in its checkbox row.
-            // Its separate icon button opens the same matter in a new tab.
+            // Its sibling link item opens the same matter in a new tab.
             const element = opening.parent;
             const expression = isAstNode(element) ? element.parent : null;
             const render = isAstNode(expression) ? expression.parent : null;
-            const button = isAstNode(render) ? render.parent : null;
+            const owner = isAstNode(render) ? render.parent : null;
             if (
               tag === "Link" &&
               opening.selfClosing &&
@@ -123,9 +123,9 @@ export default eslintCompatPlugin({
               isAstNode(render) &&
               render.type === "JSXAttribute" &&
               jsxName(render.name) === "render" &&
-              isAstNode(button) &&
-              button.type === "JSXOpeningElement" &&
-              jsxName(button.name) === "Button" &&
+              isAstNode(owner) &&
+              owner.type === "JSXOpeningElement" &&
+              jsxName(owner.name) === "MenuLinkItem" &&
               Array.isArray(opening.attributes) &&
               opening.attributes.some(
                 (attr: unknown) =>
