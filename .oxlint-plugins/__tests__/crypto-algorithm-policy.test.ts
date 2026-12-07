@@ -650,3 +650,98 @@ test("checks a TLS setting behind a constant computed key", async () => {
     ),
   ).toEqual([2]);
 });
+
+test("reads an algorithm object as declared only while every use is a plain read", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'const cast = { name: "SHA-384" } as Algo; cast.name = runtime;',
+        "crypto.subtle.digest(cast, bytes);",
+        'const wrapped = { name: "SHA-384" }; (wrapped as Algo).name = runtime; wrapped!.name = runtime;',
+        "crypto.subtle.digest(wrapped, bytes);",
+        'const original = { name: "SHA-384" }; const alias = original; alias.name = runtime;',
+        "crypto.subtle.digest(original, bytes);",
+        'const either = flag ? { name: "SHA-384" } : { name: "SHA-512" }; either.name = runtime;',
+        "crypto.subtle.digest(either, bytes);",
+        'const target = { name: "SHA-384" }; ({ x: target.name } = other);',
+        "crypto.subtle.digest(target, bytes);",
+        'const defined = { name: "SHA-384" }; Object.defineProperty(defined, "name", { value: runtime });',
+        "crypto.subtle.digest(defined, bytes);",
+        'const removed = { name: "SHA-384" }; delete removed?.name;',
+        "crypto.subtle.digest(removed, bytes);",
+        'const read = { name: "SHA-384" }; log(read.name, typeof read);',
+        "crypto.subtle.digest({ ...read }, bytes); crypto.subtle.digest(read as Algo, bytes);",
+      ),
+    ),
+  ).toEqual([2, 4, 6, 8, 10, 12, 14]);
+});
+
+test("checks a destructuring of an imported or required module and of an assignment", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'import * as nodeCrypto from "node:crypto";',
+        'async function load() { let { createHash: imported } = await import("node:crypto"); imported = other; }',
+        'let { createHash: required } = require("node:crypto"); required = other;',
+        "let assigned;",
+        "({ createHash: assigned } = nodeCrypto);",
+        'const { createHash: loaded } = await import("node:crypto"); loaded("sha384");',
+      ),
+    ),
+  ).toEqual([2, 3, 5]);
+});
+
+test("checks every known computed TLS key and an unknown one on TLS options", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'const partial = { [flag ? "rejectUnauthorized" : runtime]: false };',
+        "const shaped = { ca, [runtime]: false };",
+        "const unrelated = { [runtime]: false };",
+      ),
+    ),
+  ).toEqual([1, 2]);
+});
+
+test("does not read an ambient declaration as a value", async () => {
+  expect(
+    await lintRuleAcrossFiles(RULE, {
+      "src/ambient.ts": lines(
+        'import { createHash } from "node:crypto";',
+        'import { HASH } from "./ambient-constants";',
+        "createHash(HASH);",
+      ),
+      "src/ambient-constants.ts": 'export declare const HASH = "sha384";\n',
+    }),
+  ).toEqual({ "src/ambient-constants.ts": [], "src/ambient.ts": [3] });
+});
+
+test("objects that spread each other report each kind once", async () => {
+  expect(
+    await lintRuleAcrossFiles(
+      RULE,
+      {
+        "src/owner.ts": lines(
+          'var a = { name: "HMAC", ...b }; var b = { hash: "SHA-384", ...a };',
+          'crypto.subtle.importKey("raw", bytes, a, false, ["sign"]);',
+        ),
+      },
+      withOwners,
+    ),
+  ).toEqual({ "src/owner.ts": [1, 2] });
+});
+
+test("checks a key size only where a key is generated", async () => {
+  expect(
+    await lintSingleRule(
+      RULE,
+      lines(
+        'crypto.subtle.encrypt({ name: "AES-GCM", iv, length: 64 }, key, data);',
+        'crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt"]);',
+      ),
+    ),
+  ).toEqual([]);
+});

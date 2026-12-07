@@ -442,7 +442,8 @@ const exportedStringConstants = ({
           : null;
       if (
         declaration?.type !== "VariableDeclaration" ||
-        declaration.kind !== "const"
+        declaration.kind !== "const" ||
+        declaration.declare
       ) {
         continue;
       }
@@ -503,54 +504,117 @@ const isGlobalUndefined = (context: ScopeContext, node: AstNode) => {
   return variable === null || variable.defs.length === 0;
 };
 
-// Whether a reference writes into the object it names: `x.a = v`, `x.a.b++`,
-// `delete x.a` or `Object.assign(x, ...)`.
-const writesInto = (identifier: unknown): boolean => {
-  if (!isAstNode(identifier)) {
-    return false;
-  }
-  let target: AstNode = identifier;
-  let parent: unknown = identifier.parent;
-  while (
-    isAstNode(parent) &&
-    parent.type === "MemberExpression" &&
-    parent.object === target
-  ) {
-    target = parent;
+// The node a value reaches once its transparent wrappers (`as`, `!`,
+// parentheses, optional chains) are stepped over, and that node's parent.
+const outermost = (node: AstNode): { child: AstNode; parent: unknown } => {
+  let child = node;
+  let parent: unknown = node.parent;
+  while (isAstNode(parent) && TRANSPARENT_WRAPPERS.has(parent.type)) {
+    child = parent;
     parent = parent.parent;
   }
+  return { child, parent };
+};
+
+// Whether a member expression is only read: not written, deleted, a
+// destructuring target or a method callee that may change its object.
+const isReadMember = (member: AstNode, parent: unknown): boolean => {
   if (!isAstNode(parent)) {
     return false;
   }
-  if (target === identifier) {
-    return (
-      parent.type === "CallExpression" &&
-      Array.isArray(parent.arguments) &&
-      parent.arguments.at(0) === identifier &&
-      isAstNode(parent.callee) &&
-      parent.callee.type === "MemberExpression" &&
-      isIdentifier(parent.callee.object, "Object") &&
-      memberPropertyName(parent.callee) === "assign"
-    );
-  }
   switch (parent.type) {
     case "AssignmentExpression":
-      return parent.left === target;
+    case "AssignmentPattern":
+      return parent.left !== member;
     case "UpdateExpression":
-      return parent.argument === target;
-    case "UnaryExpression":
-      return parent.operator === "delete" && parent.argument === target;
-    default:
+    case "RestElement":
+    case "ArrayPattern":
       return false;
+    case "UnaryExpression":
+      return parent.operator !== "delete";
+    case "CallExpression":
+      return parent.callee !== member;
+    case "Property":
+      return (
+        parent.value !== member ||
+        !isAstNode(parent.parent) ||
+        parent.parent.type !== "ObjectPattern"
+      );
+    case "ForInStatement":
+    case "ForOfStatement":
+      return parent.left !== member;
+    default:
+      return true;
   }
 };
 
-// An object or array literal is read as declared only while nothing writes
-// into it.
-const isWrittenLiteral = (variable: Variable, initializer: AstNode) =>
-  (initializer.type === "ObjectExpression" ||
-    initializer.type === "ArrayExpression") &&
-  variable.references.some((reference) => writesInto(reference.identifier));
+// Whether a reference only reads the object it names: a member read, a
+// spread into an object literal, a type query, or an argument of a call the
+// rule checks. Anything else (an alias, another call's argument, a write)
+// may change the object, so the rule does not read it as declared.
+const isPlainRead = (context: CryptoContext, identifier: unknown): boolean => {
+  if (!isAstNode(identifier)) {
+    return false;
+  }
+  let { child, parent } = outermost(identifier);
+  if (!isAstNode(parent)) {
+    return false;
+  }
+  if (
+    parent.type === "TSTypeQuery" ||
+    (parent.type === "UnaryExpression" && parent.operator !== "delete")
+  ) {
+    return true;
+  }
+  if (parent.type === "MemberExpression" && parent.object === child) {
+    while (
+      isAstNode(parent) &&
+      parent.type === "MemberExpression" &&
+      parent.object === child
+    ) {
+      ({ child, parent } = outermost(parent));
+    }
+    return isReadMember(child, parent);
+  }
+  if (parent.type === "SpreadElement") {
+    return (
+      isAstNode(parent.parent) && parent.parent.type === "ObjectExpression"
+    );
+  }
+  if (
+    (parent.type === "CallExpression" || parent.type === "NewExpression") &&
+    parent.callee !== child
+  ) {
+    const callee = cryptoPath(context, parent.callee);
+    return (
+      (callee !== null && isCoveredApi(callee)) ||
+      isCallOf(parent, "setProtectedHeader")
+    );
+  }
+  return false;
+};
+
+// An object or array the rule reads as declared only while every other
+// reference to its binding is a plain read.
+const isChangeableObject = (
+  context: CryptoContext,
+  variable: Variable,
+  resolved: Resolution,
+) =>
+  resolved.nodes.some(
+    (node) =>
+      node.type === "ObjectExpression" || node.type === "ArrayExpression",
+  ) &&
+  !variable.references.every((reference) => {
+    const identifier: unknown = reference.identifier;
+    const declarator = isAstNode(identifier) ? identifier.parent : null;
+    return (
+      (isAstNode(declarator) &&
+        declarator.type === "VariableDeclarator" &&
+        declarator.id === identifier) ||
+      isPlainRead(context, identifier)
+    );
+  });
 
 // `path` holds the nodes on the way to this one, never a sibling branch's, so
 // `flag ? ALGORITHM : ALGORITHM` resolves on both sides while a cycle stops.
@@ -585,10 +649,13 @@ const resolve = (
     }
     const variable = resolveVariable(context, node);
     const initializer = variable === null ? null : stableInitializer(variable);
-    if (initializer !== null) {
-      return variable !== null && isWrittenLiteral(variable, initializer)
-        ? UNKNOWN
-        : resolve(context, initializer, seen);
+    if (variable !== null && initializer !== null) {
+      const resolved = resolve(context, initializer, seen);
+      // What the declaration names stays a known candidate; a later change
+      // leaves the value incomplete.
+      return isChangeableObject(context, variable, resolved)
+        ? { nodes: resolved.nodes, complete: false }
+        : resolved;
     }
     const constant =
       variable?.defs.length === 1
@@ -2345,18 +2412,30 @@ const escapes = (context: ScopeContext, node: AstNode): boolean => {
   }
 };
 
+// `const { createHash } = await import("node:crypto")` and
+// `({ createHash: h } = nodeCrypto)`: the pattern is checked once, at its
+// declarator or assignment, whatever expression supplies the value.
+const checkPatternSource = (
+  checker: Checker,
+  pattern: unknown,
+  source: unknown,
+  followed: boolean,
+) => {
+  if (
+    !isAstNode(pattern) ||
+    (pattern.type !== "ObjectPattern" && pattern.type !== "ArrayPattern")
+  ) {
+    return;
+  }
+  const base = cryptoPath(checker.context, source);
+  if (base !== null) {
+    checkDestructuring(checker, pattern, base, followed);
+  }
+};
+
 const checkReference = (checker: Checker, node: AstNode) => {
-  const declarator = destructuringDeclarator(node);
-  if (declarator !== null) {
-    const base = cryptoPath(checker.context, node);
-    if (base !== null) {
-      checkDestructuring(
-        checker,
-        declarator.id,
-        base,
-        !isExportedDeclarator(declarator),
-      );
-    }
+  // A destructured value is checked by checkPatternSource.
+  if (destructuringDeclarator(node) !== null) {
     return;
   }
   if (!escapes(checker.context, node)) {
@@ -2598,14 +2677,44 @@ const checkProperty = (checker: Checker, property: unknown) => {
   const named = getPropertyName(node.key);
   const keys =
     node.computed === true
-      ? staticStrings(checker.context, node.key)
-      : named === null
-        ? null
-        : [named];
-  for (const key of new Set(keys)) {
+      ? stringsOf(checker.context, node.key)
+      : { values: named === null ? [] : [named], complete: true };
+  for (const key of new Set(keys.values)) {
     checkPropertyKey(checker, node, key, property.parent);
   }
+  if (!keys.complete && isTlsOptions(property.parent)) {
+    checker.record({
+      type: "tls-override",
+      node,
+      api: "computed TLS setting",
+      detail:
+        "A TLS options object sets a key the rule cannot resolve, which may turn certificate or hostname verification off; spell the key, or register the file with `tls-override` in scripts/crypto-algorithm-owners.ts.",
+    });
+  }
 };
+
+// Keys that mark an object literal as TLS options.
+const TLS_OPTION_KEYS: ReadonlySet<string> = new Set([
+  "ca",
+  "checkServerIdentity",
+  "ciphers",
+  "maxVersion",
+  "minVersion",
+  "rejectUnauthorized",
+  "secureContext",
+  "secureProtocol",
+  "servername",
+]);
+
+const isTlsOptions = (object: AstNode) =>
+  Array.isArray(object.properties) &&
+  object.properties.some(
+    (property) =>
+      isAstNode(property) &&
+      property.type === "Property" &&
+      property.computed !== true &&
+      TLS_OPTION_KEYS.has(getPropertyName(property.key) ?? ""),
+  );
 
 const checkPropertyKey = (
   checker: Checker,
@@ -2859,6 +2968,17 @@ export default eslintCompatPlugin({
           AssignmentExpression(node) {
             if (isAstNode(node)) {
               checkAssignment(checker, node);
+              checkPatternSource(checker, node.left, node.right, false);
+            }
+          },
+          VariableDeclarator(node) {
+            if (isAstNode(node)) {
+              checkPatternSource(
+                checker,
+                node.id,
+                node.init,
+                !isExportedDeclarator(node),
+              );
             }
           },
           MemberExpression(node) {
