@@ -23,7 +23,7 @@ const open = async (page: Page, trigger: string, selector: string) => {
   await expect(popup).toBeVisible();
   // Settled: Base UI has dropped the enter frame and no transition runs.
   await expect
-    .poll(() =>
+    .poll(async () =>
       popup.evaluate(
         (element) =>
           !Object.hasOwn(element.dataset, "startingStyle") &&
