@@ -1,3 +1,4 @@
+import { claudeArgValue, hasClaudeFlag } from "../src/harness/claude-code/argv";
 import {
   FAKE_SCENARIOS,
   type FakeStep,
@@ -59,12 +60,14 @@ const listingScenarios = (steps: readonly FakeStep[]): FakeStep[] =>
  * list; a probe, which opens no session, lists them.
  */
 export const scenarioForArgs = (args: readonly string[]) => {
-  if (!args.includes("--session-id") && !args.includes("--resume")) {
+  if (
+    !hasClaudeFlag(args, "--session-id") &&
+    !hasClaudeFlag(args, "--resume")
+  ) {
     return "probe_available";
   }
-  const index = args.indexOf("--model");
-  const model = index === -1 ? undefined : args[index + 1];
-  return model !== undefined && isByModelScenario(model)
+  const model = claudeArgValue(args, "--model");
+  return model !== null && isByModelScenario(model)
     ? model
     : CLAUDE_BY_MODEL_SCENARIOS[0];
 };

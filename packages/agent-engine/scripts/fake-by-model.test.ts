@@ -210,12 +210,12 @@ describe("Claude Code by model", () => {
   });
 
   test("a turn plays the scenario its model names, the first for another", () => {
-    const turn = ["--session-id", "s-1", "--model"];
-    expect(scenarioForArgs([...turn, "approvals"])).toBe("approvals");
-    expect(scenarioForArgs(["--resume", "s-1", "--model", "question"])).toBe(
+    const turn = ["--session-id=s-1"];
+    expect(scenarioForArgs([...turn, "--model=approvals"])).toBe("approvals");
+    expect(scenarioForArgs(["--resume=s-1", "--model=question"])).toBe(
       "question",
     );
-    expect(scenarioForArgs([...turn, "sonnet"])).toBe("tool_calls");
-    expect(scenarioForArgs(["--model", "approvals"])).toBe("probe_available");
+    expect(scenarioForArgs([...turn, "--model=sonnet"])).toBe("tool_calls");
+    expect(scenarioForArgs(["--model=approvals"])).toBe("probe_available");
   });
 });
