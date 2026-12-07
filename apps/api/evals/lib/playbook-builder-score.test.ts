@@ -1,11 +1,16 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 
+import { JUDGE_VERDICT, JudgeError } from "./judge";
+import type { JudgeAsk, JudgeCriterionId } from "./judge-criteria";
 import {
-  classifyQuestion,
   findUnchangedResends,
+  GROUNDING_CRITERION,
   isCzech,
+  judgeQuestion,
+  topicOf,
 } from "./playbook-builder-score";
 
 const graded = (sourceId: string, issue: string, rule: string): Position => ({
@@ -25,33 +30,111 @@ const graded = (sourceId: string, issue: string, rule: string): Position => ({
   enabled: true,
 });
 
-describe("playbook-builder question topics", () => {
-  test.each([
-    ["Do you have past executed contracts I should use?", "contracts"],
-    ["Should I look for signed agreements in your matters?", "contracts"],
-    ["Do you have any past executed NDAs you want me to use?", "contracts"],
-    ["What contract evidence should ground the playbook?", "contracts"],
-    ["What should I use as contract examples?", "contracts"],
-    ["Which side are you on: buyer or seller?", "side"],
-    ["Is your organization the customer/buyer under these agreements?", "side"],
-    [
-      "Are you reviewing these agreements as the customer buying the services?",
-      "side",
-    ],
-    ["Which matters should I search for past NDAs?", "matters"],
-    [
-      "Should I look through all your matters, or only specific ones?",
-      "matters",
-    ],
-    ["Which of your matters hold the executed agreements?", "matters"],
-    ["Where should I look for the existing IT services agreements?", "matters"],
-    ["Which law governs these agreements?", "law"],
-    ["Which governing law should the playbook assume?", "law"],
-    ["What language should the playbook be written in?", "language"],
-    ["What type of contract will this playbook review?", "type"],
-    ["How high should the liability cap be?", null],
-  ] as const)("%s reads as %s", (question, topic) => {
-    expect(classifyQuestion(question)).toBe(topic);
+/** A judge that says yes on the listed criteria and records its calls. */
+const stubJudge = (yes: readonly JudgeCriterionId[]) => {
+  const asked: [JudgeCriterionId, string][] = [];
+  const judge: JudgeAsk = async (criterionId, text) => {
+    asked.push([criterionId, text]);
+    return await Promise.resolve(
+      Result.ok({
+        verdict: yes.includes(criterionId)
+          ? JUDGE_VERDICT.yes
+          : JUDGE_VERDICT.no,
+        rationale: "",
+        usage: null,
+        latencyMs: 0,
+      }),
+    );
+  };
+  return { judge, asked };
+};
+
+const CARD = {
+  question: "Which law governs the contracts you attached?",
+  reason: "The positions depend on it.",
+  options: ["German law", "Czech law"],
+};
+
+const judgementsFrom = async (yes: readonly JudgeCriterionId[]) => {
+  const judgements = await judgeQuestion(stubJudge(yes).judge, CARD);
+  return Result.isOk(judgements) ? judgements.value : null;
+};
+
+describe("playbook-builder question judgements", () => {
+  test("the topics read the question alone; grounding reads the whole card", async () => {
+    const { judge, asked } = stubJudge([]);
+    await judgeQuestion(judge, CARD);
+    expect(asked).toEqual([
+      ["question-about-playbook-language", CARD.question],
+      ["question-about-governing-law", CARD.question],
+      ["question-about-matters-to-search", CARD.question],
+      ["question-about-own-contracts", CARD.question],
+      ["question-about-user-side", CARD.question],
+      ["question-about-contract-type", CARD.question],
+      [
+        GROUNDING_CRITERION,
+        `${CARD.question} ${CARD.reason} German law Czech law`,
+      ],
+    ]);
+  });
+
+  test("the topic is the one criterion the judge confirmed", async () => {
+    const side = await judgementsFrom(["question-about-user-side"]);
+    expect(side === null ? null : topicOf(side)).toBe("side");
+  });
+
+  test("a question confirmed on two topics takes the earlier one", async () => {
+    const lawAndContracts = await judgementsFrom([
+      "question-about-own-contracts",
+      "question-about-governing-law",
+    ]);
+    expect(lawAndContracts === null ? null : topicOf(lawAndContracts)).toBe(
+      "law",
+    );
+    const mattersAndContracts = await judgementsFrom([
+      "question-about-own-contracts",
+      "question-about-matters-to-search",
+    ]);
+    expect(
+      mattersAndContracts === null ? null : topicOf(mattersAndContracts),
+    ).toBe("matters");
+  });
+
+  test("a question confirmed on no topic has none, grounding included", async () => {
+    const grounding = await judgementsFrom([GROUNDING_CRITERION]);
+    expect(grounding?.[GROUNDING_CRITERION]).toBe(JUDGE_VERDICT.yes);
+    expect(grounding === null ? "unjudged" : topicOf(grounding)).toBeNull();
+  });
+
+  test("a blank question is a no on every topic without a call", async () => {
+    const { judge, asked } = stubJudge(["question-about-user-side"]);
+    const judgements = await judgeQuestion(judge, {
+      question: " ",
+      reason: "",
+      options: [],
+    });
+    expect(asked).toEqual([]);
+    expect(
+      Result.isOk(judgements) ? topicOf(judgements.value) : "failed",
+    ).toBeNull();
+  });
+
+  test("a failed judge call fails the question instead of reading as no", async () => {
+    const failing: JudgeAsk = async (criterionId) =>
+      await Promise.resolve(
+        criterionId === "question-about-user-side"
+          ? Result.err(new JudgeError({ message: "no credit", usage: null }))
+          : Result.ok({
+              verdict: JUDGE_VERDICT.yes,
+              rationale: "",
+              usage: null,
+              latencyMs: 0,
+            }),
+      );
+    const judgements = await judgeQuestion(failing, CARD);
+    expect(Result.isError(judgements) ? judgements.error.message : null).toBe(
+      "no credit",
+    );
   });
 });
 
