@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 
 import { storedDecisionDocketOf } from "@stll/api-contract/decision-docket-grammar";
 import { DECISION_DOCUMENT_ROLE_METADATA_KEY } from "@stll/api-contract/decision-document-role";
+import { DECISION_INSTANCE_METADATA_KEY } from "@stll/api-contract/decision-instance";
 import {
   EMPTY_AST,
   type IngestionResult,
@@ -415,13 +416,17 @@ export const sanitizeResult = (
       Object.entries(sanitizeMetadata(storedMetadata)).filter(
         ([key]) =>
           key !== PARTIAL_OBSERVATION_KEY &&
-          key !== DECISION_DOCUMENT_ROLE_METADATA_KEY,
+          key !== DECISION_DOCUMENT_ROLE_METADATA_KEY &&
+          key !== DECISION_INSTANCE_METADATA_KEY,
       ),
     ),
     identifiers,
   );
   if (result.documentRole !== undefined) {
     metadata[DECISION_DOCUMENT_ROLE_METADATA_KEY] = result.documentRole;
+  }
+  if (result.instance !== undefined) {
+    metadata[DECISION_INSTANCE_METADATA_KEY] = result.instance;
   }
   // Adapter metadata describes the publisher. Keep ingestion quality in a
   // reserved pipeline-owned marker so every court gets the same partial-row
