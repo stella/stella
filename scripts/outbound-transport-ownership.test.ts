@@ -145,6 +145,62 @@ describe("outbound transport ownership", () => {
     ]);
   });
 
+  test("a require made by createRequire is a module load", () => {
+    for (const text of [
+      'import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\nload("node:http");',
+      'import { createRequire } from "node:module";\ncreateRequire(import.meta.url)("node:http");',
+      'import module from "node:module";\nmodule.createRequire(import.meta.url)("node:http");',
+    ]) {
+      expect(references(text), text).toEqual(["module:node:http"]);
+    }
+    expectIndirectEnumeration(
+      'import { createRequire } from "node:module";\nconst load = createRequire(import.meta.url);\nload(declaredPath);',
+    );
+  });
+
+  test("a worker entry that names no module in the tree is enumerated", () => {
+    for (const entry of ["declaredPath", '"https://example.test/w.js"']) {
+      expectIndirectEnumeration(
+        `new Worker(new URL(${entry}, import.meta.url), { type: "module" });`,
+      );
+    }
+    expect(
+      references(
+        'new Worker(new URL("census-worker.ts", import.meta.url), { type: "module" });',
+      ),
+    ).toEqual([]);
+  });
+
+  test("a relative path into a package's source counts by its package specifier", () => {
+    const relative = (text: string, file = API_SOURCE) =>
+      outboundTransportReferences({
+        file,
+        text,
+        workspaceDirectories: new Map([["packages/boe", "@stll/boe"]]),
+      });
+    expect(
+      relative(
+        'import { lookup } from "../../../../packages/boe/src/client";\nvoid lookup;',
+      ),
+    ).toEqual(["module:@stll/boe/src/client"]);
+    // Inside its own package the path is the package's own business.
+    expect(
+      relative(
+        'import { lookup } from "./client";\nvoid lookup;',
+        "packages/boe/src/index.ts",
+      ),
+    ).toEqual([]);
+    // A package whose name cannot be read cannot be classified.
+    expect(
+      relative(
+        'import { lookup } from "../../../../packages/unnamed/src/client";\nvoid lookup;',
+      ),
+    ).toEqual(["indirect:transport"]);
+    expect(
+      relative('import { trim } from "../lib/strings";\nvoid trim;'),
+    ).toEqual([]);
+  });
+
   test("tracks the global root returned by reflection", () => {
     for (const member of ['"window"', "memberName"]) {
       expect(
@@ -938,6 +994,19 @@ describe("registry package subpaths", () => {
         },
       ),
     ).toBe(false);
+  });
+
+  test("a worker entry is followed like an import", () => {
+    expect(
+      isFree(
+        'export const start = () => new Worker(new URL("./client.ts", import.meta.url));',
+      ),
+    ).toBe(false);
+    expect(
+      isFree(
+        'export const start = () => new Worker(new URL("strings.ts", import.meta.url));',
+      ),
+    ).toBe(true);
   });
 
   // A workspace package in the tree, with the files its exports name.
