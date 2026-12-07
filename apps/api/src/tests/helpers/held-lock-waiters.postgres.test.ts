@@ -47,7 +47,8 @@ if (!databaseUrl || !runPostgresTests) {
           await otherHolder.unsafe(OTHER_LOCK);
           // A lock wait elsewhere on the server: the one a read of every
           // ungranted lock would take for the holder's.
-          otherWait = otherWaiter.unsafe(OTHER_LOCK);
+          // A Bun query runs once awaited or executed; this one must run now.
+          otherWait = otherWaiter.unsafe(OTHER_LOCK).execute();
           await waitForExternalState({
             description: "the other session waits on the other lock",
             read: async () =>
@@ -63,7 +64,7 @@ if (!databaseUrl || !runPostgresTests) {
             await countHeldLockWaiters(onHolder, { locktypes: ["advisory"] }),
           ).toBe(0);
 
-          wait = waiter.unsafe(HELD_LOCK);
+          wait = waiter.unsafe(HELD_LOCK).execute();
           await waitForExternalState({
             description: "the waiter queues on the held lock",
             read: async () =>
