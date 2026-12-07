@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "A pull that finds the file's content unchanged moves only the link's remote tags; a pull that writes a version records it through the version writer's audited event, in the same transaction, with the same SharePoint source."
+}

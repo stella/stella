@@ -1,0 +1,333 @@
+import { panic, Result } from "better-result";
+import { and, eq, sql } from "drizzle-orm";
+import * as v from "valibot";
+
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_KEEPER,
+  SHAREPOINT_REFUSAL_CODE,
+} from "@stll/api-contract/sharepoint";
+
+import { sharepointConnections, sharepointFileLinks } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import {
+  assertSharepointConnectionEnabled,
+  requireSharepointSync,
+} from "@/api/handlers/sharepoint/enablement";
+import {
+  currentLinkKeeper,
+  type DocumentLink,
+  keepLinkUpToDate,
+  linkModeAuditEvent,
+  linkStatusAuditEvent,
+  readDocumentLink,
+} from "@/api/handlers/sharepoint/file-links";
+import {
+  documentLinkView,
+  notLinkedError,
+} from "@/api/handlers/sharepoint/links/link-view";
+import { sharepointNotConnectedError } from "@/api/handlers/sharepoint/session";
+import {
+  ACCOUNT_ACCESS,
+  createSafeHandler,
+  type WorkspaceHandlerConfig,
+} from "@/api/lib/api-handlers";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { TRANSITIONS } from "@/api/lib/db/transition-specs";
+import { transition } from "@/api/lib/db/transitions";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
+
+const requestBody = v.variant("mode", [
+  v.strictObject({
+    mode: v.pipe(
+      v.literal(SHAREPOINT_FILE_LINK_MODE.snapshot),
+      v.description("Stop keeping the document up to date"),
+    ),
+  }),
+  v.strictObject({
+    mode: v.pipe(
+      v.literal(SHAREPOINT_FILE_LINK_MODE.synced),
+      v.description("Keep the document up to date with its SharePoint file"),
+    ),
+    keptBy: v.optional(
+      v.pipe(
+        v.picklist(Object.values(SHAREPOINT_LINK_KEEPER)),
+        v.description(
+          "current (the default) leaves the member who keeps the file up to " +
+            "date now, or makes it the caller when nobody does; caller takes " +
+            "it over, so new versions are read with the caller's Microsoft " +
+            "account",
+        ),
+      ),
+      SHAREPOINT_LINK_KEEPER.current,
+    ),
+  }),
+]);
+
+const config = {
+  effect: "write",
+  contract: "patch",
+  description:
+    "Choose whether a document imported from SharePoint is kept up to " +
+    "date. synced checks the file in the background with the Microsoft " +
+    "account of the member who keeps it and adds each new SharePoint " +
+    "version as a document version; snapshot stops that. Returns the link " +
+    "as sharepoint.links.get does.",
+  permissions: { workspace: ["read"], entity: ["update"] },
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: noResourceSetUpdates(
+    "A link is read with its document; no list an open tab shows changes.",
+  ),
+  mcp: {
+    type: "capability",
+    reason: "document_processing",
+    consumesServices: false,
+  },
+  params: v.strictObject({
+    workspaceId: resourceIdSchema("workspace"),
+    entityId: resourceIdSchema("entity"),
+  }),
+  body: requestBody,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Changes one link row only if its generation is the one read, and records its audit events in the same transaction; a concurrent change makes it refuse with sharepoint_link_changed.",
+  },
+} satisfies WorkspaceHandlerConfig;
+
+type SetModeOptions = {
+  tx: Transaction;
+  link: DocumentLink;
+  workspaceId: SafeId<"workspace">;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * Makes a link a snapshot. A snapshot is never checked, so it carries no
+ * schedule and is in sync with the bytes the document holds. Returns false
+ * when the link moved on since it was read.
+ */
+const makeSnapshot = async ({
+  tx,
+  link,
+  workspaceId,
+  recordAuditEvent,
+}: SetModeOptions): Promise<boolean> => {
+  const snapshot = {
+    mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
+    syncUserId: null,
+    nextCheckAt: null,
+  };
+  if (link.status === SHAREPOINT_FILE_LINK_STATUS.inSync) {
+    const updated = await tx
+      .update(sharepointFileLinks)
+      .set({
+        ...snapshot,
+        generation: link.generation + 1,
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(sharepointFileLinks.id, link.id),
+          eq(sharepointFileLinks.workspaceId, workspaceId),
+          eq(sharepointFileLinks.generation, link.generation),
+        ),
+      )
+      .returning({ id: sharepointFileLinks.id });
+    if (updated.length === 0) {
+      return false;
+    }
+  } else {
+    const moved = await transition({
+      tx,
+      spec: TRANSITIONS.sharepointFileLinks,
+      id: link.id,
+      options: {
+        from: [link.status],
+        to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        fence: link.generation,
+        nextFence: link.generation + 1,
+        set: {
+          ...snapshot,
+          seenEtag: null,
+          seenAt: null,
+          observedAt: null,
+          failureCode: null,
+        },
+      },
+      recordTransitionAuditEvent: async (auditTx) => {
+        await recordAuditEvent(
+          auditTx,
+          linkStatusAuditEvent({
+            workspaceId,
+            entityId: link.entityId,
+            linkId: link.id,
+            from: link.status,
+            to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+          }),
+        );
+      },
+    });
+    if (moved.type === "stale") {
+      return false;
+    }
+  }
+  await recordAuditEvent(
+    tx,
+    linkModeAuditEvent({
+      workspaceId,
+      entityId: link.entityId,
+      linkId: link.id,
+      mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
+      syncUserId: null,
+    }),
+  );
+  return true;
+};
+
+const reconnectFirst = () =>
+  new HandlerError({
+    status: 409,
+    code: SHAREPOINT_REFUSAL_CODE.reconnectRequired,
+    message:
+      "Keeping a file up to date needs your Microsoft account reconnected",
+    hint: "Reconnect your Microsoft account in the SharePoint settings, then send this again.",
+  });
+
+/** Why the member's Microsoft account cannot read files now, if it cannot. */
+const connectionRefusal = async (
+  tx: Transaction,
+  {
+    organizationId,
+    userId,
+  }: { organizationId: SafeId<"organization">; userId: SafeId<"user"> },
+): Promise<HandlerError | null> => {
+  const rows = await tx
+    .select({ status: sharepointConnections.status })
+    .from(sharepointConnections)
+    .where(
+      and(
+        eq(sharepointConnections.organizationId, organizationId),
+        eq(sharepointConnections.userId, userId),
+      ),
+    )
+    .limit(1);
+  const connection = rows.at(0);
+  if (connection === undefined) {
+    return sharepointNotConnectedError();
+  }
+  switch (connection.status) {
+    case "connected":
+      return null;
+    case "reconnect_required":
+      return reconnectFirst();
+    default:
+      connection.status satisfies never;
+      return panic("Unhandled SharePoint connection status");
+  }
+};
+
+const linkChanged = () =>
+  new HandlerError({
+    status: 409,
+    code: SHAREPOINT_REFUSAL_CODE.linkChanged,
+    message: "The SharePoint link changed while this request ran",
+    hint: "Read the link with sharepoint.links.get, then send this again.",
+  });
+
+const NOT_LINKED = Symbol("not-linked");
+const LINK_CHANGED = Symbol("link-changed");
+
+const updateSharepointLink = createSafeHandler(
+  config,
+  async function* ({
+    body,
+    params: { entityId },
+    recordAuditEvent,
+    safeDb,
+    session,
+    user,
+    workspaceId,
+  }) {
+    const organizationId = session.activeOrganizationId;
+    yield* Result.await(
+      assertSharepointConnectionEnabled({ organizationId, safeDb }),
+    );
+    if (body.mode === SHAREPOINT_FILE_LINK_MODE.synced) {
+      yield* requireSharepointSync();
+    }
+    const updated = yield* Result.await(
+      safeDb(async (tx) => {
+        const link = await readDocumentLink(tx, { workspaceId, entityId });
+        if (link === null) {
+          return NOT_LINKED;
+        }
+        switch (body.mode) {
+          case SHAREPOINT_FILE_LINK_MODE.snapshot:
+            if (
+              link.mode !== SHAREPOINT_FILE_LINK_MODE.snapshot &&
+              !(await makeSnapshot({ tx, link, workspaceId, recordAuditEvent }))
+            ) {
+              return LINK_CHANGED;
+            }
+            break;
+          case SHAREPOINT_FILE_LINK_MODE.synced: {
+            const current = await currentLinkKeeper(tx, {
+              link,
+              organizationId,
+              workspaceId,
+            });
+            const keeper =
+              body.keptBy === SHAREPOINT_LINK_KEEPER.caller || current === null
+                ? user.id
+                : current;
+            if (keeper === current) {
+              break;
+            }
+            const refusal =
+              keeper === user.id
+                ? await connectionRefusal(tx, {
+                    organizationId,
+                    userId: user.id,
+                  })
+                : null;
+            if (refusal !== null) {
+              return refusal;
+            }
+            if (
+              !(await keepLinkUpToDate(tx, {
+                link,
+                workspaceId,
+                keeper,
+                recordAuditEvent,
+              }))
+            ) {
+              return LINK_CHANGED;
+            }
+            break;
+          }
+          default:
+            body satisfies never;
+            return panic("Unhandled SharePoint link mode");
+        }
+        return await readDocumentLink(tx, { workspaceId, entityId });
+      }),
+    );
+    if (updated === NOT_LINKED || updated === null) {
+      return Result.err(notLinkedError());
+    }
+    if (HandlerError.is(updated)) {
+      return Result.err(updated);
+    }
+    if (updated === LINK_CHANGED) {
+      return Result.err(linkChanged());
+    }
+    return Result.ok({ link: documentLinkView(updated) });
+  },
+);
+
+export default updateSharepointLink;

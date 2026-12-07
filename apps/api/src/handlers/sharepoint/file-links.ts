@@ -9,6 +9,7 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import {
   SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_FILE_LINK_STATUS,
+  type SharepointFileLinkMode,
   type SharepointFileLinkStatus,
 } from "@stll/api-contract/sharepoint";
 
@@ -18,9 +19,11 @@ import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { AuditRecorder } from "@/api/lib/db/audit-recording";
+import { resolveWorkspaceMemberAccess } from "@/api/lib/db/member-authority";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import type { DocumentSource } from "@/api/lib/document-source";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 export type SharepointSource = Extract<DocumentSource, { kind: "sharepoint" }>;
 
@@ -191,7 +194,12 @@ const returnLinkToSync = async (
       to: SHAREPOINT_FILE_LINK_STATUS.inSync,
       fence: link.generation,
       nextFence: link.generation + 1,
-      set: { seenEtag: null, seenAt: null, observedAt: null },
+      set: {
+        seenEtag: null,
+        seenAt: null,
+        observedAt: null,
+        failureCode: null,
+      },
     },
     recordTransitionAuditEvent: async (auditTx) => {
       await recordAuditEvent(
@@ -288,7 +296,9 @@ export const recordUnchangedLinkedCopy = async (
  *
  * Moving the link advances its generation, so a check that read the link
  * before this write cannot record what it saw over it; a link that had seen
- * SharePoint move on is back in sync with the bytes just written.
+ * SharePoint move on is back in sync with the bytes just written. A new link
+ * is a snapshot and an existing one keeps its mode: `keepLinkUpToDate` is
+ * the one way a link becomes synced, so that change is always audited.
  */
 export const recordLinkedVersion = async (
   tx: Transaction,
@@ -354,3 +364,181 @@ export const recordLinkedVersion = async (
   }
   return LINK_RECORD_OUTCOME.recorded;
 };
+
+type LinkModeAuditOptions = {
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  linkId: SafeId<"sharepointFileLink">;
+  mode: SharepointFileLinkMode;
+  /** The member who now keeps the link up to date; null on a snapshot. */
+  syncUserId: string | null;
+};
+
+/** The audit event for a link whose mode or checking member was set. */
+export const linkModeAuditEvent = ({
+  workspaceId,
+  entityId,
+  linkId,
+  mode,
+  syncUserId,
+}: LinkModeAuditOptions) => ({
+  action: AUDIT_ACTION.UPDATE,
+  resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+  resourceId: entityId,
+  workspaceId,
+  metadata: {
+    operation: "sharepoint_link_mode_changed",
+    sharepointFileLinkId: linkId,
+    mode,
+    syncUserId,
+  },
+});
+
+type LinkKeeperOptions = {
+  link: Pick<DocumentLink, "mode" | "syncUserId">;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * The member who keeps the link up to date: its keeper while they still
+ * reach the matter. A snapshot, or a keeper who left the matter, leaves the
+ * link to whoever asks for it next.
+ */
+export const currentLinkKeeper = async (
+  tx: Transaction,
+  {
+    link: { mode, syncUserId },
+    organizationId,
+    workspaceId,
+  }: LinkKeeperOptions,
+): Promise<SafeId<"user"> | null> => {
+  if (mode !== SHAREPOINT_FILE_LINK_MODE.synced || syncUserId === null) {
+    return null;
+  }
+  const keeper = brandPersistedUserId(syncUserId);
+  const access = await resolveWorkspaceMemberAccess(
+    { organizationId, userId: keeper, workspaceId },
+    tx,
+  );
+  return access === null ? null : keeper;
+};
+
+type KeepLinkUpToDateOptions = {
+  link: Pick<DocumentLink, "id" | "entityId" | "generation">;
+  workspaceId: SafeId<"workspace">;
+  keeper: SafeId<"user">;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * Makes the link `synced`, kept by `keeper`, unless it changed since `link`
+ * was read. The one writer of a link becoming synced or changing keeper: the
+ * keeper checks the file at once, with no misses of a former keeper's checks
+ * counted against it. Answers whether it wrote.
+ */
+export const keepLinkUpToDate = async (
+  tx: Transaction,
+  { link, workspaceId, keeper, recordAuditEvent }: KeepLinkUpToDateOptions,
+): Promise<boolean> => {
+  const kept = await tx
+    .update(sharepointFileLinks)
+    .set({
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      syncUserId: keeper,
+      nextCheckAt: sql`now()`,
+      checkFailures: 0,
+      generation: link.generation + 1,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(sharepointFileLinks.id, link.id),
+        eq(sharepointFileLinks.workspaceId, workspaceId),
+        eq(sharepointFileLinks.generation, link.generation),
+      ),
+    )
+    .returning({ id: sharepointFileLinks.id });
+  if (kept.length === 0) {
+    return false;
+  }
+  await recordAuditEvent(
+    tx,
+    linkModeAuditEvent({
+      workspaceId,
+      entityId: link.entityId,
+      linkId: link.id,
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      syncUserId: keeper,
+    }),
+  );
+  return true;
+};
+
+/** A document's link as the link API reads and returns it. */
+const DOCUMENT_LINK_COLUMNS = {
+  id: sharepointFileLinks.id,
+  entityId: sharepointFileLinks.entityId,
+  driveId: sharepointFileLinks.driveId,
+  itemId: sharepointFileLinks.itemId,
+  webUrl: sharepointFileLinks.webUrl,
+  mode: sharepointFileLinks.mode,
+  syncUserId: sharepointFileLinks.syncUserId,
+  status: sharepointFileLinks.status,
+  seenAt: sharepointFileLinks.seenAt,
+  observedAt: sharepointFileLinks.observedAt,
+  failureCode: sharepointFileLinks.failureCode,
+  remoteContentHash: sharepointFileLinks.remoteContentHash,
+  generation: sharepointFileLinks.generation,
+} as const;
+
+/**
+ * The link of one document, if it has one. A caller that writes it next
+ * fences the write on the `generation` read here.
+ */
+export const readDocumentLink = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityId,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    entityId: SafeId<"entity">;
+  },
+) => {
+  const rows = await tx
+    .select(DOCUMENT_LINK_COLUMNS)
+    .from(sharepointFileLinks)
+    .where(
+      and(
+        eq(sharepointFileLinks.workspaceId, workspaceId),
+        eq(sharepointFileLinks.entityId, entityId),
+      ),
+    )
+    .limit(1);
+  return rows.at(0) ?? null;
+};
+
+export type DocumentLink = NonNullable<
+  Awaited<ReturnType<typeof readDocumentLink>>
+>;
+
+/** The audit event for a link removed from its document. */
+export const linkRemovedAuditEvent = ({
+  workspaceId,
+  entityId,
+  linkId,
+}: {
+  workspaceId: SafeId<"workspace">;
+  entityId: SafeId<"entity">;
+  linkId: SafeId<"sharepointFileLink">;
+}) => ({
+  action: AUDIT_ACTION.UPDATE,
+  resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+  resourceId: entityId,
+  workspaceId,
+  metadata: {
+    operation: "sharepoint_link_removed",
+    sharepointFileLinkId: linkId,
+  },
+});

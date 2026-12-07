@@ -1,9 +1,10 @@
 /**
- * One SharePoint file copied into a matter: a one-way, read-only snapshot.
+ * One SharePoint file copied into a matter, as a snapshot or kept up to date.
  *
  * The bytes go through the same scan, encryption detection and document
  * write owners as an upload (`store-drive-item.ts`), so OCR, search
- * indexing, permissions and audit behave as for any uploaded file. Each stored version records the drive item,
+ * indexing, permissions and audit behave as for any uploaded file. Each
+ * stored version records the drive item,
  * its ETag and the SHA-256 of the copied bytes as a `sharepoint` document
  * source, and the item's link (`file-links.ts`) names the document and the
  * version holding those bytes, written in the same transaction. A later
@@ -16,18 +17,24 @@ import { panic, Result } from "better-result";
 import { and, desc, eq, sql, TransactionRollbackError } from "drizzle-orm";
 
 import {
+  SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_ITEM_KIND,
   SHAREPOINT_REFUSAL_CODE,
+  type SharepointFileLinkMode,
 } from "@stll/api-contract/sharepoint";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { member } from "@/api/db/auth-schema";
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db-types";
 import { entities, entityVersions, sharepointFileLinks } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import {
+  currentLinkKeeper,
   findLinkedCopy,
+  keepLinkUpToDate,
   LINK_RECORD_OUTCOME,
   type LinkRecordOutcome,
+  readDocumentLink,
   recordLinkedVersion,
   recordUnchangedLinkedCopy,
   type SharepointLinkedCopy,
@@ -41,6 +48,7 @@ import {
 } from "@/api/handlers/sharepoint/graph-client";
 import {
   createDriveItemDocument,
+  DRIVE_ITEM_SURFACE,
   driveItemStoreFailure,
   inspectDriveItemBytes,
   type InspectedDriveItemBytes,
@@ -121,6 +129,37 @@ type ImportTarget = {
   memberRole: AuthorizedMemberRole;
   recordAuditEvent: AuditRecorder;
   parentId: SafeId<"entity"> | null;
+  /** Whether the imported files' links keep them up to date. */
+  mode: SharepointFileLinkMode;
+};
+
+/**
+ * An import asking for `synced` makes the caller the link's keeper, unless a
+ * member who still reaches the matter keeps it. Runs in the transaction that
+ * recorded the link, whether or not it wrote a version.
+ */
+const keepUpToDateIfVacant = async (
+  tx: Transaction,
+  { organizationId, workspaceId, userId, recordAuditEvent }: ImportTarget,
+  entityId: SafeId<"entity">,
+): Promise<void> => {
+  const link =
+    (await readDocumentLink(tx, { workspaceId, entityId })) ??
+    panic("An imported document lost the link its import recorded");
+  if (
+    (await currentLinkKeeper(tx, { link, organizationId, workspaceId })) !==
+    null
+  ) {
+    return;
+  }
+  // A link changed since the read was claimed by a concurrent request; its
+  // choice stands.
+  await keepLinkUpToDate(tx, {
+    link,
+    workspaceId,
+    keeper: userId,
+    recordAuditEvent,
+  });
 };
 
 type ItemLookup = Parameters<typeof findLinkedCopy>[0];
@@ -270,6 +309,46 @@ const storeThrew = ({
   message: "The document could not be stored; import the file again",
 });
 
+/**
+ * The matter already holds the file's content. The link records the tags
+ * SharePoint reports for it, so a rename or an ETag the check could not tell
+ * from new content stops reading as ahead, and the mode the import asked
+ * for, so choosing to keep a file up to date takes effect without a new
+ * version.
+ */
+const unchangedItem = async ({
+  ref,
+  target,
+  source,
+  remoteCtag,
+  entityId,
+  name,
+}: {
+  ref: { driveId: string; itemId: string };
+  target: ImportTarget;
+  source: SharepointSource;
+  remoteCtag: string | null;
+  entityId: SafeId<"entity">;
+  name: string;
+}): Promise<Result<SharepointImportResult, SafeDbError>> => {
+  const recorded = await target.safeDb(async (tx) => {
+    await recordUnchangedLinkedCopy(tx, {
+      workspaceId: target.workspaceId,
+      entityId,
+      source,
+      remoteCtag,
+      recordAuditEvent: target.recordAuditEvent,
+    });
+    if (target.mode === SHAREPOINT_FILE_LINK_MODE.synced) {
+      await keepUpToDateIfVacant(tx, target, entityId);
+    }
+  });
+  if (Result.isError(recorded)) {
+    return Result.err(recorded.error);
+  }
+  return Result.ok({ ...ref, status: "unchanged", entityId, name });
+};
+
 type ImportFileOptions = {
   accessToken: Parameters<typeof getSharepointDriveItem>[0]["accessToken"];
   ref: { driveId: string; itemId: string };
@@ -287,42 +366,6 @@ type StoreItemOptions = {
 };
 
 /**
- * The matter already holds the item's bytes: record the tags SharePoint
- * reports for them on the link, so a rename or an ETag the check could not
- * tell from new content stops reading as ahead.
- */
-const recordUnchanged = async ({
-  target,
-  source,
-  remoteCtag,
-  ref,
-  entityId,
-  name,
-}: {
-  target: ImportTarget;
-  source: SharepointSource;
-  remoteCtag: string | null;
-  ref: { driveId: string; itemId: string };
-  entityId: SafeId<"entity">;
-  name: string;
-}): Promise<Result<SharepointImportResult, SafeDbError>> => {
-  const recorded = await target.safeDb(
-    async (tx) =>
-      await recordUnchangedLinkedCopy(tx, {
-        workspaceId: target.workspaceId,
-        entityId,
-        source,
-        remoteCtag,
-        recordAuditEvent: target.recordAuditEvent,
-      }),
-  );
-  if (Result.isError(recorded)) {
-    return Result.err(recorded.error);
-  }
-  return Result.ok({ ...ref, status: "unchanged", entityId, name });
-};
-
-/**
  * Carries out one plan. The link is written by the document writers' own
  * transaction hooks, so a document or version and its link commit together.
  */
@@ -337,27 +380,49 @@ const storeItem = async ({
 }: StoreItemOptions): Promise<
   Result<SharepointImportResult | typeof ITEM_LINKED_CONCURRENTLY, SafeDbError>
 > => {
-  const link = {
-    organizationId: target.organizationId,
-    workspaceId: target.workspaceId,
-    source,
-    remoteCtag,
-    userId: target.userId,
-    recordAuditEvent: target.recordAuditEvent,
+  /** Moves the item's link to the version just written, in its transaction. */
+  const recordLink = async (
+    tx: Transaction,
+    {
+      entityId,
+      entityVersionId,
+    }: {
+      entityId: SafeId<"entity">;
+      entityVersionId: SafeId<"entityVersion">;
+    },
+  ) => {
+    const outcome = await recordLinkedVersion(tx, {
+      organizationId: target.organizationId,
+      workspaceId: target.workspaceId,
+      entityId,
+      entityVersionId,
+      source,
+      remoteCtag,
+      userId: target.userId,
+      recordAuditEvent: target.recordAuditEvent,
+    });
+    if (
+      outcome === LINK_RECORD_OUTCOME.recorded &&
+      target.mode === SHAREPOINT_FILE_LINK_MODE.synced
+    ) {
+      await keepUpToDateIfVacant(tx, target, entityId);
+    }
+    return outcome;
   };
   switch (plan.type) {
     case "unchanged":
-      return await recordUnchanged({
+      return await unchangedItem({
+        ref,
         target,
         source,
         remoteCtag,
-        ref,
         entityId: plan.entityId,
         name,
       });
     case "create": {
       const linkWrite: LinkWrite = { outcome: null };
       const created = await storeOrFail(
+        DRIVE_ITEM_SURFACE.import,
         async () =>
           createDriveItemDocument({
             authority: CALLER_AUTHORIZED,
@@ -371,8 +436,7 @@ const storeItem = async ({
             inspected,
             source,
             afterCreate: async (tx, { entityId, entityVersionId }) => {
-              linkWrite.outcome = await recordLinkedVersion(tx, {
-                ...link,
+              linkWrite.outcome = await recordLink(tx, {
                 entityId,
                 entityVersionId,
               });
@@ -431,7 +495,7 @@ const storeItem = async ({
           ? Result.ok(failed(ref, driveItemStoreFailure(authorized.error)))
           : Result.err(authorized.error);
       }
-      const versioned = await storeOrFail(async () =>
+      const versioned = await storeOrFail(DRIVE_ITEM_SURFACE.import, async () =>
         writeDriveItemVersion({
           authority: CALLER_AUTHORIZED,
           safeDb: target.safeDb,
@@ -443,9 +507,9 @@ const storeItem = async ({
           name,
           inspected,
           source,
+          writePolicy: { type: "replace-current-file" },
           afterWrite: async (tx, { entityVersionId }) => {
-            const recorded = await recordLinkedVersion(tx, {
-              ...link,
+            const recorded = await recordLink(tx, {
               entityId: plan.entityId,
               entityVersionId,
             });
@@ -570,16 +634,17 @@ export const importSharepointFile = async ({
     contentHash,
   } satisfies SharepointSource;
   if (plan.type === "unchanged") {
-    return await recordUnchanged({
+    return await unchangedItem({
+      ref,
       target,
       source,
       remoteCtag: item.value.cTag,
-      ref,
       entityId: plan.entityId,
       name,
     });
   }
   const inspected = await inspectDriveItemBytes({
+    surface: DRIVE_ITEM_SURFACE.import,
     bytes: bytes.value,
     item: item.value,
   });

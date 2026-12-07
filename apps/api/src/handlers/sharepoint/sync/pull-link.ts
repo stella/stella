@@ -1,0 +1,593 @@
+/**
+ * Brings one linked document up to date with its SharePoint file: reads the
+ * item, downloads it, and stores a new document version when the bytes
+ * differ from those the document last took. The link moves only if no other
+ * write moved it since it was read (`generation`), so a late pull cannot
+ * overwrite a newer import, check or pull; its version is rolled back.
+ */
+import { panic, Result, UnhandledException } from "better-result";
+import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
+
+import {
+  SHAREPOINT_FILE_LINK_FAILURE,
+  SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_ITEM_KIND,
+  SHAREPOINT_REFUSAL_CODE,
+  type SharepointFileLinkFailure,
+  type SharepointFileLinkStatus,
+} from "@stll/api-contract/sharepoint";
+import { sha256Hex } from "@stll/sha256/bun";
+
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
+import { entities, fields, sharepointFileLinks } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import {
+  linkStatusAuditEvent,
+  type SharepointSource,
+} from "@/api/handlers/sharepoint/file-links";
+import {
+  downloadSharepointFile,
+  endsSharepointBatch,
+  getSharepointDriveItem,
+  type SharepointGraphError,
+} from "@/api/handlers/sharepoint/graph-client";
+import {
+  DRIVE_ITEM_REJECTION,
+  DRIVE_ITEM_SURFACE,
+  type DriveItemStoreError,
+  driveItemStoreFailure,
+  inspectDriveItemBytes,
+  STORE_THREW,
+  storeOrFail,
+  writeDriveItemVersion,
+} from "@/api/handlers/sharepoint/store-drive-item";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
+import { TRANSITIONS } from "@/api/lib/db/transition-specs";
+import { transition } from "@/api/lib/db/transitions";
+import {
+  authorizeBufferWrite,
+  type BufferWriteAuthority,
+} from "@/api/lib/entities/buffer-write-authority";
+import { hasOpenDocxEditSession } from "@/api/lib/entity-versions/write-file-version";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+
+/** The link as the pull read it; every write is fenced on `generation`. */
+export type PullableLink = {
+  id: SafeId<"sharepointFileLink">;
+  entityId: SafeId<"entity">;
+  driveId: string;
+  itemId: string;
+  status: SharepointFileLinkStatus;
+  remoteContentHash: string;
+  generation: number;
+};
+
+/** Who stores the pulled version, and on whose authority. */
+export type PullWriter = {
+  safeDb: SafeDb;
+  authority: BufferWriteAuthority;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+  userId: SafeId<"user">;
+  recordAuditEvent: AuditRecorder;
+};
+
+export const PULL_OUTCOME = {
+  /** A new document version holds SharePoint's current file. */
+  pulled: "pulled",
+  /** The document already held these bytes; the link now names the new tags. */
+  inSync: "in_sync",
+  /**
+   * The document cannot take a version now: it is open for editing,
+   * read-only, or changed meanwhile. Nothing was written; the next check
+   * pulls again.
+   */
+  deferred: "deferred",
+  /** Another write moved the link first; its record stands. */
+  superseded: "superseded",
+  /** The file cannot become a version until SharePoint holds another one. */
+  refused: "refused",
+  /** This file failed for now; the link is unchanged and tried again later. */
+  retry: "retry",
+} as const;
+
+export type PullOutcome =
+  | { type: typeof PULL_OUTCOME.pulled; versionNumber: number }
+  | { type: typeof PULL_OUTCOME.inSync }
+  | { type: typeof PULL_OUTCOME.deferred }
+  | { type: typeof PULL_OUTCOME.superseded }
+  | {
+      type: typeof PULL_OUTCOME.refused;
+      failure: SharepointFileLinkFailure;
+      error: HandlerError;
+    }
+  | { type: typeof PULL_OUTCOME.retry; error: HandlerError };
+
+const DEFERRED = { type: PULL_OUTCOME.deferred } as const;
+const SUPERSEDED = { type: PULL_OUTCOME.superseded } as const;
+
+/** What a pull may replace, as the document stands before any Graph call. */
+type DocumentTarget =
+  | {
+      type: "writable";
+      expectedCurrentVersionId: SafeId<"entityVersion">;
+      filePropertyId: SafeId<"property">;
+    }
+  /** Open for editing, read-only, or gone: the next check tries again. */
+  | { type: "held" }
+  /** The current version holds no file to replace. */
+  | { type: "no-file" };
+
+/**
+ * The document's current version and file property, unless an editor holds
+ * it open or it takes no versions now. Only a pre-check that spares a
+ * download: the version writer decides under the edit-target lock.
+ */
+const readDocumentTarget = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityId,
+  }: { workspaceId: SafeId<"workspace">; entityId: SafeId<"entity"> },
+): Promise<DocumentTarget> => {
+  const rows = await tx
+    .select({
+      currentVersionId: entities.currentVersionId,
+      readOnly: entities.readOnly,
+      filePropertyId: fields.propertyId,
+    })
+    .from(entities)
+    .leftJoin(
+      fields,
+      and(
+        eq(fields.entityVersionId, entities.currentVersionId),
+        eq(fields.workspaceId, workspaceId),
+        sql`${fields.content}->>'type' = 'file'`,
+      ),
+    )
+    .where(
+      and(eq(entities.id, entityId), eq(entities.workspaceId, workspaceId)),
+    )
+    .limit(1);
+  const document = rows.at(0);
+  if (document === undefined || document.readOnly) {
+    return { type: "held" };
+  }
+  const { currentVersionId, filePropertyId } = document;
+  if (currentVersionId === null || filePropertyId === null) {
+    return { type: "no-file" };
+  }
+  if (
+    await hasOpenDocxEditSession({ tx, workspaceId, entityId, filePropertyId })
+  ) {
+    return { type: "held" };
+  }
+  return {
+    type: "writable",
+    expectedCurrentVersionId: currentVersionId,
+    filePropertyId,
+  };
+};
+
+type RemoteRecord = {
+  remoteEtag: string;
+  remoteCtag: string | null;
+  webUrl: string;
+};
+
+type SettleOptions = {
+  tx: Transaction;
+  writer: PullWriter;
+  link: PullableLink;
+  remote: RemoteRecord;
+  /** The version now holding the file, when the pull wrote one. */
+  version: { id: SafeId<"entityVersion">; contentHash: string } | null;
+};
+
+/**
+ * Records that the document holds SharePoint's current file. Returns false
+ * when the link moved on since the pull read it.
+ */
+const settleInSync = async ({
+  tx,
+  writer,
+  link,
+  remote,
+  version,
+}: SettleOptions): Promise<boolean> => {
+  const record = {
+    remoteEtag: remote.remoteEtag,
+    remoteCtag: remote.remoteCtag,
+    webUrl: remote.webUrl,
+    ...(version === null
+      ? {}
+      : {
+          remoteContentHash: version.contentHash,
+          syncedVersionId: version.id,
+        }),
+  };
+  if (link.status === SHAREPOINT_FILE_LINK_STATUS.inSync) {
+    // audit: skip - moves only the link's remote tags; a written version carries its own audited event with this source
+    const updated = await tx
+      .update(sharepointFileLinks)
+      .set({
+        ...record,
+        generation: link.generation + 1,
+        updatedAt: sql`now()`,
+      })
+      .where(
+        and(
+          eq(sharepointFileLinks.id, link.id),
+          eq(sharepointFileLinks.workspaceId, writer.workspaceId),
+          eq(sharepointFileLinks.generation, link.generation),
+        ),
+      )
+      .returning({ id: sharepointFileLinks.id });
+    return updated.length > 0;
+  }
+  const moved = await transition({
+    tx,
+    spec: TRANSITIONS.sharepointFileLinks,
+    id: link.id,
+    options: {
+      from: [link.status],
+      to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      fence: link.generation,
+      nextFence: link.generation + 1,
+      set: {
+        ...record,
+        seenEtag: null,
+        seenAt: null,
+        observedAt: null,
+        failureCode: null,
+      },
+    },
+    recordTransitionAuditEvent: async (auditTx) => {
+      await writer.recordAuditEvent(
+        auditTx,
+        linkStatusAuditEvent({
+          workspaceId: writer.workspaceId,
+          entityId: link.entityId,
+          linkId: link.id,
+          from: link.status,
+          to: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        }),
+      );
+    },
+  });
+  return moved.type === "transitioned";
+};
+
+type RefuseOptions = {
+  writer: PullWriter;
+  link: PullableLink;
+  failure: SharepointFileLinkFailure;
+  error: HandlerError;
+  /** The ETag of the file that cannot be pulled; the check waits on it. */
+  eTag: string;
+  now: Date;
+};
+
+/**
+ * A synced link whose newer file cannot be pulled waits as `pull_failed`
+ * until SharePoint holds another version. Any other link is left as it is:
+ * only the caller of a refresh hears why.
+ */
+const refuse = async ({
+  writer,
+  link,
+  failure,
+  error,
+  eTag,
+  now,
+}: RefuseOptions): Promise<Result<PullOutcome, SafeDbError>> => {
+  const refused = {
+    type: PULL_OUTCOME.refused,
+    failure,
+    error,
+  } as const;
+  if (link.status !== SHAREPOINT_FILE_LINK_STATUS.remoteAhead) {
+    return Result.ok(refused);
+  }
+  const moved = await writer.safeDb(async (tx) => {
+    await authorizeBufferWrite(writer.authority, tx);
+    return await transition({
+      tx,
+      spec: TRANSITIONS.sharepointFileLinks,
+      id: link.id,
+      options: {
+        from: [SHAREPOINT_FILE_LINK_STATUS.remoteAhead],
+        to: SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+        fence: link.generation,
+        nextFence: link.generation + 1,
+        set: {
+          seenEtag: eTag,
+          seenAt: now,
+          observedAt: null,
+          failureCode: failure,
+        },
+      },
+      recordTransitionAuditEvent: async (auditTx) => {
+        await writer.recordAuditEvent(
+          auditTx,
+          linkStatusAuditEvent({
+            workspaceId: writer.workspaceId,
+            entityId: link.entityId,
+            linkId: link.id,
+            from: link.status,
+            to: SHAREPOINT_FILE_LINK_STATUS.pullFailed,
+          }),
+        );
+      },
+    });
+  });
+  if (Result.isError(moved)) {
+    return Result.err(moved.error);
+  }
+  return Result.ok(moved.value.type === "transitioned" ? refused : SUPERSEDED);
+};
+
+type RefuseWith = (
+  failure: SharepointFileLinkFailure,
+  error: HandlerError,
+) => Promise<Result<PullOutcome, SafeDbError>>;
+
+/**
+ * What the version writer's refusal means for the link: a file that cannot
+ * become a version is recorded until it changes, the document's state
+ * defers the pull to the next check, and anything else backs off.
+ */
+const storeRefusalOutcome = async (
+  error: DriveItemStoreError,
+  refuseWith: RefuseWith,
+): Promise<Result<PullOutcome, SafeDbError>> => {
+  const handlerError = driveItemStoreFailure(error);
+  const retry = { type: PULL_OUTCOME.retry, error: handlerError } as const;
+  if (error._tag !== "EntityVersionTargetError") {
+    return Result.ok(retry);
+  }
+  const { code } = error;
+  switch (code) {
+    case "document-too-large":
+      return await refuseWith(
+        SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge,
+        handlerError,
+      );
+    case "missing-file-field":
+    case "target-file-not-found":
+      return await refuseWith(
+        SHAREPOINT_FILE_LINK_FAILURE.documentUnavailable,
+        handlerError,
+      );
+    // An editor opened it, it changed or became read-only, its matter was
+    // archived, or it was deleted (its link goes with it) since the
+    // pre-check.
+    case "edit-session-open":
+    case "current-version-changed":
+    case "entity-read-only":
+    case "workspace-not-active":
+    case "entity-not-found":
+      return Result.ok(DEFERRED);
+    case "current-version-not-found":
+    case "source-version-not-found":
+      return Result.ok(retry);
+    default:
+      code satisfies never;
+      return panic("Unhandled document version refusal");
+  }
+};
+
+/** The version's transaction was rolled back: the link moved meanwhile. */
+const ROLLED_BACK_SUPERSEDED = Symbol("rolled-back-superseded");
+
+type PullLinkOptions = {
+  accessToken: Parameters<typeof getSharepointDriveItem>[0]["accessToken"];
+  link: PullableLink;
+  writer: PullWriter;
+  now: Date;
+};
+
+/**
+ * Pulls one link. A revoked grant or throttling ends the caller's batch as
+ * an error; anything else is this link's outcome.
+ */
+export const pullLink = async ({
+  accessToken,
+  link,
+  writer,
+  now,
+}: PullLinkOptions): Promise<
+  Result<PullOutcome, SharepointGraphError | SafeDbError>
+> => {
+  const target = await writer.safeDb(
+    async (tx) =>
+      await readDocumentTarget(tx, {
+        workspaceId: writer.workspaceId,
+        entityId: link.entityId,
+      }),
+  );
+  if (Result.isError(target)) {
+    return Result.err(target.error);
+  }
+  if (target.value.type === "held") {
+    return Result.ok(DEFERRED);
+  }
+
+  const ref = { driveId: link.driveId, itemId: link.itemId };
+  const item = await getSharepointDriveItem({ accessToken, ...ref });
+  if (Result.isError(item)) {
+    return endsSharepointBatch(item.error)
+      ? Result.err(item.error)
+      : Result.ok({ type: PULL_OUTCOME.retry, error: item.error });
+  }
+  const { eTag, cTag, webUrl, size, kind, name } = item.value;
+  if (eTag === null || webUrl === null) {
+    return Result.ok({
+      type: PULL_OUTCOME.retry,
+      error: new HandlerError({
+        status: 502,
+        code: "upstream_unavailable",
+        message: "Microsoft Graph did not report the file's version",
+      }),
+    });
+  }
+  const refuseWith: RefuseWith = async (failure, error) =>
+    await refuse({ writer, link, failure, error, eTag, now });
+  if (target.value.type === "no-file") {
+    return await refuseWith(
+      SHAREPOINT_FILE_LINK_FAILURE.documentUnavailable,
+      driveItemStoreFailure({
+        _tag: "EntityVersionTargetError",
+        code: "missing-file-field",
+        message: "The linked document holds no file to replace",
+      }),
+    );
+  }
+  const { expectedCurrentVersionId, filePropertyId } = target.value;
+  if (kind !== SHAREPOINT_ITEM_KIND.file) {
+    return await refuseWith(
+      SHAREPOINT_FILE_LINK_FAILURE.notAFile,
+      new HandlerError({
+        status: 422,
+        code: SHAREPOINT_REFUSAL_CODE.notAFile,
+        message: "The linked item is no longer a file",
+        hint: "Unlink the document with sharepoint.links.delete, or import the file from where it is now with sharepoint.imports.create.",
+      }),
+    );
+  }
+  if (size === null || size > FILE_SIZE_LIMIT_BYTES.document) {
+    return await refuseWith(
+      SHAREPOINT_FILE_LINK_FAILURE.fileTooLarge,
+      new HandlerError({
+        status: 413,
+        code: SHAREPOINT_REFUSAL_CODE.fileTooLarge,
+        message: `The file exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte document size limit`,
+        hint: "Save a smaller file in SharePoint: the next check pulls it. To stop taking the file's changes, use sharepoint.links.update with mode snapshot.",
+      }),
+    );
+  }
+
+  const bytes = await downloadSharepointFile({
+    accessToken,
+    ...ref,
+    maxBytes: FILE_SIZE_LIMIT_BYTES.document,
+  });
+  if (Result.isError(bytes)) {
+    return endsSharepointBatch(bytes.error)
+      ? Result.err(bytes.error)
+      : Result.ok({ type: PULL_OUTCOME.retry, error: bytes.error });
+  }
+  // Hash before the scan takes ownership of the buffer.
+  const contentHash = sha256Hex(bytes.value);
+  const remote = { remoteEtag: eTag, remoteCtag: cTag, webUrl };
+  if (contentHash === link.remoteContentHash) {
+    const settled = await writer.safeDb(async (tx) => {
+      await authorizeBufferWrite(writer.authority, tx);
+      return await settleInSync({ tx, writer, link, remote, version: null });
+    });
+    if (Result.isError(settled)) {
+      return Result.err(settled.error);
+    }
+    return Result.ok(
+      settled.value ? { type: PULL_OUTCOME.inSync } : SUPERSEDED,
+    );
+  }
+
+  const inspected = await inspectDriveItemBytes({
+    surface: DRIVE_ITEM_SURFACE.pull,
+    bytes: bytes.value,
+    item: item.value,
+  });
+  if (Result.isError(inspected)) {
+    // A rejected or unreadable file stays so; a failed scan may pass next time.
+    if (inspected.error.code === DRIVE_ITEM_REJECTION.rejected) {
+      return await refuseWith(
+        SHAREPOINT_FILE_LINK_FAILURE.fileRejected,
+        inspected.error,
+      );
+    }
+    if (inspected.error.code === DRIVE_ITEM_REJECTION.unreadable) {
+      return await refuseWith(
+        SHAREPOINT_FILE_LINK_FAILURE.fileUnreadable,
+        inspected.error,
+      );
+    }
+    return Result.ok({ type: PULL_OUTCOME.retry, error: inspected.error });
+  }
+
+  const source = {
+    kind: "sharepoint",
+    driveId: item.value.driveId,
+    itemId: item.value.id,
+    eTag,
+    webUrl,
+    contentHash,
+  } satisfies SharepointSource;
+  const rolledBack = { superseded: false };
+  const written = await storeOrFail(
+    DRIVE_ITEM_SURFACE.pull,
+    async () =>
+      await writeDriveItemVersion({
+        authority: writer.authority,
+        safeDb: writer.safeDb,
+        organizationId: writer.organizationId,
+        workspaceId: writer.workspaceId,
+        entityId: link.entityId,
+        userId: writer.userId,
+        recordAuditEvent: writer.recordAuditEvent,
+        name,
+        inspected: inspected.value,
+        source,
+        writePolicy: {
+          type: "linked-file-pull",
+          expectedCurrentVersionId,
+          filePropertyId,
+        },
+        afterWrite: async (tx, { entityVersionId }) => {
+          const settled = await settleInSync({
+            tx,
+            writer,
+            link,
+            remote,
+            version: { id: entityVersionId, contentHash },
+          });
+          if (!settled) {
+            rolledBack.superseded = true;
+            tx.rollback();
+          }
+        },
+      }),
+    // The writer's safeDb reports the hook's rollback as an unhandled
+    // database failure caused by it.
+    (cause) =>
+      rolledBack.superseded &&
+      UnhandledException.is(cause) &&
+      cause.cause instanceof TransactionRollbackError
+        ? ROLLED_BACK_SUPERSEDED
+        : undefined,
+  );
+  if (written === STORE_THREW) {
+    // storeOrFail observed the throw with its own grade; the next check
+    // pulls again.
+    return Result.ok({
+      type: PULL_OUTCOME.retry,
+      error: new HandlerError({
+        status: 503,
+        code: "upstream_unavailable",
+        message: "The document version could not be stored",
+      }),
+    });
+  }
+  if (written === ROLLED_BACK_SUPERSEDED) {
+    return Result.ok(SUPERSEDED);
+  }
+  if (Result.isError(written)) {
+    return await storeRefusalOutcome(written.error, refuseWith);
+  }
+  return Result.ok({
+    type: PULL_OUTCOME.pulled,
+    versionNumber: written.value.versionNumber,
+  });
+};

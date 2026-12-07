@@ -178,6 +178,7 @@ const importItem = async (
         memberRole: sessionMemberRole("owner"),
         recordAuditEvent,
         parentId: null,
+        mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
       },
     })
   ).unwrap();
@@ -911,6 +912,7 @@ describe.skipIf(!runPostgresTests)(
                     memberRole: sessionMemberRole("owner"),
                     recordAuditEvent: recorder,
                     parentId: null,
+                    mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
                   },
                 })
               ).unwrap();

@@ -1,0 +1,873 @@
+import { panic } from "better-result";
+/**
+ * The link API against a real (PGlite) database, object storage and a fake
+ * Graph: reading a document's link, choosing who keeps it up to date,
+ * unlinking it, and pulling SharePoint's file on request.
+ */
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
+
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+  SHAREPOINT_LINK_KEEPER,
+  SHAREPOINT_REFUSAL_CODE,
+} from "@stll/api-contract/sharepoint";
+import { createTestState } from "@stll/test-state";
+
+import {
+  auditLogs,
+  entities,
+  organizationSettings,
+  sharepointConnections,
+  sharepointFileLinks,
+} from "@/api/db/schema";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import { env } from "@/api/env";
+import { keepLinkUpToDate } from "@/api/handlers/sharepoint/file-links";
+import importSharepointFiles from "@/api/handlers/sharepoint/imports/create";
+import deleteSharepointLink from "@/api/handlers/sharepoint/links/delete";
+import getSharepointLink from "@/api/handlers/sharepoint/links/get";
+import syncSharepointLink from "@/api/handlers/sharepoint/links/sync";
+import updateSharepointLink from "@/api/handlers/sharepoint/links/update";
+import { HttpStatusResponse } from "@/api/http/status";
+import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import {
+  authorizedMemberRole,
+  sessionMemberRole,
+} from "@/api/lib/permission-authorization";
+import {
+  createFakeGraph,
+  type FakeGraph,
+} from "@/api/tests/helpers/fake-graph";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  executeRowsSafeDb,
+  executeRowsScopedDb,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  connectSharepointMember,
+  documentVersionCount,
+  importSharepointDocument,
+  openCollabRoom,
+  openDesktopEditSession,
+} from "@/api/tests/helpers/sharepoint-documents";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+// timeout: each test imports a document into a migrated embedded PostgreSQL with forced row-level security.
+setDefaultTimeout(120_000);
+
+const testState = createTestState({ file: import.meta.path, config: env });
+let testDb: TestDatabase;
+let ids: TestIds;
+let fixture: { testDb: TestDatabase; ids: TestIds };
+let connectionEnabledBefore: boolean;
+const s3 = startFakeS3();
+
+testState.beforeAll(async () => {
+  fixture = await getRlsFixture();
+  testDb = fixture.testDb;
+  ids = fixture.ids;
+  const settings = await testDb
+    .select({
+      sharepointConnectionEnabled:
+        organizationSettings.sharepointConnectionEnabled,
+    })
+    .from(organizationSettings)
+    .where(eq(organizationSettings.organizationId, ids.orgA))
+    .limit(1);
+  connectionEnabledBefore =
+    settings.at(0)?.sharepointConnectionEnabled ?? false;
+});
+
+const DRIVE_ID = "b!engagementLetters";
+const ITEM_ID = "01LETTER";
+const TAGS = {
+  original: { eTag: '"{7A3C},1"', cTag: '"c:{7A3C},1"' },
+  edited: { eTag: '"{7A3C},2"', cTag: '"c:{7A3C},2"' },
+} as const;
+
+let graph: FakeGraph;
+let events: AuditEvent[];
+const documents: SafeId<"entity">[] = [];
+
+const recordAuditEvent: AuditRecorder = async (_tx, event) => {
+  events.push(...(Array.isArray(event) ? event : [event]));
+  await Promise.resolve();
+};
+
+/** The document imported from the item, as a snapshot. */
+const seedDocument = async (): Promise<SafeId<"entity">> => {
+  graph.put(DRIVE_ID, ITEM_ID, TAGS.original);
+  const imported = (
+    await importSharepointDocument(fixture, {
+      graph,
+      driveId: DRIVE_ID,
+      itemId: ITEM_ID,
+    })
+  ).unwrap();
+  if (imported.status !== "created") {
+    return panic(`Seeding imported nothing: ${JSON.stringify(imported)}`);
+  }
+  documents.push(imported.entityId);
+  graph.requests.length = 0;
+  return imported.entityId;
+};
+
+/** A handler call by `userId` on matter A1, about `entityId`. */
+const callAs = (
+  userId: SafeId<"user">,
+  entityId: SafeId<"entity">,
+  body?: unknown,
+) => ({
+  workspaceId: ids.wsA1,
+  session: { activeOrganizationId: ids.orgA },
+  user: { id: userId },
+  safeDb: executeRowsSafeDb(createSafeDb(testDb, [ids.wsA1], ids.orgA, userId)),
+  scopedDb: executeRowsScopedDb(
+    createScopedDb(testDb, [ids.wsA1], ids.orgA, userId),
+  ),
+  audit: recordAuditEvent,
+  getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
+    await Promise.resolve(
+      workspaceId === ids.wsA1
+        ? { id: workspaceId, status: "active" as const }
+        : null,
+    ),
+  params: { workspaceId: ids.wsA1, entityId },
+  ...(body === undefined ? {} : { body }),
+});
+
+/** A call by member A1 through matter A2, about `entityId`. */
+const callFromMatterA2 = (entityId: SafeId<"entity">, body?: unknown) => ({
+  ...callAs(ids.userA1, entityId, body),
+  workspaceId: ids.wsA2,
+  safeDb: executeRowsSafeDb(
+    createSafeDb(testDb, [ids.wsA2], ids.orgA, ids.userA1),
+  ),
+  scopedDb: executeRowsScopedDb(
+    createScopedDb(testDb, [ids.wsA2], ids.orgA, ids.userA1),
+  ),
+  getWorkspaceAccess: async (workspaceId: SafeId<"workspace">) =>
+    await Promise.resolve(
+      workspaceId === ids.wsA2
+        ? { id: workspaceId, status: "active" as const }
+        : null,
+    ),
+  params: { workspaceId: ids.wsA2, entityId },
+});
+
+/** Each change a caller can make to a link, answered for `call`. */
+const changeEveryWay = async (
+  call: (body?: unknown) => Parameters<typeof createTestHandlerContext>[0],
+) => [
+  await updateSharepointLink.handler(
+    createTestHandlerContext<
+      Parameters<typeof updateSharepointLink.handler>[0]
+    >(call({ mode: SHAREPOINT_FILE_LINK_MODE.synced })),
+  ),
+  await withTestFetch(
+    graph.fetch,
+    async () =>
+      await syncSharepointLink.handler(
+        createTestHandlerContext<
+          Parameters<typeof syncSharepointLink.handler>[0]
+        >(call()),
+      ),
+  ),
+  await deleteSharepointLink.handler(
+    createTestHandlerContext<
+      Parameters<typeof deleteSharepointLink.handler>[0]
+    >(call()),
+  ),
+];
+
+const getLink = async (entityId: SafeId<"entity">) =>
+  await getSharepointLink.handler(
+    createTestHandlerContext<Parameters<typeof getSharepointLink.handler>[0]>(
+      callAs(ids.userA1, entityId),
+    ),
+  );
+
+const updateLink = async (
+  userId: SafeId<"user">,
+  entityId: SafeId<"entity">,
+  body: unknown,
+) =>
+  await updateSharepointLink.handler(
+    createTestHandlerContext<
+      Parameters<typeof updateSharepointLink.handler>[0]
+    >(callAs(userId, entityId, body)),
+  );
+
+const syncLink = async (
+  entityId: SafeId<"entity">,
+  fetch: typeof globalThis.fetch = graph.fetch,
+) =>
+  await withTestFetch(
+    fetch,
+    async () =>
+      await syncSharepointLink.handler(
+        createTestHandlerContext<
+          Parameters<typeof syncSharepointLink.handler>[0]
+        >(callAs(ids.userA1, entityId)),
+      ),
+  );
+
+const refusalOf = (answer: unknown) => {
+  if (!(answer instanceof HttpStatusResponse)) {
+    return panic("The call should have been refused", { answer });
+  }
+  return { status: answer.code, body: answer.response };
+};
+
+const storedLink = async (entityId: SafeId<"entity">) =>
+  (
+    await testDb
+      .select({
+        mode: sharepointFileLinks.mode,
+        syncUserId: sharepointFileLinks.syncUserId,
+        nextCheckAt: sharepointFileLinks.nextCheckAt,
+        status: sharepointFileLinks.status,
+        seenEtag: sharepointFileLinks.seenEtag,
+        generation: sharepointFileLinks.generation,
+        checkFailures: sharepointFileLinks.checkFailures,
+      })
+      .from(sharepointFileLinks)
+      .where(eq(sharepointFileLinks.entityId, entityId))
+  ).at(0);
+
+/** The link kept by member A2, who does not reach matter A1 (any longer). */
+const keptByDepartedMember = async (entityId: SafeId<"entity">) =>
+  await testDb
+    .update(sharepointFileLinks)
+    .set({
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      syncUserId: ids.userA2,
+      nextCheckAt: sql`now()`,
+    })
+    .where(eq(sharepointFileLinks.entityId, entityId));
+
+/** Who each recorded mode change made keep the document up to date. */
+const storedModeChanges = async (entityId: SafeId<"entity">) =>
+  (
+    await testDb
+      .select({ metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.resourceId, entityId),
+          sql`${auditLogs.metadata}->>'operation' = 'sharepoint_link_mode_changed'`,
+        ),
+      )
+  ).map(({ metadata }) => [metadata?.["mode"], metadata?.["syncUserId"]]);
+
+const operations = () =>
+  events.map(({ metadata }) => metadata?.["operation"]).filter(Boolean);
+
+beforeEach(async () => {
+  testState.setConfig("FEATURE_SHAREPOINT", true);
+  testState.setConfig("FEATURE_SHAREPOINT_SYNC", true);
+  await testDb
+    .delete(sharepointFileLinks)
+    .where(eq(sharepointFileLinks.organizationId, ids.orgA));
+  await testDb
+    .delete(sharepointConnections)
+    .where(eq(sharepointConnections.organizationId, ids.orgA));
+  // An import finds a document already holding the same bytes: each test
+  // imports its own.
+  await testDb
+    .delete(entities)
+    .where(inArray(entities.id, documents.splice(0)));
+  await testDb
+    .update(organizationSettings)
+    .set({ sharepointConnectionEnabled: true })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  await connectSharepointMember(fixture, ids.userA1);
+  graph = createFakeGraph();
+  events = [];
+});
+
+afterAll(async () => {
+  await testDb
+    .delete(sharepointFileLinks)
+    .where(eq(sharepointFileLinks.organizationId, ids.orgA));
+  await testDb
+    .delete(sharepointConnections)
+    .where(eq(sharepointConnections.organizationId, ids.orgA));
+  await testDb.delete(entities).where(inArray(entities.id, documents));
+  await testDb
+    .update(organizationSettings)
+    .set({ sharepointConnectionEnabled: connectionEnabledBefore })
+    .where(eq(organizationSettings.organizationId, ids.orgA));
+  s3.stop();
+  await releaseRlsFixture();
+});
+
+describe("reading a document's link", () => {
+  test("answers where the document came from and that nothing checks it", async () => {
+    const entityId = await seedDocument();
+
+    expect(await getLink(entityId)).toEqual({
+      link: {
+        entityId,
+        driveId: DRIVE_ID,
+        itemId: ITEM_ID,
+        webUrl: `https://contoso.sharepoint.com/${ITEM_ID}.txt`,
+        mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
+        syncUserId: null,
+        status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+        seenAt: null,
+        observedAt: null,
+        failureCode: null,
+      },
+    });
+  });
+
+  test("a document without a link is refused with a way to link it", async () => {
+    const entityId = await seedDocument();
+    await testDb
+      .delete(sharepointFileLinks)
+      .where(eq(sharepointFileLinks.entityId, entityId));
+
+    expect(refusalOf(await getLink(entityId))).toMatchObject({
+      status: 404,
+      body: { code: SHAREPOINT_REFUSAL_CODE.notLinked },
+    });
+  });
+});
+
+describe("keeping a document up to date", () => {
+  test("synced makes the caller keep it and schedules a check at once; repeating it changes nothing", async () => {
+    const entityId = await seedDocument();
+
+    expect(
+      await updateLink(ids.userA1, entityId, {
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      }),
+    ).toMatchObject({
+      link: { mode: SHAREPOINT_FILE_LINK_MODE.synced, syncUserId: ids.userA1 },
+    });
+    const synced = await storedLink(entityId);
+    expect(synced?.nextCheckAt).not.toBeNull();
+    expect(operations()).toEqual(["sharepoint_link_mode_changed"]);
+
+    await updateLink(ids.userA1, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    });
+    expect(await storedLink(entityId)).toEqual(synced);
+    expect(operations()).toHaveLength(1);
+  });
+
+  test("another member keeps the current keeper unless they take it over", async () => {
+    const entityId = await seedDocument();
+    await updateLink(ids.userA1, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    });
+    await connectSharepointMember(fixture, ids.userAdmin);
+
+    await updateLink(ids.userAdmin, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    });
+    expect((await storedLink(entityId))?.syncUserId).toBe(ids.userA1);
+
+    expect(
+      await updateLink(ids.userAdmin, entityId, {
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+        keptBy: SHAREPOINT_LINK_KEEPER.caller,
+      }),
+    ).toMatchObject({ link: { syncUserId: ids.userAdmin } });
+    expect(operations()).toEqual([
+      "sharepoint_link_mode_changed",
+      "sharepoint_link_mode_changed",
+    ]);
+  });
+
+  test("taking it over needs the caller's own connection, and a usable one", async () => {
+    const entityId = await seedDocument();
+    await updateLink(ids.userA1, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    });
+    const before = await storedLink(entityId);
+    const takeOver = async () =>
+      refusalOf(
+        await updateLink(ids.userAdmin, entityId, {
+          mode: SHAREPOINT_FILE_LINK_MODE.synced,
+          keptBy: SHAREPOINT_LINK_KEEPER.caller,
+        }),
+      );
+
+    expect(await takeOver()).toMatchObject({
+      status: 404,
+      body: { code: SHAREPOINT_REFUSAL_CODE.notConnected },
+    });
+
+    await connectSharepointMember(fixture, ids.userAdmin);
+    await testDb
+      .update(sharepointConnections)
+      .set({ status: "reconnect_required" })
+      .where(eq(sharepointConnections.userId, ids.userAdmin));
+    expect(await takeOver()).toMatchObject({
+      status: 409,
+      body: { code: SHAREPOINT_REFUSAL_CODE.reconnectRequired },
+    });
+    expect(await storedLink(entityId)).toEqual(before);
+  });
+
+  test("a new keeper's checks start with none of the former keeper's misses", async () => {
+    const entityId = await seedDocument();
+    await updateLink(ids.userA1, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    });
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ checkFailures: 5 })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+    await connectSharepointMember(fixture, ids.userAdmin);
+
+    await updateLink(ids.userAdmin, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      keptBy: SHAREPOINT_LINK_KEEPER.caller,
+    });
+
+    expect(await storedLink(entityId)).toMatchObject({
+      syncUserId: ids.userAdmin,
+      checkFailures: 0,
+    });
+  });
+
+  test("a keeper who left the matter is replaced by the next member asking", async () => {
+    const entityId = await seedDocument();
+    await keptByDepartedMember(entityId);
+
+    expect(
+      await updateLink(ids.userA1, entityId, {
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      }),
+    ).toMatchObject({ link: { syncUserId: ids.userA1 } });
+    expect(operations()).toEqual(["sharepoint_link_mode_changed"]);
+  });
+
+  test("snapshot stops the checks and clears what they found", async () => {
+    const entityId = await seedDocument();
+    await updateLink(ids.userA1, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    });
+    await testDb
+      .update(sharepointFileLinks)
+      .set({
+        status: SHAREPOINT_FILE_LINK_STATUS.remoteAhead,
+        seenEtag: TAGS.edited.eTag,
+        seenAt: sql`now()`,
+      })
+      .where(eq(sharepointFileLinks.entityId, entityId));
+
+    await updateLink(ids.userA1, entityId, {
+      mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
+    });
+
+    expect(await storedLink(entityId)).toMatchObject({
+      mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
+      syncUserId: null,
+      nextCheckAt: null,
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      seenEtag: null,
+    });
+    expect(operations()).toEqual([
+      "sharepoint_link_mode_changed",
+      "sharepoint_link_status_changed",
+      "sharepoint_link_mode_changed",
+    ]);
+  });
+
+  test("synced is refused while keeping files up to date is off", async () => {
+    testState.setConfig("FEATURE_SHAREPOINT_SYNC", false);
+    const entityId = await seedDocument();
+
+    expect(
+      refusalOf(
+        await updateLink(ids.userA1, entityId, {
+          mode: SHAREPOINT_FILE_LINK_MODE.synced,
+        }),
+      ),
+    ).toMatchObject({
+      status: 422,
+      body: {
+        code: SHAREPOINT_REFUSAL_CODE.syncUnavailable,
+        hint: expect.stringContaining("FEATURE_SHAREPOINT_SYNC"),
+      },
+    });
+    expect((await storedLink(entityId))?.mode).toBe(
+      SHAREPOINT_FILE_LINK_MODE.snapshot,
+    );
+  });
+});
+
+describe("who reaches a document's link", () => {
+  test("a member who may only read documents changes nothing", async () => {
+    const entityId = await seedDocument();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    const before = await storedLink(entityId);
+
+    const answers = await changeEveryWay((body) => ({
+      ...callAs(ids.userA1, entityId, body),
+      memberRole: sessionMemberRole("intern"),
+    }));
+
+    expect(answers.map(refusalOf)).toMatchObject([
+      { status: 403 },
+      { status: 403 },
+      { status: 403 },
+    ]);
+    expect(await storedLink(entityId)).toEqual(before);
+    expect(graph.requests).toEqual([]);
+    expect(await documentVersionCount(fixture, entityId)).toBe(1);
+  });
+
+  test("a document of another matter is out of reach, even for a member of both", async () => {
+    const entityId = await seedDocument();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    const before = await storedLink(entityId);
+
+    const answers = await changeEveryWay((body) =>
+      callFromMatterA2(entityId, body),
+    );
+    answers.push(
+      await getSharepointLink.handler(
+        createTestHandlerContext<
+          Parameters<typeof getSharepointLink.handler>[0]
+        >(callFromMatterA2(entityId)),
+      ),
+    );
+
+    expect(answers.map(refusalOf)).toMatchObject([
+      { status: 404 },
+      { status: 404 },
+      { status: 404 },
+      { status: 404 },
+    ]);
+    expect(await storedLink(entityId)).toEqual(before);
+    expect(graph.requests).toEqual([]);
+    expect(operations()).toEqual([]);
+  });
+
+  test("a keeper change written after the link changed writes nothing", async () => {
+    const entityId = await seedDocument();
+    const read =
+      (
+        await testDb
+          .select({
+            id: sharepointFileLinks.id,
+            entityId: sharepointFileLinks.entityId,
+            generation: sharepointFileLinks.generation,
+          })
+          .from(sharepointFileLinks)
+          .where(eq(sharepointFileLinks.entityId, entityId))
+      ).at(0) ?? panic("The seeded document has no link");
+    await testDb
+      .update(sharepointFileLinks)
+      .set({ generation: sql`${sharepointFileLinks.generation} + 1` })
+      .where(eq(sharepointFileLinks.id, read.id));
+    const before = await storedLink(entityId);
+
+    const wrote = await executeRowsSafeDb(
+      createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+    )(
+      async (tx) =>
+        await keepLinkUpToDate(tx, {
+          link: read,
+          workspaceId: ids.wsA1,
+          keeper: ids.userA1,
+          recordAuditEvent,
+        }),
+    );
+
+    expect(wrote.unwrap()).toBe(false);
+    expect(await storedLink(entityId)).toEqual(before);
+    expect(operations()).toEqual([]);
+  });
+});
+
+describe("unlinking a document", () => {
+  test("removes the link, keeps the document and records it", async () => {
+    const entityId = await seedDocument();
+
+    expect(
+      await deleteSharepointLink.handler(
+        createTestHandlerContext<
+          Parameters<typeof deleteSharepointLink.handler>[0]
+        >(callAs(ids.userA1, entityId)),
+      ),
+    ).toEqual({ entityId });
+
+    expect(await storedLink(entityId)).toBeUndefined();
+    expect(await documentVersionCount(fixture, entityId)).toBe(1);
+    expect(operations()).toEqual(["sharepoint_link_removed"]);
+    expect(refusalOf(await getLink(entityId))).toMatchObject({ status: 404 });
+  });
+
+  test("a document unlinked already is answered as having no link", async () => {
+    const entityId = await seedDocument();
+    const unlink = async () =>
+      await deleteSharepointLink.handler(
+        createTestHandlerContext<
+          Parameters<typeof deleteSharepointLink.handler>[0]
+        >(callAs(ids.userA1, entityId)),
+      );
+    await unlink();
+
+    expect(refusalOf(await unlink())).toMatchObject({ status: 404 });
+    expect(operations()).toEqual(["sharepoint_link_removed"]);
+  });
+});
+
+describe("pulling a document's file on request", () => {
+  test("a newer file becomes a version once", async () => {
+    const entityId = await seedDocument();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    expect(await syncLink(entityId)).toMatchObject({
+      result: "pulled",
+      versionNumber: 2,
+      link: { status: SHAREPOINT_FILE_LINK_STATUS.inSync },
+    });
+    expect(await syncLink(entityId)).toMatchObject({
+      result: "in_sync",
+      versionNumber: null,
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(2);
+  });
+
+  test("a write that lands first wins and the pull writes nothing", async () => {
+    const entityId = await seedDocument();
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+    let moved = false;
+    const writeDuringDownload: typeof globalThis.fetch = Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: RequestInit,
+      ) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname.endsWith("/content") && !moved) {
+          moved = true;
+          await testDb
+            .update(sharepointFileLinks)
+            .set({ generation: sql`${sharepointFileLinks.generation} + 1` })
+            .where(eq(sharepointFileLinks.entityId, entityId));
+        }
+        return await graph.fetch(input, init);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+
+    expect(await syncLink(entityId, writeDuringDownload)).toMatchObject({
+      result: "superseded",
+      versionNumber: null,
+    });
+    expect(await documentVersionCount(fixture, entityId)).toBe(1);
+  });
+
+  test("an open document is not pulled", async () => {
+    const entityId = await seedDocument();
+    await openDesktopEditSession(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    expect(await syncLink(entityId)).toMatchObject({ result: "deferred" });
+    expect(graph.requests).toEqual([]);
+    expect(await documentVersionCount(fixture, entityId)).toBe(1);
+  });
+
+  test("a document open in a collaboration room is not pulled", async () => {
+    const entityId = await seedDocument();
+    await openCollabRoom(fixture, entityId);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.edited);
+
+    expect(await syncLink(entityId)).toMatchObject({ result: "deferred" });
+    expect(graph.requests).toEqual([]);
+    expect(await documentVersionCount(fixture, entityId)).toBe(1);
+  });
+
+  test("a file deleted in SharePoint is refused with a way forward", async () => {
+    const entityId = await seedDocument();
+    graph.setState(DRIVE_ID, ITEM_ID, "deleted");
+
+    expect(refusalOf(await syncLink(entityId))).toMatchObject({
+      status: 404,
+      body: { code: SHAREPOINT_REFUSAL_CODE.remoteDeleted },
+    });
+  });
+
+  test("a file the document cannot take is refused and the link stays in sync", async () => {
+    const entityId = await seedDocument();
+    graph.put(DRIVE_ID, ITEM_ID, {
+      ...TAGS.edited,
+      size: FILE_SIZE_LIMIT_BYTES.document + 1,
+    });
+
+    expect(refusalOf(await syncLink(entityId))).toMatchObject({
+      status: 413,
+      body: {
+        code: SHAREPOINT_REFUSAL_CODE.fileTooLarge,
+        hint: expect.stringContaining("sharepoint.links.update"),
+      },
+    });
+    expect((await storedLink(entityId))?.status).toBe(
+      SHAREPOINT_FILE_LINK_STATUS.inSync,
+    );
+  });
+
+  test("is refused while keeping files up to date is off", async () => {
+    testState.setConfig("FEATURE_SHAREPOINT_SYNC", false);
+    const entityId = await seedDocument();
+
+    expect(refusalOf(await syncLink(entityId))).toMatchObject({
+      status: 422,
+      body: { code: SHAREPOINT_REFUSAL_CODE.syncUnavailable },
+    });
+    expect(graph.requests).toEqual([]);
+  });
+});
+
+describe("importing a file to keep it up to date", () => {
+  test("links the new document as synced, kept by the importer, and records it", async () => {
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.original);
+    const imported = (
+      await importSharepointDocument(fixture, {
+        graph,
+        driveId: DRIVE_ID,
+        itemId: ITEM_ID,
+        mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      })
+    ).unwrap();
+    if (imported.status !== "created") {
+      panic(`The import created nothing: ${JSON.stringify(imported)}`);
+    }
+    documents.push(imported.entityId);
+
+    expect(await storedLink(imported.entityId)).toMatchObject({
+      mode: SHAREPOINT_FILE_LINK_MODE.synced,
+      syncUserId: ids.userA1,
+      nextCheckAt: expect.any(Date),
+    });
+    expect(await storedModeChanges(imported.entityId)).toEqual([
+      [SHAREPOINT_FILE_LINK_MODE.synced, ids.userA1],
+    ]);
+  });
+
+  test("an unchanged file already imported becomes synced once", async () => {
+    const entityId = await seedDocument();
+    const importSynced = async () =>
+      (
+        await importSharepointDocument(fixture, {
+          graph,
+          driveId: DRIVE_ID,
+          itemId: ITEM_ID,
+          mode: SHAREPOINT_FILE_LINK_MODE.synced,
+        })
+      ).unwrap();
+
+    expect(await importSynced()).toMatchObject({ status: "unchanged" });
+    expect(await importSynced()).toMatchObject({ status: "unchanged" });
+
+    expect((await storedLink(entityId))?.mode).toBe(
+      SHAREPOINT_FILE_LINK_MODE.synced,
+    );
+    expect(await storedModeChanges(entityId)).toEqual([
+      [SHAREPOINT_FILE_LINK_MODE.synced, ids.userA1],
+    ]);
+    expect(await documentVersionCount(fixture, entityId)).toBe(1);
+  });
+
+  test("an import that asks for synced replaces a keeper who left the matter", async () => {
+    const entityId = await seedDocument();
+    await keptByDepartedMember(entityId);
+
+    expect(
+      (
+        await importSharepointDocument(fixture, {
+          graph,
+          driveId: DRIVE_ID,
+          itemId: ITEM_ID,
+          mode: SHAREPOINT_FILE_LINK_MODE.synced,
+        })
+      ).unwrap(),
+    ).toMatchObject({ status: "unchanged" });
+
+    expect((await storedLink(entityId))?.syncUserId).toBe(ids.userA1);
+  });
+
+  test("a key that may create documents but not change them leaves a document as it was", async () => {
+    const entityId = await seedDocument();
+    const before = await storedLink(entityId);
+
+    const answer = await withTestFetch(
+      graph.fetch,
+      async () =>
+        await importSharepointFiles.handler(
+          createTestHandlerContext<
+            Parameters<typeof importSharepointFiles.handler>[0]
+          >({
+            ...callAs(ids.userA1, entityId, {
+              items: [{ driveId: DRIVE_ID, itemId: ITEM_ID }],
+              mode: SHAREPOINT_FILE_LINK_MODE.synced,
+            }),
+            memberRole: authorizedMemberRole({
+              role: "member",
+              credential: {
+                type: "attenuated",
+                permissions: { workspace: ["read"], entity: ["create"] },
+              },
+            }),
+          }),
+        ),
+    );
+
+    expect(refusalOf(answer)).toMatchObject({ status: 403 });
+    expect(await storedLink(entityId)).toEqual(before);
+    expect(graph.requests).toEqual([]);
+  });
+
+  test("is refused while keeping files up to date is off, before Graph is called", async () => {
+    testState.setConfig("FEATURE_SHAREPOINT_SYNC", false);
+    graph.put(DRIVE_ID, ITEM_ID, TAGS.original);
+
+    const answer = await withTestFetch(
+      graph.fetch,
+      async () =>
+        await importSharepointFiles.handler(
+          createTestHandlerContext<
+            Parameters<typeof importSharepointFiles.handler>[0]
+          >(
+            // A new document: the entity is not part of the request.
+            callAs(ids.userA1, createSafeId<"entity">(), {
+              items: [{ driveId: DRIVE_ID, itemId: ITEM_ID }],
+              mode: SHAREPOINT_FILE_LINK_MODE.synced,
+            }),
+          ),
+        ),
+    );
+
+    expect(refusalOf(answer)).toMatchObject({
+      status: 422,
+      body: { code: SHAREPOINT_REFUSAL_CODE.syncUnavailable },
+    });
+    expect(graph.requests).toEqual([]);
+  });
+});

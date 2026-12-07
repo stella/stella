@@ -6,6 +6,7 @@ import { provisionCitationCheckNames } from "@/api/lib/case-law/provision-state-
 import { EARLIER_NOT_VALID_CONSTRAINTS } from "./earlier-not-valid-constraint-validation";
 import { entityFeatureGateMetadata } from "./entity-feature-gate-metadata";
 import { ENTITY_FEATURE_GATE_CONSTRAINT_NAMES } from "./entity-feature-gate-repair";
+import { ONLINE_MIGRATION_ENTRIES } from "./online-migration-registry";
 import { ONLINE_CONSTRAINT_VALIDATIONS } from "./online-migrations";
 import * as schema from "./schema";
 import { schemaTables } from "./schema-tables";
@@ -316,6 +317,26 @@ test("every NOT VALID constraint the migrations leave is validated by an online 
     [...AWAITING_VALIDATION.keys()].filter((key) => !unowned.includes(key)),
   ).toEqual([]);
 }, 30_000);
+
+// An entry older than the migration that last re-added its constraint NOT
+// VALID can be finalized before that migration reaches a database; the
+// re-added constraint then reads as a regression of finished work. Migration
+// folder names sort by time, so the comparison is by name.
+test("each NOT VALID constraint is validated by an entry no older than the migration that left it", () => {
+  const { owed } = replay(readMigrations());
+  const stale = ONLINE_MIGRATION_ENTRIES.flatMap((entry) =>
+    entry.type === "constraints" && typeof entry.introducedBy === "string"
+      ? entry.values.flatMap(({ tableName, constraintName }) => {
+          const key = `${tableName}.${constraintName}`;
+          const leftBy = owed.get(key);
+          return leftBy !== undefined && leftBy > entry.introducedBy
+            ? [`${key}: ${entry.id} predates ${leftBy}`]
+            : [];
+        })
+      : [],
+  );
+  expect(stale).toEqual([]);
+});
 
 const owedAfter = (...sql: string[]) => {
   const { owed, unreadable } = replay(

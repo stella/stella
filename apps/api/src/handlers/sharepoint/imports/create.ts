@@ -2,7 +2,10 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { SHAREPOINT_IMPORT_MAX_ITEMS } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_IMPORT_MAX_ITEMS,
+} from "@stll/api-contract/sharepoint";
 import { Temporal } from "@stll/time";
 
 import { documentVersionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -10,10 +13,12 @@ import {
   sharepointDriveIdSchema,
   sharepointFileIdSchema,
 } from "@/api/handlers/sharepoint/browse-input";
+import { requireSharepointSync } from "@/api/handlers/sharepoint/enablement";
 import {
   importSharepointFile,
   type SharepointImportResult,
 } from "@/api/handlers/sharepoint/import-file";
+import updateSharepointLink from "@/api/handlers/sharepoint/links/update";
 import { withSharepointGraph } from "@/api/handlers/sharepoint/session";
 import { detached } from "@/api/lib/analytics/capture";
 import {
@@ -22,9 +27,11 @@ import {
   type WorkspaceHandlerConfig,
 } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { maybeStartUploadTriggeredFlows } from "@/api/lib/flows/maybe-start-upload-triggered-flows";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 const requestBody = v.strictObject({
@@ -49,6 +56,18 @@ const requestBody = v.strictObject({
       ),
     ),
   ),
+  mode: v.optional(
+    v.pipe(
+      v.picklist(Object.values(SHAREPOINT_FILE_LINK_MODE)),
+      v.description(
+        "synced keeps each document up to date with its SharePoint file, " +
+          "checked in the background with the caller's Microsoft account; " +
+          "snapshot (the default) copies the file once and leaves files " +
+          "already kept up to date as they are",
+      ),
+    ),
+    SHAREPOINT_FILE_LINK_MODE.snapshot,
+  ),
 });
 
 const config = {
@@ -62,9 +81,10 @@ const config = {
   description:
     "Copy SharePoint or OneDrive files (driveId and itemId from " +
     "sharepoint.drives.items.list) into a matter as documents, read with the " +
-    "caller's own Microsoft account. Each file is a one-way snapshot: " +
+    "caller's own Microsoft account. Each file is a one-way copy: " +
     "importing it again adds a version only when its content changed in " +
-    "SharePoint, otherwise it is a no-op. Returns one result per file; a " +
+    "SharePoint, otherwise it is a no-op. With mode synced, new SharePoint " +
+    "versions also arrive on their own. Returns one result per file; a " +
     "failed file does not stop the others, and files the request had no " +
     "time left for come back deferred: send those again.",
   permissions: { workspace: ["read"], entity: ["create"] },
@@ -117,7 +137,7 @@ const refKey = ({ driveId, itemId }: { driveId: string; itemId: string }) =>
 const importSharepointFiles = createSafeHandler(
   config,
   async function* ({
-    body: { items, parentId },
+    body: { items, parentId, mode },
     getWorkspaceAccess,
     memberRole,
     recordAuditEvent,
@@ -129,6 +149,28 @@ const importSharepointFiles = createSafeHandler(
     workspaceId,
   }) {
     const organizationId = session.activeOrganizationId;
+    if (mode === SHAREPOINT_FILE_LINK_MODE.synced) {
+      yield* requireSharepointSync();
+      // Asking for synced can make a document the matter holds follow its
+      // file without a new version, which is what the link route does: the
+      // caller needs its grant too, not only the grant to create documents.
+      if (
+        !hasMemberPermission(
+          memberRole,
+          updateSharepointLink.config.permissions,
+        )
+      ) {
+        return Result.err(
+          new HandlerError({
+            status: 403,
+            code: "forbidden",
+            message:
+              "Keeping documents up to date needs permission to change documents in this matter",
+            hint: "Import with mode snapshot to copy the files once.",
+          }),
+        );
+      }
+    }
     const refs = [...new Map(items.map((ref) => [refKey(ref), ref])).values()];
     const workspace = await getWorkspaceAccess(workspaceId);
     const startedAtMs = Temporal.Now.instant().epochMilliseconds;
@@ -166,6 +208,7 @@ const importSharepointFiles = createSafeHandler(
                     memberRole,
                     recordAuditEvent,
                     parentId: parentId ?? null,
+                    mode,
                   },
                 }),
               );

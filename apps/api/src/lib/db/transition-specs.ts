@@ -102,9 +102,16 @@ const SHAREPOINT_FILE_LINK_TRANSITIONS = defineTransitions(
       "remote_ahead",
       "remote_unavailable",
       "access_lost",
+      "pull_failed",
     ],
     remote_unavailable: ["in_sync", "remote_ahead", "access_lost"],
     access_lost: ["in_sync", "remote_ahead", "remote_unavailable"],
+    pull_failed: [
+      "in_sync",
+      "remote_ahead",
+      "remote_unavailable",
+      "access_lost",
+    ],
   },
   { terminal: [], fence: "generation" },
 );

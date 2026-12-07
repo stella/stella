@@ -1,6 +1,7 @@
 /**
  * The bytes of one SharePoint file, checked and stored like an upload: the
- * same scan, encryption detection and document version owner.
+ * same scan, encryption detection and document version owner. The import
+ * and the pull of a synced link share it, so both store a file the same way.
  */
 import { panic, Result } from "better-result";
 import type { InferOk } from "better-result";
@@ -21,6 +22,7 @@ import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-autho
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { EntityVersionTargetErrorCode } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
+import type { FileVersionWritePolicy } from "@/api/lib/entity-versions/write-file-version";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { HandlerErrorCode } from "@/api/lib/errors/tagged-errors";
 import {
@@ -41,19 +43,35 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 const GENERIC_MIME_TYPE = "application/octet-stream";
 
-const DRIVE_ITEM_REJECTION = {
+export const DRIVE_ITEM_REJECTION = {
   rejected: "file_rejected",
   scanFailed: "file_scan_failed",
   unreadable: "file_unreadable",
 } as const;
 
+/** Which flow stores a SharePoint file; its telemetry carries the name. */
+export const DRIVE_ITEM_SURFACE = {
+  import: "import",
+  pull: "pull",
+} as const;
+
+type DriveItemSurface =
+  (typeof DRIVE_ITEM_SURFACE)[keyof typeof DRIVE_ITEM_SURFACE];
+
+const DETECT_ENCRYPTION_OPERATION = {
+  import: "sharepointImport.detectEncryption",
+  pull: "sharepointPull.detectEncryption",
+} as const satisfies Record<DriveItemSurface, string>;
+
 /** Bytes checked like an upload: scanned, then their encryption detected. */
 export const inspectDriveItemBytes = async ({
   bytes,
   item,
+  surface,
 }: {
   bytes: Uint8Array;
   item: SharepointDriveItem;
+  surface: DriveItemSurface;
 }) => {
   const mimeType = item.mimeType ?? GENERIC_MIME_TYPE;
   const scanned = await scanUpload({
@@ -79,7 +97,7 @@ export const inspectDriveItemBytes = async ({
   }
   const encryption = uploadFileEncryption(
     await detectFileEncryption({ mimeType, scanned: scanned.value }),
-    handlerErrorContext("sharepointImport.detectEncryption", {
+    handlerErrorContext(DETECT_ENCRYPTION_OPERATION[surface], {
       mimeType,
       sizeBytes: String(scanned.value.bytes.byteLength),
     }),
@@ -114,7 +132,7 @@ const ENTITY_VERSION_TARGET_HANDLER_CODES = {
 } as const satisfies Record<EntityVersionTargetErrorCode, HandlerErrorCode>;
 
 /** Every way a document writer refuses a SharePoint file. */
-type DriveItemStoreError =
+export type DriveItemStoreError =
   | { _tag: "DocumentTooLargeError" }
   | { _tag: "EntityLimitError" }
   | { _tag: "InvalidParentError" }
@@ -172,8 +190,13 @@ export const driveItemStoreFailure = (
   }
 };
 
-const storeThrewFailure = failureSink({
+const importStoreThrew = failureSink({
   event: "sharepoint_import.store_threw",
+  expected: [],
+});
+
+const pullStoreThrew = failureSink({
+  event: "sharepoint_pull.store_threw",
   expected: [],
 });
 
@@ -186,6 +209,7 @@ export const STORE_THREW = Symbol("store-threw");
  * throws a caller expects, which are returned instead of observed.
  */
 export const storeOrFail = async <T, Recognized = never>(
+  surface: DriveItemSurface,
   write: () => Promise<T>,
   recognize?: (cause: unknown) => Recognized | undefined,
 ): Promise<T | typeof STORE_THREW | Recognized> => {
@@ -195,7 +219,17 @@ export const storeOrFail = async <T, Recognized = never>(
     if (recognized !== undefined) {
       return recognized;
     }
-    observeFailure(written.error, { sink: storeThrewFailure });
+    switch (surface) {
+      case DRIVE_ITEM_SURFACE.import:
+        observeFailure(written.error, { sink: importStoreThrew });
+        break;
+      case DRIVE_ITEM_SURFACE.pull:
+        observeFailure(written.error, { sink: pullStoreThrew });
+        break;
+      default:
+        surface satisfies never;
+        return panic("Unhandled SharePoint store surface");
+    }
     return STORE_THREW;
   }
   return written.value;
@@ -260,6 +294,14 @@ type WriteDriveItemVersionOptions = {
   name: string;
   inspected: InspectedDriveItemBytes;
   source: SharepointSource;
+  /**
+   * `replace-current-file` for a member's import; `linked-file-pull` for a
+   * background pull, which an open editor refuses.
+   */
+  writePolicy: Extract<
+    FileVersionWritePolicy,
+    { type: "replace-current-file" | "linked-file-pull" }
+  >;
   /** Runs in the version's transaction, after the version is written. */
   afterWrite: (
     tx: Transaction,
@@ -279,6 +321,7 @@ export const writeDriveItemVersion = async ({
   name,
   inspected: { scanned, encryption, mimeType },
   source,
+  writePolicy,
   afterWrite,
 }: WriteDriveItemVersionOptions) =>
   await createEntityVersionFromBuffer({
@@ -294,7 +337,7 @@ export const writeDriveItemVersion = async ({
     mimeType,
     encryption,
     source,
-    writePolicy: { type: "replace-current-file" },
+    writePolicy,
     scanWarnings: scanned.scanWarnings ?? undefined,
     afterWrite,
   });
