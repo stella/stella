@@ -424,14 +424,14 @@ const outcomeOfStop = (stopReason: string): AcpStopOutcome => {
  */
 const noticeOfSeverity = (severity: string): HarnessNotice | null => {
   if (!isAcpNoticeSeverity(severity)) {
-    return { kind: "config_warning" };
+    return { kind: "agent_notice" };
   }
   switch (severity) {
     case "info":
       return null;
     case "warning":
     case "error":
-      return { kind: "config_warning" };
+      return { kind: "agent_notice" };
     default:
       severity satisfies never;
       return panic("Unhandled ACP notice severity");

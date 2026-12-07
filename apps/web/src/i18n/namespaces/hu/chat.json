@@ -485,6 +485,7 @@
       "limitResumeContinue": "Automatikus folytatás, amikor visszaáll",
       "limitResumeScheduled": "{time} után automatikusan folytatódik.",
       "notices": {
+        "agentNotice": "A számítógépén futó kódoló ügynök problémát jelzett, majd folytatta a munkát. Ha a válasz nem stimmel, ellenőrizze az ügynököt azon a számítógépen, vagy küldje el újra az üzenetét.",
         "browserUnavailable": "A böngészőt nem sikerült elindítani ehhez az üzenethez, ezért az ügynök nélküle dolgozott.",
         "configWarning": "A számítógépén futó kódoló ügynök figyelmeztetett a saját beállításaira, majd folytatta a munkát. Ha valami nem stimmel, ellenőrizze a beállításait azon a számítógépen.",
         "recovered": "A modell ismét válaszolt, miután a számítógépén futó kódoló ügynök újra próbálkozott.",

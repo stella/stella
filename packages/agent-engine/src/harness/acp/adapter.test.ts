@@ -652,7 +652,7 @@ describe("ACP adapter over a stdio agent", () => {
       "Done.",
     ]);
     expect(ofType(events, "notice")).toEqual([
-      { type: "notice", notice: { kind: "config_warning" } },
+      { type: "notice", notice: { kind: "agent_notice" } },
     ]);
     expect(JSON.stringify(events)).not.toContain("Summary of the earlier");
     expect(JSON.stringify(events)).not.toContain("/home/member");

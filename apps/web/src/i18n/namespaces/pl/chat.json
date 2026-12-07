@@ -485,6 +485,7 @@
       "limitResumeContinue": "Kontynuuj automatycznie po odnowieniu",
       "limitResumeScheduled": "Wznowimy automatycznie po {time}.",
       "notices": {
+        "agentNotice": "Agent programistyczny na Twoim komputerze zgłosił problem i kontynuował pracę. Jeśli odpowiedź wygląda nie tak, sprawdź agenta na tym komputerze lub wyślij wiadomość ponownie.",
         "browserUnavailable": "Nie udało się uruchomić przeglądarki dla tej wiadomości, więc agent pracował bez niej.",
         "configWarning": "Agent programistyczny na Twoim komputerze ostrzegł o problemie we własnych ustawieniach i kontynuował pracę. Jeśli coś wygląda nie tak, sprawdź jego ustawienia na tym komputerze.",
         "recovered": "Model znów odpowiedział, gdy agent programistyczny na Twoim komputerze spróbował ponownie.",
