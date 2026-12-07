@@ -1,5 +1,9 @@
 import { expect, mock, test } from "bun:test";
 
+import {
+  RECOVERABLE_ERROR_EVENT,
+  type RecoverableErrorEventDetail,
+} from "@/lib/analytics/recoverable-error-event";
 import { createRootRecoverableErrorHandler } from "@/lib/analytics/root-recoverable-error";
 import type { Analytics } from "@/lib/analytics/types";
 
@@ -7,9 +11,17 @@ const setup = () => {
   const analytics = {
     captureError: mock<Analytics["captureError"]>(() => undefined),
   };
+  const events = new EventTarget();
+  const surfaced: RecoverableErrorEventDetail[] = [];
+  events.addEventListener(RECOVERABLE_ERROR_EVENT, (event) => {
+    if (event instanceof CustomEvent) {
+      surfaced.push(event.detail);
+    }
+  });
   return {
     analytics,
-    handle: createRootRecoverableErrorHandler(() => analytics),
+    surfaced,
+    handle: createRootRecoverableErrorHandler(() => analytics, events),
   };
 };
 
@@ -39,4 +51,17 @@ test("the component stack wraps the recovered error", () => {
   const captured = analytics.captureError.mock.calls.at(0)?.[0];
   expect(captured).toBeInstanceOf(Error);
   expect(captured instanceof Error && captured.cause).toBe(recovered);
+});
+
+test("the page sees each recovered error once it is captured", () => {
+  const { analytics, handle, surfaced } = setup();
+
+  handle(hydrationFailure(new Error("Statute failed")), {
+    componentStack: "\n    at MatchInner",
+  });
+
+  expect(analytics.captureError).toHaveBeenCalledTimes(1);
+  expect(surfaced).toEqual([
+    { message: "There was an error while hydrating.\n    at MatchInner" },
+  ]);
 });

@@ -20,7 +20,10 @@ const hydrate = () => {
       </StrictMode>,
       {
         onCaughtError: createRootCaughtErrorHandler(getAnalytics),
-        onRecoverableError: createRootRecoverableErrorHandler(getAnalytics),
+        onRecoverableError: createRootRecoverableErrorHandler(
+          getAnalytics,
+          window,
+        ),
       },
     );
   });
