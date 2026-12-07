@@ -10,7 +10,11 @@
 
 import { Result } from "better-result";
 
-import { SHAREPOINT_REFUSAL_CODE } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_SYNC_AVAILABILITY,
+  type SharepointSyncAvailability,
+} from "@stll/api-contract/sharepoint";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -58,8 +62,13 @@ export const assertSharepointConnectionEnabled = async ({
  * every action that makes a link synced or pulls its file calls this, so the
  * capability path, which no route flag gates, refuses the same way.
  */
-export const requireSharepointSync = (): Result<void, HandlerError<422>> =>
+export const sharepointSyncAvailability = (): SharepointSyncAvailability =>
   isDeploymentFeatureEnabled("FEATURE_SHAREPOINT_SYNC")
+    ? SHAREPOINT_SYNC_AVAILABILITY.available
+    : SHAREPOINT_SYNC_AVAILABILITY.unavailable;
+
+export const requireSharepointSync = (): Result<void, HandlerError<422>> =>
+  sharepointSyncAvailability() === SHAREPOINT_SYNC_AVAILABILITY.available
     ? Result.ok(undefined)
     : Result.err(
         new HandlerError({

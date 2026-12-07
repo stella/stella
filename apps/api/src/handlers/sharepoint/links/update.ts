@@ -11,6 +11,7 @@ import {
 
 import { sharepointConnections, sharepointFileLinks } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   assertSharepointConnectionEnabled,
   requireSharepointSync,
@@ -40,7 +41,6 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const requestBody = v.variant("mode", [
   v.strictObject({
@@ -80,9 +80,7 @@ const config = {
     "as sharepoint.links.get does.",
   permissions: { workspace: ["read"], entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
-  realtime: noResourceSetUpdates(
-    "A link is read with its document; no list an open tab shows changes.",
-  ),
+  realtime: entityRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "document_processing",

@@ -2,8 +2,11 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import {
+  SHAREPOINT_FILE_LINK_MODE,
   SHAREPOINT_ITEM_KIND,
   SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_SYNC_AVAILABILITY,
+  type SharepointSyncAvailability,
 } from "@stll/api-contract/sharepoint";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -23,6 +26,8 @@ const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { SharepointImportDialog } = await import("./sharepoint-import-dialog");
+const { SHAREPOINT_LINK_READ, sharepointLinkOptions } =
+  await import("./sharepoint-queries");
 
 // Unmounting inside act lets the tooltip popups opened by the clicks settle.
 afterEach(async () => {
@@ -70,9 +75,11 @@ type Connection =
 const mount = ({
   connection,
   importRounds = "single",
+  sync = SHAREPOINT_SYNC_AVAILABILITY.unavailable,
 }: {
   connection: Connection;
   importRounds?: "single" | "defer-then-fail";
+  sync?: SharepointSyncAvailability;
 }) => {
   const imports: unknown[] = [];
   const childrenRequests: string[] = [];
@@ -102,6 +109,7 @@ const mount = ({
                   lastUsedAt: null,
                   createdAt: "2026-10-01T09:00:00Z",
                 },
+          sync,
         });
       }
       if (pathname.endsWith("/sharepoint/sites")) {
@@ -206,13 +214,26 @@ const mount = ({
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { imports, childrenRequests, connectionReads: () => connectionReads };
+  return {
+    imports,
+    childrenRequests,
+    connectionReads: () => connectionReads,
+    queryClient,
+  };
 };
 
 const picker = messages.sharepoint.picker;
 
 test("browses OneDrive, imports picked files into the open folder and lists each outcome", async () => {
   const server = mount({ connection: { status: "connected" } });
+  // An open inspector may hold the imported document's link read.
+  const linkKey = sharepointLinkOptions({
+    workspaceId: "matter-fixture",
+    entityId: "entity-1",
+  }).queryKey;
+  server.queryClient.setQueryData(linkKey, {
+    type: SHAREPOINT_LINK_READ.notLinked,
+  });
 
   fireEvent.click(
     await screen.findByRole("button", { name: picker.myOneDrive }),
@@ -241,7 +262,14 @@ test("browses OneDrive, imports picked files into the open folder and lists each
       { driveId: DRIVE.id, itemId: "01REPLY" },
     ],
     parentId: PARENT_ID,
+    mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
   });
+  // Keeping files up to date is off in this deployment: nothing offers it.
+  expect(
+    screen.queryByRole("checkbox", {
+      name: messages.sharepoint.sync.keepUpToDate,
+    }),
+  ).toBeNull();
   const results = await screen.findByText(
     messages.errors.apiCodes.sharepointFileTooLarge,
   );
@@ -251,6 +279,9 @@ test("browses OneDrive, imports picked files into the open folder and lists each
     within(failedRow ?? document.body).getByText(messages.common.failed),
   ).toBeDefined();
   expect(screen.getByText(messages.sharepoint.import.created)).toBeDefined();
+  await waitFor(() =>
+    expect(server.queryClient.getQueryState(linkKey)?.isInvalidated).toBe(true),
+  );
 });
 
 test("a later round that fails keeps the stored file and marks the rest unconfirmed", async () => {
@@ -279,8 +310,13 @@ test("a later round that fails keeps the stored file and marks the rest unconfir
         { driveId: DRIVE.id, itemId: "01REPLY" },
       ],
       parentId: PARENT_ID,
+      mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
     },
-    { items: [{ driveId: DRIVE.id, itemId: "01REPLY" }], parentId: PARENT_ID },
+    {
+      items: [{ driveId: DRIVE.id, itemId: "01REPLY" }],
+      parentId: PARENT_ID,
+      mode: SHAREPOINT_FILE_LINK_MODE.snapshot,
+    },
   ]);
   // The header counts the unconfirmed file as unconfirmed, not as failed.
   expect(
@@ -296,6 +332,39 @@ test("a later round that fails keeps the stored file and marks the rest unconfir
     screen.getByText(messages.sharepoint.import.created).closest("li") ??
     document.body;
   expect(within(storedRow).getByText("Statement of claim.pdf")).toBeDefined();
+});
+
+test("picked files can be kept up to date, beside what that lets stella read", async () => {
+  const server = mount({
+    connection: { status: "connected" },
+    sync: SHAREPOINT_SYNC_AVAILABILITY.available,
+  });
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: picker.myOneDrive }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: DRIVE.name }));
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "Statement of claim.pdf" }),
+  );
+  expect(screen.getByText(messages.sharepoint.sync.consent)).toBeDefined();
+  const keep = screen.getByRole("checkbox", {
+    name: messages.sharepoint.sync.keepUpToDate,
+  });
+  // A member clicks the label; the box answers once React flushed.
+  await act(async () => {
+    fireEvent.click(keep.closest("label") ?? keep);
+    await Promise.resolve();
+  });
+  expect(keep.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: messages.common.import }));
+
+  await waitFor(() => expect(server.imports).toHaveLength(1));
+  expect(server.imports.at(0)).toEqual({
+    items: [{ driveId: DRIVE.id, itemId: "01CLAIM" }],
+    parentId: PARENT_ID,
+    mode: SHAREPOINT_FILE_LINK_MODE.synced,
+  });
 });
 
 test("the breadcrumb returns from a folder to its drive's top level", async () => {

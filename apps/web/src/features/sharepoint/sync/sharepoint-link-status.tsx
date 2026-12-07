@@ -1,0 +1,374 @@
+import { useQuery } from "@tanstack/react-query";
+import { panic } from "better-result";
+import { useTranslations } from "use-intl";
+
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_LINK_KEEPER,
+  SHAREPOINT_LINK_SYNC_RESULT,
+} from "@stll/api-contract/sharepoint";
+import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
+import { Button } from "@stll/ui/button";
+import { ListItemStatus } from "@stll/ui/list";
+import { stellaToast } from "@stll/ui/toast";
+
+import { workspaceMemberOptions } from "@/components/member-combobox";
+import {
+  SHAREPOINT_ACCESS,
+  type SharepointAccess,
+  sharepointConnectionState,
+} from "@/features/sharepoint/sharepoint-access.logic";
+import {
+  useSharepointAccess,
+  useSharepointConnect,
+  useSharepointViewer,
+} from "@/features/sharepoint/sharepoint-hooks";
+import {
+  SHAREPOINT_LINK_READ,
+  type SharepointDocumentRef,
+  type SharepointLink,
+  sharepointLinkOptions,
+} from "@/features/sharepoint/sharepoint-queries";
+import { usePermissions } from "@/hooks/use-permissions";
+import type { TranslationKey } from "@/i18n/types";
+import { useAnalytics } from "@/lib/analytics/provider";
+import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { queryView } from "@/lib/query-view.logic";
+import { useQueryViewError } from "@/lib/use-query-view";
+import { useResourceMutation } from "@/lib/workspace-realtime";
+import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
+
+import {
+  SHAREPOINT_LINK_ACTION,
+  SHAREPOINT_LINK_KEEPING,
+  type SharepointLinkAction,
+  type SharepointLinkKeeping,
+  sharepointLinkSummary,
+} from "./sharepoint-link-status.logic";
+
+/**
+ * Where a document imported from SharePoint or OneDrive came from, who keeps
+ * it up to date and what the last check found. Renders nothing for a document
+ * without a link, or while the organization does not offer SharePoint.
+ */
+export const SharepointLinkStatus = ({
+  workspaceId,
+  entityId,
+}: SharepointDocumentRef) => {
+  const access = useSharepointAccess();
+  if (
+    access.type !== "items" ||
+    access.items.type !== SHAREPOINT_ACCESS.enabled
+  ) {
+    return null;
+  }
+  return (
+    <SharepointLinkRead
+      access={access.items}
+      entityId={entityId}
+      workspaceId={workspaceId}
+    />
+  );
+};
+
+type EnabledAccess = Extract<
+  SharepointAccess,
+  { type: typeof SHAREPOINT_ACCESS.enabled }
+>;
+
+const SharepointLinkRead = ({
+  access,
+  workspaceId,
+  entityId,
+}: SharepointDocumentRef & { access: EnabledAccess }) => {
+  const view = queryView(
+    useQuery(sharepointLinkOptions({ workspaceId, entityId })),
+  );
+  useQueryViewError(view, "SharepointLinkStatus:query");
+  if (
+    view.type !== "items" ||
+    view.items.type !== SHAREPOINT_LINK_READ.linked
+  ) {
+    return null;
+  }
+  return (
+    <SharepointLinkSection
+      access={access}
+      entityId={entityId}
+      link={view.items.link}
+      workspaceId={workspaceId}
+    />
+  );
+};
+
+const SharepointLinkSection = ({
+  access,
+  workspaceId,
+  entityId,
+  link,
+}: SharepointDocumentRef & { access: EnabledAccess; link: SharepointLink }) => {
+  const t = useTranslations();
+  const viewer = useSharepointViewer();
+  const canUpdate = usePermissions({ entity: ["update"] });
+  const summary = sharepointLinkSummary({
+    link,
+    viewerUserId: viewer.userId,
+    connection: sharepointConnectionState(access.connection),
+    sync: access.sync,
+  });
+  const becomesKeeper = summary.actions.some(
+    (action) =>
+      action === SHAREPOINT_LINK_ACTION.keepUpToDate ||
+      action === SHAREPOINT_LINK_ACTION.takeOver,
+  );
+
+  return (
+    <section
+      aria-label={t("sharepoint.link.title")}
+      className="flex flex-col gap-1.5 border-b px-3 py-2.5"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-medium">{t("sharepoint.link.title")}</h3>
+        <a
+          className="text-muted-foreground hover:text-foreground text-xs underline-offset-2 hover:underline"
+          href={sanitizeHref(link.webUrl)}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          {t("sharepoint.link.open")}
+        </a>
+      </div>
+      <p className="text-muted-foreground text-xs">
+        <KeepingLine keeping={summary.keeping} workspaceId={workspaceId} />
+      </p>
+      {summary.status !== null && (
+        // A status here is a sentence, so it wraps where a list row's status
+        // stays on one line.
+        <ListItemStatus
+          className="items-baseline whitespace-normal"
+          tone={summary.status.tone}
+        >
+          {t(summary.status.key)}
+        </ListItemStatus>
+      )}
+      {canUpdate && (
+        <>
+          <LinkActions
+            actions={summary.actions}
+            entityId={entityId}
+            workspaceId={workspaceId}
+          />
+          {becomesKeeper && (
+            <p className="text-muted-foreground text-xs">
+              {t("sharepoint.sync.consent")}
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+};
+
+const KeepingLine = ({
+  keeping,
+  workspaceId,
+}: {
+  keeping: SharepointLinkKeeping;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
+  switch (keeping.type) {
+    case SHAREPOINT_LINK_KEEPING.snapshot:
+      return t("sharepoint.link.keeping.snapshot");
+    case SHAREPOINT_LINK_KEEPING.viewer:
+      return t("sharepoint.link.keeping.viewer");
+    case SHAREPOINT_LINK_KEEPING.member:
+      return (
+        <MemberKeeping userId={keeping.userId} workspaceId={workspaceId} />
+      );
+    case SHAREPOINT_LINK_KEEPING.nobody:
+      return t("sharepoint.link.keeping.nobody");
+    default:
+      keeping satisfies never;
+      return panic("Unhandled SharePoint link keeper");
+  }
+};
+
+const MemberKeeping = ({
+  userId,
+  workspaceId,
+}: {
+  userId: string;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
+  const members = queryView(useQuery(workspaceMembersOptions(workspaceId)));
+  useQueryViewError(members, "SharepointLinkStatus:members");
+  const name =
+    members.type === "items"
+      ? workspaceMemberOptions(members.items).find(
+          (member) => member.userId === userId,
+        )?.name
+      : undefined;
+  return name === undefined || name.length === 0
+    ? t("sharepoint.link.keeping.anotherMember")
+    : t("sharepoint.link.keeping.member", { name });
+};
+
+const ACTION_LABEL = {
+  [SHAREPOINT_LINK_ACTION.keepUpToDate]: "sharepoint.sync.keepUpToDate",
+  [SHAREPOINT_LINK_ACTION.checkNow]: "sharepoint.link.checkNow",
+  [SHAREPOINT_LINK_ACTION.takeOver]: "sharepoint.link.takeOver",
+  [SHAREPOINT_LINK_ACTION.reconnect]: "common.reconnect",
+  [SHAREPOINT_LINK_ACTION.stopKeeping]: "sharepoint.link.stopKeeping",
+  [SHAREPOINT_LINK_ACTION.unlink]: "sharepoint.link.unlink",
+} as const satisfies Record<SharepointLinkAction, TranslationKey>;
+
+const LinkActions = ({
+  actions,
+  workspaceId,
+  entityId,
+}: SharepointDocumentRef & { actions: readonly SharepointLinkAction[] }) => {
+  const t = useTranslations();
+  const document = { workspaceId, entityId };
+  const { update, sync, unlink } = useSharepointLinkWrites();
+  const connect = useSharepointConnect();
+  const pending =
+    update.isPending || sync.isPending || unlink.isPending || connect.isPending;
+
+  const run = (action: SharepointLinkAction) => {
+    switch (action) {
+      case SHAREPOINT_LINK_ACTION.keepUpToDate:
+        update.mutate({
+          ...document,
+          body: { mode: SHAREPOINT_FILE_LINK_MODE.synced },
+        });
+        return;
+      case SHAREPOINT_LINK_ACTION.takeOver:
+        update.mutate({
+          ...document,
+          body: {
+            mode: SHAREPOINT_FILE_LINK_MODE.synced,
+            keptBy: SHAREPOINT_LINK_KEEPER.caller,
+          },
+        });
+        return;
+      case SHAREPOINT_LINK_ACTION.stopKeeping:
+        update.mutate({
+          ...document,
+          body: { mode: SHAREPOINT_FILE_LINK_MODE.snapshot },
+        });
+        return;
+      case SHAREPOINT_LINK_ACTION.checkNow:
+        sync.mutate(document);
+        return;
+      case SHAREPOINT_LINK_ACTION.reconnect:
+        connect.mutate();
+        return;
+      case SHAREPOINT_LINK_ACTION.unlink:
+        unlink.mutate(document);
+        return;
+      default:
+        action satisfies never;
+        panic("Unhandled SharePoint link action");
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap gap-1">
+      {actions.map((action) => (
+        <Button
+          disabled={pending}
+          disabledReason={t("sharepoint.link.busy")}
+          key={action}
+          onClick={() => run(action)}
+          size="xs"
+          variant={
+            action === SHAREPOINT_LINK_ACTION.unlink ? "ghost" : "outline"
+          }
+        >
+          {t(ACTION_LABEL[action])}
+        </Button>
+      ))}
+    </div>
+  );
+};
+
+type UpdateLinkBody = Parameters<
+  ReturnType<ReturnType<typeof api.sharepoint.links>>["patch"]
+>[0];
+
+const linkEndpoint = ({ workspaceId, entityId }: SharepointDocumentRef) =>
+  api.sharepoint.links({ workspaceId })({ entityId });
+
+// Each write refreshes the document's queries, its link read included.
+const useSharepointLinkWrites = () => {
+  const t = useTranslations();
+  const analytics = useAnalytics();
+
+  const failed = (handlerId: string) => (error: Error) => {
+    notifyUserError(error, t("errors.actionFailed"));
+    analytics.captureError(error, {
+      fingerprintKey: `${handlerId}:failure`,
+      scope: { type: "handler", handlerId: `${handlerId}:failure` },
+    });
+  };
+
+  const update = useResourceMutation({
+    resource: { mutation: "updateSharepointLink" },
+    mutationFn: async ({
+      body,
+      ...document
+    }: SharepointDocumentRef & { body: UpdateLinkBody }) =>
+      await invokeCapability("sharepoint.links.update", async (request) =>
+        unwrapApiResponse(await linkEndpoint(document).patch(body, request)),
+      ),
+    onError: failed("useSharepointLinkUpdate"),
+  });
+
+  const sync = useResourceMutation({
+    resource: { mutation: "syncSharepointLink" },
+    mutationFn: async (document: SharepointDocumentRef) =>
+      await invokeCapability("sharepoint.links.sync", async (request) =>
+        unwrapApiResponse(
+          await linkEndpoint(document).sync.post(undefined, request),
+        ),
+      ),
+    onSuccess: ({ result, versionNumber }) => {
+      stellaToast.add({
+        type: "success",
+        title:
+          versionNumber === null
+            ? t(
+                result === SHAREPOINT_LINK_SYNC_RESULT.deferred
+                  ? "sharepoint.link.deferred"
+                  : "sharepoint.import.unchanged",
+              )
+            : t("sharepoint.link.pulled", { versionNumber }),
+      });
+    },
+    onError: failed("useSharepointLinkSync"),
+  });
+
+  const unlink = useResourceMutation({
+    resource: { mutation: "deleteSharepointLink" },
+    mutationFn: async (document: SharepointDocumentRef) =>
+      await invokeCapability("sharepoint.links.delete", async (request) =>
+        unwrapApiResponse(
+          await linkEndpoint(document).delete(undefined, request),
+        ),
+      ),
+    onSuccess: () => {
+      stellaToast.add({
+        type: "success",
+        title: t("sharepoint.link.unlinked"),
+      });
+    },
+    onError: failed("useSharepointLinkUnlink"),
+  });
+
+  return { update, sync, unlink };
+};

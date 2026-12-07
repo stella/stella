@@ -341,6 +341,40 @@
       "unconfirmedReason": "Import zatrzymał się przed potwierdzeniem tego pliku. Zaimportuj go ponownie.",
       "versioned": "Nowa wersja"
     },
+    "link": {
+      "busy": "Poczekaj na zakończenie bieżącej czynności.",
+      "checkNow": "Sprawdź zmiany",
+      "deferred": "Dokument jest otwarty do edycji. Zostanie zaktualizowany po zamknięciu.",
+      "failure": {
+        "documentUnavailable": "Do tego dokumentu nie można już dodawać nowych wersji.",
+        "fileRejected": "Najnowsza wersja została zablokowana przez skanowanie bezpieczeństwa.",
+        "fileTooLarge": "Najnowsza wersja jest za duża jak na dokument.",
+        "fileUnreadable": "Nie udało się odczytać najnowszej wersji.",
+        "notAFile": "Powiązany element nie jest już plikiem."
+      },
+      "keeping": {
+        "anotherMember": "Inny członek aktualizuje ten dokument na bieżąco.",
+        "member": "{name} aktualizuje ten dokument na bieżąco.",
+        "nobody": "Nikt nie aktualizuje tego dokumentu na bieżąco.",
+        "snapshot": "Skopiowano jednorazowo z SharePoint lub OneDrive.",
+        "viewer": "Ty aktualizujesz ten dokument na bieżąco."
+      },
+      "open": "Otwórz w SharePoint lub OneDrive",
+      "pulled": "Dodano wersję {versionNumber, number} z SharePoint lub OneDrive.",
+      "status": {
+        "accessLost": "Konto Microsoft, które aktualizuje ten dokument, nie może już otworzyć pliku.",
+        "inSync": "Zsynchronizowany",
+        "nobody": "Nie jest sprawdzany",
+        "paused": "Wstrzymano do czasu ponownego połączenia Twojego konta Microsoft.",
+        "remoteAhead": "Nowsza wersja czeka na dodanie.",
+        "remoteUnavailable": "Konto Microsoft, które aktualizuje ten dokument, nie może znaleźć pliku. Mógł zostać przeniesiony, usunięty lub przestał być udostępniany."
+      },
+      "stopKeeping": "Przestań aktualizować",
+      "takeOver": "Aktualizuj samodzielnie",
+      "title": "Powiązany plik",
+      "unlink": "Odłącz plik",
+      "unlinked": "Dokument nie jest już powiązany ze swoim plikiem."
+    },
     "oauthReasons": {
       "consentDenied": "Logowanie do Microsoft zostało anulowane lub nie przyznano dostępu.",
       "expired": "Logowanie trwało zbyt długo. Połącz ponownie.",
@@ -367,6 +401,10 @@
       "title": "Importuj z usługi SharePoint lub OneDrive"
     },
     "reconnectRequired": "Logowanie wygasło",
+    "sync": {
+      "consent": "stella odczytuje w tle pliki aktualizowane na bieżąco za pomocą Twojego konta Microsoft, także podczas Twojej nieobecności.",
+      "keepUpToDate": "Aktualizuj na bieżąco"
+    },
     "title": "SharePoint i OneDrive"
   },
   "signedFile": {

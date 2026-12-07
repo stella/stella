@@ -19,6 +19,7 @@ import {
   SHAREPOINT_FILE_LINK_STATUS,
   SHAREPOINT_LINK_KEEPER,
   SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_SYNC_AVAILABILITY,
 } from "@stll/api-contract/sharepoint";
 import { createTestState } from "@stll/test-state";
 
@@ -37,6 +38,7 @@ import deleteSharepointLink from "@/api/handlers/sharepoint/links/delete";
 import getSharepointLink from "@/api/handlers/sharepoint/links/get";
 import syncSharepointLink from "@/api/handlers/sharepoint/links/sync";
 import updateSharepointLink from "@/api/handlers/sharepoint/links/update";
+import sharepointConnectionStatus from "@/api/handlers/sharepoint/status";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -615,6 +617,36 @@ describe("who reaches a document's link", () => {
     expect(wrote.unwrap()).toBe(false);
     expect(await storedLink(entityId)).toEqual(before);
     expect(operations()).toEqual([]);
+  });
+});
+
+describe("the member's SharePoint connection", () => {
+  const readSync = async () => {
+    const answer = await sharepointConnectionStatus.handler(
+      createTestHandlerContext<
+        Parameters<typeof sharepointConnectionStatus.handler>[0]
+      >({
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        safeDb: executeRowsSafeDb(
+          createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+        ),
+        scopedDb: executeRowsScopedDb(
+          createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+        ),
+        audit: recordAuditEvent,
+      }),
+    );
+    return answer instanceof HttpStatusResponse
+      ? panic("The connection status should be readable", { answer })
+      : answer.sync;
+  };
+
+  test("says whether this deployment keeps linked files up to date", async () => {
+    expect(await readSync()).toBe(SHAREPOINT_SYNC_AVAILABILITY.available);
+
+    testState.setConfig("FEATURE_SHAREPOINT_SYNC", false);
+    expect(await readSync()).toBe(SHAREPOINT_SYNC_AVAILABILITY.unavailable);
   });
 });
 

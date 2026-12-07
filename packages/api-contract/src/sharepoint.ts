@@ -95,6 +95,31 @@ export const SHAREPOINT_LINK_KEEPER = {
   caller: "caller",
 } as const;
 
+/** What a pull of one linked file did, as `sharepoint.links.sync` answers it. */
+export const SHAREPOINT_LINK_SYNC_RESULT = {
+  /** A new document version holds SharePoint's current file. */
+  pulled: "pulled",
+  /** The document already held these bytes; the link now names the new tags. */
+  inSync: "in_sync",
+  /**
+   * The document cannot take a version now: it is open for editing,
+   * read-only, or changed meanwhile. Nothing was written; the next check
+   * pulls again.
+   */
+  deferred: "deferred",
+  /** Another write moved the link first; its record stands. */
+  superseded: "superseded",
+} as const;
+
+/** Whether this deployment keeps linked files up to date (`FEATURE_SHAREPOINT_SYNC`). */
+export const SHAREPOINT_SYNC_AVAILABILITY = {
+  available: "available",
+  unavailable: "unavailable",
+} as const;
+
+export type SharepointSyncAvailability =
+  (typeof SHAREPOINT_SYNC_AVAILABILITY)[keyof typeof SHAREPOINT_SYNC_AVAILABILITY];
+
 /** How many files one SharePoint import request may name. */
 export const SHAREPOINT_IMPORT_MAX_ITEMS = 10;
 

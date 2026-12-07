@@ -5,7 +5,11 @@ import {
 } from "@tanstack/react-query";
 import { Result } from "better-result";
 
-import { SHAREPOINT_ROOT_ITEM_ID } from "@stll/api-contract/sharepoint";
+import { RESOURCE_TYPE } from "@stll/api-contract";
+import {
+  SHAREPOINT_REFUSAL_CODE,
+  SHAREPOINT_ROOT_ITEM_ID,
+} from "@stll/api-contract/sharepoint";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -14,6 +18,8 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { prefetchRouteQuery } from "@/lib/react-query";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 
 import {
   SHAREPOINT_ACCESS,
@@ -39,6 +45,9 @@ export const sharepointKeys = {
     [...sharepointKeys.viewer({ organizationId, userId }), "browse"] as const,
 };
 
+/** A document in a matter, as the link API names it. */
+export type SharepointDocumentRef = { workspaceId: string; entityId: string };
+
 type ReadConnectionFn = typeof api.sharepoint.connection.get;
 
 export type SharepointConnection = NonNullable<
@@ -50,26 +59,35 @@ export const sharepointAccessOptions = ({
   organizationId,
   userId,
 }: SharepointViewer) =>
-  queryOptions({
-    queryKey: sharepointKeys.connection({ organizationId, userId }),
-    queryFn: async ({ signal }): Promise<SharepointAccess> => {
-      const response = await api.sharepoint.connection.get({
-        fetch: { signal },
-      });
-      if (response.error) {
-        const failure = toAPIError(response.error);
-        const gate = sharepointAccessFromRefusal({
-          status: failure.status,
-          transport: failure.transportKind !== undefined,
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: sharepointKeys.connection({ organizationId, userId }),
+      queryFn: async ({ signal }): Promise<SharepointAccess> => {
+        const response = await api.sharepoint.connection.get({
+          fetch: { signal },
         });
-        return gate ?? readQueryResult(Result.err(failure));
-      }
-      return {
-        type: SHAREPOINT_ACCESS.enabled,
-        connection: response.data.connection,
-      };
+        if (response.error) {
+          const failure = toAPIError(response.error);
+          const gate = sharepointAccessFromRefusal({
+            status: failure.status,
+            transport: failure.transportKind !== undefined,
+          });
+          return gate ?? readQueryResult(Result.err(failure));
+        }
+        return {
+          type: SHAREPOINT_ACCESS.enabled,
+          connection: response.data.connection,
+          sync: response.data.sync,
+        };
+      },
+    }),
+    // The gate follows the organization's SharePoint settings; the member's
+    // own connection changes only through their own connect and disconnect.
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
     },
-  });
+  );
 
 /**
  * Warms the gate while a settings page loads, so its SharePoint section
@@ -211,3 +229,52 @@ export const sharepointChildrenOptions = (
       await fetchChildrenPage({ driveId, folderId, cursor: pageParam, signal }),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
+
+type ReadLinkFn = ReturnType<ReturnType<typeof api.sharepoint.links>>["get"];
+
+export type SharepointLink = NonNullable<
+  Awaited<ReturnType<ReadLinkFn>>["data"]
+>["link"];
+
+export const SHAREPOINT_LINK_READ = {
+  linked: "linked",
+  notLinked: "not-linked",
+} as const;
+
+/** A document's link to its SharePoint or OneDrive file, if it has one. */
+export type SharepointLinkRead =
+  | { type: typeof SHAREPOINT_LINK_READ.linked; link: SharepointLink }
+  | { type: typeof SHAREPOINT_LINK_READ.notLinked };
+
+export const sharepointLinkOptions = ({
+  workspaceId,
+  entityId,
+}: SharepointDocumentRef) =>
+  resourceQueryOptions(
+    queryOptions({
+      // The link is the document's own data, the same for every member who can
+      // read it: it is read again whenever the document changes.
+      queryKey: [
+        ...entitiesKeys.detail(workspaceId, entityId),
+        "sharepoint-link",
+      ],
+      queryFn: async ({ signal }): Promise<SharepointLinkRead> => {
+        const response = await api.sharepoint
+          .links({ workspaceId })({ entityId })
+          .get({ fetch: { signal } });
+        if (response.error) {
+          const failure = toAPIError(response.error);
+          // Most documents were not imported from SharePoint: that is an
+          // answer, not a failed read.
+          return failure.code === SHAREPOINT_REFUSAL_CODE.notLinked
+            ? { type: SHAREPOINT_LINK_READ.notLinked }
+            : readQueryResult(Result.err(failure));
+        }
+        return { type: SHAREPOINT_LINK_READ.linked, link: response.data.link };
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY],
+      scope: { type: "workspace", workspaceId },
+    },
+  );

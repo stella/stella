@@ -27,6 +27,7 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import { VersionsSidebar } from "@/components/pdf/versions-sidebar";
 import type { Version } from "@/components/pdf/versions-sidebar";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { SharepointLinkStatus } from "@/features/sharepoint/sync/sharepoint-link-status";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { DOCX_MIME, TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -282,6 +283,7 @@ export const VersionsFacet = ({
       {shouldLoadDeepLinkedVersion && olderCursor !== null && (
         <LoadOlderVersionLifecycle key={olderCursor} loadOlder={loadOlder} />
       )}
+      <SharepointLinkStatus entityId={entityId} workspaceId={workspaceId} />
       <VersionsSidebar
         currentFieldId={currentFieldId}
         currentVersionId={data.currentVersionId}

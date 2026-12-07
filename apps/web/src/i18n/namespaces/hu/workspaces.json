@@ -341,6 +341,40 @@
       "unconfirmedReason": "Az importálás leállt, mielőtt ez a fájl megerősítést kapott volna. Importálja újra.",
       "versioned": "Új verzió"
     },
+    "link": {
+      "busy": "Várja meg, amíg a folyamatban lévő művelet befejeződik.",
+      "checkNow": "Változások keresése",
+      "deferred": "A dokumentum szerkesztésre meg van nyitva. Bezárása után frissül.",
+      "failure": {
+        "documentUnavailable": "Ehhez a dokumentumhoz már nem adhatók hozzá új verziók.",
+        "fileRejected": "A biztonsági ellenőrzés letiltotta a legújabb verziót.",
+        "fileTooLarge": "A legújabb verzió túl nagy egy dokumentumhoz.",
+        "fileUnreadable": "A legújabb verziót nem sikerült beolvasni.",
+        "notAFile": "A kapcsolt elem már nem fájl."
+      },
+      "keeping": {
+        "anotherMember": "Egy másik tag tartja naprakészen ezt a dokumentumot.",
+        "member": "{name} tartja naprakészen ezt a dokumentumot.",
+        "nobody": "Senki sem tartja naprakészen ezt a dokumentumot.",
+        "snapshot": "Egyszer másolva a SharePointból vagy a OneDrive-ról.",
+        "viewer": "Ön tartja naprakészen ezt a dokumentumot."
+      },
+      "open": "Megnyitás a SharePointban vagy a OneDrive-on",
+      "pulled": "Új verzió hozzáadva a SharePointból vagy a OneDrive-ról ({versionNumber, number}. verzió).",
+      "status": {
+        "accessLost": "A dokumentumot naprakészen tartó Microsoft-fiók már nem tudja megnyitni a fájlt.",
+        "inSync": "Szinkronban",
+        "nobody": "Nincs ellenőrizve",
+        "paused": "Szüneteltetve, amíg újra nem csatlakoztatja Microsoft-fiókját.",
+        "remoteAhead": "Egy újabb verzió hozzáadásra vár.",
+        "remoteUnavailable": "A dokumentumot naprakészen tartó Microsoft-fiók nem találja a fájlt. Lehet, hogy áthelyezték, törölték, vagy már nincs megosztva."
+      },
+      "stopKeeping": "Naprakészen tartás leállítása",
+      "takeOver": "Naprakészen tartás átvétele",
+      "title": "Kapcsolt fájl",
+      "unlink": "Kapcsolat megszüntetése a fájllal",
+      "unlinked": "A dokumentum már nincs összekapcsolva a fájljával."
+    },
     "oauthReasons": {
       "consentDenied": "A Microsoft-bejelentkezést megszakították, vagy a hozzáférést nem engedélyezték.",
       "expired": "A bejelentkezés túl sokáig tartott. Csatlakozzon újra.",
@@ -367,6 +401,10 @@
       "title": "Importálás SharePointból vagy OneDrive-ból"
     },
     "reconnectRequired": "A bejelentkezés lejárt",
+    "sync": {
+      "consent": "A stella a háttérben, az Ön Microsoft-fiókjával olvassa a naprakészen tartott fájlokat, akkor is, amikor Ön nincs jelen.",
+      "keepUpToDate": "Naprakészen tartás"
+    },
     "title": "SharePoint és OneDrive"
   },
   "signedFile": {

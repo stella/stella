@@ -10,7 +10,13 @@ import { panic, Result } from "better-result";
 import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
-import { SHAREPOINT_IMPORT_MAX_ITEMS } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_IMPORT_MAX_ITEMS,
+  SHAREPOINT_SYNC_AVAILABILITY,
+  type SharepointFileLinkMode,
+  type SharepointSyncAvailability,
+} from "@stll/api-contract/sharepoint";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -25,6 +31,7 @@ import {
   DialogClose,
   DialogDescription,
   DialogFooter,
+  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -38,6 +45,7 @@ import {
   LibraryIcon,
   UserIcon,
 } from "@stll/ui/icons";
+import { Label } from "@stll/ui/label";
 import {
   List,
   ListItem,
@@ -255,6 +263,7 @@ const SharepointImportDialogBody = ({
               }
             }}
             parentId={parentId}
+            sync={access.items.sync}
             workspaceId={workspaceId}
           />
         );
@@ -348,10 +357,12 @@ const postImportRound = async ({
   workspaceId,
   parentId,
   files,
+  mode,
 }: {
   workspaceId: string;
   parentId: string | null;
   files: readonly SharepointSelectedFile[];
+  mode: SharepointFileLinkMode;
 }) => {
   const { results } = await invokeAppOnlyWrite(
     "sharepoint.imports.create",
@@ -361,6 +372,7 @@ const postImportRound = async ({
           {
             items: files.map(({ driveId, itemId }) => ({ driveId, itemId })),
             parentId,
+            mode,
           },
           { fetch: { timeoutMs: SHAREPOINT_IMPORT_TIMEOUT_MS } },
         ),
@@ -384,6 +396,7 @@ type ImportRun = {
 type ImportRoundsInput = {
   workspaceId: string;
   parentId: string | null;
+  mode: SharepointFileLinkMode;
   /** Every picked file, in pick order. */
   files: readonly SharepointSelectedFile[];
   /** The files the last round sent. */
@@ -414,6 +427,7 @@ const continueImport = async ({
       await postImportRound({
         workspaceId: input.workspaceId,
         parentId: input.parentId,
+        mode: input.mode,
         files: deferred,
       }),
     catch: (cause) =>
@@ -438,10 +452,12 @@ const continueImport = async ({
 const SharepointBrowser = ({
   workspaceId,
   parentId,
+  sync,
   onImported,
 }: {
   workspaceId: string;
   parentId: string | null;
+  sync: SharepointSyncAvailability;
   onImported: (summary: SharepointImportSummary) => void;
 }) => {
   const t = useTranslations();
@@ -452,6 +468,9 @@ const SharepointBrowser = ({
   );
   const [selection, setSelection] = useState<readonly SharepointSelectedFile[]>(
     [],
+  );
+  const [mode, setMode] = useState<SharepointFileLinkMode>(
+    SHAREPOINT_FILE_LINK_MODE.snapshot,
   );
   const crumbs = sharepointBreadcrumb(location);
   const crumbNames = {
@@ -485,10 +504,16 @@ const SharepointBrowser = ({
       setSettledCount(0);
       // The first round's failure is the import's failure; later rounds keep
       // what the earlier ones stored.
-      const first = await postImportRound({ workspaceId, parentId, files });
+      const first = await postImportRound({
+        workspaceId,
+        parentId,
+        files,
+        mode,
+      });
       return await continueImport({
         workspaceId,
         parentId,
+        mode,
         files,
         sent: files,
         results: first,
@@ -499,7 +524,9 @@ const SharepointBrowser = ({
       const summary = summarizeSharepointImport(files, results);
       if (interruption !== null) {
         await reportFailure(interruption);
-      } else if (summary.created + summary.versioned > 0) {
+      } else {
+        // Even an unchanged file may have switched how it is kept up to date,
+        // and a document's link is read with the document.
         await queryClient.invalidateQueries({
           queryKey: entitiesKeys.all(workspaceId),
         });
@@ -534,6 +561,12 @@ const SharepointBrowser = ({
 
   return (
     <>
+      {/* Picked files and the keep-up-to-date choice are lost on close. */}
+      <DialogFormState
+        dirty={
+          selection.length > 0 || mode !== SHAREPOINT_FILE_LINK_MODE.snapshot
+        }
+      />
       <DialogPanel className="flex min-h-80 flex-col gap-3">
         <Breadcrumb aria-label={t("common.breadcrumb")}>
           <BreadcrumbList>
@@ -572,6 +605,27 @@ const SharepointBrowser = ({
           onToggle={toggle}
           selection={selection}
         />
+        {sync === SHAREPOINT_SYNC_AVAILABILITY.available && (
+          <div className="flex flex-col gap-1 border-t pt-3">
+            <Label variant="choice">
+              <Checkbox
+                checked={mode === SHAREPOINT_FILE_LINK_MODE.synced}
+                disabled={importFiles.isPending}
+                onCheckedChange={(checked) =>
+                  setMode(
+                    checked
+                      ? SHAREPOINT_FILE_LINK_MODE.synced
+                      : SHAREPOINT_FILE_LINK_MODE.snapshot,
+                  )
+                }
+              />
+              {t("sharepoint.sync.keepUpToDate")}
+            </Label>
+            <p className="text-muted-foreground text-xs text-pretty">
+              {t("sharepoint.sync.consent")}
+            </p>
+          </div>
+        )}
       </DialogPanel>
       <DialogFooter className="items-center">
         <p
