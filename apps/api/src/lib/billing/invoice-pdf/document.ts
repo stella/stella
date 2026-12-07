@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 
-import { classifyFailure } from "@stll/errors";
+import { classifyFailure, type FailureReason } from "@stll/errors";
 
 import { INVOICE_STATUS } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -220,17 +220,27 @@ type InvoiceRenderRejection = Extract<
   { status: "rejected" }
 >;
 
-// Renderer infrastructure failures are retryable; any other rejection names
-// invoice data the user must correct. A renderer that ended without
-// answering becomes the cause, so the request log names how it ended.
+// Renderer infrastructure failures are retryable and name their cause in
+// telemetry; any other rejection names invoice data the user must correct. A
+// renderer that ended without answering becomes the cause, so the request log
+// names how it ended.
+const INVOICE_RENDER_REJECTION_FAILURE = {
+  "template-too-large": "conflict",
+  "input-too-large": "conflict",
+  diagnostics: "conflict",
+  "output-too-large": "conflict",
+  timeout: "invoice_renderer_timeout",
+  memory: "invoice_renderer_memory",
+  crashed: "invoice_renderer_crashed",
+} as const satisfies Record<InvoiceRenderRejection["reason"], FailureReason>;
+
 export const invoiceRenderRejection = ({
   reason,
   diagnostics,
   exit,
 }: InvoiceRenderRejection) => {
-  const infrastructureFailure = ["timeout", "crashed", "memory"].includes(
-    reason,
-  );
+  const failure = INVOICE_RENDER_REJECTION_FAILURE[reason];
+  const infrastructureFailure = failure !== "conflict";
   return classifyFailure(
     new HandlerError({
       status: infrastructureFailure ? 503 : 409,
@@ -251,7 +261,7 @@ export const invoiceRenderRejection = ({
             }),
           }),
     }),
-    infrastructureFailure ? "invoice_renderer_failed" : "conflict",
+    failure,
   );
 };
 

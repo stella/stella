@@ -151,7 +151,11 @@ export const FAILURE_REASON_GRADE = {
   outbound_action_storage_failed: "defect",
   outbound_action_preview_unreadable: "defect",
   // parser-output-unchanged: invoice renderer failures grade telemetry only.
-  invoice_renderer_failed: "defect",
+  // The Typst session rejected the render for a cause of its own: the render
+  // outlived its time limit, grew past its memory limit, or the worker exited.
+  invoice_renderer_timeout: "defect",
+  invoice_renderer_memory: "defect",
+  invoice_renderer_crashed: "defect",
   // parser-output-unchanged: invoice-link read and delivery grades classify telemetry only.
   invoice_link_read_failed: "defect",
   invoice_email_unconfigured: "anticipated",
