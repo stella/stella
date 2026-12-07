@@ -3,9 +3,9 @@ import { inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { canonicalDecisionDate } from "@/api/lib/dates";
 import { CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT } from "@/api/lib/decision-date-bounds-sql";
 import { isRecord } from "@/api/lib/type-guards";

@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { SELLER_PROFILE_TEXT_FIELDS } from "@stll/api-contract";
+import {
+  DEFAULT_INVOICE_LAYOUT,
+  INVOICE_LAYOUTS,
+  SELLER_PROFILE_TEXT_FIELDS,
+} from "@stll/api-contract";
 
 import { sellerProfileFormSchema } from "./seller-profile-form.logic";
 
@@ -33,6 +37,7 @@ const empty = {
   registerEntry: "",
   barRegistration: "",
   footerNotes: "",
+  invoiceLayout: DEFAULT_INVOICE_LAYOUT,
 } satisfies v.InferInput<typeof schema>;
 
 describe("seller profile form normalization", () => {
@@ -42,9 +47,11 @@ describe("seller profile form normalization", () => {
       legalName: "Legal Practice",
       defaultCurrency: "EUR",
       vatPayer: false,
+      invoiceLayout: DEFAULT_INVOICE_LAYOUT,
     });
     expect(Object.keys(values).toSorted()).toEqual([
       "defaultCurrency",
+      "invoiceLayout",
       "legalName",
       "vatPayer",
     ]);
@@ -74,6 +81,7 @@ describe("seller profile form normalization", () => {
       legalName: "Legal Practice",
       defaultCurrency: "EUR",
       vatPayer: false,
+      invoiceLayout: DEFAULT_INVOICE_LAYOUT,
       registrationId: "001234",
       vatId: "CZ001234",
       addressLine1: "First street",
@@ -98,10 +106,12 @@ describe("seller profile form normalization", () => {
         legalName: "Legal Practice",
         defaultCurrency: "EUR",
         vatPayer: false,
+        invoiceLayout: DEFAULT_INVOICE_LAYOUT,
       });
       expect(Object.hasOwn(result, name)).toBe(false);
       expect(Object.keys(result).toSorted()).toEqual([
         "defaultCurrency",
+        "invoiceLayout",
         "legalName",
         "vatPayer",
       ]);
@@ -147,6 +157,24 @@ describe("seller profile VAT payer", () => {
     expect(invalid.success).toBe(false);
     expect(invalid.issues?.map((issue) => issue.message)).toContain(
       "Invalid email",
+    );
+  });
+});
+
+describe("seller profile invoice layout", () => {
+  test("sends every layout the contract offers, on create and on update", () => {
+    for (const invoiceLayout of INVOICE_LAYOUTS) {
+      expect(v.parse(schema, { ...empty, invoiceLayout })).toMatchObject({
+        invoiceLayout,
+      });
+    }
+  });
+
+  test("refuses a layout the contract does not offer", () => {
+    const invalid = v.safeParse(schema, { ...empty, invoiceLayout: "modern" });
+    expect(invalid.success).toBe(false);
+    expect(invalid.issues?.map((issue) => issue.message)).toContain(
+      "Invalid field",
     );
   });
 });

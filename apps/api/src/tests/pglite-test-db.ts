@@ -83,6 +83,7 @@ import {
   installPgliteFlowTransitions,
   installPgliteInvoiceAdvanceDeductions,
   installPgliteInvoiceLinks,
+  installPgliteInvoiceLinkSeller,
   installPgliteInvoiceObjects,
   installPgliteLegalHoldDeleteBackstop,
   installPgliteLegislationExpressionIdentity,
@@ -1069,6 +1070,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);
   await installPgliteInvoiceLinks(db);
+  await installPgliteInvoiceLinkSeller(db);
   await installPgliteInvoiceAdvanceDeductions(db);
   await installPgliteDesktopPresenceRls(db);
   await installPgliteChatTurnRunIdLookup(db);

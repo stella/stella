@@ -15,7 +15,6 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitations, caseLawPolarityRules } from "@/api/db/schema";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { classifyCitedPart } from "@/api/handlers/case-law/polarity/cited-part";
 import {
   phraseToPattern,
@@ -43,6 +42,7 @@ import { citationTextRevisionFence } from "@/api/handlers/case-law/polarity/text
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationEvidenceWindows } from "@/api/lib/case-law/citation-evidence";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type {
   CitationPolaritySource,
   CitedPart,

@@ -97,6 +97,12 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
     note: "Clause authorship attribution (workspace-owned content). Likely intentional per the historical-attribution pattern, unconfirmed.",
   },
   {
+    table: "clauses",
+    column: "updated_by",
+    onDelete: "restrict",
+    note: "Clause last-editor attribution, kept like its created_by: account deletion soft-deletes the user row, and the library shows a departed editor as no one.",
+  },
+  {
     table: "playbook_definition_versions",
     column: "created_by",
     onDelete: "restrict",
@@ -107,6 +113,12 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
     column: "created_by",
     onDelete: "restrict",
     note: "Style set authorship attribution. Likely intentional per the historical-attribution pattern, unconfirmed.",
+  },
+  {
+    table: "style_sets",
+    column: "updated_by",
+    onDelete: "restrict",
+    note: "Style set last-editor attribution, kept like its created_by: account deletion soft-deletes the user row, and the library shows a departed editor as no one.",
   },
   {
     table: "template_fills",
@@ -131,6 +143,12 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
     column: "created_by",
     onDelete: "restrict",
     note: "Template authorship attribution. Likely intentional per the historical-attribution pattern, unconfirmed.",
+  },
+  {
+    table: "templates",
+    column: "updated_by",
+    onDelete: "restrict",
+    note: "Template last-editor attribution, kept like its created_by: account deletion soft-deletes the user row, and the library shows a departed editor as no one.",
   },
   {
     table: "usage_events",
@@ -217,6 +235,7 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ],
       ["organization_creation_requests", "user_id", "cascade"],
       ["playbook_definitions", "approved_by", "set null"],
+      ["playbook_definitions", "updated_by", "set null"],
       ["recording_transcription_runs", "requested_by", "set null"],
       ["report_exports", "requested_by", "set null"],
       ["request_idempotency_receipts", "user_id", "cascade"],

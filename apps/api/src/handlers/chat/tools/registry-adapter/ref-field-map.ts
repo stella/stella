@@ -1,10 +1,8 @@
 import type { GenericSchema, InferInput } from "valibot";
 
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
-import {
-  MCP_LIST_IDS_INPUT,
-  mcpDeprecatedSingleReadFor,
-} from "@stll/api-contract/mcp-deprecated-aliases";
+import { mcpDeprecatedSingleReadFor } from "@stll/api-contract/mcp-deprecated-aliases";
+import { MCP_LIST_IDS_INPUT } from "@stll/api-contract/mcp-list-selection";
 
 import {
   LEGAL_RESOLVE_PROJECTION,

@@ -72,8 +72,6 @@ const getTemplate = createSafeRootHandler(
             languages: true,
             whenToUse: true,
             whenNotToUse: true,
-            useCount: true,
-            lastUsedAt: true,
             origin: true,
             createdBy: true,
             createdAt: true,

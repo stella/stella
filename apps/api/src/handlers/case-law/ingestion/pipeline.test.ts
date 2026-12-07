@@ -919,6 +919,7 @@ describe("runIngestionPipeline — database timeouts", () => {
     };
 
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),
@@ -1158,6 +1159,7 @@ describe("runIngestionPipeline — failure records", () => {
       // the next transaction and must not receive a synthetic write failure.
       const { scopedDb, state } = failingDecisionDb(null, false);
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         acquireStoredTotalAdmission: async () => "held",
         source,
         sourceLease: testSourceLease(source),
@@ -1203,6 +1205,7 @@ describe("runIngestionPipeline — failure records", () => {
       });
     const { scopedDb, state } = failingDecisionDb(null, false);
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),
@@ -1263,6 +1266,7 @@ describe("runIngestionPipeline — failure records", () => {
       const { scopedDb, state } = failingDecisionDb(null, false);
 
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         acquireStoredTotalAdmission: async () => "held",
         source,
         sourceLease: testSourceLease(source),
@@ -1304,6 +1308,7 @@ describe("runIngestionPipeline — failure records", () => {
     logs = installRecordingLogger();
 
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),
@@ -1343,6 +1348,7 @@ describe("runIngestionPipeline — failure records", () => {
         });
       const { scopedDb, state } = failingDecisionDb(null, false);
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
         scopedDb,
@@ -1375,6 +1381,7 @@ describe("runIngestionPipeline — failure records", () => {
       });
     const { scopedDb, state } = failingDecisionDb(null, false);
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       scopedDb,
@@ -1398,6 +1405,7 @@ describe("runIngestionPipeline — failure records", () => {
     logs = installRecordingLogger();
 
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),
@@ -1430,6 +1438,7 @@ describe("runIngestionPipeline — failure records", () => {
     const { scopedDb, state } = failingDecisionDb(postgresError("40001"));
 
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),
@@ -1522,6 +1531,7 @@ describe("runIngestionPipeline — empty-page cursor progress", () => {
     };
 
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),
@@ -1568,6 +1578,7 @@ describe("runIngestionPipeline — document observer failures", () => {
       const logs = installRecordingLogger();
       const leaseEffects: string[] = [];
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         acquireStoredTotalAdmission: async () => "held",
         source,
         sourceLease: {
@@ -1657,6 +1668,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       });
     };
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       acquireStoredTotalAdmission: async () => "held",
@@ -1696,6 +1708,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       });
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       acquireStoredTotalAdmission: async () => "held",
@@ -1737,6 +1750,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
         );
       let persistedCursor: string | null | undefined;
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
         acquireStoredTotalAdmission: async () => "held",
@@ -1764,6 +1778,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
         }),
       );
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       acquireStoredTotalAdmission: async () => "held",
@@ -1797,6 +1812,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
     });
     const run = async () =>
       await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
         acquireStoredTotalAdmission: async () => "held",
@@ -1846,6 +1862,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       };
       let persistedCursor: string | null | undefined;
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
         acquireStoredTotalAdmission: async () => "held",
@@ -1876,6 +1893,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       });
     try {
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
         acquireStoredTotalAdmission: async () => "held",
@@ -1909,6 +1927,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       );
     };
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       acquireStoredTotalAdmission: async () => "held",
@@ -1939,6 +1958,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
     };
     try {
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         source,
         sourceLease: testSourceLease(source),
         acquireStoredTotalAdmission: async () => "held",
@@ -1997,6 +2017,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       let persistedCursor: string | null | undefined;
       try {
         const result = await runIngestionPipeline({
+          checkPublisherProceedings: undefined,
           source,
           sourceLease: lease,
           acquireStoredTotalAdmission: async () => "held",
@@ -2049,6 +2070,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
       };
       try {
         const result = await runIngestionPipeline({
+          checkPublisherProceedings: undefined,
           source,
           sourceLease: testSourceLease(source),
           acquireStoredTotalAdmission: async () => "held",
@@ -2087,6 +2109,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
     };
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       source,
       sourceLease: testSourceLease(source),
       acquireStoredTotalAdmission: async () => "held",
@@ -2122,6 +2145,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
     // the cycle deadline long before it can finish. The deadline has not
     // fired yet: it is the remaining budget, not the abort, that decides.
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),
@@ -2168,6 +2192,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
 
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: lease,
@@ -2201,6 +2226,7 @@ describe("runIngestionPipeline — cycle deadline", () => {
 
     let persistedCursor: string | null | undefined;
     const result = await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       acquireStoredTotalAdmission: async () => "held",
       source,
       sourceLease: testSourceLease(source),

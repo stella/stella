@@ -116,9 +116,8 @@ const fillOverChat: Transport["fill"] = async ({
   templateId,
   recordAuditEvent,
 }) => {
-  const fakeFill: typeof fillStoredTemplate = async (options) => {
-    expect(options.useRecording).toBe("caller");
-    return await Promise.resolve({
+  const fakeFill: typeof fillStoredTemplate = async () =>
+    await Promise.resolve({
       text: RENDERED_TEXT,
       unmatchedPlaceholders: [],
       unusedValues: [],
@@ -127,7 +126,6 @@ const fillOverChat: Transport["fill"] = async ({
       conditionDecisions: [],
       clauseWarnings: [],
     });
-  };
   const tool = createTemplateTools({
     scopedDb: scopedDb(),
     safeDb: safeDb(),
@@ -165,9 +163,8 @@ const fillOverMcp: Transport["fill"] = async ({
   templateId,
   recordAuditEvent,
 }) => {
-  const fakeFill: typeof fillStoredTemplateWithTextStrict = async (options) => {
-    expect(options.useRecording).toBe("caller");
-    return await Promise.resolve({
+  const fakeFill: typeof fillStoredTemplateWithTextStrict = async () =>
+    await Promise.resolve({
       templateName: "Lease",
       fileName: "lease.docx",
       file: testDocxFile(Buffer.from("PK filled docx bytes")),
@@ -179,7 +176,6 @@ const fillOverMcp: Transport["fill"] = async ({
       conditionDecisions: [],
       clauseWarnings: [],
     });
-  };
   const result = await handleMcpToolCall({
     args: {
       template_id: templateId,
@@ -252,10 +248,6 @@ const transports: Transport[] = [
 ];
 
 const readRecords = async (templateId: SafeId<"template">) => {
-  const [template] = await db
-    .select({ useCount: templates.useCount })
-    .from(templates)
-    .where(eq(templates.id, templateId));
   const fills = await db
     .select({ format: templateFills.format, status: templateFills.status })
     .from(templateFills)
@@ -270,7 +262,6 @@ const readRecords = async (templateId: SafeId<"template">) => {
       ),
     );
   return {
-    useCount: template?.useCount ?? panic("seeded template is missing"),
     fills: fills.length,
     audits: audits.length,
   };
@@ -279,14 +270,13 @@ const readRecords = async (templateId: SafeId<"template">) => {
 describe.each(transports)(
   "fill_template over $name",
   ({ fill, expectFailure }) => {
-    test("returns the text only after recording use, fill and audit once", async () => {
+    test("returns the text only after recording the fill and its audit once", async () => {
       const templateId = await seedTemplate();
 
       const outcome = await fill({ templateId, recordAuditEvent: recorder() });
 
       expect(outcome).toEqual({ type: "returned", text: RENDERED_TEXT });
       expect(await readRecords(templateId)).toEqual({
-        useCount: 1,
         fills: 1,
         audits: 1,
       });
@@ -305,7 +295,6 @@ describe.each(transports)(
       }
       expectFailure(outcome.error);
       expect(await readRecords(templateId)).toEqual({
-        useCount: 0,
         fills: 0,
         audits: 0,
       });

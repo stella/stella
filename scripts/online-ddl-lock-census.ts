@@ -560,6 +560,25 @@ const isPolicyExpressionSplice = (
   return nearestArrow(node, context) === helper;
 };
 
+// The CHECK expression of an added NOT VALID constraint; the statement's lock
+// is ACCESS EXCLUSIVE whatever the expression says.
+const isCheckExpressionSplice = (
+  node: CallExpression,
+  context: SourceContext,
+): boolean => {
+  const helper = ownerArrow(context, "addCheckNotValidText");
+  if (
+    helper === undefined ||
+    !sameSyntax(
+      helper.body,
+      `\`ALTER TABLE public.\${quoteIdentifier(tableName)} ADD CONSTRAINT \${quoteIdentifier(constraintName)} CHECK (\${spliced(expression)}) NOT VALID\``,
+    )
+  ) {
+    return false;
+  }
+  return nearestArrow(node, context) === helper;
+};
+
 const expandTemplateInterpolation = (
   node: Node,
   context: SourceContext,
@@ -592,7 +611,8 @@ const expandTemplateInterpolation = (
       name === "spliced" &&
       expression.arguments.length === 1 &&
       provesSpliced(context) &&
-      isPolicyExpressionSplice(expression, context)
+      (isPolicyExpressionSplice(expression, context) ||
+        isCheckExpressionSplice(expression, context))
     ) {
       return [{ text: "TRUE", resolved: true }];
     }
@@ -605,10 +625,14 @@ const expandTemplateInterpolation = (
     }
     if (
       [
+        "addCheckNotValidText",
         "policyTarget",
         "policyExpressions",
         "createPolicyText",
         "dropPolicyText",
+        "tenantKeyStateSql",
+        "tenantKeyUniqueAttachment",
+        "tenantKeyLegacyDrop",
       ].includes(name) &&
       !visiting.has(name)
     ) {
@@ -714,6 +738,7 @@ const isWithinLockTaking = (
     !owner ||
     visiting.has(owner) ||
     ![
+      "addCheckNotValidText",
       "createPolicyText",
       "dropPolicyText",
       "policyTarget",

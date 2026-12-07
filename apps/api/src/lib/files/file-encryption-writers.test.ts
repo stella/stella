@@ -22,7 +22,10 @@ import {
   walk,
 } from "@stll/scripts/src/syntax-tree";
 
-import type { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
+import type {
+  createEntityFromBuffer,
+  createEntityFromBufferOnce,
+} from "@/api/lib/entities/create-from-buffer";
 import type { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import type { writeFileVersion } from "@/api/lib/entity-versions/write-file-version";
 import type { FileEncryption } from "@/api/lib/files/detect-file-encryption";
@@ -36,6 +39,7 @@ const WRITERS = new Set([
   "fileContentWithMintedObject",
   "writeFileVersion",
   "createEntityFromBuffer",
+  "createEntityFromBufferOnce",
   "createEntityVersionFromBuffer",
 ]);
 
@@ -46,6 +50,7 @@ const WRITERS = new Set([
  * the same module, which the module-import check below backs.
  */
 const EXPECTED_SITES: Record<string, string> = {
+  "src/handlers/chat/browser-downloads/file-download.ts:create:0": "encryption",
   "src/handlers/chat/tools/auto-apply-suggest-changes-tools.ts:createVersion:0":
     "serverBuiltFileEncryption()",
   "src/handlers/chat/tools/create-workspace-document-tools.ts:createEntity:0":
@@ -104,6 +109,10 @@ const EXPECTED_SITES: Record<string, string> = {
     "serverBuiltFileEncryption()",
   "src/lib/uploads/entity-create.ts:fileContentWithMintedObject:0":
     "encryption",
+  "src/mcp/document-tools.ts:createEntityFromBufferOnce:0":
+    "delivered.encryption",
+  "src/mcp/document-tools.ts:createEntityVersionFromBuffer:0":
+    "delivered.encryption",
   "src/mcp/reformat-into-template-tool.ts:createEntityFromBuffer:0":
     "serverBuiltFileEncryption()",
   "src/mcp/template-tools.ts:persistFilledTemplateDocument:0":
@@ -162,8 +171,11 @@ const writerAliases = (source: ParsedSource): Map<string, boolean> => {
         node.id.type === "Identifier"
           ? typeQueryName(node.id.typeAnnotation)
           : null;
-      if (target === null && node.init?.type === "Identifier") {
-        target = node.init.name;
+      // A writer bound as it is (`= writer`) or behind a fallback
+      // (`= deps.write ?? writer`).
+      if (target === null && node.init) {
+        target =
+          calleeNames(node.init).find((name) => WRITERS.has(name)) ?? null;
       }
       exported = ancestors.at(-2)?.type === "ExportNamedDeclaration";
     } else if (
@@ -376,6 +388,9 @@ const writerInputsRequireEncryption: {
   createEntityFromBuffer: RequiresEncryption<
     InputOf<typeof createEntityFromBuffer>
   >;
+  createEntityFromBufferOnce: RequiresEncryption<
+    InputOf<typeof createEntityFromBufferOnce>
+  >;
   createEntityVersionFromBuffer: RequiresEncryption<
     InputOf<typeof createEntityVersionFromBuffer>
   >;
@@ -385,6 +400,7 @@ const writerInputsRequireEncryption: {
   writeFileVersion: RequiresEncryption<InputOf<typeof writeFileVersion>>;
 } = {
   createEntityFromBuffer: true,
+  createEntityFromBufferOnce: true,
   createEntityVersionFromBuffer: true,
   fileContentWithMintedObject: true,
   writeFileVersion: true,

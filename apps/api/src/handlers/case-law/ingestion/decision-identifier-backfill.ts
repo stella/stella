@@ -17,10 +17,6 @@ import {
 import type { CaseLawDecisionIdentifierBackfillPhase } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
-  type CitationGraphTransaction,
-  runCitationGraphTransaction,
-} from "@/api/handlers/case-law/citation-graph-transaction";
-import {
   CITATION_RESOLUTION_STATUS,
   effectiveCitationIdentifierTypeSql,
   effectiveCitationIdentifierValueSql,
@@ -51,6 +47,10 @@ import {
   caseNumberKeysMatchSql,
   sameStoredCaseNumberKeySql,
 } from "@/api/lib/case-law/case-number-match-key";
+import {
+  type CitationGraphTransaction,
+  runCitationGraphTransaction,
+} from "@/api/lib/case-law/citation-graph-transaction";
 import { assertCitationStorageField } from "@/api/lib/case-law/citation-storage-bounds";
 import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import { DECISION_IDENTIFIER_CLAIM } from "@/api/lib/case-law/decision-identifier-claims";

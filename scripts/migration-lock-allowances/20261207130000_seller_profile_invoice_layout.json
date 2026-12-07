@@ -1,0 +1,4 @@
+{
+  "add-column": "The column has a constant default, so adding it is a catalog-only change that rewrites no seller_profiles row; the ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits.",
+  "add-constraint": "The layout check is added NOT VALID, so it scans no existing row; validation runs online after the commit. The ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits."
+}

@@ -40,6 +40,7 @@ import {
 } from "./public-law-connection";
 
 const VITE_CACHE_DIR = path.resolve(
+  // oxlint-disable-next-line no-source-relative-runtime-path/no-source-relative-runtime-path -- dev routes mount only in local development, from a checkout
   import.meta.dir,
   "../../../../../apps/web/node_modules/.vite",
 );

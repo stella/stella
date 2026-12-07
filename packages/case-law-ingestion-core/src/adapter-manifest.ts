@@ -1,3 +1,4 @@
+// parser-output-unchanged: Source row controls gate when a cycle may run; parsed output is unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the br-tjdft adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the TST adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -257,7 +258,32 @@ type AdapterManifest<TKey extends string> = {
   readonly schedule: AdapterSchedule;
   /** Required, so a new adapter states what its total counts. */
   readonly publisherTotal: PublisherTotalDeclaration;
+  /**
+   * What a source row of this adapter must state before any cycle reads the
+   * publisher or writes a row. Absent: no requirement beyond the row itself.
+   */
+  readonly sourceControls?: AdapterSourceControls;
 } & AdapterJurisdictionDeclaration;
+
+/**
+ * Preconditions an adapter puts on its source row and on the runner.
+ *
+ * - `redistribution: "withheld"`: the row's descriptor must forbid
+ *   redistribution, so nothing the source writes reaches a public surface or
+ *   the search projection. A row with no descriptor counts as
+ *   redistributable and does not qualify.
+ * - `removalReconciliation: "enabled"`: the row's config must enable the
+ *   publisher removal sweep, so what the publisher withdraws is withdrawn
+ *   here too.
+ * - `proceedingFence: "required"`: the adapter withholds the pages of
+ *   proceedings its publisher struck off, which only works when the runner
+ *   hands it the proceeding check of its lease.
+ */
+type AdapterSourceControls = {
+  readonly redistribution: "withheld";
+  readonly removalReconciliation: "enabled";
+  readonly proceedingFence: "required";
+};
 
 type AdapterManifestMap = {
   readonly [TKey in AdapterKey]: AdapterManifest<TKey>;
@@ -1016,6 +1042,13 @@ export const ADAPTER_MANIFESTS = {
     edition: LIVE_EDITION,
     schedule: ADAPTER_SCHEDULE.STANDING,
     publisherTotal: NO_PUBLISHER_TOTAL,
+    // The register's documents name natural persons, and its service
+    // description asks recipients not to pass on what it struck off.
+    sourceControls: {
+      redistribution: "withheld",
+      removalReconciliation: "enabled",
+      proceedingFence: "required",
+    },
     dateRange: {
       // The register opened on 1 January 2008 (insolvenční zákon in force).
       // It strikes a debtor's file off five years after the proceeding
@@ -1256,6 +1289,16 @@ export const isAdapterActive = (
     !activation.disabledAdapters.has(key) &&
     (!("runnerActivation" in manifest) || activation.optInAdapters.has(key))
   );
+};
+
+/** The controls a registered adapter puts on its source row, if any. */
+export const adapterSourceControls = (
+  key: string,
+): AdapterSourceControls | undefined => {
+  const manifest = ownEntry(ADAPTER_MANIFESTS, key);
+  return manifest !== undefined && "sourceControls" in manifest
+    ? manifest.sourceControls
+    : undefined;
 };
 
 /** Whether a registered source requires explicit activation and lacks it. */

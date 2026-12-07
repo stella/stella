@@ -11,7 +11,6 @@ import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   AI_CITATION_REVIEW_ORIGINS,
   CITATION_REVIEW_ORIGIN,
@@ -30,6 +29,7 @@ import { reviewTextEligibleSql } from "@/api/handlers/case-law/polarity/reviews"
 import { citationTextRevisionFingerprintFence } from "@/api/handlers/case-law/polarity/text-revision";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   assertCitationStorageField,
   fitsCitationStorageField,

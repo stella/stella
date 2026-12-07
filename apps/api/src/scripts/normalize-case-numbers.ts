@@ -23,7 +23,7 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  *   bun apps/api/src/scripts/normalize-case-numbers.ts --dry-run
  */
 
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";

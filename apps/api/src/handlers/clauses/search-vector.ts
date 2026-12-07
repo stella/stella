@@ -55,6 +55,7 @@ export const updateSearchVector = async ({
     const searchVector = buildClauseSearchVector(title, description, body);
 
     return await safeDb((tx) =>
+      // last-editor: none - a derived search column, written after the edit that set it
       // audit: skip — search index maintenance; rebuilds derived state
       tx
         .update(clauses)

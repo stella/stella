@@ -1459,7 +1459,7 @@ describe("harness holder over its socket", () => {
     );
     await client.waitFor(is("run.finished", claudeRunId));
     expect(JSON.stringify(holder.startups())).toContain(
-      '"--permission-mode","auto"',
+      '"--permission-mode=auto"',
     );
   });
 
@@ -1477,7 +1477,7 @@ describe("harness holder over its socket", () => {
       { reasoningEffort: "high" },
     );
     await client.waitFor(is("run.finished", runId));
-    expect(JSON.stringify(holder.startups())).toContain('"--effort","high"');
+    expect(JSON.stringify(holder.startups())).toContain('"--effort=high"');
   });
 
   test("relays an approval with one request id and returns the decision", async () => {

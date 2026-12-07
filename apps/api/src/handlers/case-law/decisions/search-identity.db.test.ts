@@ -454,8 +454,7 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
       .where(eq(caseLawDecisionIdentifiers.decisionId, decisionId)),
   ).toEqual([{ value: original, normalizedValue: bare }]);
 
-  // The scoped compatibility probe continues to read the main-era key
-  // while the first release declares the completion field.
+  // Only the unscoped read keeps the main-era key after completion.
   await db
     .update(caseLawDecisions)
     .set({ citationKey: mainKey })
@@ -464,7 +463,7 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
     .update(caseLawDecisionIdentifiers)
     .set({ normalizedValue: mainKey })
     .where(eq(caseLawDecisionIdentifiers.decisionId, decisionId));
-  expect(await readDocket(original, "USA")).toEqual([decisionId]);
+  expect(await readDocket(original, "USA")).toEqual([]);
   expect(await readDocket(original, undefined)).toEqual([decisionId]);
 });
 

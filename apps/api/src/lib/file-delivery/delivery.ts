@@ -77,7 +77,7 @@ export const fileDeliveryRestTextQuery = fileDeliveryRouteTextInput(
   numberFromString(fileDeliveryTextCursorSchema),
 );
 
-export const fileDeliveryUrlSchema = v.pipe(
+const fileDeliveryUrlSchema = v.pipe(
   v.string(),
   v.url(),
   v.maxLength(9000),
@@ -88,6 +88,16 @@ export const fileDeliveryUrlSchema = v.pipe(
 
 export const fileDeliverySaveInput = {
   download_url: v.optional(fileDeliveryUrlSchema),
+};
+
+export const fileDeliveryTextReadInput = {
+  download_url: fileDeliveryUrlSchema,
+  text_cursor: v.pipe(
+    fileDeliveryTextCursorSchema,
+    v.description(
+      "Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning.",
+    ),
+  ),
 };
 
 type DeliveryOwner = Pick<

@@ -153,6 +153,10 @@ import {
   EU_ECJ_BINDING,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import {
+  controlledSourceRowFields,
+  fixtureProceedingCheck,
+} from "@/api/tests/helpers/controlled-source-row";
+import {
   CZ_ISIR_FIXTURE_CURSOR,
   czIsirFixtureDocuments,
 } from "@/api/tests/helpers/cz-isir-fixture";
@@ -376,6 +380,7 @@ const crawlSource = async (
     adapterKey,
     name: "unread items fixture",
     syncCursor: cursor,
+    ...controlledSourceRowFields(adapterKey),
   });
   return sourceId;
 };
@@ -469,6 +474,9 @@ const runSourceCycle = async (
     panic("expected the source lease to be free");
   try {
     return await runIngestionPipeline({
+      checkPublisherProceedings: fixtureProceedingCheck(
+        sourceLease.source.adapterKey,
+      ),
       acquireStoredTotalAdmission: async () => "held",
       source: sourceLease.source,
       sourceLease,
@@ -5833,6 +5841,7 @@ describe("a listed item whose read stays unavailable", () => {
     const slot = { acquired: 0, released: 0 };
 
     await runIngestionPipeline({
+      checkPublisherProceedings: undefined,
       acquireStoredTotalAdmission: async () => "held",
       source: sourceLease.source,
       sourceLease,

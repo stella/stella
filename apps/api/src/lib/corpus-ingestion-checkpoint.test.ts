@@ -438,6 +438,7 @@ describe("case-law source ingestion lease", () => {
     const fakeS3 = startFakeS3();
     try {
       const cycle = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         acquireStoredTotalAdmission: async () => "held",
         maxPages: 1,
         scopedDb,
@@ -500,6 +501,7 @@ describe("case-law source ingestion lease", () => {
         });
       try {
         const cycle = await runIngestionPipeline({
+          checkPublisherProceedings: undefined,
           acquireStoredTotalAdmission: async () => "held",
           maxPages: 1,
           scopedDb,
@@ -600,6 +602,7 @@ describe("case-law source ingestion lease", () => {
 
     try {
       const result = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         acquireStoredTotalAdmission: async () => "held",
         maxPages: 1,
         scopedDb,
@@ -673,6 +676,7 @@ describe("case-law last sync", () => {
     }
     try {
       await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
         acquireStoredTotalAdmission: async () => "held",
         maxPages: 1,
         scopedDb,
@@ -805,6 +809,7 @@ describe("a parked adapter run keeps the last sync", () => {
         }
         try {
           const result = await runIngestionPipeline({
+            checkPublisherProceedings: undefined,
             acquireStoredTotalAdmission: async () => "held",
             maxPages: 1,
             scopedDb,

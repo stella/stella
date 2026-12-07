@@ -24,6 +24,11 @@ const filledDocx = v.strictObject({
   truncated: v.boolean(),
   docxBase64: v.string(),
 });
+/** compare_documents' saved version states its download as a status. */
+const availableDownload = v.strictObject({
+  status: v.literal("available"),
+  ...fileDeliverySchema.entries,
+});
 
 /**
  * Old response paths kept through the first stable release with FileDelivery.
@@ -79,6 +84,7 @@ export const fileDeliveryOutputAliases = {
         downloadUrl: file?.downloadUrl ?? null,
       }),
   },
+  availableDownload: { schema: availableDownload },
   filledDocx: {
     entries: filledDocx.entries,
     project: ({
@@ -102,3 +108,13 @@ export const fileDeliveryOutputAliases = {
 } as const;
 
 export const FILE_DELIVERY_LEGACY_PATHS = fileDeliveryOutputAliases.legacyPaths;
+
+/**
+ * What the paths above describe a file with outside FileDelivery, as the
+ * census in `mcp/surface-consistency.test.ts` reads it: a schema, or an entry
+ * spread into a tool's own object. Each goes with its path.
+ */
+export const FILE_DELIVERY_LEGACY_SHAPES: ReadonlySet<unknown> = new Set([
+  availableDownload,
+  filledDocx.entries.docxBase64,
+]);

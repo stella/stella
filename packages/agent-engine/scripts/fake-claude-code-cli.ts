@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as v from "valibot";
 
+import { claudeArgValue, hasClaudeFlag } from "../src/harness/claude-code/argv";
 import { CLAUDE_STEER_PRIORITY } from "../src/harness/claude-code/protocol";
 import { browseAsAgent, claudeMcpEndpoints } from "./fake-browser";
 import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
@@ -1425,7 +1426,7 @@ export const FAKE_SCENARIOS = {
             plugin: "inline[0]",
             type: "path-not-found",
             message: "Plugin directory not found",
-            path: args[args.indexOf("--plugin-dir") + 1],
+            path: claudeArgValue(args, "--plugin-dir"),
           },
         ],
       }),
@@ -1820,14 +1821,14 @@ const isScenario = (name: string): name is FakeScenarioName =>
  * them: it writes the error and exits before any protocol message.
  */
 const refusedSessionArgs = (args: readonly string[]): string | null => {
-  const resumes = args.includes("--resume");
-  if (args.includes("--resume-session-at") && !resumes) {
+  const resumes = hasClaudeFlag(args, "--resume");
+  if (hasClaudeFlag(args, "--resume-session-at") && !resumes) {
     return "Error: --resume-session-at requires --resume";
   }
   if (
-    args.includes("--session-id") &&
+    hasClaudeFlag(args, "--session-id") &&
     resumes &&
-    !args.includes("--fork-session")
+    !hasClaudeFlag(args, "--fork-session")
   ) {
     return "Error: --session-id can only be used with --continue or --resume if --fork-session is also specified.";
   }
@@ -1869,7 +1870,7 @@ export const stepsFor = (
   if (!("resume" in scenario)) {
     return scenario;
   }
-  return args.includes("--resume") ? scenario.resume : scenario.fresh;
+  return hasClaudeFlag(args, "--resume") ? scenario.resume : scenario.fresh;
 };
 
 /** How many launches the log recorded before this one. */

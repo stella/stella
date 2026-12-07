@@ -1167,6 +1167,8 @@
     "openedResumed": "Redagavimas tęsiamas šiame įrenginyje",
     "openedSaveNormally": "Išsaugokite įprastai",
     "openedTitle": "Atidaryta stella desktop",
+    "proxyBlockedBody": "Sistemos įgaliotojo serverio nustatymuose kai kuriems ryšiams nurodyti tik įgaliotieji serveriai, kurių stella negali naudoti. Pridėkite juose HTTP, HTTPS arba SOCKS įgaliotąjį serverį arba leiskite tiesioginį ryšį, arba kreipkitės į IT administratorių.",
+    "proxyBlockedTitle": "Įgaliotojo serverio nustatymai blokuoja programą stella",
     "recoveryResetBody": "stella desktop atstatė savo vietinę atkūrimo būseną po saugyklos klaidos. Jei reikia, iš naujo atidarykite juodraštį iš stella.",
     "recoveryResetTitle": "Vietiniai atkūrimo duomenys buvo atstatyti",
     "revisionCreatedBody": "{fileName} išsaugotas kaip versija {versionNumber}. Darbalaukio redagavimas baigtas",

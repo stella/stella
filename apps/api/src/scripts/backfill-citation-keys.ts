@@ -15,8 +15,8 @@ import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
-import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import { reopenCitationsForKeys } from "@/api/handlers/case-law/citation-resolution";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { isRecord } from "@/api/lib/type-guards";

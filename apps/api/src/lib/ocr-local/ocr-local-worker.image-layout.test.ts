@@ -55,8 +55,13 @@ describe.skipIf(!modelsPresent)("ocr-local-worker image layout", () => {
           "build",
           "--target",
           "bun",
-          "--outfile",
-          path.join(workersDir, "ocr-local-worker.js"),
+          "--outdir",
+          workersDir,
+          // As in the Dockerfile: file assets resolve beside the bundle.
+          "--public-path",
+          `${workersDir}/`,
+          "--entry-naming",
+          "ocr-local-worker.js",
           WORKER_SOURCE,
         ],
         { cwd: REPO_ROOT, stdout: "pipe", stderr: "pipe" },
@@ -67,10 +72,6 @@ describe.skipIf(!modelsPresent)("ocr-local-worker image layout", () => {
       await cp(
         path.join(REPO_ROOT, "node_modules/@embedpdf/pdfium/dist/pdfium.wasm"),
         path.join(workersDir, "pdfium.wasm"),
-      );
-      await cp(
-        path.join(import.meta.dir, "latin-v5-dict.txt"),
-        path.join(workersDir, "latin-v5-dict.txt"),
       );
       // Native lookups from the shared manifest.
       for (const dir of RUNTIME_WORKER_NATIVE_LOOKUPS.siblingDirs) {

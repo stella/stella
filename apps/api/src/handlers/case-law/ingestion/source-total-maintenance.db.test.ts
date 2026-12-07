@@ -287,6 +287,7 @@ describe.skipIf(!enabled)(
               }
               try {
                 await runIngestionPipeline({
+                  checkPublisherProceedings: undefined,
                   scopedDb,
                   source: lease.source,
                   sourceLease: lease,

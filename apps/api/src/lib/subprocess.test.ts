@@ -12,6 +12,7 @@ import {
 import { ZIP_NAME_CODE_PAGE_ENV } from "@/api/lib/files/zip-name-code-page";
 import {
   classifySubprocessTermination,
+  drainStreamTail,
   readProcessRss,
   spawnBinaryWorker,
   spawnWorker,
@@ -184,6 +185,36 @@ describe("spawnWorker", () => {
       "message",
       expect.stringContaining("The operation was aborted."),
     );
+  });
+});
+
+describe("drainStreamTail", () => {
+  const streamOf = (...chunks: Uint8Array[]) =>
+    new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        for (const chunk of chunks) {
+          controller.enqueue(chunk);
+        }
+        controller.close();
+      },
+    });
+
+  test("keeps the last bytes, starting at a whole character", async () => {
+    const encoded = new TextEncoder().encode("prvni\nžluťoučký kůň");
+    // Three bytes from the end lands inside "ů"; "ň" is the last two.
+    expect(
+      await drainStreamTail(
+        streamOf(encoded.subarray(0, 4), encoded.subarray(4)),
+        3,
+      ),
+    ).toBe("ň");
+    expect(await drainStreamTail(streamOf(encoded), 6)).toBe("kůň");
+  });
+
+  test("names a tail that is not UTF-8 instead of guessing its letters", async () => {
+    expect(
+      await drainStreamTail(streamOf(new Uint8Array([0x61, 0xff, 0x62])), 64),
+    ).toBe("(stderr is not UTF-8)");
   });
 });
 

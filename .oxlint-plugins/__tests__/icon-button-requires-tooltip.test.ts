@@ -159,3 +159,44 @@ test("ignores labelled, non-interactive and spread triggers", async () => {
     ]),
   ).toEqual([]);
 });
+
+// `Button` turns its `aria-label` into the tooltip at an icon size, but a
+// `tooltip` prop is never turned into a name.
+test("a tooltip prop does not name the icon control that carries it", async () => {
+  expect(
+    await lintTooltipName([
+      'const a = <Button size="icon-xs" tooltip="Print"><PrinterIcon /></Button>;',
+      'const b = <Button disabledReason="Loading" size="icon" tooltip="Print"><PrinterIcon className="size-3.5" /></Button>;',
+      'const c = <Button size="sm" tooltip="Add"><PlusIcon /></Button>;',
+      'const d = <PopoverTrigger tooltip="Open"><PlusIcon /></PopoverTrigger>;',
+      'const e = <MenuTrigger render={<Button size="icon-xs" tooltip="More" />}><EllipsisIcon /></MenuTrigger>;',
+      'const f = <Button icon={<PlusIcon />} tooltip="Add" />;',
+      'const g = <Button size="icon" tooltip="Close" />;',
+    ]),
+  ).toEqual([1, 2, 3, 4, 5, 6, 7]);
+});
+
+test("accepts a tooltip prop beside a name, a label or a spread", async () => {
+  expect(
+    await lintTooltipName([
+      'const a = <Button aria-label="Print" size="icon-xs"><PrinterIcon /></Button>;',
+      'const b = <Button aria-label="Search" size="icon" tooltip={<Shortcut keys="mod+k" />}><SearchIcon /></Button>;',
+      'const c = <PopoverTrigger aria-label="Open" tooltip="Open"><PlusIcon /></PopoverTrigger>;',
+      'const d = <MenuTrigger aria-label="More" render={<Button size="icon-xs" tooltip="More" />}><EllipsisIcon /></MenuTrigger>;',
+      'const e = <Button size="sm" tooltip="Save the draft"><SaveIcon />Save</Button>;',
+      'const f = <Button size="icon" tooltip="Close" {...closeProps}><XIcon /></Button>;',
+      'const g = <Button size="icon" tooltip="Close"><XIcon /><span className="sr-only">Close</span></Button>;',
+      'const h = <Button aria-labelledby="close" size="icon" tooltip="Close"><XIcon /></Button>;',
+    ]),
+  ).toEqual([]);
+});
+
+// A control inside a tooltip wrapper keeps the wrapper message, once.
+test("reports a wrapped control that also carries a tooltip prop once", async () => {
+  expect(
+    await lintTooltipName([
+      'const a = <Tooltip content="Close" render={<Button size="icon" tooltip="Close" />}><XIcon /></Tooltip>;',
+      'const b = <Tooltip content="Close" render={<span />}><Button size="icon" tooltip="Close"><XIcon /></Button></Tooltip>;',
+    ]),
+  ).toEqual([1, 2]);
+});

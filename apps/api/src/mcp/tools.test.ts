@@ -49,6 +49,7 @@ import type {
   SearchPageReach,
   SearchPaginationOutcome,
 } from "@stll/api-contract/search";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import {
   CZ_INSOLVENCY_SOURCE,
   CZ_VAT_RELIABILITY_SOURCE,
@@ -12007,14 +12008,17 @@ describe("OpenAI-compatible MCP tools", () => {
       toolName: "read_content_across_matters",
     });
 
+    // The wire carries each renamed id under its earlier key as well.
     expect(parseToolPayload(result)).toEqual({
       charCount: "Full document text".length,
+      documentId: "00000000-0000-4000-8000-0000000e0001",
       entityId: "00000000-0000-4000-8000-0000000e0001",
       kind: "document",
       name: "Share Purchase Agreement",
       text: "Full document text",
       truncated: false,
       nextCursor: null,
+      matterId: WORKSPACE_ID,
       workspaceId: WORKSPACE_ID,
     });
   });
@@ -14139,7 +14143,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expectValidationMessage(
       result,
-      "Provide at least one change: name, parent_id/move_to_root, or version_id with label/description",
+      "Provide at least one change: download_url, name, parent_id/move_to_root, or version_id with label/description",
     );
   });
 
@@ -14364,14 +14368,15 @@ describe("OpenAI-compatible MCP tools", () => {
   // (unarchive); it must still go through.
   const createWorkspaceUnarchiveScopedDb = () =>
     asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      mock(async (callback: (tx: unknown) => unknown) => {
-        const builder = {
-          set: () => builder,
-          where: () => builder,
-          returning: async () => [{ id: WORKSPACE_ID }],
-        };
-        return await callback({ update: () => builder });
-      }),
+      mock(
+        async (callback: (tx: unknown) => unknown) =>
+          await callback({
+            // The transition engine's one UPDATE ... RETURNING statement.
+            execute: async () => [
+              { id: WORKSPACE_ID, status: WORKSPACE_STATUS.active },
+            ],
+          }),
+      ),
     );
 
   test("save_matter allows unarchiving an archived matter", async () => {

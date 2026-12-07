@@ -382,6 +382,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "agent_skills.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "agent_skills.updated_by":
+    "Retained last-editor attribution; a library list names the editor only while they are a member of the organization, and the column grants no access.",
   "ai_memories.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "ai_memories.created_by":
@@ -430,6 +432,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Why the person's own queue waits; it holds no content, and the queue's sender proves the member again before it sends anything.",
   "clauses.created_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "clauses.updated_by":
+    "Retained last-editor attribution; a library list names the editor only while they are a member of the organization, and the column grants no access.",
   "contact_extraction_uploads.user_id":
     "Short-lived operation; current membership is revalidated before use.",
   "contact_import_requests.user_id":
@@ -532,6 +536,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "playbook_definitions.approved_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "playbook_definitions.updated_by":
+    "Retained last-editor attribution; a library list names the editor only while they are a member of the organization, and the column grants no access.",
   "rate_entries.user_id":
     "Retained billing records; current membership gates time APIs and timers are closed by offboarding.",
   "organization_data_exports.requested_by":
@@ -552,6 +558,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "style_sets.created_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "style_sets.updated_by":
+    "Retained last-editor attribution; a library list names the editor only while they are a member of the organization, and the column grants no access.",
   "template_chat_threads.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "template_fills.user_id":
@@ -566,6 +574,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "templates.created_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "templates.updated_by":
+    "Retained last-editor attribution; a library list names the editor only while they are a member of the organization, and the column grants no access.",
   "time_daily_targets.organization_id":
     "Target configuration; active membership is required to use the time APIs.",
   "time_daily_targets.user_id":

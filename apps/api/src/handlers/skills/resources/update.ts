@@ -114,7 +114,7 @@ const updateSkillResource = createSafeRootHandler(
               .update(agentSkillResources)
               .set({ content: nextContent, sizeBytes: nextSizeBytes })
               .where(eq(agentSkillResources.id, existingResource.id));
-            await refreshSkillContentHash(innerTx, lockedSkill);
+            await refreshSkillContentHash(innerTx, lockedSkill, user.id);
 
             await recordAuditEvent(innerTx, {
               action: AUDIT_ACTION.UPDATE,

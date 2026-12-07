@@ -6,9 +6,15 @@ import { numberFromString } from "@stll/api-contract/http-input";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { playbookDefinitions } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { paginationCursorSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  LIBRARY_EDITOR_COLUMNS,
+  libraryEditorJoins,
+  toLibraryEditor,
+} from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import {
   createCursorPage,
@@ -22,6 +28,7 @@ import type {
 } from "@/api/lib/projection-totality";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedPlaybookDefinitionId } from "@/api/lib/safe-id-boundaries";
+import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
 
 type PlaybookDefinitionRow = typeof playbookDefinitions.$inferSelect;
 
@@ -51,11 +58,13 @@ const UNPROJECTED_PLAYBOOK_LIST_COLUMNS = [
   "documentTypeKey",
 ] as const satisfies readonly (keyof PlaybookDefinitionRow)[];
 
-// The shape the list `.select({...})` below must project.
+// The shape the list `.select({...})` below must project: the playbook's own
+// columns and its last editor, joined through the organization's membership.
 type PlaybookDefinitionListRow = Pick<
   PlaybookDefinitionRow,
   "id" | "name" | "description" | "status" | "createdAt" | "updatedAt"
->;
+> &
+  Parameters<typeof toLibraryEditor>[0];
 
 const toPlaybookDefinitionListItem = (row: PlaybookDefinitionListRow) => ({
   id: row.id,
@@ -64,6 +73,7 @@ const toPlaybookDefinitionListItem = (row: PlaybookDefinitionListRow) => ({
   status: row.status,
   createdAt: row.createdAt.toISOString(),
   updatedAt: row.updatedAt.toISOString(),
+  updatedBy: toLibraryEditor(row),
 });
 
 type PlaybookDefinitionListItem = ReturnType<
@@ -140,12 +150,17 @@ type ListPlaybookDefinitionsProps = {
   ids?: readonly SafeId<"playbookDefinition">[] | undefined;
 };
 
-export const listPlaybookDefinitionsHandler = async function* ({
-  safeDb,
-  organizationId,
-  query,
-  ids,
-}: ListPlaybookDefinitionsProps) {
+/**
+ * Reads one page, and `readBeside` over the page's ids in the same
+ * transaction as its rows, so what it reads describes exactly those rows.
+ */
+const listPlaybookDefinitionsHandler = async function* <Beside>(
+  { safeDb, organizationId, query, ids }: ListPlaybookDefinitionsProps,
+  readBeside: (
+    tx: Transaction,
+    pageIds: SafeId<"playbookDefinition">[],
+  ) => Promise<Beside>,
+) {
   const limit = normalizeTenantPageLimit(
     query.limit ?? LIMITS.playbookDefinitionsPageSizeDefault,
   );
@@ -186,9 +201,9 @@ export const listPlaybookDefinitionsHandler = async function* ({
     );
   }
 
-  const rows = yield* Result.await(
-    safeDb((tx) =>
-      tx
+  const { rows, beside } = yield* Result.await(
+    safeDb(async (tx) => {
+      const pageRows = await tx
         .select({
           id: playbookDefinitions.id,
           name: playbookDefinitions.name,
@@ -196,15 +211,31 @@ export const listPlaybookDefinitionsHandler = async function* ({
           status: playbookDefinitions.status,
           createdAt: playbookDefinitions.createdAt,
           updatedAt: playbookDefinitions.updatedAt,
+          ...LIBRARY_EDITOR_COLUMNS,
         })
         .from(playbookDefinitions)
+        .leftJoin(
+          ...libraryEditorJoins(playbookDefinitions.updatedBy, organizationId)
+            .member,
+        )
+        .leftJoin(
+          ...libraryEditorJoins(playbookDefinitions.updatedBy, organizationId)
+            .user,
+        )
         .where(and(...conditions))
         .orderBy(
           desc(playbookDefinitions.createdAt),
           desc(playbookDefinitions.id),
         )
-        .limit(limit + 1),
-    ),
+        .limit(limit + 1);
+      return {
+        rows: pageRows,
+        beside: await readBeside(
+          tx,
+          pageRows.map((row) => row.id),
+        ),
+      };
+    }),
   );
 
   const page = createCursorPage({
@@ -214,8 +245,41 @@ export const listPlaybookDefinitionsHandler = async function* ({
   });
 
   return Result.ok({
+    page: { ...page, items: page.items.map(toPlaybookDefinitionListItem) },
+    beside,
+  });
+};
+
+/** One page of the organization's playbooks. */
+export const listPlaybookDefinitionsPage = async function* (
+  props: ListPlaybookDefinitionsProps,
+) {
+  const listed = yield* listPlaybookDefinitionsHandler(
+    props,
+    async () => await Promise.resolve(null),
+  );
+  const { page } = yield* listed;
+  return Result.ok(page);
+};
+
+/** One page of the organization's playbooks with each one's use over the
+ *  last ninety days, read in the page's own transaction. */
+export const listPlaybookDefinitionsWithUsageHandler = async function* (
+  props: ListPlaybookDefinitionsProps,
+) {
+  const listed = yield* listPlaybookDefinitionsHandler(
+    props,
+    async (tx, pageIds) =>
+      await readLibraryUsage(tx, {
+        organizationId: props.organizationId,
+        kind: "playbook",
+        itemIds: pageIds,
+      }),
+  );
+  const { page, beside: usageOf } = yield* listed;
+  return Result.ok({
     ...page,
-    items: page.items.map(toPlaybookDefinitionListItem),
+    items: page.items.map((item) => ({ ...item, usage: usageOf(item.id) })),
   });
 };
 
@@ -234,6 +298,9 @@ const UNPROJECTED_PLAYBOOK_DETAIL_COLUMNS = [
   // (`playbooks/approve.ts`) but never read back to the client anywhere;
   // possibly a real gap ("approved by whom") rather than deliberate.
   "approvedBy",
+  // The last editor is a library list field (`updatedBy` on the list item);
+  // the detail is the editing view, which shows the version history instead.
+  "updatedBy",
   // Derived from `scope.documentTypeKey` for the document-type foreign key;
   // the detail already returns `scope`.
   "documentTypeKey",

@@ -1081,7 +1081,12 @@ export type {
 } from "./decision-ruling-identity";
 export * from "./vat-rate-presets";
 export { PARTY_IDENTIFIER_MAX_LENGTH } from "./party-identifiers";
-export { SELLER_PROFILE_TEXT_FIELDS } from "./seller-profile-fields";
+export {
+  DEFAULT_INVOICE_LAYOUT,
+  INVOICE_LAYOUTS,
+  SELLER_PROFILE_TEXT_FIELDS,
+} from "./seller-profile-fields";
+export type { InvoiceLayout } from "./seller-profile-fields";
 export {
   MATTER_STEWARD_HANDOVER_REQUIRED_CODE,
   MATTER_VISIBILITIES,

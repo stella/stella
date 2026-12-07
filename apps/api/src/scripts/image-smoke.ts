@@ -10,7 +10,8 @@
  *
  * Self-contained on purpose: no env module, no DB client. Each probe drives
  * the real loader; the sanctions probe spawns the same worker path used by
- * the API and checks both cold and cached matching.
+ * the API and checks both cold and cached matching, and the invoice probe
+ * renders a PDF through the bundled Typst renderer.
  */
 
 import { panic } from "better-result";
@@ -46,6 +47,7 @@ import { spawnWorker } from "@/api/lib/subprocess";
 import { RTF_MIME_TYPE } from "@/api/mime-types";
 import { checkBundledSanctionsMatcher } from "@/api/scripts/image-smoke-sanctions";
 import { checkBundledPublicTemplates } from "@/api/scripts/image-smoke-template-packs";
+import { checkTypstInvoiceRenderer } from "@/api/scripts/image-smoke-typst";
 
 const probe = async (label: string, run: () => Promise<void> | void) => {
   await run();
@@ -173,6 +175,11 @@ await probe("local ocr worker", async () => {
     panic("local ocr worker returned an unexpected result shape");
   }
 });
+
+// Spawned for real, as an invoice export does: the bundled renderer loads
+// its WASM compiler and fonts from beside itself, starts its watchdog thread
+// from its own entry and renders a sample invoice to PDF/A.
+await probe("typst invoice renderer", checkTypstInvoiceRenderer);
 
 await probe("anonymize native engine", () => {
   const binding = loadNativeAnonymizeBinding();

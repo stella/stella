@@ -278,6 +278,12 @@ export const templates = p.pgTable(
       .text("created_by")
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
+    // Who last changed the template, written with `updated_at` by every
+    // person's edit (`libraryEdit` in lib/library/last-editor.ts). Null when
+    // no person is known, as for older rows history cannot attribute.
+    updatedBy: p
+      .text("updated_by")
+      .references(() => user.id, { onDelete: "restrict" }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },

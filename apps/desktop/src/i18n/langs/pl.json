@@ -1167,6 +1167,8 @@
     "openedResumed": "Edycja wznowiona na tym urządzeniu",
     "openedSaveNormally": "Zapisuj normalnie",
     "openedTitle": "Otwarto w stella desktop",
+    "proxyBlockedBody": "Systemowe ustawienia proxy podają dla niektórych połączeń tylko serwery proxy, z których stella nie może korzystać. Dodaj w nich serwer proxy HTTP, HTTPS lub SOCKS albo zezwól na połączenie bezpośrednie, ewentualnie zwróć się do administratora IT.",
+    "proxyBlockedTitle": "Ustawienia proxy blokują aplikację stella",
     "recoveryResetBody": "stella desktop zresetował swój lokalny stan odzyskiwania po błędzie magazynu. W razie potrzeby otwórz ponownie wersję roboczą ze stella.",
     "recoveryResetTitle": "Lokalne dane odzyskiwania zostały zresetowane",
     "revisionCreatedBody": "{fileName} zapisany jako wersja {versionNumber}. Edycja pulpitu zakończona",
