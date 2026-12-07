@@ -1066,10 +1066,6 @@ export const PUBLIC_LAW_PLAN_DISPOSITION = {
     type: "registered",
     id: PUBLIC_LAW_SHARED_QUERY.caseLawDecisionTextPresence,
   },
-  [PUBLIC_LAW_SHARED_QUERY.caseLawDocumentContext]: {
-    type: "excluded",
-    reason: "Subject-id relational read has no standalone statement builder.",
-  },
   [PUBLIC_LAW_SHARED_QUERY.caseLawFtsConfigs]: {
     type: "excluded",
     reason: "Reads the small FTS configuration table.",
