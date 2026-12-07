@@ -437,7 +437,7 @@ export const streamReaderAnswer = ({
                           const validated = validateReaderAnswerCitations({
                             content: output.content,
                             allowed,
-                            paragraphs: prepared.decision.paragraphs,
+                            decision: prepared.decision,
                           });
                           failureCode = "persistence";
                           const saved = yield* Result.await(

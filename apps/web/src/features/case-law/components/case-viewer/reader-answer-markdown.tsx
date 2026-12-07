@@ -6,6 +6,7 @@ import type {
   ReaderAnswerCitation,
   ReaderAnswerMessage,
 } from "@stll/api-contract/reader-answers";
+import { detectChatLinks } from "@stll/chat/link-detection";
 
 import { MessageResponse } from "@/components/ai-elements/message";
 import { messageFallbackSegments } from "@/components/ai-elements/message-fallback.logic";
@@ -29,26 +30,29 @@ const SKIP_TAGS: readonly string[] = [
   "style",
 ];
 
-// A bare address the chat's link pass turns into a link; it stays in the
-// tree, where that pass reads text, and never in a citation's own words.
-const BARE_ADDRESS = /(?:https?:\/\/|www\.)\S*/giu;
-
 /**
  * The prose a marker follows, which the citation draws in its place: when it
  * ends with the case ("NSS 1 Afs 106/2012 [[…]]"), that number becomes the
  * link instead of being followed by a second one (`citingTextEndsWithCase`).
- * Only the tail of the run is taken, from a word boundary and after any bare
- * address; the rest stays text in the tree for the passes that read it.
+ * Only the tail of the run is taken, from a word boundary and after anything
+ * the chat's link pass makes a link (`detectChatLinks`, its own detector), so
+ * that text stays in the tree where the pass reads it.
  */
 const citingTextSplit = (before: string) => {
   const window = Math.max(0, before.length - LEAD_IN_MAX_LENGTH);
   const boundary = window === 0 ? 0 : before.slice(window).search(/\s/u);
   let start = boundary === -1 ? before.length : window + boundary;
-  for (const address of before.matchAll(BARE_ADDRESS)) {
-    start = Math.max(start, address.index + address[0].length);
+  for (const link of detectChatLinks(before)) {
+    start = Math.max(start, link.end);
   }
   return { prose: before.slice(0, start), citingText: before.slice(start) };
 };
+
+// What may follow the case number before its marker and still cite it: a
+// pinpoint or a date ("1 Afs 106/2012, bod 15", "…, ze dne 12. 3. 2020."),
+// never the start of another sentence.
+const CITING_TAIL_MAX_LENGTH = 32;
+const STARTS_A_SENTENCE = /[.!?]\s+\p{Lu}/u;
 
 /**
  * Whether a marker's citing text ends with the cited case's number, so the
@@ -65,7 +69,8 @@ export const citingTextEndsWithCase = (
   );
   return (
     presentation.kind === "chip-replaces-text" &&
-    /^[\s,;:)]*$/u.test(presentation.after)
+    presentation.after.trim().length <= CITING_TAIL_MAX_LENGTH &&
+    !STARTS_A_SENTENCE.test(presentation.after)
   );
 };
 

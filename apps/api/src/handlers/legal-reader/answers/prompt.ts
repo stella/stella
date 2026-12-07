@@ -4,6 +4,7 @@ import type {
   ReaderAnswerCitation,
   ReaderAnswerSpans,
 } from "@stll/api-contract/reader-answers";
+import { escapeRegExp } from "@stll/text-normalize";
 
 import type { ReaderAnswerDecision } from "@/api/lib/case-law/reader-answer-corpus";
 
@@ -118,38 +119,65 @@ export const buildReaderAnswerPrompt = ({
 type ValidateReaderAnswerCitationsOptions = {
   content: string;
   allowed: readonly ReaderAnswerCitation[];
-  /** The open decision's paragraphs, whose anchors the prose must not name. */
-  paragraphs: ReaderAnswerDecision["paragraphs"];
+  /** The open decision, whose paragraph anchors the prose must not name. */
+  decision: Pick<ReaderAnswerDecision, "decisionId" | "paragraphs">;
 };
 
-// A run of the characters an anchor is spelled with ("n10", "p-8",
-// "fulltext:3"), so a whole anchor is matched and never part of a word.
-const ANCHOR_SHAPED_WORD = /[\p{L}\p{N}][\p{L}\p{N}:_-]*/gu;
+// Text in prose that is not words: a code span, a link's destination, an
+// address, or a marker the stream left unclosed. Nothing in it is renamed.
+const VERBATIM_SPAN =
+  /`[^`\n]*`|\]\([^)\s]*\)|(?:https?:\/\/|www\.)\S+|\[\[[^\]\n]*/giu;
 
 /**
  * The prose with every paragraph anchor it names replaced by the number the
  * court printed, which is what the reader shows: an answer that writes
- * "odst. n10" despite the instruction still reads "odst. 10". An anchor with
- * no printed number has no name a reader knows, and stays as written; so does
- * an all-digit anchor, which prose cannot tell apart from a printed number.
+ * "odst. n10" despite the instruction still reads "odst. 10". An anchor stays
+ * as written when it has no printed number (no name a reader knows), when it
+ * is all digits (prose cannot tell it from a printed number), and when a
+ * related decision the answer saw uses it too, where it names another
+ * paragraph with another number.
  */
-const proseNamingPrintedNumbers = (
-  paragraphs: ReaderAnswerDecision["paragraphs"],
-) => {
+const proseNamingPrintedNumbers = ({
+  allowed,
+  decision,
+}: Pick<ValidateReaderAnswerCitationsOptions, "allowed" | "decision">) => {
+  const elsewhere = new Set(
+    allowed.flatMap(({ decisionId, paragraphId }) =>
+      decisionId === decision.decisionId ? [] : [paragraphId],
+    ),
+  );
   const numbers = new Map(
-    paragraphs.flatMap(({ paragraphId, number }) =>
-      number === undefined || /^\d+$/u.test(paragraphId)
+    decision.paragraphs.flatMap(({ paragraphId, number }) =>
+      number === undefined ||
+      /^\d+$/u.test(paragraphId) ||
+      elsewhere.has(paragraphId)
         ? []
         : [[paragraphId, String(number)] as const],
     ),
   );
-  return (prose: string) =>
-    numbers.size === 0
-      ? prose
-      : prose.replaceAll(
-          ANCHOR_SHAPED_WORD,
-          (word) => numbers.get(word) ?? word,
-        );
+  if (numbers.size === 0) {
+    return (prose: string) => prose;
+  }
+  // Each anchor whole, never inside a longer word or anchor; the longest
+  // first, so "p-12" is never read as "p-1".
+  const anchors = new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:${[...numbers.keys()]
+      .toSorted((left, right) => right.length - left.length)
+      .map(escapeRegExp)
+      .join("|")})(?![\\p{L}\\p{N}])`,
+    "gu",
+  );
+  const rename = (words: string) =>
+    words.replaceAll(anchors, (anchor) => numbers.get(anchor) ?? anchor);
+  return (prose: string) => {
+    let renamed = "";
+    let cursor = 0;
+    for (const span of prose.matchAll(VERBATIM_SPAN)) {
+      renamed += `${rename(prose.slice(cursor, span.index))}${span[0]}`;
+      cursor = span.index + span[0].length;
+    }
+    return `${renamed}${rename(prose.slice(cursor))}`;
+  };
 };
 
 /**
@@ -159,9 +187,9 @@ const proseNamingPrintedNumbers = (
 export const validateReaderAnswerCitations = ({
   content,
   allowed,
-  paragraphs,
+  decision,
 }: ValidateReaderAnswerCitationsOptions) => {
-  const nameParagraphs = proseNamingPrintedNumbers(paragraphs);
+  const nameParagraphs = proseNamingPrintedNumbers({ allowed, decision });
   const allowedByKey = new Map(
     allowed.map((citation) => [
       `${citation.decisionId}#${citation.paragraphId}`,

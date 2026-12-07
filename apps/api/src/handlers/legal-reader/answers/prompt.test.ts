@@ -211,7 +211,7 @@ describe("reader answer evidence", () => {
       validateReaderAnswerCitations({
         content,
         allowed: prompt.citations,
-        paragraphs: [],
+        decision: { decisionId, paragraphs: [] },
       }),
     ).toEqual({
       content,
@@ -371,7 +371,7 @@ describe("reader answer evidence", () => {
     const result = validateReaderAnswerCitations({
       content,
       allowed: [citation],
-      paragraphs: [],
+      decision: { decisionId, paragraphs: [] },
     });
     expect(result).toEqual({
       content,
@@ -382,7 +382,7 @@ describe("reader answer evidence", () => {
       validateReaderAnswerCitations({
         content: result.content,
         allowed: [citation],
-        paragraphs: [],
+        decision: { decisionId, paragraphs: [] },
       }),
     ).toEqual(result);
   });
@@ -394,7 +394,7 @@ describe("reader answer evidence", () => {
     const result = validateReaderAnswerCitations({
       content: original,
       allowed: [own, related],
-      paragraphs: [],
+      decision: { decisionId, paragraphs: [] },
     });
     expect(result.citations).toEqual([own, related]);
     expect(result.invalidCitationCount).toBe(1);
@@ -407,7 +407,7 @@ describe("reader answer evidence", () => {
     const before = validateReaderAnswerCitations({
       content,
       allowed: [{ decisionId, paragraphId: "p-2" }],
-      paragraphs: [],
+      decision: { decisionId, paragraphs: [] },
     });
     expect(before).toEqual({
       content: "Related .",
@@ -417,7 +417,7 @@ describe("reader answer evidence", () => {
     const after = validateReaderAnswerCitations({
       content,
       allowed: [{ decisionId: relatedId, paragraphId: "p-2" }],
-      paragraphs: [],
+      decision: { decisionId, paragraphs: [] },
     });
     expect(after).toEqual({
       content,
@@ -432,7 +432,7 @@ describe("reader answer evidence", () => {
     const result = validateReaderAnswerCitations({
       content: `${malformed}${marker} [[[invented]] ${marker}`,
       allowed: [citation],
-      paragraphs: [],
+      decision: { decisionId, paragraphs: [] },
     });
     expect(result).toEqual({
       content: `${malformed}${marker}  ${marker}`,
@@ -441,21 +441,61 @@ describe("reader answer evidence", () => {
     });
   });
 
+  const numbered = {
+    decisionId,
+    paragraphs: [
+      { paragraphId: "n10", number: 10, text: "a" },
+      { paragraphId: "n7", number: 7, text: "b" },
+      { paragraphId: "p-12", number: 9, text: "c" },
+      { paragraphId: "fulltext:3", text: "d" },
+    ],
+  };
+
   test("prose that names a paragraph by its anchor names the court's number instead", () => {
     const citation = { decisionId, paragraphId: "n10" };
     const marker = `[[${decisionId}#n10]]`;
     const result = validateReaderAnswerCitations({
-      content: `**Co říká vybraná pasáž (odst. n10)** Soud v odst. n10 a n7 ${marker}; n100 a fulltext:3 zůstávají.`,
+      content: `**Co říká vybraná pasáž (odst. n10)** Soud v odst. n10 a n7 ${marker}; **Odst. n10:** n7-n10, _n7_; n100 a fulltext:3 zůstávají.`,
       allowed: [citation],
-      paragraphs: [
-        { paragraphId: "n10", number: 10, text: "a" },
-        { paragraphId: "n7", number: 7, text: "b" },
-        { paragraphId: "fulltext:3", text: "c" },
-      ],
+      decision: numbered,
     });
     expect(result.content).toBe(
-      `**Co říká vybraná pasáž (odst. 10)** Soud v odst. 10 a 7 ${marker}; n100 a fulltext:3 zůstávají.`,
+      `**Co říká vybraná pasáž (odst. 10)** Soud v odst. 10 a 7 ${marker}; **Odst. 10:** 7-10, _7_; n100 a fulltext:3 zůstávají.`,
     );
     expect(result.citations).toEqual([citation]);
+    // Renamed prose is renamed once: validating it again changes nothing.
+    expect(
+      validateReaderAnswerCitations({
+        ...result,
+        allowed: [citation],
+        decision: numbered,
+      }).content,
+    ).toBe(result.content);
+  });
+
+  test("code, link destinations, addresses and unclosed markers keep an anchor as written", () => {
+    const content =
+      "Viz `n10`, [zdroj](https://example.org/doc#n10), www.example.org/a#n7 a [[" +
+      `${decisionId}#n10`;
+    expect(
+      validateReaderAnswerCitations({
+        content,
+        allowed: [],
+        decision: numbered,
+      }).content,
+    ).toBe(content);
+  });
+
+  test("an anchor a related decision also uses is left for that decision's paragraph", () => {
+    const related = { decisionId: relatedId, paragraphId: "p-12" };
+    const marker = `[[${relatedId}#p-12]]`;
+    const result = validateReaderAnswerCitations({
+      content: `V odst. p-12 citovaného rozsudku ${marker} a v odst. n7.`,
+      allowed: [related],
+      decision: numbered,
+    });
+    expect(result.content).toBe(
+      `V odst. p-12 citovaného rozsudku ${marker} a v odst. 7.`,
+    );
   });
 });

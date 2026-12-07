@@ -133,7 +133,9 @@ test("partial trailing reader tokens stay hidden across incremental deltas and c
   expect(container.querySelector("code")?.textContent).toBe(marker);
 });
 
-test.each(["https://example.test/rozhodnuti", "www.example.test/rozhodnuti"])(
+// A scheme-less host is linked by the chat's link pass, not by Markdown, so
+// it must stay text in the tree rather than move into the citation's words.
+test.each(["example.cz/rozhodnuti"])(
   "a bare address %s before a marker stays a link",
   (address) => {
     const { container } = render(
@@ -155,7 +157,7 @@ test.each(["https://example.test/rozhodnuti", "www.example.test/rozhodnuti"])(
       },
     );
     const link = [...container.querySelectorAll("a")].find((anchor) =>
-      anchor.getAttribute("href")?.includes("example.test/rozhodnuti"),
+      anchor.getAttribute("href")?.includes("example.cz/rozhodnuti"),
     );
     expect(link).toBeDefined();
     expect(container.querySelector("[data-citation]")).not.toBeNull();
