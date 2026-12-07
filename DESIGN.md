@@ -48,7 +48,7 @@ hex values in components; use the semantic tokens below.
 | `--primary-foreground` | neutral-50                    | neutral-800                   | Text on primary           |
 | `--secondary`          | black / 4%                    | white / 4%                    | Secondary surfaces        |
 | `--muted`              | black / 4%                    | white / 4%                    | Subdued backgrounds       |
-| `--muted-foreground`   | neutral-500 / 90% black blend | neutral-400                   | Secondary text            |
+| `--muted-foreground`   | neutral-500 / 90% black blend | neutral-400 / 90% white blend | Secondary text            |
 | `--accent`             | black / 4%                    | white / 4%                    | Hover/focus highlights    |
 | `--destructive`        | red-500                       | red-500 / 90% white blend     | Destructive actions       |
 | `--info`               | blue-500                      | blue-500                      | Informational status      |
