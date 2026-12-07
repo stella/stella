@@ -15,6 +15,10 @@ import { fakeHarnessLog, openFakeHarnessPeer } from "./fake-harness-peer";
 
 export const FAKE_ACP_SESSION = "fake-acp-session-1";
 export const FAKE_ACP_RESUMED_SESSION = "fake-acp-session-0";
+/** The child session a subagent works in, announced during the turn. */
+export const FAKE_ACP_CHILD_SESSION = "fake-acp-child-1";
+/** A session the agent never announced. */
+export const FAKE_ACP_STRAY_SESSION = "fake-acp-stray-1";
 export const FAKE_ACP_MODEL = "fake-model-pro";
 export const FAKE_ACP_OTHER_MODEL = "fake-model-flash";
 export const FAKE_ACP_VERSION = "1.5.0";
@@ -37,7 +41,7 @@ type Step =
     }
   | { update: Record<string, unknown>; sessionId?: string }
   /** Ask the client for permission; `wait: false` leaves it outstanding. */
-  | { permission: Record<string, unknown>; wait?: false }
+  | { permission: Record<string, unknown>; wait?: false; sessionId?: string }
   | { awaitResponse: true }
   | { expectNotification: string }
   | { raw: string }
@@ -580,6 +584,101 @@ const FAKE_ACP_SCENARIOS = {
     endTurn(),
     { expectNotification: "never" },
   ],
+  subagents: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    // A session the agent never announced is not the turn's.
+    {
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "stray-call",
+        title: "Read stray.md",
+        kind: "read",
+        status: "completed",
+      },
+      sessionId: FAKE_ACP_STRAY_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "subagent_update",
+        sessionId: FAKE_ACP_CHILD_SESSION,
+        title: "Lease reader",
+        description: "Reads the leases.",
+        state: { state: "running" },
+      },
+    },
+    // The call that started the subagent names its session.
+    {
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "task-1",
+        title: "Task",
+        kind: "think",
+        status: "in_progress",
+        content: [{ type: "session", sessionId: FAKE_ACP_CHILD_SESSION }],
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "session_message",
+        messageId: "to-child-1",
+        senderSessionId: FAKE_ACP_SESSION,
+        recipientSessionId: FAKE_ACP_CHILD_SESSION,
+        content: [{ type: "text", text: "Read both leases." }],
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId: "call-1",
+        title: "Read lease.md",
+        kind: "read",
+        status: "pending",
+        locations: [{ path: "WORKSPACE/lease.md" }],
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      permission: {
+        toolCall: { toolCallId: "call-1" },
+        options: PERMISSION_OPTIONS,
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "call-1",
+        status: "completed",
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "Both leases end in 2027." },
+      },
+      sessionId: FAKE_ACP_CHILD_SESSION,
+    },
+    {
+      update: {
+        sessionUpdate: "subagent_update",
+        sessionId: FAKE_ACP_CHILD_SESSION,
+        state: { state: "idle", stopReason: "end_turn" },
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "task-1",
+        status: "completed",
+      },
+    },
+    text("agent_message_chunk", "The leases end in 2027."),
+    endTurn(),
+    { expectNotification: "never" },
+  ],
   system_prompt: [
     { expect: "initialize", result: AGENT_SYSTEM_PROMPT },
     {
@@ -821,7 +920,7 @@ const run = async (scenario: FakeAcpScenario) => {
         id: `permission-${String(permissions)}`,
         method: "session/request_permission",
         params: {
-          sessionId: FAKE_ACP_SESSION,
+          sessionId: step.sessionId ?? FAKE_ACP_SESSION,
           ...v.parse(
             v.record(v.string(), v.unknown()),
             placed(step.permission),

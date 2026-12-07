@@ -555,8 +555,26 @@ const CLAUDE_LINE_FIELDS: Readonly<Record<ClaudeLineType, MessageShape>> = {
     error: CLAUDE_ASSISTANT_ERRORS,
     uuid: IDENTIFIER,
   }),
-  // `content` is a list of blocks or, written by Stella, one string.
-  user: shape({ message: object({ content: list(CLAUDE_CONTENT_BLOCK) }) }),
+  // `content` is a list of blocks or, written by Stella, one string. Who
+  // wrote it: a person (`origin`) or the host (`isSynthetic`).
+  user: shape({
+    message: object({ content: list(CLAUDE_CONTENT_BLOCK) }),
+    origin: object({
+      kind: vocabulary([
+        "human",
+        "channel",
+        "peer",
+        "coordinator",
+        "task-notification",
+        "observer",
+        "observer-activity",
+        "auto-continuation",
+        "unclassified",
+      ]),
+    }),
+    isSynthetic: BOOLEAN,
+    shouldQuery: BOOLEAN,
+  }),
   result: shape({
     subtype: vocabulary([
       "success",
@@ -1005,6 +1023,24 @@ const ACP_SESSION_UPDATES = {
     title: SIZE,
     description: SIZE,
   },
+  subagent_update: {
+    sessionId: IDENTIFIER,
+    title: SIZE,
+    description: SIZE,
+    capabilities: SIZE,
+    state: SIZE,
+    cwd: SIZE,
+    additionalDirectories: SIZE,
+  },
+  session_message: {
+    messageId: IDENTIFIER,
+    senderSessionId: IDENTIFIER,
+    recipientSessionId: IDENTIFIER,
+    senderMessageId: IDENTIFIER,
+    recipientMessageId: IDENTIFIER,
+    content: SIZE,
+  },
+  session_message_chunk: { messageId: IDENTIFIER, content: SIZE },
 } as const satisfies Record<string, Fields>;
 
 const ACP_SESSION = { sessionId: IDENTIFIER } as const;

@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import en from "../../src/i18n/langs/en.json" with { type: "json" };
 import { desktopCspViolations, enforceDesktopCsp } from "./desktop-csp";
 import { docxBodyText } from "./docx-text";
+import { openPopover } from "./popover";
 import {
   emitTauriEvent,
   installTauriIpc,
@@ -682,7 +683,9 @@ test("the shipped CSP is in force while the editor runs", async ({ page }) => {
 
 /** Chooses the matter, then transcribes the recording into it. */
 const transcribeIntoMatter = async (page: Page) => {
-  await page.getByRole("button", { name: en.transcribe.matter.none }).click();
+  await openPopover(
+    page.getByRole("button", { name: en.transcribe.matter.none }),
+  );
   await page
     .getByRole("button", { name: new RegExp(MATTER.name, "u") })
     .click();
