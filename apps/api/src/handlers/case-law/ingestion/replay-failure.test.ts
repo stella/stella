@@ -9,6 +9,7 @@ import {
   classifyReplayFailure,
   replayFailure,
   ReplayStageError,
+  ReplayWriteError,
 } from "./replay-failure";
 
 test("stored payload budgets and timeout causes produce stable content-free classes", () => {
@@ -124,4 +125,26 @@ test("a storage read inside an adapter that got no answer is an outage, not the 
       }),
     ),
   ).toEqual(replayFailure("adapter-exception"));
+});
+
+test("a write failure keeps its cause's class through the write wrapper", () => {
+  const budget = new S3ObjectBudgetError({
+    message: "fixture object past the ceiling",
+    key: "fixture/raw",
+    declaredBytes: 101,
+    maxBytes: 100,
+  });
+  expect(
+    classifyReplayFailure(
+      new ReplayWriteError({ message: "fixture write", cause: budget }),
+    ),
+  ).toEqual(replayFailure("stored-raw-too-large"));
+  expect(
+    classifyReplayFailure(
+      new ReplayWriteError({
+        message: "fixture write",
+        cause: new TypeError("fixture"),
+      }),
+    ),
+  ).toEqual(replayFailure("unexpected"));
 });

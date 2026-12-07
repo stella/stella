@@ -198,6 +198,7 @@ import {
   type ReplayFailure,
   replayFailure,
   ReplayStageError,
+  ReplayWriteError,
 } from "./replay-failure";
 
 export { REPLAY_ROW_OUTCOME };
@@ -2652,7 +2653,12 @@ const replayRow = async ({
     corpusBatch,
   });
   if (written.isErr()) {
-    return written;
+    return Result.err(
+      new ReplayWriteError({
+        message: "Stored replay write failed",
+        cause: written.error,
+      }),
+    );
   }
   const processed = written.value;
   if (processed.status === PROCESS_DECISION_STATUS.RETRYABLE) {
@@ -2885,9 +2891,12 @@ const completeReplayRow = async (
 ): Promise<Result<ReplayRowReport, unknown>> => {
   const replayed = await replayOneRow(options);
   // A failure of the row's own is its recorded `failed` row, and the walk
-  // goes on; a run that was told to stop records nothing for it.
+  // goes on; a run that was told to stop, or a write that failed, records
+  // nothing for it.
   const failed =
-    replayed.isErr() && options.signal?.aborted !== true
+    replayed.isErr() &&
+    options.signal?.aborted !== true &&
+    !(replayed.error instanceof ReplayWriteError)
       ? rowOwnFailure(options.row, replayed.error)
       : null;
   const report = failed === null ? replayed : Result.ok(failed);
@@ -2997,7 +3006,10 @@ const failureDetail = (error: unknown): string => {
   // cause's message. Bound traversal so a malformed cause chain cannot loop.
   for (let depth = 0; depth < 6; depth++) {
     if (
-      !(underlying instanceof ReplayStageError) ||
+      !(
+        underlying instanceof ReplayStageError ||
+        underlying instanceof ReplayWriteError
+      ) ||
       underlying.cause === undefined
     ) {
       break;

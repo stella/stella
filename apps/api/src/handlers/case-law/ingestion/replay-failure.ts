@@ -60,6 +60,16 @@ export class ReplayStageError extends TaggedError("ReplayStageError")<{
   cause?: unknown;
 }> {}
 
+/**
+ * A failure of the row's write. It ends a replay walk, whatever its class: the
+ * write may have queued what the page's pack still settles. The class is its
+ * cause's, which classifying reads through this wrapper.
+ */
+export class ReplayWriteError extends TaggedError("ReplayWriteError")<{
+  message: string;
+  cause: unknown;
+}> {}
+
 const failureClasses = {
   "stored-raw-timeout": "timeout",
   "stored-raw-too-large": "payload-budget",
