@@ -99,7 +99,6 @@ import {
 } from "@/api/lib/proofs/checked-transaction";
 import type { BindingContext } from "@/api/lib/template-binding/apply-source-fields";
 import { buildBindingContext } from "@/api/lib/template-binding/build-binding-context";
-import { recordTemplateUse } from "@/api/lib/templates/record-use";
 import {
   readStoredTemplateFile,
   STORED_TEMPLATE_FILE_COLUMNS,
@@ -135,7 +134,6 @@ export type { MissingRequiredField } from "./template-optional-defaults";
 type FillValues = Record<string, unknown>;
 
 type UnusedValuePolicy = "allow" | "reject";
-type TemplateUseRecording = "after-fill" | "caller";
 
 type TemplateInputRejection = {
   type: "unused-values";
@@ -589,10 +587,6 @@ type FillServiceOptions<TRejection = never> = {
   aiFill?: AiFillAdmission<TRejection> | undefined;
   /** Registry transport seam; ordinary callers use the organization's dispatch. */
   lookupResolver?: LookupResolver | undefined;
-  /** A caller that records the fill itself (document persistence, or an agent
-   *  tool returning the text) defers use-count recording into its own atomic
-   *  transaction. Other fill callers retain the after-fill default. */
-  useRecording?: TemplateUseRecording | undefined;
   /** The matter being filled into. When set and the manifest declares any
    *  data-bound field ({@link FieldMeta.source}), the matter's client, parties,
    *  attorneys, matter fields, and firm are resolved into a binding context and
@@ -1811,11 +1805,9 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
     clauseOverrides,
     aiFill,
     lookupResolver,
-    useRecording = "after-fill",
     workspaceId,
     unusedValuePolicy,
   } = snapshotOperationInput(options);
-  const { templateId } = source;
   const { manifest, discovered, slots, bodies, clauses } =
     await discoverTemplateSource({
       source,
@@ -1979,12 +1971,6 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
       ...settled.clauseWarnings,
       ...rendered.value.clauseWarnings,
     ];
-
-    if (templateId !== undefined && useRecording === "after-fill") {
-      await scopedDb(async (tx) => {
-        await recordTemplateUse({ tx, templateId });
-      });
-    }
 
     return {
       templateName: source.name,

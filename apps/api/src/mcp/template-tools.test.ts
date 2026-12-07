@@ -68,7 +68,6 @@ const writeStoredTemplateMock = mock();
 const safeOutboundFetchBytesMock = mock();
 const recordTemplateFillMock = mock();
 const storeFileDeliveryMock = mock();
-const recordTemplateUseMock = mock();
 const claimTemplatePersistenceRequestMock = mock();
 const recordTemplatePersistenceReceiptMock = mock();
 const releaseTemplatePersistenceClaimMock = mock();
@@ -326,7 +325,6 @@ const createContext = ({
       safeOutboundFetchBytes: safeOutboundFetchBytesMock,
       recordTemplateFill: recordTemplateFillMock,
       storeFileDelivery: storeFileDeliveryMock,
-      recordTemplateUse: recordTemplateUseMock,
       claimTemplatePersistenceRequest: claimTemplatePersistenceRequestMock,
       fingerprintTemplatePersistenceRequest:
         fingerprintTemplatePersistenceRequestMock,
@@ -523,7 +521,6 @@ describe("MCP template tools", () => {
           }),
         ),
     );
-    recordTemplateUseMock.mockReset();
     claimTemplatePersistenceRequestMock.mockReset();
     claimTemplatePersistenceRequestMock.mockResolvedValue(
       Result.ok({ status: "claimed", claimToken: "claim_1" }),
@@ -1911,7 +1908,6 @@ describe("MCP template tools", () => {
     });
     // Nothing is filled, so nothing is recorded as a use of the template.
     expect(recordTemplateFillMock).not.toHaveBeenCalled();
-    expect(recordTemplateUseMock).not.toHaveBeenCalled();
   });
 
   test("preview_template_conditions projects generative answers without a decision-model probability", async () => {
@@ -2627,13 +2623,6 @@ describe("MCP template tools", () => {
         afterCreate: expect.any(Function),
       }),
     );
-    expect(fillStoredTemplateDocxMock).toHaveBeenCalledWith(
-      expect.objectContaining({ useRecording: "caller" }),
-    );
-    expect(recordTemplateUseMock).toHaveBeenCalledWith({
-      tx: fakeTransaction,
-      templateId: TEMPLATE_ID,
-    });
     expect(recordTemplateFillMock).toHaveBeenCalledWith(
       expect.objectContaining({
         entityId: "entity_new",
@@ -3144,7 +3133,6 @@ describe("MCP template tools", () => {
     ]);
     expect(createEntityFromBufferMock).not.toHaveBeenCalled();
     expect(createEntityVersionFromBufferMock).not.toHaveBeenCalled();
-    expect(recordTemplateUseMock).not.toHaveBeenCalled();
     expect(recordTemplatePersistenceReceiptMock).not.toHaveBeenCalled();
     expect(releaseTemplatePersistenceClaimMock).toHaveBeenCalled();
   });

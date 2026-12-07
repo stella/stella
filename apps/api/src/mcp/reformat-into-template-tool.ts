@@ -61,7 +61,6 @@ import {
   recordLibraryUses,
   templateUse,
 } from "@/api/lib/templates/library-usage/record";
-import { recordTemplateUse } from "@/api/lib/templates/record-use";
 import {
   CHANGES_NOT_KEEPABLE_REASON,
   reformatDocxOntoTemplate,
@@ -569,7 +568,6 @@ const saveReformattedDocument = async ({
     parentId: source.parentId,
     scanWarnings: scanWarnings ?? undefined,
     afterCreate: async (tx, persisted) => {
-      await recordTemplateUse({ tx, templateId });
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.EXECUTE,
         resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
@@ -904,7 +902,6 @@ export const handleReformatIntoTemplateDownloadTool = async (
   const recorded = await Result.tryPromise(
     async () =>
       await context.scopedDb(async (tx) => {
-        await recordTemplateUse({ tx, templateId: template.templateId });
         await context.recordAuditEvent(tx, {
           action: AUDIT_ACTION.EXECUTE,
           resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,

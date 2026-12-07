@@ -105,7 +105,6 @@ import {
 import {
   recordTemplateExecution,
   recordTemplateFill,
-  recordTemplateUse,
 } from "@/api/lib/templates/record-use";
 import { renameStoredTemplate } from "@/api/lib/templates/rename-template";
 import { containsNull } from "@/api/lib/templates/template-data";
@@ -1316,7 +1315,6 @@ const handleFillTemplateTool: McpToolHandler<
     organizationId: context.organizationId,
     thirdPartyOutboundPermit: context.thirdPartyOutboundPermit,
     requiredFields: "enforce",
-    useRecording: "caller",
     aiFill,
   });
   if ("usageRejection" in filled) {
@@ -1345,16 +1343,12 @@ const handleFillTemplateTool: McpToolHandler<
     });
   }
 
-  // The rendered text reaches the agent only once the fill is recorded (use
-  // count, fill row, EXECUTE audit); a recording failure fails the call.
+  // The rendered text reaches the agent only once the fill is recorded (fill
+  // row, EXECUTE audit); a recording failure fails the call.
   const recorded = await recordTemplateExecution({
     scopedDb: context.scopedDb,
-    recorders: {
-      recordTemplateUse:
-        context.testDependencies?.recordTemplateUse ?? recordTemplateUse,
-      recordTemplateFill:
-        context.testDependencies?.recordTemplateFill ?? recordTemplateFill,
-    },
+    recordFill:
+      context.testDependencies?.recordTemplateFill ?? recordTemplateFill,
     templateId: brandPersistedTemplateId(parsed.output.template_id),
     organizationId: context.organizationId,
     userId: context.userId,
@@ -1464,7 +1458,7 @@ const validateFilledTemplateDestination = async ({
   if (action === "create_document") {
     const destinationResult = await context.safeDb(async (tx) => {
       // Non-authoritative fast-fail: avoid template rendering, AI metering and
-      // use-count writes when the workspace is already full. The shared buffer
+      // fill writes when the workspace is already full. The shared buffer
       // writer retains the authoritative locked check against concurrent creates.
       const entityCount = await tx.$count(
         entities,
@@ -1789,7 +1783,6 @@ const handleSaveFilledTemplateTool: McpToolHandler<
             thirdPartyOutboundPermit: context.thirdPartyOutboundPermit,
             workspaceId,
             requiredFields: "enforce",
-            useRecording: "caller",
             aiFill: admitTemplateFillAi({
               context,
               readOrgAIConfig,
@@ -1857,10 +1850,6 @@ const handleSaveFilledTemplateTool: McpToolHandler<
     tx: Transaction,
     result: TemplatePersistenceResult,
   ): Promise<void> => {
-    await (context.testDependencies?.recordTemplateUse ?? recordTemplateUse)({
-      tx,
-      templateId,
-    });
     await (context.testDependencies?.recordTemplateFill ?? recordTemplateFill)({
       tx,
       templateId,
