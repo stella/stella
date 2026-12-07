@@ -84,7 +84,7 @@ const renderDoneStep = async (
               results={RESULTS}
               stepHeadingRef={{ current: null }}
             />
-            <ToastProvider />
+            <ToastProvider closeLabel="Close notification" />
           </QueryClientProvider>
         </FormattingProvider>
       </IntlProvider>

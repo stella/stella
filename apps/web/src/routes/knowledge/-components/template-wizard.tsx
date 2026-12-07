@@ -441,6 +441,7 @@ const CompanyLookupConfig = ({
         >
           <ComboboxInput
             placeholder={t("templates.fieldLookupRegistrySearch")}
+            triggerLabel={t("common.showOptions")}
           />
           <ComboboxPopup>
             <ComboboxList>

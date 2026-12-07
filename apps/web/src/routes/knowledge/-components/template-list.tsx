@@ -890,6 +890,7 @@ const TemplateLanguagesField = ({
           <ComboboxInput
             id="template-languages"
             placeholder={t("templates.languagesPlaceholder")}
+            triggerLabel={t("common.showOptions")}
           />
           <ComboboxPopup>
             <ComboboxList>

@@ -124,7 +124,10 @@ const CLAUDE_MESSAGE_TYPE_SET: ReadonlySet<string> = new Set(
 export const isClaudeMessageType = (type: string): type is ClaudeMessageType =>
   CLAUDE_MESSAGE_TYPE_SET.has(type);
 
-/** Every `system` message subtype the pinned CLI writes. */
+/**
+ * Every `system` message subtype the pinned CLI writes, and the later ones
+ * stella reads ahead of a pin bump (`session_writes_lost`).
+ */
 const CLAUDE_SYSTEM_SUBTYPES = [
   "init",
   "api_retry",
@@ -154,6 +157,7 @@ const CLAUDE_SYSTEM_SUBTYPES = [
   "permission_denied",
   "mirror_error",
   "informational",
+  "session_writes_lost",
 ] as const;
 export type ClaudeSystemSubtype = (typeof CLAUDE_SYSTEM_SUBTYPES)[number];
 
@@ -367,6 +371,39 @@ export type ClaudeResultMessage = v.InferOutput<typeof ResultMessageSchema>;
 export const SystemMessageSchema = v.object({
   type: v.literal("system"),
   subtype: v.string(),
+});
+
+/**
+ * The session's start, read only for the plugins that did not load. An
+ * entry names a `--plugin-dir` that did not load at all by its `path`
+ * (resolved against the working directory), and a plugin that loaded
+ * without one of its parts by `plugin` (`<name>@inline` for a
+ * `--plugin-dir`). Every other field, and any later shape of these, is left
+ * as it comes.
+ */
+export const InitMessageSchema = v.looseObject({
+  plugin_errors: v.optional(
+    v.array(
+      v.looseObject({
+        plugin: v.optional(v.string()),
+        path: v.optional(v.string()),
+      }),
+    ),
+  ),
+});
+
+/** The plugin name a `--plugin-dir` plugin is reported under. */
+export const inlinePluginName = (name: string) => `${name}@inline`;
+
+/**
+ * The CLI could not save the session's transcript (a full disk, a quota):
+ * the session on disk lacks what the process last held, so resuming it
+ * would lose the latest turns. Written after the last result (from 2.1.317;
+ * from 2.1.319 only as the process exits).
+ */
+export const SessionWritesLostSchema = v.object({
+  type: v.literal("system"),
+  subtype: v.literal("session_writes_lost"),
 });
 
 /**

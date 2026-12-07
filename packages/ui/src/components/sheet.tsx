@@ -84,18 +84,24 @@ const SheetViewport = ({
   />
 );
 
+/** A close button that is shown is named in the consumer's language. */
+type SheetCloseButtonProps =
+  | { showCloseButton: false; closeLabel?: never }
+  | { showCloseButton?: boolean; closeLabel: string };
+
 const SheetPopup = ({
   className,
   children,
   showCloseButton = true,
+  closeLabel,
   side = "inline-end",
   variant = "default",
   ...props
-}: SheetPrimitive.Popup.Props & {
-  showCloseButton?: boolean;
-  side?: SheetSide;
-  variant?: "default" | "inset";
-}) => (
+}: SheetPrimitive.Popup.Props &
+  SheetCloseButtonProps & {
+    side?: SheetSide;
+    variant?: "default" | "inset";
+  }) => (
   <SheetPortal>
     <SheetBackdrop />
     <SheetViewport side={side} variant={variant}>
@@ -138,7 +144,7 @@ const SheetPopup = ({
         {children}
         {showCloseButton && (
           <SheetPrimitive.Close
-            aria-label="Close"
+            aria-label={closeLabel}
             className={cn(
               "absolute end-[calc(--spacing(2)+var(--safe-area-inline-end))] top-2",
               // Beside the status bar when the popup reaches the top edge.

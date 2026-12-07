@@ -336,7 +336,9 @@ const createApp = (initialEntry = "/knowledge/templates") => {
               <HotkeysProvider>
                 <ThemeProvider>
                   <TooltipProvider>
-                    <ToastProvider>{children}</ToastProvider>
+                    <ToastProvider closeLabel="Close notification">
+                      {children}
+                    </ToastProvider>
                   </TooltipProvider>
                 </ThemeProvider>
               </HotkeysProvider>

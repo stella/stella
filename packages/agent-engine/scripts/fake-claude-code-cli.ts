@@ -47,6 +47,13 @@ export type FakeStep =
    */
   | { aboutUser: "echo" | "started" | "cancelled"; index?: number }
   | { emit: object }
+  /** Emit what `message` builds from the CLI's arguments. */
+  | { emitFor: (args: readonly string[]) => object }
+  /**
+   * Answer `stop_task` requests until the client closes stdin, then go on:
+   * what the CLI writes as it exits.
+   */
+  | { untilClosed: true }
   /** Send a control request and wait for the client's response. */
   | { control: object }
   /** Withdraw the last control request sent. */
@@ -1382,6 +1389,49 @@ export const FAKE_SCENARIOS = {
     fresh: [...freshTurn(), result()],
   },
   resume_ok: [...freshTurn(), result()],
+  /**
+   * The first launch could not save its session and says so as it exits
+   * (2.1.319 and later); a later launch runs a plain turn.
+   */
+  session_writes_lost: {
+    firstLaunch: [
+      ...freshTurn(),
+      result(),
+      { untilClosed: true },
+      {
+        emit: {
+          type: "system",
+          subtype: "session_writes_lost",
+          uuid: "00000000-0000-4000-8000-0000000000aa",
+          session_id: "s",
+        },
+      },
+    ],
+    laterLaunch: [...freshTurn(), result()],
+  },
+  /** The `--plugin-dir` the turn passed did not load at all. */
+  skill_plugin_not_loaded: [
+    initialize(),
+    registerStella,
+    { expectUser: true },
+    {
+      emitFor: (args) => ({
+        type: "system",
+        subtype: "init",
+        session_id: "s",
+        plugins: [],
+        plugin_errors: [
+          {
+            plugin: "inline[0]",
+            type: "path-not-found",
+            message: "Plugin directory not found",
+            path: args[args.indexOf("--plugin-dir") + 1],
+          },
+        ],
+      }),
+    },
+    result(),
+  ],
   /** The resumed session holds no entry with the boundary's uuid. */
   fork_missing: {
     resume: [
@@ -2010,6 +2060,32 @@ export const run = async (
     log,
   });
 
+  /**
+   * The CLI exits once its client closes stdin. Until then it still stops
+   * the background tasks it is asked to; anything else stays unanswered, as
+   * the script left it.
+   */
+  const answerUntilClosed = async () => {
+    for (;;) {
+      // await-in-loop: one request at a time, in the order they arrived.
+      const message = await take("requests");
+      if (message === null) {
+        return;
+      }
+      if (message.request?.subtype === "stop_task") {
+        log({ stoppedTask: message.request["task_id"] });
+        write({
+          type: "control_response",
+          response: {
+            subtype: "success",
+            request_id: message.request_id,
+            response: {},
+          },
+        });
+      }
+    }
+  };
+
   let cliRequestId = 0;
   let registeredServers: unknown = undefined;
   /** The client's answer to the last control request a step sent. */
@@ -2062,6 +2138,10 @@ export const run = async (
       });
     } else if ("emit" in step) {
       write(step.emit);
+    } else if ("emitFor" in step) {
+      write(step.emitFor(process.argv));
+    } else if ("untilClosed" in step) {
+      await answerUntilClosed();
     } else if ("control" in step) {
       cliRequestId += 1;
       write({
@@ -2095,27 +2175,7 @@ export const run = async (
       process.exit(step.exit);
     }
   }
-  // The CLI exits once its client closes stdin. Until then it still stops
-  // the background tasks it is asked to; anything else stays unanswered, as
-  // the script left it.
-  for (;;) {
-    // await-in-loop: one request at a time, in the order they arrived.
-    const message = await take("requests");
-    if (message === null) {
-      break;
-    }
-    if (message.request?.subtype === "stop_task") {
-      log({ stoppedTask: message.request["task_id"] });
-      write({
-        type: "control_response",
-        response: {
-          subtype: "success",
-          request_id: message.request_id,
-          response: {},
-        },
-      });
-    }
-  }
+  await answerUntilClosed();
   await reading;
 };
 

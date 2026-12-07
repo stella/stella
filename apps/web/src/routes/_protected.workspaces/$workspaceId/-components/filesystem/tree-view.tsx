@@ -730,7 +730,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
         <div className={FILESYSTEM_BREADCRUMB_ROW_CLASS}>
           <div className="min-w-0">
             {currentFolderId && (
-              <Breadcrumb>
+              <Breadcrumb aria-label={t("common.breadcrumb")}>
                 <BreadcrumbList>
                   <BreadcrumbItem>
                     <Button

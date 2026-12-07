@@ -147,6 +147,7 @@ const WEB_LOCAL_RUN_KEYS = {
     recovered: ["chat", "localRun", "notices", "recovered"],
     retrying: ["chat", "localRun", "notices", "retrying"],
     retryingAttempt: ["chat", "localRun", "notices", "retryingAttempt"],
+    skillsUnavailable: ["chat", "localRun", "notices", "skillsUnavailable"],
   },
   steered: ["chat", "tool", "user_message"],
   ranOnModel: ["chat", "ranOnModel"],

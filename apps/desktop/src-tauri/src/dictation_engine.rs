@@ -21,7 +21,7 @@ use std::{
 };
 
 use cpal::{
-  FromSample, SampleFormat, SizedSample,
+  FromSample, SizedSample,
   traits::{DeviceTrait, HostTrait, StreamTrait},
 };
 use tauri::AppHandle;
@@ -49,9 +49,13 @@ use crate::{
   dictation_retype::LastDictation,
   dictation_sounds::{self, Cue},
   dictation_spelling,
+  dictation_stream_format::{
+    self, Candidates, Format, Heard, Platform, Sample, SilenceProbe,
+  },
   dictation_trace::{self, Cleanup, GlobeKey, Line, Outcome, Trace},
   dictation_voice_commands::{self, Instructed},
   dictation_worker::{self, Response},
+  permissions::PermissionStatus,
 };
 
 /// A warm model answers at once but holds about a gigabyte of memory.
@@ -74,6 +78,11 @@ const TAIL_POLL: Duration = Duration::from_millis(20);
 /// The quiet after a stop phrase that finishes a hands-free dictation: past
 /// the pause that cuts a stretch, so the phrase is never mid-sentence.
 const STOP_PAUSE: Duration = Duration::from_millis(800);
+/// The longest a fresh stream is listened to for a second of audio before it
+/// is used as it is: a cold device may take a moment to deliver.
+const PROBE_WAIT: Duration = Duration::from_millis(1_500);
+/// How often a fresh stream's audio is looked at while it is listened to.
+const PROBE_POLL: Duration = Duration::from_millis(10);
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The speaker waits on every request, so a busy machine must not starve it.
@@ -1563,7 +1572,7 @@ fn capture(
   ready: &Sender<Option<Opened>>,
   stopped: &Receiver<()>,
 ) {
-  let opened = open_stream(choice).filter(|(stream, _)| stream.play().is_ok());
+  let opened = open_stream(choice);
   let handed = opened.as_ref().map(|(_, opened)| Opened {
     tape: Arc::clone(&opened.tape),
     channels: opened.channels,
@@ -1737,22 +1746,84 @@ fn pick_device(choice: Option<&Choice>) -> Option<(cpal::Device, Option<String>)
   Some((default_device(&host)?, None))
 }
 
+/// Opens `choice` in the format that delivers its sound: the one it did
+/// this session, the system's, then the device's others (see
+/// [`dictation_stream_format`]); on macOS only at the device's current
+/// rate. Only a microphone stella may hear is listened to: a denied one
+/// delivers zeros in every format, and opens once so its recording fails
+/// into the permission notice.
 fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
   let (device, missing) = pick_device(choice)?;
-  let config = device.default_input_config().ok()?;
-  let channels = usize::from(config.channels());
-  let rate = config.sample_rate();
+  let key = device.id().ok().map(|id| id.to_string());
+  let remembered = key.as_deref().and_then(dictation_stream_format::remembered);
+  let system = device
+    .default_input_config()
+    .inspect_err(|error| {
+      tracing::warn!(%error, "dictation microphone names no format; trying the ones it lists");
+    })
+    .ok();
+  let candidates =
+    Candidates::new(Platform::CURRENT, remembered, system.as_ref(), || {
+      device
+        .supported_input_configs()
+        .map(Iterator::collect)
+        .unwrap_or_else(|error| {
+          tracing::warn!(%error, "dictation microphone lists no formats");
+          Vec::new()
+        })
+    });
+  let probe = remembered.is_none()
+    && crate::permissions::microphone_status() == PermissionStatus::Granted;
+  let name = listed(&device).map(|device| device.name);
+  let settled = dictation_stream_format::settle(
+    candidates,
+    probe,
+    |format| {
+      let (stream, mut opened) = open_in(&device, format)?;
+      opened.device.clone_from(&name);
+      opened.missing.clone_from(&missing);
+      Some((stream, opened))
+    },
+    |(_, opened): &(cpal::Stream, Opened)| listen(opened),
+  )?;
+  if settled.learned
+    && let Some(key) = key
+  {
+    if system.as_ref().and_then(Format::of) != Some(settled.format) {
+      tracing::info!(
+        channels = settled.format.channels,
+        rate = settled.format.rate,
+        sample = ?settled.format.sample,
+        "dictation microphone records in a format of its own this session"
+      );
+    }
+    dictation_stream_format::remember(key, settled.format);
+  }
+  Some(settled.stream)
+}
+
+/// A playing stream on `device` in `format`, recording onto a tape of its
+/// own.
+fn open_in(device: &cpal::Device, format: Format) -> Option<(cpal::Stream, Opened)> {
+  let channels = usize::from(format.channels);
+  let rate = format.rate;
   let limit = MAX_RECORDING_SECONDS * rate as usize * channels;
   let tape = Shared::default();
-  let stream_config = config.config();
-  let stream = match config.sample_format() {
-    SampleFormat::F32 => build::<f32>(&device, &stream_config, &tape, limit),
-    SampleFormat::I16 => build::<i16>(&device, &stream_config, &tape, limit),
-    SampleFormat::I32 => build::<i32>(&device, &stream_config, &tape, limit),
-    SampleFormat::U16 => build::<u16>(&device, &stream_config, &tape, limit),
-    _ => None,
+  let stream_config = cpal::StreamConfig {
+    channels: format.channels,
+    sample_rate: rate,
+    buffer_size: cpal::BufferSize::Default,
+  };
+  let stream = match format.sample {
+    Sample::F32 => build::<f32>(device, &stream_config, &tape, limit),
+    Sample::I32 => build::<i32>(device, &stream_config, &tape, limit),
+    Sample::I16 => build::<i16>(device, &stream_config, &tape, limit),
+    Sample::U16 => build::<u16>(device, &stream_config, &tape, limit),
   }?;
-  let name = listed(&device).map(|device| device.name);
+  if let Err(error) = stream.play() {
+    tracing::warn!(%error, "dictation microphone stream did not start");
+    return None;
+  }
   Some((
     stream,
     Opened {
@@ -1760,10 +1831,33 @@ fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
       channels,
       rate,
       limit,
-      device: name,
-      missing,
+      device: None,
+      missing: None,
     },
   ))
+}
+
+/// What the first second of a fresh stream delivered, listened to until it
+/// tells, the stream stops, or [`PROBE_WAIT`] passes.
+fn listen(opened: &Opened) -> Heard {
+  let mut probe = SilenceProbe::new(opened.rate, opened.channels);
+  let mut seen = 0;
+  let deadline = Instant::now() + PROBE_WAIT;
+  loop {
+    let heard = {
+      let tape = lock(&opened.tape);
+      if tape.lost {
+        return Heard::Undecided;
+      }
+      let heard = probe.push(&tape.samples[seen..]);
+      seen = tape.samples.len();
+      heard
+    };
+    if heard != Heard::Undecided || Instant::now() >= deadline {
+      return heard;
+    }
+    thread::sleep(PROBE_POLL);
+  }
 }
 
 /// Whether a stream error means no more audio comes, rather than a glitch

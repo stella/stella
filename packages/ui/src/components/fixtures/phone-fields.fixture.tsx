@@ -45,6 +45,7 @@ const Fixture = () => {
             data-testid="matter-combobox"
             placeholder="Select a matter"
             startAddon={<SearchIcon />}
+            triggerLabel="Show matters"
           />
           <ComboboxPopup>
             <ComboboxList>
@@ -66,7 +67,10 @@ const Fixture = () => {
         />
       </section>
       <div
-        className={cn("flex items-center gap-1 border-b px-2", TOOLBAR_ROW_HEIGHT)}
+        className={cn(
+          "flex items-center gap-1 border-b px-2",
+          TOOLBAR_ROW_HEIGHT,
+        )}
         data-testid="list-toolbar"
       >
         <SearchField

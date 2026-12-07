@@ -20,6 +20,7 @@ import {
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 
 import {
   ANALYSIS_FAILURE_HOLD_MS,
@@ -43,8 +44,8 @@ if (!databaseUrl || !runPostgresTests) {
   });
 } else {
   describe("analysis failure sweep under a concurrent refresh", () => {
-    // Two pools: the refreshing transaction holds a connection of the first,
-    // the sweep runs on the second, and the first's spare connection watches.
+    // Two pools: the refreshing transaction holds a connection of the first
+    // and watches the waits on its own locks, the sweep runs on the second.
     const first = openGatedTestDatabase(databaseUrl, { max: 2 });
     const second = openGatedTestDatabase(databaseUrl, { max: 1 });
     const { db } = first;
@@ -156,14 +157,11 @@ if (!databaseUrl || !runPostgresTests) {
         });
 
         // Commit only once the sweep is observably blocked on the lock.
-        const blocked = async (): Promise<boolean> => {
-          const rows = await db.execute<{ waiting: number }>(sql`
-            SELECT count(*)::int AS waiting FROM pg_stat_activity
-            WHERE wait_event_type = 'Lock'
-              AND query ILIKE '%DELETE FROM "case_law_analysis_failures"%'
-          `);
-          return (rows[0]?.waiting ?? 0) > 0;
-        };
+        const blocked = async (): Promise<boolean> =>
+          (await countHeldLockWaiters(
+            async (text) => await tx.execute(sql.raw(text)),
+            { locktypes: ["transactionid", "tuple"] },
+          )) > 0;
         await waitForExternalState({
           description: "the sweep waits on the refreshed row",
           intervalMs: 20,
@@ -220,13 +218,11 @@ if (!databaseUrl || !runPostgresTests) {
           }),
         });
 
-        const claimWaits = async (): Promise<boolean> => {
-          const rows = await db.execute<{ waiting: number }>(sql`
-            SELECT count(*)::int AS waiting FROM pg_stat_activity
-            WHERE wait_event_type = 'Lock' AND query ILIKE '%update "case_law_decisions"%'
-          `);
-          return (rows[0]?.waiting ?? 0) > 0;
-        };
+        const claimWaits = async (): Promise<boolean> =>
+          (await countHeldLockWaiters(
+            async (text) => await tx.execute(sql.raw(text)),
+            { locktypes: ["transactionid", "tuple"] },
+          )) > 0;
         await waitForExternalState({
           description: "the claim waits on the decision row",
           intervalMs: 20,
