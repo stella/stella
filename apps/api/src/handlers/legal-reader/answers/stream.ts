@@ -254,7 +254,8 @@ const failReaderAnswerStream = async ({
   const partial = validateReaderAnswerCitations({
     content,
     allowed,
-    paragraphs: prepared.decision.paragraphs,
+    decision: prepared.decision,
+    thread: prepared.history,
   });
   const failureCode = readerAnswerFailureCode(error, fallbackCode);
   let failed = await persistReaderAnswerSettlement({
@@ -438,6 +439,7 @@ export const streamReaderAnswer = ({
                             content: output.content,
                             allowed,
                             decision: prepared.decision,
+                            thread: prepared.history,
                           });
                           failureCode = "persistence";
                           const saved = yield* Result.await(

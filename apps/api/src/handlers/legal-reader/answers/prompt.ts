@@ -121,31 +121,49 @@ type ValidateReaderAnswerCitationsOptions = {
   allowed: readonly ReaderAnswerCitation[];
   /** The open decision, whose paragraph anchors the prose must not name. */
   decision: Pick<ReaderAnswerDecision, "decisionId" | "paragraphs">;
+  /** The thread's earlier messages, which the model reads before answering. */
+  thread: readonly { content: string }[];
 };
 
-// Text in prose that is not words: a code span, a link's destination, an
-// address, or a marker the stream left unclosed. Nothing in it is renamed.
+// Text in prose that is not words: code (a fence or a span of any number of
+// backticks, across lines), a link's destination (one level of parentheses
+// inside it), an address, or a marker the stream left unclosed. Nothing in
+// it is renamed.
 const VERBATIM_SPAN =
-  /`[^`\n]*`|\]\([^)\s]*\)|(?:https?:\/\/|www\.)\S+|\[\[[^\]\n]*/giu;
+  /(`+)[\s\S]*?\1|\]\((?:[^()\s]|\([^()\s]*\))*\)|(?:https?:\/\/|www\.)\S+|\[\[[^\]\n]*/giu;
+
+const CITATION_MARKER = /\[\[([^#[\]\n]+)#([^[\]\n]+)\]\]/gu;
 
 /**
  * The prose with every paragraph anchor it names replaced by the number the
  * court printed, which is what the reader shows: an answer that writes
  * "odst. n10" despite the instruction still reads "odst. 10". An anchor stays
  * as written when it has no printed number (no name a reader knows), when it
- * is all digits (prose cannot tell it from a printed number), and when a
- * related decision the answer saw uses it too, where it names another
- * paragraph with another number.
+ * is all digits (prose cannot tell it from a printed number), and when
+ * another decision the model has seen uses it too (a tool excerpt now, or a
+ * citation earlier in the thread), where it names another paragraph.
  */
 const proseNamingPrintedNumbers = ({
   allowed,
   decision,
-}: Pick<ValidateReaderAnswerCitationsOptions, "allowed" | "decision">) => {
-  const elsewhere = new Set(
-    allowed.flatMap(({ decisionId, paragraphId }) =>
+  thread,
+}: Pick<
+  ValidateReaderAnswerCitationsOptions,
+  "allowed" | "decision" | "thread"
+>) => {
+  const elsewhere = new Set([
+    ...allowed.flatMap(({ decisionId, paragraphId }) =>
       decisionId === decision.decisionId ? [] : [paragraphId],
     ),
-  );
+    ...thread.flatMap(({ content }) =>
+      Array.from(content.matchAll(CITATION_MARKER)).flatMap(
+        ([, decisionId, paragraphId]) =>
+          decisionId === decision.decisionId || paragraphId === undefined
+            ? []
+            : [paragraphId],
+      ),
+    ),
+  ]);
   const numbers = new Map(
     decision.paragraphs.flatMap(({ paragraphId, number }) =>
       number === undefined ||
@@ -188,8 +206,13 @@ export const validateReaderAnswerCitations = ({
   content,
   allowed,
   decision,
+  thread,
 }: ValidateReaderAnswerCitationsOptions) => {
-  const nameParagraphs = proseNamingPrintedNumbers({ allowed, decision });
+  const nameParagraphs = proseNamingPrintedNumbers({
+    allowed,
+    decision,
+    thread,
+  });
   const allowedByKey = new Map(
     allowed.map((citation) => [
       `${citation.decisionId}#${citation.paragraphId}`,

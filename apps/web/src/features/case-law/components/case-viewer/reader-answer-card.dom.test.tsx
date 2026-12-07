@@ -301,6 +301,23 @@ test("prose that already names a cited decision becomes its one link", async () 
   expect(view.container.textContent).toContain("agreed.");
 });
 
+test("a case number closed by a full stop is still its one link", async () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `The SYN held so in SYN 12/2026. [[${cited.decisionId}#${cited.paragraphId}]]`,
+    ),
+  });
+  const link = await view.findByRole("link", {
+    name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
+  });
+  expect(view.container.textContent.match(/SYN 12\/2026/gu)).toHaveLength(1);
+  expect(link.textContent).toContain("SYN 12/2026");
+});
+
 test("a case named earlier in the run stays prose and the link sits at the marker", async () => {
   const cited = answer.messages.at(0)?.citations.at(1);
   if (cited === undefined) {

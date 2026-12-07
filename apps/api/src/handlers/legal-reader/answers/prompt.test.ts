@@ -212,6 +212,7 @@ describe("reader answer evidence", () => {
         content,
         allowed: prompt.citations,
         decision: { decisionId, paragraphs: [] },
+        thread: [],
       }),
     ).toEqual({
       content,
@@ -372,6 +373,7 @@ describe("reader answer evidence", () => {
       content,
       allowed: [citation],
       decision: { decisionId, paragraphs: [] },
+      thread: [],
     });
     expect(result).toEqual({
       content,
@@ -383,6 +385,7 @@ describe("reader answer evidence", () => {
         content: result.content,
         allowed: [citation],
         decision: { decisionId, paragraphs: [] },
+        thread: [],
       }),
     ).toEqual(result);
   });
@@ -395,6 +398,7 @@ describe("reader answer evidence", () => {
       content: original,
       allowed: [own, related],
       decision: { decisionId, paragraphs: [] },
+      thread: [],
     });
     expect(result.citations).toEqual([own, related]);
     expect(result.invalidCitationCount).toBe(1);
@@ -408,6 +412,7 @@ describe("reader answer evidence", () => {
       content,
       allowed: [{ decisionId, paragraphId: "p-2" }],
       decision: { decisionId, paragraphs: [] },
+      thread: [],
     });
     expect(before).toEqual({
       content: "Related .",
@@ -418,6 +423,7 @@ describe("reader answer evidence", () => {
       content,
       allowed: [{ decisionId: relatedId, paragraphId: "p-2" }],
       decision: { decisionId, paragraphs: [] },
+      thread: [],
     });
     expect(after).toEqual({
       content,
@@ -433,6 +439,7 @@ describe("reader answer evidence", () => {
       content: `${malformed}${marker} [[[invented]] ${marker}`,
       allowed: [citation],
       decision: { decisionId, paragraphs: [] },
+      thread: [],
     });
     expect(result).toEqual({
       content: `${malformed}${marker}  ${marker}`,
@@ -458,6 +465,7 @@ describe("reader answer evidence", () => {
       content: `**Co říká vybraná pasáž (odst. n10)** Soud v odst. n10 a n7 ${marker}; **Odst. n10:** n7-n10, _n7_; n100 a fulltext:3 zůstávají.`,
       allowed: [citation],
       decision: numbered,
+      thread: [],
     });
     expect(result.content).toBe(
       `**Co říká vybraná pasáž (odst. 10)** Soud v odst. 10 a 7 ${marker}; **Odst. 10:** 7-10, _7_; n100 a fulltext:3 zůstávají.`,
@@ -469,22 +477,30 @@ describe("reader answer evidence", () => {
         ...result,
         allowed: [citation],
         decision: numbered,
+        thread: [],
       }).content,
     ).toBe(result.content);
   });
 
-  test("code, link destinations, addresses and unclosed markers keep an anchor as written", () => {
-    const content =
-      "Viz `n10`, [zdroj](https://example.org/doc#n10), www.example.org/a#n7 a [[" +
-      `${decisionId}#n10`;
-    expect(
-      validateReaderAnswerCitations({
-        content,
-        allowed: [],
-        decision: numbered,
-      }).content,
-    ).toBe(content);
-  });
+  test.each([
+    "Viz `n10`, [zdroj](https://example.org/doc#n10) a www.example.org/a#n7.",
+    "Kód ``n10`` a `n7\nn10`.",
+    "```\nodst. n10\n```",
+    "[zdroj](https://example.org/a_(b)#n10)",
+    `Nedokončeno [[${decisionId}#n10`,
+  ])(
+    "code, link destinations, addresses and unclosed markers keep an anchor as written: %p",
+    (content) => {
+      expect(
+        validateReaderAnswerCitations({
+          content,
+          allowed: [],
+          decision: numbered,
+          thread: [],
+        }).content,
+      ).toBe(content);
+    },
+  );
 
   test("an anchor a related decision also uses is left for that decision's paragraph", () => {
     const related = { decisionId: relatedId, paragraphId: "p-12" };
@@ -493,9 +509,27 @@ describe("reader answer evidence", () => {
       content: `V odst. p-12 citovaného rozsudku ${marker} a v odst. n7.`,
       allowed: [related],
       decision: numbered,
+      thread: [],
     });
     expect(result.content).toBe(
       `V odst. p-12 citovaného rozsudku ${marker} a v odst. 7.`,
+    );
+  });
+
+  test("an anchor a related decision used earlier in the thread is left as written", () => {
+    const result = validateReaderAnswerCitations({
+      content: "Odst. p-12 citovaného rozsudku to zúžil, odst. n7 ne.",
+      allowed: [],
+      decision: numbered,
+      thread: [
+        { content: "Co říká citovaný rozsudek?" },
+        {
+          content: `V odst. p-12 citovaného rozsudku [[${relatedId}#p-12]].`,
+        },
+      ],
+    });
+    expect(result.content).toBe(
+      "Odst. p-12 citovaného rozsudku to zúžil, odst. 7 ne.",
     );
   });
 });

@@ -48,16 +48,13 @@ const citingTextSplit = (before: string) => {
   return { prose: before.slice(0, start), citingText: before.slice(start) };
 };
 
-// What may follow the case number before its marker and still cite it: a
-// pinpoint or a date ("1 Afs 106/2012, bod 15", "…, ze dne 12. 3. 2020."),
-// never the start of another sentence.
-const CITING_TAIL_MAX_LENGTH = 32;
-const STARTS_A_SENTENCE = /[.!?]\s+\p{Lu}/u;
-
 /**
  * Whether a marker's citing text ends with the cited case's number, so the
- * number itself is the citation. A number named earlier in the run ("as held
- * in 1 Afs 106/2012. The court later narrowed this [[…]]") stays prose.
+ * number itself is the citation. Only closing punctuation may stand between
+ * them: a number named earlier in the run ("as held in 1 Afs 106/2012. The
+ * court later narrowed this [[…]]") stays prose and the link stays at the
+ * marker, since a pinpoint or a later clause cannot be told apart from the
+ * next sentence without reading the language.
  */
 export const citingTextEndsWithCase = (
   citingText: string,
@@ -69,8 +66,7 @@ export const citingTextEndsWithCase = (
   );
   return (
     presentation.kind === "chip-replaces-text" &&
-    presentation.after.trim().length <= CITING_TAIL_MAX_LENGTH &&
-    !STARTS_A_SENTENCE.test(presentation.after)
+    /^[\s,;:.)]*$/u.test(presentation.after)
   );
 };
 
