@@ -323,6 +323,8 @@
     "organizationName": "Organisationsname",
     "organizations": "Organisationen",
     "outOfDate": "Veraltet",
+    "outlineCollapse": "{entry} einklappen",
+    "outlineExpand": "{entry} ausklappen",
     "page": "Seite {page}",
     "paymentRetryNotice": "Zahlungsproblem. Aktualisieren Sie Ihre Zahlungsmethode bis zum {date}, um den Zugriff zu behalten.",
     "permissionCount": "{count, plural, one {# Berechtigung} other {# Berechtigungen}}",

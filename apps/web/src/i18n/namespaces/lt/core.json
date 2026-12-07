@@ -323,6 +323,8 @@
     "organizationName": "Organizacijos pavadinimas",
     "organizations": "Organizacijos",
     "outOfDate": "Pasenusi",
+    "outlineCollapse": "Suskleisti „{entry}“",
+    "outlineExpand": "Išskleisti „{entry}“",
     "page": "{page} psl.",
     "paymentRetryNotice": "Mokėjimo problema. Kad išlaikytumėte prieigą, atnaujinkite mokėjimo būdą iki {date}.",
     "permissionCount": "{count, plural, one {# leidimas} few {# leidimai} many {# leidimo} other {# leidimų}}",

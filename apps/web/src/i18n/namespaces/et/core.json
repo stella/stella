@@ -323,6 +323,8 @@
     "organizationName": "Organisatsiooni nimi",
     "organizations": "Organisatsioonid",
     "outOfDate": "Aegunud",
+    "outlineCollapse": "Ahenda {entry}",
+    "outlineExpand": "Laienda {entry}",
     "page": "Lehekülg {page}",
     "paymentRetryNotice": "Makseprobleem. Juurdepääsu säilitamiseks uuendage oma makseviisi hiljemalt {date}.",
     "permissionCount": "{count, plural, one {# õigus} other {# õigust}}",

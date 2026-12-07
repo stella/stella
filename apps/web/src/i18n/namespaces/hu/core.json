@@ -323,6 +323,8 @@
     "organizationName": "Szervezet neve",
     "organizations": "Szervezetek",
     "outOfDate": "Elavult",
+    "outlineCollapse": "{entry} összecsukása",
+    "outlineExpand": "{entry} kibontása",
     "page": "{page}. oldal",
     "paymentRetryNotice": "Fizetési probléma. A hozzáférés megtartásához frissítse a fizetési módját eddig: {date}.",
     "permissionCount": "{count, plural, one {# jogosultság} other {# jogosultság}}",

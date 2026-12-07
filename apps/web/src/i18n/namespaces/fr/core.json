@@ -323,6 +323,8 @@
     "organizationName": "Nom de l'organisation",
     "organizations": "Organisations",
     "outOfDate": "Obsolète",
+    "outlineCollapse": "Réduire {entry}",
+    "outlineExpand": "Développer {entry}",
     "page": "Page n° {page}",
     "paymentRetryNotice": "Problème de paiement. Mettez à jour votre moyen de paiement avant le {date} pour conserver votre accès.",
     "permissionCount": "{count, plural, one {# autorisation} other {# autorisations} many {# autorisations}}",

@@ -45,6 +45,7 @@ import {
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { retainOutlinePageNumbers } from "@/components/docx/folio-outline-items.logic";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
+import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 
 const LocalizedColorPicker = ({
   onClear,
@@ -92,6 +93,7 @@ const FolioOutlineRail = ({
   ...props
 }: ComponentProps<FolioUIComponents["OutlineRail"]>) => {
   const t = useTranslations();
+  const labels = useOutlineRailLabels();
   const [prevItems, setPrevItems] = useState(items);
   const [shown, setShown] = useState(items);
   if (prevItems !== items) {
@@ -101,6 +103,7 @@ const FolioOutlineRail = ({
   return createElement(OutlineRail, {
     ...props,
     items: shown,
+    labels,
     bottomInset: 0,
     formatMetaLabel: (page) => t("common.page", { page }),
   });

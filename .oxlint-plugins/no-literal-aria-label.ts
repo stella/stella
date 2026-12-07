@@ -90,7 +90,7 @@ export default eslintCompatPlugin({
             });
           },
           Property(node) {
-            if (!isAstNode(node) || node.computed === true) {
+            if (!isAstNode(node) || node.computed) {
               return;
             }
             const attribute = getPropertyName(node.key);

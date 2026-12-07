@@ -323,6 +323,8 @@
     "organizationName": "Organizācijas nosaukums",
     "organizations": "Organizācijas",
     "outOfDate": "Novecojis",
+    "outlineCollapse": "Sakļaut {entry}",
+    "outlineExpand": "Izvērst {entry}",
     "page": "{page}. lapa",
     "paymentRetryNotice": "Maksājuma problēma. Lai saglabātu piekļuvi, atjauniniet maksājuma veidu līdz {date}.",
     "permissionCount": "{count, plural, zero {# atļauju} one {# atļauja} other {# atļaujas}}",

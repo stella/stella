@@ -323,6 +323,8 @@
     "organizationName": "Názov organizácie",
     "organizations": "Organizácie",
     "outOfDate": "Neaktuálne",
+    "outlineCollapse": "Zbaliť oddiel {entry}",
+    "outlineExpand": "Rozbaliť oddiel {entry}",
     "page": "Stránka {page}",
     "paymentRetryNotice": "Problém s platbou. Ak chcete zachovať prístup, aktualizujte spôsob platby do {date}.",
     "permissionCount": "{count, plural, one {# oprávnenie} few {# oprávnenia} many {# oprávnenia} other {# oprávnení}}",

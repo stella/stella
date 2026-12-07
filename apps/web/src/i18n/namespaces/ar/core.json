@@ -323,6 +323,8 @@
     "organizationName": "اسم المؤسسة",
     "organizations": "المؤسسات",
     "outOfDate": "غير محدَّث",
+    "outlineCollapse": "طي {entry}",
+    "outlineExpand": "توسيع {entry}",
     "page": "الصفحة {page}",
     "paymentRetryNotice": "هناك مشكلة في الدفع. حدّث طريقة الدفع بحلول {date} للحفاظ على إمكانية الوصول.",
     "permissionCount": "{count, plural, zero {لا أذونات} one {إذن واحد} two {إذنان} few {# أذونات} many {# إذنًا} other {# إذن}}",

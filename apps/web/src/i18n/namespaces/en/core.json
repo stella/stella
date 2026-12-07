@@ -323,6 +323,8 @@
     "organizationName": "Organization name",
     "organizations": "Organizations",
     "outOfDate": "Out of date",
+    "outlineCollapse": "Collapse {entry}",
+    "outlineExpand": "Expand {entry}",
     "page": "Page {page}",
     "paymentRetryNotice": "Payment issue. Update your payment method by {date} to keep access.",
     "permissionCount": "{count, plural, one {# permission} other {# permissions}}",
