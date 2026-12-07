@@ -40,7 +40,10 @@ export const useColorPickerText = (): {
     labels: {
       area: t("common.colorPicker.area"),
       areaValue: ({ brightness, saturation }) =>
-        t("common.colorPicker.areaValue", { brightness, saturation }),
+        t("common.colorPicker.areaValue", {
+          brightness: String(brightness),
+          saturation: String(saturation),
+        }),
       customHex: t("common.colorPicker.customHex"),
       hue: t("common.colorPicker.hue"),
       more: t("common.showMore"),
