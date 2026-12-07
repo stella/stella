@@ -173,6 +173,24 @@ mod window_bounds;
 #[cfg(target_os = "macos")]
 pub use window_bounds::{WindowBounds, frontmost_window_number, largest_window_bounds};
 
+#[cfg_attr(
+  not(target_os = "windows"),
+  allow(
+    dead_code,
+    reason = "the WinHTTP list and bypass parsers are tested everywhere, used on Windows"
+  )
+)]
+mod system_proxy;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub use system_proxy::system_proxy_for;
+pub use system_proxy::{HttpProxy, SystemRoute};
+
+#[cfg(target_os = "macos")]
+mod system_proxy_macos;
+
+#[cfg(target_os = "windows")]
+mod windows_system_proxy;
+
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod process_identity;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
