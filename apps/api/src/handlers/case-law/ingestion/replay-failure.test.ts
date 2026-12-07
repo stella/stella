@@ -96,6 +96,23 @@ test("a storage read inside an adapter that got no answer is an outage, not the 
       }),
     ),
   ).toEqual(replayFailure("stored-raw-timeout"));
+  // The adapter's reader marks every throw it wraps as not permanent; an
+  // object past the payload ceiling under it is still the row's.
+  expect(
+    inAdapter(
+      new StoredRawReadError({
+        message: "fixture document object read failed",
+        key: "fixture/document",
+        cause: new S3ObjectBudgetError({
+          message: "fixture object past the ceiling",
+          key: "fixture/document",
+          declaredBytes: 101,
+          maxBytes: 100,
+        }),
+        permanent: false,
+      }),
+    ),
+  ).toEqual(replayFailure("adapter-exception"));
   // An object the store holds but can never serve as a payload is the row's.
   expect(
     inAdapter(

@@ -81,27 +81,33 @@ export const replayFailure = (code: ReplayFailure["code"]): ReplayFailure => ({
   messageClass: failureClasses[code],
 });
 
+const tagOf = (value: Record<string, unknown>) =>
+  value["_tag"] ?? value["name"];
+
 /**
  * The class of a storage read in the cause chain that got no answer: a
- * timeout, or a read error the store did not mark permanent. A permanent one
- * (an object past the payload ceiling) is a fact about the row.
+ * timeout, or a read error the store did not mark permanent. An object past
+ * the payload ceiling did answer, under whichever wrapper reports it: that is
+ * a fact about the row. A timeout is read as the store's here, so a per-row
+ * budget elsewhere must not be raised as one.
  */
 const unansweredStoreRead = (cause: unknown): ReplayFailure | null => {
+  let unanswered: ReplayFailure | null = null;
   let current = cause;
   for (let depth = 0; depth < 6 && isRecord(current); depth++) {
-    const tag = current["_tag"] ?? current["name"];
+    const tag = tagOf(current);
+    if (tag === "S3ObjectBudgetError") {
+      return null;
+    }
     if (tag === "TimeoutError") {
       return replayFailure("stored-raw-timeout");
     }
     if (tag === "StoredRawReadError" && current["permanent"] === false) {
-      return (
-        unansweredStoreRead(current["cause"]) ??
-        replayFailure("stored-raw-read")
-      );
+      unanswered ??= replayFailure("stored-raw-read");
     }
     current = current["cause"];
   }
-  return null;
+  return unanswered;
 };
 
 /** Persist classes, never object keys, decision text or exception messages. */
