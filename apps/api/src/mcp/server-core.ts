@@ -123,7 +123,12 @@ import {
   setMcpMetricProtocolPath,
   setMcpMetricToolName,
 } from "@/api/mcp/request-metrics";
-import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
+import {
+  listStaticMcpToolDefinitions,
+  type RegisteredMcpToolName,
+  resolveMcpToolName,
+  type UncheckedMcpToolName,
+} from "@/api/mcp/static-tool-definitions";
 import { scopeHintToSurface } from "@/api/mcp/surface-tool-mentions";
 import { withToolAuthChallenge } from "@/api/mcp/tool-auth-challenge";
 import { getMcpToolFreshnessRegistry } from "@/api/mcp/tool-freshness";
@@ -248,7 +253,8 @@ type McpServerDependencies = {
     args: Record<string, unknown>;
     context: McpRequestResources;
     mode?: McpMode;
-    toolName: string;
+    /** A name read from the request, through `resolveMcpToolName`. */
+    toolName: RegisteredMcpToolName | UncheckedMcpToolName;
   }) => Promise<CallToolResult>;
   listMcpTools: (
     context: McpRequestResources,
@@ -1195,7 +1201,7 @@ export const createMcpHttpRequestHandler = ({
                 args: toolRequest.params.arguments ?? {},
                 context,
                 mode,
-                toolName,
+                toolName: resolveMcpToolName(toolName),
               }),
           ),
       );

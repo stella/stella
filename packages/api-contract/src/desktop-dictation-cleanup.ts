@@ -136,7 +136,21 @@ const cleanupModelSchema = v.pipe(
  *  word the dictation anew), or breaks a line far more often than the
  *  dictation could have asked for, lost content and is replaced by the raw
  *  transcript. Only a dictation of formatting commands alone may be answered
- *  by breaks alone. */
+ *  by breaks alone.
+ *
+ *  Cleanup never changes what was meant, so two invariants hold besides
+ *  the share. Every number of the transcript survives as the same digits:
+ *  a run of digits, with a `digitGroupSeparators` character joining it to
+ *  the next three digits of a thousands group ("2 000", "1.000.000"), so
+ *  "2024" answered as "20:24" lost a number. And every negation survives:
+ *  the answer holds at least as many `negations` words as the transcript
+ *  (left out for a translation, which words a negation anew), and no word
+ *  a negation prefix opens ("nesouhlasí") gives way to the word without it
+ *  ("souhlasí"). Words an explicit correction consumes are exempt: its
+ *  marker and the words before it back to the previous punctuation. A
+ *  marker that is itself a negation word ("ne", "no") is a correction only
+ *  when punctuation sets it off ("42, ne, 24") or numbers surround it
+ *  ("42 ne 24"); "no later than" is none. */
 export const DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY = {
   minAnswerTextPercent: contract.minAnswerTextPercent,
   condensedMinAnswerTextPercent: contract.condensedMinAnswerTextPercent,
@@ -145,6 +159,8 @@ export const DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY = {
   sentenceEndMarks: contract.sentenceEndMarks,
   formattingCommands: contract.formattingCommands,
   correctionMarkers: contract.correctionMarkers,
+  negations: contract.negations,
+  digitGroupSeparators: contract.digitGroupSeparators,
 } as const;
 
 /** The share of the dictated letters and digits a cleaned answer must

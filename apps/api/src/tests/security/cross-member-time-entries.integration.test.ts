@@ -61,7 +61,7 @@ import {
 import type { CredentialAuthority } from "@/api/lib/permission-authorization";
 import { formatTodayInTimeZone } from "@/api/lib/timezone";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
-import { handleMcpToolCall } from "@/api/mcp/tools";
+import { handleMcpToolCall, type McpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import {
   mintAuthProviderId,
@@ -1417,16 +1417,23 @@ const mcpContextFor = async (
 
 type McpOperation = {
   name: string;
-  toolName: string;
-  args: (id: SafeId<"timeEntry">) => Record<string, unknown>;
+  /** The operation's tool call on `id`, as the member `context` names. */
+  call: (
+    id: SafeId<"timeEntry">,
+    context: McpToolCall["context"],
+  ) => ReturnType<typeof handleMcpToolCall>;
   expectApplied: (id: SafeId<"timeEntry">) => Promise<void>;
 };
 
 const mcpOperations: McpOperation[] = [
   {
     name: "save_time_entry update",
-    toolName: "save_time_entry",
-    args: (id) => ({ time_entry_id: id, narrative: "Rewritten over MCP" }),
+    call: async (id, context) =>
+      await handleMcpToolCall({
+        args: { time_entry_id: id, narrative: "Rewritten over MCP" },
+        context,
+        toolName: "save_time_entry",
+      }),
     expectApplied: async (id) => {
       expect(await readEntry(id)).toMatchObject({
         narrative: "Rewritten over MCP",
@@ -1435,8 +1442,12 @@ const mcpOperations: McpOperation[] = [
   },
   {
     name: "delete_time_entry",
-    toolName: "delete_time_entry",
-    args: (id) => ({ time_entry_id: id, confirm: true }),
+    call: async (id, context) =>
+      await handleMcpToolCall({
+        args: { time_entry_id: id, confirm: true },
+        context,
+        toolName: "delete_time_entry",
+      }),
     expectApplied: async (id) => {
       expect(await readEntry(id)).toBeNull();
     },
@@ -1450,11 +1461,10 @@ describe("time entry MCP tools between members of one organization", () => {
         const id = await seedEntry({ owner: "timekeeper" });
         const before = await readEntry(id);
 
-        const result = await handleMcpToolCall({
-          args: operation.args(id),
-          context: await mcpContextFor("colleague"),
-          toolName: operation.toolName,
-        });
+        const result = await operation.call(
+          id,
+          await mcpContextFor("colleague"),
+        );
 
         expect(result.isError).toBe(true);
         expect(await readEntry(id)).toEqual(before);
@@ -1465,11 +1475,7 @@ describe("time entry MCP tools between members of one organization", () => {
         async (actor) => {
           const id = await seedEntry({ owner: "timekeeper" });
 
-          const result = await handleMcpToolCall({
-            args: operation.args(id),
-            context: await mcpContextFor(actor),
-            toolName: operation.toolName,
-          });
+          const result = await operation.call(id, await mcpContextFor(actor));
 
           expect(result.isError).not.toBe(true);
           await operation.expectApplied(id);

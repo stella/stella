@@ -2,7 +2,7 @@ import { Suspense, use, useRef, useState, useTransition } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { Result } from "better-result";
-import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
+import { RefreshControl, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
@@ -46,6 +46,7 @@ import {
 } from "@/components/chat-thread-share-bar";
 import { EmptyCard, screenStyles } from "@/components/empty-state-screen";
 import { LocalRunRequestCard } from "@/components/local-run-request-card";
+import { ReadingAnchoredList } from "@/components/reading-anchor";
 import { PagingFooter, RetryButton } from "@/components/retry-button";
 import type { PagingState } from "@/components/retry-button";
 import { ThreadMatter } from "@/components/thread-matter";
@@ -561,7 +562,7 @@ const ThreadMessages = ({
           threadId={threadId}
         />
       </View>
-      <FlatList
+      <ReadingAnchoredList
         contentContainerStyle={styles.content}
         data={[...shown].reverse()}
         inverted

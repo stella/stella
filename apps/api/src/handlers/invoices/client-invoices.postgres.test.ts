@@ -65,7 +65,7 @@ import {
 } from "@/api/lib/permission-authorization";
 import { getPgErrorCode } from "@/api/lib/pg-error";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
-import { BILLING_TOOL_HANDLERS } from "@/api/mcp/billing-tools";
+import { BILLING_TOOL_SET } from "@/api/mcp/billing-tools";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import {
   mintAuthProviderId,
@@ -83,6 +83,7 @@ import {
   ISSUABLE_SELLER_PARTICULARS,
 } from "@/api/tests/helpers/issuing-seller";
 import { deleteMatterBillingRecords } from "@/api/tests/helpers/matter-billing-cleanup";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
@@ -2331,32 +2332,44 @@ if (!databaseUrl || !runPostgres) {
         const unrelated = contextFor(actor, [scenario.otherClientMatterId]);
         for (const context of [partial, unrelated, contextFor(actor, [])]) {
           expect(
-            await BILLING_TOOL_HANDLERS.list_invoices({
+            await mcpToolHandler(
+              BILLING_TOOL_SET,
+              "list_invoices",
+            )({
               args: { ids: [singleMatterInvoiceId], detail: "full" },
               context,
             }),
           ).toMatchObject({ status: "error", error: { code: "not_found" } });
           expect(
-            await BILLING_TOOL_HANDLERS.list_invoices({
+            await mcpToolHandler(
+              BILLING_TOOL_SET,
+              "list_invoices",
+            )({
               args: { ids: [scenario.invoiceId], detail: "full" },
               context,
             }),
           ).toMatchObject({ status: "error", error: { code: "not_found" } });
           for (const args of [
-            { ids: [creditInvoiceId], detail: "full" },
+            { ids: [creditInvoiceId], detail: "full" as const },
             {
               ids: [creditInvoiceId],
-              detail: "full",
+              detail: "full" as const,
               matter_id: scenario.firstMatterId,
             },
           ]) {
             expect(
-              await BILLING_TOOL_HANDLERS.list_invoices({ args, context }),
+              await mcpToolHandler(
+                BILLING_TOOL_SET,
+                "list_invoices",
+              )({ args, context }),
             ).toMatchObject({ status: "error", error: { code: "not_found" } });
           }
         }
         expect(
-          await BILLING_TOOL_HANDLERS.list_invoices({
+          await mcpToolHandler(
+            BILLING_TOOL_SET,
+            "list_invoices",
+          )({
             args: {
               ids: [scenario.invoiceId],
               detail: "full",
@@ -2366,13 +2379,19 @@ if (!databaseUrl || !runPostgres) {
           }),
         ).toMatchObject({ status: "error", error: { code: "not_found" } });
         expect(
-          await BILLING_TOOL_HANDLERS.list_invoices({
+          await mcpToolHandler(
+            BILLING_TOOL_SET,
+            "list_invoices",
+          )({
             args: { matter_id: scenario.firstMatterId },
             context: partial,
           }),
         ).toMatchObject({ egress: "structured", payload: { invoices: [] } });
         expect(
-          await BILLING_TOOL_HANDLERS.list_invoices({
+          await mcpToolHandler(
+            BILLING_TOOL_SET,
+            "list_invoices",
+          )({
             args: { ids: [singleMatterInvoiceId], detail: "full" },
             context: complete,
           }),
@@ -2390,15 +2409,18 @@ if (!databaseUrl || !runPostgres) {
           },
         });
         for (const args of [
-          { ids: [scenario.invoiceId], detail: "full" },
+          { ids: [scenario.invoiceId], detail: "full" as const },
           {
             ids: [scenario.invoiceId],
-            detail: "full",
+            detail: "full" as const,
             matter_id: scenario.firstMatterId,
           },
         ]) {
           expect(
-            await BILLING_TOOL_HANDLERS.list_invoices({
+            await mcpToolHandler(
+              BILLING_TOOL_SET,
+              "list_invoices",
+            )({
               args,
               context: complete,
             }),
@@ -2424,15 +2446,18 @@ if (!databaseUrl || !runPostgres) {
           });
         }
         for (const args of [
-          { ids: [creditInvoiceId], detail: "full" },
+          { ids: [creditInvoiceId], detail: "full" as const },
           {
             ids: [creditInvoiceId],
-            detail: "full",
+            detail: "full" as const,
             matter_id: scenario.firstMatterId,
           },
         ]) {
           expect(
-            await BILLING_TOOL_HANDLERS.list_invoices({
+            await mcpToolHandler(
+              BILLING_TOOL_SET,
+              "list_invoices",
+            )({
               args,
               context: complete,
             }),
@@ -2452,7 +2477,10 @@ if (!databaseUrl || !runPostgres) {
           });
         }
         expect(
-          await BILLING_TOOL_HANDLERS.list_invoices({
+          await mcpToolHandler(
+            BILLING_TOOL_SET,
+            "list_invoices",
+          )({
             args: { matter_id: scenario.firstMatterId },
             context: complete,
           }),
@@ -2560,7 +2588,10 @@ if (!databaseUrl || !runPostgres) {
               })
             ).invoices.map((invoice) => invoice.id),
           ),
-          mcp: await BILLING_TOOL_HANDLERS.list_invoices({
+          mcp: await mcpToolHandler(
+            BILLING_TOOL_SET,
+            "list_invoices",
+          )({
             args: { ids: [scenario.invoiceId], detail: "full" },
             context: authorizedMcpContextForTest(
               buildMcpContextFromChat({
@@ -2703,12 +2734,18 @@ if (!databaseUrl || !runPostgres) {
           }),
         );
         expect(
-          await BILLING_TOOL_HANDLERS.list_invoices({
+          await mcpToolHandler(
+            BILLING_TOOL_SET,
+            "list_invoices",
+          )({
             args: { ids: [scenario.invoiceId], detail: "full" },
             context,
           }),
         ).toMatchObject({ status: "error", error: { code: "not_found" } });
-        const result = await BILLING_TOOL_HANDLERS.list_invoices({
+        const result = await mcpToolHandler(
+          BILLING_TOOL_SET,
+          "list_invoices",
+        )({
           args: {
             ids: [scenario.invoiceId],
             detail: "full",
@@ -2737,7 +2774,10 @@ if (!databaseUrl || !runPostgres) {
             error: { code: "not_found" },
           });
         }
-        const wrongClient = await BILLING_TOOL_HANDLERS.list_invoices({
+        const wrongClient = await mcpToolHandler(
+          BILLING_TOOL_SET,
+          "list_invoices",
+        )({
           args: {
             ids: [scenario.invoiceId],
             detail: "full",

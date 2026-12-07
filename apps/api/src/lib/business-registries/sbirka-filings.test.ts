@@ -23,11 +23,12 @@ import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade
 import { fileDeliverySchema } from "@/api/lib/file-delivery/delivery";
 import { FileScanFailedError } from "@/api/lib/file-scan/scan-upload";
 import { replayResponses } from "@/api/mcp/__fixtures__/external-source/replay";
-import { DOCUMENT_TOOL_HANDLERS } from "@/api/mcp/document-tools";
+import { DOCUMENT_TOOL_SET } from "@/api/mcp/document-tools";
 import { parseProvenance } from "@/api/tests/fixture-provenance";
 import { advisoryExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { sbirkaGlobalFetch } from "@/api/tests/helpers/sbirka-global-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -482,7 +483,10 @@ describe("Czech Collection of Deeds reads", () => {
       const entityId = toSafeId<"entity">(
         "00000000-0000-4000-8000-000000000002",
       );
-      const saved = await DOCUMENT_TOOL_HANDLERS.save_document({
+      const saved = await mcpToolHandler(
+        DOCUMENT_TOOL_SET,
+        "save_document",
+      )({
         args: { download_url: delivery.downloadUrl, matter_id: matterId },
         context: authorizedMcpContextForTest({
           ...database,

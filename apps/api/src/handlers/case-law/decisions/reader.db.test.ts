@@ -53,6 +53,7 @@ import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 import { DECISION_READER_TOOL_SET } from "@/api/mcp/decision-reader-tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
@@ -530,13 +531,15 @@ describe("public decision reader database boundary", () => {
           caseLawDb,
           legislationDb,
         });
-      const page =
-        await DECISION_READER_TOOL_SET.handlers.read_case_law_decision_blocks({
-          args: { decision_id: id },
-          context: asTestRaw<AuthorizedMcpRequestContext>({
-            testDependencies: { readDecisionReaderSource: readSource },
-          }),
-        });
+      const page = await mcpToolHandler(
+        DECISION_READER_TOOL_SET,
+        "read_case_law_decision_blocks",
+      )({
+        args: { decision_id: id },
+        context: asTestRaw<AuthorizedMcpRequestContext>({
+          testDependencies: { readDecisionReaderSource: readSource },
+        }),
+      });
       expect(page).toMatchObject({
         status: "success",
         data: { content: { status: "available" } },
@@ -701,7 +704,10 @@ describe("public decision reader database boundary", () => {
       }).blocks.at(-1)?.plainText ?? "";
     expect(body).not.toBe("");
     const blocksFor = async (appReaderText: AppReaderText) =>
-      await DECISION_READER_TOOL_SET.handlers.read_case_law_decision_blocks({
+      await mcpToolHandler(
+        DECISION_READER_TOOL_SET,
+        "read_case_law_decision_blocks",
+      )({
         args: { decision_id: withheldId },
         context: asTestRaw<AuthorizedMcpRequestContext>({
           testDependencies: {
