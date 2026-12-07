@@ -477,8 +477,9 @@ test("an older parser cannot replace what a newer parser of the source read", as
   expect(updated.parserVersion).toBe(23);
   expect(updated.sourceHash).toBe(changedByOlder.rawHash);
 
-  // The same bytes, which the lagging parser reads differently: it has
-  // nothing to add, so the attempt settles and the page moves on.
+  // The same bytes, which the lagging parser reads differently: what it
+  // would write is the pipeline's own judgement, so the page waits for a
+  // parser that can judge it.
   const sameBytesReadDifferently = {
     ...observation({
       sourceDocumentId,
@@ -503,14 +504,14 @@ test("an older parser cannot replace what a newer parser of the source read", as
         async () => await Promise.resolve(contractFor(null)),
       )
     ).unwrap(),
-  ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
-  const settled = await onlyRow(sourceId);
-  expect(settled.fulltext).toBe(updated.fulltext);
-  expect(settled.ecli).toBe(updated.ecli);
-  expect(settled.parserVersion).toBe(23);
+  ).toMatchObject({
+    status: PROCESS_DECISION_STATUS.RETRYABLE,
+    reason: PROCESS_DECISION_RETRY_REASON.NEWER_PARSER_VERSION,
+  });
+  expect(await onlyRow(sourceId)).toEqual(updated);
 
-  // A result that states no parser version makes no claim the fence could
-  // hold it to: it is written, never held for a worker that cannot exist.
+  // A result that states no parser version is not held for a worker that
+  // may never come; it is written, and the row keeps its parser.
   const unstamped = observation({ sourceDocumentId, text: "Unstamped" });
   expect(unstamped.parserVersion).toBeUndefined();
   expect(
@@ -518,24 +519,65 @@ test("an older parser cannot replace what a newer parser of the source read", as
   ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
   const afterUnstamped = await onlyRow(sourceId);
   expect(afterUnstamped.sourceHash).toBe(unstamped.rawHash);
+  expect(afterUnstamped.parserVersion).toBe(23);
+});
 
-  // A partial observation keeps the row's detail and records no parser, so
-  // the lagging parser's partial reading is not held either.
+test("an older parser waits on a pending row a newer parser read; its partial observation does not", async () => {
+  const { id: sourceId } = await createSource("newer-parser-pending");
+  const sourceDocumentId = "newer-parser-pending";
+  const readByNewer = {
+    ...observation({ sourceDocumentId }),
+    parserVersion: 23,
+  };
+  await store({ sourceId, input: readByNewer, order: HOST_ORDER });
+  const stored = await onlyRow(sourceId);
+  // The newer parser's write left the row's mirror to be repaired.
+  await db
+    .update(caseLawDecisions)
+    .set({ corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.PENDING })
+    .where(eq(caseLawDecisions.id, stored.id));
+  const pending = await onlyRow(sourceId);
+
+  // The lagging parser cannot repair what the newer one read: the page
+  // waits for a compatible worker, and no corpus write failed.
+  expect(
+    (
+      await processDecision(
+        {
+          sourceId,
+          input: { ...readByNewer, parserVersion: 21 },
+          scopedDb,
+          corpus,
+          observedAt: new Date(Date.UTC(2026, 10, 2, 9, 0, HOST_ORDER + 1)),
+          observationOrder: BigInt(HOST_ORDER + 1),
+          refresh: DECISION_REFRESH.ALWAYS,
+        },
+        async () => await Promise.resolve(contractFor(null)),
+      )
+    ).unwrap(),
+  ).toMatchObject({
+    status: PROCESS_DECISION_STATUS.RETRYABLE,
+    reason: PROCESS_DECISION_RETRY_REASON.NEWER_PARSER_VERSION,
+  });
+  expect(await onlyRow(sourceId)).toEqual(pending);
+
+  // A partial observation records no parser and keeps the row's detail, so
+  // it is not held: it moves the row's watermark.
   const partial = {
-    ...observation({ sourceDocumentId, text: "Listing only" }),
+    ...readByNewer,
     caseNumberIsPlaceholder: true,
     parserVersion: 21,
   };
   expect(
-    classifyObservation({ result: partial, existing: afterUnstamped })
+    classifyObservation({ result: partial, existing: pending })
       .preservesExistingDetail,
   ).toBe(true);
   expect(
-    await store({ sourceId, input: partial, order: HOST_ORDER + 7 }),
+    await store({ sourceId, input: partial, order: HOST_ORDER + 2 }),
   ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
   const afterPartial = await onlyRow(sourceId);
-  expect(afterPartial.parserVersion).toBe(afterUnstamped.parserVersion);
-  expect(afterPartial.fulltext).toBe(afterUnstamped.fulltext);
+  expect(afterPartial.sourceObservationOrder).toBe(BigInt(HOST_ORDER + 2));
+  expect(afterPartial.parserVersion).toBe(23);
 });
 
 test("a newer publisher input holds the page when the worker cannot apply the stored rule epoch", async () => {

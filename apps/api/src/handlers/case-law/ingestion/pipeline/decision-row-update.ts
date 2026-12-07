@@ -337,8 +337,9 @@ const parserVersionFence = (incoming: number): SQL =>
 /**
  * The parser version a write is fenced on, or null when it is not fenced: a
  * stored replay re-reads the row's own raw and is always fenced; a live
- * write is fenced when it records which parser read it, which a partial
- * observation does not and a result stating no parser version cannot.
+ * write is fenced when it records which parser read it. A partial
+ * observation records none, and a result that states no version keeps the
+ * row's, so neither can lower it.
  */
 const fencedParserVersion = ({
   shape: { preservesExistingDetail },
@@ -352,18 +353,6 @@ const fencedParserVersion = ({
     ? null
     : parserVersion;
 };
-
-/**
- * Whether the publisher's bytes are the ones the row was read from: the same
- * raw fingerprint, under the same fingerprint version. A newer parser may
- * read them differently; an older one has nothing to add.
- */
-const publisherRawUnchanged = (
-  { result, sourceFingerprintVersion }: DecisionRowWrite,
-  winner: WinnerPublisherInput,
-): boolean =>
-  winner.sourceHashVersion === sourceFingerprintVersion &&
-  winner.sourceHash === result.rawHash;
 
 // The status of a write that another writer's row state turned away. The
 // payload fence is this observation's only when it still owns the row.
@@ -416,10 +405,12 @@ export const lostRowWriteStatus = async (
     ) {
       return DECISION_ROW_WRITE_STATUS.NEWER_RULE_EPOCH;
     }
-    // The same for the source's parser: changed publisher bytes wait for a
-    // worker whose parser is at least the one that read the row, and the
-    // same bytes leave the row as that parser stored it. A stored replay
-    // keeps its own answer: the row moved, so it is selected again.
+    // The same for the source's parser: an observation the pipeline would
+    // write (changed bytes, or the same bytes carrying detail the row lacks)
+    // and a row whose mirror is pending wait for a worker whose parser is at
+    // least the one that read the row; an unchanged one leaves the row as
+    // that parser stored it. A stored replay keeps its own answer: the row
+    // moved, so it is selected again.
     const fenced = fencedParserVersion(write);
     const observedByOlderParser =
       inputProvenance.type !== "stored" &&
@@ -429,7 +420,8 @@ export const lostRowWriteStatus = async (
     if (
       observedByOlderParser &&
       inputProvenance.type === "observation" &&
-      !publisherRawUnchanged(write, winner)
+      (publisherInputChanged(write, winner) ||
+        winner.corpusMirrorStatus === CASE_LAW_CORPUS_MIRROR_STATUS.PENDING)
     ) {
       return DECISION_ROW_WRITE_STATUS.NEWER_PARSER_VERSION;
     }
@@ -580,10 +572,12 @@ export const describeDecisionRow = ({
         documentUrl: result.documentUrl,
       };
   // Which parser read the observation: provenance, not what the decision
-  // says. Replay's input proof, not its comparison, answers for it.
-  const provenance = preservesExistingDetail
-    ? {}
-    : { parserVersion: result.parserVersion ?? 0 };
+  // says. Replay's input proof, not its comparison, answers for it. A
+  // result that states no version leaves the row's in place.
+  const provenance =
+    preservesExistingDetail || result.parserVersion === undefined
+      ? {}
+      : { parserVersion: result.parserVersion };
   const metadata = preservesExistingDetail
     ? undefined
     : preserveStoredTextAfterParseFailure({
