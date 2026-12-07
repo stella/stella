@@ -5,6 +5,11 @@ import * as v from "valibot";
 import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import {
+  canonicalOracleJson,
+  oracleComparableSurface,
+} from "./body-resolution-oracle-snapshot";
+
 const index = v.pipe(v.number(), v.integer(), v.minValue(0));
 const node = v.union([
   v.tuple([
@@ -191,3 +196,81 @@ export const readFullOutputReference = async () => {
     },
   };
 };
+
+const comparable = (value: unknown) =>
+  canonicalOracleJson(oracleComparableSurface(value));
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** `current`, keeping the recorded value of each field and web view that the
+ *  oracle reads as equal (it ignores `class` attributes). */
+const keepRecordedWhereEqual = (
+  recorded: unknown,
+  current: unknown,
+): unknown => {
+  if (comparable(recorded) === comparable(current)) {
+    return recorded;
+  }
+  if (!isRecord(recorded) || !isRecord(current)) {
+    return current;
+  }
+  return Object.fromEntries(
+    Object.entries(current).map(([key, item]) => {
+      const before = recorded[key];
+      if (
+        key === "web" &&
+        Array.isArray(item) &&
+        Array.isArray(before) &&
+        item.length === before.length
+      ) {
+        return [
+          key,
+          item.map((view: unknown, position) => {
+            const recordedView: unknown = before[position];
+            return comparable({ web: [recordedView] }) ===
+              comparable({ web: [view] })
+              ? recordedView
+              : view;
+          }),
+        ];
+      }
+      return [key, comparable(before) === comparable(item) ? before : item];
+    }),
+  );
+};
+
+/**
+ * The frames a re-record writes, in the recorded order. Only a `preserve`
+ * frame takes the current output: a `supplemented` frame is the output before
+ * an intended change, which the oracle compares the current output against,
+ * so it keeps its recorded value and its current output is never read. Within
+ * a preserve frame, each field and web view the oracle reads as equal keeps
+ * its recorded bytes, so a re-record changes only what the oracle compares.
+ */
+export const rerecordFullOutputFrames = (
+  reference: Pick<
+    Awaited<ReturnType<typeof readFullOutputReference>>,
+    "entries" | "require"
+  >,
+  current: {
+    identityOf: (cell: number) => string;
+    currentOutputOf: (cell: number, phase: FullOutputReferencePhase) => unknown;
+  },
+): FullOutputReferenceFrame[] =>
+  reference.entries.map(({ cell, phase, scope }) => {
+    const identity = current.identityOf(cell);
+    const recorded = reference.require(cell, phase, identity).value;
+    return {
+      cell,
+      phase,
+      scope,
+      identity,
+      value:
+        scope === "supplemented"
+          ? recorded
+          : keepRecordedWhereEqual(
+              recorded,
+              current.currentOutputOf(cell, phase),
+            ),
+    };
+  });
