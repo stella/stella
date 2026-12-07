@@ -1235,13 +1235,20 @@ describe("MCP wire schemas under an independent validator", () => {
     },
   );
 
-  test("every output schema accepts exactly what its uncompacted projection accepts", () => {
-    let compacted = 0;
-    for (const { tool, outputSchema, uncompacted } of outputContracts()) {
-      if (JSON.stringify(uncompacted) === JSON.stringify(outputSchema)) {
-        continue;
-      }
-      compacted += 1;
+  // One test per compacted contract: each draws its own values within its own
+  // time budget, and a disagreement names the contract it was drawn for.
+  const compactedContracts = outputContracts().filter(
+    ({ outputSchema, uncompacted }) =>
+      JSON.stringify(uncompacted) !== JSON.stringify(outputSchema),
+  );
+
+  test("some output schema is compacted", () => {
+    expect(compactedContracts.length).toBeGreaterThan(0);
+  });
+
+  test.each(compactedContracts.map((contract) => [contract.tool, contract]))(
+    "%s output schema accepts exactly what its uncompacted projection accepts",
+    (tool, { outputSchema, uncompacted }) => {
       expect(
         JSON.stringify(outputSchema).length,
         `${tool} compacted output schema`,
@@ -1252,7 +1259,7 @@ describe("MCP wire schemas under an independent validator", () => {
       let accepted = 0;
       let rejected = 0;
       assertProperty(
-        "every output schema accepts exactly what its uncompacted projection accepts",
+        `${tool} output schema accepts exactly what its uncompacted projection accepts`,
         fc.property(
           schemaComparisonArbitrary([uncompacted, outputSchema]),
           (value) => {
@@ -1271,9 +1278,8 @@ describe("MCP wire schemas under an independent validator", () => {
       // Both verdicts must occur, or the comparison proved nothing.
       expect(accepted, `${tool} accepted no drawn value`).toBeGreaterThan(0);
       expect(rejected, `${tool} rejected no drawn value`).toBeGreaterThan(0);
-    }
-    expect(compacted).toBeGreaterThan(0);
-  });
+    },
+  );
 });
 
 const serializeToolSurface = (
