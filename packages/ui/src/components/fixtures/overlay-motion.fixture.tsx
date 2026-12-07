@@ -14,7 +14,7 @@ import { ToastProvider, stellaToast } from "../toast";
 import "./overlay-motion.fixture.css";
 
 const OverlayMotionFixture = () => (
-  <ToastProvider position="bottom-right">
+  <ToastProvider closeLabel="Close notification" position="bottom-right">
     <main>
       <Dialog>
         <DialogTrigger>Open dialog</DialogTrigger>
@@ -30,7 +30,7 @@ const OverlayMotionFixture = () => (
       </AlertDialog>
       <Sheet>
         <SheetTrigger>Open sheet</SheetTrigger>
-        <SheetPopup>
+        <SheetPopup closeLabel="Close">
           <SheetTitle>Sheet</SheetTitle>
         </SheetPopup>
       </Sheet>
