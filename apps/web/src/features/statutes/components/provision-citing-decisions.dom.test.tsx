@@ -1,7 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
-import { PROVISION_CITING_SNAPSHOT_LIMIT } from "@stll/api-contract/provision-citing-decisions";
+import {
+  PROVISION_CITING_FILTER_LIMITS,
+  PROVISION_CITING_SNAPSHOT_LIMIT,
+} from "@stll/api-contract/provision-citing-decisions";
 import { DECISION_DATE_VERSION_BASIS } from "@stll/api-contract/provision-version-basis";
 import type { UiLocale } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -430,4 +433,58 @@ test("submitting the court keeps focus in its field, and Clear search hands it b
   );
   expect(court instanceof HTMLInputElement && court.value).toBe("");
   expect(document.activeElement === court).toBe(true);
+});
+
+test("an outside filter change clears a year range warning with the fields it resets", async () => {
+  const client = createClient();
+  const courtFilters = readProvisionCitingSearch({
+    ...initialFilters,
+    citingCourt: "Supreme Court",
+  });
+  seed(client, [], null, courtFilters);
+  seed(client, [firstDecision]);
+  const ui = await mount({ client, filters: courtFilters, holdsFilters: true });
+  const year = ui.getByRole("spinbutton", {
+    name: en.statutes.citingDecisionsYear,
+  });
+  fireEvent.change(year, {
+    target: { value: String(PROVISION_CITING_FILTER_LIMITS.yearMax + 1) },
+  });
+  fireEvent.click(ui.getByRole("button", { name: en.common.filter }));
+  await waitFor(() => expect(ui.queryByRole("alert") === null).toBe(false));
+
+  // Clearing the court search changes the filters from outside the form.
+  fireEvent.click(
+    await ui.findByRole("button", { name: en.common.clearSearch }),
+  );
+  await waitFor(() =>
+    expect(ui.getAllByRole("link", { name: /1 C 11\/2020/u }).length).toBe(1),
+  );
+  expect(ui.queryByRole("alert")).toBeNull();
+  const resetYear = ui.getByRole("spinbutton", {
+    name: en.statutes.citingDecisionsYear,
+  });
+  expect(resetYear instanceof HTMLInputElement && resetYear.value).toBe("");
+});
+
+test("submitting a year keeps focus in the year field", async () => {
+  const client = createClient();
+  seed(client, [firstDecision]);
+  seed(
+    client,
+    [firstDecision],
+    null,
+    readProvisionCitingSearch({ ...initialFilters, citingYear: 2020 }),
+  );
+  const ui = await mount({ client, holdsFilters: true });
+  const year = ui.getByRole("spinbutton", {
+    name: en.statutes.citingDecisionsYear,
+  });
+  year.focus();
+  fireEvent.change(year, { target: { value: "2020" } });
+  fireEvent.submit(year);
+
+  await waitFor(() => expect(year.getAttribute("aria-valuenow")).toBe("2020"));
+  expect(year.isConnected).toBe(true);
+  expect(document.activeElement === year).toBe(true);
 });

@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -47,27 +48,26 @@ type ProvisionCitingDecisionsProps = {
   onFiltersChange: (filters: ProvisionCitingSearch) => void;
 };
 
+type CitingDecisionsFiltersProps = {
+  courtFieldRef: RefObject<HTMLInputElement | null>;
+  filters: ProvisionCitingSearch;
+  onFiltersChange: (filters: ProvisionCitingSearch) => void;
+};
+
 /**
- * Every decision citing the provision, as one list: the leading decisions
- * first and marked as leading, then the rest in the order the reader picked.
- * The two reads settle together, so a leading decision never jumps from the
- * list's body to its head under the reader's eyes.
+ * The court and year fields and the sort. They hold what is typed in their own
+ * state, so a keystroke renders the fields alone, never the list under them.
  */
-export const ProvisionCitingDecisions = ({
-  anchorId,
-  eli,
-  jurisdiction,
-  currentVersionValidFrom,
+const CitingDecisionsFilters = ({
+  courtFieldRef,
   filters,
   onFiltersChange,
-}: ProvisionCitingDecisionsProps) => {
+}: CitingDecisionsFiltersProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   // The year field keeps what was typed (no clamping on blur); a year outside
   // the range blocks the filter and says why, as the native field did.
   const [yearOutOfRange, setYearOutOfRange] = useState(false);
   const yearErrorId = useId();
-  const courtFieldRef = useRef<HTMLInputElement>(null);
   // The fields hold what is typed and stay mounted, so focus stays in them
   // through a submit. A filter change from outside (Back, a link, Clear
   // search) puts the filters the list is read with back into them.
@@ -80,49 +80,20 @@ export const ProvisionCitingDecisions = ({
   const [yearDraft, setYearDraft] = useState<number | null>(
     filters.citingYear ?? null,
   );
+  // The year field keeps its typed text when its value turns empty, so a reset
+  // that changes the year remounts it; a submit leaves it as typed.
+  const [yearFieldGeneration, setYearFieldGeneration] = useState(0);
   if (filtersSeen !== filtersShown) {
     setFiltersSeen(filtersShown);
     setCourtDraft(filters.citingCourt ?? "");
+    if (yearDraft !== (filters.citingYear ?? null)) {
+      setYearFieldGeneration(yearFieldGeneration + 1);
+    }
     setYearDraft(filters.citingYear ?? null);
+    setYearOutOfRange(false);
   }
-  // The court as the list is read with it, whatever the address held.
-  const court = toSearchQuery(filters.citingCourt ?? "");
-  const readFilters = readProvisionCitingSearch({
-    ...filters,
-    citingCourt: court || undefined,
-  });
-  const {
-    data,
-    fetchNextPage,
-    hasNextPage,
-    isError,
-    isFetchingNextPage,
-    isPending,
-    refetch,
-  } = useInfiniteQuery(
-    citingDecisionsInfiniteOptions(
-      { anchor: anchorId, eli, jurisdiction },
-      readFilters,
-    ),
-  );
-  const leadingQuery = useQuery(
-    topCitingDecisionsOptions({ anchor: anchorId, eli, jurisdiction }),
-  );
-  // A court or year narrows the list to what matches; the leading read was
-  // not narrowed, so its decisions keep their mark but not the list's head.
-  const pinLeading =
-    readFilters.citingCourt === undefined &&
-    readFilters.citingYear === undefined;
-  const loaded = optionalArray(data?.pages).flatMap((page) => page.items);
-  const decisions = orderCitingDecisions({
-    leading: optionalArray(leadingQuery.data),
-    pinLeading,
-    rest: loaded,
-  });
-  const listPending = isPending || (pinLeading && leadingQuery.isPending);
-  const snapshot = data?.pages.at(0)?.snapshot;
   return (
-    <div className="flex flex-col gap-2">
+    <>
       <Form
         density="compact"
         layout="inline"
@@ -170,6 +141,7 @@ export const ProvisionCitingDecisions = ({
         />
         <NumberInput
           allowOutOfRange
+          key={yearFieldGeneration}
           className="w-24"
           onValueChange={setYearDraft}
           value={yearDraft}
@@ -224,6 +196,70 @@ export const ProvisionCitingDecisions = ({
           })}
         </p>
       )}
+    </>
+  );
+};
+
+/**
+ * Every decision citing the provision, as one list: the leading decisions
+ * first and marked as leading, then the rest in the order the reader picked.
+ * The two reads settle together, so a leading decision never jumps from the
+ * list's body to its head under the reader's eyes.
+ */
+export const ProvisionCitingDecisions = ({
+  anchorId,
+  eli,
+  jurisdiction,
+  currentVersionValidFrom,
+  filters,
+  onFiltersChange,
+}: ProvisionCitingDecisionsProps) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const courtFieldRef = useRef<HTMLInputElement>(null);
+  // The court as the list is read with it, whatever the address held.
+  const court = toSearchQuery(filters.citingCourt ?? "");
+  const readFilters = readProvisionCitingSearch({
+    ...filters,
+    citingCourt: court || undefined,
+  });
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isError,
+    isFetchingNextPage,
+    isPending,
+    refetch,
+  } = useInfiniteQuery(
+    citingDecisionsInfiniteOptions(
+      { anchor: anchorId, eli, jurisdiction },
+      readFilters,
+    ),
+  );
+  const leadingQuery = useQuery(
+    topCitingDecisionsOptions({ anchor: anchorId, eli, jurisdiction }),
+  );
+  // A court or year narrows the list to what matches; the leading read was
+  // not narrowed, so its decisions keep their mark but not the list's head.
+  const pinLeading =
+    readFilters.citingCourt === undefined &&
+    readFilters.citingYear === undefined;
+  const loaded = optionalArray(data?.pages).flatMap((page) => page.items);
+  const decisions = orderCitingDecisions({
+    leading: optionalArray(leadingQuery.data),
+    pinLeading,
+    rest: loaded,
+  });
+  const listPending = isPending || (pinLeading && leadingQuery.isPending);
+  const snapshot = data?.pages.at(0)?.snapshot;
+  return (
+    <div className="flex flex-col gap-2">
+      <CitingDecisionsFilters
+        courtFieldRef={courtFieldRef}
+        filters={filters}
+        onFiltersChange={onFiltersChange}
+      />
       {snapshot?.type === "capped" && (
         <p className="text-muted-foreground text-xs">
           {t("statutes.citingDecisionsSnapshotCapped", {
