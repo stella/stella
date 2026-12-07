@@ -7,7 +7,9 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- most one row for any instance. The registry holds a few dozen rows.
 ALTER TABLE "case_law_court_weights" ADD COLUMN "instance" varchar(16);--> statement-breakpoint
 ALTER TABLE "case_law_court_weights" ADD CONSTRAINT "case_law_court_weights_instance_check" CHECK ("case_law_court_weights"."instance" IS NULL OR "case_law_court_weights"."instance" IN ('first', 'second'));--> statement-breakpoint
+-- stella-migration-safety: reviewed add-unique-constraint - writers: apps/api/src/lib/case-law/case-law-config-store.ts; every existing row has a NULL instance and is already unique on (country, court_pattern), so the wider key holds for every row today.
 ALTER TABLE "case_law_court_weights" ADD CONSTRAINT "case_law_court_weights_country_pattern_instance_key" UNIQUE NULLS NOT DISTINCT("country","court_pattern","instance");--> statement-breakpoint
+-- stella-migration-safety: reviewed drop-object - the (country, court_pattern) unique index is replaced by the key above, which a pattern with rows per instance needs.
 DROP INDEX "case_law_court_weights_country_pattern_idx";--> statement-breakpoint
 
 -- The public ranking reads the instance with the rest of the registry.

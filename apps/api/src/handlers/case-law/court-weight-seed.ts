@@ -397,91 +397,40 @@ export const courtWeightEntriesFromSeed = (): CourtWeightEntry[] =>
 
 const sqlLiteral = (value: string): string => `'${value.replace(/'/gu, "''")}'`;
 
+const SEED_COLUMNS =
+  '"country", "court_pattern", "tier", "tier_label", "weight"';
+
 /**
- * The key a seed statement matches table rows on. Migrations written before
- * the table held an instance rendered `(country, court_pattern)`, and stay
- * compared to that rendering; every seed since renders the table's key
- * `(country, court_pattern, instance)`, a NULL instance matching only NULL.
+ * The rendered seeds predate the instance column and key rows by
+ * `(country, court_pattern)`, so they render only rows for any instance. A
+ * seed written since is a migration of literal rows, held to the declaration
+ * by `court-weight-seed.db.test.ts`.
  */
-export const COURT_WEIGHT_SEED_KEY = {
-  COUNTRY_PATTERN: "country-pattern",
-  COUNTRY_PATTERN_INSTANCE: "country-pattern-instance",
-} as const;
-
-export type CourtWeightSeedKey =
-  (typeof COURT_WEIGHT_SEED_KEY)[keyof typeof COURT_WEIGHT_SEED_KEY];
-
-type SeedRendering = {
-  /** The VALUES list's column names. */
-  columns: string;
-  /** One VALUES tuple. */
-  tuple: (row: CourtWeightSeedRow) => string;
-  /** The key match between a table row `w` and a VALUES row `v`. */
-  keyMatch: string;
-  /** The same match as the full seed's DELETE spells it, VALUES side first. */
-  removeKeyMatch: string;
-  /** The key's columns, as the safety notes name them. */
-  keyName: string;
-};
-
-const seedRendering = (
-  key: CourtWeightSeedKey,
-  rows: readonly CourtWeightSeedRow[],
-): SeedRendering => {
-  const rank = (row: CourtWeightSeedRow) =>
-    `${String(row.tier)}, ${sqlLiteral(row.tierLabel)}, ${String(row.weight)}`;
-  switch (key) {
-    case COURT_WEIGHT_SEED_KEY.COUNTRY_PATTERN:
-      if (rows.some((row) => row.instance !== null)) {
-        return panic(
-          "A seed keyed by (country, court_pattern) cannot render an instance-scoped row",
-        );
-      }
-      return {
-        columns: '"country", "court_pattern", "tier", "tier_label", "weight"',
-        tuple: (row) =>
-          `${sqlLiteral(row.country)}, ${sqlLiteral(row.courtPattern)}, ${rank(row)}`,
-        keyMatch:
-          'w."country" = v.country AND w."court_pattern" = v.court_pattern',
-        removeKeyMatch:
-          'v.country = w."country" AND v.court_pattern = w."court_pattern"',
-        keyName: "(country, court_pattern)",
-      };
-    case COURT_WEIGHT_SEED_KEY.COUNTRY_PATTERN_INSTANCE:
-      return {
-        columns:
-          '"country", "court_pattern", "instance", "tier", "tier_label", "weight"',
-        tuple: (row) =>
-          `${sqlLiteral(row.country)}, ${sqlLiteral(row.courtPattern)}, ${row.instance === null ? "NULL::varchar" : sqlLiteral(row.instance)}, ${rank(row)}`,
-        keyMatch:
-          'w."country" = v.country AND w."court_pattern" = v.court_pattern AND w."instance" IS NOT DISTINCT FROM v.instance',
-        removeKeyMatch:
-          'v.country = w."country" AND v.court_pattern = w."court_pattern" AND v.instance IS NOT DISTINCT FROM w."instance"',
-        keyName: "(country, court_pattern, instance)",
-      };
-    default:
-      key satisfies never;
-      return panic(`Unhandled court weight seed key: ${String(key)}`);
+const seedValuesSql = (rows: readonly CourtWeightSeedRow[]): string => {
+  if (rows.some((row) => row.instance !== null)) {
+    return panic(
+      "A rendered court weight seed cannot carry an instance-scoped row",
+    );
   }
-};
-
-const seedValuesSql = (
-  rendering: SeedRendering,
-  rows: readonly CourtWeightSeedRow[],
-): string =>
-  [
+  return [
     "(VALUES",
-    rows.map((row) => `  (${rendering.tuple(row)})`).join(",\n"),
-    `) AS v (${rendering.columns})`,
+    rows
+      .map(
+        (row) =>
+          `  (${sqlLiteral(row.country)}, ${sqlLiteral(row.courtPattern)}, ${String(row.tier)}, ${sqlLiteral(row.tierLabel)}, ${String(row.weight)})`,
+      )
+      .join(",\n"),
+    `) AS v (${SEED_COLUMNS})`,
   ].join("\n");
+};
 
 /** Brings a row an older seed left at another rank to the declared one. */
-const seedUpdateSql = (rendering: SeedRendering, values: string): string =>
+const seedUpdateSql = (values: string): string =>
   [
     'UPDATE "case_law_court_weights" w',
     'SET "tier" = v.tier, "tier_label" = v.tier_label, "weight" = v.weight',
     `FROM ${values}`,
-    `WHERE ${rendering.keyMatch}`,
+    'WHERE w."country" = v.country AND w."court_pattern" = v.court_pattern',
     '  AND (w."tier", w."tier_label", w."weight") IS DISTINCT FROM (v.tier, v.tier_label, v.weight);',
   ].join("\n");
 
@@ -490,22 +439,15 @@ const seedUpdateSql = (rendering: SeedRendering, values: string): string =>
  * a named constraint, so the rows that already exist are skipped by an
  * anti-join rather than ON CONFLICT.
  */
-const seedInsertSql = (
-  rendering: SeedRendering,
-  values: string,
-  rowCount: number,
-): string =>
+const seedInsertSql = (values: string, rowCount: number): string =>
   [
-    `-- stella-migration-safety: reviewed insert-select - the source relation is a ${String(rowCount)}-row VALUES list, not a table, so the statement is bounded and instant; rollback deletes the same ${rendering.keyName} keys`,
-    `INSERT INTO "case_law_court_weights" ("id", ${rendering.columns})`,
-    `SELECT gen_random_uuid(), ${rendering.columns
-      .split(", ")
-      .map((column) => `v.${column.replaceAll('"', "")}`)
-      .join(", ")}`,
+    `-- stella-migration-safety: reviewed insert-select - the source relation is a ${String(rowCount)}-row VALUES list, not a table, so the statement is bounded and instant; rollback deletes the same (country, court_pattern) keys`,
+    `INSERT INTO "case_law_court_weights" ("id", ${SEED_COLUMNS})`,
+    "SELECT gen_random_uuid(), v.country, v.court_pattern, v.tier, v.tier_label, v.weight",
     `FROM ${values}`,
     "WHERE NOT EXISTS (",
     '  SELECT 1 FROM "case_law_court_weights" w',
-    `  WHERE ${rendering.keyMatch}`,
+    '  WHERE w."country" = v.country AND w."court_pattern" = v.court_pattern',
     ");",
   ].join("\n");
 
@@ -520,23 +462,21 @@ const seedInsertSql = (
  * statement reads the VALUES list, never a table.
  */
 export const courtWeightSeedSql = (
-  rows: readonly CourtWeightSeedRow[] = COURT_WEIGHT_SEED,
-  key: CourtWeightSeedKey = COURT_WEIGHT_SEED_KEY.COUNTRY_PATTERN_INSTANCE,
+  rows: readonly CourtWeightSeedRow[],
 ): string => {
-  const rendering = seedRendering(key, rows);
-  const values = seedValuesSql(rendering, rows);
+  const values = seedValuesSql(rows);
   const remove = [
-    `-- stella-migration-safety: reviewed delete-data - drops only the ${rendering.keyName} keys the declaration above no longer carries, from an operator-seeded registry of ${String(rows.length)} rows; rollback re-runs the previous release's seed`,
+    `-- stella-migration-safety: reviewed delete-data - drops only the (country, court_pattern) keys the declaration above no longer carries, from an operator-seeded registry of ${String(rows.length)} rows; rollback re-runs the previous release's seed`,
     'DELETE FROM "case_law_court_weights" w',
     "WHERE NOT EXISTS (",
     `  SELECT 1 FROM ${values}`,
-    `  WHERE ${rendering.removeKeyMatch}`,
+    '  WHERE v.country = w."country" AND v.court_pattern = w."court_pattern"',
     ");",
   ].join("\n");
   return [
     remove,
-    seedUpdateSql(rendering, values),
-    seedInsertSql(rendering, values, rows.length),
+    seedUpdateSql(values),
+    seedInsertSql(values, rows.length),
   ].join("\n--> statement-breakpoint\n");
 };
 
@@ -548,10 +488,7 @@ export const courtWeightSeedSql = (
  * jurisdiction declares; reconciling the whole registry stays the full seed's
  * job.
  */
-export const courtWeightJurisdictionSeedSql = (
-  country: string,
-  key: CourtWeightSeedKey = COURT_WEIGHT_SEED_KEY.COUNTRY_PATTERN_INSTANCE,
-): string => {
+export const courtWeightJurisdictionSeedSql = (country: string): string => {
   if (!isCaseLawJurisdiction(country)) {
     return panic(`court weight seed declares no jurisdiction ${country}`);
   }
@@ -559,10 +496,8 @@ export const courtWeightJurisdictionSeedSql = (
   if (rows.length === 0) {
     return "";
   }
-  const rendering = seedRendering(key, rows);
-  const values = seedValuesSql(rendering, rows);
-  return [
-    seedUpdateSql(rendering, values),
-    seedInsertSql(rendering, values, rows.length),
-  ].join("\n--> statement-breakpoint\n");
+  const values = seedValuesSql(rows);
+  return [seedUpdateSql(values), seedInsertSql(values, rows.length)].join(
+    "\n--> statement-breakpoint\n",
+  );
 };

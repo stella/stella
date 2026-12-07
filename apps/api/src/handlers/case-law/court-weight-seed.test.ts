@@ -12,7 +12,6 @@ import { SK_ECLI_COURTS } from "@stll/case-law-ingestion-core/ecli-court-codes";
 
 import {
   COURT_WEIGHT_SEED,
-  COURT_WEIGHT_SEED_KEY,
   courtWeightEntriesFromSeed,
   courtWeightJurisdictionSeedSql,
   courtWeightMapFromSeed,
@@ -107,48 +106,31 @@ describe("court weight seed", () => {
         return row.courtPattern === "ústavný súd" ? HISTORICAL_SVK_SEED : [];
       },
     );
-    const patternKeyed = COURT_WEIGHT_SEED_KEY.COUNTRY_PATTERN;
-    expect(
-      full.trimEnd().endsWith(courtWeightSeedSql(fullRows, patternKeyed)),
-    ).toBe(true);
+    expect(full.trimEnd().endsWith(courtWeightSeedSql(fullRows))).toBe(true);
 
     const usa = await Bun.file(
       migrationPath("20260927200200_case_law_court_weight_seed_usa"),
     ).text();
-    expect(
-      usa
-        .trimEnd()
-        .endsWith(courtWeightJurisdictionSeedSql("USA", patternKeyed)),
-    ).toBe(true);
+    expect(usa.trimEnd().endsWith(courtWeightJurisdictionSeedSql("USA"))).toBe(
+      true,
+    );
     const svk = await Bun.file(
       migrationPath("20261003122700_case_law_court_weight_seed_svk"),
     ).text();
-    expect(
-      svk
-        .trimEnd()
-        .endsWith(courtWeightJurisdictionSeedSql("SVK", patternKeyed)),
-    ).toBe(true);
-    const cze = await Bun.file(
-      migrationPath("20261207203100_case_law_court_weight_seed_cze"),
-    ).text();
-    expect(cze.trimEnd().endsWith(courtWeightJurisdictionSeedSql("CZE"))).toBe(
+    expect(svk.trimEnd().endsWith(courtWeightJurisdictionSeedSql("SVK"))).toBe(
       true,
     );
   });
 
-  test("a seed keyed without the instance refuses an instance-scoped row", () => {
-    expect(() =>
-      courtWeightSeedSql(
-        COURT_WEIGHT_SEED,
-        COURT_WEIGHT_SEED_KEY.COUNTRY_PATTERN,
-      ),
-    ).toThrow("cannot render an instance-scoped row");
-    expect(() =>
-      courtWeightJurisdictionSeedSql(
-        "CZE",
-        COURT_WEIGHT_SEED_KEY.COUNTRY_PATTERN,
-      ),
-    ).toThrow("cannot render an instance-scoped row");
+  test("a rendered seed refuses an instance-scoped row", () => {
+    // The rendered seeds key rows by (country, court_pattern); the scoped
+    // rows came with a literal seed of their own.
+    expect(() => courtWeightSeedSql(COURT_WEIGHT_SEED)).toThrow(
+      "cannot carry an instance-scoped row",
+    );
+    expect(() => courtWeightJurisdictionSeedSql("CZE")).toThrow(
+      "cannot carry an instance-scoped row",
+    );
   });
 
   test("the competition authority ranks by the instance its decision states", () => {

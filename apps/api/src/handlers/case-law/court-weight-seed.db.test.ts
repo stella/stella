@@ -202,6 +202,7 @@ test("the seed migrations apply, reconcile stale rows, and are idempotent", asyn
 test.each([
   ["GBR", GBR_SEED],
   ["BRA", BRA_SEED],
+  ["CZE", CZE_SEED],
 ])(
   "the %s seed preserves existing ranks and replays without changing rows",
   async (country, seed) => {
