@@ -14,6 +14,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { libraryEdit } from "@/api/lib/library/last-editor";
 import { assertUnchangedSince } from "@/api/lib/optimistic-concurrency";
 import { PLAYBOOK_VERSION_SOURCE } from "@/api/lib/workflow/playbook-positions";
 
@@ -127,7 +128,7 @@ const approvePlaybookDefinition = createSafeRootHandler(
             status: "approved",
             approvedAt,
             approvedBy: user.id,
-            updatedAt: approvedAt,
+            ...libraryEdit(user.id, approvedAt),
           })
           .where(
             and(

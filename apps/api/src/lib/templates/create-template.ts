@@ -287,6 +287,7 @@ export const createStoredTemplate = async function* ({
             originType: origin.type,
             origin,
             createdBy: userId,
+            updatedBy: userId,
           })
           .returning({
             id: templates.id,

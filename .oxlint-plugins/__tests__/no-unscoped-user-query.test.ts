@@ -24,6 +24,30 @@ test("schema metadata does not exempt database reads in the same module", async 
   ).toEqual([5]);
 });
 
+test("a membership joined under an alias of its own scopes the user row", async () => {
+  const source = [
+    'import { member, user } from "@/api/db/auth-schema";',
+    'import { alias } from "drizzle-orm/pg-core";',
+    'import { alias as rename } from "./local-alias";',
+    'const editorMember = alias(member, "editor_member");',
+    'const lookalike = rename(member, "editor_member");',
+    "export const scoped = {",
+    '  user: alias(user, "editor_user"),',
+    "  on: (id: string, org: string) => and(eq(editorMember.userId, id), eq(editorMember.organizationId, org)),",
+    "};",
+    "export const unscoped = {",
+    '  user: alias(user, "other_user"),',
+    "  on: (id: string, org: string) => and(eq(lookalike.userId, id), eq(lookalike.organizationId, org)),",
+    "};",
+  ].join("\n");
+  expect(
+    await lintSingleRule("no-unscoped-user-query", source, {
+      plugin: "security-guards",
+      sourcePath: "apps/api/src/lib/editor-fixture.ts",
+    }),
+  ).toEqual([10]);
+});
+
 const lint = async (
   sourcePath: string,
   allowedFiles?: readonly { file: string; reason: string }[],

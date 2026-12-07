@@ -155,7 +155,7 @@ const renameSkillResource = createSafeRootHandler(
               .update(agentSkillResources)
               .set({ path: newPath })
               .where(eq(agentSkillResources.id, existing.id));
-            await refreshSkillContentHash(innerTx, lockedSkill);
+            await refreshSkillContentHash(innerTx, lockedSkill, user.id);
 
             await recordAuditEvent(innerTx, {
               action: AUDIT_ACTION.UPDATE,

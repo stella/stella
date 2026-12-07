@@ -2702,6 +2702,12 @@ const EMPTY_REPAIR_PROBES = [
   "SELECT 1 FROM public.chat_turns",
   // No citation stored before its match key is left to key.
   "SELECT 1 FROM public.case_law_citations",
+  // No library item is left whose last editor history can still name.
+  "SELECT 1 FROM public.templates",
+  "SELECT 1 FROM public.clauses",
+  "SELECT 1 FROM public.style_sets",
+  "SELECT 1 FROM public.agent_skills",
+  "SELECT 1 FROM public.playbook_definitions",
 ] as const;
 
 const createHarness = ({

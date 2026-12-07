@@ -31,6 +31,8 @@ type ConfigureTemplateFieldsOptions = {
   templateId: SafeId<"template">;
   /** One entry per field path, in the order the caller sent them. */
   fields: FieldMeta[];
+  /** The person configuring it, recorded as its last editor. */
+  editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
 };
 
@@ -49,6 +51,7 @@ export const configureTemplateFields = async function* ({
   organizationId,
   templateId,
   fields,
+  editorId,
   recordAuditEvent,
 }: ConfigureTemplateFieldsOptions): SafeHandlerGenerator<ConfiguredTemplate> {
   let rejected: FieldConfigurationIssue[] = [];
@@ -59,6 +62,7 @@ export const configureTemplateFields = async function* ({
         organizationId,
         templateId,
         mode: { type: "current-version" },
+        editorId,
         recordAuditEvent,
         async prepare(snapshot) {
           const stored = await readStoredTemplateFile({

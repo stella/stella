@@ -53,6 +53,7 @@ const createPlaybookDefinition = createSafeRootHandler(
       managedAIResidency,
       orgAIConfigStatus,
       promptCachingEnabled,
+      editorId: user.id,
       recordAuditEvent,
       body,
       origin: { type: "authored" },

@@ -168,7 +168,7 @@ const evictBuilder = () => {
 
 type SkillsResponse = WebApiRoutes["skills"]["get"]["response"][200];
 const installedSkill = {
-  lastEdit: null,
+  updatedBy: null,
   id: toSafeId<"agentSkill">("00000000-0000-7000-8000-0000000051c1"),
   scope: "team",
   origin: "authored",
@@ -189,6 +189,7 @@ const installedSkill = {
   userId: user.id,
   createdAt: "2026-01-01T00:00:00.000Z",
   usage: { uses: 0, people: 0, weekly: Array.from({ length: 13 }, () => 0) },
+  updatedAt: "2026-01-01T00:00:00.000Z",
 } as const satisfies SkillsResponse["installed"][number];
 
 type ServeOptions = {

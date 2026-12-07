@@ -63,6 +63,8 @@ type CreatePlaybookDefinitionArgs = {
   managedAIResidency: ManagedAIResidency | null;
   orgAIConfigStatus: OrgAIConfigStatus;
   promptCachingEnabled: boolean | null;
+  /** The person creating it, recorded as its last editor. */
+  editorId: SafeId<"user">;
   recordAuditEvent: AuditRecorder;
   body: CreatePlaybookDefinitionBody;
   origin: CreatePlaybookDefinitionOrigin;
@@ -77,6 +79,7 @@ export const createPlaybookDefinitionHandler = async function* ({
   managedAIResidency,
   orgAIConfigStatus,
   promptCachingEnabled,
+  editorId,
   recordAuditEvent,
   body,
   origin,
@@ -159,6 +162,7 @@ export const createPlaybookDefinitionHandler = async function* ({
           description: body.description ?? null,
           scope: body.scope ?? null,
           positions,
+          updatedBy: editorId,
         };
         const rows =
           origin.type === "starter"

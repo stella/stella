@@ -163,6 +163,7 @@ describe("clause body preconditions", () => {
     const clauseId = await seedClause();
     const replay = () =>
       updateClauseHandler({
+        editorId: ids.userA1,
         safeDb,
         organizationId: ids.orgA,
         clauseId,
@@ -231,6 +232,7 @@ describe("clause body preconditions", () => {
               async ({ body, set }) => {
                 const result = await Result.gen(() =>
                   updateClauseHandler({
+                    editorId: ids.userA1,
                     safeDb,
                     organizationId: ids.orgA,
                     clauseId,
@@ -336,6 +338,7 @@ describe("clause body preconditions", () => {
           const changedBody = [...paragraphs, { text: "Appended paragraph" }];
           const saved = await Result.gen(() =>
             updateClauseHandler({
+              editorId: ids.userA1,
               safeDb,
               organizationId: ids.orgA,
               clauseId,
@@ -346,6 +349,7 @@ describe("clause body preconditions", () => {
           expect(Result.isOk(saved)).toBe(true);
           const refused = await Result.gen(() =>
             updateClauseHandler({
+              editorId: ids.userA1,
               safeDb,
               organizationId: ids.orgA,
               clauseId,
@@ -380,6 +384,7 @@ describe("clause body preconditions", () => {
       let audits = 0;
       const result = await Result.gen(() =>
         updateClauseHandler({
+          editorId: ids.userA1,
           safeDb,
           organizationId: ids.orgA,
           clauseId,
@@ -420,6 +425,7 @@ describe("clause body preconditions", () => {
       let audits = 0;
       const result = await Result.gen(() =>
         updateClauseHandler({
+          editorId: ids.userA1,
           safeDb,
           organizationId: ids.orgA,
           clauseId,
@@ -469,6 +475,7 @@ describe("clause body preconditions", () => {
     const clauseId = await seedClause(storedBody);
     const result = await Result.gen(() =>
       updateClauseHandler({
+        editorId: ids.userA1,
         safeDb,
         organizationId: ids.orgA,
         clauseId,
@@ -491,6 +498,7 @@ describe("clause body preconditions", () => {
     let audits = 0;
     const result = await Result.gen(() =>
       updateClauseHandler({
+        editorId: ids.userA1,
         safeDb,
         organizationId: ids.orgA,
         clauseId,
@@ -532,6 +540,7 @@ describe("clause body preconditions", () => {
     let audits = 0;
     const refused = await Result.gen(() =>
       updateClauseHandler({
+        editorId: ids.userA1,
         safeDb,
         organizationId: ids.orgA,
         clauseId,
@@ -564,6 +573,7 @@ describe("clause body preconditions", () => {
     ).toEqual(initialBody);
     const equivalent = await Result.gen(() =>
       updateClauseHandler({
+        editorId: ids.userA1,
         safeDb,
         organizationId: ids.orgA,
         clauseId,
@@ -648,6 +658,7 @@ test("an incomplete working copy persists and reloads while publication refuses 
   const save = async (snapshotVersion: boolean) =>
     await Result.gen(() =>
       updateClauseHandler({
+        editorId: ids.userA1,
         safeDb,
         organizationId: ids.orgA,
         clauseId,
@@ -678,6 +689,7 @@ test("snapshot without a supplied body preserves an invalid working copy without
   const clauseId = await seedClause(body);
   const result = await Result.gen(() =>
     updateClauseHandler({
+      editorId: ids.userA1,
       safeDb,
       organizationId: ids.orgA,
       clauseId,

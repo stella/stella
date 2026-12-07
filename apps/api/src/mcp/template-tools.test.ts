@@ -4047,7 +4047,8 @@ describe("MCP template tools", () => {
     expect(writeStoredTemplateMock).toHaveBeenCalledWith(
       expect.objectContaining({
         templateId: TEMPLATE_ID,
-        mode: { type: "new-version", userId: toSafeId<"user">("user_1") },
+        mode: { type: "new-version" },
+        editorId: toSafeId<"user">("user_1"),
       }),
     );
     expect(parseToolPayload(result)).toMatchObject({

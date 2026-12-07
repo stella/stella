@@ -37,6 +37,7 @@ const TS_FILE_RE = /\.tsx?$/u;
 const API_TEST_FILE_RE = /^apps\/api\/src\/.*\.test\.ts$/u;
 const CASE_LAW_PACKAGE_RE = /^packages\/case-law-[^/]+\//u;
 const PACKAGE_MANIFEST_RE = /^packages\/[^/]+\/package\.json$/u;
+const OXLINT_FIXTURES_DIR = ".oxlint-plugins/__fixtures__/";
 const TOP_LEVEL_API_LIB_RE = /^apps\/api\/src\/lib\/[^/]+$/u;
 
 const normalizePath = (filePath: string): string =>
@@ -62,8 +63,13 @@ export const planFastPreflightSteps = (
 
   const steps: FastPreflightStep[] = [];
 
+  // Rule fixtures import API modules the plugin tsconfig cannot resolve; CI
+  // lints them without type checking (`scripts/lint-oxlint-fixtures.sh`).
   const tsFiles = normalized.filter(
-    (file) => TS_FILE_RE.test(file) && !(deletedFiles?.has(file) ?? false),
+    (file) =>
+      TS_FILE_RE.test(file) &&
+      !file.startsWith(OXLINT_FIXTURES_DIR) &&
+      !(deletedFiles?.has(file) ?? false),
   );
   if (tsFiles.length > 0) {
     steps.push({
