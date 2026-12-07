@@ -292,10 +292,6 @@ if (!databaseUrl || !runPostgresTests) {
                   case 9:
                     await client`UPDATE case_law_decisions SET source_id = ${member(sources, value % 2)}::uuid WHERE id = ${decision}::uuid`;
                     break;
-                  case 11:
-                    // Redaction keeps the row and its edges but unpublishes it.
-                    await client`UPDATE case_law_decisions SET redacted_at = ${value % 2 ? "2026-03-01T00:00:00Z" : null}::timestamptz WHERE id = ${decision}::uuid`;
-                    break;
                   case 10: {
                     const beforePolicyChange = await compareProjection(
                       client,
@@ -311,6 +307,10 @@ if (!databaseUrl || !runPostgresTests) {
                     );
                     break;
                   }
+                  case 11:
+                    // Redaction keeps the row and its edges but unpublishes it.
+                    await client`UPDATE case_law_decisions SET redacted_at = ${value % 2 ? "2026-03-01T00:00:00Z" : null}::timestamptz WHERE id = ${decision}::uuid`;
+                    break;
                 }
                 const comparison = await compareProjection(client, ids);
                 expect(comparison.actual).toEqual(comparison.expected);
