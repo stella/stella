@@ -78,7 +78,7 @@ export const DECISION_ROW_WRITE_STATUS = {
   WINNER_SETTLED: "winner-settled",
   /** A changed publisher observation needs a worker with the row's rule epoch. */
   NEWER_RULE_EPOCH: "newer-rule-epoch",
-  /** A changed publisher observation needs a worker with the row's parser. */
+  /** Changed publisher bytes need a worker with at least the row's parser. */
   NEWER_PARSER_VERSION: "newer-parser-version",
   /**
    * The row this attempt planned against changed its payload before the
