@@ -580,6 +580,7 @@ export const FAILURE_TAGS = [
   "TokenRefreshError",
   "ToolOutputContractDegradedError",
   "TranscriptInputError",
+  "TypstRendererExitError",
   "UnknownSkillPromptError",
   "UnpersistableDecisionFieldError",
   "Unreachable",

@@ -46,6 +46,8 @@ import {
 import { resizeRgbRegion, rgbaToRgb } from "@/api/lib/ocr-local/rgb-image";
 import { writeWorkerStdout } from "@/api/lib/subprocess";
 
+import dictionaryPath from "./latin-v5-dict.txt" with { type: "file" };
+
 /** Render at 300dpi, capped so an oversized page cannot balloon memory. */
 const RENDER_TARGET_SCALE = 300 / 72;
 const RENDER_MAX_SIDE_PIXELS = 3600;
@@ -71,7 +73,7 @@ const [detSession, recSession, dictionary] = await Promise.all([
     path.join(modelDir, OCR_LOCAL_MODEL_FILES.recognition),
     sessionOptions,
   ),
-  Bun.file(path.join(import.meta.dir, "latin-v5-dict.txt")).text(),
+  Bun.file(dictionaryPath).text(),
 ]);
 const decodeTable = buildCtcDecodeTable(dictionary);
 

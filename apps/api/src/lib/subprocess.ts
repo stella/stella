@@ -31,6 +31,37 @@ export const writeWorkerStdout = async (
 };
 
 /**
+ * Reads a child's stream to its end and keeps only its last `maxBytes`: a
+ * chatty child never blocks on a full pipe, and a child that dies early
+ * still leaves the lines that say why. Resolves once the stream closes,
+ * which is when the child exits.
+ */
+export const drainStreamTail = async (
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Promise<string> => {
+  let tail = new Uint8Array(0);
+  for await (const chunk of stream) {
+    const joined = new Uint8Array(tail.byteLength + chunk.byteLength);
+    joined.set(tail);
+    joined.set(chunk, tail.byteLength);
+    tail = joined.subarray(Math.max(0, joined.byteLength - maxBytes));
+  }
+  // The cut can land inside a character: skip its UTF-8 continuation bytes
+  // (0x80 to 0xbf) and start at the next one.
+  let start = 0;
+  const isContinuation = (byte: number | undefined) =>
+    byte !== undefined && byte >= 0x80 && byte < 0xc0;
+  while (start < tail.byteLength && isContinuation(tail[start])) {
+    start += 1;
+  }
+  const decoded = Result.try(() =>
+    new TextDecoder("utf-8", { fatal: true }).decode(tail.subarray(start)),
+  );
+  return decoded.isOk() ? decoded.value.trim() : "(stderr is not UTF-8)";
+};
+
+/**
  * The variables a worker may be given besides `PATH`, each declared here so
  * the child environment stays a closed list: a worker never inherits the
  * API's environment.

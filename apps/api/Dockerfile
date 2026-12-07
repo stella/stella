@@ -362,6 +362,15 @@ RUN mkdir -p /app/bundles/runtime/workers && \
       --public-path /app/runtime/workers/ \
       --entry-naming ocr-local-worker.js \
       apps/api/src/lib/ocr-local/ocr-local-worker.ts && \
+    bun build \
+      --define __STELLA_RELEASE__=true \
+      --minify \
+      --keep-names \
+      --target bun \
+      --outdir /app/bundles/runtime/workers \
+      --public-path /app/runtime/workers/ \
+      --entry-naming typst-renderer-worker.js \
+      apps/api/src/lib/billing/invoice-pdf/typst/worker.ts && \
     cp node_modules/@silurus/ooxml/dist/xlsx_parser_bg.wasm \
       /app/bundles/runtime/workers/xlsx_parser_bg.wasm && \
     cp node_modules/@silurus/ooxml/dist/pptx_parser_bg.wasm \
@@ -373,9 +382,7 @@ RUN mkdir -p /app/bundles/runtime/workers && \
     cp packages/pst-reader/generated/pst_reader_bg.wasm \
       /app/bundles/runtime/workers/pst_reader_bg.wasm && \
     cp packages/recording-wasm/generated/recording_bg.wasm \
-      /app/bundles/runtime/workers/recording_bg.wasm && \
-    cp apps/api/src/lib/ocr-local/latin-v5-dict.txt \
-      /app/bundles/runtime/workers/latin-v5-dict.txt
+      /app/bundles/runtime/workers/recording_bg.wasm
 # Local OCR runtime assets: the onnxruntime native binding, which the
 # bundled worker resolves relative to its own location (`../bin/...`), so the
 # directory must sit beside the workers. The models come from `ocr-models`.

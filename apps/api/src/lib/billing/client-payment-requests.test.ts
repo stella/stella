@@ -66,6 +66,8 @@ const REVIEWED_EXEMPTIONS = {
     "builds member export files; their paid date comes from the settlement",
   "src/lib/billing/invoice-payments.ts":
     "owns the amount due; its refusal hint states it to the member recording a payment",
+  "src/scripts/image-smoke-typst.ts":
+    "renders a fixture invoice to prove the image's renderer starts; no client sees it",
 } as const;
 
 const RENDERER_CALL =

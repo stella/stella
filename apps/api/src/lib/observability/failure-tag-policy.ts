@@ -599,6 +599,7 @@ export const TAGGED_FAILURE_REASON = {
   TokenRefreshError: "tagged_failure",
   ToolOutputContractDegradedError: "tagged_failure",
   TranscriptInputError: "tagged_failure",
+  TypstRendererExitError: "tagged_failure",
   UnknownSkillPromptError: "tagged_failure",
   UnpersistableDecisionFieldError: "tagged_failure",
   Unreachable: "tagged_failure",

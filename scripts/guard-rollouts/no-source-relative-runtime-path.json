@@ -1,0 +1,26 @@
+{
+  "id": "no-source-relative-runtime-path",
+  "rules": ["no-source-relative-runtime-path/no-source-relative-runtime-path"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-12T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-source-relative-runtime-path/no-source-relative-runtime-path",
+    "apps/api/src",
+    "apps/collab/src",
+    "apps/legal-atlas-runner/src",
+    "apps/api/scripts/classify-citations.ts",
+    "apps/api/scripts/seed-usage-policies.ts",
+    "apps/api/scripts/replay-provider-events-arguments.ts",
+    "apps/api/scripts/replay-provider-events-performer.ts",
+    "apps/api/scripts/replay-provider-events-runner.ts",
+    "apps/api/scripts/replay-provider-events.ts"
+  ]
+}
