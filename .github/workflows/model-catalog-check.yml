@@ -108,7 +108,9 @@ jobs:
           bun --filter @stll/ai-catalog gen:capabilities --from-snapshot
           # The published API follows the generated types, so the proposal
           # carries its own report instead of failing the stale-report check.
-          bun scripts/package-api-report-write.ts
+          # Only the catalog's report: other packages' reports need derived
+          # files this job never generates, and the proposal cannot carry them.
+          bun scripts/package-api-report-write.ts packages/ai-catalog
 
           unexpected="$(git status --porcelain --untracked-files=all -- . ":(exclude,literal)packages/ai-catalog/upstream/models.dev.gen.json" ":(exclude,literal)packages/ai-catalog/upstream/openrouter.gen.json" ":(exclude,literal)packages/ai-catalog/src/model-rates.gen.ts" ":(exclude,literal)packages/ai-catalog/src/capabilities.gen.ts" ":(exclude,literal)packages/ai-catalog/api-report.json" ":(exclude).benchmark-state")"
           if [[ -n "$unexpected" ]]; then

@@ -22,6 +22,7 @@ import {
   generateApiReport,
   printCanonicalDeclaration,
 } from "./package-api-report";
+import { selectReportPackages } from "./package-api-report-write";
 
 // timeout: each case type-checks fixture packages and their published
 // declarations, 5 to 12 seconds on a loaded CI runner.
@@ -377,6 +378,42 @@ test("unsupported JavaScript exports and unresolved declaration imports fail vis
   );
   expect(() => generateApiReport(path.join(root, "packages/fixture"))).toThrow(
     "must target TypeScript declarations",
+  );
+});
+
+test("an ungenerated wildcard export says how to proceed", async () => {
+  const root = await fixture();
+  replace(
+    root,
+    "package.json",
+    JSON.stringify({
+      name: "@stll/fixture",
+      exports: { ".": "./src/index.ts", "./shards/*.json": "./shards/*.json" },
+    }),
+  );
+  expect(() => generateApiReport(path.join(root, "packages/fixture"))).toThrow(
+    "bun scripts/package-api-report-write.ts packages/<name>",
+  );
+});
+
+test("the report writer regenerates every report or only the named ones", () => {
+  const published = ["packages/ui", "packages/ai-catalog", "packages/cli"];
+  expect(selectReportPackages([], published)).toEqual(published);
+  expect(selectReportPackages(["packages/ai-catalog"], published)).toEqual([
+    "packages/ai-catalog",
+  ]);
+  // Publication order, not argument order, and each package once.
+  expect(
+    selectReportPackages(
+      ["packages/cli", "packages/ui", "packages/cli"],
+      published,
+    ),
+  ).toEqual(["packages/ui", "packages/cli"]);
+  expect(() =>
+    selectReportPackages(["packages/ai-catalog/"], published),
+  ).toThrow("Not a published package directory: packages/ai-catalog/");
+  expect(() => selectReportPackages(["packages/web"], published)).toThrow(
+    "Name one of: packages/ui, packages/ai-catalog, packages/cli",
   );
 });
 
