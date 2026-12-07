@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -84,13 +86,16 @@ export const CatalogueRow = ({
     kind: display.kind,
   });
   const description = descriptionKey ? t(descriptionKey) : display.description;
+  const nameId = useId();
 
   return (
     <ContextMenu actions={contextActions}>
       {/* The card is not a control: its name is the button, whose hit area
           stretches over the card (::after), and the actions and badges sit
-          above that area as siblings, never inside it. */}
+          above that area as siblings, never inside it. The card is the
+          group its actions belong to, named by the entry. */}
       <div
+        aria-labelledby={nameId}
         className={cn(
           "relative flex items-start gap-3 rounded-lg border p-3 text-start",
           focused && "border-foreground bg-accent/60 ring-foreground/20 ring-1",
@@ -99,6 +104,7 @@ export const CatalogueRow = ({
             "border-foreground-disabled bg-accent/20",
           !focused && !accentWhenUnfocused && "border-border hover:bg-muted/40",
         )}
+        role="group"
       >
         <CatalogueEntryIcon
           className="mt-0.5 shrink-0"
@@ -116,7 +122,7 @@ export const CatalogueRow = ({
               onClick={onFocus}
               variant="plain"
             >
-              <span className="text-sm font-medium" dir="auto">
+              <span className="text-sm font-medium" dir="auto" id={nameId}>
                 {displayName}
               </span>
             </Button>
