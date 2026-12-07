@@ -22,6 +22,7 @@ import {
   PARSER_ENTRY_DIRECTORY,
   PARSER_REGISTRY_OUTPUT,
 } from "./parser-registry";
+import { SHARED_TEXT_RULE_VERSIONS_PATH } from "./shared-text-rule-guard";
 
 const INGESTION = "apps/api/src/handlers/case-law/ingestion/";
 const ADAPTERS = `${INGESTION}adapters/`;
@@ -2066,4 +2067,363 @@ test("output-shaping package sources count for every adapter reaching them", () 
     bumped.set(file, head.get(file) ?? "");
     expect(changed(base, bumped)).toEqual([]);
   }
+});
+
+const SHARED_RULE_FILE = `${PARSERS}shared-helper.ts`;
+
+type RuleFixtureOptions = {
+  gate?: string;
+  other?: string;
+  marker?: string;
+  ruleVersion?: number;
+  replaySources?: readonly string[];
+  baselineSources?: readonly string[];
+  priorReplay?: readonly { version: number; sources: readonly string[] }[];
+  adapterVersions?: FixtureOptions["versions"];
+  independent?: true;
+  ownsImports?: true;
+};
+
+const sharedRuleFixture = ({
+  gate = "old",
+  other = "unchanged",
+  marker = "",
+  ruleVersion,
+  replaySources,
+  baselineSources,
+  priorReplay = [],
+  adapterVersions,
+  independent,
+  ownsImports,
+}: RuleFixtureOptions = {}) => {
+  const files = fixture({
+    adapters: ["A", "B", "C"],
+    ...(adapterVersions === undefined ? {} : { versions: adapterVersions }),
+    markerSource: marker,
+    helperSource: `export const helper = () => "${gate}";\nexport const other = () => "${other}";\n`,
+  });
+  // C does not reach the shared rule through its registered module.
+  files.set(
+    `${PARSERS}parser-c.ts`,
+    'export const parseC = () => "independent";\n',
+  );
+  if (ruleVersion !== undefined) {
+    files.set(
+      SHARED_TEXT_RULE_VERSIONS_PATH,
+      JSON.stringify({
+        "rtf-residue": {
+          baseline: 1,
+          version: ruleVersion,
+          sources: [
+            {
+              path: SHARED_RULE_FILE,
+              ...(ownsImports === true
+                ? {
+                    imports: [
+                      {
+                        specifier: "./rule-imports",
+                        names: ["prior", "next"],
+                      },
+                    ],
+                  }
+                : {}),
+              regions: [
+                {
+                  from: "export const helper =",
+                  until: "export const other =",
+                  independentParserVersion: independent,
+                },
+              ],
+            },
+          ],
+          replay: [
+            ...(baselineSources === undefined
+              ? []
+              : [{ type: "baseline", version: 1, sources: baselineSources }]),
+            ...priorReplay.map((entry) => ({
+              type: "pending-enrolment-wave",
+              ...entry,
+              wave: "fixture",
+            })),
+            ...(replaySources === undefined
+              ? []
+              : [
+                  {
+                    type: "pending-enrolment-wave",
+                    version: ruleVersion,
+                    sources: replaySources,
+                    wave: "fixture",
+                  },
+                ]),
+          ],
+        },
+      }),
+    );
+  }
+  return files;
+};
+
+test("registering a shared rule preserves the installed baseline", () => {
+  const base = sharedRuleFixture();
+  const head = sharedRuleFixture({ ruleVersion: 1 });
+  expect(checkParserVersions({ base, head })).toEqual([]);
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({ ruleVersion: 1, gate: "changed" }),
+    }),
+  ).toContain(
+    "New shared text rule rtf-residue must register its unchanged baseline",
+  );
+});
+
+test("the baseline runtime audience matches the parser ownership graph", () => {
+  const base = sharedRuleFixture({ ruleVersion: 1 });
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({
+        ruleVersion: 1,
+        baselineSources: ["test-a", "test-b"],
+      }),
+    }),
+  ).toEqual([]);
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({
+        ruleVersion: 1,
+        baselineSources: ["test-a", "test-c"],
+      }),
+    }),
+  ).toContain(
+    "Shared text rule rtf-residue baseline readers must match the registered readers: test-a, test-b",
+  );
+});
+
+test("shared output changes require a separate version and an exact replay audience", () => {
+  const base = sharedRuleFixture({ ruleVersion: 1 });
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({ ruleVersion: 1, gate: "changed" }),
+    }),
+  ).toContain(
+    `Shared text rule rtf-residue: version 1 must exceed base 1; changed: ${SHARED_RULE_FILE}`,
+  );
+
+  const head = sharedRuleFixture({
+    ruleVersion: 2,
+    gate: "changed",
+    replaySources: ["test-b", "test-a"],
+  });
+  expect(checkParserVersions({ base, head })).toEqual([]);
+
+  for (const replaySources of [
+    undefined,
+    ["test-a"],
+    ["test-a", "test-b", "test-c"],
+  ]) {
+    expect(
+      checkParserVersions({
+        base,
+        head: sharedRuleFixture({
+          ruleVersion: 2,
+          gate: "changed",
+          ...(replaySources === undefined ? {} : { replaySources }),
+        }),
+      }),
+    ).toContain(
+      "Shared text rule rtf-residue version 2 requires a replay declaration for exactly these registered readers: test-a, test-b",
+    );
+  }
+});
+
+test("published shared-rule audiences survive unchanged versions and later bumps", () => {
+  const sources = ["test-a", "test-b"];
+  const base = sharedRuleFixture({ ruleVersion: 2, replaySources: sources });
+  for (const replaySources of [undefined, ["test-a"], ["test-a", "test-c"]]) {
+    expect(
+      checkParserVersions({
+        base,
+        head: sharedRuleFixture({
+          ruleVersion: 2,
+          ...(replaySources === undefined ? {} : { replaySources }),
+        }),
+      }),
+    ).toContain(
+      "Shared text rule rtf-residue must preserve the published replay audience for version 2",
+    );
+  }
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({
+        ruleVersion: 2,
+        replaySources: sources.toReversed(),
+      }),
+    }),
+  ).toEqual([]);
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({ ruleVersion: 3, replaySources: sources }),
+    }),
+  ).toContain(
+    "Shared text rule rtf-residue must preserve the published replay audience for version 2",
+  );
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({
+        ruleVersion: 3,
+        replaySources: sources,
+        priorReplay: [{ version: 2, sources: sources.toReversed() }],
+      }),
+    }),
+  ).toEqual([]);
+});
+
+test("shared-rule boundaries match transpiled loop layout, not raw source layout", () => {
+  const base = sharedRuleFixture({ ruleVersion: 1 });
+  base.set(
+    SHARED_RULE_FILE,
+    'export function helper() {\n  for (;;) {\n    return "old";\n  }\n}\nexport const other = () => "unchanged";\n',
+  );
+  const registry = base.get(SHARED_TEXT_RULE_VERSIONS_PATH) ?? "";
+  const normalized = registry.replace(
+    '"from":"export const helper ="',
+    '"after":"  for (;; ) {"',
+  );
+  expect(normalized).not.toBe(registry);
+  base.set(SHARED_TEXT_RULE_VERSIONS_PATH, normalized);
+  expect(checkParserVersions({ base, head: base })).toEqual([]);
+  const rawBoundary = new Map(base);
+  rawBoundary.set(
+    SHARED_TEXT_RULE_VERSIONS_PATH,
+    normalized.replace('"after":"  for (;; ) {"', '"after":"  for (;;) {"'),
+  );
+  expect(checkParserVersions({ base, head: rawBoundary })).toContainEqual(
+    expect.stringContaining("missing, repeated or reversed source boundary"),
+  );
+});
+
+test("a shared rule replay cannot cover independent parser code in the same file", () => {
+  const base = sharedRuleFixture({ ruleVersion: 1 });
+  const changing = {
+    ruleVersion: 2,
+    gate: "changed",
+    other: "also-changed",
+    replaySources: ["test-a", "test-b"],
+  };
+  expect(
+    checkParserVersions({ base, head: sharedRuleFixture(changing) }),
+  ).toEqual([
+    `test-a: parser version 1 must exceed base 1; changed: ${SHARED_RULE_FILE}`,
+    `test-b: parser version 1 must exceed base 1; changed: ${SHARED_RULE_FILE}`,
+  ]);
+  expect(
+    checkParserVersions({
+      base,
+      head: sharedRuleFixture({ ...changing, adapterVersions: { A: 2, B: 2 } }),
+    }),
+  ).toEqual([]);
+});
+
+test("scoped import ownership survives normalized specifiers", () => {
+  const sources = ["test-a", "test-b"];
+  const withImports = (
+    files: Map<string, string>,
+    rule: "prior" | "next",
+    other: "neutral" | "unowned",
+  ) => {
+    files.set(
+      `${PARSERS}rule-imports.ts`,
+      [
+        "export const prior = () => 'prior';",
+        "export const next = () => 'next';",
+        "export const neutral = () => 'neutral';",
+        "export const unowned = () => 'unowned';",
+      ].join("\n"),
+    );
+    files.set(
+      SHARED_RULE_FILE,
+      [
+        `import { ${rule} as detector, ${other} as external } from "./rule-imports";`,
+        "export const helper = () => detector();",
+        "export const other = () => external();",
+      ].join("\n"),
+    );
+    return files;
+  };
+  const existing = { ownsImports: true, ruleVersion: 1 } as const;
+  const advanced = { ...existing, ruleVersion: 2, replaySources: sources };
+  const base = withImports(sharedRuleFixture(existing), "prior", "neutral");
+  expect(
+    checkParserVersions({
+      base,
+      head: withImports(sharedRuleFixture(existing), "next", "neutral"),
+    }),
+  ).toContain(
+    `Shared text rule rtf-residue: version 1 must exceed base 1; changed: ${SHARED_RULE_FILE}`,
+  );
+  expect(
+    checkParserVersions({
+      base,
+      head: withImports(sharedRuleFixture(advanced), "next", "neutral"),
+    }),
+  ).toEqual([]);
+  expect(
+    checkParserVersions({
+      base,
+      head: withImports(sharedRuleFixture(advanced), "next", "unowned"),
+    }),
+  ).toContain(
+    `test-a: parser version 1 must exceed base 1; changed: ${SHARED_RULE_FILE}`,
+  );
+});
+
+test("a shared lexer change keeps its independent parser version requirement", () => {
+  const base = sharedRuleFixture({ ruleVersion: 1, independent: true });
+  const head = sharedRuleFixture({
+    ruleVersion: 2,
+    independent: true,
+    gate: "changed",
+    replaySources: ["test-a", "test-b"],
+  });
+  expect(checkParserVersions({ base, head })).toContain(
+    `test-a: parser version 1 must exceed base 1; changed: ${SHARED_RULE_FILE}`,
+  );
+});
+
+test.each([
+  "// parser-output-unchanged: claims this behavior is unchanged\n",
+  "// parser-output-unchanged: [test-a] claims this behavior is unchanged\n",
+])("registered shared output changes reject marker %s", (marker) => {
+  const base = sharedRuleFixture({ ruleVersion: 1 });
+  const head = sharedRuleFixture({
+    ruleVersion: 2,
+    gate: "changed",
+    replaySources: ["test-a", "test-b"],
+    marker,
+    adapterVersions: { A: 2, B: 2 },
+  });
+  expect(checkParserVersions({ base, head })).toEqual([
+    "Shared text rule rtf-residue changed in a file marked parser-output-unchanged",
+  ]);
+});
+
+test("shared rule versions cannot regress or disappear", () => {
+  const base = sharedRuleFixture({
+    ruleVersion: 2,
+    replaySources: ["test-a", "test-b"],
+  });
+  expect(
+    checkParserVersions({ base, head: sharedRuleFixture({ ruleVersion: 1 }) }),
+  ).toContain(
+    "Shared text rule rtf-residue cannot change its baseline or lower its version",
+  );
+  expect(checkParserVersions({ base, head: sharedRuleFixture() })).toContain(
+    "Shared text rule registry entry rtf-residue cannot be removed",
+  );
 });

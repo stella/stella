@@ -43,6 +43,7 @@ export const MatterCombobox = ({
       <ComboboxInput
         placeholder={placeholder ?? t("billing.selectMatter")}
         size="default"
+        triggerLabel={t("common.showOptions")}
       />
       <ComboboxPopup>
         <ComboboxList>

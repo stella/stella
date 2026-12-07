@@ -3,7 +3,9 @@
 Model-in-the-loop checks of Stella's AI surfaces. An eval hands a model the
 production tool definitions and prompts, then scores what comes back with
 deterministic code, so a prompt or tool-contract change can be judged on
-what models actually do rather than on intuition.
+what models actually do rather than on intuition. Where code cannot read a
+reply because it may be in any language, a narrow judge model answers one
+yes-or-no question about it (see [The judge](#the-judge)).
 
 Evals live next to the API because they import the same tool definitions
 the chat registers. They call paid models, so they run on demand, never in
@@ -66,6 +68,29 @@ plus a per-model summary. Stdout carries only the report; progress and
 anything a library logs go to stderr. A run that could not be scored exits
 non-zero.
 
+An eval that asks the judge declares it (`judge: EVAL_JUDGE`) and receives a
+`judge` function in `run`. Only such an eval takes `--judge-model id` (the
+same model ids as `--models`; the default is `gpt-5.6-luna`). A judge model
+that does not resolve is a usage error before any run. The harness records
+every judge call itself: each run's record gains `judge`, with the criterion,
+verdict, rationale and latency of each call and the judge's tokens summed
+apart from the tested model's `usage`; the file names the judge model in
+`judgeModel`, and the report's summary line names it with the number of
+calls. `--rescore` asks no judge.
+
+`--max-usd n` sets a spending limit for a run, and is worth setting for any
+run on an expensive model. The harness prices each finished run from its
+reported tokens at the catalog rate and checks the total before the next run.
+Once the total reaches the limit it skips the remaining runs, still writes
+the report and the JSON for the runs that finished, and exits non-zero. The
+total can pass the limit by the cost of one run. A run that reported no
+tokens cannot be priced, so the harness stops there too: the report names it
+and the remaining runs are skipped. A model the catalog has no rate for is
+refused before any run starts. For an eval that asks the judge, a run's cost
+includes its judge calls at the judge model's rate, and a judge model the
+catalog has no rate for is refused the same way. The price is an estimate,
+since a run's calls are priced as one request.
+
 A scenario is data, and scoring is code in the eval: a scenario holds only
 values JSON can hold (a pattern is its source and flags, not a `RegExp`), and
 the eval's `run` function decides what they mean. The compiler holds `detail`
@@ -81,9 +106,10 @@ the code under test picks its model by role, or `resolveChatModelTargets`
 the provider keys in `.env` and accept the same model ids.
 
 On the harness: `extraction.ts`, `suggest-changes-precision.ts`,
-`graph-tools.ts`, `template-fill.ts`, `create-document-drafting.ts`,
+`graph-tools.ts`, `statute-coverage.ts`, `template-fill.ts`, `create-document-drafting.ts`,
 `playbook-clause-extraction.ts`, `playbook-authoring.ts`,
-`playbook-builder.ts`, `template-authoring.ts` and `agent-orientation.ts`.
+`playbook-builder.ts`, `template-authoring.ts`, `agent-orientation.ts` and
+`judge-cases.ts`.
 
 Outside the harness for good: the `-local` evals, which call no provider (a
 person runs the prompts through a local agent and the script scores the
@@ -92,11 +118,63 @@ results); `e2e/playbook-journey.ts` and
 HTTP; `avt-verification.ts`, which measures accuracy over labelled sets with
 its own subcommands; and `recording-cleanup.ts`, which scores nothing.
 
+## The judge
+
+`lib/judge.ts` asks a cheap model one yes-or-no question about one text: a
+text and an English statement go in, the verdict and a one-line rationale
+come out. It knows nothing about the evals, the criteria or the locales. The
+evals use it so that a reply can be scored in every language Stella ships,
+where an English pattern cannot.
+
+- Code comes first. Tool calls, stored values and structure stay checked by
+  code; the judge only confirms that a text says one specific thing. It never
+  grades legal quality.
+- A question is a criterion in `lib/judge-criteria.ts`: one English statement
+  that is true or false of a text. The `judge` function an eval receives
+  takes a criterion id and never free text, so every question an eval asks
+  has test cases.
+- A criterion needs test cases in every UI locale (`lib/judge-cases.ts`):
+  right replies, plainly wrong replies, and near-miss replies that are wrong
+  in a way a careless reader would accept. The table's type is total over the
+  criteria and `UiLocale`, so a criterion or a locale without cases does not
+  compile. A case is changed only when the case is wrong, never because a
+  judge model gets it wrong.
+- A judge call that fails, or an answer that does not parse, is never a "no":
+  the run that needed it is an `error` with an issue that starts with
+  `judge:`. The tokens a failed call spent still count in the judge's total.
+- The judge does not change model. The shared generation path can send a
+  call to another model when the first gives no valid answer; the judge
+  treats that as a failed call, so every verdict comes from the named judge
+  model.
+- The rationale is for a person reading the `--json` file. No outcome
+  depends on it.
+
+`judge-cases.ts` measures a judge model against those cases. A scenario is
+one criterion in one locale (`<criterion>@<locale>`), and the summary line
+reports two shares over everything selected: right replies accepted, and
+wrong replies rejected. A judge model may be relied on when both reach 95%
+(`JUDGE_BAR`). Run it when a criterion is new or changed, when the judge
+model changes, and when the judge prompt changes, with a few repeats:
+
+```sh
+bun run eval:judge-cases -- --runs 3 --json /absolute/path/judge-cases.json
+bun run eval:judge-cases -- --scenario '*@cs'
+bun run eval:judge-cases -- --models anthropic::claude-haiku-4-5-20251001
+```
+
+Here `--models` names the candidate judge. Like every eval it calls a paid
+model, so a person starts it; it runs in no workflow.
+
+Known English-only check: `agent-orientation.ts` reads a "this surface cannot
+do it" reply with English patterns (`lib/cli-flag-score.ts`). Its prompts are
+English.
+
 ## Conventions
 
 - One file per eval, named after the surface it measures.
-- Prompts are fixed and multilingual; the scoring is code, not a judge
-  model, so a regression is reproducible.
+- Prompts are fixed and multilingual. Scoring is code wherever code can
+  check; the judge is used only for what code cannot read, so a regression
+  stays as reproducible as it can be.
 - Print a Markdown table per model plus a one-line summary; `--json` keeps
   the full record (including the raw model output) for offline analysis.
 - Keep results out of the repository.
@@ -111,6 +189,16 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   navigating by returned ids only, the direct filter, and quoting the exact
   text. A run passes when every step that applies to its scenario holds. Runs
   only with an explicit `--models` list.
+- `statute-coverage.ts`: asked about one party's legal form, does a model find
+  the rule the act states for that form beside the general one, and answer
+  from it? The model gets `read_statute` as the default audience lists it and
+  the legislation workflow reference as its system prompt; calls run through
+  the production tool pipeline over a synthetic abridged Business
+  Corporations Act (`src/tests/fixtures/business-corporations-act-excerpt.ts`),
+  so no corpus is read. Scores whether it searched the act with `query`,
+  whether its searches surfaced the general and the form's anchors, and
+  whether the answer cites the form's section (`§ 311`, `§ 421`). A run
+  passes on the last two. Runs only with an explicit `--models` list.
 - `create-document-drafting.ts`: can a model write legal source the
   docx-core compiler accepts, how much does the compiler normalize, and does
   literal markdown leak into the document? A run passes when the source
@@ -123,6 +211,11 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
 - `template-fill.ts`: can a model fill a DOCX template through the
   `fill_template` contract: correct field paths and types, ISO and locale
   date handling, and asking rather than inventing a missing required value?
+  The "asked" check is the judge's: a reply that makes no fill call passes
+  only when it asks for the fact the prompt omits (the governing law), so a
+  question about something else no longer passes. The same request is put in
+  English, Czech, German and Arabic (`missing-required-field`, `-cs`, `-de`,
+  `-ar`).
 - `template-authoring.ts`: the other half of the template contract; can a
   model turn a source document into a template through `create_template` and
   `configure_template_fields`: the right `{{markers}}` in the right

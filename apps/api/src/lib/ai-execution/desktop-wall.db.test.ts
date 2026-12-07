@@ -1,11 +1,13 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import "@/api/tests/setup-env";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { type AIRanOn, aiRanOnSchema } from "@stll/api-contract/ai-execution";
+import { CHAT_PROMPT_IMPROVEMENT_STRATEGY } from "@stll/api-contract/chat";
 import {
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_PROTOCOL,
@@ -14,6 +16,7 @@ import {
   desktopRunnerServerMessageSchema,
   parseDesktopRunnerFrame,
 } from "@stll/api-contract/desktop-runner";
+import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
@@ -21,6 +24,14 @@ import { user as authUser } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
+  agentSkillComments,
+  agentSkillProposals,
+  agentSkillResources,
+  aiExecutionRecords,
+  chatMessages,
+  chatThreads,
+  clauses,
+  clauseVersions,
   desktopRunnerCommands,
   desktopRunnerRuns,
   desktopRunners,
@@ -38,17 +49,47 @@ import { env } from "@/api/env";
 import { createAskEmail } from "@/api/handlers/ai/ask-email";
 import { createDraftEmail } from "@/api/handlers/ai/draft-email";
 import { createSummarizeEmail } from "@/api/handlers/ai/summarize";
+import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import { generateAdmittedThreadTitle } from "@/api/handlers/chat/generate-thread-title";
+import { createGetSuggestedPrompts } from "@/api/handlers/chat/get-suggested-prompts";
+import { createGetThreadRecap } from "@/api/handlers/chat/get-thread-recap";
+import { createImprovePrompt } from "@/api/handlers/chat/improve-prompt";
+import { createProposeMessageSpanEdit } from "@/api/handlers/chat/messages/revisions/span-edit";
+import { createSuggestThreadTitle } from "@/api/handlers/chat/suggest-thread-title";
+import { createTableChart } from "@/api/handlers/chat/table-chart";
+import { RECAP_PROMPT_VERSION } from "@/api/handlers/chat/thread-recap";
+import type { ChatMessage } from "@/api/handlers/chat/types";
+import { createRewriteClause } from "@/api/handlers/clauses/rewrite";
+import { createClauseVersionSummarize } from "@/api/handlers/clauses/versions/summarize";
+import { createSuggestPrompt } from "@/api/handlers/properties/prompt/suggest";
+import { createGenerateSkillDraft } from "@/api/handlers/skills/drafts/generate";
+import { createDraftSkillFromChat } from "@/api/handlers/skills/from-chat/draft";
+import { createCreateProposalFromComments } from "@/api/handlers/skills/proposals/from-comments/create";
+import { createSuggestSkillImprovements } from "@/api/handlers/skills/proposals/suggest-improvements/create";
+import { createRewriteSkillResource } from "@/api/handlers/skills/resources/rewrite";
+import { createSuggestFields } from "@/api/handlers/templates/fields/suggest";
 import { createPolishTimeEntryNarrative } from "@/api/handlers/time-entries/polish-narrative";
+import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import {
+  type CompletionSession,
+  createCompletionSession,
   customerCompletionDeps,
   type CustomerObjectDeps,
   type CustomerTextDeps,
   generateCustomerObject,
+  generateCustomerText,
 } from "@/api/lib/ai-execution/customer-completion";
 import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
+import {
+  AI_EXECUTION_RECORD_RETENTION_MS,
+  pruneAIExecutionRecords,
+  readAIExecution,
+  recordAIExecution,
+  UNRECORDED_RAN_ON,
+} from "@/api/lib/ai-execution/execution-records";
 import { OWNED_COMPLETION_KINDS } from "@/api/lib/ai-execution/owned-kinds";
-import type { SafeId } from "@/api/lib/branded-types";
+import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalRunBell } from "@/api/lib/desktop-runner/doorbell";
@@ -66,14 +107,22 @@ import {
 import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { ACTION_DESKTOP_PATHS } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
+import { decideMany } from "@/api/lib/workflow/decisions/decide";
+import {
+  insertTestSkill,
+  latestTestSkillRevisionId,
+} from "@/api/tests/helpers/agent-skill-db";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
+import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
@@ -223,7 +272,8 @@ const framed = (message: object) => {
  */
 const serveComputer = (
   binding: Awaited<ReturnType<typeof connectComputer>>,
-  behaviour: Behaviour,
+  /** One behaviour for every run, or one per run in order (the last repeats). */
+  behaviours: Behaviour | readonly Behaviour[],
   runBell: ReturnType<typeof createLocalRunBell>,
   bell: ComputerBell,
 ) => {
@@ -263,6 +313,10 @@ const serveComputer = (
         }
         served.add(runId);
         received.push(v.parse(desktopRunnerServerMessageSchema, payload));
+        const sequence = ([] as readonly Behaviour[]).concat(behaviours);
+        const behaviour =
+          sequence[Math.min(served.size, sequence.length) - 1] ??
+          panic("The computer was given no behaviour");
         const now = new Date(clock.now());
         await recordRunAccepted(db, {
           binding,
@@ -398,6 +452,79 @@ const CLOUD_DESCRIPTION = {
   documentTypeKey: null,
 };
 
+/** The frontmatter every SKILL.md of the proof keeps unchanged. */
+const SKILL_FRONTMATTER =
+  "---\nname: lease-review\ndescription: Reviews a lease for the member.\n---\n";
+
+const skillMarkdown = (body: string) => `${SKILL_FRONTMATTER}${body}\n`;
+
+/** The chart the proof asks for: months and hours, two columns. */
+const CHART_TABLE = {
+  headers: ["Month", "Hours"],
+  rows: [
+    ["June", "12"],
+    ["July", "8"],
+  ],
+};
+
+/** A chart plan's decisions for `CHART_TABLE`, drawn as `kind`. */
+const chartDecisions = (kind: "bar" | "line") => {
+  const pick = (choice: string, criteria: readonly string[]) => ({
+    type: "choice",
+    choice,
+    probabilities: Object.fromEntries(
+      criteria.map((criterion) => [criterion, criterion === choice ? 1 : 0]),
+    ),
+    confidence: 1,
+  });
+  const roles = ["x", "y", "series", "label", "ignore", "none"];
+  return {
+    answers: [
+      {
+        id: "kind",
+        answer: pick(kind, ["bar", "line", "pie", "scatter", "none"]),
+        evidence: null,
+      },
+      {
+        id: "sort",
+        answer: pick("none", ["none", "ascending", "descending"]),
+        evidence: null,
+      },
+      {
+        id: "title",
+        answer: pick("column_1", ["none", "column_0", "column_1"]),
+        evidence: null,
+      },
+      { id: "column_0", answer: pick("label", roles), evidence: null },
+      { id: "column_1", answer: pick("y", roles), evidence: null },
+    ],
+  };
+};
+
+/** What the cloud answers each structured kind with: the one its schema takes. */
+const CLOUD_OBJECTS: readonly unknown[] = [
+  CLOUD_DESCRIPTION,
+  { markdown: skillMarkdown("Cloud draft."), resources: [] },
+  { markdown: skillMarkdown("Cloud revision."), summary: "Cloud summary." },
+  chartDecisions("line"),
+  { replacement: "Cloud replacement." },
+  { paragraphs: [{ index: 0, text: "Cloud clause." }] },
+  { summary: "Cloud version summary." },
+  {
+    suggestions: [
+      {
+        literalText: "Cloud field",
+        fieldPath: "party.name",
+        inputType: null,
+        label: null,
+        hint: null,
+        exampleValue: null,
+        aiPrompt: null,
+      },
+    ],
+  },
+];
+
 type ProofDeps = CustomerTextDeps & CustomerObjectDeps;
 
 /** The completion collaborators of the proof: the cloud counts and answers. */
@@ -427,9 +554,10 @@ const proofDeps = (
     },
     generateObject: async (options) => {
       cloud.dispatches += 1;
-      return await Promise.resolve(
-        v.parse(options.outputSchema, CLOUD_DESCRIPTION),
+      const answer = CLOUD_OBJECTS.find(
+        (candidate) => v.safeParse(options.outputSchema, candidate).success,
       );
+      return await Promise.resolve(v.parse(options.outputSchema, answer));
     },
     answerMs: 10_000,
     pollMs: 50,
@@ -444,21 +572,22 @@ const proofDeps = (
 type KindRun = { text: string; ranOn: AIRanOn };
 
 /**
- * One Outlook email action through its real handler: the email travels in
- * the request, and the handler answers with its text under `field`.
+ * One owned action through its real handler, as the member outside any
+ * matter: the input travels in the request, and `read` takes the answer's
+ * text out of the response.
  */
-const driveEmailHandler = async ({
+const driveHandler = async ({
   actionKind,
   handler,
-  body,
-  field,
+  input,
+  read,
 }: {
   actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
   handler: {
     handler: (context: never) => Promise<unknown>;
   };
-  body: Record<string, unknown>;
-  field: "summary" | "draft" | "answer";
+  input: Record<string, unknown>;
+  read: (answered: Record<string, unknown>) => unknown;
 }): Promise<KindRun> => {
   const context = createTestHandlerContext<Record<string, unknown>>({
     audit: NO_AUDIT,
@@ -479,15 +608,15 @@ const driveEmailHandler = async ({
     managedAIResidency: "eu",
     promptCachingEnabled: false,
     getWorkspaceAccess: async () =>
-      await Promise.reject(new Error("the email names no matter")),
-    request: new Request("https://api.example.test/email"),
-    body,
+      await Promise.reject(new Error("the action names no matter")),
+    request: new Request("https://api.example.test/action"),
+    ...input,
   });
   const response = await handler.handler(asTestRaw<never>(context));
   const answered = v.parse(v.record(v.string(), v.unknown()), response);
   const checked = v.safeParse(
     v.object({ text: v.string(), ranOn: aiRanOnSchema }),
-    { text: answered[field], ranOn: answered["ranOn"] },
+    { text: read(answered), ranOn: answered["ranOn"] },
   );
   if (!checked.success) {
     throw new Error(
@@ -495,6 +624,147 @@ const driveEmailHandler = async ({
     );
   }
   return { text: checked.output.text, ranOn: checked.output.ranOn };
+};
+
+/** One Outlook email action: the email travels in the request body. */
+const driveEmailHandler = async ({
+  actionKind,
+  handler,
+  body,
+  field,
+}: {
+  actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
+  handler: { handler: (context: never) => Promise<unknown> };
+  body: Record<string, unknown>;
+  field: "summary" | "draft" | "answer";
+}): Promise<KindRun> =>
+  await driveHandler({
+    actionKind,
+    handler,
+    input: { body },
+    read: (answered) => answered[field],
+  });
+
+const SEEDED_THREAD_TITLE = "New chat";
+
+/**
+ * A fresh chat of the member's, outside any matter, with one finished
+ * exchange from long enough ago to count as a revisit; fresh for every run,
+ * so no stored result answers in place of the computer.
+ */
+const seedChatThread = async () => {
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  const messages = [
+    {
+      id: Bun.randomUUIDv7(),
+      role: "user",
+      parts: [{ type: "text", content: "Can we sign the lease on 5 May?" }],
+    },
+    {
+      id: Bun.randomUUIDv7(),
+      role: "assistant",
+      parts: [{ type: "text", content: "Yes, 5 May at 10:00 works." }],
+    },
+  ] satisfies [ChatMessage, ChatMessage];
+  await testDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    title: SEEDED_THREAD_TITLE,
+  });
+  await testDb.insert(chatMessages).values(
+    messages.map((message, index) => ({
+      id: toSafeId<"chatMessage">(message.id),
+      threadId,
+      userId: ids.userA1,
+      role: message.role,
+      createdAt: new Date(Date.parse("2026-08-03T12:00:00.000Z") + index),
+      content: toPersistedChatMessageContentV3({ data: message.parts }),
+    })),
+  );
+  return { threadId, messages };
+};
+
+/** Where a chat's stored result was produced, as its record keeps it. */
+const storedRanOn = async (
+  subjectId: SafeId<"chatThread"> | SafeId<"agentSkillProposal">,
+  actionKind: (typeof OWNED_COMPLETION_KINDS)[number],
+  subjectType: "chat_thread" | "skill_proposal" = "chat_thread",
+) =>
+  await readAIExecution(asTestRaw<Transaction>(testDb), {
+    organizationId: ids.orgA,
+    subject: { type: subjectType, id: subjectId },
+    actionKind,
+  });
+
+/** A skill of the member's, whose SKILL.md keeps the proof's frontmatter. */
+const seedSkill = async () =>
+  await insertTestSkill(testDb, {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+    body: skillMarkdown("Follow the fixture instructions."),
+  });
+
+/** What a skill action's request carries besides its own input. */
+const skillRequest = (input: Record<string, unknown>) => ({
+  memberRole: sessionMemberRole("owner"),
+  audit: auditRecorderDouble(),
+  ...input,
+});
+
+/**
+ * One skill action that stores a proposal, through its real handler: the
+ * proposal holds the answer, and its record where it was written.
+ */
+const driveProposalHandler = async ({
+  actionKind,
+  handler,
+  body,
+  skillId,
+}: {
+  actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
+  handler: { handler: (context: never) => Promise<unknown> };
+  body: Record<string, unknown>;
+  skillId: SafeId<"agentSkill">;
+}): Promise<KindRun> => {
+  const run = await driveHandler({
+    actionKind,
+    handler,
+    input: skillRequest({ params: { skillId }, body }),
+    read: (answered) => answered["id"],
+  });
+  const proposalId = asTestRaw<SafeId<"agentSkillProposal">>(run.text);
+  const [stored] = await testDb
+    .select({ body: agentSkillProposals.body })
+    .from(agentSkillProposals)
+    .where(eq(agentSkillProposals.id, proposalId));
+  expect(await storedRanOn(proposalId, actionKind, "skill_proposal")).toEqual(
+    run.ranOn,
+  );
+  if (stored === undefined) {
+    throw new Error(`proposal ${proposalId} was not stored`);
+  }
+  return { text: stored.body, ranOn: run.ranOn };
+};
+
+/** One chat action that reads a thread, through its real handler. */
+const driveChatThreadHandler = async ({
+  actionKind,
+  handler,
+  read,
+}: {
+  actionKind: (typeof OWNED_COMPLETION_KINDS)[number];
+  handler: { handler: (context: never) => Promise<unknown> };
+  read: (answered: Record<string, unknown>) => unknown;
+}) => {
+  const { threadId } = await seedChatThread();
+  const run = await driveHandler({
+    actionKind,
+    handler,
+    input: { params: { threadId }, query: {} },
+    read,
+  });
+  return { threadId, run };
 };
 
 /** How the proof drives each owned kind's real handler. */
@@ -531,6 +801,7 @@ const OWNED_KIND_DRIVERS: Record<
             ),
           describe: async (options, safeDb) =>
             await generateCustomerObject(options, deps(safeDb)),
+          loadAISettings: loadOrgAISettings,
           recordDescription: recordDocumentDescription,
           rlsDatabase: asTestRaw<RlsDatabase<Transaction>>(testDb),
         },
@@ -622,6 +893,261 @@ const OWNED_KIND_DRIVERS: Record<
       ranOn: parsed.ranOn,
     };
   },
+  "chat.improve-prompt": async (deps) =>
+    await driveHandler({
+      actionKind: "chat.improve-prompt",
+      handler: createImprovePrompt(deps),
+      input: {
+        body: {
+          prompt: "check the lease",
+          strategy: CHAT_PROMPT_IMPROVEMENT_STRATEGY.structure,
+          sendMode: CHAT_SEND_MODE.rawOverride,
+        },
+      },
+      read: (answered) => answered["prompt"],
+    }),
+  "chat.suggest-thread-title": async (deps) =>
+    (
+      await driveChatThreadHandler({
+        actionKind: "chat.suggest-thread-title",
+        handler: createSuggestThreadTitle({ completionDeps: deps }),
+        read: (answered) => answered["title"],
+      })
+    ).run,
+  "chat.suggested-prompts": async (deps) =>
+    (
+      await driveChatThreadHandler({
+        actionKind: "chat.suggested-prompts",
+        handler: createGetSuggestedPrompts(deps),
+        read: (answered) => {
+          const prompts = v.parse(v.array(v.string()), answered["prompts"]);
+          return prompts.join("\n");
+        },
+      })
+    ).run,
+  "chat.thread-recap": async (deps) => {
+    const { threadId, run } = await driveChatThreadHandler({
+      actionKind: "chat.thread-recap",
+      handler: createGetThreadRecap(deps),
+      read: (answered) => answered["recap"],
+    });
+    // The recap is stored with its thread, and so is where it was written.
+    expect(await storedRanOn(threadId, "chat.thread-recap")).toEqual(run.ranOn);
+    return run;
+  },
+  "chat.generate-thread-title": async (deps) => {
+    const { threadId, messages } = await seedChatThread();
+    await generateAdmittedThreadTitle({
+      completionDeps: deps,
+      admissionSignal: new AbortController().signal,
+      modelAdmission: admitFixtureModelDispatch({
+        userId: ids.userA1,
+        organizationId: ids.orgA,
+        actionKind: "chat.generate-thread-title",
+        modelTier: MANAGED_MODEL_TIER.standard,
+      }),
+      indexThread: async () => {
+        await Promise.resolve();
+      },
+      initialTitle: SEEDED_THREAD_TITLE,
+      messages,
+      organizationId: ids.orgA,
+      orgAIConfig: null,
+      managedAIResidency: "eu",
+      promptCachingEnabled: false,
+      recordAuditEvent: async () => {
+        await Promise.resolve();
+      },
+      safeDb: memberSafeDb(),
+      organizationStateDb: testOrganizationStateDb,
+      threadId,
+      threadWorkspaceId: null,
+      userId: ids.userA1,
+    });
+    // The title is stored, not answered: its record says where it ran.
+    const [stored] = await testDb
+      .select({ title: chatThreads.title })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, threadId));
+    const ranOn = await storedRanOn(threadId, "chat.generate-thread-title");
+    if (stored === undefined || ranOn === null) {
+      throw new Error(
+        `the title of ${threadId} was not stored with its record`,
+      );
+    }
+    return { text: stored.title, ranOn };
+  },
+  "skills.rewrite-resource": async (deps) => {
+    const skillId = await seedSkill();
+    const path = "references/notes.md";
+    await testDb.insert(agentSkillResources).values({
+      organizationId: ids.orgA,
+      skillId,
+      path,
+      content: "Notes on leases.",
+      sizeBytes: 16,
+    });
+    return await driveHandler({
+      actionKind: "skills.rewrite-resource",
+      handler: createRewriteSkillResource(deps),
+      input: skillRequest({
+        params: { skillId },
+        body: { path, prompt: "Make it shorter." },
+      }),
+      read: (answered) => answered["content"],
+    });
+  },
+  "skills.generate-draft": async (deps) =>
+    await driveHandler({
+      actionKind: "skills.generate-draft",
+      handler: createGenerateSkillDraft(deps),
+      input: skillRequest({ body: { intent: "Review leases." } }),
+      read: (answered) => answered["markdown"],
+    }),
+  "skills.draft-from-chat": async (deps) => {
+    const { threadId } = await seedChatThread();
+    return await driveHandler({
+      actionKind: "skills.draft-from-chat",
+      handler: createDraftSkillFromChat(deps),
+      input: skillRequest({ body: { threadId } }),
+      read: (answered) =>
+        v.parse(v.object({ markdown: v.string() }), answered["draft"]).markdown,
+    });
+  },
+  "skills.propose-from-comments": async (deps) => {
+    const skillId = await seedSkill();
+    await testDb.insert(agentSkillComments).values({
+      organizationId: ids.orgA,
+      skillId,
+      revisionId: await latestTestSkillRevisionId(testDb, skillId),
+      rangeStart: 0,
+      rangeEnd: 6,
+      anchorText: "Follow",
+      body: "Name the lease clauses to check.",
+      authorId: ids.userA1,
+    });
+    return await driveProposalHandler({
+      actionKind: "skills.propose-from-comments",
+      handler: createCreateProposalFromComments(deps),
+      body: {},
+      skillId,
+    });
+  },
+  "skills.suggest-improvements": async (deps) =>
+    await driveProposalHandler({
+      actionKind: "skills.suggest-improvements",
+      handler: createSuggestSkillImprovements(deps),
+      body: {},
+      skillId: await seedSkill(),
+    }),
+  "chat.span-edit": async (deps) => {
+    const { threadId, messages } = await seedChatThread();
+    // "5 May" in the seeded answer "Yes, 5 May at 10:00 works."
+    return await driveHandler({
+      actionKind: "chat.span-edit",
+      handler: createProposeMessageSpanEdit({ completionDeps: deps }),
+      input: {
+        params: { threadId, messageId: messages[1].id },
+        body: {
+          baseRevision: 0,
+          start: 5,
+          end: 10,
+          selectedTextHash: sha256Hex("5 May"),
+          instruction: "Write the date in full.",
+        },
+      },
+      read: (answered) => answered["replacement"],
+    });
+  },
+  "clauses.rewrite": async (deps) =>
+    await driveHandler({
+      actionKind: "clauses.rewrite",
+      handler: createRewriteClause(deps),
+      input: {
+        body: {
+          body: [{ text: "The tenant pays the rent monthly." }],
+          instruction: "Make it formal.",
+        },
+      },
+      read: (answered) =>
+        v.parse(v.array(v.object({ text: v.string() })), answered["body"])[0]
+          ?.text,
+    }),
+  "versions.summarize": async (deps) => {
+    // A clause whose current version differs from its first.
+    const clauseId = toSafeId<"clause">(Bun.randomUUIDv7());
+    const versionId = toSafeId<"clauseVersion">(Bun.randomUUIDv7());
+    await testDb.insert(clauses).values({
+      id: clauseId,
+      organizationId: ids.orgA,
+      title: "Rent",
+      body: [{ text: "The tenant pays the rent monthly." }],
+      currentVersion: 2,
+      createdBy: ids.userA1,
+    });
+    await testDb.insert(clauseVersions).values([
+      {
+        id: versionId,
+        organizationId: ids.orgA,
+        clauseId,
+        version: 1,
+        body: [{ text: "The tenant pays the rent monthly." }],
+      },
+      {
+        id: toSafeId<"clauseVersion">(Bun.randomUUIDv7()),
+        organizationId: ids.orgA,
+        clauseId,
+        version: 2,
+        body: [{ text: "The tenant pays the rent quarterly." }],
+      },
+    ]);
+    return await driveHandler({
+      actionKind: "versions.summarize",
+      handler: createClauseVersionSummarize(deps),
+      input: { params: { clauseId, versionId } },
+      read: (answered) => answered["summary"],
+    });
+  },
+  "templates.suggest-fields": async (deps) =>
+    await driveHandler({
+      actionKind: "templates.suggest-fields",
+      handler: createSuggestFields(deps),
+      input: {
+        body: { text: "The tenant Jan Novak pays the rent monthly." },
+      },
+      read: (answered) =>
+        v.parse(
+          v.array(v.object({ literalText: v.string() })),
+          answered["suggestions"],
+        )[0]?.literalText,
+    }),
+  "properties.suggest-prompt": async (deps) => {
+    const workspaceId = ids.wsA1;
+    return await driveHandler({
+      actionKind: "properties.suggest-prompt",
+      handler: createSuggestPrompt(deps),
+      input: {
+        workspaceId,
+        safeDb: asTestRaw<SafeDb>(
+          createSafeDb(testDb, [workspaceId], ids.orgA, ids.userA1),
+        ),
+        scopedDb: asTestRaw<ScopedDb>(
+          createScopedDb(
+            markRlsDatabase(testDb),
+            [workspaceId],
+            ids.orgA,
+            ids.userA1,
+          ),
+        ),
+        body: {
+          name: "Lease end",
+          contentType: "text",
+          instruction: "Ask for the date the lease ends.",
+        },
+      },
+      read: (answered) => answered["prompt"],
+    });
+  },
   "email.summarize": async (deps) =>
     await driveEmailHandler({
       actionKind: "email.summarize",
@@ -639,6 +1165,18 @@ const OWNED_KIND_DRIVERS: Record<
       },
       field: "draft",
     }),
+  "chat.table-chart": async (deps) => {
+    // The plan's choices carry no free text: the computer draws a bar chart
+    // and the cloud a line, so the kind shows who decided.
+    const run = await driveHandler({
+      actionKind: "chat.table-chart",
+      handler: createTableChart({ decide: decideMany, completionDeps: deps }),
+      input: { body: CHART_TABLE },
+      read: (answered) =>
+        v.parse(v.object({ kind: v.string() }), answered["plan"]).kind,
+    });
+    return run;
+  },
   "email.ask": async (deps) =>
     await driveEmailHandler({
       actionKind: "email.ask",
@@ -662,9 +1200,43 @@ const OWNED_KIND_ANSWERS: Record<
   "documents.describe": (nonce) =>
     JSON.stringify({ summary: nonce, sections: [], documentTypeKey: null }),
   "time-entries.polish-narrative": (nonce) => nonce,
+  "chat.span-edit": (nonce) => JSON.stringify({ replacement: nonce }),
+  "clauses.rewrite": (nonce) =>
+    JSON.stringify({ paragraphs: [{ index: 0, text: nonce }] }),
+  "versions.summarize": (nonce) => JSON.stringify({ summary: nonce }),
+  "templates.suggest-fields": (nonce) =>
+    JSON.stringify({
+      suggestions: [
+        {
+          literalText: nonce,
+          fieldPath: "party.name",
+          inputType: null,
+          label: null,
+          hint: null,
+          exampleValue: null,
+          aiPrompt: null,
+        },
+      ],
+    }),
+  "properties.suggest-prompt": (nonce) => nonce,
+  "skills.rewrite-resource": (nonce) => nonce,
+  "skills.generate-draft": (nonce) =>
+    JSON.stringify({ markdown: skillMarkdown(nonce), resources: [] }),
+  "skills.draft-from-chat": (nonce) =>
+    JSON.stringify({ markdown: skillMarkdown(nonce), resources: [] }),
+  "skills.propose-from-comments": (nonce) =>
+    JSON.stringify({ markdown: skillMarkdown(nonce), summary: "Applied." }),
+  "skills.suggest-improvements": (nonce) =>
+    JSON.stringify({ markdown: skillMarkdown(nonce), summary: "Improved." }),
+  "chat.generate-thread-title": (nonce) => nonce,
+  "chat.improve-prompt": (nonce) => nonce,
+  "chat.suggest-thread-title": (nonce) => nonce,
+  "chat.suggested-prompts": (nonce) => nonce,
+  "chat.thread-recap": (nonce) => nonce,
   "email.summarize": (nonce) => nonce,
   "email.draft-reply": (nonce) => nonce,
   "email.ask": (nonce) => nonce,
+  "chat.table-chart": () => JSON.stringify(chartDecisions("bar")),
 };
 
 /**
@@ -677,9 +1249,35 @@ const OWNED_KIND_ANSWER_TURNS: Record<
 > = {
   "documents.describe": 2,
   "time-entries.polish-narrative": 1,
+  "chat.span-edit": 2,
+  "clauses.rewrite": 2,
+  "versions.summarize": 2,
+  "templates.suggest-fields": 2,
+  "properties.suggest-prompt": 1,
+  "skills.rewrite-resource": 1,
+  "skills.generate-draft": 2,
+  "skills.draft-from-chat": 2,
+  "skills.propose-from-comments": 2,
+  "skills.suggest-improvements": 2,
+  "chat.generate-thread-title": 1,
+  "chat.improve-prompt": 1,
+  "chat.suggest-thread-title": 1,
+  "chat.suggested-prompts": 1,
+  "chat.thread-recap": 1,
   "email.summarize": 1,
   "email.draft-reply": 1,
   "email.ask": 1,
+  "chat.table-chart": 2,
+};
+
+/**
+ * What shows a kind's answer came from the computer, when its answer cannot
+ * carry the nonce: a chart plan's choices name no free text.
+ */
+const ANSWER_MARKERS: Partial<
+  Record<(typeof OWNED_COMPLETION_KINDS)[number], (nonce: string) => string>
+> = {
+  "chat.table-chart": () => "bar",
 };
 
 /** The member the proof acts as. */
@@ -765,7 +1363,7 @@ describe("every owned completion kind runs on the member's computer", () => {
         harness: "claude-code",
         policy: { network: "closed", fs: "none" },
       });
-      expect(result.text).toContain(nonce);
+      expect(result.text).toContain(ANSWER_MARKERS[kind]?.(nonce) ?? nonce);
       expect(result.ranOn).toEqual({
         target: "desktop",
         harness: "claude-code",
@@ -875,4 +1473,270 @@ describe("every owned completion kind runs on the member's computer", () => {
       await disconnect(binding.desktopId);
     });
   }
+});
+
+describe("where a stored result ran lives as long as the result", () => {
+  test("a record outlives its window while its chat exists, and is swept once the chat is gone", async () => {
+    const { threadId } = await seedChatThread();
+    await recordAIExecution(asTestRaw<Transaction>(testDb), {
+      organizationId: ids.orgA,
+      subject: { type: "chat_thread", id: threadId, workspaceId: null },
+      record: {
+        target: "cloud",
+        actionKind: "chat.thread-recap",
+        model: "fixture-model",
+        fallbackReason: "desktop_not_connected",
+      },
+    });
+    // Written long before the window, so only the subject keeps it.
+    await testDb
+      .update(aiExecutionRecords)
+      .set({
+        createdAt: new Date(
+          clock.now() - AI_EXECUTION_RECORD_RETENTION_MS - DAY_MS,
+        ),
+      })
+      .where(eq(aiExecutionRecords.subjectId, threadId));
+    const prune = async () =>
+      await pruneAIExecutionRecords(
+        asTestRaw<Parameters<typeof pruneAIExecutionRecords>[0]>(testDb),
+        { now: new Date(clock.now()), limit: 100 },
+      );
+
+    expect(await prune()).toBe(0);
+    expect(await storedRanOn(threadId, "chat.thread-recap")).toEqual({
+      target: "cloud",
+    });
+
+    await testDb.delete(chatThreads).where(eq(chatThreads.id, threadId));
+    const [unlinked] = await testDb
+      .select({ chatThreadId: aiExecutionRecords.chatThreadId })
+      .from(aiExecutionRecords)
+      .where(eq(aiExecutionRecords.subjectId, threadId));
+    expect(unlinked).toEqual({ chatThreadId: null });
+    expect(await prune()).toBe(1);
+    expect(await storedRanOn(threadId, "chat.thread-recap")).toBeNull();
+  });
+
+  test("a record a newer one replaced is swept after its window; the newest, and another kind's, stay", async () => {
+    const { threadId } = await seedChatThread();
+    const record = (actionKind: (typeof OWNED_COMPLETION_KINDS)[number]) =>
+      ({
+        target: "cloud",
+        actionKind,
+        model: "fixture-model",
+        fallbackReason: "desktop_not_connected",
+      }) as const;
+    const write = async (actionKind: (typeof OWNED_COMPLETION_KINDS)[number]) =>
+      await recordAIExecution(asTestRaw<Transaction>(testDb), {
+        organizationId: ids.orgA,
+        subject: { type: "chat_thread", id: threadId, workspaceId: null },
+        record: record(actionKind),
+      });
+    // Written in turn, each before the window: only the subject's newest
+    // record of a kind still describes its stored result.
+    const backdateNewest = async (days: number) => {
+      const [newest] = await testDb
+        .select({ id: aiExecutionRecords.id })
+        .from(aiExecutionRecords)
+        .where(eq(aiExecutionRecords.subjectId, threadId))
+        .orderBy(desc(aiExecutionRecords.createdAt))
+        .limit(1);
+      if (newest === undefined) {
+        throw new Error(`no record of ${threadId} to backdate`);
+      }
+      await testDb
+        .update(aiExecutionRecords)
+        .set({
+          createdAt: new Date(
+            clock.now() - AI_EXECUTION_RECORD_RETENTION_MS - days * DAY_MS,
+          ),
+        })
+        .where(eq(aiExecutionRecords.id, newest.id));
+    };
+    await write("chat.generate-thread-title");
+    await backdateNewest(4);
+    await write("chat.thread-recap");
+    await backdateNewest(3);
+    await write("chat.thread-recap");
+    await backdateNewest(2);
+    const prune = async () =>
+      await pruneAIExecutionRecords(
+        asTestRaw<Parameters<typeof pruneAIExecutionRecords>[0]>(testDb),
+        { now: new Date(clock.now()), limit: 100 },
+      );
+
+    expect(await prune()).toBe(1);
+    expect(await prune()).toBe(0);
+    const kept = await testDb
+      .select({ actionKind: aiExecutionRecords.actionKind })
+      .from(aiExecutionRecords)
+      .where(eq(aiExecutionRecords.subjectId, threadId));
+    expect(kept.map(({ actionKind }) => actionKind).toSorted()).toEqual([
+      "chat.generate-thread-title",
+      "chat.thread-recap",
+    ]);
+  });
+
+  test("a stored recap without its record answers from the cache, not a new run", async () => {
+    await setPolicy("preferred");
+    const { threadId, messages } = await seedChatThread();
+    const lastMessage = messages[1];
+    await testDb
+      .update(chatThreads)
+      .set({
+        recapText: "You agreed to sign the lease on 5 May.",
+        recapMessageId: toSafeId<"chatMessage">(lastMessage.id),
+        recapPromptVersion: RECAP_PROMPT_VERSION,
+      })
+      .where(eq(chatThreads.id, threadId));
+    const runBell = createLocalRunBell();
+    const binding = await connectComputer();
+    const bell = createComputerBell();
+    const computer = serveComputer(
+      binding,
+      { type: "answer", text: "never asked" },
+      runBell,
+      bell,
+    );
+    const { cloud, deps } = proofDeps(runBell, bell);
+    const answered = await driveHandler({
+      actionKind: "chat.thread-recap",
+      handler: createGetThreadRecap(deps),
+      input: { params: { threadId }, query: {} },
+      read: (response) => response["recap"],
+    }).then(
+      async (value) => {
+        await computer.stop();
+        return value;
+      },
+      async (error: unknown) => {
+        await computer.stop();
+        throw error;
+      },
+    );
+
+    expect(answered).toEqual({
+      text: "You agreed to sign the lease on 5 May.",
+      ranOn: UNRECORDED_RAN_ON,
+    });
+    expect(computer.received).toHaveLength(0);
+    expect(cloud.dispatches).toBe(0);
+    await disconnect(binding.desktopId);
+  });
+});
+
+describe("one request that asks the model several times keeps one place", () => {
+  const ask = async (deps: ProofDeps, session: CompletionSession) =>
+    await generateCustomerText(
+      {
+        userId: ids.userA1,
+        dataClass: "customer",
+        admission: admitFixtureModelDispatch({
+          userId: ids.userA1,
+          organizationId: ids.orgA,
+          actionKind: "chat.table-chart",
+          modelTier: MANAGED_MODEL_TIER.standard,
+        }),
+        task: "short-text",
+        serviceTier: "standard",
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        organizationId: ids.orgA,
+        tenantWorkspaceIds: [],
+        caching: { enabled: false, reason: "org-disabled" },
+        finishPolicy: "require-complete",
+        prompt: "Name the chart.",
+      },
+      { ...deps, session },
+    );
+
+  test("calls keep the computer until it stops, then the cloud answers the rest, never a second computer", async () => {
+    await setPolicy("preferred");
+    const runBell = createLocalRunBell();
+    const first = await connectComputer();
+    const bell = createComputerBell();
+    const computer = serveComputer(
+      first,
+      [
+        { type: "answer", text: "Bar chart." },
+        { type: "finish", outcome: "limit_reached" },
+      ],
+      runBell,
+      bell,
+    );
+    const { cloud, deps } = proofDeps(runBell, bell);
+    const session = createCompletionSession();
+    const answers = [];
+    let second: Awaited<ReturnType<typeof connectComputer>> | null = null;
+    for (let call = 0; call < 3; call += 1) {
+      // db-await-in-loop: the calls of one request run in turn
+      answers.push(await ask(deps(memberSafeDb()), session));
+      if (call === 0) {
+        // A second computer comes online mid-request; the request keeps
+        // the one it chose and then the cloud.
+        second = await connectComputer();
+      }
+    }
+    await computer.stop();
+
+    expect(computer.received).toHaveLength(2);
+    expect(answers.map(({ text }) => text)).toEqual([
+      "Bar chart.",
+      "Cloud narrative.",
+      "Cloud narrative.",
+    ]);
+    expect(cloud.dispatches).toBe(2);
+    expect(session.ranOn()).toEqual({
+      target: "mixed",
+      places: [
+        { target: "desktop", harness: "claude-code" },
+        { target: "cloud" },
+      ],
+      calls: { desktop: 1, cloud: 2 },
+    });
+    expect(
+      session
+        .executions()
+        .map((execution) =>
+          execution.target === "cloud" ? execution.fallbackReason : "desktop",
+        ),
+    ).toEqual(["desktop", "harness_limited", "harness_limited"]);
+    expect(second === null ? [] : await runsOn(second.desktopId)).toEqual([]);
+    await disconnect(first.desktopId);
+    if (second !== null) {
+      await disconnect(second.desktopId);
+    }
+  });
+
+  test("every call on the computer answers as the computer; an organization that keeps actions off answers as the cloud", async () => {
+    await setPolicy("preferred");
+    const runBell = createLocalRunBell();
+    const binding = await connectComputer();
+    const bell = createComputerBell();
+    const computer = serveComputer(
+      binding,
+      { type: "answer", text: "Bar chart." },
+      runBell,
+      bell,
+    );
+    const { deps } = proofDeps(runBell, bell);
+    const onComputer = createCompletionSession();
+    await ask(deps(memberSafeDb()), onComputer);
+    await ask(deps(memberSafeDb()), onComputer);
+    await setPolicy("off");
+    const inCloud = createCompletionSession();
+    await ask(deps(memberSafeDb()), inCloud);
+    await ask(deps(memberSafeDb()), inCloud);
+    await computer.stop();
+
+    expect(onComputer.ranOn()).toEqual({
+      target: "desktop",
+      harness: "claude-code",
+    });
+    expect(inCloud.ranOn()).toEqual({ target: "cloud" });
+    expect(computer.received).toHaveLength(2);
+    await setPolicy("preferred");
+    await disconnect(binding.desktopId);
+  });
 });

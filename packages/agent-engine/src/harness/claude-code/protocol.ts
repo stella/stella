@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import type { HarnessImageMediaType } from "../adapter";
+
 /**
  * The part of the Claude Code CLI's stream-json protocol (one JSON object per
  * line on stdin and stdout, `--input-format stream-json --output-format
@@ -122,7 +124,10 @@ const CLAUDE_MESSAGE_TYPE_SET: ReadonlySet<string> = new Set(
 export const isClaudeMessageType = (type: string): type is ClaudeMessageType =>
   CLAUDE_MESSAGE_TYPE_SET.has(type);
 
-/** Every `system` message subtype the pinned CLI writes. */
+/**
+ * Every `system` message subtype the pinned CLI writes, and the later ones
+ * stella reads ahead of a pin bump (`session_writes_lost`).
+ */
 const CLAUDE_SYSTEM_SUBTYPES = [
   "init",
   "api_retry",
@@ -152,6 +157,7 @@ const CLAUDE_SYSTEM_SUBTYPES = [
   "permission_denied",
   "mirror_error",
   "informational",
+  "session_writes_lost",
 ] as const;
 export type ClaudeSystemSubtype = (typeof CLAUDE_SYSTEM_SUBTYPES)[number];
 
@@ -296,6 +302,17 @@ export const CLAUDE_DROPPED_COMMAND_STATES: ReadonlySet<string> = new Set([
   "refused",
 ]);
 
+/**
+ * A call the CLI refused without asking. `auto_mode_unchecked` (from 2.1.337)
+ * says auto mode refused it because its safety check could not judge the
+ * call, not because it judged the call unsafe; its values name why
+ * (`no_check_in_session`, `no_verdict`), and new ones may come.
+ */
+const PermissionDenialSchema = v.object({
+  tool_name: v.string(),
+  auto_mode_unchecked: v.optional(v.string()),
+});
+
 export const ResultMessageSchema = v.object({
   type: v.literal("result"),
   subtype: v.string(),
@@ -323,7 +340,20 @@ export const ResultMessageSchema = v.object({
   user_message_uuids: v.optional(v.array(v.string())),
   /** The same, from a CLI that names only the last one. */
   user_message_uuid: v.optional(v.string()),
+  /** The calls of the turn the CLI refused without asking. */
+  permission_denials: v.optional(v.array(PermissionDenialSchema)),
 });
+
+/**
+ * The result a CLI writes when it refuses to start, before it answers
+ * `initialize`. `startup_failure_reason` types the cause on newer releases;
+ * an older one says it only in `errors`.
+ */
+export const StartupResultSchema = v.object({
+  errors: v.array(v.string()),
+  startup_failure_reason: v.optional(v.string()),
+});
+export type ClaudeStartupResult = v.InferOutput<typeof StartupResultSchema>;
 
 /**
  * Origins of work the CLI started on its own, never a message written to it.
@@ -342,6 +372,48 @@ export const SystemMessageSchema = v.object({
   type: v.literal("system"),
   subtype: v.string(),
 });
+
+/**
+ * The session's start, read only for the plugins that did not load. An
+ * entry names a `--plugin-dir` that did not load at all by its `path`
+ * (resolved against the working directory), and a plugin that loaded
+ * without one of its parts by `plugin` (`<name>@inline` for a
+ * `--plugin-dir`). Every other field, and any later shape of these, is left
+ * as it comes.
+ */
+export const InitMessageSchema = v.looseObject({
+  plugin_errors: v.optional(
+    v.array(
+      v.looseObject({
+        plugin: v.optional(v.string()),
+        path: v.optional(v.string()),
+      }),
+    ),
+  ),
+});
+
+/** The plugin name a `--plugin-dir` plugin is reported under. */
+export const inlinePluginName = (name: string) => `${name}@inline`;
+
+/**
+ * The CLI could not save the session's transcript (a full disk, a quota):
+ * the session on disk lacks what the process last held, so resuming it
+ * would lose the latest turns. Written after the last result (from 2.1.317;
+ * from 2.1.319 only as the process exits).
+ */
+export const SessionWritesLostSchema = v.object({
+  type: v.literal("system"),
+  subtype: v.literal("session_writes_lost"),
+});
+
+/**
+ * A notice the CLI writes for its host. `settings_not_in_effect`: settings it
+ * was given failed validation and were dropped, so they do not apply.
+ */
+export const InformationalMessageSchema = v.object({
+  tag: v.optional(v.string()),
+});
+export const CLAUDE_SETTINGS_NOT_IN_EFFECT = "settings_not_in_effect";
 
 export const ApiRetryMessageSchema = v.object({
   attempt: v.number(),
@@ -439,6 +511,64 @@ export type ClaudeControlRequestSubtype = keyof typeof CLAUDE_CONTROL_REQUESTS;
  * message until the turn ends, so the turn would never take it.
  */
 export const CLAUDE_STEER_PRIORITY = "next";
+
+/** A user content block of the CLI's stream-json input, as the API takes it. */
+export type ClaudeUserContentBlock =
+  | { type: "text"; text: string }
+  | {
+      type: "image";
+      source: {
+        type: "base64";
+        media_type: HarnessImageMediaType;
+        data: string;
+      };
+    }
+  | {
+      type: "document";
+      source: { type: "base64"; media_type: "application/pdf"; data: string };
+    };
+
+/** What a user message written to stdin says, and where it goes. */
+export type ClaudeUserInput = {
+  content: string | readonly ClaudeUserContentBlock[];
+  sessionId: string;
+  /** Echoed back on the message, so the writer knows it when it comes. */
+  uuid: string;
+  /** Omitted: the CLI's own default, `later`. */
+  priority?: typeof CLAUDE_STEER_PRIORITY;
+};
+
+/**
+ * A user message as written to stdin. `client_composed` asks the CLI to take
+ * the text as written: it otherwise reads an `@/path` in it as a file to
+ * inline and a leading `/name` as a command, and a prompt carries text the
+ * member did not type (an earlier tool result, a page, a document). Every
+ * user message goes out in this shape, built by the CLI client alone.
+ */
+export type ClaudeUserFrame = {
+  type: "user";
+  message: { role: "user"; content: ClaudeUserInput["content"] };
+  parent_tool_use_id: null;
+  session_id: string;
+  uuid: string;
+  priority?: typeof CLAUDE_STEER_PRIORITY;
+  client_composed: true;
+};
+
+export const claudeUserFrame = ({
+  content,
+  sessionId,
+  uuid,
+  priority,
+}: ClaudeUserInput): ClaudeUserFrame => ({
+  type: "user",
+  message: { role: "user", content },
+  parent_tool_use_id: null,
+  session_id: sessionId,
+  uuid,
+  ...(priority === undefined ? {} : { priority }),
+  client_composed: true,
+});
 
 /** The control requests Stella sends the CLI. */
 export type ClaudeHostControlRequest =

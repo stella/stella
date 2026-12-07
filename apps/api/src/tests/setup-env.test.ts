@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as v from "valibot";
 
@@ -19,7 +20,7 @@ const credentialNames = Object.keys(envApiServerSchema).filter(
     (name.includes("API_KEY") || name.startsWith("OPENROUTER_WIF_")),
 );
 const placeholder = "stella-test-provider-credential-0";
-const preloadPath = fileURLToPath(new URL("setup-env.ts", import.meta.url));
+const preloadPath = path.join(import.meta.dirname, "setup-env.ts");
 
 const readPreloadedCredentials = (
   env: Record<string, string | undefined>,

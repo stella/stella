@@ -104,8 +104,8 @@ export const decodeProvisionHistoryCursor = (
 export const encodeProvisionHistoryCursor = (cursor: VersionCursor): string =>
   encodePaginationCursor([cursor.validFrom, cursor.id]);
 
-const versionColumns = {
-  ...versionAstColumns,
+const versionColumns = () => ({
+  ...versionAstColumns(),
   country: legislationDocuments.country,
   slug: legislationDocuments.slug,
   sourceUrl: legislationDocuments.sourceUrl,
@@ -118,7 +118,7 @@ const versionColumns = {
   // history withholds the text of a version whose source bars derived AI use,
   // so the permission travels with every item instead of being re-queried.
   allowsDerivedAi: derivedAiLegislationSource,
-};
+});
 
 /**
  * One provision's text across the consolidations of its Work, newest window
@@ -176,7 +176,7 @@ export const readProvisionHistoryHandler = async ({
     }
 
     return await tx
-      .select(versionColumns)
+      .select(versionColumns())
       .from(legislationDocuments)
       .innerJoin(
         legislationSources,

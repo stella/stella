@@ -157,9 +157,6 @@ const sampleMultilingualWork: DecisionWork = {
   subjectId: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
   manifestationIds: QUERY_PLAN_SAMPLE.caseLaw.candidateIds.slice(0, 3),
 };
-/** A generous bound for a heavy ingest week. */
-const SOURCE_ARRIVALS_REFRESH_HEAP_FETCH_BUDGET = 1_000_000;
-
 /** A raw `$1` statement with its one parameter bound, as a Drizzle query. */
 const withFirstParameter = (text: string, value: string): SQLWrapper => {
   const [head, tail, ...rest] = text.split("$1");
@@ -813,20 +810,13 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts[PUBLIC_LAW_SHARED_QUERY.caseLawCoverageArrivals],
   },
   {
-    // The scheduler's recount: a per-source created_at range, never a scan
-    // of the decision table.
+    // The scheduler scans one created_at range, then groups by source.
     id: "case-law.source-arrivals-refresh",
     class: "aggregate",
     role: "root",
     build: () =>
       sourceArrivalsRefreshQuery(new Date(QUERY_PLAN_SAMPLE.systemAudit.now)),
     seed: "case-law",
-    heapFetchMitigation: {
-      type: "heapFetchBudget",
-      rows: SOURCE_ARRIVALS_REFRESH_HEAP_FETCH_BUDGET,
-      reason:
-        "Scheduler-only recount off the request path: one week of each source's published arrivals, read off the partial arrivals index; heap visits only for pages not yet all-visible.",
-    },
     contract: planContracts["case-law.source-arrivals-refresh"],
   },
   {

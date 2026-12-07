@@ -451,6 +451,279 @@ const testFiles = (root: string, workspaceDir: string): readonly string[] =>
     )
     .toSorted();
 
+/**
+ * Calls that write every argument after the first into a file, local helpers
+ * of the same name included. The destination stays a read candidate.
+ */
+const WRITE_CALLS = new Set([
+  "appendFile",
+  "appendFileSync",
+  "writeFile",
+  "writeFileSync",
+]);
+/** Calls that create or name the system temporary directory. */
+const TEMP_DIRECTORY_CALLS = new Set(["mkdtemp", "mkdtempSync", "tmpdir"]);
+/** Calls whose result is a path under their first argument. */
+const PATH_EXTENSION_CALLS = new Set(["join", "resolve"]);
+/** Calls whose result names the same entry as their first argument. */
+const PATH_IDENTITY_CALLS = new Set(["realpath", "realpathSync"]);
+
+const callName = (call: ts.CallExpression): string | undefined => {
+  const { expression } = call;
+  if (ts.isIdentifier(expression)) {
+    return expression.text;
+  }
+  return ts.isPropertyAccessExpression(expression)
+    ? expression.name.text
+    : undefined;
+};
+
+const isMethodOf = (
+  call: ts.CallExpression,
+  receiver: string,
+  method: string,
+): boolean =>
+  ts.isPropertyAccessExpression(call.expression) &&
+  ts.isIdentifier(call.expression.expression) &&
+  call.expression.expression.text === receiver &&
+  call.expression.name.text === method;
+
+const isWriteCall = (call: ts.CallExpression): boolean => {
+  const name = callName(call);
+  return (
+    (name !== undefined && WRITE_CALLS.has(name)) ||
+    isMethodOf(call, "Bun", "write")
+  );
+};
+
+type Bindings = {
+  /** Names a parameter, a destructuring pattern, or a loop binds. */
+  readonly opaque: ReadonlySet<string>;
+  /** Every identifier that uses a name's value. */
+  readonly references: ReadonlyMap<string, readonly ts.Identifier[]>;
+  /** Every expression a declaration or a plain `=` assigns to a name. */
+  readonly values: ReadonlyMap<string, readonly ts.Expression[]>;
+};
+
+const isIdentifierAssignment = (
+  node: ts.Node,
+): node is ts.BinaryExpression & { readonly left: ts.Identifier } =>
+  ts.isBinaryExpression(node) &&
+  ts.isIdentifier(node.left) &&
+  node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+  node.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+
+/**
+ * Bindings are matched by name across the whole file, ignoring scope. That only
+ * ever makes the rule stricter: every use of every same-named binding has to
+ * qualify, and every value assigned to any of them.
+ */
+const readBindings = (sourceFile: ts.SourceFile): Bindings => {
+  const opaque = new Set<string>();
+  const references = new Map<string, ts.Identifier[]>();
+  const values = new Map<string, ts.Expression[]>();
+  const add = <T>(map: Map<string, T[]>, name: string, value: T): void => {
+    const list = map.get(name);
+    if (list === undefined) {
+      map.set(name, [value]);
+    } else {
+      list.push(value);
+    }
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const list = node.parent;
+      if (
+        !ts.isVariableDeclarationList(list) ||
+        ts.isForInStatement(list.parent) ||
+        ts.isForOfStatement(list.parent)
+      ) {
+        opaque.add(node.name.text);
+      } else if (node.initializer !== undefined) {
+        add(values, node.name.text, node.initializer);
+      }
+    } else if (
+      (ts.isParameter(node) || ts.isBindingElement(node)) &&
+      ts.isIdentifier(node.name)
+    ) {
+      opaque.add(node.name.text);
+    } else if (isIdentifierAssignment(node)) {
+      if (node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        add(values, node.left.text, node.right);
+      } else {
+        opaque.add(node.left.text);
+      }
+    } else if (ts.isIdentifier(node)) {
+      const { parent } = node;
+      const isBindingName =
+        (ts.isVariableDeclaration(parent) && parent.name === node) ||
+        (isIdentifierAssignment(parent) && parent.left === node) ||
+        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
+        (ts.isPropertyAssignment(parent) && parent.name === node);
+      if (!isBindingName) {
+        add(references, node.text, node);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return { opaque, references, values };
+};
+
+/**
+ * Whether an expression names a path inside the system temporary directory:
+ * `mkdtempSync(...)`, `tmpdir()`, a `join` or `resolve` under one, or a name
+ * every assignment of which is one. A parameter could hold anything, so it
+ * never qualifies.
+ */
+const isTemporaryPath = (
+  expression: ts.Expression,
+  bindings: Bindings,
+  seen: ReadonlySet<string>,
+): boolean => {
+  let inner = expression;
+  while (
+    ts.isAwaitExpression(inner) ||
+    ts.isParenthesizedExpression(inner) ||
+    ts.isAsExpression(inner) ||
+    ts.isSatisfiesExpression(inner) ||
+    ts.isNonNullExpression(inner)
+  ) {
+    inner = inner.expression;
+  }
+  if (ts.isCallExpression(inner)) {
+    const name = callName(inner);
+    if (name !== undefined && TEMP_DIRECTORY_CALLS.has(name)) {
+      return true;
+    }
+    const [first] = inner.arguments;
+    return (
+      name !== undefined &&
+      first !== undefined &&
+      (PATH_EXTENSION_CALLS.has(name) || PATH_IDENTITY_CALLS.has(name)) &&
+      isTemporaryPath(first, bindings, seen)
+    );
+  }
+  if (!ts.isIdentifier(inner)) {
+    return false;
+  }
+  const name = inner.text;
+  if (seen.has(name) || bindings.opaque.has(name)) {
+    return false;
+  }
+  const assigned = bindings.values.get(name) ?? [];
+  const next = new Set(seen).add(name);
+  return (
+    assigned.length > 0 &&
+    assigned.every((value) => isTemporaryPath(value, bindings, next))
+  );
+};
+
+/**
+ * Nodes that carry a value into their parent unchanged in kind: a literal in
+ * an array, an object, a concatenation or a branch is still that value.
+ */
+const passesValueThrough = (parent: ts.Node, child: ts.Node): boolean =>
+  ts.isArrayLiteralExpression(parent) ||
+  ts.isObjectLiteralExpression(parent) ||
+  ts.isPropertyAssignment(parent) ||
+  ts.isShorthandPropertyAssignment(parent) ||
+  ts.isSpreadElement(parent) ||
+  ts.isSpreadAssignment(parent) ||
+  ts.isParenthesizedExpression(parent) ||
+  ts.isAsExpression(parent) ||
+  ts.isSatisfiesExpression(parent) ||
+  (ts.isBinaryExpression(parent) &&
+    parent.operatorToken.kind === ts.SyntaxKind.PlusToken) ||
+  (ts.isConditionalExpression(parent) && parent.condition !== child);
+
+/**
+ * Whether a value only ever lands in a fixture the test builds: the data of a
+ * write call (`writeFileSync(file, JSON.stringify({ workspaces: ["apps/*"] }))`)
+ * or a segment of a path under the temporary directory
+ * (`path.join(mkdtempSync(...), "apps/web")`). A value bound to a name
+ * qualifies when every use of the name does. Any other call the value meets
+ * first, a read among them, disqualifies it.
+ */
+const isFixtureValue = (
+  node: ts.Node,
+  bindings: Bindings,
+  seen: ReadonlySet<string>,
+): boolean => {
+  let child = node;
+  while (!ts.isSourceFile(child)) {
+    const { parent } = child;
+    if (ts.isCallExpression(parent)) {
+      const index = ts.isExpression(child)
+        ? parent.arguments.indexOf(child)
+        : -1;
+      if (index === -1) {
+        return false;
+      }
+      if (isWriteCall(parent)) {
+        return index >= 1;
+      }
+      const name = callName(parent);
+      if (name !== undefined && PATH_EXTENSION_CALLS.has(name)) {
+        const [base] = parent.arguments;
+        return (
+          index >= 1 &&
+          base !== undefined &&
+          isTemporaryPath(base, bindings, new Set())
+        );
+      }
+      if (!isMethodOf(parent, "JSON", "stringify") || index !== 0) {
+        return false;
+      }
+    } else if (ts.isVariableDeclaration(parent)) {
+      if (parent.initializer !== child || !ts.isIdentifier(parent.name)) {
+        return false;
+      }
+      const name = parent.name.text;
+      if (seen.has(name)) {
+        return false;
+      }
+      const uses = bindings.references.get(name) ?? [];
+      const next = new Set(seen).add(name);
+      return (
+        uses.length > 0 &&
+        uses.every((use) => isFixtureValue(use, bindings, next))
+      );
+    } else if (!passesValueThrough(parent, child)) {
+      return false;
+    }
+    child = parent;
+  }
+  return false;
+};
+
+const literalKey = (line: number, value: string): string => `${line}:${value}`;
+
+/**
+ * The literals of a test file that only ever build a fixture, keyed by line and
+ * value as `readStringLiterals` reports them. A key shared with a literal used
+ * any other way stays a read.
+ */
+const fixtureDataLiterals = (
+  sourceFile: ts.SourceFile,
+): ReadonlySet<string> => {
+  const bindings = readBindings(sourceFile);
+  const fixture = new Set<string>();
+  const other = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      const { line } = sourceFile.getLineAndCharacterOfPosition(
+        node.getStart(sourceFile),
+      );
+      const key = literalKey(line + 1, node.text);
+      (isFixtureValue(node, bindings, new Set()) ? fixture : other).add(key);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return new Set([...fixture].filter((key) => !other.has(key)));
+};
+
 type OutsideRead = {
   readonly line: number;
   readonly target: string;
@@ -468,21 +741,15 @@ type LocalModuleRead = {
 const localModuleReads = ({
   packageDir,
   root,
-  source,
+  sourceFile,
   testFile,
 }: {
   readonly packageDir: string;
   readonly root: string;
-  readonly source: string;
+  readonly sourceFile: ts.SourceFile;
   readonly testFile: string;
 }): readonly LocalModuleRead[] => {
   const absoluteTestFile = path.join(root, testFile);
-  const sourceFile = ts.createSourceFile(
-    absoluteTestFile,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-  );
   const specifiers: ts.StringLiteralLike[] = [];
   const visit = (node: ts.Node): void => {
     if (
@@ -569,6 +836,78 @@ const localModuleReads = ({
   return reads;
 };
 
+const TEST_SCRIPT = "test";
+/** A command that runs another script of the same package. */
+const SAME_PACKAGE_SCRIPT = /\b(?:bun|npm|pnpm|yarn)\s+run\s+([\w:.-]+)/gu;
+/** Shell punctuation and `--flag=value` separators around a path argument. */
+const COMMAND_TOKEN_SEPARATOR = /[\s;&|()=]+/u;
+
+/**
+ * Files the package's `test` script runs before or around the tests
+ * (`bun ../../scripts/prepare-mcp-apps.ts && bun test`), following the
+ * package's own scripts it calls. They are part of the test task as much as a
+ * file a test reads.
+ */
+const testScriptReads = ({
+  packageDir,
+  root,
+}: {
+  readonly packageDir: string;
+  readonly root: string;
+}): readonly OutsideRead[] => {
+  const manifestFile = `${packageDir}/package.json`;
+  const manifestSource = readFileSync(path.join(root, manifestFile), "utf-8");
+  const manifest: unknown = JSON.parse(manifestSource);
+  const scripts = isRecord(manifest) ? manifest["scripts"] : undefined;
+  if (!isRecord(scripts)) {
+    return [];
+  }
+  const reads: OutsideRead[] = [];
+  const visited = new Set<string>();
+  const pending = [TEST_SCRIPT];
+  while (pending.length > 0) {
+    const name = pending.pop();
+    const command = name === undefined ? undefined : scripts[name];
+    if (
+      name === undefined ||
+      visited.has(name) ||
+      typeof command !== "string"
+    ) {
+      continue;
+    }
+    visited.add(name);
+    for (const [, script] of command.matchAll(SAME_PACKAGE_SCRIPT)) {
+      if (script !== undefined) {
+        pending.push(script);
+      }
+    }
+    const line = manifestSource
+      .slice(0, Math.max(0, manifestSource.indexOf(`"${name}":`)))
+      .split("\n").length;
+    for (const token of command.split(COMMAND_TOKEN_SEPARATOR)) {
+      const value = token.replaceAll(/["']/gu, "");
+      if (!isRelativeSpecifier(value)) {
+        continue;
+      }
+      const classification = classifyTarget({
+        candidate: { fromGlob: false, path: value },
+        packageDir,
+        root,
+        testDir: packageDir,
+      });
+      if (classification.type === "repository") {
+        reads.push({
+          line,
+          target: classification.target,
+          testFile: manifestFile,
+          value,
+        });
+      }
+    }
+  }
+  return reads;
+};
+
 /** Every repository path the package's tests reach outside their own package. */
 const outsideReads = ({
   packageDir,
@@ -577,14 +916,24 @@ const outsideReads = ({
   readonly packageDir: string;
   readonly root: string;
 }): readonly OutsideRead[] => {
-  const reads: OutsideRead[] = [];
+  const reads: OutsideRead[] = [
+    ...testScriptReads({ packageDir, root }).filter(
+      ({ target }) => !TURBO_GLOBAL_INPUTS.has(target),
+    ),
+  ];
   for (const relative of testFiles(root, packageDir)) {
     const testFile = `${packageDir}/${relative}`;
     const source = readFileSync(path.join(root, testFile), "utf-8");
+    const sourceFile = ts.createSourceFile(
+      path.join(root, testFile),
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+    );
     for (const read of localModuleReads({
       packageDir,
       root,
-      source,
+      sourceFile,
       testFile,
     })) {
       const { target } = read;
@@ -597,8 +946,12 @@ const outsideReads = ({
       }
       reads.push({ ...read, testFile });
     }
+    const fixtureData = fixtureDataLiterals(sourceFile);
     for (const { callee, line, value } of readStringLiterals(source)) {
       if (callee !== undefined && NON_READ_CALLS.has(callee)) {
+        continue;
+      }
+      if (fixtureData.has(literalKey(line, value))) {
         continue;
       }
       for (const candidate of literalTargets(value)) {

@@ -14,6 +14,7 @@ import { Textarea } from "@stll/ui/textarea";
 
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
 import { DictateButton } from "@/components/dictate-button";
+import { useSharedChatRefusalText } from "@/components/shared-chat-refusal";
 import { ThreadMatter } from "@/components/thread-matter";
 import type { useChatTurn } from "@/components/use-chat-turn";
 import { useDictationField } from "@/components/use-dictation-field";
@@ -511,6 +512,10 @@ const FilesChoice = ({
 /** What the form says of an edit the thread did not take, in the web's words. */
 const EditNoticeText = ({ notice }: { notice: EditNotice }) => {
   const t = useTranslations("chat");
+  const refusalText = useSharedChatRefusalText();
+  if (typeof notice === "object") {
+    return <Text variant="error">{refusalText(notice)}</Text>;
+  }
   const text = {
     refused: t("edit.refused"),
     "history-changed": t("edit.refusedHistoryChanged"),
@@ -519,6 +524,6 @@ const EditNoticeText = ({ notice }: { notice: EditNotice }) => {
     "file-refused": t("sendFileRefused"),
     "file-not-anonymizable": t("sendFileNotAnonymizable"),
     "local-run-not-anonymizable": t("sendLocalRunNotAnonymizable"),
-  } as const satisfies Record<EditNotice, string>;
+  } as const satisfies Record<Exclude<EditNotice, object>, string>;
   return <Text variant="error">{text[notice]}</Text>;
 };

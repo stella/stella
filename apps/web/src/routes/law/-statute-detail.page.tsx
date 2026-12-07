@@ -65,6 +65,7 @@ import {
 } from "@/features/statutes/statute-compare-search";
 import type { StatuteCompareSearch } from "@/features/statutes/statute-compare-search";
 import { prepareStatuteReader } from "@/features/statutes/statute-reader-blocks";
+import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { statuteVersionRouteParams } from "@/routes/law/-statute-detail.logic";
@@ -184,6 +185,7 @@ export const PublicStatuteViewer = ({
 }: PublicStatuteViewerProps) => {
   const t = useTranslations();
   const asOfLabelId = useId();
+  const outlineLabels = useOutlineRailLabels();
   const routeHash = useRouterState({ select: (state) => state.location.hash });
   const {
     readerRef: contentRef,
@@ -369,6 +371,7 @@ export const PublicStatuteViewer = ({
             <OutlineRail
               topOffset={READER_BREADCRUMB_CLEARANCE}
               ariaLabel={t("statutes.outline")}
+              labels={outlineLabels}
               // While the field has a query, the panel points at the selected match
               // rather than at the scroll position, and the ranked list it shows is
               // flat, so there is nothing left to fold.

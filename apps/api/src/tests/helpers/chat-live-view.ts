@@ -6,7 +6,7 @@ import { panic, Result } from "better-result";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
-import type { ClientMessage } from "@/api/handlers/chat/message-page";
+import type { ChatMessagePage } from "@/api/handlers/chat/message-page";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { DeliveredInterrupt } from "@/api/tests/helpers/chat-live-reload-invariants";
 import { loadWebChat } from "@/api/tests/helpers/chat-web-client";
@@ -100,6 +100,19 @@ type LoadReloadProps = {
   userId: SafeId<"user">;
 };
 
+export const readServedChatPage = async ({
+  before,
+  safeDb,
+  threadId,
+  userId,
+}: LoadReloadProps & { before?: SafeId<"chatMessage"> | undefined }) => {
+  const page = await loadChatMessagePage({ safeDb, threadId, userId, before });
+  if (Result.isError(page)) {
+    return panic("The thread's message page failed to load", page.error);
+  }
+  return asTestRaw<ChatMessagePage>(await Response.json(page.value).json());
+};
+
 /**
  * What a freshly loaded page holds: the thread's first page as the messages
  * endpoint serves it (`loadChatMessagePage`, with placeholders and paging),
@@ -107,39 +120,26 @@ type LoadReloadProps = {
  * `deserializeChatMessages` does, and sanitized by the web app's own
  * `sanitizeRunningToolCalls`, with the turn the page may stop.
  */
-export const loadReloadPage = async ({
-  safeDb,
-  threadId,
-  userId,
-}: LoadReloadProps): Promise<ReloadPage> => {
-  const page = await loadChatMessagePage({ safeDb, threadId, userId });
-  if (Result.isError(page)) {
-    return panic("The thread's message page failed to load", page.error);
-  }
-  // The page as the browser receives it: a JSON body.
-  const served = asTestRaw<ClientMessage[]>(
-    await Response.json(page.value.messages).json(),
-  );
+export const reloadFromServedChatPage = async (
+  page: ChatMessagePage,
+): Promise<ReloadPage> => {
   const deserialized = asTestRaw<UIMessage[]>(
-    served.map((message) =>
-      Object.assign(message, {
-        createdAt: new Date(message.createdAt),
-        parts: message.parts.map((part) =>
-          part.type === "tool-result" && part.createdAt !== undefined
-            ? Object.assign(part, { createdAt: new Date(part.createdAt) })
-            : part,
-        ),
-      }),
-    ),
+    page.messages.map((message) => ({
+      ...message,
+      createdAt: new Date(message.createdAt),
+      parts: message.parts.map((part) =>
+        part.type === "tool-result" && part.createdAt !== undefined
+          ? { ...part, createdAt: new Date(part.createdAt) }
+          : part,
+      ),
+    })),
   );
   const web = await loadWebChat();
   return {
-    activeTurnId: page.value.activeTurnId,
+    activeTurnId: page.activeTurnId,
     messages: web.sanitizeRunningToolCalls(deserialized),
   };
 };
 
-/** The message list a freshly loaded page holds (see `loadReloadPage`). */
-export const loadReloadView = async (
-  props: LoadReloadProps,
-): Promise<UIMessage[]> => (await loadReloadPage(props)).messages;
+export const loadReloadPage = async (props: LoadReloadProps) =>
+  await reloadFromServedChatPage(await readServedChatPage(props));

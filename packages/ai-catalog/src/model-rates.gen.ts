@@ -29,16 +29,16 @@ export const MODEL_RATES = {
   // models.dev: google:gemini-4-carbon
   "gemini-4-carbon": {
     kind: "flat",
-    inputPerMTok: 200_000,
-    outputPerMTok: 1_000_000,
-    cachedInputPerMTok: 10_000,
+    inputPerMTok: 400_000,
+    outputPerMTok: 2_000_000,
+    cachedInputPerMTok: 20_000,
   },
   // models.dev: google:gemini-4-argon
   "gemini-4-argon": {
     kind: "flat",
-    inputPerMTok: 200_000,
-    outputPerMTok: 1_000_000,
-    cachedInputPerMTok: 10_000,
+    inputPerMTok: 400_000,
+    outputPerMTok: 2_000_000,
+    cachedInputPerMTok: 20_000,
   },
   // models.dev: google:gemini-3.8-flash
   "gemini-3.8-flash": {
@@ -221,16 +221,16 @@ export const MODEL_RATES = {
     kind: "input-token-tiered",
     inputTokenThreshold: 272_000,
     standard: {
-      inputPerMTok: 400_000,
-      outputPerMTok: 2_000_000,
-      cachedInputPerMTok: 40_000,
-      cachedWriteInputPerMTok: 500_000,
+      inputPerMTok: 500_000,
+      outputPerMTok: 3_000_000,
+      cachedInputPerMTok: 50_000,
+      cachedWriteInputPerMTok: 625_000,
     },
     aboveThreshold: {
-      inputPerMTok: 800_000,
-      outputPerMTok: 3_000_000,
-      cachedInputPerMTok: 80_000,
-      cachedWriteInputPerMTok: 1_000_000,
+      inputPerMTok: 1_000_000,
+      outputPerMTok: 4_500_000,
+      cachedInputPerMTok: 100_000,
+      cachedWriteInputPerMTok: 1_250_000,
     },
   },
   // models.dev: openai:gpt-5.6-terra
@@ -471,7 +471,7 @@ export const MODEL_RATES = {
     inputPerMTok: 80_000,
     outputPerMTok: 320_000,
     cachedInputPerMTok: 20_000,
-    cachedWriteInputPerMTok: 80_000,
+    cachedWriteInputPerMTok: 0,
   },
   // models.dev: amazon-bedrock:us.amazon.nova-lite-v1:0
   "us.amazon.nova-lite-v1:0": {
@@ -479,7 +479,7 @@ export const MODEL_RATES = {
     inputPerMTok: 6000,
     outputPerMTok: 24_000,
     cachedInputPerMTok: 1500,
-    cachedWriteInputPerMTok: 6000,
+    cachedWriteInputPerMTok: 0,
   },
   // models.dev: amazon-bedrock:us.amazon.nova-micro-v1:0
   "us.amazon.nova-micro-v1:0": {
@@ -487,7 +487,7 @@ export const MODEL_RATES = {
     inputPerMTok: 3500,
     outputPerMTok: 14_000,
     cachedInputPerMTok: 875,
-    cachedWriteInputPerMTok: 3500,
+    cachedWriteInputPerMTok: 0,
   },
   // models.dev: amazon-bedrock:openai.gpt-oss-120b-1:0
   "openai.gpt-oss-120b-1:0": {
@@ -538,18 +538,10 @@ export const MODEL_RATES = {
   },
   // models.dev: google:gemini-2.5-pro
   "gemini-2.5-pro": {
-    kind: "input-token-tiered",
-    inputTokenThreshold: 200_000,
-    standard: {
-      inputPerMTok: 125_000,
-      outputPerMTok: 1_000_000,
-      cachedInputPerMTok: 12_500,
-    },
-    aboveThreshold: {
-      inputPerMTok: 250_000,
-      outputPerMTok: 1_500_000,
-      cachedInputPerMTok: 25_000,
-    },
+    kind: "flat",
+    inputPerMTok: 75_000,
+    outputPerMTok: 375_000,
+    cachedInputPerMTok: 7500,
   },
   // models.dev: openai:gpt-4o-mini
   "gpt-4o-mini": {

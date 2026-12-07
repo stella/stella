@@ -263,6 +263,51 @@ export const callerVisibleMessages = ({
 };
 
 /**
+ * A message kept by a rewrite as the caller sees it: whole only for its
+ * author, as {@link callerVisibleMessages} shows a page.
+ */
+export const callerVisibleKeptMessage = ({
+  authorId,
+  callerId,
+  message,
+}: {
+  authorId: string | null;
+  callerId: string;
+  message: ClientMessage;
+}): ClientMessage =>
+  authorId === callerId
+    ? message
+    : (readerVisibleMessages([message]).at(0) ??
+      panic("A reader's view of a message is missing"));
+
+type ChatThreadAuthorshipEntry = Extract<
+  ChatThreadAuthorship,
+  { type: "shared" }
+>["authors"][number];
+
+/**
+ * What everyone who reads a shared thread, a view reader included, sees of
+ * who wrote each message of a page: the message, its author, who last
+ * changed its text and when, and who last rewrote it and when (edited or
+ * regenerated; the people are members of the thread's organization,
+ * named as its authors are). Every field is decided: a new one fails to
+ * compile until it is listed here, as shown or kept back.
+ */
+const READER_SHOWN_AUTHORSHIP = [
+  "messageId",
+  "author",
+  "edit",
+  "rewrite",
+] as const satisfies readonly (keyof ChatThreadAuthorshipEntry)[];
+
+true satisfies Exclude<
+  keyof ChatThreadAuthorshipEntry,
+  (typeof READER_SHOWN_AUTHORSHIP)[number]
+> extends never
+  ? true
+  : never;
+
+/**
  * A page's messages as a reader sees them, each field picked: the message
  * itself, and of its metadata only {@link READER_SHOWN_METADATA}.
  */

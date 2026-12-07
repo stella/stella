@@ -1,115 +1,263 @@
-import { Temporal } from "@stll/time";
 /**
- * Boot-time auth prefetch.
+ * Boot-time session read.
  *
- * Started by `boot-prefetch-entry.ts`, which index.html loads as its own
- * module script BEFORE the main application graph. Its import graph is
- * deliberately tiny (env resolution only), so the two auth requests every
- * protected route blocks on — `GET /get-session` and
- * `GET /organization/get-active-member-role` — leave the browser while the
- * multi-megabyte route graph is still downloading, instead of after the
- * router has booted (measured ~850ms later in prod).
+ * A client-rendered document blocks on `GET /get-session` before it shows
+ * anything, and the auth client sends it only once the entry, the client
+ * runtime and the auth modules have loaded one after another. The root
+ * document therefore carries a nonced inline script,
+ * `boot/session-read-init.js`, at the top of its head, which the parser runs
+ * on reaching it: it sends the auth client's own session request and leaves
+ * it in `globalThis.stellaBootSession`. The auth client's `customFetchImpl`
+ * (see `lib/auth-client.ts`) hands that response to the first session read.
  *
- * The auth client does not fetch these itself when a prefetch is pending:
- * its `customFetchImpl` (see `lib/auth.ts`) calls `takeBootPrefetch` and
- * serves the prefetched Response for the first matching GET. This module is
- * the single sanctioned place for boot-critical prefetches; anything else
- * belongs in route loaders (`ensureRouteQueryData`), where the network
- * baseline's waterfall-depth budget guards it.
+ * The script acts once per document, before the application reads the
+ * session, because it runs during parsing, before any module script, and
+ * only while `stellaBootSession` is unset. React never runs an inline script
+ * it inserts on the client (it creates the element through `innerHTML`), so
+ * a client navigation to a private page sends nothing.
  *
- * Staleness guards, in both directions:
- * - consume-once: each Response is handed out at most once, then the slot
- *   clears, so a post-sign-in `getSession` can never see pre-sign-in data
- *   twice.
- * - TTL: a slot older than `BOOT_PREFETCH_TTL_MS` is ignored. The consumer
- *   normally arrives within a couple of seconds of boot; a much later first
- *   read means the boot path was interrupted (long auth screen, bfcache
- *   restore) and fresh data is worth one round trip.
- * - mutation fence: `discardBootPrefetch` drops every pending slot; the auth
- *   client calls it for any non-GET auth request (sign-in, sign-out, org
- *   switch), so no prefetched response can survive an auth state change.
+ * Staleness guards:
+ * - same request only: the early read is used only by a session read for the
+ *   same URL; any other session read (`disableCookieCache`) discards it.
+ * - consume-once: the first session read takes the slot, used or not.
+ * - session fence: `discardBootPrefetch` drops the slot, and voids a read
+ *   still waiting on it; the auth client calls it for every non-GET auth
+ *   request (sign-in, sign-out, organization switch), and the session change
+ *   listener before it reads the session again. Until the application
+ *   installs that listener, the script itself listens for another tab's
+ *   session change and closes the slot.
+ * - own budget: a read that ran out of its budget before anything took it
+ *   is not used; the caller sends its own request.
+ * - never on public server-rendered documents: their responses are anonymous
+ *   and shareable, and a pending sign-in handoff changes the session first,
+ *   so the script sends nothing then, whether or not `handoff-init.js` has
+ *   run yet.
  */
+import { panic } from "better-result";
 
-import { browserAuthBaseUrl } from "@/lib/api-origins";
-
-const BOOT_PREFETCH_PATHS = [
-  "/get-session",
-  "/organization/get-active-member-role",
-] as const;
-
-type BootPrefetchPath = (typeof BOOT_PREFETCH_PATHS)[number];
-
-type PrefetchSlot = {
-  controller: AbortController;
-  generation: number;
-  startedAt: number;
-  response: Promise<Response | null>;
-};
-
-const BOOT_PREFETCH_TTL_MS = 30_000;
-
-// Matches the auth client's own AUTH_REQUEST_TIMEOUT_MS bound. Without it a
-// stalled prefetch would hang the consumer: `takeBootPrefetch` awaits the
-// slot's promise, bypassing the auth client's fetchWithTimeout fallback, and
-// the TTL is checked before the await so it cannot release the wait.
-const BOOT_PREFETCH_TIMEOUT_MS = 8000;
-
-// One slot per boot path: the key set is closed, so the store cannot grow.
-const slots: Record<BootPrefetchPath, { current: PrefetchSlot | undefined }> = {
-  "/get-session": { current: undefined },
-  "/organization/get-active-member-role": { current: undefined },
-};
-let prefetchGeneration = 0;
+import { getAnalytics } from "@/lib/analytics/provider";
 
 /**
- * Consume the prefetched Response for an auth request, or null when there is
- * nothing usable (no prefetch ran, already consumed, expired, or the request
- * is not one of the two boot paths). `pathname` is matched on its suffix so
- * both the bare API origin and the `/api/auth`-mounted browser path resolve.
+ * Stall budget for every auth request, and for the early session read.
+ *
+ * `require-fetch-timeout` only reaches first-party `fetch()` calls, so the
+ * auth client's own transport is the one hole in that invariant: a wedged
+ * connection (laptop sleep, network switch) leaves its promise pending
+ * forever. `_protected.tsx`'s `beforeLoad` awaits the role query through
+ * that transport, so an unbounded request there parks the route in its
+ * pending component: a full-screen loader with nothing logged.
+ *
+ * Bounding the request rather than racing the promise matters: an abort
+ * *settles* the query (as an error the prefetch swallows), so shell chrome
+ * still mounts against a resolved cache instead of a still-in-flight one.
+ *
+ * Deliberately below `CRITICAL_QUERY_TIMEOUT_MS` (10s) so the transport
+ * settles first and that outer race stays a backstop rather than the
+ * mechanism. Note this budget only bounds a single attempt: the boot
+ * queries in `routes/-queries.ts` opt out of retries so the worst case
+ * stays one budget rather than four plus backoff. A session read served by
+ * the early read waits at most this budget too, never one for each.
+ */
+export const AUTH_REQUEST_TIMEOUT_MS = 8000;
+
+const TIMEOUT_ERROR = "TimeoutError";
+
+const SESSION_READ_PATH = "/get-session";
+// better-auth's default `basePath`; the client is created with an origin only.
+const AUTH_BASE_PATH = "/api/auth";
+
+/** What the inline script leaves for the auth client. */
+type BootSessionOutcome =
+  { type: "response"; response: Response } | { type: "failed"; error: unknown };
+
+/** Unset until the script sends the read or the application closes it. */
+type BootSessionState =
+  | {
+      status: "pending";
+      url: string;
+      controller: AbortController;
+      /** Stops the script listening for another tab's session change. */
+      release: () => void;
+      /** The fetch itself: it rejects, as fetch does, once aborted. */
+      request: Promise<Response>;
+      outcome: Promise<BootSessionOutcome>;
+    }
+  | { status: "closed" };
+
+const CLOSED = { status: "closed" } as const satisfies BootSessionState;
+
+declare global {
+  var stellaBootSession: BootSessionState | undefined;
+}
+
+/** The auth client's session read for an auth base URL. */
+export const sessionReadUrl = (authBaseUrl: string) =>
+  `${authBaseUrl}${AUTH_BASE_PATH}${SESSION_READ_PATH}`;
+
+let generation = 0;
+// The early read a session read is waiting on, so an auth mutation can end
+// the wait at once.
+let awaited: AbortController | undefined;
+
+const requestUrl = (input: string | URL | Request): URL =>
+  new URL(input instanceof Request ? input.url : input, window.location.href);
+
+const fetchTimedOut = () => new DOMException("Fetch timed out", TIMEOUT_ERROR);
+
+const isTimeout = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "name" in error &&
+  error.name === TIMEOUT_ERROR;
+
+/** What a session read does with the early read. */
+type BootPrefetchResult =
+  // The early request settles the read as its own request would: with the
+  // response, or rejected once it ran out of its budget or the caller gave up.
+  | { type: "early"; request: Promise<Response> }
+  // Nothing usable: the request goes out itself.
+  | { type: "send" };
+
+const SEND = { type: "send" } as const satisfies BootPrefetchResult;
+
+/** Arms a timer and returns its cancel; tests inject their own clock. */
+type StartTimer = (onExpire: () => void, ms: number) => () => void;
+
+const startRealTimer: StartTimer = (onExpire, ms) => {
+  const timer = setTimeout(onExpire, ms);
+  return () => clearTimeout(timer);
+};
+
+type EarlyWait =
+  | BootSessionOutcome
+  | { type: "budget-spent" }
+  | { type: "caller-aborted"; reason: unknown };
+
+type TakeBootPrefetchOptions = {
+  /** The caller's own signal: an aborted caller is not held. */
+  signal?: AbortSignal | null | undefined;
+  startTimer?: StartTimer;
+};
+
+/**
+ * What this auth GET does with the early session read. The first session
+ * read takes it (used or not); a matching one waits for it, at most one
+ * auth request budget from now. A network failure or an auth mutation
+ * meanwhile sends the request itself; a spent budget or an aborted caller
+ * fails the read, as its own request would.
  */
 export const takeBootPrefetch = async (
-  pathname: string,
-): Promise<Response | null> => {
-  const path = BOOT_PREFETCH_PATHS.find((candidate) =>
-    pathname.endsWith(candidate),
-  );
-  if (path === undefined) {
-    return null;
+  input: string | URL | Request,
+  { signal, startTimer = startRealTimer }: TakeBootPrefetchOptions = {},
+): Promise<BootPrefetchResult> => {
+  const early = globalThis.stellaBootSession;
+  // Without an open read there is nothing to take (and no URL to resolve
+  // outside a browser); the first auth read closes it, so a script that
+  // runs late sends nothing.
+  if (early?.status !== "pending") {
+    globalThis.stellaBootSession = CLOSED;
+    return SEND;
   }
-  const slot = slots[path].current;
-  if (slot === undefined) {
-    return null;
+  const url = requestUrl(input);
+  if (!url.pathname.endsWith(SESSION_READ_PATH)) {
+    return SEND;
   }
-  slots[path].current = undefined;
-  if (
-    Temporal.Now.instant().epochMilliseconds - slot.startedAt >
-    BOOT_PREFETCH_TTL_MS
-  ) {
-    return null;
+  globalThis.stellaBootSession = CLOSED;
+  early.release();
+  if (url.href !== requestUrl(early.url).href) {
+    early.controller.abort();
+    return SEND;
   }
-  const response = await slot.response;
-  if (
-    slot.generation !== prefetchGeneration ||
-    slot.controller.signal.aborted
-  ) {
-    return null;
+  // Its budget ran out before this caller asked, and the caller has its own.
+  if (early.controller.signal.aborted) {
+    return SEND;
   }
-  return response;
-};
-
-/** Drop every pending prefetch. Called on any auth mutation so a stale
- *  pre-mutation response can never satisfy a post-mutation read. */
-export const discardBootPrefetch = (): void => {
-  prefetchGeneration += 1;
-  for (const path of BOOT_PREFETCH_PATHS) {
-    slots[path].current?.controller.abort();
-    slots[path].current = undefined;
+  const taken = generation;
+  awaited = early.controller;
+  let cancelTimer: (() => void) | undefined;
+  let stopListening: (() => void) | undefined;
+  const waited = await Promise.race<EarlyWait>([
+    early.outcome,
+    new Promise((resolve) => {
+      cancelTimer = startTimer(
+        () => resolve({ type: "budget-spent" }),
+        AUTH_REQUEST_TIMEOUT_MS,
+      );
+    }),
+    new Promise((resolve) => {
+      if (!signal) {
+        return;
+      }
+      const onAbort = () =>
+        resolve({ type: "caller-aborted", reason: signal.reason });
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+      stopListening = () => signal.removeEventListener("abort", onAbort);
+    }),
+  ]);
+  cancelTimer?.();
+  stopListening?.();
+  awaited = undefined;
+  if (taken !== generation) {
+    return SEND;
+  }
+  const settled = {
+    type: "early",
+    request: early.request,
+  } as const satisfies BootPrefetchResult;
+  switch (waited.type) {
+    case "response":
+      return settled;
+    case "budget-spent":
+      early.controller.abort(fetchTimedOut());
+      return settled;
+    case "caller-aborted":
+      early.controller.abort(waited.reason);
+      return settled;
+    case "failed":
+      if (isTimeout(waited.error)) {
+        return settled;
+      }
+      getAnalytics().captureError(waited.error, {
+        fingerprintKey: "bootSessionRead:failure",
+        scope: {
+          type: "request",
+          method: "GET",
+          routeTemplate: `${AUTH_BASE_PATH}${SESSION_READ_PATH}`,
+        },
+      });
+      return SEND;
+    default:
+      waited satisfies never;
+      return panic("Unknown boot session read outcome");
   }
 };
 
 /**
- * The method that decides between consuming a prefetch (GET) and fencing it
- * (mutation). A `Request` input carries its own method, which `init` may
+ * Close the early read. Called whenever the session may have changed since
+ * the document started it (an auth mutation, another tab's sign-in or
+ * sign-out, a page restored from the back/forward cache), so a stale
+ * response can never satisfy a later read; a read waiting on it sends its
+ * own request at once.
+ */
+export const discardBootPrefetch = (): void => {
+  generation += 1;
+  const early = globalThis.stellaBootSession;
+  if (early?.status === "pending") {
+    early.controller.abort();
+    early.release();
+  }
+  awaited?.abort();
+  awaited = undefined;
+  globalThis.stellaBootSession = CLOSED;
+};
+
+/**
+ * The method that decides between consuming the early read (GET) and fencing
+ * it (mutation). A `Request` input carries its own method, which `init` may
  * omit entirely; missing that would let a POST slip past the mutation fence
  * and a later GET consume stale pre-mutation data.
  */
@@ -122,130 +270,3 @@ export const resolveRequestMethod = (
     (input instanceof Request ? input.method : undefined) ??
     "GET"
   ).toUpperCase();
-
-/** Structural fetch subset so the unit test can pass a plain function
- *  without casting to the full (Bun-extended) fetch type. */
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
-type ReportPrefetchError = (
-  error: unknown,
-  path: BootPrefetchPath,
-) => Promise<void>;
-
-const reportPrefetchError: ReportPrefetchError = async (error, path) => {
-  const { getAnalytics } = await import("@/lib/analytics/provider");
-  getAnalytics().captureError(error, {
-    fingerprintKey: "reportPrefetchError:failure",
-    scope: {
-      type: "request",
-      method: "GET",
-      routeTemplate: `/api/auth${path}`,
-    },
-  });
-};
-
-type StartBootPrefetchOptions = {
-  fetchImpl?: FetchLike;
-  now?: () => number;
-  reportError?: ReportPrefetchError;
-};
-
-/** Fired once by `boot-prefetch-entry.ts`. Evaluating this module has no
- *  side effect: the auth client imports it for `takeBootPrefetch`, and every
- *  importer of the auth client (tests, SSR) would otherwise send requests. */
-export const startBootPrefetch = ({
-  fetchImpl = fetch,
-  now = () => Temporal.Now.instant().epochMilliseconds,
-  reportError = reportPrefetchError,
-}: StartBootPrefetchOptions = {}): void => {
-  // A second boot attempt supersedes, cancels, and invalidates every response
-  // from the first one. This also keeps test and bfcache re-entry behavior
-  // equivalent to the single browser-module evaluation.
-  discardBootPrefetch();
-  const generation = prefetchGeneration;
-  const controller = new AbortController();
-  const base = `${browserAuthBaseUrl()}/api/auth`;
-  // A transport failure resolves to null: the consumer falls back to its
-  // own (retrying, timeout-bounded) fetch instead of inheriting an
-  // unbounded prefetch rejection. The capture import is dynamic so the
-  // analytics graph never rides in this deliberately tiny boot chunk; it
-  // only loads on the failure path. Reporting stays best-effort: a telemetry
-  // failure must never prevent the normal bounded auth request fallback.
-  const reportAndDrop = async (
-    error: unknown,
-    path: BootPrefetchPath,
-  ): Promise<null> => {
-    if (controller.signal.aborted) {
-      return null;
-    }
-    try {
-      await reportError(error, path);
-    } catch {
-      // The reporting path itself failed; the auth client must still perform
-      // its normal fallback request instead of inheriting telemetry failure.
-    }
-    return null;
-  };
-  const requestSignal = (): AbortSignal =>
-    AbortSignal.any([
-      controller.signal,
-      AbortSignal.timeout(BOOT_PREFETCH_TIMEOUT_MS),
-    ]);
-  const sessionResponse = fetchImpl(
-    `${base}/get-session?disableCookieCache=true`,
-    {
-      credentials: "include",
-      headers: {
-        accept: "application/json",
-      },
-      signal: requestSignal(),
-    },
-  ).catch(async (error: unknown) => await reportAndDrop(error, "/get-session"));
-  slots["/get-session"].current = {
-    controller,
-    generation,
-    startedAt: now(),
-    response: sessionResponse,
-  };
-  // The member-role request is chained, not parallel: anonymous visitors get
-  // a 401 and org-less sessions a 400, both of which the browser reports as
-  // console errors on every public-page boot. Reading the session response
-  // first costs one round trip of latency only for signed-in users, and both
-  // requests still finish while the route graph is downloading.
-  slots["/organization/get-active-member-role"].current = {
-    startedAt: now(),
-    controller,
-    generation,
-    response: sessionResponse
-      .then(async (response) => {
-        if (
-          controller.signal.aborted ||
-          generation !== prefetchGeneration ||
-          response === null ||
-          !response.ok
-        ) {
-          return null;
-        }
-        const body: unknown = await response.clone().json();
-        const hasActiveOrganization =
-          typeof body === "object" &&
-          body !== null &&
-          "session" in body &&
-          typeof body.session === "object" &&
-          body.session !== null &&
-          "activeOrganizationId" in body.session &&
-          typeof body.session.activeOrganizationId === "string";
-        if (!hasActiveOrganization) {
-          return null;
-        }
-        return await fetchImpl(`${base}/organization/get-active-member-role`, {
-          credentials: "include",
-          headers: { accept: "application/json" },
-          signal: requestSignal(),
-        });
-      })
-      .catch(
-        async (error: unknown) =>
-          await reportAndDrop(error, "/organization/get-active-member-role"),
-      ),
-  };
-};

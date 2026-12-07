@@ -39,6 +39,7 @@
     "./accordion": "./src/components/accordion.tsx",
     "./collapsible": "./src/components/collapsible.tsx",
     "./application-rail": "./src/components/application-rail.tsx",
+    "./auth-sky.logic": "./src/lib/auth-sky.logic.ts",
     "./alert-dialog": "./src/components/alert-dialog.tsx",
     "./workspace-shell": "./src/components/workspace-shell.tsx",
     "./avatar": "./src/components/avatar.tsx",
@@ -356,7 +357,7 @@
     "lucide-react": "catalog:",
     "tailwind-merge": "^3.7.1",
     "temporal-polyfill": "catalog:",
-    "unicode-segmenter": "0.14.4"
+    "unicode-segmenter": "0.17.3"
   },
   "devDependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",

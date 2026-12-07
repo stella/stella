@@ -2,9 +2,11 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { docketReaderEntryArbitrary } from "@stll/api-contract/decision-docket-identity.fixtures";
 import { parseUsReporterReference } from "@stll/api-contract/us-reporter-citation";
 import type { CitationOpinionScope } from "@stll/case-law-ingestion-core/ingestion-types";
 import { CitationScopesRejectedError } from "@stll/case-law-parsers/citation-scopes";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { plainTextOf } from "@stll/legal-ast/document-ast";
 import type {
   Block,
@@ -16,8 +18,10 @@ import type { InlineCitationPinPart } from "@stll/legal-ast/inline";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
 import {
+  decisionIdentifierTypeOfCitation,
   extractCitations,
   extractDecisionCitations,
+  retainedCitationIdentity,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import type {
   DecisionCitationExtraction,
@@ -85,6 +89,135 @@ const extract = (
   }
   return result.value;
 };
+
+test("US extraction reads the same contextual EU and authority identifiers", () => {
+  const block = paragraph(
+    "p1",
+    "Cases C‑411/10 and C‑493/10, EU:C:2011:865. Case AT.99991. ÚOHS ÚOHS-R0901/2026/VZ.",
+  );
+  const reads = extract([block]);
+  const czech = extractDecisionCitations({
+    country: "CZE",
+    language: "en",
+    sections: [{ index: 0, text: block.plainText }],
+  });
+  const targets = new Set(["C‑493/10", "AT.99991", "ÚOHS-R0901/2026/VZ"]);
+  const identities = (citations: ExtractedCitation[]) =>
+    citations
+      .filter(({ citationText }) => targets.has(citationText))
+      .map(
+        ({ citationText, identifierType, identifierValue }) =>
+          `${citationText}|${identifierType}|${identifierValue}`,
+      )
+      .toSorted();
+  expect(identities(reads.citations)).toEqual([
+    "AT.99991|commission-case-number|AT.99991",
+    "C‑493/10|ecli|EU:C:2011:865",
+    "ÚOHS-R0901/2026/VZ|authority-decision-number|ÚOHS-R0901/2026/VZ",
+  ]);
+  if (Result.isError(czech)) {
+    throw czech.error;
+  }
+  expect(identities(reads.citations)).toEqual(
+    identities(czech.value.citations),
+  );
+  expect(reads.occurrences).toEqual([]);
+});
+
+test("retained US anchors recover full reporter and labelled docket identities", () => {
+  const recover = (citationText: string) =>
+    retainedCitationIdentity({
+      contextual: [],
+      citationText,
+      sectionIndex: null,
+      jurisdiction: "USA",
+      storedType: undefined,
+    });
+  expect(recover("347 U. S. 483, 495")).toEqual({
+    identifierType: "reporter-citation",
+    identifierValue: "347 U.S. 483",
+  });
+  expect(recover("No. C05-8426 (CON)")).toEqual({
+    identifierType: "case-number",
+    identifierValue: "No. C05-8426 (CON)",
+  });
+  for (const citationText of ["C-883/99", "C‑883/99"]) {
+    expect(recover(citationText)).toEqual({
+      identifierType: "case-number",
+      identifierValue: citationText,
+    });
+  }
+});
+
+const contextualPin = (
+  citationText: string,
+  sectionIndex: number,
+  pin: number,
+): ExtractedCitation => ({
+  citationText,
+  sectionIndex,
+  identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
+  identifierValue: `ECLI:EU:C:2099:${pin}`,
+  citedDecisionTypeHint: null,
+  citedCourtHint: null,
+  citedCourtCountry: null,
+  citedSheetNumber: null,
+  citedDecisionDate: null,
+});
+
+test("retained citation fallback covers typed main docket fixtures", () => {
+  assertProperty(
+    "retained citation fallback covers typed main docket fixtures",
+    fc.property(
+      docketReaderEntryArbitrary,
+      fc.constantFrom(
+        "ECLI:EU:C:2099:917",
+        "[2099] UKSC 57",
+        "12/2010 Sb. NSS",
+      ),
+      fc.integer({ min: 0, max: 30 }),
+      fc.integer({ min: 2, max: 5 }),
+      ({ jurisdiction, filed, entry }, nonDocket, sectionIndex, matchCount) => {
+        for (const text of [filed, entry, nonDocket]) {
+          const ascii = text.replaceAll(/[‑–]/gu, "-");
+          const nonbreaking = ascii.replaceAll("-", "‑");
+          for (const [citationText, otherSpelling] of [
+            [ascii, nonbreaking],
+            [nonbreaking, ascii],
+          ] as const) {
+            const distractors = [
+              contextualPin(citationText, sectionIndex + 1, 1),
+            ];
+            if (otherSpelling !== citationText) {
+              distractors.push(contextualPin(otherSpelling, sectionIndex, 2));
+            }
+            const read = (contextual: readonly ExtractedCitation[]) =>
+              retainedCitationIdentity({
+                contextual,
+                citationText,
+                sectionIndex,
+                jurisdiction,
+                storedType: undefined,
+              });
+            const expected = {
+              identifierType: decisionIdentifierTypeOfCitation(citationText),
+              identifierValue: citationText,
+            };
+            const exact = contextualPin(citationText, sectionIndex, 3);
+            const many = Array.from({ length: matchCount }, (_, index) =>
+              contextualPin(citationText, sectionIndex, index + 3),
+            );
+
+            expect(read(distractors)).toEqual(expected);
+            expect(read([...distractors, exact])).toEqual(exact);
+            expect(read([...distractors, ...many])).toEqual(expected);
+          }
+        }
+      },
+    ),
+    { numRuns: 300, seed: propertySeed() },
+  );
+});
 
 const textOf = (blocks: readonly Block[], occurrence: UsCitationOccurrence) => {
   const block = blocks.find(({ id }) => id === occurrence.blockId);

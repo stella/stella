@@ -24,6 +24,7 @@ import {
 } from "@/api/mcp/tools";
 import { hasMcpToolAuthority } from "@/api/mcp/write-tool-authority";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
@@ -277,7 +278,10 @@ describe("skill gateway mode boundary", () => {
       args: {},
       context: contextWith(undefined),
       mode: "default",
-      toolName: "skill__alpha",
+      toolName: uncheckedMcpToolName(
+        "skill__alpha",
+        "a skill tool only the gateway dispatches",
+      ),
     });
     expect(result.isError).toBe(true);
     const text = result.content.at(0);

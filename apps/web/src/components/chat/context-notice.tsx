@@ -68,6 +68,7 @@ export const LocalRunFilesNotSharedNotice = ({
 /** What each capability the run went without reads as. */
 const CAPABILITY_UNAVAILABLE_KEYS = {
   browser: "chat.localRun.notices.browserUnavailable",
+  skills: "chat.localRun.notices.skillsUnavailable",
 } as const satisfies Record<ChatLocalRunNoticeCapability, TranslationKey>;
 
 /** One notice in the member's words; `null` for one with nothing to say. */

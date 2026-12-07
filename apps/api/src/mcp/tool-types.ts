@@ -739,9 +739,13 @@ export type McpToolSet<
   TDefinitions extends readonly McpToolDefinition[],
   TOutputs extends McpToolOutputContractMap<TDefinitions> =
     McpToolOutputContractMap<TDefinitions>,
+  // Each handler keeps its own result type, so a direct call through the set
+  // reads the same result the handler declares.
+  THandlers extends McpToolHandlerMap<TDefinitions> =
+    McpToolHandlerMap<TDefinitions>,
 > = {
   readonly definitions: TDefinitions;
-  readonly handlers: McpToolHandlerMap<TDefinitions>;
+  readonly handlers: THandlers;
   readonly outputs: TOutputs;
 };
 
@@ -762,7 +766,11 @@ export const defineMcpToolSet = <
     OutputContractAssertion<THandlers, TOutputs>,
   outputs: TOutputs &
     Record<Exclude<keyof TOutputs, TDefinitions[number]["name"]>, never>,
-): McpToolSet<TDefinitions, TOutputs> => ({ definitions, handlers, outputs });
+): McpToolSet<TDefinitions, TOutputs, THandlers> => ({
+  definitions,
+  handlers,
+  outputs,
+});
 
 /**
  * Foundation for expressing one anonymizable text field as code instead of a

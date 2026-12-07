@@ -22,6 +22,11 @@ type SplitButtonSharedProps = {
   menu: ReactNode;
   primaryDisabledReason?: string | undefined;
   menuDisabled?: boolean;
+  /**
+   * Why the menu cannot open now. Supplied, the chevron stays focusable and
+   * says why on its tooltip, as a disabled primary does.
+   */
+  menuDisabledReason?: string | undefined;
   size?: SplitButtonSize;
   className?: string;
 };
@@ -67,7 +72,7 @@ export const SplitButton = (props: SplitButtonProps) => {
     children,
     menu,
     primaryDisabledReason,
-    menuDisabled,
+    menuDisabledReason,
     size = "md",
     className,
   } = props;
@@ -78,9 +83,14 @@ export const SplitButton = (props: SplitButtonProps) => {
         disabledReason: primaryDisabledReason,
       }
     : {};
+  const menuDisabled =
+    props.menuDisabled === true || menuDisabledReason !== undefined;
   const triggerButton = (
     <Button
       className={SPLIT_BUTTON_TRIGGER_CLASS[size]}
+      {...(Object.hasOwn(props, "menuDisabledReason")
+        ? { disabled: menuDisabled, disabledReason: menuDisabledReason }
+        : {})}
       size="sm"
       tooltip={menuLabel}
       variant="ghost"

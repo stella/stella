@@ -33,6 +33,7 @@ import {
   INGESTION_STOP_KIND,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -40,6 +41,7 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
+  caseLawFailureEvidenceRetryRecords,
   caseLawIngestionFailureEvidence,
   caseLawIngestionFailures,
   caseLawSources,
@@ -314,9 +316,10 @@ test("an unbacked reservation holds a park without treating its input as withdra
 test("a known identity's takedown removes parked bytes and prevents their reintroduction", async () => {
   const sourceId = await recordSource();
   const decisionId = createSafeId<"caseLawDecision">();
+  const sourceDocumentId = "opinion-110";
   const input = plainTextIngestionResult({
     caseNumber: "No. 24-110",
-    sourceDocumentId: "opinion-110",
+    sourceDocumentId,
     country: "USA",
     language: "en",
     court: "Supreme Court of the United States",
@@ -375,9 +378,27 @@ test("a known identity's takedown removes parked bytes and prevents their reintr
   });
   expect(await evidence()).toEqual([]);
   expect(Result.isOk(await park())).toBe(true);
-  const marker = (await evidence()).at(0)?.payload;
-  expect(marker).toContain('"type":"withdrawn"');
-  expect(marker).not.toContain("publisher bytes to remove");
+  expect(await evidence()).toEqual([]);
+  const retryRecords = caseLawFailureEvidenceRetryRecords;
+  expect(
+    await scopedDb(
+      async (tx) =>
+        await tx
+          .select({
+            recordKey: retryRecords.recordKey,
+            payloadHash: retryRecords.payloadHash,
+            holdReason: retryRecords.holdReason,
+          })
+          .from(retryRecords)
+          .where(eq(retryRecords.sourceId, sourceId)),
+    ),
+  ).toEqual([
+    {
+      recordKey: sha256Hex(sourceDocumentId),
+      payloadHash: null,
+      holdReason: "withdrawn",
+    },
+  ]);
 });
 
 test("an unrecognized attaching court parks the source post and exact replay input without a host", async () => {

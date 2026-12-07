@@ -8,6 +8,12 @@ export type KeyCommand = {
   /** A key, or "escape", "up" or "down". */
   readonly input: string;
   readonly modifiers: readonly ("command" | "control" | "option" | "shift")[];
+  /**
+   * Held down, the key runs the command again and again, as an arrow moving
+   * through a list does. Left out, a held key runs it once, as anything that
+   * opens, closes or toggles must.
+   */
+  readonly repeats?: true;
   readonly title: string;
 };
 

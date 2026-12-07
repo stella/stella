@@ -16,7 +16,12 @@
   allow(dead_code, reason = "only builds with the speech engine clean up text")
 )]
 
-use std::{collections::BTreeMap, future::Future, sync::OnceLock, time::Duration};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  future::Future,
+  sync::OnceLock,
+  time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -72,12 +77,27 @@ struct Contract {
   /// Phrases by the mark, break or bold they become; every kind counts.
   formatting_commands: BTreeMap<String, Vec<String>>,
   correction_markers: Vec<String>,
+  /// The negations each cleanup language writes; every language counts.
+  negations: BTreeMap<String, Negations>,
+  /// Characters that join a number to the next three digits of a thousands
+  /// group ("2 000").
+  digit_group_separators: String,
+}
+
+/// A language's negation words, and the prefixes that negate the word they
+/// open ("ne" in "nesouhlasí"), lowercased letters only.
+#[derive(Deserialize)]
+struct Negations {
+  words: Vec<String>,
+  prefixes: Vec<String>,
 }
 
 /// The contract's phrases as the words a transcript is matched on.
 struct Phrases {
   formatting_commands: Vec<Vec<String>>,
   correction_markers: Vec<Vec<String>>,
+  negation_words: BTreeSet<String>,
+  negation_prefixes: BTreeSet<String>,
 }
 
 const CONTRACT: &str =
@@ -108,6 +128,16 @@ fn phrases() -> &'static Phrases {
         .iter()
         .map(String::as_str)
         .map(phrase_words)
+        .collect(),
+      negation_words: contract
+        .negations
+        .values()
+        .flat_map(|negations| negations.words.iter().cloned())
+        .collect(),
+      negation_prefixes: contract
+        .negations
+        .values()
+        .flat_map(|negations| negations.prefixes.iter().cloned())
         .collect(),
     }
   })
@@ -468,16 +498,60 @@ fn phrase_words(phrase: &str) -> Vec<String> {
     .collect()
 }
 
-/// The transcript's words, lowercased and reduced to letters and digits,
-/// with a sentence end (`None`) after each word that a sentence end mark
-/// follows ("weeks." ends a sentence, "3.5" does not).
-fn transcript_tokens(transcript: &str) -> Vec<Option<String>> {
+/// What a negation prefix must leave of a word to read as its opposite.
+const MIN_NEGATED_STEM_LENGTH: usize = 2;
+
+/// A run of the transcript between whitespace, by its byte offsets, and
+/// whether punctuation opens or closes it ("42," closes with a comma).
+struct Chunk {
+  start: usize,
+  end: usize,
+  opens: bool,
+  closes: bool,
+}
+
+/// A word of the transcript, lowercased and reduced to letters and digits,
+/// with the chunk it came from.
+struct Token {
+  word: String,
+  chunk: usize,
+}
+
+/// The runs of `text` between whitespace, with their byte offsets.
+fn chunks_of(text: &str) -> Vec<(usize, &str)> {
+  let mut chunks = Vec::new();
+  let mut start = None;
+  for (at, character) in text.char_indices().chain([(text.len(), ' ')]) {
+    if character.is_whitespace() {
+      if let Some(from) = start.take() {
+        chunks.push((from, &text[from..at]));
+      }
+    } else if start.is_none() {
+      start = Some(at);
+    }
+  }
+  chunks
+}
+
+/// The transcript's chunks and words, with a sentence end (`None`) after
+/// each word that a sentence end mark follows ("weeks." ends a sentence,
+/// "3.5" does not).
+fn transcript_tokens(transcript: &str) -> (Vec<Chunk>, Vec<Option<Token>>) {
   let marks = &contract().sentence_end_marks;
+  let mut chunks = Vec::new();
   let mut tokens = Vec::new();
-  for chunk in transcript.to_lowercase().split_whitespace() {
-    let word = word_content(chunk);
+  for (start, raw) in chunks_of(transcript) {
+    let text = raw.to_lowercase();
+    let chunk = chunks.len();
+    chunks.push(Chunk {
+      start,
+      end: start + raw.len(),
+      opens: !text.chars().next().is_some_and(char::is_alphanumeric),
+      closes: !text.chars().next_back().is_some_and(char::is_alphanumeric),
+    });
+    let word = word_content(&text);
     let mut ends = false;
-    for character in chunk.chars() {
+    for character in text.chars() {
       if character.is_alphanumeric() {
         ends = false;
       } else if marks.contains(character) {
@@ -485,24 +559,27 @@ fn transcript_tokens(transcript: &str) -> Vec<Option<String>> {
       }
     }
     if !word.is_empty() {
-      tokens.push(Some(word));
+      tokens.push(Some(Token { word, chunk }));
     }
     if ends {
       tokens.push(None);
     }
   }
-  tokens
+  (chunks, tokens)
 }
 
 /// The longest of `phrases` that the tokens from `start` spell, if any.
 fn longest_match<'a>(
   phrases: &'a [Vec<String>],
-  tokens: &[Option<String>],
+  tokens: &[Option<Token>],
   start: usize,
 ) -> &'a [String] {
   phrases.iter().fold(&[][..], |longest, words| {
     let spelled = words.iter().enumerate().all(|(offset, word)| {
-      tokens.get(start + offset).and_then(Option::as_deref) == Some(word.as_str())
+      tokens
+        .get(start + offset)
+        .and_then(Option::as_ref)
+        .is_some_and(|token| token.word == *word)
     });
     if words.len() > longest.len() && spelled {
       words.as_slice()
@@ -512,92 +589,316 @@ fn longest_match<'a>(
   })
 }
 
-/// Dictated content or a correction marker, by its letters and digits;
-/// `Stop` for a formatting command or a sentence end.
-#[derive(Clone, Copy)]
-enum Spoken {
-  Content(usize),
-  Marker(usize),
-  Stop,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+  Content,
+  Marker,
 }
 
-/// What the transcript dictated outside complete formatting commands, and
-/// how much of it a correct answer may drop: a correction marker with
-/// dictated words on both sides within its sentence drops itself and at most
-/// as much of the words before it as the correction after it holds. A
-/// formatting command, another marker or a sentence end closes the words a
-/// marker reaches. `cleanup-model.ts` measures the same way.
-fn dictated_content(transcript: &str) -> (usize, usize) {
+/// Dictated content or a correction marker, by its words and the chunks
+/// they came from.
+struct Said {
+  kind: Kind,
+  words: Vec<String>,
+  chunks: Vec<usize>,
+}
+
+impl Said {
+  fn length(&self) -> usize {
+    self.words.iter().map(|word| word.chars().count()).sum()
+  }
+}
+
+/// The transcript as cleanup measures it: its chunks and words, what it
+/// said (`None` for a formatting command or a sentence end), its letters
+/// and digits outside complete formatting commands, how many of them a
+/// correct answer may drop, and the chunks an explicit correction consumes.
+struct Dictation {
+  chunks: Vec<Chunk>,
+  tokens: Vec<Option<Token>>,
+  spoken: Vec<Option<Said>>,
+  dictated: usize,
+  discardable: usize,
+  consumed: BTreeSet<usize>,
+}
+
+/// A correction marker with dictated words on both sides within its
+/// sentence drops itself and at most as much of the words before it as the
+/// correction after it holds. A formatting command, another marker or a
+/// sentence end closes the words a marker reaches. The marker consumes
+/// itself and the words before it back to the previous punctuation, unless
+/// it is a negation word that neither punctuation sets off nor numbers
+/// surround ("no later than"), which is dictated, not a correction. `cleanup-model.ts` measures the
+/// same way.
+fn dictated_content(transcript: &str) -> Dictation {
   let phrases = phrases();
-  let tokens = transcript_tokens(transcript);
-  let mut spoken = Vec::new();
+  let (chunks, tokens) = transcript_tokens(transcript);
+  let mut spoken: Vec<Option<Said>> = Vec::new();
   let mut index = 0;
   while index < tokens.len() {
     let command = longest_match(&phrases.formatting_commands, &tokens, index);
     let marker = longest_match(&phrases.correction_markers, &tokens, index);
     match &tokens[index] {
       None => {
-        spoken.push(Spoken::Stop);
+        spoken.push(None);
         index += 1;
       }
       Some(_) if !command.is_empty() && command.len() >= marker.len() => {
-        spoken.push(Spoken::Stop);
+        spoken.push(None);
         index += command.len();
       }
-      Some(_) if !marker.is_empty() => {
-        spoken.push(Spoken::Marker(
-          marker.iter().map(|word| word.chars().count()).sum(),
-        ));
-        index += marker.len();
-      }
-      Some(word) => {
-        spoken.push(Spoken::Content(word.chars().count()));
-        index += 1;
+      Some(token) => {
+        let (kind, words) = if marker.is_empty() {
+          (Kind::Content, vec![token.word.clone()])
+        } else {
+          (Kind::Marker, marker.to_vec())
+        };
+        let chunks = tokens[index..index + words.len()]
+          .iter()
+          .flatten()
+          .map(|spelled| spelled.chunk)
+          .collect();
+        index += words.len();
+        spoken.push(Some(Said {
+          kind,
+          words,
+          chunks,
+        }));
       }
     }
   }
-  let content = |item: &Spoken| match item {
-    Spoken::Content(length) => Some(*length),
-    Spoken::Marker(_) | Spoken::Stop => None,
+  let content = |item: &Option<Said>| match item {
+    Some(said) if said.kind == Kind::Content => Some(said.length()),
+    Some(_) | None => None,
+  };
+  let opens = |said: &Said| {
+    said
+      .chunks
+      .first()
+      .is_some_and(|&chunk| chunks[chunk].opens)
+  };
+  let closes = |said: &Said| {
+    said
+      .chunks
+      .last()
+      .is_some_and(|&chunk| chunks[chunk].closes)
+  };
+  let is_number = |said: &Said| {
+    said.kind == Kind::Content
+      && said.words.iter().all(|word| {
+        word
+          .chars()
+          .all(|character| digit_value(Some(character)).is_some())
+      })
   };
   let mut dictated = 0;
   let mut discardable = 0;
+  let mut consumed = BTreeSet::new();
   for (at, item) in spoken.iter().enumerate() {
-    match *item {
-      Spoken::Content(length) => dictated += length,
-      Spoken::Marker(length) => {
-        dictated += length;
-        let before: usize = spoken[..at].iter().rev().map_while(content).sum();
-        let after: usize = spoken[at + 1..].iter().map_while(content).sum();
-        if before > 0 && after > 0 {
-          discardable += length + before.min(after);
-        }
+    let Some(said) = item else { continue };
+    dictated += said.length();
+    if said.kind == Kind::Content {
+      continue;
+    }
+    let before: usize = spoken[..at].iter().rev().map_while(content).sum();
+    let after: usize = spoken[at + 1..].iter().map_while(content).sum();
+    if before == 0 || after == 0 {
+      continue;
+    }
+    discardable += said.length() + before.min(after);
+    let previous = spoken[at - 1].as_ref();
+    // "42, ne, 24" and "42 ne 24" correct a number; "no later than" is
+    // dictated.
+    let explicit = opens(said)
+      || closes(said)
+      || previous.is_some_and(closes)
+      || (previous.is_some_and(is_number)
+        && spoken[at + 1].as_ref().is_some_and(is_number));
+    if !explicit
+      && said
+        .words
+        .iter()
+        .any(|word| phrases.negation_words.contains(word))
+    {
+      continue;
+    }
+    consumed.extend(said.chunks.iter().copied());
+    let mut back = at;
+    while let Some(Some(reached)) =
+      back.checked_sub(1).and_then(|from| spoken.get(from))
+    {
+      if reached.kind != Kind::Content {
+        break;
       }
-      Spoken::Stop => {}
+      let next = spoken[back].as_ref();
+      if back < at && (closes(reached) || next.is_some_and(opens)) {
+        break;
+      }
+      consumed.extend(reached.chunks.iter().copied());
+      back -= 1;
     }
   }
-  (dictated, discardable)
+  Dictation {
+    chunks,
+    tokens,
+    spoken,
+    dictated,
+    discardable,
+    consumed,
+  }
+}
+
+/// The numeric value of a decimal digit (ASCII or Arabic-Indic), or `None`
+/// for any other character.
+fn digit_value(character: Option<char>) -> Option<u32> {
+  let code = u32::from(character?);
+  [0x30, 0x660, 0x6F0]
+    .into_iter()
+    .find(|zero| (*zero..=*zero + 9).contains(&code))
+    .map(|zero| code - zero)
+}
+
+/// The numbers of a text as their digits, each with the byte offset it
+/// starts at. A group separator followed by exactly three digits joins them
+/// to the number ("2 000" is 2000); any other character ends it, so "20:24"
+/// is two numbers. `cleanup-model.ts` reads numbers the same way.
+fn digit_runs(text: &str) -> Vec<(String, usize)> {
+  let separators = &contract().digit_group_separators;
+  let characters: Vec<(usize, char)> = text.char_indices().collect();
+  let ahead =
+    |index: usize| digit_value(characters.get(index).map(|&(_, character)| character));
+  let mut runs = Vec::new();
+  let mut run: Option<(String, usize)> = None;
+  for (index, &(at, character)) in characters.iter().enumerate() {
+    if let Some(value) = digit_value(Some(character)) {
+      run
+        .get_or_insert_with(|| (String::new(), at))
+        .0
+        .push_str(&value.to_string());
+    } else {
+      let groups = run.is_some()
+        && separators.contains(character)
+        && (1..=3).all(|offset| ahead(index + offset).is_some())
+        && ahead(index + 4).is_none();
+      if !groups && let Some(done) = run.take() {
+        runs.push(done);
+      }
+    }
+  }
+  runs.extend(run);
+  runs
+}
+
+fn tally<'a>(values: impl IntoIterator<Item = &'a str>) -> BTreeMap<&'a str, usize> {
+  let mut counts = BTreeMap::new();
+  for value in values {
+    *counts.entry(value).or_insert(0) += 1;
+  }
+  counts
+}
+
+/// Whether the answer changed what the dictation meant: a number the
+/// transcript holds outside an explicit correction is missing as the same
+/// digits, a negation word is missing (unless the answer is a translation,
+/// which words a negation anew), or a word a negation prefix opens gave way
+/// to the word without it ("nesouhlasí" to "souhlasí").
+fn changed_meaning(
+  transcript: &str,
+  dictation: &Dictation,
+  answer: &str,
+  translated: bool,
+) -> bool {
+  let phrases = phrases();
+  let consumed = |offset: usize| {
+    dictation.consumed.iter().any(|&chunk| {
+      let chunk = &dictation.chunks[chunk];
+      (chunk.start..chunk.end).contains(&offset)
+    })
+  };
+  let answer_runs = digit_runs(answer);
+  let answer_numbers = tally(answer_runs.iter().map(|(digits, _)| digits.as_str()));
+  let transcript_runs = digit_runs(transcript);
+  let held_numbers = tally(
+    transcript_runs
+      .iter()
+      .filter(|(_, start)| !consumed(*start))
+      .map(|(digits, _)| digits.as_str()),
+  );
+  if held_numbers
+    .iter()
+    .any(|(digits, count)| answer_numbers.get(digits).copied().unwrap_or(0) < *count)
+  {
+    return true;
+  }
+  let answer_text: Vec<String> = answer
+    .split_whitespace()
+    .map(|chunk| word_content(&chunk.to_lowercase()))
+    .collect();
+  let answer_words = tally(answer_text.iter().map(String::as_str));
+  let transcript_words = tally(
+    dictation
+      .tokens
+      .iter()
+      .flatten()
+      .map(|token| token.word.as_str()),
+  );
+  let held_words = tally(dictation.spoken.iter().flatten().flat_map(|said| {
+    said
+      .words
+      .iter()
+      .zip(&said.chunks)
+      .filter(|(_, chunk)| !dictation.consumed.contains(*chunk))
+      .map(|(word, _)| word.as_str())
+  }));
+  let negations = |words: &BTreeMap<&str, usize>| -> usize {
+    words
+      .iter()
+      .filter(|(word, _)| phrases.negation_words.contains(**word))
+      .map(|(_, count)| count)
+      .sum()
+  };
+  if !translated && negations(&answer_words) < negations(&held_words) {
+    return true;
+  }
+  let count =
+    |words: &BTreeMap<&str, usize>, word: &str| words.get(word).copied().unwrap_or(0);
+  held_words.iter().any(|(word, held)| {
+    phrases.negation_prefixes.iter().any(|prefix| {
+      word.strip_prefix(prefix.as_str()).is_some_and(|stem| {
+        stem.chars().count() >= MIN_NEGATED_STEM_LENGTH
+          && count(&answer_words, word) < *held
+          && count(&answer_words, stem) > count(&transcript_words, stem)
+      })
+    })
+  })
 }
 
 /// Whether the answer kept the dictation: it has text unless only formatting
 /// commands were dictated, that text keeps at least the contract's share of
-/// the dictated letters and digits a correct answer keeps, and it breaks
-/// lines no more often than the dictation could have asked for. The server
-/// applies the same bounds; this side holds them too, so an answer that lost
-/// content is never typed.
+/// the dictated letters and digits a correct answer keeps, it keeps every
+/// number and negation the dictation held, and it breaks lines no more
+/// often than the dictation could have asked for. The server applies the
+/// same bounds; this side holds them too, so an answer that lost content
+/// or changed its meaning is never typed.
 pub fn plausible(transcript: &str, segments: &[Segment], form: CleanupForm) -> bool {
   let contract = contract();
-  let (dictated, discardable) = dictated_content(transcript);
+  let dictation = dictated_content(transcript);
   let mut kept = 0;
   let mut texts = 0;
   let mut breaks = 0;
+  // Breaks part the answer's words and numbers as they part its lines.
+  let mut answer = String::new();
   for segment in segments {
     match segment {
       Segment::Text { text, .. } => {
         texts += 1;
         kept += content_length(text);
+        answer.push_str(text);
       }
-      Segment::LineBreak | Segment::ParagraphBreak => breaks += 1,
+      Segment::LineBreak | Segment::ParagraphBreak => {
+        breaks += 1;
+        answer.push('\n');
+      }
     }
   }
   let allowed_breaks = contract
@@ -605,10 +906,12 @@ pub fn plausible(transcript: &str, segments: &[Segment], form: CleanupForm) -> b
     .max(transcript.chars().count() / contract.transcript_characters_per_break);
   // Only a dictation of formatting commands alone ("nový řádek") may become
   // breaks alone; "No, sorry." is dictated text.
-  let has_text = texts > 0 || (dictated == 0 && breaks > 0);
+  let has_text = texts > 0 || (dictation.dictated == 0 && breaks > 0);
   has_text
     && kept * 100
-      >= dictated.saturating_sub(discardable) * form.min_answer_text_percent()
+      >= dictation.dictated.saturating_sub(dictation.discardable)
+        * form.min_answer_text_percent()
+    && !changed_meaning(transcript, &dictation, &answer, form.translate_to.is_some())
     && breaks <= allowed_breaks
 }
 
@@ -1082,7 +1385,7 @@ mod tests {
   #[test]
   fn an_answer_that_breaks_far_more_often_than_dictated_is_not_typed() {
     // Four breaks are always allowed; 27 characters allow no more.
-    let short = "ano ne ano ne ano ne ano ne";
+    let short = "ano to ano to ano to ano to";
     assert!(plausible(short, &broken(short, 4), CleanupForm::default()));
     assert!(!plausible(short, &broken(short, 5), CleanupForm::default()));
     // 240 characters allow one break per 20 of them.

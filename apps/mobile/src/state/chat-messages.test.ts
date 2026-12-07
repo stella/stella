@@ -378,6 +378,12 @@ describe("what a thread shows of a stored message", () => {
   });
 });
 
+/** A thread of the reader's own that no one else reads. */
+const OWN_THREAD: { access: unknown; authorship: unknown } = {
+  access: { type: "owner", sharing: "private" },
+  authorship: { type: "private" },
+};
+
 describe("reading a thread", () => {
   test("reads the latest page, then the page before its cursor", async () => {
     const calls: string[] = [];
@@ -395,9 +401,15 @@ describe("reading a thread", () => {
           },
         ],
         olderCursor: input.includes("older") ? null : "cursor/1",
-        // The rest of the thread's state rides along and is ignored.
-        activeTurnId: null,
-        threadExists: true,
+        // An older page says only who wrote it; the latest says the rest.
+        ...(input.includes("older")
+          ? { authorship: OWN_THREAD.authorship }
+          : {
+              ...OWN_THREAD,
+              // The rest of the thread's state rides along and is ignored.
+              activeTurnId: null,
+              threadExists: true,
+            }),
       });
     };
     const source = sourceFor(fetch);
@@ -420,10 +432,105 @@ describe("reading a thread", () => {
     expect(
       older.isOk() ? older.value.entries.map(({ id }) => id) : older.error._tag,
     ).toEqual(["m0"]);
+    // It says who wrote it, so the thread knows those people too.
+    expect(older.isOk() ? older.value.authorship : null).toEqual({
+      type: "private",
+    });
     expect(calls).toEqual([
       "https://stella.example.com/v1/chat/threads/t%201/messages?workspaceId=matter%201",
       "https://stella.example.com/v1/chat/threads/t%201/messages/older?before=cursor%2F1&workspaceId=matter%201",
     ]);
+  });
+
+  test("names who sent each message of a shared thread, and whom each answer answered", async () => {
+    const owner = {
+      type: "member",
+      id: "user-owner",
+      name: "Petra Harbrook",
+      image: null,
+    } as const;
+    const left = { type: "former_member", id: "user-left" } as const;
+    const message = (id: string, role: "user" | "assistant") => ({
+      id,
+      role,
+      createdAt: CREATED_AT,
+      parts: [{ type: "text", content: id }],
+    });
+    const fetch: Fetch = async () =>
+      Response.json({
+        messages: [
+          message("q1", "user"),
+          message("a1", "assistant"),
+          message("q2", "user"),
+          message("a2", "assistant"),
+        ],
+        olderCursor: null,
+        activeTurnId: null,
+        access: {
+          type: "participant",
+          role: "view",
+          owner,
+          via: "member",
+        },
+        // The page names the messages it holds; a2 is not named yet.
+        authorship: {
+          type: "shared",
+          owner,
+          authors: [
+            { messageId: "q1", author: owner, edit: null, rewrite: null },
+            { messageId: "a1", author: owner, edit: null, rewrite: null },
+            { messageId: "q2", author: left, edit: null, rewrite: null },
+          ],
+        },
+      });
+    const page = await readChatThread({
+      fetch,
+      matterId: undefined,
+      source: sourceFor(fetch),
+      threadId: "t1",
+    });
+    expect(
+      page.isOk()
+        ? page.value.entries.map(({ author, id }) => [id, author ?? null])
+        : page.error._tag,
+    ).toEqual([
+      ["q1", owner],
+      ["a1", owner],
+      ["q2", left],
+      ["a2", null],
+    ]);
+    expect(page.isOk() ? page.value.access : null).toEqual({
+      type: "participant",
+      role: "view",
+      owner,
+      via: "member",
+    });
+  });
+
+  test("names no one in a thread no one else reads", async () => {
+    const fetch: Fetch = async () =>
+      Response.json({
+        messages: [
+          {
+            id: "q1",
+            role: "user",
+            createdAt: CREATED_AT,
+            parts: [{ type: "text", content: "Hello" }],
+          },
+        ],
+        olderCursor: null,
+        activeTurnId: null,
+        ...OWN_THREAD,
+      });
+    const page = await readChatThread({
+      fetch,
+      matterId: undefined,
+      source: sourceFor(fetch),
+      threadId: "t1",
+    });
+    expect(
+      page.isOk() ? page.value.entries.map(({ author }) => author) : null,
+    ).toEqual([undefined]);
   });
 
   test("says whether the thread has sent anonymized text", async () => {
@@ -434,6 +541,7 @@ describe("reading a thread", () => {
           messages: [],
           olderCursor: null,
           activeTurnId: null,
+          ...OWN_THREAD,
           ...(usedAnonymization === undefined ? {} : { usedAnonymization }),
         });
     const read = async (fetch: Fetch) => {
@@ -459,6 +567,7 @@ describe("reading a thread", () => {
           messages: [],
           olderCursor: null,
           activeTurnId: "turn-1",
+          ...OWN_THREAD,
           ...(activeTurnSteering === undefined ? {} : { activeTurnSteering }),
         });
     const read = async (fetch: Fetch) => {
@@ -594,6 +703,7 @@ describe("an answer whose turn failed", () => {
         messages,
         olderCursor: null,
         activeTurnId: null,
+        ...OWN_THREAD,
         ...(runTarget === undefined ? {} : { runTarget }),
       });
     const page = await readChatThread({

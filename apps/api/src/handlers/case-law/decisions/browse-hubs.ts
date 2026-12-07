@@ -15,6 +15,7 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { decisionDateSortKeySql } from "@/api/lib/case-law/decision-date-order";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -27,10 +28,9 @@ import { LIMITS } from "@/api/lib/limits";
 /**
  * The crawlable browse tree of a jurisdiction's decisions: its courts, then a
  * court's years, months and, for a month too large for one listing, its days.
- * Every answer is a bounded read of the `(country, court, date)` index: a
- * loose index scan with one descent per period that holds a decision, and
- * per-period counts capped at one past what a listing can page through, so a
- * busy month costs what a quiet one does.
+ * The calendar seeks the first eligible decision in each year using the
+ * court's date order. Month and day counts stop at one past the listing
+ * depth. Each read applies the source's live redistribution policy.
  */
 
 export const listBrowseCourtsQuerySchema = v.object({
@@ -133,34 +133,45 @@ export const listBrowseCourtsHandler = async (
 const COUNT_CAP = LIMITS.caseLawBrowseListingDepth + 1;
 
 /**
- * A row counts only when its source may be redistributed, as the listing
- * the calendar links to applies: a withheld source's periods are never
- * named or counted.
+ * Read the live source policy once in the calendar statement's snapshot.
+ * Keeping it out of the decision range join lets PostgreSQL fulfill each
+ * ordered limit directly from the court's date index.
  */
-const servable = (alias: string) =>
-  sql`EXISTS (SELECT 1 FROM case_law_sources AS servable_source WHERE servable_source.id = ${sql.identifier(alias)}.source_id AND ${redistributableCaseLawSourceFor(sql`servable_source.descriptor`)})`;
+const calendarSources = sql`calendar_sources AS MATERIALIZED (
+  SELECT ARRAY(
+    SELECT source.id FROM case_law_sources AS source
+    WHERE ${redistributableCaseLawSourceFor(sql`source.descriptor`)}
+  ) AS ids
+)`;
 
-/**
- * The years a court holds decisions in: one index descent per year, from the
- * court's first dated decision to its last, never a walk of its rows.
- */
+const calendarDay = decisionDateSortKeySql(sql`decision.decision_date`);
+const calendarOrder = sql`decision.country, decision.court, ${calendarDay}, decision.id`;
+const servable = sql`decision.source_id = ANY ((SELECT ids FROM calendar_sources)::uuid[])`;
+
+/** Find the first admitted decision in each nonempty year. */
 const courtYearsStatement = (country: string, court: string) => sql`
-  WITH RECURSIVE year_walk AS (
-    SELECT min(coalesce(first_decision.decision_date, '-infinity'::date)) AS day
-    FROM case_law_published_decisions first_decision
-    WHERE first_decision.country = ${country}
-      AND first_decision.court = ${court}
-      AND ${servable("first_decision")}
-      AND coalesce(first_decision.decision_date, '-infinity'::date) > '-infinity'::date
+  WITH RECURSIVE ${calendarSources}, year_walk AS (
+    (
+      SELECT ${calendarDay} AS day
+      FROM case_law_published_decisions AS decision
+      WHERE decision.country = ${country}
+        AND decision.court = ${court}
+        AND ${servable}
+        AND ${calendarDay} > '-infinity'::date
+      ORDER BY ${calendarOrder}
+      LIMIT 1
+    )
     UNION ALL
     SELECT (
-      SELECT min(coalesce(next_decision.decision_date, '-infinity'::date))
-      FROM case_law_published_decisions next_decision
-      WHERE next_decision.country = ${country}
-        AND next_decision.court = ${court}
-        AND ${servable("next_decision")}
-        AND coalesce(next_decision.decision_date, '-infinity'::date)
+      SELECT ${calendarDay}
+      FROM case_law_published_decisions AS decision
+      WHERE decision.country = ${country}
+        AND decision.court = ${court}
+        AND ${servable}
+        AND ${calendarDay}
           >= make_date(extract(year FROM year_walk.day)::int + 1, 1, 1)
+      ORDER BY ${calendarOrder}
+      LIMIT 1
     )
     FROM year_walk
     WHERE year_walk.day IS NOT NULL
@@ -172,11 +183,12 @@ const courtYearsStatement = (country: string, court: string) => sql`
   SELECT -1 AS value, count(*)::int AS count
   FROM (
     SELECT 1
-    FROM case_law_published_decisions undated_decision
-    WHERE undated_decision.country = ${country}
-      AND undated_decision.court = ${court}
-      AND ${servable("undated_decision")}
-      AND coalesce(undated_decision.decision_date, '-infinity'::date) = '-infinity'::date
+    FROM case_law_published_decisions AS decision
+    WHERE decision.country = ${country}
+      AND decision.court = ${court}
+      AND ${servable}
+      AND ${calendarDay} = '-infinity'::date
+    ORDER BY ${calendarOrder}
     LIMIT ${COUNT_CAP}
   ) AS undated
 `;
@@ -203,20 +215,22 @@ const periodCountsStatement = (
   const step =
     unit === "month" ? sql`interval '1 month'` : sql`interval '1 day'`;
   return sql`
+  WITH ${calendarSources}
   SELECT part.value, capped.count
   FROM generate_series(1, ${parts}::int) AS part(value)
   CROSS JOIN LATERAL (
     SELECT count(*)::int AS count
     FROM (
       SELECT 1
-      FROM case_law_published_decisions decision
+      FROM case_law_published_decisions AS decision
       WHERE decision.country = ${country}
         AND decision.court = ${court}
-        AND ${servable("decision")}
-        AND coalesce(decision.decision_date, '-infinity'::date)
+        AND ${servable}
+        AND ${calendarDay}
           >= (${start}::date + (part.value - 1) * ${step})::date
-        AND coalesce(decision.decision_date, '-infinity'::date)
+        AND ${calendarDay}
           < (${start}::date + part.value * ${step})::date
+      ORDER BY ${calendarOrder}
       LIMIT ${COUNT_CAP}
     ) AS rows_in_part
   ) AS capped

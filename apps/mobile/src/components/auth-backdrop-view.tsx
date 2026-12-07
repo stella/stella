@@ -1,19 +1,26 @@
+import { useState } from "react";
+
 import { StyleSheet, useColorScheme } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { Temporal } from "temporal-polyfill/full";
 
 import {
-  AUTH_GRADIENT_END,
   AUTH_GRADIENT_START,
+  authGradientEndAt,
 } from "@/components/auth-backdrop";
 import { useAppColors } from "@/theme";
 
-/** The web sign-in's backdrop: the background, turning blue toward the foot. */
+/**
+ * The web sign-in's backdrop: the background, turning toward the sky of the
+ * local time of day at the foot. The hour is read once, when the screen opens.
+ */
 export const AuthBackdrop = () => {
   const colors = useAppColors();
-  const end =
-    useColorScheme() === "dark"
-      ? AUTH_GRADIENT_END.dark
-      : AUTH_GRADIENT_END.light;
+  const [hour] = useState(() => Temporal.Now.plainTimeISO().hour);
+  const end = authGradientEndAt(
+    hour,
+    useColorScheme() === "dark" ? "dark" : "light",
+  );
   return (
     <Svg pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Defs>

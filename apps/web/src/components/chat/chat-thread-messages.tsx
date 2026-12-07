@@ -26,7 +26,19 @@ import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool
 import { CHAT_LOCAL_RUN_STEER_TOOL } from "@stll/api-contract/chat-run-target";
 import { readChatStepRefTargets } from "@stll/api-contract/chat-step-ledger";
 import {
+  answerAttributionOf,
+  type ChatThreadSeat,
+  messageAuthors,
+  messageRewrites,
+  queuedMessageRights,
+  rewriteNoteOf,
+  threadPersonName,
+  viewerActsOnTurn,
+  viewerRewritesMessages,
+} from "@stll/api-contract/chat-thread-seat";
+import {
   CHAT_THREAD_SHARE_REFUSAL_CODE,
+  type ChatMessageRewriteMark,
   type ChatThreadAuthorship,
   type ChatThreadPerson,
 } from "@stll/api-contract/chat-thread-shares";
@@ -192,6 +204,10 @@ import {
 import { localRunSubagentConversation } from "@/components/chat/local-run-step-output";
 import { LocalRunSubagentGroup } from "@/components/chat/local-run-subagent-card";
 import { findCreateDocumentArtifactForMessage } from "@/components/chat/message-export-menu.logic";
+import {
+  type KeptMessage,
+  MessageRewriteNote,
+} from "@/components/chat/message-rewrite-note";
 import { NeedsMatterCard } from "@/components/chat/needs-matter-card";
 import type { CreateDocumentDestination } from "@/components/chat/needs-matter-card";
 import { rehypeAnonSpans } from "@/components/chat/rehype-anon-spans";
@@ -251,12 +267,6 @@ import {
   ChatMessageSender,
 } from "@/features/chat/thread-shares/chat-message-author";
 import { ContinueInOwnChatButton } from "@/features/chat/thread-shares/continue-in-own-chat-button";
-import { messageAuthors } from "@/features/chat/thread-shares/thread-authorship.logic";
-import {
-  queuedMessageRights,
-  viewerActsOnTurn,
-} from "@/features/chat/thread-shares/thread-cowork.logic";
-import type { ChatThreadSeat } from "@/features/chat/thread-shares/thread-share-reader.logic";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useMaybeStickToBottomContext } from "@/hooks/use-stick-to-bottom";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -586,6 +596,14 @@ export const ChatThreadMessages = ({
   // them, so each shows its settled face.
   const authorOf = viewerMessageAuthors(authorship, viewer);
   const turnActionFor = turnActionsBy({ authorOf, authorship, viewer });
+  const rewrites = transcriptRewrites({
+    authorOf,
+    authorship,
+    messages,
+    threadRef,
+    viewer,
+  });
+  const rewriteAction = rewrites.action;
   const awaitedAssistantMessageId = useAwaitedAnswerId(
     messages,
     readOnly,
@@ -697,7 +715,11 @@ export const ChatThreadMessages = ({
                             latestMessageId={retryableAssistantMessageId}
                             onContinue={turnAction(continuePaused)}
                           >
-                            <AssistantMessageActions
+                            <AnswerFooterMeta
+                              attribution={rewrites.attributionOf(
+                                author,
+                                index,
+                              )}
                               canFork={canFork}
                               canRetry={canRetryAssistantMessage({
                                 error,
@@ -705,28 +727,16 @@ export const ChatThreadMessages = ({
                                 messageId: message.id,
                                 messages,
                               })}
-                              endedUnfinished={
-                                !turnRunning && endedAtFailedStep(message.parts)
-                              }
-                              message={message}
-                              onResend={turnAction(onResend)}
-                              threadRef={threadRef}
-                            />
-                            {!turnRunning && (
-                              <ChatTurnDuration
-                                timing={message.metadata?.turnTiming}
-                              />
-                            )}
-                            <ChatRanOnModel metadata={message.metadata} />
-                            <ChatAnswerAttribution person={author} />
-                            <AssistantAnswerMetadata
-                              message={message}
-                              workspaceId={workspaceId}
-                              threadId={turnAction(threadRef?.threadId)}
                               disabled={
                                 generationActive || !!awaitedAssistantMessageId
                               }
+                              message={message}
                               onAnswerEdited={turnAction(onAnswerEdited)}
+                              onResend={rewriteAction(onResend)}
+                              revisionThreadId={turnAction(threadRef?.threadId)}
+                              threadRef={threadRef}
+                              turnRunning={turnRunning}
+                              workspaceId={workspaceId}
                             />
                           </AnswerFooter>
                           {followUps?.messageId === message.id && (
@@ -737,8 +747,9 @@ export const ChatThreadMessages = ({
                     case "text":
                       return (
                         <UserMessageBody
-                          actions={turnAction(userMessageEdit)}
+                          actions={rewriteAction(userMessageEdit)}
                           author={author}
+                          rewrites={rewrites}
                           index={index}
                           isGenerating={generationActive}
                           message={message}
@@ -822,8 +833,9 @@ export const ChatThreadMessages = ({
               key={turn.header.id}
               messages={messages}
               scrollRef={scrollRef}
+              rewrites={rewrites}
               sender={authorOf(turn.header)}
-              userMessageEdit={turnActionFor(turn.header)(userMessageEdit)}
+              userMessageEdit={rewriteAction(userMessageEdit)}
             >
               {body}
               {live.afterTurn}
@@ -859,6 +871,7 @@ type StickyUserTurnProps = {
   userMessageEdit: UserMessageEditActions | undefined;
   /** Who sent the message in a shared thread; null in a private one. */
   sender: ChatThreadPerson | null;
+  rewrites: TranscriptRewrites;
   children: ReactNode;
 };
 
@@ -896,12 +909,14 @@ const StickyUserTurn = ({
   messages,
   scrollRef,
   sender,
+  rewrites,
   userMessageEdit,
   children,
 }: StickyUserTurnProps) => {
   const t = useTranslations();
   const messageEdit = useUserMessageEdit({
     actions: userMessageEdit,
+    authorName: rewrites.othersName(sender),
     isGenerating,
     message: headerMessage,
   });
@@ -917,12 +932,7 @@ const StickyUserTurn = ({
     messages,
     headerIndex,
   );
-  const fileParts: UserAttachmentPart[] = [];
-  for (const part of headerMessage.parts) {
-    if (isChatAttachmentPart(part) || isChatPastedTextPart(part)) {
-      fileParts.push(part);
-    }
-  }
+  const fileParts = userAttachmentParts(headerMessage.parts);
   // A file-only turn (attachments, no visible text) would pin as an empty
   // bubble once stuck, because the full attachments row hides while stuck and
   // there is no text clamp to fall back on. Keep a compact count chip in that
@@ -1095,6 +1105,11 @@ const StickyUserTurn = ({
           <ChatMessageSender
             className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
             person={sender}
+          />
+          <TranscriptRewriteNote
+            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            message={headerMessage}
+            rewrites={rewrites}
           />
           <Message
             className={cn(
@@ -1282,7 +1297,10 @@ const IMAGE_MEDIA_TYPES = Object.freeze([
   "image/gif",
 ]);
 
-const isChatAttachmentPart = (part: ChatPart): part is ChatAttachmentPart =>
+/** A part of a transcript message, or of an original a rewrite kept. */
+type DrawnPart = ChatPart | KeptMessage["parts"][number];
+
+const isChatAttachmentPart = (part: DrawnPart): part is ChatAttachmentPart =>
   part.type === "image" || part.type === "document";
 
 const getAttachmentUrl = (part: ChatAttachmentPart): string =>
@@ -1330,6 +1348,15 @@ const downloadDataAttachment = ({
 };
 
 type UserAttachmentPart = ChatAttachmentPart | ChatPastedTextPart;
+
+/** What the transcript draws above a member's text: files and pasted texts. */
+const userAttachmentParts = (
+  parts: readonly DrawnPart[],
+): UserAttachmentPart[] =>
+  parts.filter(
+    (part): part is UserAttachmentPart =>
+      isChatAttachmentPart(part) || isChatPastedTextPart(part),
+  );
 
 const MessageAttachments = ({
   parts,
@@ -2142,9 +2169,10 @@ const turnActionsBy =
     turnActionOf({ author: authorOf(message), authorship, viewer });
 
 /**
- * A turn's per-turn actions (retry, edit, resend, continue, revision
+ * A turn's per-turn actions (continue, an answer's edit and revision
  * restore, a prompt's edit and rerun) for the member looking at it: each
- * kept on a turn of their own, and left out on anyone else's.
+ * kept on a turn of their own, and left out on anyone else's. Rewriting a
+ * message is any writer's (`rewriteActionOf`).
  */
 const turnActionOf =
   ({
@@ -2163,6 +2191,18 @@ const turnActionOf =
       authorOf: author,
       viewerUserId: viewer.userId,
     })
+      ? action
+      : undefined;
+
+/**
+ * A rewrite action (editing or resending a message, answering it again) for
+ * the member: in a shared chat any writer's, on anyone's message; never a
+ * viewer's.
+ */
+const rewriteActionOf =
+  (viewer: ChatThreadViewer | undefined) =>
+  <T,>(action: T): T | undefined =>
+    viewer === undefined || viewerRewritesMessages(viewer.seat)
       ? action
       : undefined;
 
@@ -2450,16 +2490,24 @@ const UserMessageBody = ({
   actions,
   author,
   isGenerating,
+  rewrites,
   ...parts
 }: TextMessagePartsProps & {
   actions: UserMessageEditActions | undefined;
   author: ChatThreadPerson | null;
   isGenerating: boolean;
+  rewrites: TranscriptRewrites;
 }) => (
   <>
     <ChatMessageSender className="mb-1 self-end" person={author} />
+    <TranscriptRewriteNote
+      className="mb-1 self-end"
+      message={parts.message}
+      rewrites={rewrites}
+    />
     <EditableUserMessage
       actions={actions}
+      authorName={rewrites.othersName(author)}
       isGenerating={isGenerating}
       message={parts.message}
     >
@@ -2468,22 +2516,184 @@ const UserMessageBody = ({
   </>
 );
 
+/**
+ * A kept message as it stood before a rewrite, as the transcript draws it:
+ * a member's with its attachments and pasted texts above its text (mentions
+ * as chips), an answer as written with the files it carried.
+ */
+const keptMessageRenderer = (message: KeptMessage): ReactNode => {
+  const texts = message.parts.flatMap((part) =>
+    part.type === "text" &&
+    !isChatPastedTextPart(part) &&
+    part.content.trim() !== ""
+      ? [part.content]
+      : [],
+  );
+  const text = texts.join("\n\n");
+  return message.role === "user" ? (
+    <div className="flex flex-col gap-1.5">
+      <MessageAttachments parts={userAttachmentParts(message.parts)} />
+      {text !== "" && (
+        <UserMessageText
+          restorationPairs={[]}
+          text={normalizeUserMessageTextForDisplay(text)}
+        />
+      )}
+    </div>
+  ) : (
+    <div className="flex flex-col gap-1.5">
+      {text !== "" && <p className="text-sm whitespace-pre-wrap">{text}</p>}
+      <MessageAttachments parts={message.parts.filter(isChatAttachmentPart)} />
+    </div>
+  );
+};
+
+/**
+ * Under an answer: its actions, how long it ran and on which model, whom it
+ * answers, and its own edits and sources.
+ */
+const AnswerFooterMeta = ({
+  attribution,
+  canFork,
+  canRetry,
+  disabled,
+  message,
+  onAnswerEdited,
+  onResend,
+  revisionThreadId,
+  threadRef,
+  turnRunning,
+  workspaceId,
+}: {
+  attribution: { person: ChatThreadPerson; ofEdit: boolean } | null;
+  canFork: boolean;
+  canRetry: boolean;
+  disabled: boolean;
+  message: ChatUIMessage;
+  onAnswerEdited: ((messageId: string) => Promise<void>) | undefined;
+  onResend: ComponentProps<typeof AssistantMessageActions>["onResend"];
+  /** The thread whose revisions the answer's history reads, when offered. */
+  revisionThreadId: string | undefined;
+  threadRef: ChatThreadRef | undefined;
+  turnRunning: boolean;
+  workspaceId: string | undefined;
+}) => (
+  <>
+    <AssistantMessageActions
+      canFork={canFork}
+      canRetry={canRetry}
+      endedUnfinished={!turnRunning && endedAtFailedStep(message.parts)}
+      message={message}
+      onResend={onResend}
+      threadRef={threadRef}
+    />
+    {!turnRunning && <ChatTurnDuration timing={message.metadata?.turnTiming} />}
+    <ChatRanOnModel metadata={message.metadata} />
+    <ChatAnswerAttribution attribution={attribution} />
+    <AssistantAnswerMetadata
+      message={message}
+      workspaceId={workspaceId}
+      threadId={revisionThreadId}
+      disabled={disabled}
+      onAnswerEdited={onAnswerEdited}
+    />
+  </>
+);
+
+/**
+ * How the transcript shows and offers rewrites: each message's note of a
+ * rewrite by someone other than its author, the rewrite actions any writer
+ * may take, whom an answer answers, and whose message an edit changes.
+ */
+type TranscriptRewrites = ReturnType<typeof transcriptRewrites>;
+
+const transcriptRewrites = ({
+  authorOf,
+  authorship,
+  messages,
+  threadRef,
+  viewer,
+}: {
+  authorOf: (message: { id: string; role: string }) => ChatThreadPerson | null;
+  authorship: ChatThreadAuthorship;
+  messages: readonly PersistedChatMessage[];
+  threadRef: ChatThreadRef | undefined;
+  viewer: ChatThreadViewer | undefined;
+}) => {
+  const rewriteOf = messageRewrites(authorship);
+  const noteOf = (message: { id: string; role: string }) =>
+    rewriteNoteOf({ author: authorOf(message), rewrite: rewriteOf(message) });
+  return {
+    action: rewriteActionOf(viewer),
+    noteOf,
+    threadRef,
+    attributionOf: (author: ChatThreadPerson | null, index: number) =>
+      answerAttributionOf({
+        answerAuthor: author,
+        questionNote: questionNoteOf(messages, index, noteOf),
+      }),
+    /**
+     * The name of a message's author when they are not the member looking
+     * at it, so an edit says whose message it changes; undefined for one's
+     * own.
+     */
+    othersName: (author: ChatThreadPerson | null): string | null | undefined =>
+      author === null || viewer === undefined || author.id === viewer.userId
+        ? undefined
+        : threadPersonName(author),
+  };
+};
+
+/** A message's note of a rewrite by someone other than its author. */
+const TranscriptRewriteNote = ({
+  className,
+  message,
+  rewrites,
+}: {
+  className: string;
+  message: { id: string; role: string };
+  rewrites: TranscriptRewrites;
+}) => {
+  const note = rewrites.noteOf(message);
+  return note === null || rewrites.threadRef === undefined ? null : (
+    <MessageRewriteNote
+      className={className}
+      messageId={message.id}
+      note={note}
+      renderMessage={keptMessageRenderer}
+      threadRef={rewrites.threadRef}
+    />
+  );
+};
+
+/**
+ * The rewrite note of the member's message an answer follows: the nearest
+ * user message before it.
+ */
+const questionNoteOf = (
+  messages: readonly PersistedChatMessage[],
+  index: number,
+  noteOf: (message: {
+    id: string;
+    role: string;
+  }) => ChatMessageRewriteMark | null,
+): ChatMessageRewriteMark | null => {
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const message = messages.at(at);
+    if (message?.role === "user") {
+      return noteOf(message);
+    }
+  }
+  return null;
+};
+
 const TextMessageParts = ({
   message,
   messages,
   index,
 }: TextMessagePartsProps) => (
   <>
-    {(() => {
-      const fileParts: UserAttachmentPart[] = [];
-      for (const part of message.parts) {
-        if (isChatAttachmentPart(part) || isChatPastedTextPart(part)) {
-          fileParts.push(part);
-        }
-      }
-
-      return <MessageAttachments parts={fileParts} />;
-    })()}
+    <MessageAttachments parts={userAttachmentParts(message.parts)} />
     {message.parts.map((part, partIndex) =>
       part.type === "text" && !isChatPastedTextPart(part) ? (
         <UserMessageText

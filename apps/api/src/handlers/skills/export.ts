@@ -24,7 +24,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   deliverFile,
-  fileDeliveryTextQuery,
+  fileDeliveryRestTextQuery,
 } from "@/api/lib/file-delivery/delivery";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -60,7 +60,7 @@ const config = {
   },
   params: v.object({ skillId: resourceIdSchema("agentSkill") }),
   query: v.object({
-    ...fileDeliveryTextQuery,
+    ...fileDeliveryRestTextQuery,
     format: v.pipe(
       v.picklist(SKILL_PACKAGE_FORMATS),
       v.description(
@@ -86,7 +86,7 @@ export const createSkillExport = (
     config,
     async function* ({
       params: { skillId },
-      query: { format, include_text, text_cursor },
+      query: { format, includeText, textCursor },
       recordAuditEvent,
       safeDb,
       session,
@@ -181,8 +181,8 @@ export const createSkillExport = (
           .add({ seconds: SKILL_EXPORT_URL_TTL_SECONDS })
           .toString(),
         fileName,
-        includeText: include_text,
-        textCursor: text_cursor,
+        includeText,
+        textCursor,
       });
       return Result.ok({
         download,

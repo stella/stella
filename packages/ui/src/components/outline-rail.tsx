@@ -90,8 +90,18 @@ export type OutlinePortrait = {
   name: string;
 };
 
+/** Names for the controls that open and close a branch of the outline. */
+export type OutlineRailLabels = {
+  /** Names the control that opens the branch under `entry`. */
+  expand: (entry: string) => string;
+  /** Names the control that closes the branch under `entry`. */
+  collapse: (entry: string) => string;
+};
+
 export type OutlineRailProps = {
   items: OutlineItem[];
+  /** Keep the object stable (module scope or memo): the tree is memoized. */
+  labels: OutlineRailLabels;
   scrollContainerRef: RefObject<HTMLElement | null>;
   /** Vertical position (0–100) of an item's tick. Return null to drop it. */
   resolvePct: (id: string, container: HTMLElement) => number | null;
@@ -301,6 +311,8 @@ type OutlineRowProps = {
   /** The formatted meta label, so a caller's inline formatter cannot defeat
    *  the row's memo; absent, the meta renders as plain text. */
   metaLabel: string | undefined;
+  /** The branch control's name; absent when the entry has no children. */
+  toggleLabel: string | undefined;
   onJump: (id: string) => void;
   onToggle: (id: string, rowEl: HTMLElement | null) => void;
   onHover: (id: string | null) => void;
@@ -314,6 +326,7 @@ const OutlineRowView = ({
   isHovered,
   indent,
   metaLabel,
+  toggleLabel,
   onJump,
   onToggle,
   onHover,
@@ -330,7 +343,7 @@ const OutlineRowView = ({
     {hasChildren ? (
       <button
         aria-expanded={!isCollapsed}
-        aria-label={isCollapsed ? "Expand" : "Collapse"}
+        aria-label={toggleLabel}
         className={cn(
           "text-muted-foreground hover:text-foreground flex shrink-0 items-center justify-center",
           OUTLINE_CONTROL_TARGET_CLASS,
@@ -433,6 +446,7 @@ type OutlineTreeProps = {
   hoveredId: string | null;
   maxLevel: number;
   formatMetaLabel: ((meta: string) => string) | undefined;
+  labels: OutlineRailLabels;
   onJump: (id: string) => void;
   onToggle: (id: string, rowEl: HTMLElement | null) => void;
   onHover: (id: string | null) => void;
@@ -447,6 +461,7 @@ const OutlineTreeView = ({
   hoveredId,
   maxLevel,
   formatMetaLabel,
+  labels,
   onJump,
   onToggle,
   onHover,
@@ -473,6 +488,13 @@ const OutlineTreeView = ({
           onHover={onHover}
           onJump={onJump}
           onToggle={onToggle}
+          toggleLabel={
+            hasChildren
+              ? (isCollapsed ? labels.expand : labels.collapse)(
+                  outlineEntryText(node.item),
+                )
+              : undefined
+          }
         />
         {hasChildren && !isCollapsed && (
           <ul className="m-0 list-none p-0">{node.children.map(renderNode)}</ul>
@@ -489,6 +511,7 @@ const OutlineTree = memo(OutlineTreeView);
 
 export const OutlineRail = ({
   items: itemsProp,
+  labels,
   scrollContainerRef,
   resolvePct,
   onJump,
@@ -1090,6 +1113,7 @@ export const OutlineRail = ({
               collapsed={collapsed}
               formatMetaLabel={formatMetaLabel}
               hoveredId={hoveredId}
+              labels={labels}
               maxLevel={maxLevel}
               onHover={setHoveredId}
               onJump={jumpTo}

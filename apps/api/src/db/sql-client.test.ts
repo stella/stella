@@ -1,10 +1,70 @@
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
+  createDatabase,
   int8ToBigInt,
   int8ToSafeNumber,
+  SqlClientCodecError,
   withInt8Decoders,
 } from "@/api/db/sql-client";
+import { withGatedTestClients } from "@/api/tests/gated-test-database";
+
+describe("Bun SQL JSON binder", () => {
+  const url = "postgres://postgres@127.0.0.1:1/codec_fixture";
+
+  test.each(["missing", "throwing"] as const)(
+    "rejects a %s binder before sending SQL",
+    async (binder) => {
+      await withGatedTestClients(url, async ({ openClient }) => {
+        const native = openClient().sql;
+        const failure = new Error("JSON binding failed");
+        let requests = 0;
+        const client = new Proxy(native, {
+          get: (target, key, receiver): unknown => {
+            if (key === "json") {
+              return binder === "missing"
+                ? undefined
+                : () => {
+                    throw failure;
+                  };
+            }
+            if (key === "begin" || key === "reserve" || key === "unsafe") {
+              return () => {
+                requests += 1;
+                throw new Error("Unexpected SQL dispatch");
+              };
+            }
+            return Reflect.get(target, key, receiver);
+          },
+        });
+        const result = Result.try({
+          try: () => createDatabase({ client }),
+          catch: (error) => error,
+        });
+        expect(result).toMatchObject({
+          status: "error",
+          error: {
+            field: "json",
+            message: expect.stringContaining("createSqlClient"),
+            cause: binder === "throwing" ? failure : undefined,
+          },
+        });
+        if (result.isErr()) {
+          expect(result.error).toBeInstanceOf(SqlClientCodecError);
+        }
+        expect(requests).toBe(0);
+      });
+    },
+  );
+
+  test("accepts a native client from createSqlClient", async () => {
+    await withGatedTestClients(url, async ({ openClient }) => {
+      const { db, sql } = openClient();
+      expect(db.$client).toBe(sql);
+    });
+  });
+});
 
 describe("int8 codecs", () => {
   test("mode number decodes safe integers and refuses anything else", () => {

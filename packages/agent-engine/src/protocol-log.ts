@@ -24,6 +24,8 @@ import { hmacSha256Hex } from "@stll/sha256/node";
 
 import {
   ACP_CLIENT_INFO,
+  ACP_COMPACTION_STATUSES,
+  ACP_NOTICE_SEVERITIES,
   ACP_PERMISSION_OPTION_KINDS,
   ACP_STOP_REASONS,
   ACP_TOOL_KINDS,
@@ -332,6 +334,18 @@ const CLAUDE_SYSTEM_FIELDS: Readonly<Record<ClaudeSystemSubtype, Fields>> = {
     agents: SIZE,
     skills: SIZE,
     plugins: SIZE,
+    plugin_errors: list({
+      plugin: OPAQUE,
+      type: vocabulary([
+        "path-not-found",
+        "generic-error",
+        "manifest-validation-error",
+        "dependency-unsatisfied",
+        "hook-load-failed",
+      ]),
+      message: SIZE,
+      path: SIZE,
+    }),
   },
   api_retry: {
     attempt: NUMBER,
@@ -386,6 +400,7 @@ const CLAUDE_SYSTEM_FIELDS: Readonly<Record<ClaudeSystemSubtype, Fields>> = {
   permission_denied: { tool_name: CLAUDE_TOOLS, tool_use_id: IDENTIFIER },
   mirror_error: {},
   informational: {},
+  session_writes_lost: {},
 };
 
 /** Control requests in both directions, by subtype. */
@@ -978,6 +993,18 @@ const ACP_SESSION_UPDATES = {
   available_commands_update: { availableCommands: SIZE },
   config_option_update: { configOptions: SIZE },
   session_info_update: { title: SIZE, updatedAt: SIZE },
+  compaction_update: {
+    compactionId: IDENTIFIER,
+    status: vocabulary(ACP_COMPACTION_STATUSES),
+    summary: SIZE,
+    error: SIZE,
+  },
+  compaction_summary_chunk: { compactionId: IDENTIFIER, content: SIZE },
+  notice: {
+    severity: vocabulary(ACP_NOTICE_SEVERITIES),
+    title: SIZE,
+    description: SIZE,
+  },
 } as const satisfies Record<string, Fields>;
 
 const ACP_SESSION = { sessionId: IDENTIFIER } as const;
@@ -986,6 +1013,7 @@ const ACP_OPEN_SESSION = {
   cwd: SIZE,
   mcpServers: SIZE,
   additionalDirectories: SIZE,
+  systemPrompt: SIZE,
 } as const satisfies Fields;
 
 const ACP_PARAMS: Readonly<Record<string, Fields>> = {
@@ -999,7 +1027,12 @@ const ACP_PARAMS: Readonly<Record<string, Fields>> = {
     }),
   },
   authenticate: { methodId: OPAQUE },
-  "session/new": { cwd: SIZE, mcpServers: SIZE, additionalDirectories: SIZE },
+  "session/new": {
+    cwd: SIZE,
+    mcpServers: SIZE,
+    additionalDirectories: SIZE,
+    systemPrompt: SIZE,
+  },
   "session/load": ACP_OPEN_SESSION,
   "session/resume": ACP_OPEN_SESSION,
   "session/prompt": { ...ACP_SESSION, prompt: SIZE },

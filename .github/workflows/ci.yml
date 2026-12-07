@@ -6538,6 +6538,12 @@ jobs:
         with:
           bun-version-file: "package.json"
 
+      # The crate fetch above unpacked the cited crates' sources; this script
+      # imports no packages, so it runs before any install.
+      - name: Verify crate environment readers
+        if: matrix.os == 'macos'
+        run: bun --no-env-file scripts/env-dependency-readers.ts
+
       - name: Install desktop transport smoke dependencies
         if: matrix.os == 'macos'
         uses: $/.github/actions/ci-install
@@ -6808,6 +6814,7 @@ jobs:
           allow-licenses: >-
             MIT,
             Apache-2.0,
+            Apache-2.0 WITH LLVM-exception,
             BSD-2-Clause,
             BSD-3-Clause,
             ISC,

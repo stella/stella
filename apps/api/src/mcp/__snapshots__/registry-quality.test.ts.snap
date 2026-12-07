@@ -1413,7 +1413,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI in force on \`as_of\` (default today): metadata, validity window, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit outline and versions. \`query\` returns \`matches\` instead: each provision holding the phrase, with anchor, headingPath, snippet; its nextCursor pages them. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -1453,6 +1453,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "minLength": 1,
           "maxLength": 512,
           "description": "nextCursor from the previous window"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Phrase to find in any inflection (finanční asistenci)"
         }
       }
     }
@@ -2204,7 +2209,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Configure template fields can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Configure template fields is confined to the private workspace or a bounded computation."
     },
-    "description": "Configure an existing template's field owner, input control, options and validation. This rewrites its field markers and affected {% if %} or registry markers, then publishes the result. Pass template_id and entries for existing field paths; omitted properties keep their marker settings. Read stella://reference/template-fields first. Returns the full configuration and entries that could not be applied.",
+    "description": "Configure template_id's field owner, input control, options and validation. Rewrites its field markers and affected {% if %} or registry markers, then publishes. Entries name existing field paths; omitted keys are unchanged. Read stella://reference/template-fields first. Returns the configuration and unapplied entries.",
     "annotations": {
       "title": "Configure template fields",
       "destructiveHint": true,
@@ -2223,7 +2228,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "template_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Template to configure, as returned by create_template or list_templates"
+          "description": "Template id from create_template or list_templates"
         },
         "fields": {
           "type": "array",
@@ -2644,11 +2649,22 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
                   "style"
                 ],
                 "additionalProperties": false,
-                "description": "Date rendering config. Use an object with a BCP-47 locale, such as {\\"locale\\":\\"en-GB\\",\\"style\\":\\"short\\"}; an unambiguous combined string such as \\"en-GB-short\\" is normalized.",
+                "description": "Date rendering config. Use {\\"locale\\":\\"en-GB\\",\\"style\\":\\"short\\"} with a BCP-47 locale; a combined \\"en-GB-short\\" is read too.",
                 "x-stella-agent-input": {
                   "kind": "date-format",
                   "invalidValueDisposition": "handler-owned"
                 }
+              },
+              "visible_when": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Read-only {% if %}, null if none"
               }
             },
             "required": [
@@ -8069,7 +8085,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Prepare feedback does not change state.",
       "openWorldHint": "Prepare feedback is confined to the private workspace or a bounded computation."
     },
-    "description": "Draft a bug, idea, missing-capability or docs report for the stella maintainers and get it back sanitized. Sends nothing: emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted server-side, and the result is the report for you to show the human verbatim. Once they approve it, call submit_feedback with that same report, its approval_token and confirm: true. Describe the problem, then what you expected against what happened, then the steps. Refer to people by role, never by name. Never paste document text, matter or client names, or ids. Put the requestId of a failed call in context.request_id. The reporter's identity is stored privately and is never published.",
+    "description": "Draft a bug, idea, missing-capability or docs report for the stella maintainers and get it back sanitized. Sends nothing: emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted, and the result is the report for you to show the human verbatim. Once they approve it, call submit_feedback with that same report, its approval_token and confirm: true. Describe the problem, what you expected against what happened, and the steps. Refer to people by role, never by name. Never paste document text, matter or client names, or ids. Put the requestId of a failed call in context.request_id. The reporter's identity is stored privately and is never published.",
     "annotations": {
       "title": "Prepare feedback",
       "destructiveHint": false,
@@ -8193,7 +8209,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "submit_feedback sends this report to the stella maintainers and may publish it as an issue.",
       "openWorldHint": "Submit feedback can access public or external entities outside the private workspace."
     },
-    "description": "File the report prepared by prepare_feedback with the stella maintainers. This sends the content out of the workspace: it is stored, emailed to the maintainers, and may be posted as a public issue, so it is refused without confirm: true and the report's approval_token. emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted server-side again here, and the reporter's identity is stored privately and never published. Returns a receipt to give the human. Re-sending identical content within a day returns the original receipt and sends nothing.",
+    "description": "File the report prepared by prepare_feedback with the stella maintainers. This sends the content out of the workspace: it is stored, emailed to the maintainers, and may be posted as a public issue, so it is refused without confirm: true and the report's approval_token. emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted again here, and the reporter's identity is stored privately and never published. Returns a receipt to give the human. Re-sending identical content within a day returns the original receipt and sends nothing.",
     "annotations": {
       "title": "Submit feedback",
       "destructiveHint": true,
@@ -9981,7 +9997,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI in force on \`as_of\` (default today): metadata, validity window, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit outline and versions. \`query\` returns \`matches\` instead: each provision holding the phrase, with anchor, headingPath, snippet; its nextCursor pages them. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -10021,6 +10037,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "minLength": 1,
           "maxLength": 512,
           "description": "nextCursor from the previous window"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Phrase to find in any inflection (finanční asistenci)"
         }
       }
     }
@@ -10772,7 +10793,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Configure template fields can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Configure template fields is confined to the private workspace or a bounded computation."
     },
-    "description": "Configure an existing template's field owner, input control, options and validation. This rewrites its field markers and affected {% if %} or registry markers, then publishes the result. Pass template_id and entries for existing field paths; omitted properties keep their marker settings. Read stella://reference/template-fields first. Returns the full configuration and entries that could not be applied.",
+    "description": "Configure template_id's field owner, input control, options and validation. Rewrites its field markers and affected {% if %} or registry markers, then publishes. Entries name existing field paths; omitted keys are unchanged. Read stella://reference/template-fields first. Returns the configuration and unapplied entries.",
     "annotations": {
       "title": "Configure template fields",
       "destructiveHint": true,
@@ -10791,7 +10812,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "template_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Template to configure, as returned by create_template or list_templates"
+          "description": "Template id from create_template or list_templates"
         },
         "fields": {
           "type": "array",
@@ -11212,11 +11233,22 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
                   "style"
                 ],
                 "additionalProperties": false,
-                "description": "Date rendering config. Use an object with a BCP-47 locale, such as {\\"locale\\":\\"en-GB\\",\\"style\\":\\"short\\"}; an unambiguous combined string such as \\"en-GB-short\\" is normalized.",
+                "description": "Date rendering config. Use {\\"locale\\":\\"en-GB\\",\\"style\\":\\"short\\"} with a BCP-47 locale; a combined \\"en-GB-short\\" is read too.",
                 "x-stella-agent-input": {
                   "kind": "date-format",
                   "invalidValueDisposition": "handler-owned"
                 }
+              },
+              "visible_when": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Read-only {% if %}, null if none"
               }
             },
             "required": [
@@ -16590,7 +16622,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Prepare feedback does not change state.",
       "openWorldHint": "Prepare feedback is confined to the private workspace or a bounded computation."
     },
-    "description": "Draft a bug, idea, missing-capability or docs report for the stella maintainers and get it back sanitized. Sends nothing: emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted server-side, and the result is the report for you to show the human verbatim. Once they approve it, call submit_feedback with that same report, its approval_token and confirm: true. Describe the problem, then what you expected against what happened, then the steps. Refer to people by role, never by name. Never paste document text, matter or client names, or ids. Put the requestId of a failed call in context.request_id. The reporter's identity is stored privately and is never published.",
+    "description": "Draft a bug, idea, missing-capability or docs report for the stella maintainers and get it back sanitized. Sends nothing: emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted, and the result is the report for you to show the human verbatim. Once they approve it, call submit_feedback with that same report, its approval_token and confirm: true. Describe the problem, what you expected against what happened, and the steps. Refer to people by role, never by name. Never paste document text, matter or client names, or ids. Put the requestId of a failed call in context.request_id. The reporter's identity is stored privately and is never published.",
     "annotations": {
       "title": "Prepare feedback",
       "destructiveHint": false,
@@ -16714,7 +16746,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "submit_feedback sends this report to the stella maintainers and may publish it as an issue.",
       "openWorldHint": "Submit feedback can access public or external entities outside the private workspace."
     },
-    "description": "File the report prepared by prepare_feedback with the stella maintainers. This sends the content out of the workspace: it is stored, emailed to the maintainers, and may be posted as a public issue, so it is refused without confirm: true and the report's approval_token. emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted server-side again here, and the reporter's identity is stored privately and never published. Returns a receipt to give the human. Re-sending identical content within a day returns the original receipt and sends nothing.",
+    "description": "File the report prepared by prepare_feedback with the stella maintainers. This sends the content out of the workspace: it is stored, emailed to the maintainers, and may be posted as a public issue, so it is refused without confirm: true and the report's approval_token. emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and IP addresses are redacted again here, and the reporter's identity is stored privately and never published. Returns a receipt to give the human. Re-sending identical content within a day returns the original receipt and sends nothing.",
     "annotations": {
       "title": "Submit feedback",
       "destructiveHint": true,
@@ -19200,7 +19232,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI in force on \`as_of\` (default today): metadata, validity window, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit outline and versions. \`query\` returns \`matches\` instead: each provision holding the phrase, with anchor, headingPath, snippet; its nextCursor pages them. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -19240,6 +19272,11 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "minLength": 1,
           "maxLength": 512,
           "description": "nextCursor from the previous window"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Phrase to find in any inflection (finanční asistenci)"
         }
       }
     }
@@ -21702,7 +21739,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI as it stood on a date: \`as_of\` picks the consolidation in force that day, and omitting it reads the text in force today. Returns that consolidation's metadata and validity window, \`pendingChanges\` (publisher-stated future or undated effects), \`versions\` (the newest page of the work's consolidations, with \`amendedBy\` effects), \`outline\` (its heading anchors, the input read_statute_provisions takes) on page 1, plus its plain text. Later pages (nextCursor) omit outline and versions. A source that bars AI use of its wording still answers with metadata, versions and outline, and \`textWithheldReason\` in place of the text. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Read one statute by ELI in force on \`as_of\` (default today): metadata, validity window, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit outline and versions. \`query\` returns \`matches\` instead: each provision holding the phrase, with anchor, headingPath, snippet; its nextCursor pages them. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -21742,6 +21779,11 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
           "minLength": 1,
           "maxLength": 512,
           "description": "nextCursor from the previous window"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Phrase to find in any inflection (finanční asistenci)"
         }
       }
     }

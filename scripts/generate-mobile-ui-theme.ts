@@ -13,6 +13,14 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 
+import {
+  AUTH_SKY_DEFAULT_PHASE,
+  AUTH_SKY_PHASES,
+} from "../packages/ui/src/lib/auth-sky.logic";
+import type {
+  AuthSkyPhase,
+  AuthSkyScheme,
+} from "../packages/ui/src/lib/auth-sky.logic";
 import { writeOrCheckArtifacts } from "./generated-artifacts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
@@ -56,16 +64,14 @@ export const semanticColorsOf = (css: string): Map<string, string> => {
 };
 
 /**
- * Theme colours consumed outside web utilities: the option palette and the
- * sign-in backdrop, carried to native under their existing web names.
+ * Theme colours consumed outside web utilities: the option palette, carried
+ * to native under its existing web names. (The sign-in sky has its own
+ * table, `AUTH_SKY_COLORS`.)
  */
 export const additionalColorsOf = (scope: Scope): Map<string, string> =>
   new Map(
     [...scope.keys()]
-      .filter(
-        (name) =>
-          name.startsWith("--option-") || name === "--auth-gradient-end",
-      )
+      .filter((name) => name.startsWith("--option-"))
       .map((name) => [name.slice(2), name]),
   );
 
@@ -121,9 +127,9 @@ export const toSrgb = (color: string): string => {
 const camelCase = (name: string) =>
   name.replaceAll(/-(\w)/gu, (_dash, letter: string) => letter.toUpperCase());
 
-export const mobileUiTheme = (uiCss: string, tailwindCss: string) => {
-  // Tailwind declares its palette once, inside `@layer theme`.
-  const palette = new Map(
+/** Tailwind's palette, which it declares once, inside `@layer theme`. */
+const paletteOf = (tailwindCss: string): Scope =>
+  new Map(
     [
       ...tailwindCss.matchAll(
         /(?<![\w-])(--color-[\w-]+)\s*:\s*([^\s;][^;]*);/gu,
@@ -132,6 +138,9 @@ export const mobileUiTheme = (uiCss: string, tailwindCss: string) => {
       name === undefined || value === undefined ? [] : [[name, value.trim()]],
     ),
   );
+
+export const mobileUiTheme = (uiCss: string, tailwindCss: string) => {
+  const palette = paletteOf(tailwindCss);
   const light = declarationsOf(uiCss, ":root");
   const dark = new Map([...light, ...declarationsOf(uiCss, ".dark")]);
   const colorsFor = (scope: Scope) =>
@@ -146,9 +155,70 @@ export const mobileUiTheme = (uiCss: string, tailwindCss: string) => {
   return { light: colorsFor(light), dark: colorsFor(dark) };
 };
 
+const SKY_ROOTS = {
+  light: ":root",
+  dark: ".dark",
+} as const satisfies Record<AuthSkyScheme, string>;
+
+/**
+ * The rules a root showing `phase` in `scheme` takes the sign-in tint from,
+ * the winning one first. A dark root matches the light sky rule too, which
+ * outweighs the bare `.dark`; the dark sky rule comes later and wins.
+ */
+export const authSkySelectors = (
+  phase: AuthSkyPhase,
+  scheme: AuthSkyScheme,
+): string[] => {
+  const sky = (root: string) =>
+    phase === AUTH_SKY_DEFAULT_PHASE ? [] : [`${root}[data-sky="${phase}"]`];
+  return scheme === "light"
+    ? [...sky(SKY_ROOTS.light), SKY_ROOTS.light]
+    : [
+        ...sky(SKY_ROOTS.dark),
+        ...sky(SKY_ROOTS.light),
+        SKY_ROOTS.dark,
+        SKY_ROOTS.light,
+      ];
+};
+
+const AUTH_TINT = "--auth-gradient-end";
+
+/** The sign-in tint (`--auth-gradient-end`) of one sky phase, per scheme. */
+export type AuthSkyColors = {
+  phase: AuthSkyPhase;
+  light: string;
+  dark: string;
+};
+
+/**
+ * The sign-in tint per sky phase, in the owner's phase order. Every phase but
+ * the default must have its own rule in both schemes.
+ */
+export const authSkyColorsOf = (
+  uiCss: string,
+  tailwindCss: string,
+): AuthSkyColors[] => {
+  const palette = paletteOf(tailwindCss);
+  const tint = (phase: AuthSkyPhase, scheme: AuthSkyScheme) => {
+    const selectors = authSkySelectors(phase, scheme);
+    const [own = ""] = selectors;
+    if (!declarationsOf(uiCss, own).has(AUTH_TINT)) {
+      return panic(`theme.css gives ${own} no ${AUTH_TINT}`);
+    }
+    const scopes = selectors.map((selector) => declarationsOf(uiCss, selector));
+    return toSrgb(substitute(`var(${AUTH_TINT})`, [...scopes, palette]));
+  };
+  return AUTH_SKY_PHASES.map((phase) => ({
+    phase,
+    light: tint(phase, "light"),
+    dark: tint(phase, "dark"),
+  }));
+};
+
 /** Laid out as the repository's formatter would, so formatting never drifts it. */
 export const renderMobileUiTheme = (
   theme: ReturnType<typeof mobileUiTheme>,
+  sky: readonly AuthSkyColors[],
 ): string => {
   const scheme = (name: string, colors: Record<string, string>) => [
     `  ${name}: {`,
@@ -167,6 +237,16 @@ export const renderMobileUiTheme = (
     "} as const;",
     "",
     "export type UiColors = (typeof UI_COLORS)[keyof typeof UI_COLORS];",
+    "",
+    "/** The sign-in tint per sky phase (packages/ui/src/lib/auth-sky.logic.ts). */",
+    "export const AUTH_SKY_COLORS = {",
+    ...sky.flatMap(({ phase, light, dark }) => [
+      `  ${phase}: {`,
+      `    light: ${JSON.stringify(light)},`,
+      `    dark: ${JSON.stringify(dark)},`,
+      "  },",
+    ]),
+    "} as const;",
     "",
   ].join("\n");
 };
@@ -221,10 +301,17 @@ export const generateMobileUiTheme = async (write: boolean) => {
     "tailwindcss/theme.css",
   );
   const uiCss = await readFile(UI_THEME, "utf-8");
-  const theme = mobileUiTheme(uiCss, await readFile(tailwindTheme, "utf-8"));
+  const tailwindCss = await readFile(tailwindTheme, "utf-8");
+  const theme = mobileUiTheme(uiCss, tailwindCss);
   return await writeOrCheckArtifacts(
     [
-      { path: OUTPUT, contents: renderMobileUiTheme(theme) },
+      {
+        path: OUTPUT,
+        contents: renderMobileUiTheme(
+          theme,
+          authSkyColorsOf(uiCss, tailwindCss),
+        ),
+      },
       {
         path: CSS_OUTPUT,
         contents: renderMobileUiThemeCss(theme, extraTextSizesOf(uiCss)),

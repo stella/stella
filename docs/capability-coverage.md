@@ -859,7 +859,7 @@ mechanics, and similar), not gaps in coverage.
 | assistant_chat | 28 |
 | auth_plumbing | 54 |
 | billing_ui | 1 |
-| chat_thread_ui | 41 |
+| chat_thread_ui | 42 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 27 |
@@ -874,7 +874,7 @@ mechanics, and similar), not gaps in coverage.
 | public_indexing | 13 |
 | realtime_stream | 11 |
 | search_ui | 23 |
-| session_token_exchange | 23 |
+| session_token_exchange | 25 |
 | ui_navigation_state | 14 |
 | upload_mechanics | 39 |
 | url_preview | 2 |

@@ -630,6 +630,117 @@ describe("ACP adapter over a stdio agent", () => {
     });
   });
 
+  test("a stop reason the protocol does not name fails the turn, never completes it", async () => {
+    const { events } = await run("unknown_stop");
+    expect(ofType(events, "turn.completed")).toEqual([]);
+    expect(events.at(-1)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "provider_error", code: "unknown_stop_reason" },
+    });
+  });
+
+  test("stella takes compaction and notices as session updates, and neither becomes answer text", async () => {
+    const { events, received } = await run("compaction_and_notices");
+    expect(
+      received().find(({ method }) => method === "initialize")?.params,
+    ).toMatchObject({
+      clientCapabilities: { session: { compaction: {}, notices: {} } },
+    });
+    expect(ofType(events, "text.completed").map(({ text }) => text)).toEqual([
+      "Done.",
+    ]);
+    expect(ofType(events, "notice")).toEqual([
+      { type: "notice", notice: { kind: "config_warning" } },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("Summary of the earlier");
+    expect(JSON.stringify(events)).not.toContain("/home/member");
+    expect(events.at(-1)?.type).toBe("turn.completed");
+  });
+
+  describe("an agent that takes a system prompt", () => {
+    const SYSTEM_PROMPT = {
+      mode: "append",
+      content: [{ type: "text", text: "Use the stella MCP server." }],
+    };
+    const RESUMED = {
+      overrides: (): Partial<HarnessTurnInput> => ({
+        continuation: {
+          type: "resume",
+          sessionId: harnessSessionId(FAKE_ACP_RESUMED_SESSION),
+        },
+      }),
+    };
+
+    test("gets the instructions appended to its own on session/new, not in the prompt", async () => {
+      const { events, received } = await run("system_prompt");
+      const sent = received();
+      expect(
+        sent.find(({ method }) => method === "session/new")?.params,
+      ).toMatchObject({ systemPrompt: SYSTEM_PROMPT });
+      expect(
+        sent.find(({ method }) => method === "session/prompt")?.params,
+      ).toEqual({
+        sessionId: FAKE_ACP_SESSION,
+        prompt: [
+          {
+            type: "text",
+            text: expect.stringContaining("Current request:\nSearch both."),
+          },
+        ],
+      });
+      expect(JSON.stringify(sent)).not.toContain("<stella-instructions>");
+      expect(events.at(-1)?.type).toBe("turn.completed");
+    });
+
+    test("gets this turn's instructions again on session/resume", async () => {
+      const { received } = await run("system_prompt_resume", RESUMED);
+      const sent = received();
+      expect(
+        sent.find(({ method }) => method === "session/resume")?.params,
+      ).toMatchObject({
+        sessionId: FAKE_ACP_RESUMED_SESSION,
+        systemPrompt: SYSTEM_PROMPT,
+      });
+      expect(
+        sent.find(({ method }) => method === "session/prompt")?.params,
+      ).toEqual({
+        sessionId: FAKE_ACP_RESUMED_SESSION,
+        prompt: [{ type: "text", text: "Search both." }],
+      });
+    });
+
+    test("gets this turn's instructions again on session/load", async () => {
+      const { received } = await run("system_prompt_load", RESUMED);
+      const sent = received();
+      expect(
+        sent.find(({ method }) => method === "session/load")?.params,
+      ).toMatchObject({
+        sessionId: FAKE_ACP_RESUMED_SESSION,
+        systemPrompt: SYSTEM_PROMPT,
+      });
+      expect(JSON.stringify(sent)).not.toContain("<stella-instructions>");
+    });
+
+    test("an agent without the capability gets no system prompt", async () => {
+      const { received } = await run("resume", RESUMED);
+      const sent = received();
+      expect(
+        sent.find(({ method }) => method === "session/resume")?.params,
+      ).not.toHaveProperty("systemPrompt");
+      expect(
+        sent.find(({ method }) => method === "session/prompt")?.params,
+      ).toMatchObject({
+        prompt: [
+          {
+            type: "text",
+            text: "<stella-instructions>\nUse the stella MCP server.\n</stella-instructions>",
+          },
+          { type: "text", text: "Search both." },
+        ],
+      });
+    });
+  });
+
   test("a prompt the agent refuses for sign-in fails as auth_required with stella's own words", async () => {
     const { events } = await run("prompt_auth");
     expect(events.at(-1)).toEqual({

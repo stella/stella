@@ -306,11 +306,11 @@ const toWireContext = (context: FeedbackReportContext) => ({
 
 const REDACTION_SUMMARY =
   "emails, UUIDs and ULIDs, secret-looking tokens, non-allowlisted URLs and " +
-  "IP addresses are redacted server-side";
+  "IP addresses are redacted";
 
 const DRAFTING_RULES =
-  "Describe the problem, then what you expected against what happened, then " +
-  "the steps. Refer to people by role, never by name. Never paste document " +
+  "Describe the problem, what you expected against what happened, and the " +
+  "steps. Refer to people by role, never by name. Never paste document " +
   "text, matter or client names, or ids. Put the requestId of a failed call " +
   "in context.request_id.";
 

@@ -60,7 +60,11 @@ import type {
 } from "@stll/business-registries/entity-checks";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { parseCaseLawDecisionAst } from "@stll/legal-ast/case-law-reader";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+  DECISION_IDENTIFIER_TYPES,
+  shownDecisionIdentifiers,
+} from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
@@ -162,7 +166,7 @@ import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpToolOutputContract } from "@/api/mcp/gateway/list-tools";
 import {
   deriveContactDisplayName,
-  MATTER_TOOL_HANDLERS,
+  MATTER_TOOL_SET,
 } from "@/api/mcp/matter-tools";
 import type { ReadCaseLawDecisionSuccess } from "@/api/mcp/public-law-handlers";
 import {
@@ -186,6 +190,9 @@ import {
   handleMcpToolCall as dispatchMcpToolCall,
   isDocumentsMcpCapabilityAllowed,
   listMcpTools,
+  type McpCallToolName,
+  type McpToolCall,
+  type McpToolCallInput,
 } from "@/api/mcp/tools";
 import {
   docxWindowTextCache,
@@ -199,6 +206,10 @@ import {
   XLSX_MIME_TYPE,
 } from "@/api/mime-types";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
+import {
+  BUSINESS_CORPORATIONS_ACT_ELI,
+  BUSINESS_CORPORATIONS_ACT_EXCERPT_BLOCKS,
+} from "@/api/tests/fixtures/business-corporations-act-excerpt";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import {
   CASE_LAW_COVERAGE_EXPECTED,
@@ -207,6 +218,10 @@ import {
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import {
+  mcpToolHandler,
+  uncheckedMcpToolName,
+} from "@/api/tests/helpers/mcp-tool-args";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -281,10 +296,13 @@ const outputCheckedTools = new Set<string>();
  * exclude request receipts. A relayed third-party tool resolves no contract
  * and is exempt.
  */
-const handleMcpToolCall = async (
-  call: Parameters<typeof dispatchMcpToolCall>[0],
+const handleMcpToolCall = async <
+  const TName extends McpCallToolName,
+  const TArgs extends object,
+>(
+  call: McpToolCall<TName, TArgs>,
 ): ReturnType<typeof dispatchMcpToolCall> => {
-  const result = await dispatchMcpToolCall(call);
+  const result = await dispatchMcpToolCall<TName, TArgs>(call);
   const outputSchema = resolveMcpToolOutputContract(
     call.toolName,
     call.mode,
@@ -308,12 +326,15 @@ const handleMcpToolCall = async (
   return result;
 };
 
-const handleMcpToolCallWithCapturedObserver = async (
-  call: Parameters<typeof dispatchMcpToolCall>[0],
+const handleMcpToolCallWithCapturedObserver = async <
+  const TName extends McpCallToolName,
+  const TArgs extends object,
+>(
+  call: McpToolCall<TName, TArgs>,
 ) => {
   const capture = spyOn(actionCostContext, "actionRequestObserver");
   try {
-    const result = await handleMcpToolCall(call);
+    const result = await handleMcpToolCall<TName, TArgs>(call);
     expect(capture.mock.calls.length).toBeGreaterThan(0);
     for (const args of capture.mock.calls) {
       expect(args).toEqual([
@@ -703,6 +724,7 @@ const createReadDecisionResult = () => ({
   identifiers: [
     { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "29 Cdo 123/2024" },
   ],
+  identifiersOmitted: 0,
   citationsFrom: [
     {
       citationText: "29 Odo 1/2001",
@@ -889,6 +911,7 @@ const createProvisionVersionRow = ({
 } = {}) => ({
   allowsDerivedAi,
   country,
+  language: country === "SVK" ? "sk" : "cs",
   slug: "89-2012-sb-obcansky-zakonik",
   sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
   astS3Key: null,
@@ -2396,7 +2419,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     const callWith = async (
       runEntityCheck: typeof runEntityCheckForTest,
-      args: Record<string, unknown>,
+      args: McpToolCallInput<"check_counterparty">,
     ) => {
       const baseContext = createContext();
       return await handleMcpToolCall({
@@ -2569,7 +2592,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
       const callSanctions = async (
         runSanctionsCheck: typeof runSanctionsCheckForTest,
-        subject: Record<string, unknown>,
+        subject: McpToolCallInput<"check_counterparty">["subject"],
       ) => {
         const baseContext = createContext();
         return await handleMcpToolCall({
@@ -2914,7 +2937,7 @@ describe("OpenAI-compatible MCP tools", () => {
         await handleMcpToolCall({
           args: {
             id: "00000000-0000-4000-8000-0000000e0001",
-            cursor: first.nextCursor,
+            cursor: first.nextCursor ?? panic("Expected a next cursor"),
           },
           context,
           toolName: "fetch",
@@ -3321,9 +3344,28 @@ describe("OpenAI-compatible MCP tools", () => {
     },
   );
 
-  test.each(["search_case_law", "search_legislation"] as const)(
-    "%s surfaces exclusion-budget truncation even without a continuation",
-    async (toolName) => {
+  test.each([
+    {
+      toolName: "search_case_law",
+      search: async () =>
+        await handleMcpToolCall({
+          args: { country: "CZE", queries: ["contract"] },
+          context: createContext(),
+          toolName: "search_case_law",
+        }),
+    },
+    {
+      toolName: "search_legislation",
+      search: async () =>
+        await handleMcpToolCall({
+          args: { country: "CZE", query: "contract" },
+          context: createContext(),
+          toolName: "search_legislation",
+        }),
+    },
+  ])(
+    "$toolName surfaces exclusion-budget truncation even without a continuation",
+    async ({ search }) => {
       const result = {
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
         nextCursor: null,
@@ -3337,16 +3379,7 @@ describe("OpenAI-compatible MCP tools", () => {
         warnings: [],
       });
       searchLegislationHandlerMock.mockResolvedValue({ ...result, items: [] });
-      const payload = parseToolPayload(
-        await handleMcpToolCall({
-          args:
-            toolName === "search_case_law"
-              ? { country: "CZE", queries: ["contract"] }
-              : { country: "CZE", query: "contract" },
-          context: createContext(),
-          toolName,
-        }),
-      );
+      const payload = parseToolPayload(await search());
       expect(payload).toMatchObject({
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
         nextCursor: null,
@@ -4007,22 +4040,28 @@ describe("OpenAI-compatible MCP tools", () => {
   test("pending public countries return typed unavailable through real MCP output contracts", async () => {
     const calls = [
       {
-        toolName: "search_case_law",
-        args: { country: "AUT", queries: ["synthetic"] },
+        call: async () =>
+          await handleMcpToolCall({
+            toolName: "search_case_law",
+            args: { country: "AUT", queries: ["synthetic"] },
+            context: createContext(),
+            mode: "default",
+          }),
         expectedDomain: "caseLaw",
       },
       {
-        toolName: "search_legislation",
-        args: { country: "AUT", query: "synthetic" },
+        call: async () =>
+          await handleMcpToolCall({
+            toolName: "search_legislation",
+            args: { country: "AUT", query: "synthetic" },
+            context: createContext(),
+            mode: "default",
+          }),
         expectedDomain: "legislation",
       },
     ];
-    for (const { expectedDomain, ...call } of calls) {
-      const result = await handleMcpToolCall({
-        ...call,
-        context: createContext(),
-        mode: "default",
-      });
+    for (const { expectedDomain, call } of calls) {
+      const result = await call();
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
         status: "unavailable",
@@ -4306,7 +4345,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const { observer } = await handleMcpToolCallWithCapturedObserver({
       args: {
         country: "CZE",
-        cursor: firstPage.nextCursor,
+        cursor: firstPage.nextCursor ?? panic("Expected a next cursor"),
         queries: ["first", "second"],
       },
       context: createContext(),
@@ -4389,7 +4428,7 @@ describe("OpenAI-compatible MCP tools", () => {
       });
     const search = async (
       context: AuthorizedMcpRequestContext,
-      args: Record<string, unknown>,
+      args: McpToolCallInput<"search_case_law">,
     ) =>
       await handleMcpToolCall({ args, context, toolName: "search_case_law" });
     const statusOf = (result: Awaited<ReturnType<typeof search>>) => {
@@ -4410,7 +4449,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const progressOnceStored = async (
       context: AuthorizedMcpRequestContext,
       hasProgress: (workId: string) => boolean,
-      args: Record<string, unknown>,
+      args: McpToolCallInput<"search_case_law">,
     ) => {
       const continuation_token = tokenOf(await search(context, args));
       await waitFor(
@@ -4635,7 +4674,7 @@ describe("OpenAI-compatible MCP tools", () => {
       };
       const compatSearch = async (
         context: AuthorizedMcpRequestContext,
-        args: Record<string, unknown>,
+        args: McpToolCallInput<"search">,
       ) => await handleMcpToolCall({ args, context, toolName: "search" });
 
       test("waits for a search that finishes within the wait", async () => {
@@ -4718,7 +4757,7 @@ describe("OpenAI-compatible MCP tools", () => {
         });
         const second = await compatSearch(compatContext(store, "never"), {
           query: "náhrada",
-          cursor: page.nextCursor,
+          cursor: page.nextCursor ?? panic("Expected a next cursor"),
         });
         expect(second.isError).not.toBe(true);
         expect(
@@ -5263,7 +5302,11 @@ describe("OpenAI-compatible MCP tools", () => {
     }>(
       parseToolPayload(
         await handleMcpToolCall({
-          args: { country: "CZE", cursor: firstPage.nextCursor, queries },
+          args: {
+            country: "CZE",
+            cursor: firstPage.nextCursor ?? panic("Expected a next cursor"),
+            queries,
+          },
           context: createContext(),
           toolName: "search_case_law",
         }),
@@ -5985,7 +6028,10 @@ describe("OpenAI-compatible MCP tools", () => {
     const result = await handleMcpToolCall({
       args: { decision_id: DECISION_ID, direction: "incoming" },
       context: createContext(),
-      toolName: "read_case_law_citations",
+      toolName: uncheckedMcpToolName(
+        "read_case_law_citations",
+        'sends direction "incoming", outside the direction enum',
+      ),
     });
 
     const error = validationEnvelope(result);
@@ -6048,7 +6094,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(searchTool?.description).toContain("No facets are returned");
   });
 
-  test("advertises the statute read with the point-in-time date and the text cursor", async () => {
+  test("advertises the statute read with the point-in-time date, the text cursor and the in-act query", async () => {
     const readTool = (await listMcpTools(createContext())).find(
       (tool) => tool.name === "read_statute",
     );
@@ -6060,6 +6106,7 @@ describe("OpenAI-compatible MCP tools", () => {
       "language",
       "as_of",
       "cursor",
+      "query",
     ]);
     expect(schema?.properties?.["as_of"]).toMatchObject({
       type: "string",
@@ -6384,6 +6431,7 @@ describe("OpenAI-compatible MCP tools", () => {
         outline: [
           { anchorId: PROVISION_ANCHOR, level: 3, text: "\u00a7 1729" },
         ],
+        outlineOmitted: null,
         outlineTruncated: false,
         resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
         status: "in_force",
@@ -6629,6 +6677,10 @@ describe("OpenAI-compatible MCP tools", () => {
               : [],
           )
         : [];
+    expect(isRecord(statute) && statute["outlineOmitted"]).toEqual({
+      divisions: 0,
+      provisions: 43,
+    });
     expect(isRecord(statute) && statute["outlineTruncated"]).toBe(true);
     expect(outline).toHaveLength(LIMITS.legislationOutlineHeadingsMax);
     expect(outline.slice(-3)).toEqual(["pril_1", "pril_2", "pril_3"]);
@@ -6680,6 +6732,7 @@ describe("OpenAI-compatible MCP tools", () => {
       statute: {
         text: string | null;
         outline?: unknown;
+        outlineOmitted?: unknown;
         outlineTruncated?: unknown;
         versions?: unknown;
       };
@@ -6710,6 +6763,7 @@ describe("OpenAI-compatible MCP tools", () => {
         .every(
           ({ statute }) =>
             !("outline" in statute) &&
+            !("outlineOmitted" in statute) &&
             !("outlineTruncated" in statute) &&
             !("versions" in statute),
         ),
@@ -6805,6 +6859,185 @@ describe("OpenAI-compatible MCP tools", () => {
           "The source licence does not permit AI use of the full text.",
         truncated: false,
       },
+    });
+  });
+
+  describe("read_statute query", () => {
+    const readExcerpt = ({ allowsDerivedAi = true } = {}) => {
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "expression",
+        id: STATUTE_ID,
+      });
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult({ allowsDerivedAi }),
+        eli: BUSINESS_CORPORATIONS_ACT_ELI,
+        documentAst: {
+          ...createStatuteAst(),
+          blocks: [...BUSINESS_CORPORATIONS_ACT_EXCERPT_BLOCKS],
+        },
+      });
+    };
+
+    type QueryPayload = {
+      nextCursor: string | null;
+      statute: {
+        matches?: {
+          hitCount: number;
+          provisions: {
+            anchor: string;
+            headingPath: string[];
+            snippet?: string;
+          }[];
+        };
+        outline?: unknown;
+        text: string | null;
+        versions?: unknown;
+      };
+    };
+
+    const query = async (args: Record<string, unknown>) =>
+      asTestRaw<QueryPayload>(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { eli: BUSINESS_CORPORATIONS_ACT_ELI, ...args },
+            context: createContext(),
+            toolName: "read_statute",
+          }),
+        ),
+      );
+
+    test("an inflected phrase lists each company form's own provision with the title it sits in", async () => {
+      readExcerpt();
+      const { nextCursor, statute } = await query({
+        query: "finanční asistenci",
+      });
+      expect(nextCursor).toBeNull();
+      expect(statute.text).toBeNull();
+      expect("outline" in statute || "versions" in statute).toBe(false);
+      expect(listStatuteVersionsHandlerMock).not.toHaveBeenCalled();
+      const provisions = statute.matches?.provisions ?? [];
+      expect(provisions.map(({ anchor }) => anchor)).toEqual([
+        "par_41",
+        "par_190",
+        "par_200",
+        "par_311",
+      ]);
+      const titleOf = (anchor: string) =>
+        provisions.find((provision) => provision.anchor === anchor)
+          ?.headingPath[1];
+      expect(titleOf("par_200")).toBe(
+        "HLAVA IV\nSPOLEČNOST S RUČENÍM OMEZENÝM",
+      );
+      expect(titleOf("par_311")).toBe("HLAVA V\nAKCIOVÁ SPOLEČNOST");
+      expect(provisions.every(({ snippet }) => snippet !== undefined)).toBe(
+        true,
+      );
+    });
+
+    test("a source that bars AI use answers anchors and headingPath without snippets", async () => {
+      readExcerpt({ allowsDerivedAi: false });
+      const { statute } = await query({ query: "finanční asistence" });
+      expect(statute).toMatchObject({
+        text: null,
+        textWithheldReason:
+          "The source licence does not permit AI use of the full text.",
+      });
+      const provisions = statute.matches?.provisions ?? [];
+      expect(provisions.map(({ anchor }) => anchor)).toContain("par_311");
+      expect(provisions.some((provision) => "snippet" in provision)).toBe(
+        false,
+      );
+    });
+
+    test("matches page through nextMatchesCursor, bound to the query", async () => {
+      readExcerpt();
+      const limit = LIMITS.legislationQueryProvisionsMax;
+      // Each section repeats the term, so a page holds `limit` of them.
+      const sections = Array.from({ length: limit + 2 }, (_, index) => [
+        {
+          id: `h${String(index)}`,
+          anchorId: `par_${String(index + 1)}`,
+          type: "heading" as const,
+          level: 3 as const,
+          inlines: [],
+          plainText: `§ ${String(index + 1)}`,
+        },
+        {
+          id: `p${String(index)}`,
+          anchorId: `par_${String(index + 1)}-odst_1`,
+          type: "paragraph" as const,
+          inlines: [],
+          plainText: "Valná hromada rozhoduje usnesením.",
+        },
+      ]).flat();
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult(),
+        documentAst: { ...createStatuteAst(), blocks: sections },
+      });
+      const first = await query({ query: "valné hromady" });
+      expect(first.statute.matches?.provisions).toHaveLength(limit);
+      expect(first.statute.matches?.hitCount).toBe(limit + 2);
+      const cursor = first.nextCursor;
+      expect(cursor).toBeString();
+      if (cursor === null) {
+        panic("Expected a matches cursor on the first page");
+      }
+
+      const second = await query({ query: "valné hromady", cursor });
+      expect(
+        second.statute.matches?.provisions.map(({ anchor }) => anchor),
+      ).toEqual([`par_${String(limit + 1)}`, `par_${String(limit + 2)}`]);
+      expect(second.nextCursor).toBeNull();
+
+      // A matches cursor continues its own query only, and a text window
+      // cursor is no matches cursor.
+      const wrongQuery = validationEnvelope(
+        await handleMcpToolCall({
+          args: { eli: STATUTE_ELI, query: "usnesení", cursor },
+          context: createContext(),
+          toolName: "read_statute",
+        }),
+      );
+      expect(wrongQuery["issues"]).toEqual([
+        expect.objectContaining({ path: "cursor" }),
+      ]);
+      readPublicLegislationHandlerMock.mockResolvedValue(
+        createStatuteReadResult(),
+      );
+      listStatuteVersionsHandlerMock.mockResolvedValue(
+        createStatuteVersionsPage(),
+      );
+      const textWindow = await query({});
+      const textCursor = textWindow.nextCursor;
+      expect(textCursor).toBeString();
+      if (textCursor === null) {
+        panic("Expected a text window cursor");
+      }
+      expect(
+        validationEnvelope(
+          await handleMcpToolCall({
+            args: {
+              eli: STATUTE_ELI,
+              query: "valné hromady",
+              cursor: textCursor,
+            },
+            context: createContext(),
+            toolName: "read_statute",
+          }),
+        )["code"],
+      ).toBe("validation_error");
+    });
+
+    test("a query with no word is refused before the act is read", async () => {
+      expectValidationMessage(
+        await handleMcpToolCall({
+          args: { eli: STATUTE_ELI, query: " — " },
+          context: createContext(),
+          toolName: "read_statute",
+        }),
+        "query holds no word to match.",
+      );
+      expect(resolveStatuteExpressionMock).not.toHaveBeenCalled();
     });
   });
 
@@ -7012,6 +7245,205 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("read_statute_provisions places each provision in its act's structure", async () => {
+    const heading = (anchorId: string, level: number, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      level,
+      plainText: text,
+      type: "heading",
+    });
+    const paragraph = (anchorId: string, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      plainText: text,
+      type: "paragraph",
+    });
+    // Two titles of one part that each open a division on the general
+    // meeting, as a business corporations act does for its two company forms.
+    const part = "ČÁST DRUHÁ\nOBCHODNÍ SPOLEČNOSTI";
+    const limited = "HLAVA IV\nSPOLEČNOST S RUČENÍM OMEZENÝM";
+    const joint = "HLAVA V\nAKCIOVÁ SPOLEČNOST";
+    const meeting = "Díl 4\nValná hromada";
+    const blocks = [
+      heading("cast_2", 1, part),
+      heading("hlava_4", 2, limited),
+      heading("dil_4", 3, meeting),
+      heading("par_190", 4, "§ 190\nPůsobnost"),
+      paragraph("par_190-odst_1", "(1) Valná hromada rozhoduje."),
+      heading("hlava_5", 2, joint),
+      heading("dil_5", 3, meeting),
+      heading("par_421", 4, "§ 421\nPůsobnost"),
+      paragraph("par_421-odst_1", "(1) Valná hromada rozhoduje."),
+      // Nested past the bound: part, title, division, subdivision and four
+      // more levels above one section.
+      heading("hlava_6", 2, "HLAVA VI"),
+      heading("dil_1", 3, "Díl 1"),
+      heading("oddil_1", 4, "Oddíl 1"),
+      heading("pododdil_1", 5, "Pododdíl 1"),
+      heading("skupina_1", 6, "Skupina 1"),
+      heading("par_600", 7, "§ 600"),
+      paragraph("par_600-odst_1", "(1) Text."),
+    ];
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue(blocks);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            { anchor: "par_190", eli: STATUTE_ELI },
+            { anchor: "par_421-odst_1", eli: STATUTE_ELI },
+            { anchor: "par_600", eli: STATUTE_ELI },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+
+    expect(payload).toMatchObject({
+      items: [
+        {
+          status: "found",
+          headingPath: [part, limited, meeting, "§ 190\nPůsobnost"],
+        },
+        // A subdivision is placed by the provision it is filed under.
+        {
+          status: "found",
+          headingPath: [part, joint, meeting, "§ 421\nPůsobnost"],
+        },
+        {
+          status: "found",
+          headingPath: [
+            part,
+            "Díl 1",
+            "Oddíl 1",
+            "Pododdíl 1",
+            "Skupina 1",
+            "§ 600",
+          ],
+          headingPathTruncated: true,
+        },
+      ],
+    });
+    const items =
+      isRecord(payload) && Array.isArray(payload["items"])
+        ? payload["items"]
+        : [];
+    expect(
+      items
+        .slice(0, 2)
+        .map((item) => isRecord(item) && item["headingPathTruncated"]),
+    ).toEqual([undefined, undefined]);
+  });
+
+  test("read_statute_provisions names the terms a provision defines and uses", async () => {
+    const heading = (anchorId: string, level: number, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      level,
+      plainText: text,
+      type: "heading",
+    });
+    const paragraph = (anchorId: string, text: string) => ({
+      anchorId,
+      id: anchorId,
+      inlines: [{ type: "text", text }],
+      plainText: text,
+      type: "paragraph",
+    });
+    const general = "ČÁST PRVNÍ\nOBECNÁ USTANOVENÍ";
+    const companies = "ČÁST DRUHÁ\nOBCHODNÍ SPOLEČNOSTI";
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue([
+      heading("cast_1", 1, general),
+      heading("par_1", 3, "§ 1"),
+      paragraph(
+        "par_1-odst_1",
+        "(1) Tento zákon upravuje poměry obchodních společností a družstva (dále jen „obchodní korporace“).",
+      ),
+      heading("cast_2", 1, companies),
+      heading("par_41", 3, "§ 41"),
+      paragraph(
+        "par_41-odst_1",
+        `(1) Obchodní korporace jedná statutárním orgánem. ${"a".repeat(LIMITS.legislationProvisionTextChars)}`,
+      ),
+    ]);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            { anchor: "par_1", eli: STATUTE_ELI },
+            { anchor: "par_41", eli: STATUTE_ELI },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+    expect(payload).toMatchObject({
+      items: [
+        {
+          status: "found",
+          definesTerms: [
+            {
+              term: "obchodní korporace",
+              scope: "act",
+              usedIn: [{ headingPath: [companies], anchors: ["par_41"] }],
+              usedInTotal: 1,
+            },
+          ],
+        },
+        {
+          status: "found",
+          usesTerms: [
+            { term: "obchodní korporace", definedIn: "par_1-odst_1" },
+          ],
+        },
+      ],
+    });
+
+    // A continuation window carries on the same text without the terms.
+    const items =
+      isRecord(payload) && Array.isArray(payload["items"])
+        ? payload["items"]
+        : [];
+    const second = items.at(1);
+    const cursor = isRecord(second) ? second["nextTextCursor"] : undefined;
+    if (typeof cursor !== "string") {
+      panic("Expected a continuation cursor on the second item");
+    }
+    const next = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [{ anchor: "par_41", eli: STATUTE_ELI, text_cursor: cursor }],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+    const continued =
+      isRecord(next) && Array.isArray(next["items"]) ? next["items"].at(0) : {};
+    expect(isRecord(continued) && "usesTerms" in continued).toBe(false);
+  });
+
   test("read_statute_provisions reads an open-start consolidation by document handle", async () => {
     readLegislationProvisionVersionsMock.mockResolvedValue([
       createProvisionVersionRow({
@@ -7060,7 +7492,10 @@ describe("OpenAI-compatible MCP tools", () => {
         ],
       },
       context: createContext(),
-      toolName: "read_statute_provisions",
+      toolName: uncheckedMcpToolName(
+        "read_statute_provisions",
+        "sends document_id, the deprecated handle name the item schema no longer declares",
+      ),
     });
     expect(legacy.isError).not.toBe(true);
     expect(resolveStatuteExpressionMock).not.toHaveBeenCalled();
@@ -7163,6 +7598,10 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(item["text"].length).toBeLessThanOrEqual(
         LIMITS.legislationProvisionTextChars,
       );
+      // Structure travels once per read, like the governing wording.
+      expect(item["headingPath"]).toEqual(
+        textCursor === undefined ? ["§ 1729"] : undefined,
+      );
       chunks.push(item["text"]);
       textCursor =
         typeof item["nextTextCursor"] === "string"
@@ -7196,7 +7635,10 @@ describe("OpenAI-compatible MCP tools", () => {
         ],
       },
       context: createContext(),
-      toolName: "read_statute_provisions",
+      toolName: uncheckedMcpToolName(
+        "read_statute_provisions",
+        "sends the deprecated document_id beside consolidation_id",
+      ),
     });
     expect(result.isError).not.toBe(true);
     const refusal =
@@ -7364,7 +7806,10 @@ describe("OpenAI-compatible MCP tools", () => {
           ],
         },
         context: createContext(),
-        toolName: "read_statute_provisions",
+        toolName: uncheckedMcpToolName(
+          "read_statute_provisions",
+          "sends an entry without eli and one with section, which the item schema refuses",
+        ),
       }),
     );
 
@@ -8627,7 +9072,10 @@ describe("OpenAI-compatible MCP tools", () => {
       const result = await handleMcpToolCall({
         args: { queries: ["smluvní pokuta"], country: "CZE", limit: "500" },
         context: createContext(),
-        toolName: "search_case_law",
+        toolName: uncheckedMcpToolName(
+          "search_case_law",
+          "sends limit as a string, which the schema types as a number",
+        ),
       });
 
       expect(searchedBody()["limit"]).toBe(LIMITS.mcpSearchPageSizeMax);
@@ -8654,7 +9102,10 @@ describe("OpenAI-compatible MCP tools", () => {
       await handleMcpToolCall({
         args: { queries: "smluvní pokuta, moderace", country: "CZE" },
         context: createContext(),
-        toolName: "search_case_law",
+        toolName: uncheckedMcpToolName(
+          "search_case_law",
+          "sends queries as one string, which the schema types as an array",
+        ),
       });
 
       // Free text is never split on its commas.
@@ -8736,7 +9187,7 @@ describe("OpenAI-compatible MCP tools", () => {
   describe("case_law_coverage", () => {
     const readCoverage = mock(async () => CASE_LAW_COVERAGE_FIXTURE);
     const call = async (
-      args: Record<string, unknown>,
+      args: McpToolCallInput<"case_law_coverage">,
       readCaseLawCoverageHandler: NonNullable<
         AuthorizedMcpRequestContext["testDependencies"]
       >["readCaseLawCoverageHandler"] = readCoverage,
@@ -8777,6 +9228,287 @@ describe("OpenAI-compatible MCP tools", () => {
         }
       };
       walk(result.structuredContent);
+    });
+
+    test("states each typed state with its English sentence beside it", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        ingestionRun: {
+          state: "not-running",
+          lastEventAt: "2026-09-28T06:00:00.000Z",
+        },
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                health: {
+                  state: "failing",
+                  since: "2026-09-29T06:00:00.000Z",
+                  failedAttempts: 3,
+                  lastSyncAt: "2026-09-28T06:00:00.000Z",
+                },
+                completeness: {
+                  state: "unverified",
+                  reasons: [
+                    { type: "operator-stated" },
+                    {
+                      type: "published-count-unreadable",
+                      since: "2026-09-29T06:00:00.000Z",
+                    },
+                  ],
+                  stored: 150,
+                  storedAsOf: "2026-09-30T12:00:00.000Z",
+                  reported: 200,
+                  reportedAsOf: "2026-09-01T00:00:00.000Z",
+                  reportedBy: "operator",
+                  publisherStatement: null,
+                },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        ingestionRun: {
+          state: "not-running",
+          lastEventAt: "2026-09-28T06:00:00.000Z",
+        },
+        ingestionRunSentence: "Updates have not run since 2026-09-28.",
+        countries: [
+          {
+            sources: [
+              {
+                health: { state: "failing", failedAttempts: 3 },
+                healthSentence: "Updates failing since 2026-09-29",
+                completeness: {
+                  state: "unverified",
+                  reasons: [
+                    { type: "operator-stated" },
+                    { type: "published-count-unreadable" },
+                  ],
+                },
+                completenessSentences: [
+                  "Not verified",
+                  "Total recorded by hand",
+                  "The publisher's total has not been readable since 2026-09-29",
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    test("states a source nothing asks, with its last attempt or none", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                health: {
+                  state: "not-run",
+                  lastAttemptAt: "2026-09-01T06:00:00.000Z",
+                  lastSyncAt: "2026-08-31T06:00:00.000Z",
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-never-asked",
+                health: {
+                  state: "not-run",
+                  lastAttemptAt: null,
+                  lastSyncAt: null,
+                },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                health: {
+                  state: "not-run",
+                  lastAttemptAt: "2026-09-01T06:00:00.000Z",
+                },
+                healthSentence: "Not run since 2026-09-01",
+              },
+              {
+                health: { state: "not-run", lastAttemptAt: null },
+                healthSentence: "Not run yet",
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    test("states how the publisher's total was obtained, typed and in English", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const measured = {
+        stored: 1000,
+        storedAsOf: "2026-09-30T12:00:00.000Z",
+        reported: 1000,
+        reportedAsOf: "2026-09-29T06:00:00.000Z",
+        reportedBy: "publisher",
+      } as const;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                completeness: {
+                  state: "complete",
+                  ...measured,
+                  publisherStatement: {
+                    type: "derived",
+                    arithmetic: "difference",
+                  },
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-searched",
+                completeness: {
+                  state: "unverified",
+                  reasons: [
+                    { type: "window-suspect" },
+                    { type: "published-count-read-not-recorded" },
+                    { type: "updates-not-current" },
+                  ],
+                  ...measured,
+                  publisherStatement: { type: "search-results" },
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-stated",
+                completeness: {
+                  state: "complete",
+                  ...measured,
+                  publisherStatement: { type: "stated-total" },
+                },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                completeness: {
+                  publisherStatement: {
+                    type: "derived",
+                    arithmetic: "difference",
+                  },
+                },
+                completenessSentences: [
+                  "Our count from 2026-09-30 matches the publisher's total from 2026-09-29",
+                  "The total is our difference of counts the publisher states",
+                ],
+              },
+              {
+                completeness: {
+                  publisherStatement: { type: "search-results" },
+                },
+                completenessSentences: [
+                  "Not verified",
+                  "The total is a round figure and may be capped",
+                  "No successful read of the publisher's total has been recorded",
+                  "The source is not up to date",
+                  "The total is the hit count of the publisher's search",
+                ],
+              },
+              {
+                completeness: {
+                  publisherStatement: { type: "stated-total" },
+                },
+                completenessSentences: [
+                  "Our count from 2026-09-30 matches the publisher's total from 2026-09-29",
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    test("states a failed publisher read for a source with nothing to compare yet", async () => {
+      const [czechia] = CASE_LAW_COVERAGE_FIXTURE.countries;
+      const [source] = czechia.sources;
+      const unreadable = [
+        {
+          type: "published-count-unreadable",
+          since: "2026-09-29T06:00:00.000Z",
+        },
+      ] as const;
+      const result = await call({ country: "CZ" }, async () => ({
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: [
+          {
+            ...czechia,
+            sources: [
+              {
+                ...source,
+                completeness: {
+                  state: "not-measured-yet",
+                  reasons: unreadable,
+                },
+              },
+              {
+                ...source,
+                adapterKey: "synthetic-source-counted",
+                completeness: { state: "not-counted-yet", reasons: unreadable },
+              },
+            ],
+          },
+        ],
+      }));
+      expect(result.isError).not.toBe(true);
+      const sentence =
+        "The publisher's total has not been readable since 2026-09-29";
+      expect(result.structuredContent).toMatchObject({
+        countries: [
+          {
+            sources: [
+              {
+                completeness: {
+                  state: "not-measured-yet",
+                  reasons: [{ type: "published-count-unreadable" }],
+                },
+                completenessSentences: ["Not measured yet", sentence],
+              },
+              {
+                completeness: {
+                  state: "not-counted-yet",
+                  reasons: [{ type: "published-count-unreadable" }],
+                },
+                completenessSentences: ["Not counted yet", sentence],
+              },
+            ],
+          },
+        ],
+      });
     });
 
     test("reads a localized country through the shared convention and filters to it", async () => {
@@ -8937,8 +9669,10 @@ describe("OpenAI-compatible MCP tools", () => {
     status: string;
   };
 
+  type ReadDecisionArgs = McpToolCallInput<"read_case_law_decision">;
+
   const readDecisions = async (
-    args: Record<string, unknown>,
+    args: ReadDecisionArgs,
     context: AuthorizedMcpRequestContext = createContext(),
   ) =>
     asTestRaw<{ items: ReadDecisionEntry[] }>(
@@ -8951,17 +9685,36 @@ describe("OpenAI-compatible MCP tools", () => {
       ),
     );
 
-  const readOne = async (args: Record<string, unknown>) =>
+  const readOne = async (args: Omit<ReadDecisionArgs, "decision_ids">) =>
     (await readDecisions({ decision_ids: [DECISION_ID], ...args })).items.at(
       0,
     ) ?? panic("Missing decision entry");
+
+  // A string `include` the tool tolerates and the deprecated `resume_after`
+  // are sent as they are, outside the advertised input.
+  const readOneAsSent = async (args: Record<string, unknown>) =>
+    asTestRaw<{ items: ReadDecisionEntry[] }>(
+      parseToolPayload(
+        await handleMcpToolCall({
+          args: { decision_ids: [DECISION_ID], ...args },
+          context: createContext(),
+          toolName: uncheckedMcpToolName(
+            "read_case_law_decision",
+            "sends a string include the tool tolerates, and resume_after, the deprecated name of matches_cursor",
+          ),
+        }),
+      ),
+    ).items.at(0) ?? panic("Missing decision entry");
 
   const refusal = async (args: Record<string, unknown>) =>
     validationEnvelope(
       await handleMcpToolCall({
         args,
         context: createContext(),
-        toolName: "read_case_law_decision",
+        toolName: uncheckedMcpToolName(
+          "read_case_law_decision",
+          "each refusal case sends a key or value the schema refuses",
+        ),
       }),
     );
 
@@ -9780,7 +10533,10 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(second.decision).not.toHaveProperty("versionChanged");
 
     // The issued cursor continues the same page under its deprecated name.
-    const legacy = await readOne({ query: "hit", resume_after: resumeAfter });
+    const legacy = await readOneAsSent({
+      query: "hit",
+      resume_after: resumeAfter,
+    });
     expect(legacy.decision?.matches?.paragraphs).toEqual(
       second.decision?.matches?.paragraphs,
     );
@@ -10344,18 +11100,22 @@ describe("OpenAI-compatible MCP tools", () => {
   });
 
   test("read_case_law_decision types a primary reference that is not a docket", async () => {
-    const identifiers = [
-      { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "No. 1" },
-      {
-        type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-        value: "347 U.S. 483",
-      },
-    ];
+    const docket = {
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: "No. 1",
+    };
+    const reporter = {
+      type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      value: "999 F.4th 999",
+    };
+    const primary = {
+      caseNumber: reporter.value,
+      caseNumberType: reporter.type,
+    };
     readDecisionHandlerMock.mockResolvedValue({
       ...createReadDecisionResult(),
-      caseNumber: "347 U.S. 483",
-      caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-      identifiers,
+      ...primary,
+      ...shownDecisionIdentifiers([docket, reporter], primary),
     });
 
     // On every page, not only the first: without it `caseNumber` reads as a
@@ -10365,12 +11125,146 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry).toMatchObject({
       status: "found",
       decision: {
-        caseNumber: "347 U.S. 483",
-        caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
-        identifiers,
+        ...primary,
+        identifiers: [reporter, docket],
       },
     });
   });
+
+  test("a single docket plus ECLI retains the read tool's ordinary envelope", async () => {
+    const read = createReadDecisionResult();
+    const ecli = {
+      type: DECISION_IDENTIFIER_TYPES.ECLI,
+      value: "ECLI:US:WO:2026:999",
+    };
+    readDecisionHandlerMock.mockResolvedValue({ ...read, ecli: ecli.value });
+    const mainEnvelope = await readOne({ include: [] });
+    readDecisionHandlerMock.mockResolvedValue({
+      ...read,
+      ecli: ecli.value,
+      ...shownDecisionIdentifiers([...read.identifiers, ecli], read),
+    });
+    const response = await readOne({ include: [] });
+
+    expect(response).toEqual(mainEnvelope);
+    expect(response.decision).not.toHaveProperty("caseNumberType");
+    expect(response.decision).not.toHaveProperty("identifiers");
+  });
+
+  test("the read tool retains primary and non-docket references before dockets", async () => {
+    const primary = {
+      caseNumber: "999 F.4th 999",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+    };
+    const parallel = {
+      type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      value: "999 F. Supp. 3d 999",
+    };
+    const ecli = {
+      type: DECISION_IDENTIFIER_TYPES.ECLI,
+      value: "ECLI:US:WO:2026:999",
+    };
+    const dockets = Array.from({ length: 40 }, (_, index) => ({
+      type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      value: `12-${String(1000 + index)}(CON)`,
+    }));
+    // The loader orders by type and then value, so case numbers come first.
+    const loaded = [
+      ...dockets,
+      ecli,
+      parallel,
+      { type: primary.caseNumberType, value: primary.caseNumber },
+    ];
+    readDecisionHandlerMock.mockResolvedValue({
+      ...createReadDecisionResult(),
+      ...primary,
+      ...shownDecisionIdentifiers(loaded, primary),
+    });
+    const entry = await readOne({ include: [] });
+
+    expect(entry.decision).toMatchObject({
+      identifiers: [
+        { type: primary.caseNumberType, value: primary.caseNumber },
+        parallel,
+        ecli,
+        ...dockets.slice(0, DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 3),
+      ],
+      identifiersOmitted: 43 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+      identifiersOmittedByType: {
+        [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]:
+          43 - DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
+      },
+    });
+  });
+
+  test.each([
+    {
+      caseNumberType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+      caseNumber: "999 F.4th 999",
+    },
+    {
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      caseNumber: "12-999(L)",
+    },
+  ])(
+    "read_case_law_decision grows by the omission fields alone with a %j primary",
+    async (primary) => {
+      const readText = async (count: number) => {
+        readDecisionHandlerMock.mockResolvedValue({
+          ...createReadDecisionResult(),
+          ...primary,
+          // The storage loader does not return the primary first.
+          ...shownDecisionIdentifiers(
+            [
+              ...Array.from({ length: count - 1 }, (_, index) => ({
+                type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+                value: `12-${String(1000 + index)}(CON)`,
+              })),
+              { type: primary.caseNumberType, value: primary.caseNumber },
+            ],
+            primary,
+          ),
+        });
+        const item = (
+          await handleMcpToolCall({
+            args: { decision_ids: [DECISION_ID], include: [] },
+            context: createContext(),
+            toolName: "read_case_law_decision",
+          })
+        ).content.at(0);
+        return item?.type === "text" ? item.text : panic("Expected text");
+      };
+
+      const shown = await readText(DECISION_IDENTIFIER_SHOWN_MAX_COUNT);
+      const stored = await readText(356);
+      const counts =
+        /,\s*"identifiersOmitted":\s*324,\s*"identifiersOmittedByType":\s*\{\s*"case-number":\s*324\s*\}/u
+          .exec(stored)
+          ?.at(0);
+      if (counts === undefined) {
+        panic("Expected stored identifier counts");
+      }
+
+      expect(Buffer.byteLength(stored) - Buffer.byteLength(shown)).toBe(
+        Buffer.byteLength(counts),
+      );
+      expect(stored.replace(counts, () => "")).toBe(shown);
+      expect(JSON.parse(shown)).toMatchObject({
+        items: [
+          {
+            decision: {
+              identifiers: expect.arrayContaining([
+                {
+                  type: primary.caseNumberType,
+                  value: primary.caseNumber,
+                },
+              ]),
+            },
+          },
+        ],
+      });
+    },
+  );
 
   test("read_case_law_decision answers not_found for a subject the gate denies", async () => {
     // A restricted or missing decision does not exist for any caller, and
@@ -10555,7 +11449,7 @@ describe("OpenAI-compatible MCP tools", () => {
         source: { ...base.source, name: "Sbírka NS" },
       });
 
-      const entry = await readOne({ max_chars: 5, ...args });
+      const entry = await readOneAsSent({ max_chars: 5, ...args });
       const decision = entry.decision ?? panic("Missing decision");
       expect(decision).toMatchObject({
         decisionId: DECISION_ID,
@@ -12070,7 +12964,10 @@ describe("OpenAI-compatible MCP tools", () => {
       await handleMcpToolCall({
         args,
         context: createContext({ scopedDb: createEntityKindScopedDb("task") }),
-        toolName: "read_document",
+        toolName: uncheckedMcpToolName(
+          "read_document",
+          "sends the deprecated entity_id alone, beside document_id, and beside a null document_id",
+        ),
       });
     // The handler is reached, under the current name, in all three.
     const reached = {
@@ -12108,7 +13005,10 @@ describe("OpenAI-compatible MCP tools", () => {
         mode: "advanced",
         args,
         context: createContext(),
-        toolName: "list_audit_log",
+        toolName: uncheckedMcpToolName(
+          "list_audit_log",
+          "sends the deprecated range bound names",
+        ),
       });
     const auditRowId = "00000000-0000-4000-8000-00000000a0d1";
     // The stub database answers any predicate, so the range is read where
@@ -12197,7 +13097,10 @@ describe("OpenAI-compatible MCP tools", () => {
           grantedScopes: [],
           memberRole: "intern",
         },
-        toolName: "delete_document",
+        toolName: uncheckedMcpToolName(
+          "delete_document",
+          "sends document_id and the deprecated entity_id, which disagree",
+        ),
       });
     const refused = await withoutScope(agreeing);
     expect(JSON.stringify(refused.content)).toMatch(
@@ -12214,7 +13117,10 @@ describe("OpenAI-compatible MCP tools", () => {
           context: createBillingContext({
             recordAuditEvent: createRecordAuditEventMock(),
           }),
-          toolName: "save_time_entry",
+          toolName: uncheckedMcpToolName(
+            "save_time_entry",
+            "sends matter_id and document_id with a disagreeing entity_id, a key the schema lacks, to a switched-off tool",
+          ),
         });
         expectErrorEnvelope(result, {
           code: "feature_disabled",
@@ -12265,7 +13171,10 @@ describe("OpenAI-compatible MCP tools", () => {
       // envelope carries a structured issue pinpointing the offending field.
       args: { matter_id: 123 },
       context: createContext(),
-      toolName: "list_documents",
+      toolName: uncheckedMcpToolName(
+        "list_documents",
+        "sends matter_id as a number",
+      ),
     });
 
     const error = validationEnvelope(result);
@@ -12304,17 +13213,19 @@ describe("OpenAI-compatible MCP tools", () => {
       version: 1,
     };
     const documentId = "00000000-0000-4000-8000-0000000e0001";
-    const read = async (args: Record<string, unknown>) =>
+    const readContext = () =>
+      createContext({
+        scopedDb: createScopedDb([], null, [currentDocx], {
+          entityId: documentId,
+          kind: "document",
+          name: "Fresh Agreement",
+          workspaceId: WORKSPACE_ID,
+        }),
+      });
+    const read = async (args: McpToolCallInput<"read_document">) =>
       await handleMcpToolCall({
         args,
-        context: createContext({
-          scopedDb: createScopedDb([], null, [currentDocx], {
-            entityId: documentId,
-            kind: "document",
-            name: "Fresh Agreement",
-            workspaceId: WORKSPACE_ID,
-          }),
-        }),
+        context: readContext(),
         toolName: "read_document",
       });
     const result = await read({ document_id: documentId });
@@ -12338,7 +13249,14 @@ describe("OpenAI-compatible MCP tools", () => {
       { entity_id: documentId },
       { entity_id: documentId, document_id: documentId },
     ]) {
-      const legacy = await read(args);
+      const legacy = await handleMcpToolCall({
+        args,
+        context: readContext(),
+        toolName: uncheckedMcpToolName(
+          "read_document",
+          "sends the deprecated entity_id, alone and beside an agreeing document_id",
+        ),
+      });
       expect(legacy.isError).not.toBe(true);
       expect(parseToolPayload(legacy)).toEqual(parseToolPayload(result));
     }
@@ -13192,7 +14110,10 @@ describe("OpenAI-compatible MCP tools", () => {
         content: { type: "file", value: "not-supported" },
       },
       context: createContext(),
-      toolName: "set_field_value",
+      toolName: uncheckedMcpToolName(
+        "set_field_value",
+        "sends a file content type, which the content union leaves out",
+      ),
     });
 
     const error = validationEnvelope(result);
@@ -13279,7 +14200,10 @@ describe("OpenAI-compatible MCP tools", () => {
     const result = await handleMcpToolCall({
       args: { ...read, cursor: "YWJj" },
       context: createContext(),
-      toolName: "list_matters",
+      toolName: uncheckedMcpToolName(
+        "list_matters",
+        "one row sends matter_id, the retired single-read form of ids",
+      ),
     });
 
     const error = validationEnvelope(result);
@@ -13622,7 +14546,10 @@ describe("OpenAI-compatible MCP tools", () => {
       const legacy = await handleMcpToolCall({
         args: { q: "Corp", limit: 10 },
         context: createContext({ scopedDb: createScopedDb([contact]) }),
-        toolName: "list_contacts",
+        toolName: uncheckedMcpToolName(
+          "list_contacts",
+          "sends q, the deprecated name of query",
+        ),
       });
       expect(legacy.isError).toBeUndefined();
       expect(parseToolPayload(legacy)).toEqual(parseToolPayload(result));
@@ -13640,7 +14567,10 @@ describe("OpenAI-compatible MCP tools", () => {
     const result = await handleMcpToolCall({
       args: { registry: "ares" },
       context: createContext(),
-      toolName: "list_contacts",
+      toolName: uncheckedMcpToolName(
+        "list_contacts",
+        "sends registry, a key the list_contacts schema refuses",
+      ),
     });
 
     const error = validationEnvelope(result);
@@ -13663,7 +14593,10 @@ describe("OpenAI-compatible MCP tools", () => {
   test.each([null, "Task details"])(
     "save_task requires a list for description %j",
     async (description) => {
-      const result = await MATTER_TOOL_HANDLERS.save_task({
+      const result = await mcpToolHandler(
+        MATTER_TOOL_SET,
+        "save_task",
+      )({
         args: { matter_id: WORKSPACE_ID, name: "Draft motion", description },
         context: createContext(),
       });
@@ -13692,9 +14625,9 @@ describe("OpenAI-compatible MCP tools", () => {
       },
     }).scopedDb;
 
-  test("list_tasks rejects a task_id that is not a task", async () => {
+  test("list_tasks rejects an id that is not a task", async () => {
     const result = await handleMcpToolCall({
-      args: { task_id: DOCUMENT_ENTITY_ID },
+      args: { ids: [DOCUMENT_ENTITY_ID], detail: "full" },
       context: createContext({ scopedDb: createTaskKindScopedDb("document") }),
       toolName: "list_tasks",
     });
@@ -13737,13 +14670,13 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
-  // list_tasks detail resolved by task_id alone, so a task_id paired with a
-  // different accessible matter_id leaked a task from the wrong matter. The
-  // detail branch now enforces the same pairing check as save_task.
-  test("list_tasks detail rejects a task whose matter_id does not match", async () => {
+  // A full read of a task id paired with a different accessible matter_id is
+  // refused, with the same pairing check as save_task.
+  test("list_tasks full read rejects a task id outside the named matter_id", async () => {
     const result = await handleMcpToolCall({
       args: {
-        task_id: "00000000-0000-4000-8000-00000007a001",
+        ids: ["00000000-0000-4000-8000-00000007a001"],
+        detail: "full",
         matter_id: WORKSPACE_ID_2,
       },
       context: createContext({
@@ -14265,8 +15198,6 @@ describe("OpenAI-compatible MCP tools", () => {
             date_worked: "2026-02-01",
             timezone_id: "Europe/Prague",
             duration_minutes: 60,
-            rate_at_entry: 25_000,
-            currency: "EUR",
             narrative: "Call with client",
           },
           context: createBillingContext({ recordAuditEvent }),
@@ -14412,7 +15343,10 @@ describe("OpenAI-compatible MCP tools", () => {
     const result = await handleMcpToolCall({
       args: {},
       context: createContext(),
-      toolName: "not_a_real_tool",
+      toolName: uncheckedMcpToolName(
+        "not_a_real_tool",
+        "names a tool no set registers",
+      ),
     });
 
     expectErrorEnvelope(result, {
@@ -14435,7 +15369,10 @@ describe("OpenAI-compatible MCP tools", () => {
         args: {},
         context: createContext(),
         mode: "law",
-        toolName,
+        toolName: uncheckedMcpToolName(
+          toolName,
+          "names a tool law mode does not serve, with no input",
+        ),
       });
 
       expectErrorEnvelope(result, {
@@ -14621,7 +15558,10 @@ describe("undeclared-argument backstop", () => {
     const result = await handleMcpToolCall({
       args: { matterId: WORKSPACE_ID },
       context: createContext(),
-      toolName: "list_tasks",
+      toolName: uncheckedMcpToolName(
+        "list_tasks",
+        "sends matterId, the camelCase key dispatch refuses",
+      ),
     });
 
     const error = validationEnvelope(result);

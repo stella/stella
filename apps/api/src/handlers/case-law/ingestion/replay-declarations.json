@@ -800,6 +800,18 @@
     "wave": "stored-document-objects-dry-run"
   },
   {
+    "source": "cz-uohs",
+    "parserVersion": 22,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "cz-uohs",
+    "parserVersion": 23,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
     "source": "cz-nss",
     "parserVersion": 42,
     "type": "pending-enrolment-wave",
@@ -851,6 +863,24 @@
   {
     "source": "hu-bhgy",
     "parserVersion": 35,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 23,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 24,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "us-courtlistener",
+    "parserVersion": 25,
     "type": "pending-enrolment-wave",
     "wave": "stored-document-objects-dry-run"
   }

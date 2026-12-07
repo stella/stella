@@ -1,3 +1,5 @@
+// parser-output-unchanged: existing typed identifier sets already fit the old cap, and legacy metadata aliases retain their historical limit.
+// parser-output-unchanged: only USA case-number identifier keys use the new docket prefix.
 import { panic, Result } from "better-result";
 
 import {
@@ -20,7 +22,10 @@ import {
   czechConstitutionalDesignation,
   decisionReporterGrammarForJurisdiction,
 } from "@stll/api-contract/decision-reporter-grammar";
-import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
+import {
+  canonicalUsReporterCitation,
+  readsUsReporterCitations,
+} from "@stll/api-contract/us-reporter-citation";
 import type { CitationOpinionScope } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   type CitationScopeIndex,
@@ -32,7 +37,12 @@ import {
   stripCitationPrefix,
 } from "@stll/legal-ast/citation-prefix";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  docketIdentifierSpellings,
+  normalizeUsDocketKeys,
+  readCaseNumberList,
+} from "@stll/legal-ast/decision-docket-list";
+import {
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
   isDecisionIdentifier,
   normalizeStructuredDecisionIdentifier,
@@ -823,6 +833,12 @@ export const CUE_GATED_CITATION_PATTERNS = [
   },
 ] as const satisfies readonly CueGatedCitationPattern[];
 
+const CROSS_JURISDICTION_TYPED_PATTERNS = CUE_GATED_CITATION_PATTERNS.filter(
+  ({ identifierType }) =>
+    identifierType === DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER ||
+    identifierType === DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER,
+).map(({ pattern }) => pattern);
+
 const CUE_GATED_PATTERN_BY_PATTERN = new Map(
   CUE_GATED_CITATION_PATTERNS.map((entry) => [entry.pattern, entry] as const),
 );
@@ -1517,6 +1533,7 @@ type StoredDecisionMetadata = {
 };
 
 const PUBLISHER_CASE_NUMBER_ALIASES_METADATA_KEY = "additionalCaseNumbers";
+const LEGACY_DECISION_IDENTIFIER_MAX_COUNT = 32;
 
 export const decisionIdentifiersFromMetadata = ({
   caseNumber,
@@ -1567,7 +1584,7 @@ export const decisionIdentifiersFromMetadata = ({
     seen.add(key);
     return true;
   });
-  if (additional.length >= DECISION_IDENTIFIER_MAX_COUNT) {
+  if (additional.length >= DECISION_IDENTIFIER_STORED_MAX_COUNT) {
     throw new UnpersistableDecisionFieldError({
       message: "Decision has too many identifiers",
       field: UNPERSISTABLE_DECISION_FIELDS.IDENTIFIER_COUNT,
@@ -1610,6 +1627,29 @@ const expandCompositeReporterIdentifier = (
   );
 };
 
+const decisionIdentifiersFromStoredCandidates = (
+  fields: Omit<StoredDecisionMetadata, "metadata">,
+  candidates: readonly DecisionIdentifier[],
+): DecisionIdentifiers => {
+  const docketIdentifiers = readsUsReporterCitations(fields.jurisdiction)
+    ? [primaryDecisionIdentifier(fields), ...candidates].flatMap(
+        (identifier) =>
+          identifier.type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
+            ? docketIdentifierSpellings(readCaseNumberList(identifier.value))
+                .filter((value) => value !== identifier.value)
+                .map((value) => ({ type: identifier.type, value }))
+            : [],
+      )
+    : [];
+  // Keep the persisted spellings ahead of derived aliases so the canonical
+  // writer retains the publisher's first spelling for each key.
+  const [first, ...rest] = [...candidates, ...docketIdentifiers];
+  return decisionIdentifiersFromMetadata({
+    ...fields,
+    identifiers: first === undefined ? undefined : [first, ...rest],
+  });
+};
+
 export const decisionIdentifiersFromStoredMetadata = ({
   caseNumber,
   caseNumberType,
@@ -1623,17 +1663,10 @@ export const decisionIdentifiersFromStoredMetadata = ({
     const expandedIdentifiers = persistedIdentifiers.flatMap(
       expandCompositeReporterIdentifier,
     );
-    const [firstIdentifier, ...otherIdentifiers] = expandedIdentifiers;
-    return decisionIdentifiersFromMetadata({
-      caseNumber,
-      caseNumberType,
-      ecli,
-      jurisdiction,
-      identifiers:
-        firstIdentifier === undefined
-          ? undefined
-          : [firstIdentifier, ...otherIdentifiers],
-    });
+    return decisionIdentifiersFromStoredCandidates(
+      { caseNumber, caseNumberType, ecli, jurisdiction },
+      expandedIdentifiers,
+    );
   }
   const storedAliasesValue =
     metadata[PUBLISHER_CASE_NUMBER_ALIASES_METADATA_KEY];
@@ -1657,7 +1690,9 @@ export const decisionIdentifiersFromStoredMetadata = ({
     ),
   ];
   const capacity =
-    DECISION_IDENTIFIER_MAX_COUNT - (ecli ? 2 : 1) - reporterIdentifiers.length;
+    LEGACY_DECISION_IDENTIFIER_MAX_COUNT -
+    (ecli ? 2 : 1) -
+    reporterIdentifiers.length;
   // A docket alias that spells the primary docket again is dropped here; a
   // non-docket primary has no docket spelling to collide with.
   const seen = new Set(
@@ -1672,6 +1707,9 @@ export const decisionIdentifiersFromStoredMetadata = ({
   );
   const aliases: DecisionIdentifier[] = [];
   for (const value of storedAliases) {
+    if (aliases.length >= capacity) {
+      break;
+    }
     const candidate = {
       type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       value,
@@ -1685,23 +1723,11 @@ export const decisionIdentifiersFromStoredMetadata = ({
     }
     seen.add(normalized);
     aliases.push(candidate);
-    if (aliases.length === capacity) {
-      break;
-    }
   }
-  const legacyIdentifiers: DecisionIdentifier[] = aliases;
-  legacyIdentifiers.push(...reporterIdentifiers);
-  const [firstIdentifier, ...otherIdentifiers] = legacyIdentifiers;
-  return decisionIdentifiersFromMetadata({
-    caseNumber,
-    caseNumberType,
-    ecli,
-    jurisdiction,
-    identifiers:
-      firstIdentifier === undefined
-        ? undefined
-        : [firstIdentifier, ...otherIdentifiers],
-  });
+  return decisionIdentifiersFromStoredCandidates(
+    { caseNumber, caseNumberType, ecli, jurisdiction },
+    [...aliases, ...reporterIdentifiers],
+  );
 };
 
 /**
@@ -1713,6 +1739,11 @@ export const decisionIdentifiersFromStoredMetadata = ({
 export const bareCitationKey = (text: string): string =>
   canonicalizeDedupKey(stripCitationPrefix(text));
 
+const caseNumberKeyIn = (jurisdiction: string | undefined, value: string) =>
+  readsUsReporterCitations(jurisdiction)
+    ? (normalizeUsDocketKeys(value, "reference").at(0) ?? "")
+    : bareCitationKey(value);
+
 /**
  * The value that goes in a `citation_key` column, for every writer of one.
  *
@@ -1723,8 +1754,11 @@ export const bareCitationKey = (text: string): string =>
  * disagreed about which to use, so the choice lives here rather than at each
  * call site, and the database refuses the loser (`citation_key <> ''`).
  */
-export const citationKeyOf = (text: string): string | null =>
-  boundedCitationKey(bareCitationKey(text));
+export const citationKeyOf = (
+  text: string,
+  docketJurisdiction?: string,
+): string | null =>
+  boundedCitationKey(caseNumberKeyIn(docketJurisdiction, text));
 
 /**
  * A decision's own `citation_key`: its docket's key, and none where the
@@ -1735,11 +1769,15 @@ export const citationKeyOf = (text: string): string | null =>
 export const decisionCitationKeyOf = ({
   caseNumber,
   caseNumberType,
+  country,
 }: {
   caseNumber: string;
   caseNumberType: DecisionPrimaryReferenceType;
+  country?: string;
 }): string | null =>
-  primaryReferenceIsDocket(caseNumberType) ? citationKeyOf(caseNumber) : null;
+  primaryReferenceIsDocket(caseNumberType)
+    ? citationKeyOf(caseNumber, country)
+    : null;
 
 export const normalizeDecisionIdentifier = (
   identifier: DecisionIdentifier,
@@ -1803,6 +1841,9 @@ export const normalizeDecisionIdentifierIn = (
   jurisdiction: string | undefined,
   identifier: DecisionIdentifier,
 ): string => {
+  if (identifier.type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
+    return caseNumberKeyIn(jurisdiction, identifier.value);
+  }
   if (identifier.type !== DECISION_IDENTIFIER_TYPES.REPORTER_CITATION) {
     return normalizeDecisionIdentifier(identifier);
   }
@@ -1827,7 +1868,8 @@ export const normalizeDecisionIdentifierValueIn = (
   type: DecisionIdentifierType,
   value: string,
 ): string =>
-  type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION
+  type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION ||
+  type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
     ? normalizeDecisionIdentifierIn(jurisdiction, { type, value })
     : normalizeDecisionIdentifierValue(type, value);
 
@@ -2217,6 +2259,7 @@ export const extractCitations = (
 const citationsOf = (
   sections: { index: number; text: string }[],
   language: string | undefined,
+  patterns: readonly RegExp[] = CITATION_PATTERNS,
 ): ExtractedCitation[] => {
   const byKey = new Map<string, ExtractedCitation>();
   const positions = new Map<string, CitationPosition>();
@@ -2232,7 +2275,7 @@ const citationsOf = (
   const conflictingAgreeingHints = new Set<string>();
 
   for (const section of sections) {
-    for (const pattern of CITATION_PATTERNS) {
+    for (const pattern of patterns) {
       pattern.lastIndex = 0;
       // End of a joined KIO run too long to key as one citation; the
       // dockets up to it are read one at a time.
@@ -2388,6 +2431,92 @@ const citationsOf = (
   return [...byKey.values()];
 };
 
+/** These identities use whole decision sections for the cue and ECLI pin. */
+export const extractContextualCitationIdentities = (
+  sections: readonly { index: number; text: string }[],
+  { country, language }: { country: string; language?: string | undefined },
+): ExtractedCitation[] => {
+  if (!readsUsReporterCitations(country)) {
+    return extractCitations([...sections], { language });
+  }
+  return citationsOf(
+    [...sections],
+    language,
+    CROSS_JURISDICTION_TYPED_PATTERNS,
+  ).filter(
+    ({ identifierType }) =>
+      identifierType !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  );
+};
+
+type RetainedCitationIdentityOptions = {
+  contextual: readonly ExtractedCitation[];
+  citationText: string;
+  sectionIndex: number | null;
+  jurisdiction: string;
+  storedType: DecisionIdentifierType | undefined;
+};
+
+/** Recover an extractor identity, preferring the complete citing context. */
+export const retainedCitationIdentity = ({
+  contextual,
+  citationText,
+  sectionIndex,
+  jurisdiction,
+  storedType,
+}: RetainedCitationIdentityOptions):
+  Pick<ExtractedCitation, "identifierType" | "identifierValue"> | undefined => {
+  const matches = contextual.filter(
+    (citation) =>
+      citation.citationText === citationText &&
+      (sectionIndex === null || sectionIndex === citation.sectionIndex),
+  );
+  if (matches.length === 1) {
+    return matches.at(0);
+  }
+  if (matches.length > 1 && storedType !== undefined) {
+    return undefined;
+  }
+  const readsUs = readsUsReporterCitations(jurisdiction);
+  if (
+    readsUs &&
+    (storedType === undefined ||
+      storedType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER ||
+      storedType === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION)
+  ) {
+    const reporter = canonicalUsReporterCitation(citationText);
+    if (reporter !== null) {
+      return {
+        identifierType: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        identifierValue: reporter,
+      };
+    }
+    if (
+      storedType !== DECISION_IDENTIFIER_TYPES.REPORTER_CITATION &&
+      DECISION_DOCKET_GRAMMARS.USA.parse(citationText) !== null
+    ) {
+      return {
+        identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        identifierValue: citationText,
+      };
+    }
+  }
+  const printedType = decisionIdentifierTypeOfCitation(citationText);
+  if (
+    storedType === undefined ||
+    printedType === DECISION_IDENTIFIER_TYPES.ECLI ||
+    printedType === storedType
+  ) {
+    return { identifierType: printedType, identifierValue: citationText };
+  }
+  // An unmatched docket anchor may be the printed half of a pinned ECLI
+  // or a collection reference whose identifier was recorded separately.
+  if (storedType === DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
+    return { identifierType: storedType, identifierValue: citationText };
+  }
+  return undefined;
+};
+
 export type ExtractDecisionCitationsOptions = {
   /** The decision's country as stored on its row. */
   country: string;
@@ -2465,7 +2594,10 @@ export const extractDecisionCitations = ({
   }
   if (!readsUsReporterCitations(country)) {
     return Result.ok({
-      citations: extractCitations([...sections], { language }),
+      citations: extractContextualCitationIdentities(sections, {
+        country,
+        language,
+      }),
       occurrences: [],
       documentAst,
       reading: { type: "patterns" },
@@ -2491,7 +2623,10 @@ export const extractDecisionCitations = ({
   }
   const { citedDecisions, diagnostics, occurrences } = extracted.value;
   return Result.ok({
-    citations: citedDecisions.map(extractedCitationOf),
+    citations: [
+      ...citedDecisions.map(extractedCitationOf),
+      ...extractContextualCitationIdentities(sections, { country, language }),
+    ],
     occurrences,
     documentAst: extracted.value.documentAst,
     reading: { type: "reporter-occurrences", diagnostics },

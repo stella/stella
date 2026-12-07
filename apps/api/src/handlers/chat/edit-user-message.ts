@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
+import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-shares";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatMessages, chatThreads } from "@/api/db/schema";
@@ -9,6 +10,11 @@ import { resolveEditedUserMessageId } from "@/api/handlers/chat/chat-schema";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
 import { canAcceptChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnRefusal } from "@/api/handlers/chat/chat-turn-persistence";
+import {
+  chatThreadWriterColumns,
+  chatThreadWriterOf,
+  readableChatThreadPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -21,9 +27,10 @@ type AuthorizeChatUserMessageEditArgs = {
   userId: SafeId<"user">;
 };
 
-type EditStanding = "editable" | "missing" | "not-user-message" | "running";
+type EditStanding =
+  "editable" | "missing" | "not-user-message" | "running" | "view-only";
 
-export type ChatUserMessageEditRefusal = HandlerError<404 | 409>;
+export type ChatUserMessageEditRefusal = HandlerError<403 | 404 | 409>;
 
 const missingRefusal = () =>
   new HandlerError({
@@ -45,6 +52,13 @@ const REFUSALS = {
       code: CHAT_MESSAGE_EDIT_ERROR_CODE.turnRunning,
       message: "A chat turn is still running; stop it before editing",
       status: 409,
+    }),
+  "view-only": () =>
+    new HandlerError({
+      code: CHAT_THREAD_SHARE_REFUSAL_CODE.viewOnly,
+      message:
+        "You can read this chat but not edit its messages. Continue in your own chat, or ask its owner to let you co-work.",
+      status: 403,
     }),
 } as const satisfies Record<
   Exclude<EditStanding, "editable">,
@@ -83,10 +97,12 @@ export const refuseChatUserMessageEditTurn = (
 
 /**
  * Whether the requester may replace `targetMessageId` and drop every turn
- * after it. The message must be a user message of this thread, the thread
- * must belong to the requester in the active organization, and no turn of the
- * thread may still run. Ownership is part of the query itself,
- * not only of row security, so the check holds on any connection.
+ * after it. The message must be a user message of this thread, whoever wrote
+ * it; the requester must write the thread in the active organization (its
+ * owner, or a co-worker), and no turn of the thread may still run. Who may
+ * read and write the thread is part of the query itself, not only of row
+ * security, so the check holds on any connection. In a shared thread the
+ * send keeps what the edit replaces, with its editor.
  *
  * This is the typed gate in front of the edit. Persisting the edit takes the
  * thread lock and refuses a turn that started, or a history that moved, since
@@ -104,25 +120,32 @@ export const authorizeChatUserMessageEdit = async ({
   const standing = await withChatRunPings(
     async (pings) =>
       await safeDb(async (tx): Promise<EditStanding> => {
-        const target = await tx
-          .select({ role: chatMessages.role })
-          .from(chatMessages)
-          .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
-          .where(
-            and(
-              eq(chatMessages.id, targetMessageId),
-              eq(chatMessages.threadId, threadId),
-              eq(chatThreads.id, threadId),
-              eq(chatThreads.organizationId, organizationId),
-              eq(chatThreads.userId, userId),
-            ),
-          )
-          .limit(1);
-        const role = target.at(0)?.role;
-        if (role === undefined) {
+        const reader = { organizationId, userId };
+        const target = (
+          await tx
+            .select({
+              role: chatMessages.role,
+              ...chatThreadWriterColumns(reader),
+            })
+            .from(chatMessages)
+            .innerJoin(chatThreads, eq(chatThreads.id, chatMessages.threadId))
+            .where(
+              and(
+                eq(chatMessages.id, targetMessageId),
+                eq(chatMessages.threadId, threadId),
+                eq(chatThreads.id, threadId),
+                readableChatThreadPredicate(reader),
+              ),
+            )
+            .limit(1)
+        ).at(0);
+        if (target === undefined) {
           return "missing";
         }
-        if (role !== "user") {
+        if (Result.isError(chatThreadWriterOf(target, userId))) {
+          return "view-only";
+        }
+        if (target.role !== "user") {
           return "not-user-message";
         }
         // The same check a new message passes under the thread lock: a running

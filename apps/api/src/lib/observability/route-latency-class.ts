@@ -189,6 +189,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/chat/threads/:threadId/messages": "crud",
   "GET /v1/chat/threads/:threadId/messages/:messageId": "crud",
   "GET /v1/chat/threads/:threadId/messages/:messageId/revisions": "crud",
+  "GET /v1/chat/threads/:threadId/messages/:messageId/rewrites/:rewriteId":
+    "crud",
   "GET /v1/chat/threads/:threadId/messages/older": "crud",
   "GET /v1/chat/threads/:threadId/saved-secret": "crud",
   "GET /v1/chat/threads/:threadId/title": "crud",
@@ -798,6 +800,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/flows": "crud",
   "POST /v1/folio-collab-rooms/authorize": "crud",
   "POST /v1/folio-collab-rooms/heartbeat": "crud",
+  "POST /v1/folio-collab-rooms/records/append": "crud",
+  "POST /v1/folio-collab-rooms/records/take-over": "crud",
   "POST /v1/folio-collab-rooms/refresh-token": "crud",
   "POST /v1/folio-collab-rooms/snapshot/load": "crud",
   "POST /v1/folio-collab-rooms/snapshot/seed": "crud",

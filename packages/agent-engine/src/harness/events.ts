@@ -67,6 +67,8 @@ export const harnessBoundary = (nativeId: string): HarnessBoundary | null => {
  * How the turn's conversation context was established. `resume_unavailable`
  * is the visible fallback: the requested native session could not be resumed,
  * so the turn started a new session from the portable transcript instead.
+ * `session_not_saved`: the harness reported it could not save the session's
+ * latest turns, so resuming it would lose them.
  */
 export type HarnessContinuation =
   | { type: "fresh" }
@@ -75,7 +77,7 @@ export type HarnessContinuation =
   | { type: "forked" }
   | {
       type: "resume_unavailable";
-      reason: "session_not_found" | "resume_rejected";
+      reason: "session_not_found" | "resume_rejected" | "session_not_saved";
       message: string;
     };
 
@@ -255,7 +257,13 @@ export type HarnessFailure =
   | { type: "request_unanswered"; message: string }
   /** The harness could not reach stella's MCP server, so it has none of
    *  stella's tools; the turn does not run without them. */
-  | { type: "tools_unavailable"; message: string };
+  | { type: "tools_unavailable"; message: string }
+  /**
+   * The harness's automatic approval could not check some of the turn's
+   * actions, so they did not run: not judged unsafe, only unchecked. The
+   * member runs them at a level that asks about them.
+   */
+  | { type: "actions_unchecked"; message: string };
 
 /**
  * What the harness says about its turn that is neither output nor a failure:
@@ -354,4 +362,5 @@ export const HARNESS_FAILURE_OUTCOME = {
   retry_stalled: "failed",
   request_unanswered: "failed",
   tools_unavailable: "failed",
+  actions_unchecked: "failed",
 } as const satisfies Record<HarnessFailure["type"], DesktopRunnerRunOutcome>;

@@ -30,6 +30,7 @@ const hit = {
   caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   slug: "fixture-decision",
   ecli: null,
+  identifiersOmitted: 0,
   identifiers: [
     { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: "SYN 1/2026" },
   ],

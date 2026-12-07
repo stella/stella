@@ -11,12 +11,15 @@ import type {
   ChatThreadPinState,
   ChatThreadReadState,
 } from "@stll/api-contract/chat";
+import { readerAccessOf } from "@stll/api-contract/chat-thread-seat";
+import type { ChatThreadPerson } from "@stll/api-contract/chat-thread-shares";
 import { Button } from "@stll/ui/button";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { RunStateMark } from "@stll/ui/run-state-mark";
 import { Separator } from "@stll/ui/separator";
 import { Text } from "@stll/ui/text";
 
+import { ChatThreadSharedBy } from "@/components/chat-thread-person";
 import { useOpenThread } from "@/components/open-thread";
 import { useLayout, useSelection } from "@/components/selection";
 import { SwipeRow } from "@/components/swipe-row";
@@ -42,6 +45,7 @@ import type { ChatThreadSummary } from "@/state/chat-threads";
  * towards its trailing edge marks it read or unread, as Mail's rows do; the
  * other way pins or unpins it. A thread only an open run names, older than
  * the threads loaded so far, has no marks the list read, so it offers none.
+ * A chat a colleague shared with the reader says who shared it.
  */
 export const ChatThreadRow = ({
   row,
@@ -66,6 +70,7 @@ export const ChatThreadRow = ({
           accessibility={undefined}
           day={row.day}
           runState={row.runState}
+          sharedBy={undefined}
           thread={row.thread}
           readState={undefined}
         />
@@ -155,6 +160,7 @@ const MarkableRow = ({
           accessibility={accessibility}
           day={day}
           runState={runState}
+          sharedBy={readerAccessOf(thread.access)?.owner}
           thread={thread}
           readState={read.value}
         >
@@ -211,6 +217,7 @@ const ThreadPressable = ({
   children,
   day,
   runState,
+  sharedBy,
   thread,
   readState,
 }: React.PropsWithChildren<{
@@ -219,6 +226,8 @@ const ThreadPressable = ({
   /** The day heading the thread's last activity falls under. */
   day: InboxThread["day"];
   runState: ChatActiveRunState | undefined;
+  /** Who shared the chat with the reader; absent for one of their own. */
+  sharedBy: ChatThreadPerson | undefined;
   thread: InboxThread["thread"];
   /** How the reader marked the thread; unknown for one the list did not read. */
   readState: ChatThreadReadState | undefined;
@@ -285,6 +294,9 @@ const ThreadPressable = ({
               </Text>
             </View>
           </View>
+        )}
+        {sharedBy === undefined ? null : (
+          <ChatThreadSharedBy owner={sharedBy} />
         )}
         {children}
       </View>

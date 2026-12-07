@@ -14,6 +14,11 @@ type RefreshDb = {
   ) => Promise<Value>;
 };
 
+const sourceArrivalsWindowSql = (since: Date, until: Date) => sql`
+  d.created_at >= ${since.toISOString()}::timestamptz
+  AND d.created_at < ${until.toISOString()}::timestamptz
+`;
+
 /**
  * One source's published arrivals in `[since, until)`.
  *
@@ -21,11 +26,8 @@ type RefreshDb = {
  * partial on the publication gate, so the window is an index range and is
  * counted off the index. It still visits the heap for every page not yet
  * marked all-visible, and a week of bulk ingest is exactly the freshly
- * written, not yet vacuumed range: seconds on a busy week, which is why the
- * count runs on the scheduler and never on a public request. The upper bound
- * is the stored `counted_at`, so the week a row states is the week it counted.
- * The ingestion invariant counts a day through the same statement, so both
- * read the window off the same index range.
+ * written, not yet vacuumed range. The ingestion invariant uses this for a
+ * single source; the all-source refresh scans the window once below.
  */
 export const sourceArrivalsCountSql = ({
   since,
@@ -42,19 +44,26 @@ export const sourceArrivalsCountSql = ({
   SELECT count(*)::integer AS added_last_week
   FROM case_law_published_decisions d
   WHERE d.source_id = ${sourceId}
-    AND d.created_at >= ${since.toISOString()}::timestamptz
-    AND d.created_at < ${until.toISOString()}::timestamptz
+    AND ${sourceArrivalsWindowSql(since, until)}
 `;
 
-/** The refresh input for every source, as one statement the plan guard checks. */
+/**
+ * Read the date range once before joining sources. A per-source range revisits
+ * the same heap pages for each source when recent inserts are interleaved and
+ * their pages are not yet all-visible.
+ */
 export const sourceArrivalsRefreshQuery = (now: Date) => sql`
-  SELECT s.id AS source_id, recent.added_last_week
+  SELECT s.id AS source_id, coalesce(recent.added_last_week, 0) AS added_last_week
   FROM case_law_sources s
-  CROSS JOIN LATERAL (${sourceArrivalsCountSql({
-    since: new Date(now.getTime() - SOURCE_ARRIVALS_WINDOW_MS),
-    sourceId: sql`s.id`,
-    until: now,
-  })}) AS recent
+  LEFT JOIN (
+    SELECT d.source_id, count(*)::integer AS added_last_week
+    FROM case_law_published_decisions d
+    WHERE ${sourceArrivalsWindowSql(
+      new Date(now.getTime() - SOURCE_ARRIVALS_WINDOW_MS),
+      now,
+    )}
+    GROUP BY d.source_id
+  ) AS recent ON recent.source_id = s.id
 `;
 
 /**

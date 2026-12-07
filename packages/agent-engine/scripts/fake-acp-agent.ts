@@ -66,6 +66,18 @@ const AGENT = {
   agentInfo: { name: "fake-acp", title: "Fake ACP", version: FAKE_ACP_VERSION },
 };
 
+/** An agent that takes a system prompt, in `override` mode too. */
+const AGENT_SYSTEM_PROMPT = {
+  ...AGENT,
+  agentCapabilities: {
+    ...AGENT.agentCapabilities,
+    sessionCapabilities: {
+      resume: {},
+      systemPrompt: { mode: { override: {} } },
+    },
+  },
+};
+
 /**
  * What the Antigravity CLI 1.5.17 answers `initialize` with, as recorded
  * from `agy acp`. It names no MCP transport, so stella reaches it over its
@@ -514,6 +526,90 @@ const FAKE_ACP_SCENARIOS = {
       expect: "session/new",
       result: { sessionId: FAKE_ACP_SESSION, ...SESSION_STATE },
     },
+    { expect: "session/prompt", hold: "prompt" },
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  unknown_stop: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    text("agent_message_chunk", "Half an answer"),
+    endTurn("error"),
+    { expectNotification: "never" },
+  ],
+  compaction_and_notices: [
+    ...START,
+    { expect: "session/prompt", hold: "prompt" },
+    {
+      update: {
+        sessionUpdate: "compaction_update",
+        compactionId: "compaction-1",
+        status: "in_progress",
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "compaction_summary_chunk",
+        compactionId: "compaction-1",
+        content: { type: "text", text: "Summary of the earlier turns" },
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "compaction_update",
+        compactionId: "compaction-1",
+        status: "completed",
+        summary: [{ type: "text", text: "Summary of the earlier turns" }],
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "notice",
+        severity: "info",
+        title: "Context compacted",
+      },
+    },
+    {
+      update: {
+        sessionUpdate: "notice",
+        severity: "warning",
+        title: "Settings file /home/member/.agent/settings.json is invalid",
+      },
+    },
+    text("agent_message_chunk", "Done."),
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  system_prompt: [
+    { expect: "initialize", result: AGENT_SYSTEM_PROMPT },
+    {
+      expect: "session/new",
+      result: { sessionId: FAKE_ACP_SESSION, ...SESSION_STATE },
+    },
+    { expect: "session/prompt", hold: "prompt" },
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  system_prompt_resume: [
+    { expect: "initialize", result: AGENT_SYSTEM_PROMPT },
+    { expect: "session/resume", result: SESSION_STATE },
+    { expect: "session/prompt", hold: "prompt" },
+    endTurn(),
+    { expectNotification: "never" },
+  ],
+  system_prompt_load: [
+    {
+      expect: "initialize",
+      result: {
+        ...AGENT,
+        agentCapabilities: {
+          ...AGENT.agentCapabilities,
+          loadSession: true,
+          sessionCapabilities: { systemPrompt: {} },
+        },
+      },
+    },
+    { expect: "session/load", result: null },
     { expect: "session/prompt", hold: "prompt" },
     endTurn(),
     { expectNotification: "never" },

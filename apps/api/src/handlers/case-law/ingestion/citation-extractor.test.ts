@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { plUokikDecisionIdentifiers } from "@stll/case-law-adapters/pl-uokik";
 import {
-  DECISION_IDENTIFIER_MAX_COUNT,
+  DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
 import type {
@@ -17,7 +18,6 @@ import {
   normalizeHuBhgyRow,
   readHuBhgySearch,
 } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
-import { plUokikDecisionIdentifiers } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import {
   bareCitationKey,
   citationKeyOf,
@@ -2846,7 +2846,32 @@ describe("stored decision identifier projection", () => {
     expect(stored).toEqual(identifiers);
   });
 
-  test("reserves identifier capacity for a legacy reporter citation", () => {
+  test("US stored lists and ranges keep their published aliases and recover every named docket", () => {
+    const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
+    const original = "Nos. 38-87397 thru 38-87408";
+    const alias = "Nos. 38-87429, 38-87436";
+    for (const metadata of [
+      { additionalCaseNumbers: [alias] },
+      storeDecisionIdentifiersInMetadata({}, [{ type, value: alias }]),
+    ]) {
+      const identifiers = decisionIdentifiersFromStoredMetadata({
+        jurisdiction: "USA",
+        caseNumber: original,
+        caseNumberType: type,
+        ecli: null,
+        metadata,
+      });
+      expect(identifiers.map(({ value }) => value)).toEqual([
+        original,
+        alias,
+        "38-87397",
+        "38-87408",
+        "38-87436",
+      ]);
+    }
+  });
+
+  test("preserves the legacy identifier ceiling and reserves room for a reporter citation", () => {
     const identifiers = decisionIdentifiersFromStoredMetadata({
       jurisdiction: "CZE",
       caseNumber: "1 As 2/2024",
@@ -2854,19 +2879,50 @@ describe("stored decision identifier projection", () => {
       ecli: null,
       metadata: {
         additionalCaseNumbers: Array.from(
-          { length: DECISION_IDENTIFIER_MAX_COUNT },
+          { length: DECISION_IDENTIFIER_STORED_MAX_COUNT },
           (_, index) => `alias ${index}/2024`,
         ),
         citation: "12 Test Reporter 34",
       },
     });
 
-    expect(identifiers).toHaveLength(DECISION_IDENTIFIER_MAX_COUNT);
+    expect(identifiers).toHaveLength(32);
     expect(identifiers.at(-1)).toEqual({
       type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
       value: "12 Test Reporter 34",
     });
   });
+
+  test.each([30, 31])(
+    "legacy aliases stop when %i reporter identifiers leave no room",
+    (count) => {
+      const ecli = "ECLI:CZ:US:2024:EXAMPLE";
+      const identifiers = decisionIdentifiersFromStoredMetadata({
+        jurisdiction: "CZE",
+        caseNumber: "I. ÚS 1/24",
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        ecli,
+        metadata: {
+          additionalCaseNumbers: ["II. ÚS 2/24"],
+          parallelCitationReports: Array.from(
+            { length: count },
+            (_, index) => `N ${index + 1}/26 SbNU ${index + 1}`,
+          ),
+        },
+      });
+
+      expect(
+        identifiers.filter(
+          ({ type }) => type === DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+        ),
+      ).toHaveLength(count);
+      expect(
+        identifiers.filter(
+          ({ type }) => type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        ),
+      ).toHaveLength(1);
+    },
+  );
 
   test("reads the exact identifier set persisted by ingestion", () => {
     const metadata = storeDecisionIdentifiersInMetadata(

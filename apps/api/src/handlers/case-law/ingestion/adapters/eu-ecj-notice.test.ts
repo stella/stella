@@ -7,7 +7,14 @@ import { Result } from "better-result";
  * pairing is the point: a row is one expression, and the tests below are what
  * hold the notice to being read per expression rather than per work.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { Param, SQL } from "drizzle-orm";
 
 import {
@@ -36,6 +43,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import type { Element } from "@stll/html/nodes";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentStageObservation } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { Temporal } from "@stll/time";
 
@@ -52,8 +60,9 @@ import {
   buildListingQuery,
   ecjRawParts,
   euEcjAdapter,
-  fetchNotice,
+  readDecisionsByCelex,
   readEcjFormexArchive,
+  readNotice,
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import type { EcjSparqlBinding } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
@@ -181,11 +190,12 @@ describe("notice publication outcomes", () => {
     Bun.sleep = async () => {};
   });
   afterEach(() => {
+    setSystemTime();
     testFetchState.restore();
     Bun.sleep = originalSleep;
   });
 
-  test("a 500 notice rejects the item and a later attempt can build it", async () => {
+  test("an unavailable notice page keeps the main text and marks the notice pending", async () => {
     let noticeRequests = 0;
     testFetchState.set(
       asFetchMock(async (input: string | URL | Request) => {
@@ -195,9 +205,11 @@ describe("notice publication outcomes", () => {
           )
         ) {
           noticeRequests += 1;
-          return new Response(null, {
-            status: noticeRequests === 1 ? 500 : 404,
-          });
+          return noticeRequests === 1
+            ? new Response("<html><body></body></html>", {
+                headers: { "Content-Type": "text/html" },
+              })
+            : new Response(null, { status: 404 });
         }
         return new Response(documentEn, {
           headers: { "Content-Type": "application/xhtml+xml" },
@@ -205,25 +217,16 @@ describe("notice publication outcomes", () => {
       }),
     );
 
-    const initial = await Result.tryPromise({
-      try: async () => buildDecision(binding, AbortSignal.timeout(5000)),
-      catch: (error) => error,
-    });
-    expect(Result.isError(initial)).toBe(true);
-    if (
-      !Result.isError(initial) ||
-      !(initial.error instanceof AdapterFetchError)
-    ) {
-      throw new TypeError("Expected a notice fetch failure");
-    }
-    expect(initial.error.message).toContain("Cellar notice HTTP 500");
+    const initial = await buildDecision(binding, AbortSignal.timeout(5000));
+    expect(initial?.observationDetail).toBe("secondary-pending");
     const retried = await buildDecision(binding, AbortSignal.timeout(5000));
     expect(noticeRequests).toBe(2);
     expect(retried?.fulltext?.length).toBeGreaterThan(100);
+    expect(initial?.fulltext).toBe(retried?.fulltext);
     expect(retried?.judges).toBeUndefined();
   });
-  const readNotice = async (status: number) =>
-    fetchNotice({
+  const readNoticeStatus = async (status: number) =>
+    readNotice({
       celex: CELEX,
       languageUri: binding.language.value,
       signal: AbortSignal.timeout(1000),
@@ -231,9 +234,29 @@ describe("notice publication outcomes", () => {
         new Response(status === 200 ? noticeEn : null, { status }),
     });
 
+  test("a notice container without a work and expression is not a served branch", async () => {
+    const read = await readNotice({
+      celex: CELEX,
+      languageUri: binding.language.value,
+      signal: AbortSignal.timeout(1000),
+      fetch: async () =>
+        new Response("<NOTICE/>", {
+          headers: { "Content-Type": "application/xml" },
+        }),
+    });
+    expect(read.status).toBe("error");
+    if (read.status === "error") {
+      expect(read.error).toMatchObject({
+        reason: "invalid-shape",
+        classification: "unusable",
+        refusalScope: "part",
+      });
+    }
+  });
+
   for (const status of [404, 410] as const) {
     test(`HTTP ${status} states the notice is not published`, async () => {
-      expect((await readNotice(status)).unwrap()).toEqual({
+      expect((await readNoticeStatus(status)).unwrap()).toEqual({
         type: "not-published",
         status,
       });
@@ -242,7 +265,7 @@ describe("notice publication outcomes", () => {
 
   for (const status of [408, 429, 500, 502, 503, 504]) {
     test(`HTTP ${status} propagates a notice read failure`, async () => {
-      const result = await readNotice(status);
+      const result = await readNoticeStatus(status);
       expect(Result.isError(result)).toBe(true);
       if (!Result.isError(result)) {
         throw new TypeError("Expected a notice read failure");
@@ -253,24 +276,40 @@ describe("notice publication outcomes", () => {
   }
 
   test.each([400, 401, 403, 405, 422])(
-    "HTTP %s is a terminal notice refusal",
+    "HTTP %s makes the notice's disposition explicit",
     async (status) => {
-      expect((await readNotice(status)).unwrap()).toEqual({
-        type: "refused",
-        status,
-      });
+      const startedAt = new Date("2023-12-12T12:00:00Z");
+      setSystemTime(startedAt);
+      const read = await readNoticeStatus(status);
+      if (status === 401 || status === 403) {
+        expect(read.isErr() ? read.error : undefined).toBeInstanceOf(
+          PublisherRateLimitRefusalError,
+        );
+        expect(read.isErr() ? read.error : undefined).toMatchObject({
+          status,
+          stopKind: "publisher_refusal",
+        });
+        expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
+          startedAt.getTime(),
+        );
+      } else {
+        expect(read.unwrap()).toEqual({ type: "refused", status });
+      }
     },
   );
 
   test.each([400, 401, 403, 405, 422])(
-    "a notice refusal %s retains the row and a later publication changes its hash",
+    "an unavailable notice %s retains the row and a later publication changes its hash",
     async (status) => {
+      const pending = status === 401 || status === 403;
       let noticeStatus: number = status;
+      let noticeRequests = 0;
       testFetchState.set(
         asFetchMock(
           async (input: string | URL | Request, init?: RequestInit) => {
             const url = input instanceof Request ? input.url : String(input);
             if (url.includes("/resource/celex/")) {
+              noticeRequests++;
               return new Response(noticeStatus === 200 ? noticeEn : null, {
                 status: noticeStatus,
               });
@@ -286,12 +325,26 @@ describe("notice publication outcomes", () => {
           },
         ),
       );
+      const startedAt = new Date("2023-12-12T12:00:00Z");
+      setSystemTime(startedAt);
       const refused = await buildDecision(binding, AbortSignal.timeout(5000));
       expect(refused?.fulltext?.length).toBeGreaterThan(100);
       expect(refused?.judges).toBeUndefined();
       expect(
         decodeSourceRawEnvelope(refused?.sourceRaw ?? "")?.["notice-state"],
-      ).toBe(`notice:refused:${status}`);
+      ).toBe(pending ? "notice:pending" : `notice:refused:${status}`);
+      expect(noticeRequests).toBe(1);
+      if (pending) {
+        expect(refused?.metadata["readOutcome"]).toMatchObject({
+          type: "unavailable",
+          scope: "part",
+          cause: { kind: "status", status },
+        });
+        expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
+          startedAt.getTime(),
+        );
+        resetPublisherGateFixtures();
+      }
       noticeStatus = 404;
       const absent = await buildDecision(binding, AbortSignal.timeout(5000));
       expect(refused?.rawHash).not.toBe(absent?.rawHash);
@@ -306,7 +359,9 @@ describe("notice publication outcomes", () => {
       expect(replayed.type).toBe("parsed");
       if (replayed.type === "parsed") {
         expect(replayed.result.rawHash).toBe(refused.rawHash);
-        expect(replayed.result.observationDetail).toBe("secondary-refused");
+        expect(replayed.result.observationDetail).toBe(
+          pending ? "secondary-pending" : "secondary-refused",
+        );
       }
     },
   );
@@ -334,61 +389,229 @@ describe("notice publication outcomes", () => {
           });
         }),
       );
-      const initial = buildDecision(binding, AbortSignal.timeout(5000));
-      if ([401, 403, 429].includes(status)) {
-        const outcome = await Result.tryPromise({
-          try: async () => initial,
-          catch: (error) => error,
+      const startedAt = new Date("2023-12-12T12:00:00Z");
+      setSystemTime(startedAt);
+      const incomplete = await buildDecision(
+        binding,
+        AbortSignal.timeout(5000),
+      );
+      expect(incomplete?.metadata["formexCelex"]).toBeUndefined();
+      const incompleteParts = decodeSourceRawEnvelope(
+        incomplete?.sourceRaw ?? "",
+      );
+      if ([401, 403, 408, 429, 500, 503].includes(status)) {
+        expect(incompleteParts?.["formex-state"]).toBe("formex:pending");
+        expect(incomplete?.observationDetail).toBe("secondary-pending");
+        expect(incomplete?.metadata["readOutcome"]).toMatchObject({
+          type: "unavailable",
+          scope: "part",
+          cause: { kind: "status", status },
         });
-        expect(Result.isError(outcome)).toBe(true);
-        if (!Result.isError(outcome)) {
-          throw new TypeError("Expected a Formex fetch failure");
+        if (status === 401 || status === 403 || status === 429) {
+          expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThan(
+            startedAt.getTime(),
+          );
+          resetPublisherGateFixtures();
         }
-        expect(outcome.error).toBeInstanceOf(PublisherRateLimitRefusalError);
       } else {
-        const incomplete = await initial;
-        expect(incomplete?.metadata["formexCelex"]).toBeUndefined();
-        const incompleteParts = decodeSourceRawEnvelope(
-          incomplete?.sourceRaw ?? "",
+        expect(incompleteParts?.["formex-state"]).toBe(
+          status === 400 ? "formex:refused:400" : "formex:gone",
         );
-        if ([408, 500, 503].includes(status)) {
-          expect(incompleteParts?.["formex-state"]).toBe("formex:pending");
-          expect(incomplete?.observationDetail).toBe("secondary-pending");
-        } else {
-          expect(incompleteParts?.["formex-state"]).toBe(
-            status === 400 ? "formex:refused:400" : "formex:gone",
-          );
-        }
-        formexStatus = 200;
-        const complete = await buildDecision(
-          binding,
-          AbortSignal.timeout(5000),
-        );
-        expect(complete?.fulltext).toBe(incomplete?.fulltext);
-        expect(complete?.metadata["formexCelex"]).toBeDefined();
-        expect(complete?.rawHash).not.toBe(incomplete?.rawHash);
-        if (!incomplete) {
-          throw new TypeError("Expected an incomplete Formex decision");
-        }
-        const replayed = await reparse(storedFrom(incomplete.sourceRaw ?? ""));
-        expect(replayed.type).toBe("parsed");
-        if (replayed.type === "parsed") {
-          expect(replayed.result.rawHash).toBe(incomplete.rawHash);
-          expect(replayed.result.observationDetail).toBe(
-            incomplete.observationDetail,
-          );
-        }
-        const repeated = await buildDecision(
-          binding,
-          AbortSignal.timeout(5000),
-        );
-        expect(repeated?.rawHash).toBe(complete?.rawHash);
-        formexStatus = 404;
-        const gone = await buildDecision(binding, AbortSignal.timeout(5000));
-        if (![404, 410].includes(status)) {
-          expect(gone?.rawHash).not.toBe(incomplete.rawHash);
-        }
       }
+      formexStatus = 200;
+      const complete = await buildDecision(binding, AbortSignal.timeout(5000));
+      expect(complete?.fulltext).toBe(incomplete?.fulltext);
+      expect(complete?.metadata["formexCelex"]).toBeDefined();
+      expect(complete?.rawHash).not.toBe(incomplete?.rawHash);
+      if (!incomplete) {
+        throw new TypeError("Expected an incomplete Formex decision");
+      }
+      const replayed = await reparse(storedFrom(incomplete.sourceRaw ?? ""));
+      expect(replayed.type).toBe("parsed");
+      if (replayed.type === "parsed") {
+        expect(replayed.result.rawHash).toBe(incomplete.rawHash);
+        expect(replayed.result.observationDetail).toBe(
+          incomplete.observationDetail,
+        );
+      }
+      const repeated = await buildDecision(binding, AbortSignal.timeout(5000));
+      expect(repeated?.rawHash).toBe(complete?.rawHash);
+      formexStatus = 404;
+      const gone = await buildDecision(binding, AbortSignal.timeout(5000));
+      if (![404, 410].includes(status)) {
+        expect(gone?.rawHash).not.toBe(incomplete.rawHash);
+      }
+    },
+  );
+
+  test.each(
+    [
+      { part: "notice", status: 401 },
+      { part: "notice", status: 403 },
+      { part: "notice", status: 429 },
+      { part: "formex", status: 401 },
+      { part: "formex", status: 403 },
+      { part: "formex", status: 429 },
+    ].flatMap((fault) =>
+      (["crawl", "CELEX lookup"] as const).map((walk) => ({ ...fault, walk })),
+    ),
+  )(
+    "$walk keeps a decision pending after HTTP $status on its $part and stops its suffix",
+    async ({ part, status, walk }) => {
+      const second = {
+        ...binding,
+        language: {
+          ...binding.language,
+          value: binding.language.value.replace("ENG", "FRA"),
+        },
+        manifestation: {
+          ...binding.manifestation,
+          value: binding.manifestation.value.replace(".05", ".06"),
+        },
+      };
+      const requests: string[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.includes("sparql")) {
+            requests.push("listing");
+            return Response.json({ results: { bindings: [binding, second] } });
+          }
+          if (url.includes("/resource/celex/")) {
+            requests.push("notice");
+            return part === "notice"
+              ? new Response(null, { status, headers: { "Retry-After": "60" } })
+              : new Response(noticeEn, {
+                  headers: { "Content-Type": "application/xml" },
+                });
+          }
+          if (url.endsWith("/DOC_1")) {
+            requests.push("formex");
+            return new Response(null, {
+              status,
+              headers: { "Retry-After": "60" },
+            });
+          }
+          requests.push("document");
+          return new Response(documentEn, {
+            headers: { "Content-Type": "application/xhtml+xml" },
+          });
+        }),
+      );
+      const now = Temporal.Now.instant().epochMilliseconds;
+      const cursor = binding.date.value.slice(0, 10);
+      const page =
+        walk === "crawl"
+          ? (await euEcjAdapter.fetchPage(cursor, {})).unwrap()
+          : undefined;
+      const decisions =
+        page?.decisions ??
+        (await readDecisionsByCelex({
+          celexNumbers: [CELEX],
+          signal: new AbortController().signal,
+        }));
+      const decision = decisions.at(0);
+      expect(decisions).toHaveLength(1);
+      if (page !== undefined) {
+        expect(page.publisherRequest).toBe(PUBLISHER_REQUEST.ANSWERED);
+        expect(page.nextCursor).toContain(cursor);
+        expect(page.nextCursor).not.toBe(cursor);
+      }
+      expect(decision?.sourceDocumentId).toBe(`${CELEX}:en`);
+      expect(decision?.observationDetail).toBe("secondary-pending");
+      expect(decision?.metadata["readOutcome"]).toMatchObject({
+        type: "unavailable",
+        scope: "part",
+        cause: { kind: "status", status },
+      });
+      expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThanOrEqual(
+        now + 60_000,
+      );
+      expect(requests).toEqual([
+        "listing",
+        "document",
+        "notice",
+        ...(part === "formex" ? ["formex"] : []),
+      ]);
+    },
+  );
+
+  test.each(["crawl", "crawl from recent window", "CELEX lookup"] as const)(
+    "%s stops after a live notice refusal even when its manifestation assembles no decision",
+    async (walk) => {
+      const fallback = {
+        ...binding,
+        manifestation: {
+          ...binding.manifestation,
+          value: binding.manifestation.value.replace(".05", ".06"),
+        },
+      };
+      const next = {
+        ...fallback,
+        language: {
+          ...binding.language,
+          value: binding.language.value.replace("ENG", "FRA"),
+        },
+      };
+      const requested: string[] = [];
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = input instanceof Request ? input.url : String(input);
+          if (url.includes("sparql")) {
+            requested.push("listing");
+            return Response.json({
+              results: { bindings: [binding, fallback, next] },
+            });
+          }
+          if (url.includes("/resource/celex/")) {
+            requested.push("notice");
+            return new Response(null, {
+              status: 403,
+              headers: { "Retry-After": "60" },
+            });
+          }
+          requested.push("manifestation");
+          return new Response(
+            `<html><body><!--${" ".repeat(150)}--></body></html>`,
+            {
+              headers: { "Content-Type": "application/xhtml+xml" },
+            },
+          );
+        }),
+      );
+      const cursor = binding.date.value.slice(0, 10);
+      if (walk === "crawl from recent window") {
+        // The recent window starts seven days before this fixture clock.
+        setSystemTime(new Date("2023-12-12T12:00:00Z"));
+      }
+      const page =
+        walk === "CELEX lookup"
+          ? undefined
+          : (
+              await euEcjAdapter.fetchPage(walk === "crawl" ? cursor : null, {})
+            ).unwrap();
+      const decisions =
+        page?.decisions ??
+        (await readDecisionsByCelex({
+          celexNumbers: [CELEX],
+          signal: new AbortController().signal,
+        }));
+      expect(decisions).toEqual([]);
+      if (page !== undefined) {
+        expect(page.nextCursor).toContain(cursor);
+        expect(page.nextCursor).not.toBe(cursor);
+        expect(page.unreadItems).toMatchObject([
+          {
+            listing: { sourceDocumentId: `${CELEX}:en`, isListingOnly: true },
+            outcome: {
+              type: "deferred-part",
+              cause: { kind: "status", status: 403 },
+            },
+          },
+        ]);
+      }
+      expect(requested).toEqual(["listing", "manifestation", "notice"]);
+      expect(await readPublisherCooldown("cellar-eu")).not.toBeNull();
     },
   );
 
@@ -447,13 +670,15 @@ describe("notice publication outcomes", () => {
 
       const now = Temporal.Now.instant().epochMilliseconds;
       const cursor = binding.date.value.slice(0, 10);
-      const page = await euEcjAdapter.fetchPage(cursor, {});
-      expect(page.isErr() ? page.error : undefined).toMatchObject({
-        stopKind: "publisher_refusal",
-        refusalScope: "part",
-        retryAfter: "259200",
-        cooldownUntil: expect.any(String),
+      const page = (await euEcjAdapter.fetchPage(cursor, {})).unwrap();
+      expect(page.decisions).toHaveLength(1);
+      expect(page.decisions[0]).toMatchObject({
+        sourceDocumentId: `${CELEX}:en`,
+        observationDetail: "secondary-pending",
+        metadata: { readOutcome: { type: "unavailable", scope: "part" } },
       });
+      expect(page.nextCursor).toContain(cursor);
+      expect(page.nextCursor).not.toBe(cursor);
       expect(formexRequests).toBe(1);
       expect(documentRequests).toBe(1);
       expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThanOrEqual(
@@ -610,7 +835,7 @@ describe("notice publication outcomes", () => {
       const existing = storedDecision(complete);
       const persisted = { ...existing, sourceRaw: complete.sourceRaw };
       const before = structuredClone(persisted);
-      status = refusedPart === "notice" ? 403 : 400;
+      status = 400;
       const refused = await read();
       expect(refused.rawHash).not.toBe(complete.rawHash);
       const refusedParts = decodeSourceRawEnvelope(refused.sourceRaw ?? "");
@@ -636,6 +861,8 @@ describe("notice publication outcomes", () => {
           contentHash: "refused-secondary-with-complete-primary-text",
           redactedAt: null,
           caseNumber: refused.caseNumber,
+          caseNumberType:
+            refused.caseNumberType ?? DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
           identifiers: [],
           court: refused.court,
           courtId: null,
@@ -855,7 +1082,7 @@ describe("notice publication outcomes", () => {
   );
 
   test("a published notice retains its bytes", async () => {
-    expect((await readNotice(200)).unwrap()).toEqual({
+    expect((await readNoticeStatus(200)).unwrap()).toEqual({
       type: "present",
       xml: noticeEn,
     });

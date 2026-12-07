@@ -334,7 +334,7 @@ const mountFilesView = async () => {
   });
   await router.load();
   const mounted = render(
-    <ToastProvider>
+    <ToastProvider closeLabel="Close notification">
       <QueryClientProvider client={client}>
         <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
           <FormattingProvider locale="en" timeZone="UTC">

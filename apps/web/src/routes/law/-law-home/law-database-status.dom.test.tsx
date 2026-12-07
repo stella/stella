@@ -48,9 +48,15 @@ const source = (
   adapterKey: string,
   name: string,
   publicHomeUrl: string,
-  health: CorpusStatus["health"],
-  lastSyncAt: string | null,
-) => ({ adapterKey, name, publicHomeUrl, health, lastSyncAt });
+  state: "current" | "delayed" | "stalled",
+  lastSyncAt: string,
+): CorpusStatus["sources"][number] => ({
+  adapterKey,
+  name,
+  publicHomeUrl,
+  health: { state, lastSyncAt },
+  lastSyncAt,
+});
 
 /** Five main sources four days behind, and a small collection ten days behind. */
 const PAUSED = {
@@ -58,6 +64,7 @@ const PAUSED = {
   updatedAt: daysAgo(4),
   health: "delayed",
   syncedAt: daysAgo(4),
+  ingestionRun: { state: "running" },
   sources: [
     source(
       "cz-regional",
@@ -223,5 +230,80 @@ describe("the case-law freshness badge", () => {
       screen.queryByRole("list", { name: "Sources not up to date" }),
     ).toBeNull();
     expect(screen.getByText("2 of 2")).toBeDefined();
+  });
+
+  test("a failing source says since when, not how long ago it last synced", async () => {
+    mount({
+      ...PAUSED,
+      sources: [
+        {
+          ...source(
+            "cz-us",
+            "Ústavní soud",
+            "https://nalus.usoud.cz",
+            "delayed",
+            daysAgo(4),
+          ),
+          health: {
+            state: "failing",
+            since: daysAgo(3),
+            failedAttempts: 6,
+            lastSyncAt: daysAgo(4),
+          },
+        },
+      ],
+    });
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+
+    const list = screen.getByRole("list", { name: "Sources not up to date" });
+    expect(list.querySelector("li")?.textContent).toBe(
+      "Ústavní soudUpdates failing since Nov 26, 2026",
+    );
+  });
+
+  test("a source nothing asks says since when it last ran", async () => {
+    mount({
+      ...PAUSED,
+      sources: [
+        {
+          ...source(
+            "cz-us",
+            "Ústavní soud",
+            "https://nalus.usoud.cz",
+            "stalled",
+            daysAgo(60),
+          ),
+          health: {
+            state: "not-run",
+            lastAttemptAt: daysAgo(60),
+            lastSyncAt: daysAgo(60),
+          },
+        },
+      ],
+    });
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+
+    const list = screen.getByRole("list", { name: "Sources not up to date" });
+    expect(list.querySelector("li")?.textContent).toBe(
+      "Ústavní soudNot run since Sep 30, 2026",
+    );
+  });
+
+  test("ingestion that has stopped says so, with the day its figures date from", async () => {
+    mount({
+      ...PAUSED,
+      ingestionRun: { state: "not-running", lastEventAt: daysAgo(4) },
+    });
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+
+    expect(
+      screen.getByText("Updates have not run since Nov 25, 2026."),
+    ).toBeDefined();
   });
 });

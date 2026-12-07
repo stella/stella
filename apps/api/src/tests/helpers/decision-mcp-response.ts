@@ -5,6 +5,7 @@ import type { projectDecisionReader } from "@/api/handlers/case-law/decisions/re
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 
 import { BODY_RESOLUTION_MCP_FIELDS } from "./body-resolution-review-cases";
+import { mcpToolHandler } from "./mcp-tool-args";
 import { asTestRaw } from "./test-tool-set";
 
 /** Real tool text and the passage positions it actually offers to callers. */
@@ -24,14 +25,20 @@ export const mcpPageOf = async (
       readsSharedPublicLawCorpus,
     },
   });
-  const full = await STELLA_TOOL_SET.handlers.read_case_law_decision({
+  const full = await mcpToolHandler(
+    STELLA_TOOL_SET,
+    "read_case_law_decision",
+  )({
     args: { decision_ids: [read.id], include: [], full: true },
     context,
   });
   const raw: unknown = await Response.json(full).json();
   const withFields: unknown = includeFields
     ? await Response.json(
-        await STELLA_TOOL_SET.handlers.read_case_law_decision({
+        await mcpToolHandler(
+          STELLA_TOOL_SET,
+          "read_case_law_decision",
+        )({
           args: {
             decision_ids: [read.id],
             include: [...BODY_RESOLUTION_MCP_FIELDS],
@@ -64,7 +71,10 @@ export const mcpPageOf = async (
   ];
   const owners = new Map<number, { position: number; text: string }>();
   for (const query of queries) {
-    const matched = await STELLA_TOOL_SET.handlers.read_case_law_decision({
+    const matched = await mcpToolHandler(
+      STELLA_TOOL_SET,
+      "read_case_law_decision",
+    )({
       args: { decision_ids: [read.id], include: [], query },
       context,
     });
@@ -93,7 +103,10 @@ export const mcpPageOf = async (
       owners.set(position, { position, text: paragraphText });
     }
   }
-  const absent = await STELLA_TOOL_SET.handlers.read_case_law_decision({
+  const absent = await mcpToolHandler(
+    STELLA_TOOL_SET,
+    "read_case_law_decision",
+  )({
     args: {
       decision_ids: [read.id],
       include: [],

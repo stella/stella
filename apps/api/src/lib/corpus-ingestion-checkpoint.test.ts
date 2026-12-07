@@ -13,6 +13,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { encodePlNsaCursor } from "@stll/case-law-adapters/pl-nsa";
 import { PL_NSA_SNAPSHOT } from "@stll/case-law-adapters/pl-nsa-dataset";
 import { encodePlUodoCursor } from "@stll/case-law-adapters/pl-uodo";
+import { encodePlUokikCursor } from "@stll/case-law-adapters/pl-uokik";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import {
   EMPTY_AST,
@@ -38,7 +39,6 @@ import {
   CZ_UOHS_PAGE_SIZE,
   czUohsAdapter,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
-import { encodePlUokikCursor } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { createSafeId } from "@/api/lib/branded-types";
 import {

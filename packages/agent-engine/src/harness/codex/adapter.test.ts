@@ -75,11 +75,13 @@ import { harnessEventsToChunks } from "../stream-chunks";
 import { createCodexHarnessAdapter } from "./adapter";
 import { startAppServer } from "./app-server-client";
 import {
+  CODEX_APPROVALS_REVIEWER,
   CODEX_ITEM_TYPES,
   CODEX_NOTIFICATIONS,
   CODEX_SERVER_REQUESTS,
   InitializeResponseSchema,
 } from "./protocol";
+import { CODEX_APPROVAL_MODES } from "./thread";
 import {
   CODEX_APPROVAL_OPTIONS,
   type CodexCapacityRetry,
@@ -431,6 +433,51 @@ describe("Codex adapter over a stdio app-server", () => {
     // A ceiling at Auto never starts Codex with Full auto's policy.
     expect(auto).toBe(JSON.stringify(["untrusted", true]));
   });
+
+  describe.each(CODEX_APPROVAL_MODES)(
+    "at %s every thread sends approval requests to the member, not a model reviewer",
+    (approvals) => {
+      const policy = { network: "open", fs: "workspace", approvals } as const;
+      const continuations = [
+        ["thread/start", "tool_calls", { type: "fresh" }],
+        [
+          "thread/resume",
+          "resume_ok",
+          {
+            type: "resume",
+            sessionId: harnessSessionId(FAKE_RESUMED_THREAD_ID),
+          },
+        ],
+        [
+          "thread/fork",
+          "fork_ok",
+          {
+            type: "fork",
+            sessionId: harnessSessionId(FAKE_RESUMED_THREAD_ID),
+            boundary:
+              harnessBoundary(FAKE_FORK_BOUNDARY) ??
+              panic("the fake's boundary is one the protocol carries"),
+          },
+        ],
+      ] as const satisfies readonly (readonly [
+        string,
+        FakeScenario,
+        HarnessTurnInput["continuation"],
+      ])[];
+      test.each(continuations)(
+        "on %s",
+        async (method, scenario, continuation) => {
+          const { events, received } = await run(scenario, {
+            overrides: { policy, continuation },
+          });
+          expect(terminal(events)?.type).toBe("turn.completed");
+          expect(
+            received().find((request) => request.method === method)?.params,
+          ).toMatchObject({ approvalsReviewer: "user" });
+        },
+      );
+    },
+  );
 
   test("asks the model for the run's reasoning effort on turn/start, and for none when the run leaves it to the harness", async () => {
     const turnStart = (
@@ -1998,6 +2045,7 @@ describe("Codex completions", () => {
     expect(threadStart?.params).toMatchObject({
       model: "gpt-test",
       approvalPolicy: "never",
+      approvalsReviewer: "user",
       sandbox: "read-only",
       developerInstructions: "Answer with the JSON the schema describes.",
       config: { web_search: "disabled" },
@@ -2701,6 +2749,22 @@ const UserInputVariants = v.object({
   }),
 });
 
+/** The reviewer setting each thread method takes, and the reviewers it names. */
+const ThreadReviewerSchema = v.object({
+  definitions: v.object({
+    ThreadStartParams: v.object({
+      properties: v.object({ approvalsReviewer: v.looseObject({}) }),
+    }),
+    ThreadResumeParams: v.object({
+      properties: v.object({ approvalsReviewer: v.looseObject({}) }),
+    }),
+    ThreadForkParams: v.object({
+      properties: v.object({ approvalsReviewer: v.looseObject({}) }),
+    }),
+    ApprovalsReviewer: v.object({ enum: v.array(v.string()) }),
+  }),
+});
+
 const readJson = async (directory: string, file: string): Promise<unknown> =>
   Bun.file(path.join(directory, file)).json();
 
@@ -2832,6 +2896,23 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       }),
     );
 
+    // Every thread method names who reviews approvals, and the member is one.
+    const reviewer = v.parse(
+      ThreadReviewerSchema,
+      await readJson(out, "codex_app_server_protocol.v2.schemas.json"),
+    ).definitions;
+    for (const params of [
+      reviewer.ThreadStartParams,
+      reviewer.ThreadResumeParams,
+      reviewer.ThreadForkParams,
+    ]) {
+      expect(params.properties.approvalsReviewer).toEqual({
+        anyOf: [{ $ref: "#/definitions/ApprovalsReviewer" }, { type: "null" }],
+        description: expect.any(String),
+      });
+    }
+    expect(reviewer.ApprovalsReviewer.enum).toContain(CODEX_APPROVALS_REVIEWER);
+
     const commandDecisions = await decisionsIn(
       out,
       "CommandExecutionRequestApprovalResponse.json",
@@ -2957,6 +3038,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       const thread = await client.request("thread/start", {
         cwd: workspaceDir,
         approvalPolicy: "never",
+        approvalsReviewer: "user",
         sandbox: "read-only",
       });
       const threadId = v.parse(
@@ -3090,6 +3172,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       const thread = await client.request("thread/start", {
         cwd: workspaceDir,
         approvalPolicy: "never",
+        approvalsReviewer: "user",
         sandbox: "read-only",
       });
       const threadId = v.parse(

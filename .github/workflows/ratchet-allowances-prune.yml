@@ -1,0 +1,145 @@
+name: Ratchet Allowances Prune
+
+defaults:
+  run:
+    shell: bash
+
+# Allowances under scripts/ratchet-allowances/ are inert once merged into main
+# (scripts/ratchet.ts treats any allowance present in the base tree as inert).
+# This weekly job removes any inert allowance files on main via a signed PR.
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ratchet-allowances-prune
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  PRUNE_BRANCH: chore/prune-inert-ratchet-allowances
+
+jobs:
+  prune:
+    name: Propose pruning inert ratchet allowances
+    if: github.repository == 'stella/stella' && (github.event_name == 'schedule' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+
+    steps:
+      - name: Checkout
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Find and remove inert ratchet allowances
+        id: prune
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+
+          mapfile -d '' inert_files < <(git ls-files -z 'scripts/ratchet-allowances/*.json')
+          if ((${#inert_files[@]} == 0)); then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No inert ratchet allowances on main." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git rm -q -- "${inert_files[@]}"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "count=${#inert_files[@]}" >> "$GITHUB_OUTPUT"
+
+      - name: Mint app token
+        if: steps.prune.outputs.changed == 'true'
+        id: app-token
+        timeout-minutes: 1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.PROVENANCE_APP_ID }}
+          private-key: ${{ secrets.PROVENANCE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Decide removal proposal update
+        id: decision
+        if: steps.prune.outputs.changed == 'true'
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/refresh-pr-decision.sh "$PRUNE_BRANCH" 'scripts/ratchet-allowances/*.json'
+
+      - name: Open or update the removal PR
+        id: removal-pr
+        if: steps.decision.outputs.outcome == 'write'
+        timeout-minutes: 3
+        uses: stella/.github/.github/actions/signed-commit@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          mode: refresh-pr
+          branch: ${{ env.PRUNE_BRANCH }}
+          base: main
+          paths: |
+            scripts/ratchet-allowances/*.json
+          commit-message: |
+            chore(scripts): prune inert ratchet allowances
+
+            Removes inert allowance files under scripts/ratchet-allowances/
+            that are already present on main.
+          pr-title: "chore(scripts): prune inert ratchet allowances"
+          pr-body: |
+            Removes inert ratchet allowance files under `scripts/ratchet-allowances/` that are already present on `main`.
+
+            Per `scripts/ratchet.ts`, any allowance present in the measured base is inert and may be pruned. Opened automatically by `ratchet-allowances-prune.yml`.
+
+      - name: Arm automatic removal
+        if: steps.prune.outputs.changed == 'true' && steps.decision.outputs.outcome != 'queued'
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.removal-pr.outputs.pull-request-number || steps.decision.outputs.pull-request-number }}
+          WRITTEN_HEAD: ${{ steps.removal-pr.outputs.commit-sha || steps.decision.outputs.head }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$PR_NUMBER" ]]; then
+            PR_NUMBER="$(bash scripts/gh-retry.sh pr list --repo "$GITHUB_REPOSITORY" \
+              --state open --base main --head "$PRUNE_BRANCH" \
+              --json number --jq '.[0].number // empty')"
+          fi
+
+          if [[ -z "$PR_NUMBER" ]]; then
+            echo "::warning::No open ratchet-allowance removal PR found; nothing to arm."
+            echo "No open ratchet-allowance removal PR found; nothing to arm." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          head="$(bash scripts/gh-retry.sh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)"
+          if [[ ! "$head" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not read the head of removal PR #$PR_NUMBER; not queued."
+            exit 1
+          fi
+          if [[ -n "$WRITTEN_HEAD" && "$head" != "$WRITTEN_HEAD" ]]; then
+            echo "::warning::Removal PR #$PR_NUMBER moved past the commit this job wrote; not queued."
+            echo "Removal PR #$PR_NUMBER moved past the commit this job wrote; not queued." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if bash scripts/gh-retry.sh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --match-head-commit "$head"; then
+            echo "Removal PR #$PR_NUMBER entered the merge queue." >> "$GITHUB_STEP_SUMMARY"
+          else
+            status=$?
+            echo "::warning::Could not enqueue removal PR #$PR_NUMBER (exit $status); see the log above."
+            echo "Could not enqueue removal PR #$PR_NUMBER (exit $status); see the step log." >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -1,3 +1,4 @@
+// parser-output-unchanged: moving the existing docket-list parser leaves these identifier schemas and normalizers unchanged.
 // parser-output-unchanged: Unicode owner migration retains native normalization forms, mark classes and operation order; no folding is added.
 // parser-output-unchanged: Identifier checks are named for schema publication; accepted values are identical.
 // parser-output-unchanged: [cz-ns] adding the Commission identifier variant does not change this adapter’s emitted identifiers.
@@ -107,7 +108,116 @@ export type DecisionIdentifiers = readonly [
 
 /** Shared storage boundary for every identifier spelling. */
 export const DECISION_IDENTIFIER_MAX_LENGTH = 256;
-export const DECISION_IDENTIFIER_MAX_COUNT = 32;
+
+/**
+ * How many identifiers one decision may store. Each is a lookup key, so the
+ * decision is found by every one; a consolidated docket names hundreds of
+ * cases. Ingestion, storage and lookup bounds use this cap.
+ */
+export const DECISION_IDENTIFIER_STORED_MAX_COUNT = 512;
+
+/**
+ * How many identifiers a reader is shown: a read, a search hit, an MCP answer
+ * and a corpus projection carry at most this many and count the rest in
+ * `identifiersOmitted`.
+ */
+export const DECISION_IDENTIFIER_SHOWN_MAX_COUNT = 32;
+
+const decisionIdentifierOmissionCountSchema = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(1),
+  v.maxValue(DECISION_IDENTIFIER_STORED_MAX_COUNT),
+);
+const decisionIdentifierOmissionCountEntries = {
+  [DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER]:
+    decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]:
+    decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER]:
+    decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.ECLI]: decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION]:
+    decisionIdentifierOmissionCountSchema,
+  [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]:
+    decisionIdentifierOmissionCountSchema,
+} satisfies Record<
+  DecisionIdentifierType,
+  typeof decisionIdentifierOmissionCountSchema
+>;
+export const decisionIdentifierOmissionCountsSchema = v.partial(
+  v.strictObject(decisionIdentifierOmissionCountEntries),
+);
+
+export type DecisionIdentifierOmissionCounts = v.InferOutput<
+  typeof decisionIdentifierOmissionCountsSchema
+>;
+
+type ShownDecisionIdentifiers = {
+  identifiers: [DecisionIdentifier, ...DecisionIdentifier[]];
+  identifiersOmitted: number;
+  identifiersOmittedByType?: DecisionIdentifierOmissionCounts;
+};
+
+const PRESENTATION_ORDER = {
+  [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION]: 0,
+  [DECISION_IDENTIFIER_TYPES.NEUTRAL_CITATION]: 0,
+  [DECISION_IDENTIFIER_TYPES.ECLI]: 1,
+  [DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER]: 2,
+  [DECISION_IDENTIFIER_TYPES.COMMISSION_CASE_NUMBER]: 2,
+  [DECISION_IDENTIFIER_TYPES.CASE_NUMBER]: 3,
+} as const satisfies Record<DecisionIdentifierType, number>;
+
+const compareIdentifierText = (left: string, right: string): number => {
+  if (left === right) {
+    return 0;
+  }
+  return left < right ? -1 : 1;
+};
+
+/** Stable key order used by stored decision projections. */
+export const compareDecisionIdentifierKeys = (
+  left: DecisionIdentifier,
+  right: DecisionIdentifier,
+): number =>
+  compareIdentifierText(left.type, right.type) ||
+  compareIdentifierText(left.value, right.value);
+
+/** The primary, then citations and ECLI, other references, and dockets. */
+export const shownDecisionIdentifiers = (
+  identifiers: readonly DecisionIdentifier[],
+  {
+    caseNumber,
+    caseNumberType,
+  }: {
+    caseNumber: string;
+    caseNumberType: DecisionPrimaryReferenceType;
+  },
+): ShownDecisionIdentifiers => {
+  const primary = { type: caseNumberType, value: caseNumber };
+  const ordered = identifiers
+    .filter(
+      ({ type, value }) => type !== primary.type || value !== primary.value,
+    )
+    .sort(
+      (left, right) =>
+        PRESENTATION_ORDER[left.type] - PRESENTATION_ORDER[right.type] ||
+        compareDecisionIdentifierKeys(left, right),
+    );
+  const remainingSlots = DECISION_IDENTIFIER_SHOWN_MAX_COUNT - 1;
+  const omissions = ordered.slice(remainingSlots);
+  const omittedByType = new Map<DecisionIdentifierType, number>();
+  for (const { type } of omissions) {
+    omittedByType.set(type, (omittedByType.get(type) ?? 0) + 1);
+  }
+  return {
+    identifiers: [primary, ...ordered.slice(0, remainingSlots)],
+    identifiersOmitted: omissions.length,
+    ...(omittedByType.size === 0
+      ? {}
+      : { identifiersOmittedByType: Object.fromEntries(omittedByType) }),
+  };
+};
 
 const normalizeStructuredCitation = (value: string): string =>
   normalizeUnicode(stripDangerousChars(value), "NFKC")

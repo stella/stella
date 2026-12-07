@@ -1,11 +1,13 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import {
   listBrowseCourtsHandler,
   readBrowseCalendarHandler,
+  readCalendarLevel,
 } from "@/api/handlers/case-law/decisions/browse-hubs";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
@@ -14,10 +16,15 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
   withPublicLawReaderRole,
 } from "@/api/tests/pglite-test-db";
+import {
+  explainRoot,
+  indexedAccessPaths,
+} from "@/api/tests/query-plans/plan-walker";
 
 /**
  * The browse calendar names exactly the periods that hold a court's
@@ -143,6 +150,68 @@ test(
         { value: 17, count: CAP },
         { value: 18, count: 1 },
       ],
+      undated: 0,
+    });
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: seed a dense court and execute the real calendar as the public reader.
+test(
+  "a court year walk seeks to the next year without scanning the current year",
+  async () => {
+    const court = "Vrchní soud v Praze";
+    const db = drizzle({ client });
+    await db.execute(sql`
+      INSERT INTO case_law_decisions
+        (id, source_id, case_number, court, country, language, decision_date)
+      SELECT gen_random_uuid(), ${sourceId}, i || ' Cmo ' || i || '/2020',
+        ${court}, 'CZE', 'cs', make_date(2019 + i % 4, 1, 1) + i % 365
+      FROM generate_series(1, 16000) AS i
+    `);
+    await db.execute(sql`ANALYZE case_law_decisions`);
+    const calendar = await withPublicLawReaderRole(db, async (tx) =>
+      readCalendarLevel(
+        asTestRaw({
+          execute: async (statement: SQL) => {
+            const root = explainRoot(
+              await tx.execute(
+                sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${statement}`,
+              ),
+            );
+            const reads = indexedAccessPaths(root, "case_law_decisions");
+            const dateRanges = reads.flatMap(({ accessKind, branches }) =>
+              accessKind === "bitmap"
+                ? []
+                : branches.flatMap(({ indexCondition }) =>
+                    indexCondition === null ? [] : [indexCondition],
+                  ),
+            );
+            expect(dateRanges).toEqual(
+              expect.arrayContaining([
+                expect.stringMatching(
+                  /COALESCE\((?:\w+\.)?decision_date,.*\) > /u,
+                ),
+                expect.stringMatching(
+                  /COALESCE\((?:\w+\.)?decision_date,.*\) >= /u,
+                ),
+              ]),
+            );
+            expect(
+              Number(root["Shared Hit Blocks"]) +
+                Number(root["Shared Read Blocks"]),
+            ).toBeLessThan(256);
+            return await tx.execute(statement);
+          },
+        }),
+        "CZE",
+        { court },
+        "walk",
+      ),
+    );
+    expect(calendar).toEqual({
+      level: "years",
+      periods: [2019, 2020, 2021, 2022].map((value) => ({ value, count: 0 })),
       undated: 0,
     });
   },
