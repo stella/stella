@@ -159,10 +159,15 @@ describe("outbound transport ownership", () => {
   });
 
   test("a worker entry that names no module in the tree is enumerated", () => {
-    for (const entry of ["declaredPath", '"https://example.test/w.js"']) {
-      expectIndirectEnumeration(
-        `new Worker(new URL(${entry}, import.meta.url), { type: "module" });`,
-      );
+    for (const text of [
+      'new Worker(new URL(declaredPath, import.meta.url), { type: "module" });',
+      'new Worker(new URL("https://example.test/w.js", import.meta.url));',
+      'new Worker(new URL("https://example.test/w.js"));',
+      "new Worker(new URL(declaredPath, import.meta.url).href);",
+      "const url = new URL(declaredPath, import.meta.url);\nnew Worker(url);",
+      'import * as threads from "node:worker_threads";\nnew threads.Worker(new URL(declaredPath, import.meta.url));',
+    ]) {
+      expectIndirectEnumeration(text);
     }
     expect(
       references(
@@ -183,6 +188,11 @@ describe("outbound transport ownership", () => {
         'import { lookup } from "../../../../packages/boe/src/client";\nvoid lookup;',
       ),
     ).toEqual(["module:@stll/boe/src/client"]);
+    expect(
+      relative(
+        'import { lookup } from "../../../../packages/boe";\nvoid lookup;',
+      ),
+    ).toEqual(["module:@stll/boe"]);
     // Inside its own package the path is the package's own business.
     expect(
       relative(

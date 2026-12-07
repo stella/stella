@@ -555,18 +555,17 @@ const workspaceSpecifier = (
   module: string,
   { file, specifier, workspaceDirectories }: RegisterModuleOptions,
 ): string | undefined => {
-  const match = /^(?<directory>packages\/[^/]+)\/(?<rest>.+)$/u.exec(module);
-  const { directory, rest } = match?.groups ?? {};
+  const match = /^(?<directory>packages\/[^/]+)(?<rest>\/.+)?$/u.exec(module);
+  const { directory, rest = "" } = match?.groups ?? {};
   if (
     !/^\.{1,2}\//u.test(specifier) ||
     directory === undefined ||
-    rest === undefined ||
     file.startsWith(`${directory}/`)
   ) {
     return module;
   }
   const name = workspaceDirectories.get(directory);
-  return name === undefined ? undefined : `${name}/${rest}`;
+  return name === undefined ? undefined : `${name}${rest}`;
 };
 
 type RegisterModuleOptions = {
@@ -777,29 +776,56 @@ const isImportMetaUrl = (node: Node): boolean =>
   node.object.type === "MetaProperty" &&
   node.object.meta.name === "import";
 
-// The entry of `new Worker(new URL(entry, import.meta.url))`, a module the
-// worker loads at run time.
-const workerEntryUrl = (node: NewExpression): Node | undefined => {
+const URL_PATH_MEMBERS: ReadonlySet<string> = new Set(["href", "pathname"]);
+
+// The entry a worker starts from: `new Worker(new URL(entry, import.meta.url))`
+// or an absolute `new URL(entry)`, read through `.href`, `.pathname` and one
+// binding.
+const workerEntryUrl = (
+  scopes: BindingScopes,
+  node: NewExpression,
+): Node | undefined => {
   const callee = unwrap(node.callee);
   const url = node.arguments.at(0);
   if (
-    callee.type !== "Identifier" ||
-    callee.name !== "Worker" ||
+    !(
+      (callee.type === "Identifier" && callee.name === "Worker") ||
+      (callee.type === "MemberExpression" && memberName(callee) === "Worker")
+    ) ||
     url === undefined
   ) {
     return undefined;
   }
-  const target = unwrap(url);
+  let target = unwrap(url);
+  if (
+    target.type === "MemberExpression" &&
+    URL_PATH_MEMBERS.has(memberName(target) ?? "")
+  ) {
+    target = unwrap(target.object);
+  }
+  if (target.type === "Identifier") {
+    const initializer = lookupBinding({
+      scopes,
+      node: target,
+      name: target.name,
+    });
+    if (initializer !== null && initializer !== undefined) {
+      target = unwrap(initializer);
+    }
+  }
   if (target.type !== "NewExpression") {
     return undefined;
   }
   const constructor = unwrap(target.callee);
   const [entry, base] = target.arguments;
-  return constructor.type === "Identifier" &&
-    constructor.name === "URL" &&
-    entry !== undefined &&
-    base !== undefined &&
-    isImportMetaUrl(unwrap(base))
+  if (
+    constructor.type !== "Identifier" ||
+    constructor.name !== "URL" ||
+    entry === undefined
+  ) {
+    return undefined;
+  }
+  return base === undefined || isImportMetaUrl(unwrap(base))
     ? entry
     : undefined;
 };
@@ -868,7 +894,7 @@ const visitModuleLoad = ({
     }
     specifier = node.arguments.at(0);
   } else if (node.type === "NewExpression") {
-    const entry = workerEntryUrl(node);
+    const entry = workerEntryUrl(scopes, node);
     if (entry === undefined) {
       return;
     }
