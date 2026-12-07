@@ -1767,3 +1767,63 @@ test("an answer across a citation is one keyboard stop, and one only on the cita
   expect(markup).not.toContain(">Open wide answer");
   expect(markup).not.toContain(">Open cited answer");
 });
+
+test("an answer in the folded head matter keeps its control, found by expanding it", () => {
+  const info = "Publisher information.";
+  const blocks = [
+    {
+      type: "paragraph",
+      id: "caption",
+      anchorId: "caption",
+      role: "apparatus",
+      inlines: [{ type: "text", text: info }],
+      plainText: info,
+    } satisfies DocumentAst["blocks"][number],
+    ...ast.blocks,
+  ];
+  const answer = {
+    id: "apparatus-answer",
+    blockAnchorId: "caption",
+    quote: info,
+    startOffset: 0,
+    endOffset: info.length,
+    kind: "highlight",
+    color: "sky",
+    style: "underline",
+    activationLabel: "Open head matter answer",
+  } as const;
+  const placements = prepareDecisionTextPlacements({
+    adapters: fakeReaderAdapters,
+    blocks,
+    annotationAnchors: [answer],
+    citationAnchors: [],
+    provisionAnchors: [],
+    statuteCitationAnchors: [],
+    unresolvedCitationAnchors: [],
+  });
+  const markup = renderToStaticMarkup(
+    <DecisionReaderProvider adapters={fakeReaderAdapters}>
+      <DecisionText
+        annotationAnchors={[answer]}
+        decision={{ ...decision, documentAst: { ...ast, blocks } }}
+        decisionId={decision.id}
+        isHydrated
+        onAnnotationActivate={() => undefined}
+        placements={placements}
+      />
+    </DecisionReaderProvider>,
+  );
+  const panel =
+    /<div[^>]*data-slot="collapsible-panel"[^>]*>[\s\S]*?Publisher information\./u.exec(
+      markup,
+    )?.[0] ?? panic("Missing the folded head matter");
+  // Folded, not unmounted (the panel is hidden until found): the answer's
+  // button is in it, a Tab stop once the reader expands it.
+  expect(panel).toMatch(/^<div[^>]*\shidden=/u);
+  const button =
+    /<button[^>]*aria-label="Open head matter answer"[^>]*>/u.exec(
+      panel,
+    )?.[0] ?? panic("Missing the answer's button in the folded panel");
+  expect(button).not.toContain('tabindex="-1"');
+  expect(placements.drawnAnswerIds.has(answer.id)).toBe(true);
+});
