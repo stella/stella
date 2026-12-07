@@ -4,18 +4,24 @@ import type { ReactElement } from "react";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useTranslations } from "use-intl";
 
-import type { SELLER_PROFILE_TEXT_FIELDS } from "@stll/api-contract";
+import { DEFAULT_INVOICE_LAYOUT, INVOICE_LAYOUTS } from "@stll/api-contract";
+import type {
+  InvoiceLayout,
+  SELLER_PROFILE_TEXT_FIELDS,
+} from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { DialogFooter, DialogPanel } from "@stll/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
+import { Label } from "@stll/ui/label";
 import { Separator } from "@stll/ui/separator";
 import { SwitchField } from "@stll/ui/switch";
 import { Textarea } from "@stll/ui/textarea";
 import { cn } from "@stll/ui/utils";
 
 import { DEFAULT_CURRENCY } from "@/components/billing/format-currency";
+import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import { CallerFeatureGate } from "@/lib/organization/feature-access/access";
 import type { FeatureAdmission } from "@/lib/organization/feature-access/access";
@@ -30,8 +36,7 @@ import {
   SELLER_PROFILE_LIMITS,
   sellerProfileFormSchema,
 } from "./seller-profile-form.logic";
-
-type SellerProfileTextField = Exclude<keyof SellerProfileInput, "vatPayer">;
+import type { SellerProfileTextField } from "./seller-profile-form.logic";
 
 const FIELD_LABELS = {
   legalName: "billing.sellerProfiles.legalName",
@@ -53,7 +58,22 @@ const FIELD_LABELS = {
   footerNotes: "billing.sellerProfiles.footerNotes",
 } as const satisfies Record<SellerProfileTextField, string>;
 
-type SellerProfileFieldGroupEntry = SellerProfileTextField | "vatPayer";
+const INVOICE_LAYOUT_COPY = {
+  clarity: {
+    title: "billing.sellerProfiles.invoiceLayouts.clarity.title",
+    description: "billing.sellerProfiles.invoiceLayouts.clarity.description",
+  },
+  chambers: {
+    title: "billing.sellerProfiles.invoiceLayouts.chambers.title",
+    description: "billing.sellerProfiles.invoiceLayouts.chambers.description",
+  },
+} as const satisfies Record<
+  InvoiceLayout,
+  { title: TranslationKey; description: TranslationKey }
+>;
+
+type SellerProfileFieldGroupEntry =
+  SellerProfileTextField | "vatPayer" | "invoiceLayout";
 
 const FIELD_GROUPS = [
   [
@@ -67,7 +87,7 @@ const FIELD_GROUPS = [
   ],
   ["addressLine1", "addressLine2", "city", "postalCode", "country", "email"],
   ["iban", "bic", "accountNumber", "defaultCurrency"],
-  ["footerNotes"],
+  ["invoiceLayout", "footerNotes"],
 ] as const satisfies readonly (readonly SellerProfileFieldGroupEntry[])[];
 
 // Compile-time guard: every text field from the API contract belongs to a group.
@@ -137,6 +157,44 @@ export const SellerProfileForm = ({
                 label={t("common.vatPayer")}
                 onCheckedChange={(checked) => field.handleChange(checked)}
               />
+            </Field>
+          )}
+        </form.Field>
+      );
+    }
+
+    if (name === "invoiceLayout") {
+      return (
+        <form.Field key={name} name="invoiceLayout">
+          {(field) => (
+            <Field className="sm:col-span-2" name={field.name}>
+              <fieldset className="flex min-w-0 flex-col gap-2">
+                <Label className="mb-2" render={<legend />}>
+                  {t("billing.sellerProfiles.invoiceLayout")}
+                </Label>
+                {INVOICE_LAYOUTS.map((layout) => (
+                  <Label key={layout} variant="choice-card">
+                    <input
+                      checked={field.state.value === layout}
+                      className="accent-primary mt-0.5 size-4 shrink-0"
+                      name={`${id}-invoiceLayout`}
+                      onBlur={field.handleBlur}
+                      onChange={() => field.handleChange(layout)}
+                      type="radio"
+                      value={layout}
+                    />
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="text-sm font-medium">
+                        {t(INVOICE_LAYOUT_COPY[layout].title)}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {t(INVOICE_LAYOUT_COPY[layout].description)}
+                      </span>
+                    </span>
+                  </Label>
+                ))}
+              </fieldset>
+              <FieldError />
             </Field>
           )}
         </form.Field>
@@ -267,6 +325,7 @@ function sellerProfileDefaults(profile: SellerProfile | undefined) {
     accountNumber: profile?.accountNumber ?? "",
     defaultCurrency: profile?.defaultCurrency ?? DEFAULT_CURRENCY,
     footerNotes: profile?.footerNotes ?? "",
+    invoiceLayout: profile?.invoiceLayout ?? DEFAULT_INVOICE_LAYOUT,
   };
 }
 

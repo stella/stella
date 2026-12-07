@@ -1,3 +1,4 @@
+import type { InvoiceLayout } from "@stll/api-contract";
 import { cents } from "@stll/money";
 
 import { invoiceAmountDue } from "../../invoice-payment-amounts";
@@ -26,7 +27,7 @@ const line = (index: number) =>
     kind: "fee",
   }) as const;
 
-export const invoiceFixture = (lineCount: number) =>
+export const invoiceFixture = (lineCount: number, layout: InvoiceLayout) =>
   ({
     invoice: {
       status: "finalized",
@@ -88,6 +89,7 @@ export const invoiceFixture = (lineCount: number) =>
     originalNumber: null,
     advanceDeductions: [],
     sellerLogo: null,
+    layout,
   }) satisfies RenderInvoicePdfOptions;
 
 export const DUMMY_ISDOC = `<?xml version="1.0" encoding="UTF-8"?>

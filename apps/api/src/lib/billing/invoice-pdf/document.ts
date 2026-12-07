@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { classifyFailure } from "@stll/errors";
 
 import { INVOICE_BILLING_PURPOSE, INVOICE_STATUS } from "@/api/db/schema";
@@ -236,6 +237,8 @@ export const invoiceDocumentRenderOptions = (
     totals: amounts.totals,
     // Seller profiles hold no logo yet; the name heads the document.
     sellerLogo: null,
+    // An invoice issued without a profile prints in the default layout.
+    layout: loaded.seller?.invoiceLayout ?? DEFAULT_INVOICE_LAYOUT,
   };
 };
 

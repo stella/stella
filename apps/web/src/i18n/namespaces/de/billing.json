@@ -461,6 +461,17 @@
       "invalidBic": "Geben Sie einen gültigen BIC ein.",
       "invalidCurrency": "Geben Sie einen Währungscode mit drei Buchstaben ein.",
       "invalidIban": "Geben Sie eine gültige IBAN ein.",
+      "invoiceLayout": "Rechnungslayout",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Zentrierter Briefkopf in Serifenschrift, Abschnittstitel in einer Randspalte, Positionen als Absätze.",
+          "title": "Klassisch"
+        },
+        "clarity": {
+          "description": "Serifenlose Schrift, oben der fällige Betrag neben beiden Parteien, Zahlungsangaben in der Fußzeile.",
+          "title": "Übersichtlich"
+        }
+      },
       "legalName": "Offizieller Name",
       "registerEntry": "Registereintrag",
       "registrationId": "Registrierungsnummer",

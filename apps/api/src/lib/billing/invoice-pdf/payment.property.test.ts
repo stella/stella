@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { buildPayBySquarePayload } from "@stll/invoicing/pay-by-square";
 import { cents } from "@stll/money";
 import { assertProperty } from "@stll/property-testing";
@@ -14,7 +15,7 @@ import { buildInvoicePaymentPayload } from "./render-helpers";
 import { buildInvoiceTemplateData } from "./typst/data";
 import { invoiceFixture } from "./typst/fixtures";
 
-const fixture = invoiceFixture(1);
+const fixture = invoiceFixture(1, DEFAULT_INVOICE_LAYOUT);
 
 test("payment sequences keep the QR equal to the nonnegative ledger balance", () => {
   assertProperty(

@@ -318,6 +318,8 @@ testState.beforeAll(async () => {
     email: "billing@firm.example.test",
     defaultCurrency: "CZK",
     iban: "CZ3301000000000002970297",
+    // Not the default, so a link that dropped the issuer's layout would show.
+    invoiceLayout: "chambers",
   });
   server = serveForTest(
     createHttpApp({
@@ -3757,14 +3759,19 @@ describe("public invoice document descriptions", () => {
     if (linked === null || authenticated === null) {
       panic("Expected both authorized legacy invoice documents");
     }
-    const publicLines = invoiceDocumentRenderOptions(
+    const publicOptions = invoiceDocumentRenderOptions(
       linked.document,
       linked.ledger,
-    ).invoice.lines;
-    const authenticatedLines = invoiceDocumentRenderOptions(authenticated, {
+    );
+    const authenticatedOptions = invoiceDocumentRenderOptions(authenticated, {
       paidAmount: paidAmountOf(authenticated.invoice.payments),
       creditedAmount: authenticated.invoice.creditedAmount,
-    }).invoice.lines;
+    });
+    // The link prints in the issuer's layout, as the authenticated PDF does.
+    expect(publicOptions.layout).toBe("chambers");
+    expect(authenticatedOptions.layout).toBe("chambers");
+    const publicLines = publicOptions.invoice.lines;
+    const authenticatedLines = authenticatedOptions.invoice.lines;
     expect(authenticatedLines.map(({ description }) => description)).toContain(
       "Legacy invoice work",
     );

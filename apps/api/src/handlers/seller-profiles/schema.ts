@@ -1,6 +1,9 @@
 import * as v from "valibot";
 
-import { PARTY_IDENTIFIER_MAX_LENGTH } from "@stll/api-contract";
+import {
+  INVOICE_LAYOUTS,
+  PARTY_IDENTIFIER_MAX_LENGTH,
+} from "@stll/api-contract";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
@@ -41,6 +44,12 @@ const bic = v.pipe(
 const accountNumber = v.pipe(v.string(), v.maxLength(64));
 const footerNotes = v.pipe(v.string(), v.maxLength(10_000));
 const registrationText = v.pipe(v.string(), v.maxLength(10_000));
+const invoiceLayout = v.pipe(
+  v.picklist(INVOICE_LAYOUTS),
+  v.description(
+    "How this issuer's invoice PDFs are laid out: clarity (sans-serif, payment details at the foot) or chambers (serif letterhead, labels in a hanging column). Defaults to clarity.",
+  ),
+);
 
 export const sellerProfileParams = v.object({
   sellerProfileId: resourceIdSchema("sellerProfile"),
@@ -65,6 +74,7 @@ export const createSellerProfileBody = v.object({
   accountNumber: v.optional(accountNumber),
   defaultCurrency: currencyCodeSchema,
   footerNotes: v.optional(footerNotes),
+  invoiceLayout: v.optional(invoiceLayout),
 });
 
 export const updateSellerProfileBody = v.object({
@@ -86,6 +96,7 @@ export const updateSellerProfileBody = v.object({
   accountNumber: v.optional(v.nullable(accountNumber)),
   defaultCurrency: v.optional(currencyCodeSchema),
   footerNotes: v.optional(v.nullable(footerNotes)),
+  invoiceLayout: v.optional(invoiceLayout),
 });
 
 export const SELLER_PROFILE_EDITABLE_FIELDS = [
@@ -107,6 +118,7 @@ export const SELLER_PROFILE_EDITABLE_FIELDS = [
   "accountNumber",
   "defaultCurrency",
   "footerNotes",
+  "invoiceLayout",
 ] as const;
 
 /** A VAT payer must carry the VAT ID it charges VAT under. */

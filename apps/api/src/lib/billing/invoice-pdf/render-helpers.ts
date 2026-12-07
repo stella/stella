@@ -1,7 +1,11 @@
 import { panic, Result } from "better-result";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
-import type { InvoiceLanguage, InvoiceStatus } from "@stll/api-contract";
+import type {
+  InvoiceLanguage,
+  InvoiceLayout,
+  InvoiceStatus,
+} from "@stll/api-contract";
 import {
   buildCzechQrPaymentPayload,
   buildEpcQrPaymentPayload,
@@ -117,7 +121,8 @@ export type RenderInvoicePdfOptions = {
   totals: InvoiceTotals;
   originalNumber: string | null;
   /** Printed in place of the seller's name at the head of the document. */
-  sellerLogo: SellerLogo | null;
+  sellerLogo: SellerLogo | null; /** The template that lays the document out. */
+  layout: InvoiceLayout;
 };
 
 /**

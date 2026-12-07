@@ -2,9 +2,13 @@ import type { TypstOutputFormat } from "./compiler";
 
 /**
  * The only files a template can read besides its own source, by path: the
- * seller's logo. Each is an in-memory shadow file; nothing reaches the host.
+ * seller's logo and the module the layouts share. Each is an in-memory
+ * shadow file; nothing reaches the host.
  */
-export const TYPST_INPUT_FILE_PATHS = { sellerLogo: "/seller-logo" } as const;
+export const TYPST_INPUT_FILE_PATHS = {
+  sellerLogo: "/seller-logo",
+  common: "/common.typ",
+} as const;
 
 export type TypstInputFiles = Partial<
   Record<

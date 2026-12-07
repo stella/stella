@@ -14,6 +14,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 
+import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 
 import type { RenderInvoicePdfOptions } from "@/api/lib/billing/invoice-pdf/render-helpers";
@@ -26,7 +27,7 @@ import {
 } from "@/api/lib/billing/invoice-pdf/typst/fixtures";
 import { toPdfA3 } from "@/api/lib/billing/invoice-pdf/typst/pdfa";
 import {
-  loadDefaultInvoiceTemplate,
+  loadInvoiceTemplate,
   renderInvoiceWithTypst,
 } from "@/api/lib/billing/invoice-pdf/typst/render-typst";
 import { openTypstSession } from "@/api/lib/billing/invoice-pdf/typst/session";
@@ -38,8 +39,8 @@ const [outDir = "typst-spike-out", requested] = process.argv.slice(2);
 const WARM_RUNS = 10;
 const CREATED_AT = new Date("2026-09-30T08:00:00Z");
 const FIXTURES = {
-  "1-page": invoiceFixture(3),
-  "60-lines": invoiceFixture(60),
+  "1-page": invoiceFixture(3, DEFAULT_INVOICE_LAYOUT),
+  "60-lines": invoiceFixture(60, DEFAULT_INVOICE_LAYOUT),
 };
 // Typst memoises compilation; a new invoice number per run keeps warm
 // timings honest instead of measuring a cache hit.
@@ -136,10 +137,11 @@ const wasm = async () => {
     const data = buildInvoiceTemplateData(fixture).unwrap(
       "A spike fixture builds template data",
     );
+    const { template, files } = await loadInvoiceTemplate(fixture.layout);
     const rawOutcome = await session.render({
-      template: await loadDefaultInvoiceTemplate(),
+      template,
       inputs: { invoice: JSON.stringify(data) },
-      files: {},
+      files,
       format: "pdf",
     });
     const raw =
@@ -197,7 +199,7 @@ const browser = async () => {
     gzip: gzipSync(bytes, { level: 9 }).byteLength,
     brotli: brotliCompressSync(bytes).byteLength,
   });
-  const template = await loadDefaultInvoiceTemplate();
+  const { template, files } = await loadInvoiceTemplate(DEFAULT_INVOICE_LAYOUT);
   const dataFor = (run: number) =>
     JSON.stringify(
       buildInvoiceTemplateData(variant(FIXTURES["1-page"], run)).unwrap(
@@ -220,6 +222,9 @@ const browser = async () => {
   await rendererModule.default({ module_or_path: rendererWasm });
   const renderer = await new rendererModule.TypstRendererBuilder().build();
   compiler.add_source("/main.typ", template);
+  for (const [filePath, bytes] of Object.entries(files)) {
+    compiler.map_shadow(filePath, bytes);
+  }
   const toSvg = (run: number) => {
     const artifact: unknown = compiler.compile(
       "/main.typ",

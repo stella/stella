@@ -461,6 +461,17 @@
       "invalidBic": "Saisissez un BIC valide.",
       "invalidCurrency": "Saisissez un code de devise à trois lettres.",
       "invalidIban": "Saisissez un IBAN valide.",
+      "invoiceLayout": "Mise en page de la facture",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "En-tête centré en police à empattements, intitulés de section dans une colonne latérale, lignes rédigées en paragraphes.",
+          "title": "Classique"
+        },
+        "clarity": {
+          "description": "Police sans empattement, le montant dû à côté des deux parties en haut, les coordonnées de paiement en pied de page.",
+          "title": "Claire"
+        }
+      },
       "legalName": "Dénomination légale",
       "registerEntry": "Inscription au registre",
       "registrationId": "Numéro d’immatriculation",

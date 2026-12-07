@@ -18,3 +18,11 @@ export const SELLER_PROFILE_TEXT_FIELDS = [
   "defaultCurrency",
   "footerNotes",
 ] as const;
+
+/**
+ * The invoice PDF layouts an issuer profile chooses between: one data
+ * contract, two typographic treatments.
+ */
+export const INVOICE_LAYOUTS = ["clarity", "chambers"] as const;
+export type InvoiceLayout = (typeof INVOICE_LAYOUTS)[number];
+export const DEFAULT_INVOICE_LAYOUT = "clarity" satisfies InvoiceLayout;

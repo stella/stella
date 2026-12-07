@@ -1,26 +1,20 @@
-// Default invoice template. All data arrives as one JSON document in
-// `sys.inputs.invoice` (see InvoiceTemplateData in data.ts) plus the input
-// files it names; the template has no other file system or network access.
+// The "clarity" invoice layout, the default. All data arrives as one JSON
+// document in `sys.inputs.invoice` (see InvoiceTemplateData in data.ts) plus
+// the input files it names, read through common.typ; the template has no
+// other file system or network access.
 //
 // Invoices are printed, filed and read by accountants: everything prints in
 // black and white with no filled areas and four rules (header, table header,
 // totals, footer). One vertical axis at half the text width carries the
 // customer, the end metadata column, the totals and the QR code. Figures are
 // tabular so amounts line up; free prose keeps proportional spacing.
-#let data = json(bytes(sys.inputs.invoice))
+#import "/common.typ": *
 
 #let ink = rgb(data.ink)
 #let rule-color = rgb("#18181B")
 #let muted = rgb("#52525B")
 #let label-color = rgb("#71717A")
 #let footer-rule = 0.4pt + rgb("#D4D4D8")
-
-#let due = if data.payment != none and data.payment.status == "due" { data.payment } else { none }
-#let vat-payer = data.vatLayout == "vat_payer"
-#let quantities = data.quantityColumns == "shown"
-// Invoice numbers keep proportional figures: Inter's tabular hyphen is wide.
-#let number-text(body) = text(number-width: "proportional", body)
-#let prose(body) = text(number-width: "proportional", body)
 
 #set document(title: data.title)
 #set text(
@@ -37,60 +31,16 @@
 #let caption(body) = text(size: 7pt, weight: "medium", fill: label-color, tracking: 0.06em, upper(body))
 // The name of one field beside or above its value.
 #let field-label(body) = text(size: 7.5pt, fill: label-color, body)
-#let label-gutter = 3mm
 
-// Every label/value pair in the document goes through here. Label and value
-// hang from their first line's cap height, the smaller face dropped by the
-// difference, so they share the first baseline however many lines either
-// takes.
-#let pair-rows(
-  items,
-  columns: (auto, 1fr),
-  label-style: field-label,
-  value-style: v => v,
-  aligns: (start, start),
-  row-gutter: 1.6mm,
-) = context {
-  let drop = measure(value-style("H")).height - measure(label-style("H")).height
-  grid(
-    columns: columns,
-    column-gutter: label-gutter,
-    row-gutter: row-gutter,
-    align: (aligns.at(0) + top, aligns.at(1) + top),
-    ..items.map(f => (
-      pad(top: calc.max(0pt, drop), label-style(f.label)),
-      pad(top: calc.max(0pt, -drop), value-style(f.value)),
-    )).flatten(),
-  )
-}
-
-// A date or an account number never breaks inside; identifiers keep
-// proportional figures, which are narrower than tabular ones.
-#let unbroken(value) = prose(value.replace(" ", "\u{a0}"))
-
-// One label column for the IDs and the payment details, as wide as their
-// widest label, so their values start on one line.
-#let side-labels = (
-  ..(data.seller, data.buyer).filter(p => p != none).map(p => p.ids.map(f => f.label)).flatten(),
-  ..if due != none { due.details.map(f => f.label) } else { () },
-  ..if data.payment != none and data.payment.status == "settled" and data.payment.variableSymbol != none { (data.payment.variableSymbol.label,) } else { () },
-)
-#let field-rows(items, row-gutter: 1.6mm) = context {
-  let width = calc.max(0pt, ..side-labels.map(l => measure(field-label(l)).width))
-  pair-rows(items, columns: (width, 1fr), value-style: unbroken, row-gutter: row-gutter)
-}
-
-#let page-of = context [#data.labels.page #counter(page).get().first() #data.labels.pageOf #counter(page).final().first()]
-#let document-name = if data.heading.number != none [#data.heading.title #number-text(data.heading.number)] else { none }
+#let field-rows = field-rows.with(label-style: field-label)
 
 #set page(
   paper: "a4",
   margin: (x: 18mm, top: 18mm, bottom: 24mm),
   // From the second page on, a running line names the document.
-  header: context if here().page() > 1 {
+  header: {
     set text(size: 7.5pt, fill: muted)
-    let parts = (data.sellerName, if document-name != none { document-name } else { data.heading.title }, data.buyer.name).filter(part => part != none)
-    parts.join[ #sym.dot.c ]
+    running-header
   },
   footer: {
     set text(size: 7.5pt, fill: muted)
@@ -117,11 +67,7 @@
   }
 })
 #let masthead = if data.logo != none {
-  context {
-    // At most 7.5 mm tall and 55 mm wide, whichever binds first.
-    let logo = image(data.logo.path, format: data.logo.format, height: 7.5mm)
-    if measure(logo).width > 55mm { image(data.logo.path, format: data.logo.format, width: 55mm) } else { logo }
-  }
+  logo(height: 7.5mm, max-width: 55mm)
 } else if data.sellerName != none {
   text(size: 11pt, weight: "semibold", data.sellerName)
 }
@@ -148,8 +94,8 @@
     [#text(size: 10pt, fill: muted, due.amountDue.label) #h(0.4em) #amount]
   }
   v(8mm, weak: true)
-} else if data.payment != none and data.payment.status == "settled" {
-  text(size: 18pt, weight: "semibold", data.payment.statement)
+} else if settled != none {
+  text(size: 18pt, weight: "semibold", settled.statement)
   v(8mm, weak: true)
 }
 
@@ -298,74 +244,7 @@
 #block(breakable: false, grid(columns: (50%, 50%), [], {
   line(length: 100%, stroke: 1pt + rule-color)
   v(3mm, weak: true)
-  let pairs = ()
-  // Fees and expenses before VAT, when the document bills both.
-  if data.totals.feeSplit != none {
-    pairs.push((data.totals.feeSplit.fees.label, data.totals.feeSplit.fees.value))
-    pairs.push((data.totals.feeSplit.expenses.label, data.totals.feeSplit.expenses.value))
-  }
-  if vat-payer {
-    grid(
-      columns: (1fr, auto, auto),
-      column-gutter: 6mm,
-      row-gutter: 2mm,
-      align: (start, end, end),
-      ..pairs.map(r => (r.at(0), [], r.at(1))).flatten(),
-      [], field-label(data.labels.net), field-label(data.labels.vat),
-      // Each paid advance the invoice deducts, by the advance's number and
-      // rate; the breakdown below is what remains after them.
-      ..data.totals.deductions.map(d => (text(fill: muted, d.label), d.net, d.vat)).flatten(),
-      ..data.totals.breakdown.map(b => (b.label, b.net, b.vat)).flatten(),
-      // A single rate is its own sum; with none or several, a summed row follows.
-      ..if data.totals.breakdown.len() != 1 {
-        (data.labels.total, data.totals.net, data.totals.vat)
-      } else { () },
-    )
-    // The VAT the law asks in the home currency, at the rate used.
-    if data.totals.homeVat != none {
-      let home = data.totals.homeVat
-      v(2.5mm)
-      pair-rows(
-        (
-          ..if home.breakdown.len() > 1 {
-            home.breakdown.map(b => (label: [#data.labels.vatHome #sym.dash.en #b.label], value: b.vat))
-          } else { () },
-          (label: [#data.labels.vatHomeTotal (#unbroken(home.rate))], value: home.total),
-        ),
-        columns: (1fr, auto),
-        label-style: t => text(t),
-        aligns: (start, end),
-        row-gutter: 2mm,
-      )
-      v(1.2mm)
-      text(size: 7.5pt, fill: muted)[#data.labels.rateSource: #home.source, #data.labels.rateDate: #box(home.date)]
-    }
-    v(4mm, weak: true)
-  } else if pairs.len() + data.totals.deductions.len() > 0 {
-    pair-rows(
-      (
-        ..pairs.map(r => (label: r.at(0), value: r.at(1))),
-        ..data.totals.deductions.map(d => (label: d.label, value: d.gross)),
-      ),
-      columns: (1fr, auto),
-      label-style: t => text(t),
-      aligns: (start, end),
-      row-gutter: 2mm,
-    )
-    v(4mm, weak: true)
-  }
-  pair-rows(
-    ((label: data.totals.grossLabel, value: data.totals.gross),),
-    columns: (1fr, auto),
-    label-style: t => text(weight: "semibold", size: 11pt, t),
-    value-style: t => text(weight: "bold", size: 13pt, t),
-    aligns: (start, end),
-  )
-  if data.legalNotes.len() > 0 {
-    v(3mm)
-    set text(size: 7.5pt, fill: muted)
-    data.legalNotes.map(note => if note.mark != none [#super(str(note.mark))#h(2pt)#prose(note.text)] else { prose(note.text) }).join(linebreak())
-  }
+  totals(field-label: field-label, muted: muted)
 }))
 
 // 8. Payment, at the foot of the last page like a remittance slip: details on
@@ -387,28 +266,20 @@
       align: top,
       pad(right: calc.max(4mm, clear), details),
       if p.qr != none {
-        let q = p.qr.quietZoneMm * 1mm
         stack(
           dir: ttb,
           spacing: 1.5mm,
-          block(width: p.qr.visibleWidthMm * 1mm, height: p.qr.visibleHeightMm * 1mm,
-            // The quiet zone lies outside the frame; the image sits in a block of
-            // its own size so the frame's height does not shift it.
-            place(top + left, dx: -q, dy: -q, block(
-              width: p.qr.visibleWidthMm * 1mm + 2 * q,
-              height: p.qr.visibleHeightMm * 1mm + 2 * q,
-              image(bytes(p.qr.svg), format: "svg", width: p.qr.visibleWidthMm * 1mm + 2 * q),
-            ))),
+          qr-code(p.qr),
           ..if p.qr.caption != none { (text(size: 7.5pt, fill: label-color, p.qr.caption),) } else { () },
         )
       },
     )
   }))
-} else if data.payment != none and data.payment.status == "settled" and data.payment.variableSymbol != none {
+} else if settled != none and settled.variableSymbol != none {
   // A paid invoice keeps the symbol its payment was matched on.
   place(bottom, float: true, clearance: 10mm, block(width: 100%, breakable: false, {
     caption(data.labels.payment)
     v(3mm, weak: true)
-    field-rows((data.payment.variableSymbol,))
+    field-rows((settled.variableSymbol,))
   }))
 }
