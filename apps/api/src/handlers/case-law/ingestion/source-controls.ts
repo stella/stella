@@ -65,23 +65,17 @@ export const sourceControlRefusal = ({
   config,
   checkPublisherProceedings,
 }: SourceControlInput): SourceControlRefusal | null => {
-  const controls = adapterSourceControls(adapterKey);
-  if (controls === undefined) {
+  // A manifest declares the controls together: each has one value.
+  if (adapterSourceControls(adapterKey) === undefined) {
     return null;
   }
-  if (controls.redistribution === "withheld" && isRedistributable(descriptor)) {
+  if (isRedistributable(descriptor)) {
     return SOURCE_CONTROL_REFUSAL.REDISTRIBUTABLE;
   }
-  if (
-    controls.removalReconciliation === "enabled" &&
-    removalReconciliationStatus(config) !== "enabled"
-  ) {
+  if (removalReconciliationStatus(config) !== "enabled") {
     return SOURCE_CONTROL_REFUSAL.REMOVAL_RECONCILIATION_OFF;
   }
-  if (
-    controls.proceedingFence === "required" &&
-    checkPublisherProceedings === undefined
-  ) {
+  if (checkPublisherProceedings === undefined) {
     return SOURCE_CONTROL_REFUSAL.PROCEEDING_CHECK_MISSING;
   }
   return null;

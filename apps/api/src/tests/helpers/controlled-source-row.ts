@@ -33,6 +33,6 @@ export const controlledSourceRowFields = (adapterKey: string) =>
 export const fixtureProceedingCheck = (
   adapterKey: string,
 ): CheckPublisherProceedings | undefined =>
-  adapterSourceControls(adapterKey)?.proceedingFence === "required"
-    ? async () => await Promise.resolve([])
-    : undefined;
+  adapterSourceControls(adapterKey) === undefined
+    ? undefined
+    : async () => await Promise.resolve([]);
