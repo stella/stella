@@ -7,8 +7,10 @@ import initCompiler, {
 import dejaVuPath from "@/api/lib/files/pdf-signing/fonts/DejaVuSans.ttf" with { type: "file" };
 
 import interBoldPath from "./fonts/Inter-Bold.ttf" with { type: "file" };
+import interMediumPath from "./fonts/Inter-Medium.ttf" with { type: "file" };
 import interRegularPath from "./fonts/Inter-Regular.ttf" with { type: "file" };
 import interSemiBoldPath from "./fonts/Inter-SemiBold.ttf" with { type: "file" };
+import type { TypstInputFiles } from "./protocol";
 
 import typstWasmPath from "#typst-ts-web-compiler.wasm" with { type: "file" };
 
@@ -19,6 +21,7 @@ import typstWasmPath from "#typst-ts-web-compiler.wasm" with { type: "file" };
  */
 export const TYPST_FONT_PATHS = [
   interRegularPath,
+  interMediumPath,
   interSemiBoldPath,
   interBoldPath,
   dejaVuPath,
@@ -38,6 +41,7 @@ type TypstWasmCompiler = {
   compile: (input: {
     template: string;
     inputs: Record<string, string>;
+    files: TypstInputFiles;
     format: TypstOutputFormat;
   }) => TypstCompileOutcome;
   /** Current size of the compiler's linear memory; it never shrinks. */
@@ -61,8 +65,9 @@ const isDiagnosticList = (value: unknown): value is string[] =>
 /**
  * Builds the WASM Typst compiler with no file system: the access model is the
  * dummy one, so `read`, `image`, `json`, `plugin` and package imports of any
- * path other than the in-memory main file fail with "access denied". Data
- * reaches the template only through `sys.inputs`.
+ * path other than the in-memory main file and the given input files fail
+ * with "access denied". Data reaches the template only through `sys.inputs`
+ * and those files.
  */
 export const createTypstWasmCompiler = async (): Promise<TypstWasmCompiler> => {
   const wasm = await initialize();
@@ -75,9 +80,12 @@ export const createTypstWasmCompiler = async (): Promise<TypstWasmCompiler> => {
   }
   const compiler: TypstCompiler = await builder.build();
   return {
-    compile: ({ template, inputs, format }) => {
+    compile: ({ template, inputs, files, format }) => {
       compiler.reset_shadow();
       compiler.add_source(MAIN_PATH, template);
+      for (const [path, bytes] of Object.entries(files)) {
+        compiler.map_shadow(path, bytes);
+      }
       const result: unknown = compiler.compile(
         MAIN_PATH,
         Object.entries(inputs),

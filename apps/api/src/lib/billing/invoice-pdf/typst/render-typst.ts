@@ -1,14 +1,35 @@
 import { Result } from "better-result";
 
+import {
+  czechNonBreakingSpaces,
+  sectionNonBreakingSpaces,
+} from "../czech-typesetting";
 import type { RenderInvoicePdfOptions } from "../render-helpers";
 import { buildInvoiceTemplateData } from "./data";
+import type { PaymentQr } from "./data";
 import defaultTemplatePath from "./invoice.typ" with { type: "file" };
 import type { PdfA3Attachment } from "./pdfa";
 import { toPdfA3 } from "./pdfa";
+import { TYPST_INPUT_FILE_PATHS } from "./protocol";
 import type { TypstRenderOutcome, TypstSession } from "./session";
 
 export const loadDefaultInvoiceTemplate = async () =>
   Bun.file(defaultTemplatePath).text();
+
+/** The template data's one string that is markup, not text. */
+const QR_MARKUP_KEY = "svg" satisfies keyof PaymentQr;
+
+/**
+ * Typesets every string the PDF prints, labels and the user's own text
+ * alike, as the document's language sets type. Czech has its own rules;
+ * every language keeps a section sign with its number.
+ */
+const typesetFor = (lang: string) => {
+  const typeset =
+    lang === "cs" ? czechNonBreakingSpaces : sectionNonBreakingSpaces;
+  return (key: string, value: unknown): unknown =>
+    typeof value === "string" && key !== QR_MARKUP_KEY ? typeset(value) : value;
+};
 
 type RenderInvoiceWithTypstOptions = {
   invoice: RenderInvoicePdfOptions;
@@ -46,7 +67,13 @@ export const renderInvoiceWithTypst = async ({
   }
   const outcome = await session.render({
     template: template ?? (await loadDefaultInvoiceTemplate()),
-    inputs: { invoice: JSON.stringify(data.value) },
+    inputs: {
+      invoice: JSON.stringify(data.value, typesetFor(data.value.lang)),
+    },
+    files:
+      invoice.sellerLogo === null
+        ? {}
+        : { [TYPST_INPUT_FILE_PATHS.sellerLogo]: invoice.sellerLogo.bytes },
     format: "pdf",
   });
   if (outcome.status === "rejected") {

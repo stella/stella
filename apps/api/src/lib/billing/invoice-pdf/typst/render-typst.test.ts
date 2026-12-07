@@ -68,9 +68,17 @@ describe("Typst invoice renderer", () => {
         })),
       },
     };
+    // One matter needs no heading or subtotal: its total is the invoice's.
+    expect(buildInvoiceTemplateData(fixture).unwrap().lines.layout).toBe(
+      "single",
+    );
     const data = buildInvoiceTemplateData(input).unwrap();
+    if (data.lines.layout !== "by_matter") {
+      throw new TypeError("Expected lines grouped by matter");
+    }
+    const { groups } = data.lines;
     expect(
-      data.groups.map(({ workspaceName, lines }) => ({
+      groups.map(({ workspaceName, lines }) => ({
         workspaceName,
         descriptions: lines.map(({ description }) => description),
       })),
@@ -96,17 +104,17 @@ describe("Typst invoice renderer", () => {
       .extractText()
       .map(({ text: pageText }) => spaces(pageText))
       .join("\n");
-    expect(text.indexOf("Contract review")).toBeLessThan(
+    // Matter headings print in small capitals.
+    expect(text.indexOf("CONTRACT REVIEW")).toBeLessThan(
       text.indexOf("First consultation"),
     );
     expect(text.indexOf("Second consultation")).toBeLessThan(
-      text.indexOf("Litigation"),
+      text.indexOf("LITIGATION"),
     );
-    expect(text.indexOf("Litigation")).toBeLessThan(
+    expect(text.indexOf("LITIGATION")).toBeLessThan(
       text.indexOf("Court filing"),
     );
-    for (const group of data.groups) {
-      expect(text).toContain(spaces(group.net));
+    for (const group of groups) {
       expect(text).toContain(spaces(group.vat));
       expect(text).toContain(spaces(group.total));
     }
@@ -118,15 +126,18 @@ describe("Typst invoice renderer", () => {
     const data = buildInvoiceTemplateData(fixture).unwrap();
     const { pages } = await render(3);
     const text = pages.join("\n");
+    const payment = data.payment?.status === "due" ? data.payment : null;
     const expected = [
-      data.title,
-      // Meta labels may wrap inside their cell; their values do not.
-      ...data.meta.map(({ value }) => value),
+      data.heading.title,
+      data.heading.number ?? "",
+      data.heading.kind ?? "",
+      data.sellerName ?? "",
+      // Date labels may wrap inside their cell; their values do not.
+      ...data.dates.map(({ value }) => value),
       ...(data.seller === null
         ? []
         : [
             data.seller.heading,
-            data.seller.name ?? "",
             ...data.seller.address,
             ...data.seller.ids.map(({ value }) => value),
           ]),
@@ -137,10 +148,12 @@ describe("Typst invoice renderer", () => {
       data.totals.net,
       data.totals.vat,
       data.totals.gross,
-      ...(data.payment?.status === "due"
-        ? data.payment.fields.map(({ value }) => value)
-        : []),
-      data.payment?.status === "due" ? (data.payment.accountNumber ?? "") : "",
+      ...(payment === null
+        ? []
+        : [payment.amountDue, payment.dueDate, ...payment.details].flatMap(
+            (field) => (field === null ? [] : [field.label, field.value]),
+          )),
+      payment?.qr?.caption ?? "",
       data.footerNotes ?? "",
     ];
     // Typst prints labels in small caps through `upper`; compare case-free.
@@ -148,7 +161,10 @@ describe("Typst invoice renderer", () => {
     for (const value of expected) {
       expect(folded).toContain(spaces(value).toLocaleLowerCase("cs"));
     }
-    for (const line of data.groups.flatMap(({ lines }) => lines)) {
+    if (data.lines.layout !== "single") {
+      throw new TypeError("Expected one matter's lines");
+    }
+    for (const line of data.lines.lines) {
       expect(text).toContain(spaces(line.total));
       expect(text).toContain(spaces(line.quantity ?? ""));
     }
@@ -163,17 +179,23 @@ describe("Typst invoice renderer", () => {
     const data = buildInvoiceTemplateData(invoiceFixture(60)).unwrap();
     const { pdf, pages } = await render(60);
     expect(pdf.getPageCount()).toBeGreaterThan(2);
-    const header = data.labels.description.toLocaleUpperCase("cs");
+    const header = data.labels.description;
     const lineTotal = spaces(
-      data.groups.at(0)?.lines.at(0)?.total ?? "missing",
+      (data.lines.layout === "single"
+        ? data.lines.lines.at(0)?.total
+        : undefined) ?? "missing",
     );
     const pagesWithLines = pages.filter((page) => page.includes(lineTotal));
     expect(pagesWithLines.length).toBeGreaterThan(2);
+    // Header labels print in capitals; compare case-free.
     for (const page of pagesWithLines) {
-      expect(page).toContain(header);
+      expect(page.toLocaleLowerCase("cs")).toContain(
+        header.toLocaleLowerCase("cs"),
+      );
     }
+    const count = String(pdf.getPageCount());
     expect(pages.at(-1)).toContain(
-      `${String(pdf.getPageCount())} / ${String(pdf.getPageCount())}`,
+      `${data.labels.page} ${count} ${data.labels.pageOf} ${count}`,
     );
   });
 
@@ -382,7 +404,8 @@ describe("Typst country invoice wording", () => {
       .map((page) => page.text)
       .join("\n");
     expect(text).toContain("Dodanie je oslobodené od dane.");
-    expect(text).toContain("§ 38");
+    // The section sign keeps its number on the line in every language.
+    expect(text).toContain("§ 38");
   });
 });
 
@@ -401,15 +424,200 @@ test("Slovak payment documents carry the complete official print mark at its rec
   if (slovak.payment?.status !== "due") {
     throw new TypeError("Expected Slovak payment");
   }
-  expect(slovak.payment.qrWidthMm).toBe(37.254);
-  expect(slovak.payment.qrSvg).toContain('viewBox="0 0 64 75"');
+  expect(slovak.payment.qr?.visibleWidthMm).toBe(37.254);
+  // The frame is its own quiet zone.
+  expect(slovak.payment.qr?.quietZoneMm).toBe(0);
+  expect(slovak.payment.qr?.svg).toContain('viewBox="0 0 64 75"');
+  // The official frame carries the wordmark; no caption repeats it.
+  expect(slovak.payment.qr?.caption).toBeNull();
   for (const id of ["g3522-3", "g3493-4", "g3487-0"]) {
-    expect(slovak.payment.qrSvg).toContain(`id="${id}"`);
+    expect(slovak.payment.qr?.svg).toContain(`id="${id}"`);
   }
   const czech = buildInvoiceTemplateData(fixture).unwrap();
   if (czech.payment?.status !== "due") {
     throw new TypeError("Expected Czech payment");
   }
-  expect(czech.payment.qrWidthMm).toBe(32);
-  expect(czech.payment.qrSvg).not.toContain('id="g3522-3"');
+  expect(czech.payment.qr?.visibleWidthMm).toBe(22);
+  expect(czech.payment.qr?.visibleHeightMm).toBe(22);
+  expect(czech.payment.qr?.quietZoneMm).toBeGreaterThan(0);
+  expect(czech.payment.qr?.caption).toBe("QR Platba");
+  expect(czech.payment.qr?.svg).not.toContain('id="g3522-3"');
+});
+
+const textOfInvoice = async (
+  invoice: Parameters<typeof buildInvoiceTemplateData>[0],
+) => {
+  const outcome = (
+    await renderInvoiceWithTypst({ invoice, session, createdAt: CREATED_AT })
+  ).unwrap();
+  if (outcome.status !== "rendered") {
+    throw new Error(outcome.diagnostics.join("\n"));
+  }
+  const pdf = await PDF.load(outcome.pdf);
+  return pdf
+    .extractText()
+    .map(({ text }) => spaces(text))
+    .join("\n");
+};
+
+const nonPayerFixture = () => {
+  const fixture = invoiceFixture(2);
+  const lines = fixture.invoice.lines.map((line) => ({
+    ...line,
+    vatAmount: 0,
+    grossAmount: line.netAmount,
+    vatRateBps: 0,
+    vatTreatment: "not_vat_payer" as const,
+  }));
+  const net = cents(lines.reduce((sum, line) => sum + line.netAmount, 0));
+  return {
+    ...fixture,
+    seller: { ...fixture.seller, vatId: null },
+    invoice: { ...fixture.invoice, lines },
+    totals: {
+      netAmountMinor: net,
+      vatAmountMinor: cents(0),
+      grossAmountMinor: net,
+      vatBreakdown: [
+        {
+          vatTreatment: "not_vat_payer" as const,
+          vatRateBps: 0,
+          netAmountMinor: net,
+          vatAmountMinor: cents(0),
+          grossAmountMinor: net,
+        },
+      ],
+    },
+  };
+};
+
+describe("Typst invoice layout follows the seller's VAT status", () => {
+  test("a seller outside VAT prints no VAT columns or breakdown, and its status once", async () => {
+    const input = nonPayerFixture();
+    const data = buildInvoiceTemplateData(input).unwrap();
+    expect(data.vatLayout).toBe("non_payer");
+    expect(data.heading.kind).toBeNull();
+    // The status sits under the seller's IDs; no note repeats it.
+    expect(data.seller?.vatStatus).toBe(INVOICE_PDF_LABELS.cs.nonPayer);
+    expect(data.legalNotes).toEqual([]);
+    const text = await textOfInvoice(input);
+    expect(text).not.toContain("Dodavatel není plátcem DPH.");
+    expect(text.match(/Neplátce DPH/gu)).toHaveLength(1);
+    expect(text.toLocaleLowerCase("cs")).not.toContain("dph %");
+    expect(text).not.toContain(INVOICE_PDF_LABELS.cs.net);
+    expect(text).toContain(spaces(data.totals.gross));
+  });
+
+  test("a VAT payer names the tax document and marks each exempt rate with its note", async () => {
+    const fixture = invoiceFixture(2);
+    const [domestic, reverse] = fixture.invoice.lines;
+    if (domestic === undefined || reverse === undefined) {
+      throw new TypeError("Expected two lines");
+    }
+    const input = {
+      ...fixture,
+      invoice: {
+        ...fixture.invoice,
+        lines: [
+          domestic,
+          {
+            ...reverse,
+            vatAmount: 0,
+            grossAmount: reverse.netAmount,
+            vatRateBps: 0,
+            vatTreatment: "reverse_charge" as const,
+          },
+        ],
+      },
+    };
+    const data = buildInvoiceTemplateData(input).unwrap();
+    expect(data.vatLayout).toBe("vat_payer");
+    expect(data.heading.kind).toBe(INVOICE_PDF_LABELS.cs.taxDocument);
+    expect(data.legalNotes).toEqual([
+      { mark: 1, text: "Daň odvede zákazník." },
+    ]);
+    if (data.lines.layout !== "single") {
+      throw new TypeError("Expected one matter's lines");
+    }
+    expect(data.lines.lines.map(({ noteMark }) => noteMark)).toEqual([null, 1]);
+    const text = await textOfInvoice(input);
+    expect(text).toContain("Daň odvede zákazník.");
+    // The rate header never breaks before its percent sign.
+    expect(text).toContain("DPH %");
+  });
+});
+
+describe("Typst payment block", () => {
+  test("groups the IBAN in fours and orders the details as the language reads them", () => {
+    const fixture = invoiceFixture(1);
+    const seller = { ...fixture.seller, iban: "CZ3301000000000002970297" };
+    const data = buildInvoiceTemplateData({ ...fixture, seller }).unwrap();
+    if (data.payment?.status !== "due") {
+      throw new TypeError("Expected payment instructions");
+    }
+    const accountNumber = {
+      label: INVOICE_PDF_LABELS.cs.accountNumber,
+      value: "2970297/0100",
+    };
+    expect(data.payment.accountNumber).toEqual(accountNumber);
+    // A Czech reader pays from the domestic account number first.
+    expect(data.payment.details.slice(0, 2)).toEqual([
+      accountNumber,
+      { label: "IBAN", value: "CZ33 0100 0000 0000 0297 0297" },
+    ]);
+    const english = buildInvoiceTemplateData({
+      ...fixture,
+      seller,
+      invoice: { ...fixture.invoice, language: "en" },
+    }).unwrap();
+    if (english.payment?.status !== "due") {
+      throw new TypeError("Expected payment instructions");
+    }
+    expect(english.payment.details.at(0)).toEqual({
+      label: "IBAN",
+      value: "CZ33 0100 0000 0000 0297 0297",
+    });
+  });
+
+  test("a finalized invoice's symbol is its number; a draft's waits for issue", () => {
+    const fixture = invoiceFixture(1);
+    const finalized = {
+      ...fixture,
+      invoice: {
+        ...fixture.invoice,
+        invoiceNumber: "FV-2026-0042",
+        reference: null,
+      },
+    };
+    const issued = buildInvoiceTemplateData(finalized).unwrap();
+    if (issued.payment?.status !== "due") {
+      throw new TypeError("Expected payment instructions");
+    }
+    const symbolOf = (payment: {
+      details: { label: string; value: string }[];
+    }) =>
+      payment.details.find(
+        ({ label }) => label === INVOICE_PDF_LABELS.cs.variableSymbol,
+      );
+    expect(symbolOf(issued.payment)?.value).toBe("20260042");
+    expect(buildInvoicePaymentPayload(finalized)?.unwrap()).toMatchObject({
+      payload: expect.stringContaining("*X-VS:20260042*"),
+    });
+
+    // A draft may still carry a number that issuing replaces.
+    const draft = {
+      ...finalized,
+      invoice: { ...finalized.invoice, status: "draft" as const },
+    };
+    const drafted = buildInvoiceTemplateData(draft).unwrap();
+    if (drafted.payment?.status !== "due") {
+      throw new TypeError("Expected payment instructions");
+    }
+    expect(drafted.heading.number).toBeNull();
+    // No placeholder symbol: the row appears once issuing assigns one.
+    expect(symbolOf(drafted.payment)).toBeUndefined();
+    expect(buildInvoicePaymentPayload(draft)?.unwrap()).toMatchObject({
+      payload: expect.not.stringContaining("X-VS"),
+    });
+  });
 });

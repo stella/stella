@@ -72,6 +72,10 @@ test("payment sequences keep the QR equal to the nonnegative ledger balance", ()
             expect(buildInvoiceTemplateData(input).unwrap().payment).toEqual({
               status: "settled",
               statement: "Uhrazeno",
+              variableSymbol: {
+                label: "Variabilní symbol",
+                value: input.invoice.reference,
+              },
             });
             return;
           }

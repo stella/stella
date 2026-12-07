@@ -30,7 +30,7 @@ export const assertInvoicePaymentRequest = ({
   const data = buildInvoiceTemplateData(invoice).unwrap(
     "Payment fixture must build invoice template data",
   );
-  expect(data.seller?.name).toBe(invoice.seller?.legalName);
+  expect(data.sellerName).toBe(invoice.seller?.legalName ?? null);
   const { money } = createInvoiceFormatters({
     currency: invoice.invoice.currency,
     locale: invoice.invoice.language,
@@ -42,8 +42,12 @@ export const assertInvoicePaymentRequest = ({
     expect(buildInvoicePaymentPayload(invoice)).toBeNull();
     return;
   }
+  // A draft's number is not final, so only its reference makes a symbol.
   const variableSymbol = variableSymbolOf({
-    number: invoice.invoice.invoiceNumber ?? "",
+    number:
+      invoice.invoice.status === "draft"
+        ? ""
+        : (invoice.invoice.invoiceNumber ?? ""),
     reference: invoice.invoice.reference,
   });
   const payload = buildCzechQrPaymentPayload({
@@ -67,8 +71,6 @@ export const assertInvoicePaymentRequest = ({
   if (payment?.status !== "due") {
     panic("Payable invoice must carry payment");
   }
-  expect(payment.fields.map(({ value }) => value)).toContain(
-    money(outstandingAmount),
-  );
-  expect(payment.qrSvg).toBe(qrSvg(payload.payload, "M"));
+  expect(payment.amountDue.value).toBe(money(outstandingAmount));
+  expect(payment.qr?.svg).toBe(qrSvg(payload.payload, "M"));
 };

@@ -139,6 +139,7 @@ const wasm = async () => {
     const rawOutcome = await session.render({
       template: await loadDefaultInvoiceTemplate(),
       inputs: { invoice: JSON.stringify(data) },
+      files: {},
       format: "pdf",
     });
     const raw =

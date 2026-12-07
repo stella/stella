@@ -1,16 +1,19 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import type { InvoiceLanguage, InvoiceStatus } from "@stll/api-contract";
 import {
   buildCzechQrPaymentPayload,
+  buildEpcQrPaymentPayload,
   buildPolishQrPaymentPayload,
-  normalizeIban,
+  isSepaIban,
+  parseIban,
   parseNip,
   variableSymbolOf,
 } from "@stll/invoicing";
 import type {
   CzechQrPaymentResult,
+  EpcQrPaymentResult,
   InvoiceDocumentType,
   InvoiceTotals,
   InvoicingResult,
@@ -26,6 +29,16 @@ import type {
   AmountDue,
   InvoicePaymentState,
 } from "@/api/lib/billing/invoice-payment-amounts";
+
+/**
+ * What a line bills: the firm's fee (time or a flat fee) or an expense passed
+ * on to the client. A hand-entered line, or a credit-note line, does not say
+ * which, so it stays unclassified.
+ */
+export type InvoiceLineKind = "fee" | "expense" | "unclassified";
+
+/** An image the renderer embeds as given; validated where it is stored. */
+export type SellerLogo = { format: "svg" | "png" | "jpg"; bytes: Uint8Array };
 
 export type RenderInvoicePdfOptions = {
   /**
@@ -72,6 +85,7 @@ export type RenderInvoicePdfOptions = {
       vatRateBps: number;
       vatTreatment: VatTreatment;
       exemptionReason?: string | null;
+      kind: InvoiceLineKind;
     }[];
   };
   seller: {
@@ -102,6 +116,8 @@ export type RenderInvoicePdfOptions = {
   }[];
   totals: InvoiceTotals;
   originalNumber: string | null;
+  /** Printed in place of the seller's name at the head of the document. */
+  sellerLogo: SellerLogo | null;
 };
 
 /**
@@ -117,6 +133,21 @@ export const requestsPayment = ({
   amountMinor: AmountDue;
 }): boolean => documentType !== "credit_note" && amountMinor > 0;
 
+/**
+ * The variable symbol a payment matches on. A draft's number is not final
+ * (it may be stale or reassigned on issue), so only its reference counts.
+ */
+export const invoiceVariableSymbol = (
+  invoice: Pick<
+    RenderInvoicePdfOptions["invoice"],
+    "status" | "invoiceNumber" | "reference"
+  >,
+) =>
+  variableSymbolOf({
+    number: invoice.status === "draft" ? "" : (invoice.invoiceNumber ?? ""),
+    reference: invoice.reference,
+  });
+
 export const buildInvoicePaymentPayload = ({
   invoice,
   seller,
@@ -126,6 +157,7 @@ export const buildInvoicePaymentPayload = ({
   | (CzechQrPaymentResult & { errorCorrection: "M"; scheme: "spayd" })
   | (PayBySquareResult & { errorCorrection: "M"; scheme: "pay_by_square" })
   | (PolishQrPaymentResult & { errorCorrection: "L"; scheme: "zbp" })
+  | (EpcQrPaymentResult & { errorCorrection: "M"; scheme: "epc" })
 > | null => {
   switch (settlement.status) {
     case "not_payable":
@@ -145,10 +177,7 @@ export const buildInvoicePaymentPayload = ({
   ) {
     return null;
   }
-  const variableSymbol = variableSymbolOf({
-    number: invoice.invoiceNumber ?? "",
-    reference: invoice.reference,
-  });
+  const variableSymbol = invoiceVariableSymbol(invoice);
   const payment = {
     documentType: invoice.documentType,
     iban: seller.iban,
@@ -160,7 +189,11 @@ export const buildInvoicePaymentPayload = ({
       ? {}
       : { message: invoice.invoiceNumber }),
   };
-  const country = normalizeIban(seller.iban)?.slice(0, 2);
+  const account = parseIban(seller.iban);
+  if (account.isErr()) {
+    return Result.err(account.error);
+  }
+  const country = account.value.slice(0, 2);
   if (country === "SK") {
     return buildPayBySquarePayload({
       ...payment,
@@ -172,7 +205,15 @@ export const buildInvoicePaymentPayload = ({
       scheme: "pay_by_square" as const,
     }));
   }
-  if (country === "PL") {
+  if (country === "CZ") {
+    return buildCzechQrPaymentPayload(payment).map((result) => ({
+      ...result,
+      errorCorrection: "M" as const,
+      scheme: "spayd" as const,
+    }));
+  }
+  const currency = invoice.currency.toUpperCase();
+  if (country === "PL" && currency === POLISH_QR_CURRENCY) {
     const nip = seller.vatId === null ? null : parseNip(seller.vatId);
     if (nip === null) {
       return null;
@@ -191,12 +232,28 @@ export const buildInvoicePaymentPayload = ({
       scheme: "zbp" as const,
     }));
   }
-  return buildCzechQrPaymentPayload(payment).map((result) => ({
+  // Any other SEPA account paid in euro takes the pan-European code; other
+  // currencies and accounts outside SEPA print bank details only.
+  if (currency !== EPC_QR_CURRENCY || !isSepaIban(account.value)) {
+    return null;
+  }
+  return buildEpcQrPaymentPayload({
+    documentType: payment.documentType,
+    iban: payment.iban,
+    bic: seller.bic,
+    amountMinor: payment.amountMinor,
+    currency: payment.currency,
+    beneficiaryName: seller.legalName,
+    remittance: payment.message ?? null,
+  }).map((result) => ({
     ...result,
     errorCorrection: "M" as const,
-    scheme: "spayd" as const,
+    scheme: "epc" as const,
   }));
 };
+
+const POLISH_QR_CURRENCY = "PLN";
+const EPC_QR_CURRENCY = "EUR";
 
 /**
  * Locale formatting for the Typst invoice data builder.
@@ -214,8 +271,10 @@ export const createInvoiceFormatters = ({
     const parsed =
       parsePlainDate(value) ??
       panic("Invoice contains an invalid calendar date");
-    return new Intl.DateTimeFormat(locale, {
-      dateStyle: "medium",
+    // English spells the month out, day first ("28 December 2026"), so no
+    // reader takes it for month-first; other languages keep their numeric form.
+    return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
+      dateStyle: locale === "en" ? "long" : "medium",
       timeZone: "UTC",
     }).format(parsed.toZonedDateTime("UTC").epochMilliseconds);
   };

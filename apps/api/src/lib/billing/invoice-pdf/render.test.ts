@@ -26,6 +26,7 @@ const sampleLine = {
   grossAmount: 55_555,
   vatRateBps: 0,
   vatTreatment: "not_vat_payer",
+  kind: "fee",
 } as const;
 
 const options = {
@@ -76,6 +77,7 @@ const options = {
   },
   settlement: { status: "due", amountMinor: amountDueOf(55_555) },
   originalNumber: null,
+  sellerLogo: null,
   advanceDeductions: [],
 } satisfies RenderInvoicePdfOptions;
 
@@ -124,19 +126,16 @@ describe("invoice PDF", () => {
         grossAmountMinor: cents(166_665),
       },
     });
-    expect(text.indexOf("Contract review")).toBeLessThan(
-      text.indexOf("First consultation"),
-    );
-    expect(text.indexOf("First consultation")).toBeLessThan(
-      text.indexOf("Second consultation"),
-    );
-    expect(text.indexOf("Second consultation")).toBeLessThan(
-      text.indexOf("Celkem: Contract review"),
-    );
-    expect(text.indexOf("Celkem: Contract review")).toBeLessThan(
-      text.indexOf("Court filing"),
-    );
-    expect(text).toContain("Celkem: Litigation");
+    // Matter headings print as small capitals above their lines.
+    const order = [
+      "CONTRACT REVIEW",
+      "First consultation",
+      "Second consultation",
+      "LITIGATION",
+      "Court filing",
+    ].map((part) => text.indexOf(part));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual(order.toSorted((left, right) => left - right));
     for (const amountCents of [111_110, 55_555, 166_665]) {
       expect(text).toContain(
         formatMoneyCents({
@@ -168,8 +167,8 @@ describe("invoice PDF", () => {
         locale: "cs-CZ",
       }).replace(/[\u00a0\u202f]/gu, " "),
     );
-    expect(text).toContain("DIČ: 2020123456");
-    expect(text).toContain("DIČ: 2020876543");
+    expect(text).toContain("DIČ 2020123456");
+    expect(text).toContain("DIČ 2020876543");
     expect(text).toContain("CZ01234567");
     expect(text).toContain("CZ87654321");
   });
@@ -295,16 +294,16 @@ describe("invoice PDF", () => {
     expect(flat).toContain(`2,5 h ${price(22_222)}`);
     expect(flat).toContain(`1 234,5 ${price(100)}`);
     expect(flat).toContain(`3 ks ${price(300)}`);
-    expect(flat.match(/MNOŽSTVÍ/gu)).toHaveLength(1);
-    expect(flat).not.toContain("Množství:");
+    expect(flat.match(/množství/giu)).toHaveLength(1);
+    expect(flat).not.toMatch(/množství:/iu);
   });
 
   test("names countries in the invoice language and gives the payer amount, due date and reference", async () => {
     const { text } = await textOf(options);
     const flat = text.replace(/[  ]/gu, " ");
     expect(flat).toContain("Česko");
-    expect(flat).toContain("Datum splatnosti: 14. 10. 2026");
-    expect(flat).toContain("Variabilní symbol: 0987654321");
+    expect(flat).toContain("k úhradě do 14. 10. 2026");
+    expect(flat).toContain("Variabilní symbol 0987654321");
   });
 
   test("prints an unassigned country code as stored, not as an unknown region", async () => {
@@ -398,7 +397,10 @@ describe("invoice PDF", () => {
       },
     } satisfies RenderInvoicePdfOptions;
     const { text } = await textOf(draft);
-    expect(text).toContain("Koncept");
+    // A draft reads as the document it will become, without a number and
+    // without a draft stamp.
+    expect(text).toContain("Faktura");
+    expect(text).not.toContain("Koncept");
     expect(text).not.toContain("STALE-NUMBER");
     expect(buildInvoicePaymentPayload(draft)?.unwrap()).toEqual({
       status: "payable",
@@ -459,18 +461,14 @@ describe("invoice QR payment", () => {
       payload:
         "5260001246|PL|61109010140000071219812874|055555|Kancelaria Nowak i W|2026-001|||",
     });
-    // Not PLN: the ZBP code carries domestic transfers only.
+    // In euro: the ZBP code carries domestic transfers only, so the account
+    // takes the SEPA code.
     expect(
       buildInvoicePaymentPayload({
         ...polish,
         invoice: { ...polish.invoice, currency: "EUR" },
       })?.unwrap(),
-    ).toEqual({
-      status: "not_payable",
-      reason: "not_pln",
-      errorCorrection: "L",
-      scheme: "zbp",
-    });
+    ).toMatchObject({ status: "payable", errorCorrection: "M", scheme: "epc" });
     // No NIP on the seller profile, or a foreign VAT ID on a firm that banks
     // in Poland: no code, and the PDF still renders.
     for (const vatId of [null, "CZ27082440", "PL 526-000-12-47"]) {
@@ -482,6 +480,54 @@ describe("invoice QR payment", () => {
       seller: { ...polish.seller, vatId: "CZ27082440" },
     } satisfies RenderInvoicePdfOptions;
     expect((await textOf(czechSeller)).text).toContain("Kancelaria Nowak");
+  });
+
+  test("another SEPA account in euro gets the EPC code; other currencies and accounts get none", () => {
+    const german = {
+      ...options,
+      invoice: { ...options.invoice, currency: "EUR" },
+      seller: {
+        ...options.seller,
+        legalName: "Kanzlei Becker",
+        iban: "DE89 3704 0044 0532 0130 00",
+        bic: null,
+      },
+    } satisfies RenderInvoicePdfOptions;
+    expect(buildInvoicePaymentPayload(german)?.unwrap()).toEqual({
+      status: "payable",
+      errorCorrection: "M",
+      scheme: "epc",
+      payload:
+        "BCD\n002\n1\nSCT\n\nKanzlei Becker\nDE89370400440532013000\nEUR555.55\n\n\n2026-001",
+    });
+    // A SEPA account outside the EEA must name its BIC; version 001 carries it.
+    const british = {
+      ...german,
+      seller: {
+        ...german.seller,
+        iban: "GB33 BUKB 2020 1555 5555 55",
+        bic: "BUKBGB22",
+      },
+    } satisfies RenderInvoicePdfOptions;
+    expect(buildInvoicePaymentPayload(british)?.unwrap()).toMatchObject({
+      status: "payable",
+      scheme: "epc",
+      payload: expect.stringMatching(/^BCD\n001\n1\nSCT\nBUKBGB22\n/u),
+    });
+    for (const currency of ["GBP", "USD", "CZK"]) {
+      expect(
+        buildInvoicePaymentPayload({
+          ...british,
+          invoice: { ...british.invoice, currency },
+        }),
+      ).toBeNull();
+    }
+    expect(
+      buildInvoicePaymentPayload({
+        ...german,
+        seller: { ...german.seller, iban: "BR1800360305000010009795493C1" },
+      }),
+    ).toBeNull();
   });
 
   test("skips QR for zero, negative, credit notes or missing IBAN", () => {
@@ -655,9 +701,12 @@ describe("country invoice wording", () => {
     expect(text).toContain("12/345/67890");
   });
 
-  test("keeps Czech labels while adding the Czech profile note", async () => {
+  test("keeps Czech labels and states a non-payer's status once", async () => {
     const { text } = await textOf(options);
-    expect(text).toContain("Datum zdanitelného plnění");
-    expect(text).toContain("Dodavatel není plátcem DPH.");
+    // Outside VAT there is no taxable supply, only the date of supply.
+    expect(text).toContain("Datum uskutečnění plnění");
+    expect(text).not.toContain("Datum zdanitelného plnění");
+    expect(text.match(/Neplátce DPH/gu)).toHaveLength(1);
+    expect(text).not.toContain("Dodavatel není plátcem DPH.");
   });
 });

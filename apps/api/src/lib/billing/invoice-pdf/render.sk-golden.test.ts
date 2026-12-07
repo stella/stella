@@ -96,6 +96,7 @@ const golden = ({
         vatRateBps: line.vatRateBps,
         vatTreatment: line.vatTreatment,
         exemptionReason: line.exemptionReason ?? null,
+        kind: "fee",
       },
     ],
   },
@@ -119,6 +120,7 @@ const golden = ({
     amountMinor: amountDueOf(line.netAmount + line.vatAmount),
   },
   originalNumber: null,
+  sellerLogo: null,
   advanceDeductions: [],
 });
 
@@ -138,7 +140,7 @@ const textOf = async (value: RenderInvoicePdfOptions) => {
     .extractText()
     .map(({ text }) => text)
     .join("\n")
-    .replace(/[  ]/gu, " ");
+    .replaceAll(/\s+/gu, " ");
 };
 
 const euro = (amountCents: number) =>
@@ -205,7 +207,10 @@ describe("golden Slovak invoices (zákon 222/2004 Z. z. § 74 ods. 1)", () => {
       }),
     );
     expectCoreContent(text, 60_000);
-    expect(text).toContain("Dodávateľ nie je platiteľom DPH.");
+    // Stated once, beside the seller's IDs, not again as a note.
+    expect(text.match(/Neplatiteľ DPH/gu)).toHaveLength(1);
+    expect(text).not.toContain("Dodávateľ nie je platiteľom DPH.");
+    expect(text).not.toContain("IČ DPH");
   });
 
   test("EU business client: buyer VAT ID and „prenesenie daňovej povinnosti“ (písm. b, k)", async () => {
@@ -333,18 +338,20 @@ describe("Slovak payment instructions follow settlement", () => {
         expect(data.payment).toEqual({
           status: "settled",
           statement: "Uhradené",
+          variableSymbol: { label: "Variabilný symbol", value: "20260042" },
         });
         expect(buildInvoicePaymentPayload(input)).toBeNull();
         expect(text).toContain("Uhradené");
-        expect(text).not.toContain("Na úhradu");
+        // Neither the amount-due line nor "Spolu na úhradu" asks for payment.
+        expect(text).not.toContain("na úhradu");
         return;
       }
       expect(data.payment?.status).toBe("due");
       if (data.payment?.status !== "due") {
         throw new TypeError("Expected payment instructions");
       }
-      expect(data.payment.qrSvg).not.toBeNull();
-      expect(data.payment.fields).toContainEqual({
+      expect(data.payment.qr).not.toBeNull();
+      expect(data.payment.amountDue).toEqual({
         label: "Na úhradu",
         value: formatMoneyCents({
           amountCents: due,
@@ -352,7 +359,7 @@ describe("Slovak payment instructions follow settlement", () => {
           locale: "sk",
         }),
       });
-      expect(text).toContain("Na úhradu");
+      expect(text).toContain("na úhradu do");
       expect(text).toContain(euro(due));
     },
   );
@@ -375,10 +382,17 @@ describe("Slovak payment instructions follow settlement", () => {
         seller: { ...seller, country },
         invoice: { ...base.invoice, language: "en", reference: "PO-42" },
       }).unwrap();
-      expect(data.meta).toContainEqual({ label: "Reference", value: "PO-42" });
-      expect(data.meta.some(({ label }) => label === "Variable symbol")).toBe(
-        country === "SK" || country === "CZ",
-      );
+      expect(data.dates).toContainEqual({
+        label: "Reference",
+        value: "PO-42",
+        wrap: "allowed",
+      });
+      expect(
+        data.payment?.status === "due" &&
+          data.payment.details.some(
+            (field) => field.label === "Payment reference",
+          ),
+      ).toBe(country === "SK" || country === "CZ");
     },
   );
 });
