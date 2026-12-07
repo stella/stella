@@ -26,7 +26,7 @@ const drain = async (outcomes: readonly PendingOnlineUnitOutcome[]) => {
   const queue = [...outcomes];
   const sleeps: number[] = [];
   const skips: string[][] = [];
-  const units = await drainPendingOnlineUnits({
+  const { units, blocked } = await drainPendingOnlineUnits({
     runUnit: async (skip) => {
       skips.push([...skip]);
       const next = queue.shift();
@@ -41,13 +41,24 @@ const drain = async (outcomes: readonly PendingOnlineUnitOutcome[]) => {
     },
     emit: () => undefined,
   });
-  return { units, sleeps, skips };
+  return { units, blocked, sleeps, skips };
 };
+
+const BLOCKED = {
+  type: "blocked",
+  reason:
+    "library_usage_items_skill_fk on library_usage_items has existing rows that break it",
+  tableName: "library_usage_items",
+  constraintName: "library_usage_items_skill_fk",
+  blockingKey:
+    'Key (skill_id, organization_id)=(00000000-0000-4000-8000-000000000001, other) is not present in table "agent_skills".',
+} as const;
 
 describe("pending online drain", () => {
   test("stops at idle", async () => {
     expect(await drain([{ type: "idle" }])).toEqual({
       units: 0,
+      blocked: [],
       sleeps: [],
       skips: [[]],
     });
@@ -100,6 +111,36 @@ describe("pending online drain", () => {
     expect(result.units).toBe(3);
     expect(result.skips).toEqual([[], ["repair:a"], ["repair:a"], [], []]);
     expect(result.sleeps).toEqual([
+      PENDING_ONLINE_YIELD_MS,
+      PENDING_ONLINE_YIELD_MS,
+      PENDING_ONLINE_HELD_RETRY_MS,
+      PENDING_ONLINE_YIELD_MS,
+    ]);
+  });
+
+  // A blocked repair waits on an operator, so it is not scanned again in the
+  // run, and the units after it, held ones included, still finish.
+  test("sets a blocked repair aside for the run and builds the rest", async () => {
+    const result = await drain([
+      ran("a", BLOCKED),
+      ran("b", { type: "held", reason: "database under pressure" }),
+      ran("c", COMPLETE),
+      { type: "idle" },
+      ran("b", COMPLETE),
+      { type: "idle" },
+    ]);
+    expect(result.units).toBe(4);
+    expect(result.skips).toEqual([
+      [],
+      ["repair:a"],
+      ["repair:b", "repair:a"],
+      ["repair:b", "repair:a"],
+      ["repair:a"],
+      ["repair:a"],
+    ]);
+    expect(result.blocked).toEqual([{ step: step("a"), outcome: BLOCKED }]);
+    expect(result.sleeps).toEqual([
+      PENDING_ONLINE_YIELD_MS,
       PENDING_ONLINE_YIELD_MS,
       PENDING_ONLINE_YIELD_MS,
       PENDING_ONLINE_HELD_RETRY_MS,

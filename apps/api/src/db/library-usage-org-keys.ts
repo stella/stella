@@ -43,6 +43,7 @@ export const LIBRARY_USAGE_ORGANIZATION_KEYS = [
       onDelete: "cascade",
     },
     replaces: "library_usage_items_skill_id_agent_skills_id_fk",
+    whenBlocked: "report",
   },
   {
     tableName: "library_usage_items",
@@ -54,6 +55,7 @@ export const LIBRARY_USAGE_ORGANIZATION_KEYS = [
       onDelete: "cascade",
     },
     replaces: "library_usage_items_style_set_id_style_sets_id_fk",
+    whenBlocked: "report",
   },
 ] as const satisfies readonly TenantKey[];
 

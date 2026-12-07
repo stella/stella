@@ -762,8 +762,28 @@ export class OnlineConstraintViolatedError extends TaggedError(
   message: string;
   tableName: string;
   constraintName: string;
+  /**
+   * The first referencing key PostgreSQL found without its referenced row,
+   * as it reports it (`Key (columns)=(values) is not present in table ...`);
+   * null for a CHECK, whose report carries the whole row.
+   */
+  blockingKey: string | null;
   cause: unknown;
 }> {}
+
+const MISSING_REFERENCE_DETAIL =
+  /^Key \(.+\)=\(.+\) is not present in table ".+"\.$/u;
+
+/** The missing-reference detail on `error` or a cause beneath it. */
+const missingReferenceDetail = (error: unknown, depth = 0): string | null => {
+  if (!isRecord(error) || depth > 8) {
+    return null;
+  }
+  const detail = error["detail"];
+  return typeof detail === "string" && MISSING_REFERENCE_DETAIL.test(detail)
+    ? detail
+    : missingReferenceDetail(error["cause"], depth + 1);
+};
 
 type ValidateOnlineConstraintsOptions = {
   connection: OnlineMigrationConnection;
@@ -827,6 +847,12 @@ export const validateOnlineConstraints = async ({
           message: `${constraint.constraintName} on ${constraint.tableName} has existing rows that break it; correct those rows, and the next online phase validates it`,
           tableName: constraint.tableName,
           constraintName: constraint.constraintName,
+          blockingKey: isPgError(
+            validated.error,
+            PG_ERROR.FOREIGN_KEY_VIOLATION,
+          )
+            ? missingReferenceDetail(validated.error)
+            : null,
           cause: validated.error,
         });
       }
@@ -862,6 +888,13 @@ export type TenantKey = {
   };
   /** The single-column reference on `column` the installation replaces. */
   replaces?: string | undefined;
+  /**
+   * What a blocked key (a missing or stale index, a same-named constraint of
+   * another identity) does to a read. `refuse` panics, refusing startup, for
+   * a finalized key whose release reads the constraints; `report` returns the
+   * typed state, for a pending key no release reads yet.
+   */
+  whenBlocked: "refuse" | "report";
 };
 
 /**
@@ -933,6 +966,17 @@ export const readTenantKeyState = async (
   connection: Pick<OnlineMigrationConnection, "query">,
   key: TenantKey,
 ): Promise<TenantKeyState> => {
+  const state = await readTenantKeyCatalog(connection, key);
+  if (state.type === "blocked" && key.whenBlocked === "refuse") {
+    return panic(state.reason);
+  }
+  return state;
+};
+
+const readTenantKeyCatalog = async (
+  connection: Pick<OnlineMigrationConnection, "query">,
+  key: TenantKey,
+): Promise<TenantKeyState> => {
   const name = key.foreignKey.name;
   const row = (await connection.query(tenantKeyStateSql(key))).at(0);
   if (
@@ -969,30 +1013,6 @@ export const readTenantKeyState = async (
     : { type: "missing" };
 };
 
-/**
- * One atomic, catalog-only installation: the unique constraint, the drop of
- * the replaced reference and the new reference NOT VALID, each only if
- * missing, with the state read again inside the block. It takes the
- * referenced table's lock first, in the strongest mode the block needs there,
- * the order writers take them in (they read the referenced row, then write
- * the referencing one), so no later statement upgrades a lock a writer can
- * queue behind.
- */
-/** The referenced table's lock, taken first when it is another table. */
-const tenantKeyReferencedLock = ({
-  tableName,
-  index,
-  attachUnique,
-}: TenantKey): string =>
-  tableName === index.tableName
-    ? ""
-    : `
-  IF state."legacyPresent"${attachUnique ? ' OR NOT state."uniqueReady"' : ""} THEN
-    LOCK TABLE public.${quoteIdentifier(index.tableName)} IN ACCESS EXCLUSIVE MODE;
-  ELSE
-    LOCK TABLE public.${quoteIdentifier(index.tableName)} IN SHARE ROW EXCLUSIVE MODE;
-  END IF;`;
-
 const tenantKeyUniqueAttachment = ({
   index,
   attachUnique,
@@ -1012,6 +1032,16 @@ const tenantKeyLegacyDrop = ({ tableName, replaces }: TenantKey): string =>
     ALTER TABLE public.${quoteIdentifier(tableName)} DROP CONSTRAINT ${quoteIdentifier(replaces)};
   END IF;`;
 
+/**
+ * One atomic, catalog-only installation: the unique constraint, the drop of
+ * the replaced reference and the new reference NOT VALID, each only if
+ * missing, with the state read again inside the block. Each statement locks
+ * the referencing table first and then the referenced one, the order a
+ * count's writer takes them in (`INSERT INTO library_usage_items ... SELECT
+ * FROM agent_skills` locks its target before the tables it reads). The drop
+ * runs before the addition, so the block takes ACCESS EXCLUSIVE on each table
+ * at its first lock there and never upgrades a lock a writer can queue behind.
+ */
 const tenantKeyInstallation = (key: TenantKey): LockTakingStatement =>
   lockTaking({
     tableName: key.tableName,
@@ -1025,7 +1055,7 @@ BEGIN
   END IF;
   IF (state."uniquePresent" AND NOT state."uniqueReady") OR (state."foreignPresent" AND NOT state."foreignReady") THEN
     RAISE EXCEPTION 'Tenant key constraints have an unexpected identity';
-  END IF;${tenantKeyReferencedLock(key)}${tenantKeyUniqueAttachment(key)}${tenantKeyLegacyDrop(key)}
+  END IF;${tenantKeyUniqueAttachment(key)}${tenantKeyLegacyDrop(key)}
   IF NOT state."foreignPresent" THEN
     ALTER TABLE public.${quoteIdentifier(key.tableName)} ADD CONSTRAINT ${quoteIdentifier(key.foreignKey.name)}
       FOREIGN KEY (${quoteIdentifier(key.foreignKey.column)}, organization_id) REFERENCES public.${quoteIdentifier(key.index.tableName)} (id, organization_id)${key.foreignKey.onDelete === "cascade" ? " ON DELETE CASCADE" : ""} NOT VALID;
@@ -1041,6 +1071,7 @@ export class TenantKeyBlockedError extends TaggedError(
   "TenantKeyBlockedError",
 )<{
   message: string;
+  tableName: string;
   constraintName: string;
 }> {}
 
@@ -1068,6 +1099,7 @@ export const ensureTenantKey = async ({
     case "blocked":
       throw new TenantKeyBlockedError({
         message: state.reason,
+        tableName: key.tableName,
         constraintName: key.foreignKey.name,
       });
     case "missing":

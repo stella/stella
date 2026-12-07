@@ -9,8 +9,10 @@ import {
 } from "../apps/api/src/db/online-unique-indexes";
 import {
   checkOnlineIndexDependencySource,
+  moduleImportName,
   PENDING_INDEX_DEPENDENCY_REASON,
   pendingStepModules,
+  readPendingStepGraph,
   resolveModuleImports,
 } from "./check-online-index-dependencies";
 
@@ -270,20 +272,28 @@ test("a module only pending steps after the indexes phase run may depend on a pe
   ).toEqual(["raw index name; use the exported index constant"]);
 });
 
+const STEP_ENTRY =
+  "apps/api/src/db/online-migration-entries/repairs-example.ts";
+const STEP_IMPORTS = new Map([
+  [STEP_ENTRY, ["apps/api/src/db/step-only.ts", "apps/api/src/db/shared.ts"]],
+  ["apps/api/src/db/step-only.ts", ["apps/api/src/db/step-helper.ts"]],
+  ["apps/api/src/db/step-only.test.ts", ["apps/api/src/db/step-only.ts"]],
+  ["apps/api/src/handlers/live.ts", ["apps/api/src/db/shared.ts"]],
+  [
+    "apps/api/src/db/online-migration-entries.gen.ts",
+    [STEP_ENTRY, "apps/api/src/db/online-migration-entries/indexes-example.ts"],
+  ],
+]);
+
 test("pending step modules are the pending entries and what only they import", () => {
-  const entry = "apps/api/src/db/online-migration-entries/repairs-example.ts";
   const modules = pendingStepModules({
-    imports: new Map([
-      [entry, ["apps/api/src/db/step-only.ts", "apps/api/src/db/shared.ts"]],
-      ["apps/api/src/db/step-only.ts", ["apps/api/src/db/step-helper.ts"]],
-      ["apps/api/src/db/step-only.test.ts", ["apps/api/src/db/step-only.ts"]],
-      ["apps/api/src/handlers/live.ts", ["apps/api/src/db/shared.ts"]],
-      [
-        "apps/api/src/db/online-migration-entries.gen.ts",
-        [entry, "apps/api/src/db/online-migration-entries/indexes-example.ts"],
-      ],
-    ]),
-    pendingStepEntries: new Set([entry]),
+    imports: STEP_IMPORTS,
+    pendingStepEntries: new Set([STEP_ENTRY]),
+    // Each module is named by its importers and its tests only.
+    namedBy: (module) =>
+      [...STEP_IMPORTS]
+        .filter(([, targets]) => targets.includes(module))
+        .map(([file]) => file),
   });
   expect([...modules].toSorted()).toEqual([
     "apps/api/src/db/online-migration-entries/repairs-example.ts",
@@ -291,6 +301,54 @@ test("pending step modules are the pending entries and what only they import", (
     "apps/api/src/db/step-only.ts",
   ]);
 });
+
+test("a module named outside the import graph is not a pending step module, nor what only it imports", () => {
+  const modules = pendingStepModules({
+    imports: STEP_IMPORTS,
+    pendingStepEntries: new Set([STEP_ENTRY]),
+    namedBy: (module) =>
+      module === "apps/api/src/db/step-only.ts"
+        ? [
+            STEP_ENTRY,
+            "apps/api/src/db/step-only.test.ts",
+            // A script the graph of apps/api/src cannot resolve.
+            "apps/api/scripts/report-steps.ts",
+          ]
+        : [],
+  });
+  expect([...modules]).toEqual([STEP_ENTRY]);
+});
+
+test("an import names a module by its file stem, or by its folder for an index", () => {
+  expect(moduleImportName("apps/api/src/db/library-usage-org-keys.ts")).toBe(
+    "library-usage-org-keys",
+  );
+  expect(moduleImportName("apps/api/src/db/schema/index.ts")).toBe("schema");
+});
+
+// The real graph, read the way the check reads it.
+// timeout: parsing every API source and searching the repository outlasts the default budget.
+test("the library item organization keys module is consumed by its pending entries alone", () => {
+  const { imports, stepModules } = readPendingStepGraph();
+  const keys = "apps/api/src/db/library-usage-org-keys.ts";
+  const importers = [...imports]
+    .filter(
+      ([file, targets]) =>
+        !/\.test\.tsx?$/u.test(file) && targets.includes(keys),
+    )
+    .map(([file]) => file)
+    .toSorted();
+  expect(importers).toEqual([
+    "apps/api/src/db/online-migration-entries/constraints-library-usage-organization-keys.ts",
+    "apps/api/src/db/online-migration-entries/repairs-library-usage-organization-keys.ts",
+  ]);
+  expect(stepModules.has(keys)).toBe(true);
+  // The use writer is live code: it is no importer, nor a step module.
+  const writer = "apps/api/src/lib/templates/library-usage/record.ts";
+  expect(imports.has(writer)).toBe(true);
+  expect(imports.get(writer)).not.toContain(keys);
+  expect(stepModules.has(writer)).toBe(false);
+}, 60_000);
 
 test("module imports resolve relative and api alias paths among the sources", () => {
   const files = new Set([

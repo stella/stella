@@ -38,7 +38,10 @@ import {
 } from "./library-usage-org-keys";
 import type { MigrationTimingRecord } from "./migration-timing";
 import type { OnlineIndexDeclaration, TenantKey } from "./online-ddl";
-import { declaresOnlineBuild } from "./online-ddl";
+import {
+  declaresOnlineBuild,
+  OnlineConstraintViolatedError,
+} from "./online-ddl";
 import { createOnlineIndexHold } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
 import type {
@@ -1391,6 +1394,98 @@ describe("online migrations", () => {
         outcome: { type: "held", reason: "fixture hold" },
       });
       expect(completions).toEqual([]);
+    });
+
+    test("sets a repair blocked on its rows aside, typed, so the next call reaches the units after it", async () => {
+      const [skillKey, styleSetKey] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+      if (skillKey === undefined || styleSetKey === undefined) {
+        throw new TypeError("Expected both library item key repairs");
+      }
+      const blockingKey =
+        'Key (skill_id, organization_id)=(00000000-0000-4000-8000-000000000001, other) is not present in table "agent_skills".';
+      const incomplete = async () =>
+        await Promise.resolve({
+          type: "incomplete",
+          reason: "fixture key not validated",
+        } as const);
+      const violated = {
+        ...skillKey,
+        readCompletion: incomplete,
+        repair: async () => {
+          await Promise.resolve();
+          throw new OnlineConstraintViolatedError({
+            message: "fixture rows break the key",
+            tableName: "library_usage_items",
+            constraintName: skillKey.name,
+            blockingKey,
+            cause: undefined,
+          });
+        },
+      } satisfies OnlineRepair;
+      let laterRepaired = false;
+      const later = {
+        ...styleSetKey,
+        readCompletion: async () =>
+          laterRepaired ? { type: "complete" as const } : await incomplete(),
+        repair: async () => {
+          laterRepaired = true;
+          return await Promise.resolve({ type: "complete" } as const);
+        },
+      } satisfies OnlineRepair;
+      const run = async (skip: ReadonlySet<string>) =>
+        await runNextPendingOnlineUnit(createHarness().pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [violated, later],
+          reserveObserver: reserveHealthyObserver,
+          log: () => undefined,
+          skip,
+        });
+      expect(await run(new Set())).toEqual({
+        type: "ran",
+        step: {
+          kind: "repair",
+          name: skillKey.name,
+          introducedBy: skillKey.introducedBy,
+        },
+        outcome: {
+          type: "blocked",
+          reason: "fixture rows break the key",
+          tableName: "library_usage_items",
+          constraintName: skillKey.name,
+          blockingKey,
+        },
+      });
+      expect(laterRepaired).toBe(false);
+      const blocked = pendingOnlineUnitKey({
+        kind: "repair",
+        name: skillKey.name,
+      });
+      expect(await run(new Set([blocked]))).toMatchObject({
+        type: "ran",
+        step: { kind: "repair", name: styleSetKey.name },
+        outcome: { type: "complete" },
+      });
+      expect(laterRepaired).toBe(true);
+      // Any other failure still fails the run.
+      const failing = {
+        ...violated,
+        repair: async () => {
+          await Promise.resolve();
+          throw new TypeError("fixture failure");
+        },
+      } satisfies OnlineRepair;
+      expect(
+        await rejectionOf(
+          runNextPendingOnlineUnit(createHarness().pool, {
+            indexGate: healthyIndexGate,
+            timing: { clock: () => 0, emit: () => undefined },
+            repairs: [failing],
+            reserveObserver: reserveHealthyObserver,
+            log: () => undefined,
+          }),
+        ),
+      ).toMatchObject({ message: "fixture failure" });
     });
 
     test("leaves a missing finalized index to migrate", async () => {

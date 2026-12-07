@@ -16,9 +16,11 @@ import {
   createOnlineTableGate,
   declaresOnlineBuild,
   dropIndexConcurrently,
+  OnlineConstraintViolatedError,
   reindexIndexConcurrently,
   renameIndex,
   runGatedTableWork,
+  TenantKeyBlockedError,
 } from "./online-ddl";
 import type {
   GatedTableSession,
@@ -381,6 +383,46 @@ export const pendingOnlineUnitKey = ({
 }: Pick<PendingOnlineMigrationStep, "kind" | "name">): string =>
   `${kind}:${name}`;
 
+/**
+ * A pending repair stopped by rows or a catalog state only an operator
+ * resolves: a key it cannot install, or existing rows that break the
+ * constraint it validates. Nothing changed; the constraint, if installed,
+ * stays NOT VALID and checks new writes.
+ */
+export type PendingOnlineUnitBlocked = {
+  type: "blocked";
+  reason: string;
+  tableName: string;
+  constraintName: string;
+  /** The first breaking row's key, as PostgreSQL reported it. */
+  blockingKey: string | null;
+};
+
+/** The operator-resolved stop `error` is, if it is one. */
+const pendingUnitBlockOf = (
+  error: unknown,
+): PendingOnlineUnitBlocked | undefined => {
+  if (error instanceof TenantKeyBlockedError) {
+    return {
+      type: "blocked",
+      reason: error.message,
+      tableName: error.tableName,
+      constraintName: error.constraintName,
+      blockingKey: null,
+    };
+  }
+  if (error instanceof OnlineConstraintViolatedError) {
+    return {
+      type: "blocked",
+      reason: error.message,
+      tableName: error.tableName,
+      constraintName: error.constraintName,
+      blockingKey: error.blockingKey,
+    };
+  }
+  return undefined;
+};
+
 /** What one call of the pending runner did. */
 export type PendingOnlineUnitOutcome =
   /** A migrate run or another runner holds the online lock; try later. */
@@ -389,12 +431,16 @@ export type PendingOnlineUnitOutcome =
   | { type: "idle" }
   /**
    * The first pending unit, walked once. `deferred` resumes on a later call;
-   * `held` is a repair stopped at a durable checkpoint by its health verdict.
+   * `held` is a repair stopped at a durable checkpoint by its health verdict;
+   * `blocked` is a repair stopped until an operator corrects its rows.
    */
   | {
       type: "ran";
       step: PendingOnlineMigrationStep;
-      outcome: OnlineMigrationOutcome | { type: "held"; reason: string };
+      outcome:
+        | OnlineMigrationOutcome
+        | { type: "held"; reason: string }
+        | PendingOnlineUnitBlocked;
     };
 
 const READ_LOCK_TIMEOUT_SQL =
@@ -639,25 +685,39 @@ export const runNextPendingOnlineUnit = async (
       await connection.execute("SET statement_timeout = '0'");
       let held: string | undefined;
       const log = options.log ?? writeOnlineRepairLog;
-      const outcome = await walkOnlineMigrations({
-        connection,
-        mode: {
-          operation: "repair",
-          inScope: (kind, name) => kind === step.kind && name === step.name,
-          indexGate,
-          reserveObserver,
-          timing,
-        },
-        options: {
-          ...options,
-          log: (record) => {
-            if (record.repair === step.name) {
-              held = record.completion.reason;
-            }
-            log(record);
-          },
-        },
+      const walked = await Result.tryPromise({
+        try: async () =>
+          await walkOnlineMigrations({
+            connection,
+            mode: {
+              operation: "repair",
+              inScope: (kind, name) => kind === step.kind && name === step.name,
+              indexGate,
+              reserveObserver,
+              timing,
+            },
+            options: {
+              ...options,
+              log: (record) => {
+                if (record.repair === step.name) {
+                  held = record.completion.reason;
+                }
+                log(record);
+              },
+            },
+          }),
+        catch: (cause: unknown) => cause,
       });
+      if (walked.isErr()) {
+        // Only a pending repair is set aside: no release reads it yet.
+        const blocked =
+          step.kind === "repair" ? pendingUnitBlockOf(walked.error) : undefined;
+        if (blocked === undefined) {
+          throw walked.error;
+        }
+        return { type: "ran", step, outcome: blocked };
+      }
+      const outcome = walked.value;
       return {
         type: "ran",
         step,

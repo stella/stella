@@ -484,6 +484,16 @@ const libraryUsageOrganizationKeySeed = (
 const [SKILL_ORGANIZATION_KEY, STYLE_SET_ORGANIZATION_KEY] =
   LIBRARY_USAGE_ORGANIZATION_KEYS;
 
+/** The statement `recordLibraryUses` runs for one skill use, without its
+ *  events insert (that table is not part of this key). */
+const COUNT_SKILL_USE = `INSERT INTO library_usage_items (organization_id, item_kind, item_id, skill_id, template_id, playbook_id, style_set_id, refresh_due_at)
+  SELECT 'org', resolved.item_kind, resolved.item_id, resolved.skill_id, resolved.template_id, resolved.playbook_id, resolved.style_set_id, now()
+  FROM (SELECT 'skill'::text AS item_kind, parent.id AS item_id, parent.id AS skill_id, NULL::uuid AS template_id, NULL::uuid AS playbook_id, NULL::uuid AS style_set_id
+    FROM agent_skills parent WHERE parent.id = ANY(ARRAY['${ID}']::uuid[]) AND parent.organization_id = 'org') AS resolved
+  ON CONFLICT (organization_id, item_kind, item_id) DO UPDATE
+    SET refresh_due_at = LEAST(COALESCE(library_usage_items.refresh_due_at, excluded.refresh_due_at), excluded.refresh_due_at)
+  RETURNING item_id`;
+
 const FILING_YEAR_REINDEX_SEEDS = Object.fromEntries(
   FUNCTION_DEPENDENT_INDEX_REINDEXES.filter(
     ({ functionSignature }) =>
@@ -2075,7 +2085,7 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
       await exercise(repair));
   }
 
-  test("the library usage key installation takes the skill's lock first, as a count's writer does", async () => {
+  test("the library usage key installation locks in a count writer's order and never deadlocks with it", async () => {
     const [repair] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
     if (repair === undefined) {
       throw new TypeError("The skill reference repair is registered");
@@ -2084,14 +2094,25 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
       const owner = openClient().sql;
       await SEEDS.library_usage_items_skill_fk.seed(owner);
       const writer = await openClient().sql.reserve();
+      const laterWriter = await openClient().sql.reserve();
       const repairSession = await openClient().sql.reserve();
+      const pidOf = async (session: typeof writer) =>
+        (await session<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`).at(0)
+          ?.pid ?? 0;
+      const waiting = async (pid: number) =>
+        (
+          await owner<
+            { waiting: boolean }[]
+          >`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = ${pid} AND NOT granted) AS waiting`
+        ).at(0)?.waiting === true;
       try {
-        const repairPid = (
-          await repairSession<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`
-        ).at(0)?.pid;
-        // A use's writer reads its skill, then marks the count for refresh.
+        const repairPid = await pidOf(repairSession);
+        const laterWriterPid = await pidOf(laterWriter);
+        // The use's writer in record.ts: one INSERT ... SELECT that locks the
+        // counts, its target, before the skill it reads.
         await writer`BEGIN`;
-        await writer.unsafe(`SELECT id FROM agent_skills WHERE id = '${ID}'`);
+        await writer`SET LOCAL lock_timeout = '2s'`;
+        expect(await writer.unsafe(COUNT_SKILL_USE)).toEqual([{ item_id: ID }]);
         const connection = adapter(repairSession);
         const installing = Result.tryPromise({
           try: async () =>
@@ -2114,40 +2135,52 @@ describe.skipIf(!enabled)("online repairs run beside writers", () => {
         await waitForExternalState({
           description: "the installation waits for a table lock",
           intervalMs: 5,
-          read: async () =>
-            (
-              await owner<
-                { waiting: boolean }[]
-              >`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = ${repairPid ?? 0} AND NOT granted) AS waiting`
-            ).at(0)?.waiting === true,
+          read: async () => await waiting(repairPid),
         });
-        // It waits on the skill table and holds nothing on the counts yet.
+        // It waits on the counts, as the writer locked them first, and holds
+        // nothing on the skills.
         const locks = await owner<
           { relation: string; mode: string; granted: boolean }[]
-        >`SELECT c.relname AS relation, l.mode, l.granted FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE l.pid = ${repairPid ?? 0} AND c.relname IN ('agent_skills', 'library_usage_items') ORDER BY c.relname, l.mode`;
+        >`SELECT c.relname AS relation, l.mode, l.granted FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE l.pid = ${repairPid} AND c.relname IN ('agent_skills', 'library_usage_items') ORDER BY c.relname, l.mode`;
         expect([...locks]).toEqual([
           {
-            relation: "agent_skills",
+            relation: "library_usage_items",
             mode: "AccessExclusiveLock",
             granted: false,
           },
         ]);
-        // So the writer finishes its count instead of deadlocking with it.
-        await writer`SET LOCAL lock_timeout = '2s'`;
-        expect(
-          await writer.unsafe(
-            `UPDATE library_usage_items SET refresh_due_at = now() WHERE organization_id = 'org' AND item_kind = 'skill' AND item_id = '${ID}' RETURNING item_id`,
-          ),
-        ).toEqual([{ item_id: ID }]);
+        // A later use queues behind the installation on the counts before it
+        // takes anything on the skills. Taken parent first, the installation
+        // would wait here for this writer's counts while it waits for the
+        // skills: a deadlock.
+        const laterUse = Result.tryPromise({
+          try: async () => {
+            await laterWriter`SET lock_timeout = '10s'`;
+            return await laterWriter.unsafe<{ item_id: string }[]>(
+              COUNT_SKILL_USE,
+            );
+          },
+          catch: (cause: unknown) => cause,
+        });
+        await waitForExternalState({
+          description: "the later use queues behind the installation",
+          intervalMs: 5,
+          read: async () => await waiting(laterWriterPid),
+        });
+        // The writer's next use in its transaction holds what it needs.
+        expect(await writer.unsafe(COUNT_SKILL_USE)).toEqual([{ item_id: ID }]);
         await writer`COMMIT`;
         const installed = await installing;
         expect(installed.isOk() && installed.value).toEqual({
           type: "complete",
         });
+        const later = await laterUse;
+        expect(later.isOk() && [...later.value]).toEqual([{ item_id: ID }]);
         expect((await repair.readCompletion(connection)).type).toBe("complete");
       } finally {
         await writer`ROLLBACK`;
         await writer.release();
+        await laterWriter.release();
         await repairSession.release();
       }
     });

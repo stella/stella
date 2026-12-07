@@ -22,9 +22,11 @@ export const INVOICE_TENANT_KEY = {
     column: "original_invoice_id",
     onDelete: "no_action",
   },
+  // Finalized: the booting release reads these constraints.
+  whenBlocked: "refuse",
 } as const satisfies TenantKey;
 
-/** Indexes are ready before repairs; the constraints are validated later. */
+/** Indexes are ready before repairs; startup refuses a blocked installation. */
 export const CLIENT_INVOICE_TENANT_KEY = {
   introducedBy: "20261026220000_client_invoices",
   name: "client-invoice-tenant-key",
@@ -34,7 +36,7 @@ export const CLIENT_INVOICE_TENANT_KEY = {
       case "installed":
         return { type: "complete" };
       case "blocked":
-        return { type: "incomplete", reason: state.reason };
+        return panic(state.reason);
       case "missing":
         return {
           type: "incomplete",

@@ -173,9 +173,11 @@ test("a count naming another organization's skill stops validation with a typed 
   expect(stopped.isErr()).toBe(true);
   if (stopped.isErr()) {
     expect(stopped.error).toBeInstanceOf(OnlineConstraintViolatedError);
+    // The operator's log names the row's key, and none of its other columns.
     expect(stopped.error).toMatchObject({
       constraintName: SKILL_KEY.foreignKey.name,
       tableName: "library_usage_items",
+      blockingKey: `Key (skill_id, organization_id)=(${SKILL}, second) is not present in table "agent_skills".`,
     });
   }
   expect(await usageRows(database)).toEqual(rows);

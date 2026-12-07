@@ -17,9 +17,6 @@ export const aggregateLockSourceIncluded = (file: string) =>
   // Host-local database cluster provisioning has no tenant aggregate transaction.
   file !== "packages/scripts/src/dev-postgres-lock.ts" &&
   !file.startsWith("apps/api/drizzle/") &&
-  // The online phase's DDL locks, like a migration's, take no tenant
-  // aggregate; the online DDL lock census classifies each of them.
-  file !== "apps/api/src/db/online-ddl.ts" &&
   !/\.(?:test|fixture)\.|\/(?:__tests__|__fixtures__|fixtures|tests)\//u.test(
     file,
   ) &&

@@ -403,14 +403,22 @@ const isTestFile = (file: string) => /\.(?:test|spec)\.tsx?$/u.test(file);
  * run: those steps' entry modules, and every module whose importers outside
  * tests are all such modules. The phase and its drain build every index
  * before any later phase, so these may depend on a pending index.
+ *
+ * The import graph covers one tree, so it fails closed for importers it
+ * cannot see: a module qualifies only when every repository file outside
+ * tests that names it (another package, a script, a computed path's literal
+ * part) is already a pending step module.
  */
 export const pendingStepModules = ({
   imports,
   pendingStepEntries,
+  namedBy,
 }: {
   /** Each module's imports, resolved to repository paths. */
   imports: ReadonlyMap<string, readonly string[]>;
   pendingStepEntries: ReadonlySet<string>;
+  /** Every repository file, tests included, whose text names `module`. */
+  namedBy: (module: string) => readonly string[];
 }): ReadonlySet<string> => {
   const importers = new Map<string, string[]>();
   for (const [file, targets] of imports) {
@@ -425,7 +433,11 @@ export const pendingStepModules = ({
   const grow = (): void => {
     const added = [...importers].filter(
       ([file, from]) =>
-        !modules.has(file) && from.every((importer) => modules.has(importer)),
+        !modules.has(file) &&
+        from.every((importer) => modules.has(importer)) &&
+        namedBy(file).every(
+          (other) => other === file || isTestFile(other) || modules.has(other),
+        ),
     );
     for (const [file] of added) {
       modules.add(file);
@@ -436,6 +448,66 @@ export const pendingStepModules = ({
   };
   grow();
   return modules;
+};
+
+/** The name an import of `module` spells: its file stem, or its folder's. */
+export const moduleImportName = (module: string): string => {
+  const stem = path.posix.basename(module).replace(/\.tsx?$/u, "");
+  return stem === "index"
+    ? path.posix.basename(path.posix.dirname(module))
+    : stem;
+};
+
+/**
+ * For each name, the script and source files anywhere in the repository,
+ * tracked or not, whose text contains it: one search for every name.
+ */
+const repositoryFilesNaming = (
+  names: readonly string[],
+): ReadonlyMap<string, readonly string[]> => {
+  const naming = new Map<string, string[]>();
+  if (names.length === 0) {
+    return naming;
+  }
+  const listed = Bun.spawnSync(
+    [
+      "git",
+      "grep",
+      "-z",
+      "--only-matching",
+      "--untracked",
+      "--fixed-strings",
+      ...names.flatMap((name) => ["-e", name]),
+      "--",
+      "*.ts",
+      "*.tsx",
+      "*.mts",
+      "*.cts",
+      "*.js",
+      "*.jsx",
+      "*.mjs",
+      "*.cjs",
+    ],
+    { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
+  );
+  // git grep exits 1 when nothing matches; anything else is unreadable.
+  if (listed.exitCode !== 0 && listed.exitCode !== 1) {
+    return panic(`git grep failed: ${listed.stderr.toString()}`);
+  }
+  // Each match is `path NUL match` on its own line.
+  for (const line of listed.stdout.toString().split("\n")) {
+    const separator = line.indexOf("\0");
+    if (separator === -1) {
+      continue;
+    }
+    const file = line.slice(0, separator);
+    const name = line.slice(separator + 1);
+    const files = naming.get(name) ?? [];
+    if (!files.includes(file)) {
+      naming.set(name, [...files, file]);
+    }
+  }
+  return naming;
 };
 
 /** A module's relative and `@/api/` imports, resolved among `files`. */
@@ -470,6 +542,48 @@ const sourceFiles = (directory: string): string[] =>
     },
   );
 
+/** The API sources, their imports and the pending step modules among them. */
+export const readPendingStepGraph = () => {
+  const sources = new Map(
+    sourceFiles("apps/api/src").map((file) => [
+      file,
+      readFileSync(path.resolve(ROOT, file), "utf-8"),
+    ]),
+  );
+  const files = new Set(sources.keys());
+  const imports = new Map(
+    [...sources].map(([file, source]) => [
+      file,
+      resolveModuleImports(file, source, files),
+    ]),
+  );
+  const pendingStepEntries = new Set(
+    ONLINE_MIGRATION_ENTRIES.filter(
+      (entry) =>
+        entry.lifecycle === ONLINE_LIFECYCLE.pending &&
+        entry.type !== "indexes",
+    ).map(({ id }) => `apps/api/src/db/online-migration-entries/${id}.ts`),
+  );
+  // What the graph alone admits bounds the modules, so their names are all
+  // the search needs.
+  const bound = pendingStepModules({
+    imports,
+    pendingStepEntries,
+    namedBy: () => [],
+  });
+  const naming = repositoryFilesNaming(
+    [...bound]
+      .filter((module) => !pendingStepEntries.has(module))
+      .map(moduleImportName),
+  );
+  const stepModules = pendingStepModules({
+    imports,
+    pendingStepEntries,
+    namedBy: (module) => naming.get(moduleImportName(module)) ?? [],
+  });
+  return { sources, imports, stepModules };
+};
+
 if (import.meta.main) {
   const newestMigration = readdirSync(path.resolve(ROOT, "apps/api/drizzle"), {
     withFileTypes: true,
@@ -500,28 +614,7 @@ if (import.meta.main) {
         : [],
     ),
   );
-  const sources = new Map(
-    sourceFiles("apps/api/src").map((file) => [
-      file,
-      readFileSync(path.resolve(ROOT, file), "utf-8"),
-    ]),
-  );
-  const files = new Set(sources.keys());
-  const stepModules = pendingStepModules({
-    imports: new Map(
-      [...sources].map(([file, source]) => [
-        file,
-        resolveModuleImports(file, source, files),
-      ]),
-    ),
-    pendingStepEntries: new Set(
-      ONLINE_MIGRATION_ENTRIES.filter(
-        (entry) =>
-          entry.lifecycle === ONLINE_LIFECYCLE.pending &&
-          entry.type !== "indexes",
-      ).map(({ id }) => `apps/api/src/db/online-migration-entries/${id}.ts`),
-    ),
-  });
+  const { sources, stepModules } = readPendingStepGraph();
   const findings = [...sources]
     .flatMap(([file, source]) =>
       checkOnlineIndexDependencySource({

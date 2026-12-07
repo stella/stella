@@ -369,8 +369,7 @@ export const FALLBACK_DECISION_UNIQUE_INDEXES = [
 
 /**
  * A skill's and a style set's identity within its organization: the keys the
- * usage counts' organization references (`library-usage-org-keys.ts`) point
- * at.
+ * usage counts' organization references point at.
  */
 export const LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES = [
   {

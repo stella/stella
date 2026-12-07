@@ -610,7 +610,6 @@ const expandTemplateInterpolation = (
         "createPolicyText",
         "dropPolicyText",
         "tenantKeyStateSql",
-        "tenantKeyReferencedLock",
         "tenantKeyUniqueAttachment",
         "tenantKeyLegacyDrop",
       ].includes(name) &&

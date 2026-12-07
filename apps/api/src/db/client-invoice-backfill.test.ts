@@ -2,16 +2,15 @@ import { PGlite } from "@electric-sql/pglite";
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { getPgErrorCode } from "@/api/lib/pg-error";
 
 import {
   CLIENT_INVOICE_BACKFILL,
   CLIENT_INVOICE_TENANT_KEY,
 } from "./client-invoice-backfill";
-import {
-  createUngatedTableGateForTests,
-  TenantKeyBlockedError,
-} from "./online-ddl";
+import { createUngatedTableGateForTests } from "./online-ddl";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 import { INVOICE_TENANT_UNIQUE_INDEX } from "./online-unique-indexes";
 
@@ -217,26 +216,19 @@ test.each([
     const connection = tenantKeyConnection(database);
     const reason =
       "invoices_original_organization_fk: index invoices_id_org_unique is missing, stale or not ready; the indexes phase builds it first";
-    // Startup reads it: an incomplete result, never a refusal.
-    expect(await CLIENT_INVOICE_TENANT_KEY.readCompletion(connection)).toEqual({
-      type: "incomplete",
-      reason,
-    });
-    const refused = await Result.tryPromise({
-      try: async () =>
-        await CLIENT_INVOICE_TENANT_KEY.repair(
+    // The key is finalized: startup's read refuses the release, and so
+    // does the repair.
+    expect(
+      await rejectionOf(CLIENT_INVOICE_TENANT_KEY.readCompletion(connection)),
+    ).toMatchObject({ _tag: "Panic", message: reason });
+    expect(
+      await rejectionOf(
+        CLIENT_INVOICE_TENANT_KEY.repair(
           connection,
           createUngatedTableGateForTests(connection),
         ),
-      catch: (cause) => cause,
-    });
-    expect(refused.isErr()).toBe(true);
-    if (refused.isErr()) {
-      expect(refused.error).toBeInstanceOf(TenantKeyBlockedError);
-      expect(refused.error instanceof Error && refused.error.message).toBe(
-        reason,
-      );
-    }
+      ),
+    ).toMatchObject({ _tag: "Panic", message: reason });
     expect(
       (
         await database.query(
@@ -260,25 +252,23 @@ test("a same-named foreign key with another identity is refused before attachmen
       "SELECT conname,pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='invoices'::regclass ORDER BY conname",
     )
   ).rows;
-  const refused = await Result.tryPromise({
-    try: async () =>
-      await CLIENT_INVOICE_TENANT_KEY.repair(
+  const refusal = {
+    _tag: "Panic",
+    message: expect.stringContaining(
+      "a constraint of its name exists with another identity",
+    ),
+  };
+  expect(
+    await rejectionOf(
+      CLIENT_INVOICE_TENANT_KEY.repair(
         connection,
         createUngatedTableGateForTests(connection),
       ),
-    catch: (cause) => cause,
-  });
-  expect(refused.isErr()).toBe(true);
-  if (refused.isErr()) {
-    expect(refused.error).toBeInstanceOf(TenantKeyBlockedError);
-    expect(String(refused.error)).toContain(
-      "a constraint of its name exists with another identity",
-    );
-  }
-  expect(await CLIENT_INVOICE_TENANT_KEY.readCompletion(connection)).toEqual({
-    type: "incomplete",
-    reason: expect.stringContaining("another identity"),
-  });
+    ),
+  ).toMatchObject(refusal);
+  expect(
+    await rejectionOf(CLIENT_INVOICE_TENANT_KEY.readCompletion(connection)),
+  ).toMatchObject(refusal);
   expect(
     (
       await database.query(
