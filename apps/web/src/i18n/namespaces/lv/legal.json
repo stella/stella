@@ -205,7 +205,8 @@
       "snapshot": "Tiesu prakse no fiksēta momentuzņēmuma",
       "sourcesBehind": "Neaktuālie avoti",
       "unknown": "Tiesu prakses atjaunināšanas laiks nav zināms",
-      "updated": "Tiesu prakse atjaunināta {time}"
+      "updated": "Tiesu prakse atjaunināta {time}",
+      "updatedSourcesBehind": "Tiesu prakse atjaunināta {time} · {count, plural, zero {# neaktuālu avotu} one {# neaktuāls avots} other {# neaktuāli avoti}}"
     },
     "languages": {
       "count": "{count, plural, zero {# valodu} one {# valoda} other {# valodas}}",

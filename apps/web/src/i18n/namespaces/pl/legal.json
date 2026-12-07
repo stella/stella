@@ -205,7 +205,8 @@
       "snapshot": "Orzecznictwo ze stałego zrzutu danych",
       "sourcesBehind": "Nieaktualne źródła",
       "unknown": "Czas aktualizacji orzecznictwa nieznany",
-      "updated": "Orzecznictwo zaktualizowane {time}"
+      "updated": "Orzecznictwo zaktualizowane {time}",
+      "updatedSourcesBehind": "Orzecznictwo zaktualizowane {time} · {count, plural, one {# nieaktualne źródło} few {# nieaktualne źródła} many {# nieaktualnych źródeł} other {# nieaktualnego źródła}}"
     },
     "languages": {
       "count": "{count, plural, one {# język} few {# języki} many {# języków} other {# języka}}",

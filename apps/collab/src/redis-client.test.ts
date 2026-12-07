@@ -26,7 +26,7 @@ test.each(["cache", "durable-coordination"] as const)(
   (storeClass) => {
     const client = createCollabRedisClient({
       redisUrl: "rediss://user:p%40ss@redis.example.test:6380/4",
-      rejectUnauthorized: false,
+      settings: { REDIS_TLS_REJECT_UNAUTHORIZED: false },
       storeClass,
     });
     const clone = client.duplicate({ db: 7, enableOfflineQueue: false });
@@ -55,9 +55,9 @@ test.each(["cache", "durable-coordination"] as const)(
 test("collaboration clients apply enforced authentication and TLS settings at construction", () => {
   const client = createCollabRedisClient({
     redisUrl: "rediss://redis.example.test:6380/3",
-    rejectUnauthorized: false,
     storeClass: "durable-coordination",
     settings: {
+      REDIS_TLS_REJECT_UNAUTHORIZED: false,
       REDIS_CONNECTION_ENFORCED: true,
       REDIS_USERNAME: "service",
       REDIS_PASSWORD: "example-value",

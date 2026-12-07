@@ -205,7 +205,8 @@
       "snapshot": "Kohtupraktika fikseeritud hetktõmmisest",
       "sourcesBehind": "Ajakohastamata allikad",
       "unknown": "Kohtupraktika uuendamise aeg teadmata",
-      "updated": "Kohtupraktika uuendatud {time}"
+      "updated": "Kohtupraktika uuendatud {time}",
+      "updatedSourcesBehind": "Kohtupraktika uuendatud {time} · {count, plural, one {# ajakohastamata allikas} other {# ajakohastamata allikat}}"
     },
     "languages": {
       "count": "{count, plural, one {# keel} other {# keelt}}",

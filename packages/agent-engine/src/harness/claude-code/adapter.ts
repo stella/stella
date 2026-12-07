@@ -39,6 +39,7 @@ import {
   type HarnessContinuation,
   type HarnessSessionId,
   harnessSessionId,
+  lostSessionContinuation,
   sessionHoldsHistory,
 } from "../events";
 import { MEMBER_WAIT_CALL_TIMEOUT_MS } from "../member-wait";
@@ -983,16 +984,13 @@ const startError = (failure: OpenFailure): HarnessStartError =>
         message: failure.failure.message,
       });
 
-/** What the turn reports when the session it was to continue was not saved. */
-const SESSION_NOT_SAVED_MESSAGE =
-  "The harness could not save this chat's latest turns, so the turn starts from the chat's messages.";
-
 /**
  * The session a new process opens for `request`, and what the turn reports
  * once it did. A fork gets a session id of its own up front, so the turn
- * names its session before the CLI does. A session whose process could not
- * save it would resume without its latest turns, so the turn starts fresh
- * from the chat's messages instead.
+ * names its session before the CLI does. A session the chat's last turn
+ * reported lost, or that a process of this sidecar said it could not save,
+ * would resume without its latest turns, so the turn starts fresh from the
+ * chat's messages instead.
  */
 const openingOf = (
   request: HarnessContinuationRequest,
@@ -1004,16 +1002,17 @@ const openingOf = (
   ) {
     return {
       target: fresh(),
-      continuation: {
-        type: "resume_unavailable",
-        reason: "session_not_saved",
-        message: SESSION_NOT_SAVED_MESSAGE,
-      },
+      continuation: lostSessionContinuation("session_not_saved"),
     };
   }
   switch (request.type) {
     case "fresh":
       return { target: fresh(), continuation: { type: "fresh" } };
+    case "lost":
+      return {
+        target: fresh(),
+        continuation: lostSessionContinuation(request.reason),
+      };
     case "resume":
       return {
         target: { type: "resume", sessionId: request.sessionId },
@@ -1095,7 +1094,7 @@ const openTurn = async (
     continuation,
     browserServed,
   });
-  return Result.ok(processTurn(input, session.turn(), held));
+  return Result.ok(processTurn(input, session.turn(), held, cli));
 };
 
 /**
@@ -1255,6 +1254,7 @@ const processTurn = (
   input: HarnessTurnInput,
   native: HarnessTurn,
   held: HeldProcess,
+  cli: ClaudeProcess,
 ): HarnessTurn => {
   const turn = redactingSkillPaths(native, {
     folders: input.skillFolders,
@@ -1284,6 +1284,8 @@ const processTurn = (
         await held.gone;
       }
     },
+    // The CLI may say so after the turn's last result, or as it exits.
+    sessionLost: () => cli.sessionLost,
   };
 };
 
@@ -1367,7 +1369,7 @@ const continueTurn = async (
     continuation: { type: "resumed" },
     browserServed: held.browserServed,
   });
-  return Result.ok(processTurn(input, session.turn(), held));
+  return Result.ok(processTurn(input, session.turn(), held, cli));
 };
 
 const startTurn = async (

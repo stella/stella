@@ -120,6 +120,13 @@ test("state-column ownership covers every scoped runtime transition", () => {
         scope: [],
         stateColumn: "phase",
       },
+      // A citation's resolution is one lifecycle per citation row.
+      {
+        tableName: "caseLawCitations",
+        key: "id",
+        scope: [],
+        stateColumn: "resolutionStatus",
+      },
       {
         tableName: "caseLawPopulationSeedState",
         key: "slot",

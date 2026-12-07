@@ -73,8 +73,8 @@ use crate::runner_protocol::{
   Ack, ApprovalKind, ApprovalMode, Harness, HarnessModel, HarnessReport,
   HarnessUnavailableReason, JsonObject, LimitedHarness, ReadyHarness, ReasoningEffort,
   RejectReason, RunAnswer, RunApproval, RunInput, RunOutcome, RunRef, RunSiteGrants,
-  RunTokenRefresh, SignedOutHarness, SiteGrantsRevision, UnavailableHarness,
-  UnsupportedHarness,
+  RunTokenRefresh, SessionLossReason, SignedOutHarness, SiteGrantsRevision,
+  UnavailableHarness, UnsupportedHarness,
 };
 
 const LOG_TARGET: &str = "harness_sidecar";
@@ -224,6 +224,7 @@ pub(crate) enum SidecarRunOutput {
     outcome: RunOutcome,
     harness_session_id: Option<String>,
     harness_boundary: Option<String>,
+    harness_session_lost: Option<SessionLossReason>,
   },
 }
 
@@ -1669,6 +1670,7 @@ impl Supervisor {
             outcome: finished.outcome,
             harness_session_id: finished.harness_session_id,
             harness_boundary: finished.harness_boundary,
+            harness_session_lost: finished.harness_session_lost,
           },
         );
       }
@@ -1926,6 +1928,7 @@ fn finish_failed(outputs: mpsc::UnboundedSender<SidecarDelivery>) {
       outcome: RunOutcome::Failed,
       harness_session_id: None,
       harness_boundary: None,
+      harness_session_lost: None,
     },
   });
 }

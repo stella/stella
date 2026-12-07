@@ -1020,6 +1020,8 @@
   "notification.openedResumed": "Editing resumed on this device",
   "notification.openedSaveNormally": "Save normally",
   "notification.openedTitle": "Opened in stella desktop",
+  "notification.proxyBlockedBody": "For some connections, your system's proxy settings list only proxies stella cannot use. Add an HTTP, HTTPS or SOCKS proxy there or allow a direct connection, or ask your IT administrator.",
+  "notification.proxyBlockedTitle": "Your proxy settings block stella",
   "notification.recoveryResetBody": "stella desktop reset its local recovery state after a storage error. Reopen any draft from stella if needed.",
   "notification.recoveryResetTitle": "Local recovery data was reset",
   "notification.revisionCreatedBody": "{fileName} saved as version {versionNumber}. Desktop editing finished",

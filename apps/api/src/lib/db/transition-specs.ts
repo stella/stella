@@ -36,6 +36,7 @@ import {
   workObligations,
 } from "@/api/db/schema";
 import { SESSION_SIGN_IN_REVIEW_TRANSITIONS } from "@/api/lib/auth/session-sign-in-review-transitions";
+import { CASE_LAW_CITATION_RESOLUTION_TRANSITIONS } from "@/api/lib/case-law/citation-resolution-transitions";
 import { DATA_EXPORT_TRANSITIONS } from "@/api/lib/db/data-export-transition-spec";
 import {
   FLOW_RUN_STEP_TRANSITIONS_V1,
@@ -77,6 +78,7 @@ import {
 } from "@/api/lib/lists/sanctions/monitoring-transition-specs";
 import { RECORDING_TRANSCRIPTION_TRANSITIONS } from "@/api/lib/recording-transcription/transitions";
 import { DOCUMENT_NAMING_TRANSITIONS } from "@/api/lib/uploads/document-naming/transitions";
+import { WORKSPACE_TRANSITIONS } from "@/api/lib/workspaces/status-transition";
 
 const SHAREPOINT_CONNECTION_TRANSITIONS = defineTransitions(
   sharepointConnections,
@@ -578,7 +580,7 @@ export const TRANSITIONS = {
   caseLawCitationResolutionCensusRuns: {
     unmanaged: UNMANAGED_REASONS.workerRun,
   },
-  caseLawCitations: { unmanaged: UNMANAGED_REASONS.projection },
+  caseLawCitations: CASE_LAW_CITATION_RESOLUTION_TRANSITIONS,
   caseLawCorpusUploadIntents: { unmanaged: UNMANAGED_REASONS.fileLifecycle },
   caseLawDecisionIdentifierBackfills: {
     unmanaged: UNMANAGED_REASONS.workerRun,
@@ -702,7 +704,7 @@ export const TRANSITIONS = {
   timeTimers: { unmanaged: UNMANAGED_REASONS.coordinatedTimers },
   usageEntitlements: { unmanaged: UNMANAGED_REASONS.externalEntitlement },
   workObligations: WORK_OBLIGATION_TRANSITIONS,
-  workspaces: { unmanaged: UNMANAGED_REASONS.userWorkflow },
+  workspaces: WORKSPACE_TRANSITIONS,
 } as const satisfies {
   [TTable in StatusTable]: TransitionDecision<TTable>;
 } & {
