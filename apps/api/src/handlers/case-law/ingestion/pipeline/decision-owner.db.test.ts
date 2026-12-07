@@ -408,6 +408,76 @@ test("an older shared rule cannot replace content proved by a newer epoch", asyn
   expect(after.sharedTextRuleEpoch).toBe(newerEpoch);
 });
 
+test("an older parser cannot replace what a newer parser of the source read", async () => {
+  const { id: sourceId } = await createSource("newer-parser");
+  const sourceDocumentId = "newer-parser";
+  const readByNewer = {
+    ...observation({ sourceDocumentId }),
+    parserVersion: 23,
+  };
+  await store({ sourceId, input: readByNewer, order: HOST_ORDER });
+  const before = await onlyRow(sourceId);
+  expect(before.parserVersion).toBe(23);
+
+  // A lagging worker's parser reads a changed publisher input: the page
+  // waits for a worker whose parser is at least the row's.
+  const changedByOlder = {
+    ...observation({ sourceDocumentId, text: "Updated judgment" }),
+    parserVersion: 21,
+  };
+  expect(
+    await store({ sourceId, input: changedByOlder, order: HOST_ORDER + 1 }),
+  ).toMatchObject({
+    status: PROCESS_DECISION_STATUS.RETRYABLE,
+    reason: PROCESS_DECISION_RETRY_REASON.NEWER_PARSER_VERSION,
+  });
+  expect(await onlyRow(sourceId)).toEqual(before);
+
+  // The same publisher input read again by the lagging parser leaves the
+  // row as the newer parser stored it.
+  expect(
+    await store({
+      sourceId,
+      input: { ...readByNewer, parserVersion: 21 },
+      order: HOST_ORDER + 2,
+    }),
+  ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+  // Forced past the unchanged-input skip, the fence turns the write away
+  // and the attempt settles instead of planning again.
+  expect(
+    (
+      await processDecision(
+        {
+          sourceId,
+          input: { ...readByNewer, parserVersion: 21 },
+          scopedDb,
+          corpus,
+          observedAt: new Date(Date.UTC(2026, 10, 2, 9, 0, HOST_ORDER + 3)),
+          observationOrder: BigInt(HOST_ORDER + 3),
+          refresh: DECISION_REFRESH.ALWAYS,
+        },
+        async () => await Promise.resolve(contractFor(null)),
+      )
+    ).unwrap(),
+  ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+  const after = await onlyRow(sourceId);
+  expect(after.parserVersion).toBe(23);
+  expect(after.fulltext).toBe(before.fulltext);
+  expect(after.metadata).toEqual(before.metadata);
+
+  // A worker at the row's parser writes the changed input.
+  expect(
+    await store({
+      sourceId,
+      input: { ...changedByOlder, parserVersion: 23 },
+      order: HOST_ORDER + 4,
+    }),
+  ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+  const updated = await onlyRow(sourceId);
+  expect(updated.parserVersion).toBe(23);
+  expect(updated.sourceHash).toBe(changedByOlder.rawHash);
+});
+
 test("a newer publisher input holds the page when the worker cannot apply the stored rule epoch", async () => {
   const { id: sourceId } = await createSource("shared-rule-new-input");
   const sourceDocumentId = "shared-rule-new-input";

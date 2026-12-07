@@ -323,6 +323,36 @@ const publisherInputChanged = (
   );
 };
 
+/**
+ * The parser a write records may not be older than the one that read the
+ * row; a row no parser version was recorded for takes any. The SQL fence and
+ * the status that explains a turned-away write read the same rule.
+ */
+const parserVersionFence = (incoming: number | undefined): SQL =>
+  or(
+    isNull(caseLawDecisions.parserVersion),
+    lte(caseLawDecisions.parserVersion, incoming ?? 0),
+  ) ?? panic("A two-branch disjunction is never empty");
+
+/**
+ * Whether the write is fenced on the parser: one that records which parser
+ * read it, and a stored replay, which re-reads the row's own raw.
+ */
+const writeIsParserFenced = ({
+  shape: { preservesExistingDetail },
+  inputProvenance,
+}: DecisionRowWrite): boolean =>
+  !preservesExistingDetail || inputProvenance.type === "stored";
+
+/** The row was read by a newer parser than the one this fenced write ran. */
+const newerParserReadRow = (
+  write: DecisionRowWrite,
+  stored: number | null,
+): boolean =>
+  writeIsParserFenced(write) &&
+  stored !== null &&
+  stored > (write.result.parserVersion ?? 0);
+
 // The status of a write that another writer's row state turned away. The
 // payload fence is this observation's only when it still owns the row.
 export const lostRowWriteStatus = async (
@@ -350,6 +380,7 @@ export const lostRowWriteStatus = async (
       sourceRawContentType: true,
       sourceRawS3Key: true,
       sharedTextRuleEpoch: true,
+      parserVersion: true,
     },
     extras: { hasStoredDocument: rowHoldsDocumentFor },
   });
@@ -373,7 +404,25 @@ export const lostRowWriteStatus = async (
     ) {
       return DECISION_ROW_WRITE_STATUS.NEWER_RULE_EPOCH;
     }
-    if (payloadFenced && winnerEpoch <= SHARED_TEXT_RULE_CURRENT_EPOCH) {
+    // The same for the source's parser: a changed publisher input waits for
+    // a worker whose parser is at least the one that read the row, and an
+    // unchanged one leaves the row as that parser stored it. A stored
+    // replay keeps its own answer: the row moved, so it is selected again.
+    const observedByOlderParser =
+      inputProvenance.type !== "stored" &&
+      newerParserReadRow(write, winner.parserVersion);
+    if (
+      observedByOlderParser &&
+      inputProvenance.type === "observation" &&
+      publisherInputChanged(write, winner)
+    ) {
+      return DECISION_ROW_WRITE_STATUS.NEWER_PARSER_VERSION;
+    }
+    if (
+      payloadFenced &&
+      !observedByOlderParser &&
+      winnerEpoch <= SHARED_TEXT_RULE_CURRENT_EPOCH
+    ) {
       return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
     }
   }
@@ -669,16 +718,16 @@ export const describeRowUpdateTx = async (
       storedDecisionSharedTextRuleEpoch(caseLawDecisions.sharedTextRuleEpoch),
       SHARED_TEXT_RULE_CURRENT_EPOCH,
     ),
+    // An older parser cannot replace what a newer parser of this source
+    // read, whichever path the input came by: a write that records which
+    // parser read it is fenced on that parser being at least the row's.
+    writeIsParserFenced(write)
+      ? parserVersionFence(result.parserVersion)
+      : undefined,
     write.inputProvenance.type === "stored"
-      ? and(
-          eq(
-            caseLawDecisions.sourceRawS3Key,
-            write.inputProvenance.sourceRawS3Key,
-          ),
-          or(
-            isNull(caseLawDecisions.parserVersion),
-            lte(caseLawDecisions.parserVersion, result.parserVersion ?? 0),
-          ),
+      ? eq(
+          caseLawDecisions.sourceRawS3Key,
+          write.inputProvenance.sourceRawS3Key,
         )
       : undefined,
     write.inputProvenance.type === "recovery"
