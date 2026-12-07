@@ -743,6 +743,49 @@ const getCellContentLayout = ({
   return contentMode === "fit-content" ? "wrap" : "line";
 };
 
+/**
+ * The boxes a layout draws: the cell's frame, and the flex line its items
+ * (the renderer's siblings, then the row's actions) sit on.
+ */
+const getEntityCellContentClasses = (
+  layout: CellContentLayout,
+): { frame: string; items: string } => {
+  switch (layout) {
+    case "line":
+      return {
+        frame: cn(
+          "flex w-full min-w-0 items-center",
+          ROW_FIRST_LINE[FIRST_LINE].content,
+        ),
+        items: "flex min-w-0 flex-1 items-center gap-1.5",
+      };
+    case "wrap":
+      // Centring would drop a short item to the middle of a wrapped neighbour,
+      // and top alignment leaves an item without the control's padding above
+      // the line. Baselines put each item's first line on the strut's line.
+      return {
+        frame: cn(
+          "flex w-full min-w-0 items-baseline",
+          ROW_FIRST_LINE[FIRST_LINE].content,
+        ),
+        items: "flex min-w-0 flex-1 items-baseline gap-1.5",
+      };
+    case "expanded":
+      return {
+        frame:
+          "border-border/80 bg-background absolute inset-x-0 top-0 z-40 flex max-h-96 min-h-24 w-full min-w-0 items-start overflow-y-auto border p-2 pb-8 shadow-lg",
+        items: "flex min-w-0 flex-1 items-start gap-1.5",
+      };
+    default:
+      return panic(`Unhandled cell content layout: ${String(layout)}`);
+  }
+};
+
+/**
+ * One element tree for every layout, so switching layouts only changes
+ * classes: the row's actions, and a dialog their menu opened, stay mounted
+ * with their state when the cell wraps, expands or collapses.
+ */
 const EntityCellContent = ({
   actions,
   children,
@@ -752,47 +795,16 @@ const EntityCellContent = ({
   children: React.ReactNode;
   layout: CellContentLayout;
 }) => {
-  switch (layout) {
-    case "line":
-      return (
-        <span
-          className={cn(
-            "flex w-full min-w-0 items-center gap-1.5",
-            ROW_FIRST_LINE[FIRST_LINE].content,
-          )}
-        >
-          {children}
-          {actions}
-        </span>
-      );
-    case "wrap":
-      // Centring would drop a short item to the middle of a wrapped neighbour,
-      // and top alignment leaves an item without the control's padding above
-      // the line. Baselines put each item's first line on the strut's line.
-      return (
-        <span
-          className={cn(
-            "flex w-full min-w-0 items-baseline",
-            ROW_FIRST_LINE[FIRST_LINE].content,
-          )}
-        >
-          <FirstLineStrut firstLine={FIRST_LINE} />
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            {children}
-            {actions}
-          </span>
-        </span>
-      );
-    case "expanded":
-      return (
-        <span className="border-border/80 bg-background absolute inset-x-0 top-0 z-40 flex max-h-96 min-h-24 w-full min-w-0 items-start gap-1.5 overflow-y-auto border p-2 pb-8 shadow-lg">
-          {children}
-          {actions}
-        </span>
-      );
-    default:
-      return panic(`Unhandled cell content layout: ${String(layout)}`);
-  }
+  const classes = getEntityCellContentClasses(layout);
+  return (
+    <span className={classes.frame}>
+      {layout === "wrap" && <FirstLineStrut firstLine={FIRST_LINE} />}
+      <span className={classes.items}>
+        {children}
+        {actions}
+      </span>
+    </span>
+  );
 };
 
 // -- Folder cell --
