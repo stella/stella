@@ -21,20 +21,17 @@ export const parseLegacyRevisions = (
   if (typeof revisions !== "object" || revisions === null) {
     return panic(`${label} must hold a "revisions" object of id to revision`);
   }
-  const entries = Object.entries(revisions);
-  for (const [id, revision] of entries) {
+  const parsedRevisions = new Map<string, number>();
+  for (const [id, revision] of Object.entries(revisions)) {
     if (
       id.length === 0 ||
       typeof revision !== "number" ||
       !Number.isSafeInteger(revision) ||
       revision <= 0
     ) {
-      panic(`${label}: ${id} must map to a positive integer revision`);
+      return panic(`${label}: ${id} must map to a positive integer revision`);
     }
+    parsedRevisions.set(id, revision);
   }
-  return new Map(
-    entries.flatMap(([id, revision]) =>
-      typeof revision === "number" ? [[id, revision] as const] : [],
-    ),
-  );
+  return parsedRevisions;
 };

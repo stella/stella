@@ -229,6 +229,8 @@ describe("online migration entry contract", () => {
     for (const name of [
       "generate-online-migration-entries.ts",
       "online-migration-legacy-revisions.ts",
+      "check-online-migration-legacy-revisions.ts",
+      "ledger-membership.ts",
     ]) {
       copyFileSync(
         path.join(root, "scripts", name),
@@ -394,6 +396,62 @@ describe("online migration entry contract", () => {
         { revision: 11 },
         "a legacy entry keeps its frozen revision 10 and sets no introducedBy",
       );
+      writeSource(
+        "d",
+        'export default { id: "d", revision: 10, introducedBy: "20261207000000_fixture", lifecycle: "pending", type: "indexes", values: [] };\n',
+      );
+      expectRefused(
+        "d",
+        "a legacy entry keeps its frozen revision 10 and sets no introducedBy",
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("the legacy ledger only shrinks against its base", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "online-entry-gate-"));
+    try {
+      const { git, writeLedger, commit } = createFixtureRepository(directory);
+      const gate = () =>
+        spawnSync(
+          process.execPath,
+          [
+            "scripts/check-online-migration-legacy-revisions.ts",
+            "--base",
+            "base",
+          ],
+          {
+            cwd: directory,
+            encoding: "utf-8",
+            maxBuffer: 32 * 1024 * 1024,
+            env: {
+              ...process.env,
+              GIT_CONFIG_GLOBAL: "/dev/null",
+              GIT_CONFIG_NOSYSTEM: "1",
+            },
+          },
+        );
+      const legacy: Record<string, number> = Object.fromEntries(
+        baseIds.map((id, index) => [id, (index + 1) * 10]),
+      );
+      git(["checkout", "-b", "change"]);
+      for (const [revisions, refusedEntry] of [
+        [{ ...legacy, y: 90 }, "y::90"],
+        [{ ...legacy, d: 11 }, "d::11"],
+      ] as const) {
+        writeLedger({ revisions });
+        commit();
+        const result = gate();
+        expect(result.status, result.stdout).toBe(1);
+        expect(result.stderr).toContain(refusedEntry);
+      }
+      const { x: dropped, ...shrunk } = legacy;
+      expect(dropped).toBe(60);
+      writeLedger({ revisions: shrunk });
+      commit();
+      const result = gate();
+      expect(result.status, result.stderr).toBe(0);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
