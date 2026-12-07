@@ -11,10 +11,11 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { stringCursorSeed } from "@/lib/infinite-query";
+import { sellerProfilesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 
 export const sellerProfilesKeys = {
-  all: (organizationId: string) => ["seller-profiles", organizationId] as const,
+  all: sellerProfilesQueryRoot,
 };
 
 const listSellerProfiles = async (
