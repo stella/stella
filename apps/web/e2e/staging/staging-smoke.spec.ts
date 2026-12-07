@@ -11,6 +11,7 @@ import {
 import { installContentSecurityPolicyCollector } from "../helpers/content-security-policy";
 import { openGlobalSearchDatePicker } from "../helpers/global-search";
 import { setPresentationPrefs } from "../helpers/presentation-prefs";
+import { installRecoverableErrorEcho } from "../helpers/recoverable-error-echo";
 import { contractJson, respond } from "../helpers/route-mock";
 import { STAGING_CHECKS } from "../helpers/staging-state";
 import { test } from "../helpers/storm-watch-fixture";
@@ -187,6 +188,7 @@ test.describe("public hydration", () => {
       // recoverable-error event, a router invariant as a pageerror. Collect
       // both explicitly so the failure names the real exception instead of
       // a timeout.
+      await installRecoverableErrorEcho(page);
       const pageErrors: string[] = [];
       const hydrationConsoleErrors: string[] = [];
       const failedAssets: string[] = [];

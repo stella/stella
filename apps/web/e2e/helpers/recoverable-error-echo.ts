@@ -1,4 +1,4 @@
-import type { BrowserContext } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 import {
   RECOVERABLE_ERROR_ECHO_TAG,
@@ -10,9 +10,12 @@ import {
  * that failed on the server) as a console error, so the browser-error checks
  * fail on it. The app captures such an error once with its declared key and
  * then only dispatches a window event: it never surfaces as a `pageerror`.
+ * Install it on a page before the page's first navigation.
  */
-export const installRecoverableErrorEcho = async (context: BrowserContext) => {
-  await context.addInitScript(
+export const installRecoverableErrorEcho = async (
+  target: Pick<BrowserContext | Page, "addInitScript">,
+) => {
+  await target.addInitScript(
     ({ eventName, tag }) => {
       window.addEventListener(eventName, (event) => {
         const detail: unknown =

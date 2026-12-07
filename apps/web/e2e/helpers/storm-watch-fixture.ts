@@ -6,7 +6,6 @@ import type {
   Page,
 } from "@playwright/test";
 
-import { installRecoverableErrorEcho } from "./recoverable-error-echo";
 import { checkStormWatch, installStormWatch } from "./storm-watch";
 
 /**
@@ -25,7 +24,6 @@ export const test = base.extend<{
   // The watch must be in the context before its first page loads the app.
   context: async ({ context }, runFixture) => {
     await installStormWatch(context);
-    await installRecoverableErrorEcho(context);
     await runFixture(context);
   },
   // Depends on `page` so the test's own page is still open when it is read.
@@ -55,7 +53,6 @@ export const newWatchedContext = async (
     return context;
   }
   await installStormWatch(context);
-  await installRecoverableErrorEcho(context);
   const testInfo = test.info();
   const closeContext = context.close.bind(context);
   let checked = false;
