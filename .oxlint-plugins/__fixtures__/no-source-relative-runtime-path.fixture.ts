@@ -27,6 +27,8 @@ const legacy = path.join(__dirname, "fonts");
 const installed = require.resolve("pkg/package.json");
 // expect-error: no-source-relative-runtime-path/no-source-relative-runtime-path
 const laundered = { sourceDir: import.meta.dir };
+// expect-error: no-source-relative-runtime-path/no-source-relative-runtime-path
+const { url: destructured } = import.meta;
 
 // expect-clean: no-source-relative-runtime-path/no-source-relative-runtime-path
 const workerPath = resolveRuntimeWorkerPath({ outputFile: RUNTIME_WORKER_FILES.pdf, sourceDir: import.meta.dir, sourceFile: "pdf-worker.ts" });

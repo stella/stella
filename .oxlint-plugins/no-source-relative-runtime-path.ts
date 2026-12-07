@@ -6,10 +6,12 @@
 // installed. Such a path fails only in the image, at the first call that
 // reaches it.
 //
-// Flagged, outside tests (each a source-relative runtime path):
-//   new URL("worker.ts", import.meta.url)        (any `import.meta.url` read)
-//   path.join(import.meta.dir, "dict.txt")       (`dir`, `dirname`, `path`,
-//   import.meta.resolve("pkg/wasm")               `filename`, `resolve`)
+// Flagged, outside tests: every use of `import.meta` other than the accepted
+// reads below, so a new location API is covered without a list of names.
+//   new URL("worker.ts", import.meta.url)
+//   path.join(import.meta.dir, "dict.txt")       (also `dirname`, `path`,
+//   import.meta.resolve("pkg/wasm")               `file`, `filename`, ...)
+//   const { dir } = import.meta;  const meta = import.meta;
 //   path.join(__dirname, "x"), __filename
 //   require.resolve("pkg")
 //
@@ -24,10 +26,15 @@
 //   import.meta.main, import.meta.env; Bun.main (the running entry itself)
 //
 // Boundary: syntactic. Paths that never touch the module location (a
-// relative string resolved against the working directory) are outside it.
-// A module that is never bundled into an image (a build tool, a test helper)
-// is excluded in `oxlint.config.ts`; one that is bundled but reads its source
-// location on purpose carries a reasoned disable.
+// relative string resolved against the working directory, the running entry
+// `Bun.main` or `process.argv`) are outside it. The scope in
+// `oxlint.config.ts` is the app code the API image bundles; a module that is
+// never bundled (a build tool, a test helper) is excluded there, and one that
+// is bundled but reads its source location on purpose carries a reasoned
+// disable. Workspace packages are outside the scope: the ones the image
+// bundles load sidecar WASM shipped beside the runtime workers
+// (`RUNTIME_WORKER_SIDECAR_FILES`) or read a directory the image's
+// environment names first.
 
 import { eslintCompatPlugin } from "@oxlint/plugins";
 import type { Context } from "@oxlint/plugins";
@@ -46,14 +53,8 @@ import {
 } from "./utils.ts";
 
 const RULE_NAME = "no-source-relative-runtime-path";
-const SOURCE_LOCATION_PROPERTIES = new Set([
-  "dir",
-  "dirname",
-  "filename",
-  "path",
-  "resolve",
-  "url",
-]);
+/** `import.meta` reads that name no source location. */
+const LOCATION_FREE_PROPERTIES = new Set(["env", "main"]);
 const COMMONJS_LOCATION_GLOBALS = new Set(["__dirname", "__filename"]);
 const RUNTIME_PATH_OWNER = "apps/api/src/lib/runtime-worker-path";
 const RUNTIME_PATH_RESOLVERS = new Set([
@@ -128,19 +129,33 @@ export default eslintCompatPlugin({
       createOnce(context) {
         const skip = () => isTestFile(filenameForContext(context));
         return {
-          MemberExpression(node) {
-            if (!isAstNode(node) || skip()) {
+          MetaProperty(node) {
+            if (!isAstNode(node) || !isImportMeta(node) || skip()) {
               return;
             }
-            if (isImportMeta(node.object)) {
-              const property = memberPropertyName(node);
-              if (
-                property !== null &&
-                SOURCE_LOCATION_PROPERTIES.has(property) &&
-                !isOwnedSourceDir(context, node)
-              ) {
-                context.report({ node, messageId: "sourceRelative" });
-              }
+            const parent = parentOf(node);
+            const member =
+              parent !== null &&
+              parent.type === "MemberExpression" &&
+              parent.object === node
+                ? parent
+                : null;
+            const property =
+              member === null ? null : memberPropertyName(member);
+            if (
+              member !== null &&
+              ((property !== null && LOCATION_FREE_PROPERTIES.has(property)) ||
+                isOwnedSourceDir(context, member))
+            ) {
+              return;
+            }
+            context.report({
+              node: member ?? node,
+              messageId: "sourceRelative",
+            });
+          },
+          MemberExpression(node) {
+            if (!isAstNode(node) || skip()) {
               return;
             }
             if (

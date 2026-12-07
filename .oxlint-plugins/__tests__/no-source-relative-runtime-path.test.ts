@@ -23,6 +23,10 @@ describe.serial("source-relative runtime paths", () => {
       "import.meta.dirname;",
       "import.meta.path;",
       "import.meta.filename;",
+      "import.meta.file;",
+      'import.meta.resolveSync("pkg");',
+      "const { dir } = import.meta;",
+      "const meta = import.meta;",
       "__dirname;",
       "__filename;",
       'require.resolve("pkg");',
@@ -58,7 +62,9 @@ describe.serial("source-relative runtime paths", () => {
 
   test("accepts the entry itself, import.meta.main and shadowed names", async () => {
     const results = await Promise.all([
-      lint("new Worker(Bun.main);\nimport.meta.main;"),
+      lint(
+        "new Worker(Bun.main);\nimport.meta.main;\nimport.meta.env.NODE_ENV;",
+      ),
       lint("const __dirname = '/srv';\n__dirname;"),
       lint(
         "const require = { resolve: (x: string) => x };\nrequire.resolve('x');",

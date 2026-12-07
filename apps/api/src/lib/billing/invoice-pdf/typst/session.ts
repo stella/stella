@@ -163,11 +163,26 @@ const rendererPath = () =>
     sourceFile: "worker.ts",
   });
 
+/**
+ * A pipe a grandchild inherited can outlive the renderer; its tail is
+ * diagnosis, so an exit is reported without it after this long.
+ */
+const STDERR_CLOSE_WAIT_MS = 1000;
+
 const exitDiagnostics = async (
   stderrTail: Promise<string>,
   summary: string,
 ) => {
-  const stderr = await stderrTail;
+  let timer: Timer | undefined;
+  const stderr = await Promise.race([
+    stderrTail,
+    new Promise<string>((resolve) => {
+      timer = setTimeout(() => {
+        resolve("");
+      }, STDERR_CLOSE_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
   return stderr === "" ? [summary] : [summary, `stderr: ${stderr}`];
 };
 
@@ -377,7 +392,12 @@ export const openTypstSession = (
       const state: {
         settled: boolean;
         timer?: Timer;
-        /** Settles a render whose renderer exited, once its stderr closed. */
+        /**
+         * Settles a render whose renderer exited, once its stderr closed. It
+         * never rejects (the tail is read into a Result) and is held here
+         * rather than handed to `detached`, which would load the API's
+         * environment into every caller of the renderer session.
+         */
         exited?: Promise<void>;
       } = { settled: false };
       const finish = (
