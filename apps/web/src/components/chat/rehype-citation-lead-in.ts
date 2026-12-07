@@ -14,9 +14,16 @@ export const CITATION_LEAD_IN_ATTRIBUTE = "data-lead-in";
 /**
  * Marks an element an earlier plugin drew in place of a citation that is not
  * a link (a reader answer's `[[decision#paragraph]]` marker), so it gets the
- * same lead-in a link gets.
+ * same lead-in a link gets. Its value is the prose the site draws itself (the
+ * words before the marker), which is part of the sentence for every later
+ * citation's lead-in.
  */
 export const CITATION_SITE_PROPERTY = "dataCitationSite";
+
+const siteText = (node: Element): string | undefined => {
+  const value = node.properties[CITATION_SITE_PROPERTY];
+  return typeof value === "string" ? value : undefined;
+};
 
 // Elements a sentence runs through; anything else (a paragraph, a list item,
 // a cell, a heading) ends the prose a link can be introduced by.
@@ -52,7 +59,7 @@ const textOf = (node: ElementContent): string => {
   if (node.type !== "element") {
     return "";
   }
-  return node.children.map(textOf).join("");
+  return `${siteText(node) ?? ""}${node.children.map(textOf).join("")}`;
 };
 
 const isInline = (parent: Parent): parent is Element =>
@@ -133,17 +140,27 @@ const CLOSES_PARENTHESIS = /^\s*\)/u;
 /**
  * A link written inside parentheses keeps them tight: "( [§ 240](…) )" reads
  * "(§ 240)". Only whitespace goes, and only between a bracket and the link,
- * so the answer's words and punctuation stay as written.
+ * so the answer's words and punctuation stay as written. A citation site's
+ * own words sit between it and the text before it, so they hold its bracket.
  */
 const tightenParentheses = (link: Element, ancestors: readonly Parent[]) => {
-  const before = adjacentText(link, ancestors, "before");
   const after = adjacentText(link, ancestors, "after");
-  if (
-    before === undefined ||
-    after === undefined ||
-    !OPENS_PARENTHESIS.test(before.text.value) ||
-    !CLOSES_PARENTHESIS.test(after.text.value)
-  ) {
+  if (after === undefined || !CLOSES_PARENTHESIS.test(after.text.value)) {
+    return;
+  }
+  const own = siteText(link);
+  if (own !== undefined && own !== "") {
+    if (OPENS_PARENTHESIS.test(own)) {
+      link.properties = {
+        ...link.properties,
+        [CITATION_SITE_PROPERTY]: own.trimEnd(),
+      };
+      trimAnchoredTextWhitespace(after.text, after.parent, "start");
+    }
+    return;
+  }
+  const before = adjacentText(link, ancestors, "before");
+  if (before === undefined || !OPENS_PARENTHESIS.test(before.text.value)) {
     return;
   }
   trimAnchoredTextWhitespace(before.text, before.parent, "end");

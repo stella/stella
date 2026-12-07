@@ -15,6 +15,7 @@ import {
   CITATION_SITE_PROPERTY,
 } from "@/components/chat/rehype-citation-lead-in";
 import { LEAD_IN_MAX_LENGTH } from "@/components/references/citation-lead-in.logic";
+import { inlineDecisionCitationPresentation } from "@/components/references/decision-citation-chip.logic";
 
 const citationMarker = ({ decisionId, paragraphId }: ReaderAnswerCitation) =>
   `[[${decisionId}#${paragraphId}]]`;
@@ -28,33 +29,54 @@ const SKIP_TAGS: readonly string[] = [
   "style",
 ];
 
-/** The words a citation's marker follows, which the citation draws itself. */
-const CITING_TEXT_PROPERTY = "dataCitingText";
+// A bare address the chat's link pass turns into a link; it stays in the
+// tree, where that pass reads text, and never in a citation's own words.
+const BARE_ADDRESS = /(?:https?:\/\/|www\.)\S*/giu;
 
 /**
  * The prose a marker follows, which the citation draws in its place: when it
- * already names the case ("NSS 1 Afs 106/2012 [[…]]"), that number becomes
- * the link instead of being followed by a second one. Only the tail of the
- * run is taken, from a word boundary, so a case named sentences earlier is
- * not pulled to the marker.
+ * ends with the case ("NSS 1 Afs 106/2012 [[…]]"), that number becomes the
+ * link instead of being followed by a second one (`citingTextEndsWithCase`).
+ * Only the tail of the run is taken, from a word boundary and after any bare
+ * address; the rest stays text in the tree for the passes that read it.
  */
 const citingTextSplit = (before: string) => {
-  if (before.length <= LEAD_IN_MAX_LENGTH) {
-    return { prose: "", citingText: before };
+  const window = Math.max(0, before.length - LEAD_IN_MAX_LENGTH);
+  const boundary = window === 0 ? 0 : before.slice(window).search(/\s/u);
+  let start = boundary === -1 ? before.length : window + boundary;
+  for (const address of before.matchAll(BARE_ADDRESS)) {
+    start = Math.max(start, address.index + address[0].length);
   }
-  const window = before.length - LEAD_IN_MAX_LENGTH;
-  const boundary = before.slice(window).search(/\s/u);
-  const start = boundary === -1 ? before.length : window + boundary;
   return { prose: before.slice(0, start), citingText: before.slice(start) };
 };
 
+/**
+ * Whether a marker's citing text ends with the cited case's number, so the
+ * number itself is the citation. A number named earlier in the run ("as held
+ * in 1 Afs 106/2012. The court later narrowed this [[…]]") stays prose.
+ */
+export const citingTextEndsWithCase = (
+  citingText: string,
+  caseNumber: string,
+): boolean => {
+  const presentation = inlineDecisionCitationPresentation(
+    citingText,
+    caseNumber,
+  );
+  return (
+    presentation.kind === "chip-replaces-text" &&
+    /^[\s,;:)]*$/u.test(presentation.after)
+  );
+};
+
+// The site property carries the words the citation draws, which
+// `rehypeCitationLeadIn` reads as part of the sentence.
 const citationElement = (index: number, citingText = ""): Element => ({
   type: "element",
   tagName: "span",
   properties: {
     dataReaderCitation: index,
-    [CITATION_SITE_PROPERTY]: true,
-    [CITING_TEXT_PROPERTY]: citingText,
+    [CITATION_SITE_PROPERTY]: citingText,
   },
   children: [],
 });
@@ -244,7 +266,9 @@ export const readerAnswerMarkdownOptions = ({
           <>
             {renderCitation(citation, {
               leadIn: propertyText(node?.properties[CITATION_LEAD_IN_PROPERTY]),
-              citingText: propertyText(node?.properties[CITING_TEXT_PROPERTY]),
+              citingText: propertyText(
+                node?.properties[CITATION_SITE_PROPERTY],
+              ),
             })}
           </>
         );
@@ -259,15 +283,24 @@ type ReaderAnswerSource = {
 };
 
 /** The answer's Markdown without its citation markers, verified or not. */
+// A private-use character no answer contains, standing in for a marker
+// until the space before it is dropped with it.
+const DROPPED_MARKER = "";
+
 const readerAnswerFallbackSource = ({
   content,
   citations,
 }: ReaderAnswerSource): string => {
-  let fallback = hidePendingReaderMarkers(content);
+  let fallback = content;
   for (const citation of citations) {
-    fallback = fallback.replaceAll(citationMarker(citation), "");
+    fallback = fallback.replaceAll(
+      citationMarker(citation),
+      () => DROPPED_MARKER,
+    );
   }
-  return fallback;
+  // A dropped marker takes the space before it along, so "uvedl [[…]], že"
+  // reads "uvedl, že"; every other space stays as the answer wrote it.
+  return hidePendingReaderMarkers(fallback).replaceAll(/[ \t]*/gu, "");
 };
 
 /**
@@ -280,8 +313,6 @@ export const readerAnswerPreviewText = (message: ReaderAnswerSource): string =>
     .map((segment) => (segment.type === "text" ? segment.text : segment.label))
     .join("")
     .replaceAll(/\s+/gu, " ")
-    // A dropped marker leaves its space before the punctuation after it.
-    .replaceAll(/ (?=[,.;:!?)])/gu, "")
     .trim();
 
 type ReaderAnswerMarkdownProps = ReaderAnswerMarkdownOptions & {

@@ -4,7 +4,6 @@ import * as v from "valibot";
 import {
   buildReaderAnswerPrompt,
   READER_ANSWER_CONTEXT_CHARS,
-  READER_ANSWER_PARAGRAPH_NAMING,
   validateReaderAnswerCitations,
 } from "@/api/handlers/legal-reader/answers/prompt";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -93,7 +92,7 @@ describe("reader answer evidence", () => {
     );
   });
 
-  test("names paragraphs by the court's number and keeps anchors to citation markers", () => {
+  test("the model receives each paragraph's court number beside its anchor", () => {
     const numbered = {
       paragraphId: "n10",
       quote: "selected passage",
@@ -114,7 +113,6 @@ describe("reader answer evidence", () => {
       anchor: [numbered],
       locale: "cs-CZ",
     });
-    expect(prompt.system).toContain(READER_ANSWER_PARAGRAPH_NAMING);
     expect(contextParagraphs(prompt.context)).toEqual([
       { paragraphId: "n10", number: 10, text: anchor.quote },
       { paragraphId: "p-3", text: "The holding" },
@@ -210,7 +208,11 @@ describe("reader answer evidence", () => {
     );
     const content = `[[${decisionId}#p-1]] [[${decisionId}#p-2]]`;
     expect(
-      validateReaderAnswerCitations({ content, allowed: prompt.citations }),
+      validateReaderAnswerCitations({
+        content,
+        allowed: prompt.citations,
+        paragraphs: [],
+      }),
     ).toEqual({
       content,
       citations: spans.map(({ paragraphId }) => ({ decisionId, paragraphId })),
@@ -369,6 +371,7 @@ describe("reader answer evidence", () => {
     const result = validateReaderAnswerCitations({
       content,
       allowed: [citation],
+      paragraphs: [],
     });
     expect(result).toEqual({
       content,
@@ -379,6 +382,7 @@ describe("reader answer evidence", () => {
       validateReaderAnswerCitations({
         content: result.content,
         allowed: [citation],
+        paragraphs: [],
       }),
     ).toEqual(result);
   });
@@ -390,6 +394,7 @@ describe("reader answer evidence", () => {
     const result = validateReaderAnswerCitations({
       content: original,
       allowed: [own, related],
+      paragraphs: [],
     });
     expect(result.citations).toEqual([own, related]);
     expect(result.invalidCitationCount).toBe(1);
@@ -402,6 +407,7 @@ describe("reader answer evidence", () => {
     const before = validateReaderAnswerCitations({
       content,
       allowed: [{ decisionId, paragraphId: "p-2" }],
+      paragraphs: [],
     });
     expect(before).toEqual({
       content: "Related .",
@@ -411,6 +417,7 @@ describe("reader answer evidence", () => {
     const after = validateReaderAnswerCitations({
       content,
       allowed: [{ decisionId: relatedId, paragraphId: "p-2" }],
+      paragraphs: [],
     });
     expect(after).toEqual({
       content,
@@ -425,11 +432,30 @@ describe("reader answer evidence", () => {
     const result = validateReaderAnswerCitations({
       content: `${malformed}${marker} [[[invented]] ${marker}`,
       allowed: [citation],
+      paragraphs: [],
     });
     expect(result).toEqual({
       content: `${malformed}${marker}  ${marker}`,
       citations: [citation],
       invalidCitationCount: 1,
     });
+  });
+
+  test("prose that names a paragraph by its anchor names the court's number instead", () => {
+    const citation = { decisionId, paragraphId: "n10" };
+    const marker = `[[${decisionId}#n10]]`;
+    const result = validateReaderAnswerCitations({
+      content: `**Co říká vybraná pasáž (odst. n10)** Soud v odst. n10 a n7 ${marker}; n100 a fulltext:3 zůstávají.`,
+      allowed: [citation],
+      paragraphs: [
+        { paragraphId: "n10", number: 10, text: "a" },
+        { paragraphId: "n7", number: 7, text: "b" },
+        { paragraphId: "fulltext:3", text: "c" },
+      ],
+    });
+    expect(result.content).toBe(
+      `**Co říká vybraná pasáž (odst. 10)** Soud v odst. 10 a 7 ${marker}; n100 a fulltext:3 zůstávají.`,
+    );
+    expect(result.citations).toEqual([citation]);
   });
 });

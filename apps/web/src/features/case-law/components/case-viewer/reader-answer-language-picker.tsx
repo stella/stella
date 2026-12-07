@@ -31,10 +31,11 @@ type AnswerLanguageChoice = {
  */
 const useLanguageName = () => {
   const uiLanguage = useMessageLocale();
-  return (language: string) =>
+  return (language: string, placement: "sentence" | "standalone") =>
     displayLanguageName(language, {
       prefer: "localized",
       displayLocale: uiLanguage,
+      standalone: placement === "standalone",
     });
 };
 
@@ -71,7 +72,7 @@ const AnswerLanguageMenuPopup = ({
         <MenuRadioGroup value={value}>
           <MenuRadioItem value="document" onClick={() => onChange("document")}>
             {t("readerAnswers.documentLanguage", {
-              language: languageName(documentLanguage),
+              language: languageName(documentLanguage, "sentence"),
             })}
           </MenuRadioItem>
           {supportedLanguages.map((language) => (
@@ -80,7 +81,7 @@ const AnswerLanguageMenuPopup = ({
               value={language}
               onClick={() => onChange(language)}
             >
-              {languageName(language)}
+              {languageName(language, "standalone")}
             </MenuRadioItem>
           ))}
         </MenuRadioGroup>
@@ -130,6 +131,7 @@ export const ReaderAnswerLanguagePicker = ({
   const label = t("readerAnswers.answerInLanguage", {
     language: languageName(
       choice.value === "document" ? choice.documentLanguage : choice.value,
+      "sentence",
     ),
   });
   return (

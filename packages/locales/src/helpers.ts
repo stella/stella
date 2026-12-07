@@ -119,6 +119,10 @@ type DisplayLanguageNameOptions = {
   /** Locale to localize names Intl falls back to (for codes not in the
    *  canonical list). Defaults to "en". */
   displayLocale?: string;
+  /** The name stands alone (a menu item), not inside a sentence: a localized
+   *  name that the locale writes lower-case mid-sentence ("čeština") starts
+   *  with a capital ("Čeština"). */
+  standalone?: boolean;
 };
 
 const languageDisplayNamesFormatters = new Map<string, Intl.DisplayNames>();
@@ -159,14 +163,22 @@ export const displayLanguageName = (
   tag: string,
   options: DisplayLanguageNameOptions = {},
 ): string => {
-  const { prefer = "endonym", displayLocale = "en" } = options;
+  const {
+    prefer = "endonym",
+    displayLocale = "en",
+    standalone = false,
+  } = options;
   const code = toLanguageCode(tag);
   if (code && prefer === "localized") {
     // The whole tag: a regional variant keeps its region ("Brazilian
     // Portuguese" beside "Portuguese").
     const localized = localizedLanguageName(tag, displayLocale);
     if (localized !== null) {
-      return localized;
+      return standalone
+        ? localized.replace(/^\p{Ll}/u, (letter) =>
+            letter.toLocaleUpperCase(displayLocale),
+          )
+        : localized;
     }
   }
   if (code) {

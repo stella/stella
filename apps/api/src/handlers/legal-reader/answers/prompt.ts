@@ -15,7 +15,7 @@ const SELECTION_PREFIX_CHARS = 2000;
  * an anchor ("n10"), which no reader sees; the court's printed number is the
  * name the reader shows beside it.
  */
-export const READER_ANSWER_PARAGRAPH_NAMING =
+const READER_ANSWER_PARAGRAPH_NAMING =
   "A paragraph's number, when supplied, is the number the court printed and the reader shows: name a paragraph in prose only by that number. A paragraphId is an internal identifier: write it only inside a [[decisionId#paragraphId]] marker, never in prose. Refer to a paragraph without a number by what it says.";
 
 type ReaderAnswerPromptOptions = {
@@ -118,13 +118,50 @@ export const buildReaderAnswerPrompt = ({
 type ValidateReaderAnswerCitationsOptions = {
   content: string;
   allowed: readonly ReaderAnswerCitation[];
+  /** The open decision's paragraphs, whose anchors the prose must not name. */
+  paragraphs: ReaderAnswerDecision["paragraphs"];
 };
 
-/** Strip invented markers from the final content as well as from its chips. */
+// A run of the characters an anchor is spelled with ("n10", "p-8",
+// "fulltext:3"), so a whole anchor is matched and never part of a word.
+const ANCHOR_SHAPED_WORD = /[\p{L}\p{N}][\p{L}\p{N}:_-]*/gu;
+
+/**
+ * The prose with every paragraph anchor it names replaced by the number the
+ * court printed, which is what the reader shows: an answer that writes
+ * "odst. n10" despite the instruction still reads "odst. 10". An anchor with
+ * no printed number has no name a reader knows, and stays as written; so does
+ * an all-digit anchor, which prose cannot tell apart from a printed number.
+ */
+const proseNamingPrintedNumbers = (
+  paragraphs: ReaderAnswerDecision["paragraphs"],
+) => {
+  const numbers = new Map(
+    paragraphs.flatMap(({ paragraphId, number }) =>
+      number === undefined || /^\d+$/u.test(paragraphId)
+        ? []
+        : [[paragraphId, String(number)] as const],
+    ),
+  );
+  return (prose: string) =>
+    numbers.size === 0
+      ? prose
+      : prose.replaceAll(
+          ANCHOR_SHAPED_WORD,
+          (word) => numbers.get(word) ?? word,
+        );
+};
+
+/**
+ * Strip invented markers from the final content as well as from its chips,
+ * and name paragraphs in its prose by their printed numbers.
+ */
 export const validateReaderAnswerCitations = ({
   content,
   allowed,
+  paragraphs,
 }: ValidateReaderAnswerCitationsOptions) => {
+  const nameParagraphs = proseNamingPrintedNumbers(paragraphs);
   const allowedByKey = new Map(
     allowed.map((citation) => [
       `${citation.decisionId}#${citation.paragraphId}`,
@@ -164,7 +201,7 @@ export const validateReaderAnswerCitations = ({
       content[cursor + 1] === "]" &&
       cursor > markerStart + 2
     ) {
-      parts.push(content.slice(untouchedStart, markerStart));
+      parts.push(nameParagraphs(content.slice(untouchedStart, markerStart)));
       const key = content.slice(markerStart + 2, cursor);
       const citation = allowedByKey.get(key);
       if (citation === undefined) {
@@ -180,7 +217,7 @@ export const validateReaderAnswerCitations = ({
     }
     markerStart = undefined;
   }
-  parts.push(content.slice(untouchedStart));
+  parts.push(nameParagraphs(content.slice(untouchedStart)));
   const validatedContent = parts.join("");
 
   return {

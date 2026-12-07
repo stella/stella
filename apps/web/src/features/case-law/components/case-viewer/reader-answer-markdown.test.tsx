@@ -85,6 +85,37 @@ test("the words before a verified marker stay in the answer", () => {
   expect(html).toMatch(/Another paragraph <button[^>]*data-citation="p-3"/u);
 });
 
+test("a later citation's lead-in includes the words an earlier citation draws", () => {
+  const later = { ...citation, paragraphId: "p-9" };
+  const html = renderToStaticMarkup(
+    <MessageResponseImpl
+      {...readerAnswerMarkdownOptions({
+        citations: [citation, later],
+        renderCitation: ({ paragraphId }, { leadIn, citingText }) => (
+          <>
+            {citingText}
+            <button
+              type="button"
+              data-citation={paragraphId}
+              data-lead={leadIn}
+            />
+          </>
+        ),
+      })}
+      isAnimating={false}
+    >
+      {`Ústavní soud ${marker} v nálezu [[${later.decisionId}#p-9]] uvedl.`}
+    </MessageResponseImpl>,
+  );
+  expect(html).toMatch(/data-citation="p-9" data-lead="Ústavní soud "/u);
+});
+
+test("parentheses around a marker stay tight", () => {
+  const html = renderAnswer(`Soud ( ${marker} ) uvedl.`, false);
+  expect(html).toContain("Soud (<button");
+  expect(html).toMatch(/<\/button>\) uvedl\./u);
+});
+
 test.each([
   [
     `**Co říká vybraná pasáž (odst. 10)**\n\nSoud uvedl ${marker}, že *nelze*.`,

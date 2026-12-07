@@ -32,6 +32,7 @@ import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { AnnotationVisibilityToggle } from "./analysis/annotation-visibility-toggle";
 import type { ReaderAnswerCitationTarget } from "./reader-answer-citation.logic";
 import {
+  citingTextEndsWithCase,
   ReaderAnswerMarkdown,
   readerAnswerPreviewText,
 } from "./reader-answer-markdown";
@@ -82,7 +83,13 @@ const ReaderAnswerCitationChip = ({
         </>
       );
     case "decision":
-      return (
+      // The words become the link only when they end with the case's number;
+      // a number named earlier in the run stays prose, and the chip goes to
+      // where the model put the marker.
+      return citingTextEndsWithCase(
+        prose.citingText,
+        target.decision.caseNumber,
+      ) ? (
         <InlineDecisionCitation
           citingText={prose.citingText}
           decision={target.decision}
@@ -90,6 +97,17 @@ const ReaderAnswerCitationChip = ({
           onOpenInSidePanel={() => onCitation(citation)}
           paragraphNumber={target.paragraphNumber}
         />
+      ) : (
+        <>
+          {prose.citingText}
+          <InlineDecisionCitation
+            citingText=""
+            decision={target.decision}
+            leadIn={`${prose.leadIn}${prose.citingText}`}
+            onOpenInSidePanel={() => onCitation(citation)}
+            paragraphNumber={target.paragraphNumber}
+          />
+        </>
       );
     case "pending":
       return (
@@ -158,19 +176,22 @@ const ReaderAnswerActions = ({
           variant="muted"
         />
         {ownsGeneration && (
+          <Button
+            aria-label={t("readerAnswers.regenerate")}
+            disabled={busy}
+            disabledReason={busyReason}
+            size="icon-xs"
+            type="button"
+            variant="muted"
+            onClick={onRegenerate}
+          >
+            <RotateCcwIcon aria-hidden="true" className="size-3.5" />
+          </Button>
+        )}
+        {/* The caller decides who may pick, and says why it is disabled. */}
+        {languagePicker}
+        {ownsGeneration && (
           <>
-            <Button
-              aria-label={t("readerAnswers.regenerate")}
-              disabled={busy}
-              disabledReason={busyReason}
-              size="icon-xs"
-              type="button"
-              variant="muted"
-              onClick={onRegenerate}
-            >
-              <RotateCcwIcon aria-hidden="true" className="size-3.5" />
-            </Button>
-            {languagePicker}
             <AnnotationVisibilityToggle
               appearance="action"
               shareLabel={t("readerAnswers.share")}
@@ -183,7 +204,10 @@ const ReaderAnswerActions = ({
                 )
               }
             />
-            <EntityActionsButton align="start" />
+            <EntityActionsButton
+              align="start"
+              disabledReason={busy ? busyReason : undefined}
+            />
           </>
         )}
       </div>

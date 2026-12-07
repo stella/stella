@@ -132,3 +132,32 @@ test("partial trailing reader tokens stay hidden across incremental deltas and c
   );
   expect(container.querySelector("code")?.textContent).toBe(marker);
 });
+
+test.each(["https://example.test/rozhodnuti", "www.example.test/rozhodnuti"])(
+  "a bare address %s before a marker stays a link",
+  (address) => {
+    const { container } = render(
+      <MessageResponseImpl
+        {...readerAnswerMarkdownOptions({
+          citations: [citation],
+          renderCitation,
+        })}
+        isAnimating={false}
+      >{`Viz ${address} ${marker}.`}</MessageResponseImpl>,
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={new QueryClient()}>
+            <IntlProvider locale="en" messages={en} timeZone="UTC">
+              {children}
+            </IntlProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    const link = [...container.querySelectorAll("a")].find((anchor) =>
+      anchor.getAttribute("href")?.includes("example.test/rozhodnuti"),
+    );
+    expect(link).toBeDefined();
+    expect(container.querySelector("[data-citation]")).not.toBeNull();
+  },
+);

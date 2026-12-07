@@ -262,7 +262,7 @@ const withAssistantContent = (content: string): ReaderAnswer => ({
   messages: answer.messages.map((message) => ({ ...message, content })),
 });
 
-test("an answer names a paragraph by the number the reader shows, never its anchor", async () => {
+test("a cited paragraph reads as its number and the collapsed preview as plain words", async () => {
   const anchor = answer.messages.at(0)?.citations.at(0);
   if (anchor === undefined) {
     throw new Error("Expected a fixture citation");
@@ -275,8 +275,6 @@ test("an answer names a paragraph by the number the reader shows, never its anch
   await waitFor(() =>
     expect(view.getByRole("button", { name: "Paragraph 5" })).toBeTruthy(),
   );
-  expect(view.container.textContent).not.toContain(anchor.paragraphId);
-  expect(view.container.textContent).not.toContain("[[");
   expect(view.container.textContent).toContain("rests on");
   // Collapsed, the preview is the answer's words: no Markdown, no anchor.
   fireEvent.click(view.getByRole("button", { name: "Minimise answer" }));
@@ -301,6 +299,55 @@ test("prose that already names a cited decision becomes its one link", async () 
   expect(view.container.textContent.match(/SYN 12\/2026/gu)).toHaveLength(1);
   expect(link.textContent).toContain("SYN 12/2026");
   expect(view.container.textContent).toContain("agreed.");
+});
+
+test("a case named earlier in the run stays prose and the link sits at the marker", async () => {
+  const cited = answer.messages.at(0)?.citations.at(1);
+  if (cited === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `As held in SYN 12/2026. The court later narrowed this [[${cited.decisionId}#${cited.paragraphId}]].`,
+    ),
+  });
+  const link = await view.findByRole("link", {
+    name: "Synthetic Supreme Court, SYN 12/2026, Jan 12, 2026, paragraph 6",
+  });
+  expect(view.container.textContent).toContain(
+    "As held in SYN 12/2026. The court later narrowed this",
+  );
+  const walker = view.container.ownerDocument.createTreeWalker(
+    view.container,
+    NodeFilter.SHOW_TEXT,
+  );
+  let cue: Node | null = walker.nextNode();
+  while (cue !== null && !cue.textContent?.includes("narrowed this")) {
+    cue = walker.nextNode();
+  }
+  if (cue === null) {
+    throw new Error("Expected the citing words");
+  }
+  // The link follows the words that cite it, not the earlier sentence.
+  expect(cue.compareDocumentPosition(link)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+});
+
+test("the collapsed preview keeps the answer's own spaces before punctuation", () => {
+  const anchor = answer.messages.at(0)?.citations.at(0);
+  if (anchor === undefined) {
+    throw new Error("Expected a fixture citation");
+  }
+  const view = mount({
+    answer: withAssistantContent(
+      `Pourquoi ? Attendu que [[${anchor.decisionId}#${anchor.paragraphId}]] : oui.`,
+    ),
+  });
+  fireEvent.click(view.getByRole("button", { name: "Minimise answer" }));
+  expect(view.getByRole("button", { name: /Pourquoi/u }).textContent).toBe(
+    "Pourquoi ? Attendu que : oui.",
+  );
 });
 
 test("compact follow-up sends trimmed text once and clears the composer", () => {
