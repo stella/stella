@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { sellerProfiles } from "@/api/db/schema";
+import { sellerProfileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { sellerProfileParams } from "@/api/handlers/seller-profiles/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -25,6 +26,7 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
+  realtime: sellerProfileRealtimeUpdates,
   params: sellerProfileParams,
 } satisfies HandlerConfig;
 

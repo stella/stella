@@ -11,6 +11,7 @@ import {
 import { classifyFailure } from "@stll/errors";
 
 import { sellerProfiles } from "@/api/db/schema";
+import { sellerProfileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { sellerProfileParams } from "@/api/handlers/seller-profiles/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -73,6 +74,7 @@ const config = {
     type: "none",
     reason: "Reads the caller's own upload to store it; returns no file bytes.",
   },
+  realtime: sellerProfileRealtimeUpdates,
   params: sellerProfileParams,
   body: bodySchema,
 } satisfies HandlerConfig;

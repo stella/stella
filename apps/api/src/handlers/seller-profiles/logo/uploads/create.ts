@@ -15,6 +15,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { sellerLogoUploadKey } from "@/api/lib/billing/seller-logo/storage";
 import { createSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { presignUploadUrl } from "@/api/lib/s3-presign";
 import { PRESIGN_URL_EXPIRY_SECONDS } from "@/api/lib/uploads/runtime";
 
@@ -43,6 +44,9 @@ const config = {
     reason: "file_transport",
     consumesServices: false,
   },
+  realtime: noResourceSetUpdates(
+    "Opens an upload slot and changes no profile; storing the logo announces the change.",
+  ),
   params: sellerProfileParams,
   body: bodySchema,
 } satisfies HandlerConfig;
