@@ -8,6 +8,7 @@ import { createTestState } from "@stll/test-state";
 
 import { RUNTIME_WORKER_FILES } from "@/api/lib/runtime-worker-path";
 
+import { TYPST_INPUT_FILE_PATHS } from "./protocol";
 import {
   openTypstSession,
   TYPST_RENDER_LIMITS,
@@ -32,6 +33,7 @@ const ENDLESS =
 const request = (template: string): TypstRenderRequest => ({
   template,
   inputs: {},
+  files: {},
   format: "pdf",
 });
 
@@ -80,6 +82,19 @@ describe("sandboxed Typst rendering of an untrusted template", () => {
       status: "rejected",
       reason: "diagnostics",
     });
+  });
+
+  test("a template reads the input files it is given", async () => {
+    const logo = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2"/></svg>',
+    );
+    const outcome = await shared.render({
+      ...request(
+        `#image("${TYPST_INPUT_FILE_PATHS.sellerLogo}", format: "svg", width: 1cm)`,
+      ),
+      files: { [TYPST_INPUT_FILE_PATHS.sellerLogo]: logo },
+    });
+    expect(outcome.status).toBe("rendered");
   });
 
   test("Typst itself rejects unbounded recursion and obvious infinite loops", async () => {
@@ -136,7 +151,14 @@ describe("sandboxed Typst rendering of an untrusted template", () => {
       await bounded.render({
         template: "#sys.inputs.data",
         inputs: { data: "y".repeat(65) },
+        files: {},
         format: "pdf",
+      }),
+    ).toMatchObject({ status: "rejected", reason: "input-too-large" });
+    expect(
+      await bounded.render({
+        ...request("x"),
+        files: { [TYPST_INPUT_FILE_PATHS.sellerLogo]: new Uint8Array(65) },
       }),
     ).toMatchObject({ status: "rejected", reason: "input-too-large" });
   });

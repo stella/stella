@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { createSelectSchema } from "drizzle-orm/valibot";
 import * as v from "valibot";
 
+import { INVOICE_LAYOUTS } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 
 import {
@@ -50,6 +51,7 @@ const invoicesRowSchema = createSelectSchema(invoices, {
 
 const sellerProfilesRowSchema = createSelectSchema(sellerProfiles, {
   id: (schema) => v.pipe(schema, v.transform(brandPersistedSellerProfileId)),
+  invoiceLayout: v.picklist(INVOICE_LAYOUTS),
 });
 
 const invoiceLinesRowSchema = createSelectSchema(invoiceLines, {
@@ -148,6 +150,7 @@ const sellerFunctionRowSchema = v.pick(sellerProfilesRowSchema, [
   "accountNumber",
   "defaultCurrency",
   "footerNotes",
+  "invoiceLayout",
 ]);
 true satisfies Exclude<
   keyof typeof INVOICE_SELLER_COLUMNS,

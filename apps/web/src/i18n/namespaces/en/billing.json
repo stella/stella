@@ -461,6 +461,17 @@
       "invalidBic": "Enter a valid BIC.",
       "invalidCurrency": "Enter a three-letter currency code.",
       "invalidIban": "Enter a valid IBAN.",
+      "invoiceLayout": "Invoice layout",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "A centered serif letterhead, section headings in a side column, items set as paragraphs.",
+          "title": "Chambers"
+        },
+        "clarity": {
+          "description": "Sans-serif type, the amount due beside both parties at the top, payment details at the foot.",
+          "title": "Clarity"
+        }
+      },
       "legalName": "Legal name",
       "registerEntry": "Register entry",
       "registrationId": "Registration ID",

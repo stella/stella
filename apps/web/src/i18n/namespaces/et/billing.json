@@ -461,6 +461,17 @@
       "invalidBic": "Sisestage kehtiv BIC.",
       "invalidCurrency": "Sisestage kolmetäheline valuutakood.",
       "invalidIban": "Sisestage kehtiv IBAN.",
+      "invoiceLayout": "Arve paigutus",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Keskele joondatud seriifkirjas päis, jaotiste pealkirjad küljeveerus, arveread lõikudena.",
+          "title": "Klassikaline"
+        },
+        "clarity": {
+          "description": "Seriifideta kiri, üleval tasumisele kuuluv summa mõlema osapoole kõrval, makseandmed jaluses.",
+          "title": "Selge"
+        }
+      },
       "legalName": "Ametlik nimi",
       "registerEntry": "Registrikanne",
       "registrationId": "Registrikood",

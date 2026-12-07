@@ -1,9 +1,27 @@
 import type { TypstOutputFormat } from "./compiler";
 
+/**
+ * The only files a template can read besides its own source, by path: the
+ * seller's logo and the module the layouts share. Each is an in-memory
+ * shadow file; nothing reaches the host.
+ */
+export const TYPST_INPUT_FILE_PATHS = {
+  sellerLogo: "/seller-logo",
+  common: "/common.typ",
+} as const;
+
+export type TypstInputFiles = Partial<
+  Record<
+    (typeof TYPST_INPUT_FILE_PATHS)[keyof typeof TYPST_INPUT_FILE_PATHS],
+    Uint8Array
+  >
+>;
+
 export type TypstWorkerRequest = {
   id: number;
   template: string;
   inputs: Record<string, string>;
+  files: TypstInputFiles;
   format: TypstOutputFormat;
   maxOutputBytes: number;
 };

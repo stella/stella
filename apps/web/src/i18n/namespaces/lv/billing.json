@@ -461,6 +461,17 @@
       "invalidBic": "Ievadiet derīgu BIC.",
       "invalidCurrency": "Ievadiet trīs burtu valūtas kodu.",
       "invalidIban": "Ievadiet derīgu IBAN.",
+      "invoiceLayout": "Rēķina izkārtojums",
+      "invoiceLayouts": {
+        "chambers": {
+          "description": "Centrēta galvene serifu fontā, sadaļu nosaukumi sānu kolonnā, pozīcijas kā rindkopas.",
+          "title": "Klasisks"
+        },
+        "clarity": {
+          "description": "Bezserifu fonts, augšā maksājamā summa blakus abām pusēm, maksājuma dati kājenē.",
+          "title": "Pārskatāms"
+        }
+      },
       "legalName": "Juridiskais nosaukums",
       "registerEntry": "Ieraksts reģistrā",
       "registrationId": "Reģistrācijas numurs",

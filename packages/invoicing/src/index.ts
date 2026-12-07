@@ -8,6 +8,11 @@ export {
   InvoicingInputError,
   type InvoicingResult,
 } from "./errors";
+export {
+  buildEpcQrPaymentPayload,
+  type EpcQrPaymentResult,
+  isSepaIban,
+} from "./epc-qr-payment";
 export { normalizeIban, parseIban } from "./iban";
 export { parseNip } from "./nip";
 export {

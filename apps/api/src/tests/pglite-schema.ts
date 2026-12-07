@@ -1254,6 +1254,42 @@ export const installPgliteInvoiceLinks = async (
   }
 };
 
+// The migration that last recreated the invoice link's seller projection.
+const INVOICE_LINK_SELLER_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261207130000_seller_profile_invoice_layout",
+  "migration.sql",
+);
+
+const INVOICE_LINK_SELLER_STATEMENT_PREFIXES = [
+  'DROP FUNCTION "invoice_link_seller"',
+  'CREATE FUNCTION "invoice_link_seller"',
+  'REVOKE ALL ON FUNCTION "invoice_link_seller"',
+  'GRANT EXECUTE ON FUNCTION "invoice_link_seller"',
+] as const;
+
+/**
+ * Replace the invoice link's seller projection with its latest definition.
+ * Runs after `installPgliteInvoiceLinks` created the first one.
+ */
+export const installPgliteInvoiceLinkSeller = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    INVOICE_LINK_SELLER_MIGRATION_PATH,
+  ).filter((statement) =>
+    INVOICE_LINK_SELLER_STATEMENT_PREFIXES.some((prefix) =>
+      executableSql(statement).startsWith(prefix),
+    ),
+  );
+  if (statements.length !== INVOICE_LINK_SELLER_STATEMENT_PREFIXES.length) {
+    panic("Invoice link seller migration statements are missing");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 const INVOICE_ADVANCE_DEDUCTIONS_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261201031500_invoice_advance_deductions",

@@ -1,13 +1,22 @@
 import * as v from "valibot";
 
-import { PARTY_IDENTIFIER_MAX_LENGTH } from "@stll/api-contract";
+import {
+  INVOICE_LAYOUTS,
+  PARTY_IDENTIFIER_MAX_LENGTH,
+} from "@stll/api-contract";
 import type { SELLER_PROFILE_TEXT_FIELDS } from "@stll/api-contract";
 import { normalizeIban } from "@stll/invoicing";
 
 import type { SellerProfileInput } from "@/lib/organization/seller-profiles";
 
-/** The profile's text fields; whether it is a VAT payer is a switch. */
-type SellerProfileTextField = Exclude<keyof SellerProfileInput, "vatPayer">;
+/**
+ * The profile's text fields; whether it is a VAT payer is a switch and its
+ * invoice layout a choice.
+ */
+export type SellerProfileTextField = Exclude<
+  keyof SellerProfileInput,
+  "vatPayer" | "invoiceLayout"
+>;
 
 true satisfies Exclude<
   SellerProfileTextField,
@@ -119,6 +128,7 @@ export const sellerProfileFormSchema = (
         v.regex(/^[A-Z]{3}$/u, messages.invalidCurrency),
       ),
       footerNotes: optionalText(SELLER_PROFILE_LIMITS.footerNotes),
+      invoiceLayout: v.picklist(INVOICE_LAYOUTS, messages.invalidField),
     } satisfies Record<keyof SellerProfileInput, v.GenericSchema>),
     v.forward(
       v.partialCheck(
@@ -148,11 +158,13 @@ export const sellerProfileFormSchema = (
         accountNumber,
         defaultCurrency,
         footerNotes,
+        invoiceLayout,
       }) =>
         ({
           legalName,
           defaultCurrency,
           vatPayer,
+          invoiceLayout,
           ...(registrationId === undefined ? {} : { registrationId }),
           ...(taxId === undefined ? {} : { taxId }),
           ...(vatId === undefined ? {} : { vatId }),

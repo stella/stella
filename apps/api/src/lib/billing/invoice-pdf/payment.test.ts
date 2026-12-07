@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { cents } from "@stll/money";
 
 import {
@@ -27,7 +28,7 @@ const balances = [
 
 for (const { paidAmount, creditedAmount, due } of balances) {
   test(`PDF payment details and QR ask for ${due} after ${paidAmount} paid and ${creditedAmount} credited`, () => {
-    const invoice = invoiceFixture(1);
+    const invoice = invoiceFixture(1, DEFAULT_INVOICE_LAYOUT);
     const balance = {
       totalAmount: invoice.totals.grossAmountMinor,
       paidAmount,
@@ -55,7 +56,7 @@ for (const { paidAmount, creditedAmount, due } of balances) {
 }
 
 test("an unpaid credit note with a seller account requests no payment", () => {
-  const fixture = invoiceFixture(1);
+  const fixture = invoiceFixture(1, DEFAULT_INVOICE_LAYOUT);
   const balance = {
     totalAmount: cents(-756_250),
     paidAmount: 0,

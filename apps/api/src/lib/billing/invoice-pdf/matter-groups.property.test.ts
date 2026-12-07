@@ -24,6 +24,7 @@ const line = fc
       ({
         ...value,
         vatTreatment: "domestic_vat" as const,
+        kind: "fee" as const,
         grossAmount: value.netAmount + value.vatAmount,
       }) satisfies RenderInvoicePdfOptions["invoice"]["lines"][number],
   );

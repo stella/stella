@@ -9,7 +9,11 @@ import { drainStreamTail } from "@/api/lib/subprocess";
 
 import type { TypstOutputFormat } from "./compiler";
 import { TYPST_MEMORY_SIGNAL } from "./protocol";
-import type { TypstWorkerReply, TypstWorkerRequest } from "./protocol";
+import type {
+  TypstInputFiles,
+  TypstWorkerReply,
+  TypstWorkerRequest,
+} from "./protocol";
 
 const MIB = 1024 * 1024;
 
@@ -124,6 +128,7 @@ export type TypstRenderOutcome =
 export type TypstRenderRequest = {
   template: string;
   inputs: Record<string, string>;
+  files: TypstInputFiles;
   format: TypstOutputFormat;
 };
 
@@ -478,10 +483,15 @@ export const openTypstSession = (
         ],
       };
     }
-    const inputBytes = Object.entries(request.inputs).reduce(
-      (total, [key, value]) => total + byteLength(key) + byteLength(value),
-      0,
-    );
+    const inputBytes =
+      Object.entries(request.inputs).reduce(
+        (total, [key, value]) => total + byteLength(key) + byteLength(value),
+        0,
+      ) +
+      Object.values(request.files).reduce(
+        (total, file) => total + file.byteLength,
+        0,
+      );
     if (inputBytes > limits.maxInputBytes) {
       return {
         status: "rejected",
