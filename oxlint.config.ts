@@ -2723,6 +2723,14 @@ const config = defineConfig({
       },
     },
     {
+      // Downloads go out through the shared FileDelivery owner, which keeps
+      // file identity, expiry and text paging the same on every surface.
+      files: ["apps/api/src/mcp/**/*.ts", "apps/api/src/handlers/**/*.ts"],
+      rules: {
+        "no-ad-hoc-file-delivery/no-ad-hoc-file-delivery": "error",
+      },
+    },
+    {
       files: [
         "apps/api/src/handlers/signals/**/*.ts",
         "apps/api/src/lib/signals/**/*.ts",
